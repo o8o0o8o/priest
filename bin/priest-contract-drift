@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# priest-contract-drift — is docs/CONTRACT.md still describing the installed plugin?
+#
+# CLAUDE.md's rule is that when priest and auto-task-plugin disagree, the plugin
+# wins and CONTRACT.md is stale. That rule is only actionable if staleness is
+# detectable, and a version number alone does not detect it — the plugin's main
+# moved two commits past the v0.29.0 tag before CONTRACT.md was first written.
+#
+# Checks, in order of how badly a mismatch would mislead the classifier:
+#   1. the pinned commit still matches
+#   2. the pinned version still matches
+#   3. the read-only enumerator still offers --json with the fields we read
+#   4. the tier loop caps still match the fallback table in lib/priest-lib.sh
+#   5. the fields lib/classify.jq routes on still appear in the plugin's schema
+#
+# Read-only. Exit 0 = in sync, 3 = drifted, 1 = could not check.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
+
+drift=0
+ok()   { printf '  ok    %s\n' "$*"; }
+bad()  { printf '  DRIFT %s\n' "$*"; drift=1; }
+warn() { printf '  warn  %s\n' "$*"; }
+
+printf 'priest-contract-drift — plugin at %s\n\n' "$PLUGIN"
+
+# 1 + 2 — the pin
+have_commit="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+have_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
+
+if [ "$have_commit" = "$PRIEST_PINNED_PLUGIN_COMMIT" ]; then
+  ok "commit $have_commit matches the pin"
+else
+  bad "commit is $have_commit, CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_COMMIT"
+fi
+
+if [ "$have_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
+  ok "version $have_version matches the pin"
+else
+  bad "version is $have_version, CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
+fi
+
+# 3 — the enumerator's contract
+RL="$PLUGIN/hooks/auto-task-resume-list.sh"
+if [ -f "$RL" ]; then
+  if bash "$RL" --json >/dev/null 2>&1; then
+    missing=""
+    for f in state_path branch parse_ok phase title; do
+      bash "$RL" --json 2>/dev/null | jq -e --arg f "$f" 'if length == 0 then true else (.[0] | has($f)) end' >/dev/null 2>&1 \
+        || missing="$missing $f"
+    done
+    if [ -z "$missing" ]; then ok "enumerator --json still carries the fields we read"
+    else bad "enumerator --json is missing:$missing"; fi
+  else
+    bad "enumerator --json failed"
+  fi
+else
+  bad "enumerator not found at hooks/auto-task-resume-list.sh"
+fi
+
+# 4 — tier caps (the fallback table in priest-lib.sh must match the authority)
+LB="$PLUGIN/hooks/lib/loop-budget.sh"
+if [ -f "$LB" ]; then
+  for pair in light:2 standard:4 heavy:6; do
+    tier="${pair%%:*}"; want="${pair##*:}"
+    got="$( set +u; . "$LB" >/dev/null 2>&1; lb_cap_for_tier "$tier" 2>/dev/null )"
+    if [ "$got" = "$want" ]; then ok "tier cap $tier = $got"
+    else bad "tier cap $tier is $got, priest-lib.sh falls back to $want"; fi
+  done
+else
+  warn "loop-budget.sh not found — priest-lib.sh will use its pinned fallback table"
+fi
+
+# 5 — the fields classify.jq routes on
+SCHEMA="$PLUGIN/skills/auto-task/references/state-schema.md"
+SKILL="$PLUGIN/skills/auto-task/SKILL.md"
+PREAMBLE="$PLUGIN/skills/auto-task/references/phase-1-preamble.md"
+
+check_doc() { # <needle> <file> <label>
+  if [ -f "$2" ] && grep -qF -- "$1" "$2"; then ok "$3"
+  else bad "$3 — '$1' no longer found in $(basename "$2")"; fi
+}
+
+check_doc 'self_inflicted' "$SCHEMA" "gate_b.passes[].self_inflicted documented"
+check_doc 'expected_next_action' "$SKILL" "expected_next_action documented"
+check_doc 'define-requirements' "$SKILL" "define-requirements history marker (CONTRACT §3.1)"
+check_doc 'define-disclaimer' "$PREAMBLE" "define-disclaimer history marker (CONTRACT §3.1)"
+check_doc 'lb_cap_for_tier' "$LB" "lb_cap_for_tier still the cap authority"
+
+# The INCONCLUSIVE hard stop. These two assertions exist because their absence
+# hid a dead detector: classify.jq originally read checks[].result ==
+# "inconclusive", a value the plugin never writes there. Pin the real mechanism.
+check_doc 'self-verify-ac' "$SKILL" "AC verdicts still logged to history as *-ac entries"
+check_doc 'result: "info"' "$SKILL" "INCONCLUSIVE still records info in checks[] (so checks[] stays unusable as the signal)"
+check_doc 'covered_by_acs' "$SKILL" "requirements[].covered_by_acs — the descope-resolution path"
+HANDOVER="$PLUGIN/skills/auto-task/references/phase-5-handover.md"
+check_doc '"flaky": false' "$SKILL" "quality.flaky present in the state skeleton"
+# The TIMING is the load-bearing part, not the field's existence: quality is
+# assembled at Phase 5, so the field is unset while a mid-loop clause-4 surface is
+# happening. If this line ever moves earlier, classify.jq's flakiness branch widens
+# and ROADMAP Step 2 gains a class it currently cannot detect.
+check_doc 'Assemble `state.quality`' "$HANDOVER" "quality still assembled at Phase 5 (flakiness branch stays handover-only)"
+
+# No live run may carry a checks[] result value the classifier does not expect.
+# This is a data check, not a doc check: it catches a vocabulary change that the
+# prose might not announce.
+if [ -n "${PRIEST_DRIFT_SCAN_REPO:-}" ] && [ -d "$PRIEST_DRIFT_SCAN_REPO" ]; then
+  unknown="$(find "$PRIEST_DRIFT_SCAN_REPO" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+    | xargs -0 -I{} jq -r '(.checks // [])[] | .result' {} 2>/dev/null \
+    | sort -u | grep -vE '^(pass|fail|info|warn|skip)$' || true)"
+  if [ -z "$unknown" ]; then ok "checks[].result values all recognised"
+  else bad "unrecognised checks[].result value(s): $(printf '%s' "$unknown" | tr '\n' ' ')"; fi
+fi
+
+printf '\n'
+if [ "$drift" -eq 0 ]; then
+  printf 'in sync — CONTRACT.md may be trusted as written.\n'
+  exit 0
+fi
+printf 'DRIFTED — re-verify docs/CONTRACT.md against the plugin before trusting it,\n'
+printf 'then update the pin table in CONTRACT.md and lib/priest-lib.sh.\n'
+exit 3

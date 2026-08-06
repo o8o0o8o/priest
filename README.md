@@ -2,7 +2,15 @@
 
 **An optional caller/dispatcher for [`auto-task-plugin`](../auto-task-plugin).** It invokes `/auto-task` runs headlessly, answers the gates a human would normally answer, and escalates to a real human only when its own policy says it must.
 
-Status: **design only.** No implementation yet. Start at [`docs/ROADMAP.md`](docs/ROADMAP.md).
+Status: **Step 1 (shadow mode) built and read-only.** Nothing acts on a run yet. Start at [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+```bash
+bin/priest-shadow --repo ../auto-task-plugin   # classify every pending surface, log, act on nothing
+bin/priest-shadow --stats                      # progress against the Step-1 exit criterion
+bin/priest-label --list                        # surfaces still needing your answer as the label
+bin/priest-contract-drift                      # is CONTRACT.md still describing the installed plugin?
+bash tests/run-all.sh                          # 58 tests + the drift check
+```
 
 ---
 
@@ -42,6 +50,16 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The dispatcher loop, the decision function, the escalation ladder, calibration. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Build order. Each step gated on evidence from the previous one. |
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | The prior art the design rests on, with the findings that shaped it. |
+
+## Code
+
+| Path | What it is |
+|---|---|
+| `lib/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. |
+| `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
+| `bin/priest-label` | Record what the human actually did. The label is the other half of shadow mode. |
+| `bin/priest-contract-drift` | Checks the plugin pin, the enumerator's fields, the tier caps, and the fields the classifier routes on. |
+| `lib/schema/decisions.schema.json` | The `decisions.jsonl` row, pinned and versioned. |
 
 ## The one-line summary
 

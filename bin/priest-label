@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# priest-label — record what the human actually did at a logged surface.
+#
+# This is the half of shadow mode that turns a log into a calibration corpus.
+# Without it, decisions.jsonl records only what priest would have decided, which
+# measures nothing: the human's answer is the label (DESIGN §5).
+#
+# During Step 1 you are answering the gates yourself anyway. After you answer
+# one, label it:
+#
+#   priest-label --list                      surfaces still needing a label
+#   priest-label <state_sig> approve         you approved; priest said what it said
+#   priest-label <state_sig> reject "why"    you rejected, with the reason
+#
+# Labels: answer | escalate | park | approve | reject | descope
+#
+# Rewrites the log in place via a temp file, preserving row order. It touches no
+# run and no plugin file.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+LOG="$(priest_repo_root)/decisions.jsonl"
+[ -n "${PRIEST_LOG:-}" ] && LOG="$PRIEST_LOG"
+
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+[ $# -eq 0 ] && usage 1
+[ -f "$LOG" ] || priest_die "no log at $LOG — run priest-shadow first"
+
+if [ "$1" = "--list" ]; then
+  jq -r 'select(.human == null and .surface != "terminal")
+         | "\(.state_sig)  \(.surface)/\(.outcome)  \(.run)  \(.at)"' "$LOG"
+  exit 0
+fi
+
+SIG="$1"; LABEL="${2:-}"; WHY="${3:-}"
+case "$LABEL" in
+  answer|escalate|park|approve|reject|descope) ;;
+  *) priest_die "label must be one of: answer escalate park approve reject descope" ;;
+esac
+
+jq -e --arg s "$SIG" 'select(.state_sig == $s)' "$LOG" >/dev/null 2>&1 \
+  || priest_die "no row with state_sig $SIG (try --list)"
+
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+jq -c --arg s "$SIG" --arg l "$LABEL" --arg w "$WHY" '
+  if .state_sig == $s
+  then .human = $l | .human_reason = (if $w == "" then null else $w end)
+  else . end' "$LOG" > "$TMP" || priest_die "failed to rewrite log"
+cat "$TMP" > "$LOG"
+
+printf 'labelled %s → %s\n' "$SIG" "$LABEL"
+# Agreement is defined once, the same way bin/priest-shadow --stats defines it:
+# a `judge` row is unscorable in shadow mode because the judge is Step 4, so there
+# is no recommendation to agree or disagree with yet.
+jq -r --arg s "$SIG" 'select(.state_sig == $s)
+  | if .outcome == "judge"
+    then "  held out — no recommendation to score against until Step 4 (\(.surface))"
+    elif .human == .outcome
+    then "  agrees with priest (\(.outcome))"
+    else "  DISAGREES — priest would have: \(.outcome) (\(.surface))" end' "$LOG"

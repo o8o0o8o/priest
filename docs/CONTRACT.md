@@ -2,7 +2,23 @@
 
 Everything `priest` is allowed to read from, and write to, a run. **This is the load-bearing document.** If a field is not listed here, do not depend on it.
 
-Sibling repo: `../auto-task-plugin` (branch `main`). Version this contract was derived from: **v0.29.0**.
+Sibling repo: `../auto-task-plugin` (branch `main`).
+
+**Derived from — pinned:**
+
+| | |
+|---|---|
+| Plugin version | `0.29.0` (`.claude-plugin/plugin.json`) |
+| Commit | `1b16e0c` |
+| Verified | 2026-08-06 |
+
+A version alone is not enough to detect drift — the plugin's `main` moved two commits past the `v0.29.0` tag before this contract was first written. Pin the commit and check it:
+
+```bash
+bin/priest-contract-drift          # exits 3 when the pin is stale
+```
+
+When the pin is stale, re-verify the field claims below against the plugin **before** trusting them. CLAUDE.md's rule stands: when the plugin and this document disagree, the plugin wins and this document is stale.
 
 > **Rule 0 — the plugin does not know `priest` exists.** No change to `auto-task-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
 
@@ -12,12 +28,18 @@ Sibling repo: `../auto-task-plugin` (branch `main`). Version this contract was d
 
 ```
 <worktree>/.auto-task/<branch>/
-  STATE.json      # machine-readable run state — the interface
-  PLAN.md         # the approved contract: task breakdown + Acceptance Criteria table
-  CONTEXT.md      # the task's gathered context
-  TRACE.md        # append-only log of operations and their outcomes
-  artifacts/      # test output, screenshots, evidence cited by gates
+  STATE.json          # machine-readable run state — the interface
+  PLAN.md             # the approved contract: task breakdown + Acceptance Criteria table
+  CONTEXT.md          # the task's gathered context
+  TRACE.md            # append-only log of operations and their outcomes
+  artifacts/          # test output, screenshots, evidence cited by gates
+  recon/              # Phase-1 recon: screenshot-before/after.png, ac-<n>-baseline.*
+  fixes/              # fix-loop working files
+  .run-clock.json     # hook-stamped run clock — the source of actuals.duration_min
+  .stall-block-count  # Stop-hook block counter
 ```
+
+`<branch>` keeps its slashes literally: branch `fix/auth-bug` → `.auto-task/fix/auth-bug/`. It must match `git branch --show-current` verbatim, because the hooks resolve state from it.
 
 Runs live in **per-branch git worktrees**. One clone can hold many in flight simultaneously.
 
@@ -27,11 +49,28 @@ The clone-wide terminal ledger is separate:
 <clone>/.auto-task/outcomes.jsonl   # append-only, one row per run that reached phase: "done"
 ```
 
-It is **opt-in** — `hooks/record-outcome.sh` is a silent no-op unless the file already exists (`touch` to enable). Multi-writer, lock-protected. Rows carry the run's terminal shape: phase, effort tier, iteration counts, gate results, duration, `external.status`.
+It is **opt-in** — `hooks/record-outcome.sh` is a silent no-op unless the file already exists (`touch` to enable; `record-outcome.sh:88`). Multi-writer, lock-protected. It fires only at `phase: "done"`. Rows carry the run's terminal shape across 36 fields: `terminal_state`, `tier`/`tier_initial`, `fix_iterations`, `review_iterations`, `gate_b`, `defects_early`/`defects_late`, `first_pass_ac`, `flaky`, `test_integrity_fail`, `diff_loc`, `merge_gate_required`/`_acked`, `external_status`, `plugin_version`, est/act token+duration pairs.
+
+> ⚠️ **`escalations` is not what the name suggests.** It is `(.effort.history // []) | length` (`record-outcome.sh:255`) — the count of **effort-tier** escalations (`light`→`standard`→`heavy`). It has nothing to do with a human being blocked. Reading it as "how often did this run need a person" gives a confidently wrong answer under a name that collides with `priest`'s core vocabulary.
+
+**No ledger field records human surfaces at all** — there is no yield count, no acked-clause list, no surfaced-clause histogram. So "where do runs stall on a person" is *not* answerable from this file, and Rule 0 forbids adding it. That question is answerable only from `priest`'s own `decisions.jsonl`, which is why that log is specified as the outer loop's corpus and not merely as an agreement tally. See DESIGN §5.
 
 ### Enumerating runs
 
-Do not hand-roll a worktree scan. `auto-task-plugin/hooks/auto-task-resume-list.sh` already enumerates every run on the clone (all worktrees plus the main tree) and is **read-only** — it never writes state, touches git history, or removes anything. Shell out to it.
+Do not hand-roll a worktree scan. `auto-task-plugin/hooks/auto-task-resume-list.sh` already enumerates every run on the clone (all worktrees plus the main tree) and is **read-only** — it never writes state, touches git history, or removes anything (`exit 0` always, fail-open). Shell out to it with `--json`.
+
+Each `--json` object carries, with explicit `null` when unknown:
+
+```
+phase title description branch worktree worktree_present is_current
+resumable effort last_activity last_activity_ts pr_url state_path parse_ok
+```
+
+Sorted most-recent-first by `last_activity_ts`. `resumable = phase != "done" && parse_ok`.
+
+**It does not emit `expected_next_action`.** So enumeration is two hops: take `state_path` from the enumerator, then read the interrupt vector out of that `STATE.json` directly. Do not ask for the field to be added — that is a Rule-0 violation (a plugin change existing only for the dispatcher), and the second read is free.
+
+A `parse_ok: false` row is a degraded row (truncated or unparseable state, all keys `null`). Treat it as **unclassifiable, never as terminal** — park it and surface the path; it is the one case where the enumerator's fail-open posture could otherwise read as "no runs pending."
 
 ---
 
@@ -59,12 +98,105 @@ This field is mandatory on every state write after `approved: true`, and mechani
 | `iteration.fix`, `iteration.review` | Loop counters. The budget gate keys on `max(fix, review)`. |
 | `base` | Base commit; the staleness check reads it. |
 
+### Identity
+
+| Field | Notes |
+|---|---|
+| `branch` | The resolved branch name; matches `git branch --show-current` and the state path. |
+| `description` | The verbatim task input. Free text — never branch on it. |
+| `pr_url` | `null` until Phase 5 opens one. |
+
 ### Policy snapshot (written at Phase 1, stable for the run)
 
 | Field | Values |
 |---|---|
 | `autonomy` | `supervised` (default) \| `autonomous` |
 | `landing` | `pr` (default) \| `direct` |
+
+Both are Phase-1 snapshots of the resolved policy, deliberately pinned so the run's interaction model stays stable even if settings change mid-run. **Read these two, not their `settings.resolved` equivalents** (`autonomy`, `landing_model`), which are live-re-read values.
+
+### `settings` — the resolved settings snapshot
+
+Shape: `{ source, resolved: { … }, at }`. `source` is the `settings.sh` path, or `null` with a `note` when settings were unavailable (fail-open; the run proceeds on defaults). Refreshed on resume.
+
+`settings.resolved` carries the merged `defaults ⊔ global ⊔ project` view. Keys observed on a real run:
+
+```
+autonomy  landing_model  docs_update_mode  release_mode  risk_gate_threshold
+external_actions_mode  bot_review_autofix  has_preview_deployment
+preview_autodetect  preview_wait_mode  preview_timeout_min
+telemetry_enabled  telemetry_satisfaction_prompt  test_integrity_guard
+budget_blowout_factor  visual_assets_enabled
+```
+
+**This object is load-bearing for routing, not informational.** Three yield surfaces in §3 are gated on it and cannot be classified without it:
+
+| Surface | Gated on |
+|---|---|
+| Phase-5 docs-update ask | `docs_update_mode == "ask"` |
+| Phase-9 release ask | `release_mode == "ask"` |
+| Merge gate (risk path) | `risk_gate_threshold` |
+
+Treat a missing key as **unknown, never as the default**: `settings.source == null` means the run itself could not resolve settings, so `priest` inferring a default there would be inventing the very value the run declined to assume.
+
+### `checks[]` — the checks manifest, and NOT the INCONCLUSIVE signal
+
+Entry shape: `{ name, category, command, gate, result, evidence, at }`.
+
+| Sub-field | Notes |
+|---|---|
+| `gate` | Which gate the check is bound to — `self-verify` \| `gate-a`. |
+| `result` | `pass` \| `fail` \| `info` \| `warn` (observed). Only `fail` is blocking. |
+| `evidence` | Free-text measurement summary. Payload material, never a routing input. |
+
+> ⚠️ **An INCONCLUSIVE AC does not appear here as `inconclusive`.** It records **`result: "info"`** with the word flagged inside the free-text evidence note (SKILL.md:474). And `info` is *also* the value for ordinary informational checks — a live run carries `info` rows with no inconclusive AC anywhere. So `checks[]` cannot distinguish the two without parsing evidence prose, which is exactly what `priest` must not do. **`checks[]` is not the hard-stop signal.**
+
+### Unresolved INCONCLUSIVE ACs — the actual structured read
+
+The AC verdict is structured, and it lives in `history[]`:
+
+```
+{ phase: "self-verify-ac" | "gate-a-ac", ac, result: "pass" | "fail" | "inconclusive", evidence, at }
+```
+
+`history[]` is **append-only**, so an `inconclusive` entry outlives its own resolution. Two corrections are mandatory or the detection escalates the same AC forever:
+
+1. **Re-verification** — take only the *latest* verdict per `ac`. History is chronological, so the last entry for an `ac` is its current verdict.
+2. **Descope** — the INCONCLUSIVE floor's other exit marks the covering requirement `status: "dropped"` (`phase-3-gates.md:86`). A dropped AC is no longer a criterion of this run, and is found via `requirements[].covered_by_acs[]`.
+
+So the always-escalate rule *unresolved INCONCLUSIVE AC* is:
+
+```
+latest verdict per ac == "inconclusive"  AND  its requirement is not "dropped"
+```
+
+Corroborating (never a substitute): the gate the AC is bound to stays `false` while it is unresolved — `gates.self_verify.passed` cannot be `true` with a non-`pass` self-verify AC, and `gates.gate_a.passed` stays `false` until the floor resolves it (`phase-3-gates.md:52,76`). There is no "deferred-but-passing" state.
+
+**This entry exists because getting it wrong is silent.** The first implementation of `lib/classify.jq` read `checks[].result == "inconclusive"` — a value the plugin never writes there — so the hard stop had no working detector. It failed *closed*, escalating as `unclassified`, so no invariant broke; but the class never reached the log, which puts a hole in the very per-class agreement rate that gates promotion. `bin/priest-contract-drift` now pins the real mechanism.
+
+### `requirements[]` — the requirement ledger
+
+Entry shape: `{ id, text, covered_by_acs: [<int>], status }`. Mirrored from PLAN.md's `## Requirements` (SKILL.md:414). `status: "dropped"` is the INCONCLUSIVE-floor descope target. `hooks/requirements-coverage.sh <STATE.json>` reports `all_covered` (Phase 1) and `all_complete` (Phase 5) over it — shell out rather than re-deriving coverage.
+
+Non-empty `requirements[]` is also a **plan-assembly marker** — see §3.1.
+
+### `history[]` — the phase-transition log
+
+Append-only. Every entry has `phase` and `at`; the rest varies by entry kind. Two uses:
+
+1. **The crash test.** DESIGN §3's first router row needs "ended at `auto-continue` with no `phase` delta." `history[]` is where that delta is observable across invocations.
+2. **Phase-1 sub-step position** — the basis of the §3.1 detection rule. The `define-*` ladder, in write order:
+
+```
+define-setup · define-telemetry-consent · define-visual-assets-consent
+define-recon · define-clarify · define-clarify-forwarded · define-approach
+define-requirements · define-preflight · define-critique · define-estimate
+define-disclaimer  →  plan-approval gate
+```
+
+### `followups[]`
+
+Entry shape: `{ source, note, at }`, `source ∈ code-review | gate-b | …`. Non-blocking observations a gate declined to act on. Payload material for an escalation; never a routing input.
 
 `priest` **runs against `supervised`.** See DESIGN §2 for why — briefly, `autonomous` makes the plugin approve its own plan inside its own context, which is a self-signature, not a gate. A dispatcher answering a `supervised` gate from a separate process is a real second opinion.
 
@@ -77,10 +209,17 @@ This field is mandatory on every state write after `approved: true`, and mechani
 | `gates.code_review.passed` | Phase 4. |
 | `gates.code_review.tool` | Must be `"skill:auto-task-code-review"` — `enforce-gates.sh` blocks the Phase-5 commit otherwise. |
 | `gates.code_review.reviewed_diff_sha` | Hook-checked staleness boundary. **Any edit `priest` makes outside a run invalidates this.** |
+| `gates.code_review.clean_pass_after_last_fix` | Whether a review round has run clean since the most recent fix. |
+| `gates.code_review.rounds[]` | Per-round records: `{ n, blockers, required, reopened, deferred, followups, batch, diff_sha, at }`. **This is the Phase-4 loop's clause-5 convergence data** — distinct from `gate_b.passes[]`, which covers the Gate-B loop. A convergence check that reads only `passes[]` is blind to the Phase-4 loop. |
+| `gates.code_review.deferred[]` | `{ label, location, note, at }` — findings graded non-reopening and consciously not fixed. Payload material for an escalation. |
 | `gates.gate_b.passed` | Adversarial verifier. |
+| `gates.gate_b.verified_diff_sha` | Gate B's delta boundary. Same invalidation hazard as `reviewed_diff_sha`. |
 | `gates.gate_b.passes[]` | Per-pass records — see below. |
+| `gates.gate_b.allowance_acked` | `{ <scope>: <n> }`. **Per scope**, and a re-gate allowance is per site per run and is *not* renewed when a site executes again. |
 | `gates.loop_budget.acked_through` | Read by `enforce-gates.sh` (commit block) and `prevent-mid-protocol-stall.sh`. |
-| `gates.merge.required` / `.acked` | **The land gate.** `enforce-gates.sh` blocks `git push`, direct-to-main `git merge`, and `gh pr merge` while `required && !acked`. |
+| `gates.loop_budget.reason` | Free text recording *why* the budget was granted, including that a human granted it. Read it before parking a run a person already chose to continue. |
+| `gates.loop_budget.park_non_blocking` | **The plugin already has a park concept in state.** `priest`'s `park` must interoperate with this flag, not run a parallel notion of parking beside it. |
+| `gates.merge.required` / `.acked` | **The land gate.** `enforce-gates.sh` blocks `git push`, direct-to-main `git merge`, and `gh pr merge` while `required && !acked`. Also carries `.acked_at`, `.reason`, `.disclaimer`. |
 
 **`gates.gate_b.passes[]` entries** — `{ n, scope, blockers, required, followups, reopened, self_inflicted, fixed_lines, diff_sha, at }`.
 
@@ -95,12 +234,16 @@ Two fields matter to `priest`:
 
 | Field | Notes |
 |---|---|
-| `assumptions[]` | **Append-only ledger of every consequential call made without a human.** Existing kinds: `thin-cite-decision`, `risk-accepted`. Read by *no hook* — it exists purely to be surfaced to a human at the merge gate or in the PR body. This is `priest`'s primary review input, and where it must record its own decisions. |
-| `clarify_forward_pending` | `{ pending, kind }` — the run is paused waiting for a task owner to answer forwarded questions. Not a dispatcher-answerable state. |
+| `assumptions[]` | **Append-only ledger of every consequential call made without a human.** Existing kinds: `thin-cite-decision`, `risk-accepted`, `auto-approved-ambiguity`. Read by *no hook* — it exists purely to be surfaced to a human at the merge gate or in the PR body. This is `priest`'s primary review input, and where it must record its own decisions (kind `dispatcher-*`). |
+| `clarify_forward_pending` | `{ pending, kind, questions[], at }` — the run is paused waiting for a task owner to answer forwarded questions. **Not a dispatcher-answerable state.** `kind ∈ clarify \| approach` (`clarify` = the Asked bucket was forwarded; `approach` = an approach-selection fold). `questions[]` is `[{ id, text }]` — exactly the phone-answerable payload DESIGN §4 requires, so forward it verbatim rather than re-deriving the questions from prose. |
 
-### Run metrics (informational; gate nothing)
+### Run metrics (gate nothing — but see the `checks[]` caveat above)
 
-`estimate`, `actuals`, `quality`, `checks[]`. Token/time fields are `null` — never `0` — when a measurement could not be taken or was rejected. **Treat `null` as "excluded", never as zero.** `actuals.duration_min` comes from the hook-stamped run clock, and spans that are negative or exceed 12h are rejected to `null`.
+`estimate`, `actuals`, `quality`. Token/time fields are `null` — never `0` — when a measurement could not be taken or was rejected. **Treat `null` as "excluded", never as zero.** `actuals.duration_min` comes from the hook-stamped run clock (`.run-clock.json`), and spans that are negative or exceed 12h are rejected to `null`.
+
+`quality` is a signals panel, not a composite score. `quality.satisfaction` / `.correctness` / `.comment` are the only human-sourced fields in it and are `null` on every run with telemetry off.
+
+**`checks[]` is documented separately above and is not in this category.** It gates nothing for the hooks, which is why it is easy to file here — but it is `priest`'s only structured read of an INCONCLUSIVE AC. Filing it as informational is how a dispatcher ends up detecting a hard stop from transcript prose.
 
 ### Post-PR phase objects
 
@@ -126,6 +269,46 @@ The authoritative table lives in the plugin's SKILL.md ("Yield-point contract").
 | Phase-8 `awaiting-external` / `declared` | external change handed to a human |
 
 And `user-push-prompt`: the single Phase-5 push / PR / hold ask.
+
+### 3.1 Telling a Phase-1 stop apart — the Asked-bucket discriminator
+
+Four different surfaces all present as the **same** state triple:
+
+```
+phase: "define"   approved: false   expected_next_action: "user-approval"
+```
+
+- the clarify **Asked bucket** router (`phase-1-preamble.md:241`) — **never auto-answerable**
+- an **approach-selection fold** — never auto-answerable
+- a **consent / first-run prompt** — should not be seen headless (all fail open), but must not be misread
+- **plan approval** — the one class DESIGN §3 ever auto-decides
+
+Getting this wrong in one direction violates a non-negotiable; in the other it costs a needless escalation. So the rule is **fail-closed**, and it never reads PLAN.md prose or a transcript.
+
+**The Asked bucket itself is not in `STATE.json`.** It is a Phase-1 in-context bucket. Only its *forwarded* form persists, as `clarify_forward_pending`. There is therefore no field to test for "the Asked bucket is non-empty" — the discriminator has to run the other way, on **plan-assembly markers**: a stop is plan approval only if the plan is provably fully assembled, because every earlier surface stops before those markers exist.
+
+**Markers, all mandatory on both branches, all written before the gate:**
+
+| Marker | Guarantee |
+|---|---|
+| `requirements[]` non-empty | Requirements decomposition is `NON-NEGOTIABLE` and mirrored to state (SKILL.md:414). |
+| `history[]` has `define-requirements` with `all_covered: true` | Required `BEFORE presenting the plan for approval` (SKILL.md:420). |
+| `history[]` has `define-disclaimer` | Logged **either way** — a not-warranted disclaimer still writes `{ result: "not-required" }`, explicitly so the call is auditable (`phase-1-preamble.md:485`). This is the last mandatory write before the gate. |
+
+**The rule:**
+
+```
+if clarify_forward_pending.pending          → clarify-forwarded   (escalate; kind + questions[])
+elif NOT all three markers present          → phase1-preapproval  (escalate — assume Asked bucket)
+else                                        → plan-approval       (the judgeable class)
+```
+
+`define-estimate` is deliberately **not** a marker: its step is fail-open ("record the estimate as unavailable and proceed", SKILL.md:508), so its absence does not prove the gate was not reached.
+
+Two consequences to hold onto:
+
+1. **`phase1-preapproval` is a real class, not an error class.** It means "a Phase-1 human surface that is not provably plan approval." It escalates. It is never answered, and it is never silently parked — parking it would drop an under-specified task on the floor.
+2. **A headless spawn hits this immediately.** Step 4a is the one Phase-1 prompt with *no* headless degrade, unlike the telemetry (`:97`), visual-assets (`:105`), first-run-setup (`:89`), docs (`phase-5-handover.md:52`) and release (`phase-9-release.md:55`) asks, which all fail open explicitly. And because both of its branches are the only writers of `clarify_forward_pending`, a headless run that reaches it produces **neither** the router **nor** the marker. The questions exist only in the model's context and, partially, under PLAN.md's Unknowns. This is a genuine limit on unattended intake, not something to route around — and per Rule 0 it may not be fixed by adding a field to the plugin.
 
 ### The Loop rule (the only mid-pipeline exit conditions)
 
@@ -153,6 +336,13 @@ When the loop rule fires, the plugin already:
 - an **unresolved INCONCLUSIVE AC**
 
 Neither is ever auto-approved by the plugin. **`priest` never auto-answers either.** They are what makes optional plan-approval defensible in the first place; a dispatcher that answers them has removed the last thing holding the safety argument up.
+
+Their detection is asymmetric, and worth stating plainly because the asymmetry is easy to miss:
+
+| Hard stop | Detection |
+|---|---|
+| Unresolved INCONCLUSIVE AC | **Structural, but not where you would look.** Latest `history[]` `*-ac` verdict per AC, minus descoped requirements — *not* `checks[]`, which records it as `info`. See §2. |
+| Clarify Asked bucket | **Not directly detectable.** Inferred fail-closed from absent plan-assembly markers. See §3.1. |
 
 ---
 

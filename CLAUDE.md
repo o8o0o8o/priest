@@ -12,7 +12,16 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 
 ## Status
 
-**Design only. No implementation.** Step 1 (shadow mode) has not been built.
+**Step 1 (shadow mode) is built. Read-only — nothing acts on a run.**
+
+- `lib/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
+- `bin/priest-shadow` polls, logs to `decisions.jsonl`, and acts on nothing.
+- `bin/priest-label` records the human's answer as the label.
+- `bash tests/run-all.sh` — 58 tests plus the contract drift check.
+
+Step 1's exit criterion (≥20 decisions over ≥3 surface classes, with your answers recorded alongside) is **not yet met** — check with `bin/priest-shadow --stats`. Nothing from Step 2 onward may be built until it is.
+
+When adding a surface class: add it to `lib/classify.jq`, to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
 
 ## Invariants — these are not preferences
 

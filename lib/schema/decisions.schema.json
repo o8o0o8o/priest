@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/decisions.schema.json",
+  "title": "priest decisions.jsonl row",
+  "description": "One row per decision priest made or would have made. Pinned and versioned on purpose: this log is both the calibration corpus (DESIGN §5) and the ONLY source of human-surface data for the deferred outer loop, because auto-task-plugin's outcomes.jsonl records none and Rule 0 forbids adding it. An outer loop reading a log whose shape drifted mid-corpus finds patterns that are artifacts of the schema change.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "at", "run", "state_path", "state_sig",
+    "surface", "outcome", "reason", "evidence",
+    "confidence", "human", "human_reason",
+    "plugin_version", "plugin_commit", "mode"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Row schema version. Bump on any breaking shape change and never reshape rows in place."
+    },
+    "at": { "type": "string", "format": "date-time" },
+    "run": { "type": "string", "description": "The run's branch — the stable run identity." },
+    "repo": {
+      "type": "string",
+      "description": "The target clone the run lives in. priest polls other repositories, so run identity is (repo, branch) and not branch alone."
+    },
+    "title": { "type": "string", "description": "Cosmetic run label. Never branch on it." },
+    "phase": { "type": "string" },
+    "state_path": { "type": "string" },
+    "state_sig": {
+      "type": "string",
+      "description": "Fingerprint of the routing-relevant state slice. Dedup key: one row per distinct surface, not one per poll."
+    },
+    "surface": {
+      "type": "string",
+      "enum": [
+        "terminal", "crash", "push-prompt",
+        "clarify-forwarded", "merge-gate", "inconclusive-ac",
+        "plan-approval", "phase1-preapproval",
+        "gate-b-self-inflicted", "convergence", "flakiness", "loop-budget-ack",
+        "external-handoff", "release-failure",
+        "docs-ask", "release-ask",
+        "unparseable", "unclassified"
+      ],
+      "description": "The surface class. Routing is deterministic on this, never on a confidence score."
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["answer", "escalate", "park", "policy", "judge", "none"],
+      "description": "What priest did, or would have done. In shadow mode this is the class default; the per-run caps in DESIGN §3 are applied by the caller, which is the only layer that can see priest's own history."
+    },
+    "reason": { "type": "string" },
+    "evidence": {
+      "type": "object",
+      "description": "The state values the classification rested on. Free-shaped per surface — this is what an escalation payload and a later audit are both built from."
+    },
+    "confidence": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Set only for surface=plan-approval, where a judge ran. Usable ONLY as a one-way downgrade of answer→escalate. Never promotes an escalate to an answer, because a stated 0.9 is worth roughly 0.75."
+    },
+    "human": {
+      "type": ["string", "null"],
+      "enum": ["answer", "escalate", "park", "approve", "reject", "descope", null],
+      "description": "The label. What the human actually did at this surface, recorded after the fact by bin/priest-label. null while unlabelled. Agreement is computed over labelled rows only — coverage grows from measured agreement, never from a model's self-report."
+    },
+    "human_reason": { "type": ["string", "null"] },
+    "plugin_version": { "type": "string" },
+    "plugin_commit": {
+      "type": "string",
+      "description": "So a pipeline-level pattern can be attributed to a plugin revision rather than to noise."
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["shadow", "act"],
+      "description": "shadow = logged and nothing done. act = priest actually resumed, parked, or escalated."
+    }
+  }
+}

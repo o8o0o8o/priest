@@ -63,6 +63,12 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 
 Keeping `escalate` and `park` distinct is what stops the notification channel from becoming a muted pager. Abstention is a non-event; a blocked run is not.
 
+**Park needs a reader.** The muted-pager failure has a mirror image: a park pile nobody opens. For three of the park classes — second-`self_inflicted`, convergence, Phase-8 `awaiting-external` — the *plugin's* intent was "ask a person," and `priest` is converting that into "tell nobody." That is defensible only because the run stays visible in the resume list, which means the resume list is load-bearing and needs an owner. So:
+
+- Parking writes the same `decisions.jsonl` row an escalation does, with `outcome: "park"`. A park is logged evidence, not a silent drop.
+- Park interoperates with `gates.loop_budget.park_non_blocking` rather than inventing a parallel notion of parking beside the plugin's own.
+- A **park digest** — periodic, low-urgency, one line per parked run — is a Step-3 deliverable alongside the escalation channel. Not a pager; a list. Without it, "park blocks nobody" quietly becomes "park loses the run."
+
 ### Route on surface class, not on a confidence score
 
 RLHF-trained models are **systematically miscalibrated**: a stated "90% confident" corresponds to roughly 75% actual accuracy, and peak stated confidence often correlates with wrong answers. A rule shaped `if confidence < 0.8: escalate` calibrates on a number that does not mean what it says.
@@ -72,7 +78,7 @@ So the primary router is **deterministic on surface class**, reading fields the 
 | Class | Route | Read from |
 |---|---|---|
 | Turn ended at `auto-continue` (crash) | auto-resume, ≤2 | `expected_next_action` + no `phase` delta |
-| Test flakiness (Loop rule cl. 4) | auto-retry once, then park | TRACE `auto-task:surfaced` clause |
+| Test flakiness (Loop rule cl. 4) | **escalate mid-loop** — see note; auto-retry only once it is recorded at handover | `quality.flaky` (Phase 5 only) |
 | Fix-loop budget ack | auto-grant ≤1, then **park** | `iteration.*`, `gates.loop_budget` |
 | **Second** `self_inflicted` Gate-B pass | **park** — simplify or descope | `gates.gate_b.passes[].self_inflicted` |
 | Convergence (Loop rule cl. 5) | **park** | `passes[].reopened` not decreasing |
@@ -89,7 +95,23 @@ So the primary router is **deterministic on surface class**, reading fields the 
 
 The LLM judge appears in exactly one row that auto-decides (plan approval), and its confidence is used only as a **one-way downgrade**: it may turn an `answer` into an `escalate`, never an `escalate` into an `answer`. That direction is safe under miscalibration; the other is not.
 
+**Two rows in this table looked structural and were not.** Both were caught by building the classifier rather than by reading the schema, which is the argument for having built Step 1 before Step 2:
+
+- *Unresolved INCONCLUSIVE AC* — `checks[]` records it as `result: "info"`, indistinguishable there from an ordinary informational row. The real read is the latest `history[]` `*-ac` verdict per AC, minus descoped requirements. See CONTRACT §2.
+- *Test flakiness* — `quality.flaky` is only assembled at Phase 5, so it is absent exactly when a mid-loop clause-4 surface fires. Mid-loop flakiness is prose-only and therefore escalates.
+
+The pattern in both: a field's *existence* in the schema says nothing about *when it is written*. A router keyed on a field that is populated one phase too late is a router that silently never fires. Every future row added here needs its write-time checked, not just its name.
+
 The second-`self_inflicted` rule is a scar, not a heuristic: two rounds finding a defect in the previous round's fix means simplify or park, never harden harder.
+
+**But it is not yet an evidenced rule, and the one live run available disagrees with it.** `fix/review-loop-too-many-rounds` in the plugin clone reached `self_inflicted: true` at Gate-B passes 2 *and* 3 — the second occurrence, the park trigger — and the human did the opposite: `gates.loop_budget.acked_through: 8`, with a `reason` recording an explicit grant at the round-5 surface, and the run continued to review round 9. n=1, and the policy may well be right. But it means this row is **not** in the same evidentiary position as crash-resume or flakiness-retry, and ROADMAP Step 2 promotes it to *acting* without ever having shadowed it (Step 1's exit criterion — ≥20 decisions over ≥3 classes — does not require covering this one).
+
+Two consequences:
+
+1. Before acting on this row, **read `gates.loop_budget.reason`**. A run a person explicitly chose to continue is not a run to park on the next pass.
+2. Shadow this class specifically before Step 2 promotes it. See ROADMAP Step 1's exit criterion.
+
+The same caution applies to the convergence row for a different reason: clause 5 has *two* loops, and `gates.gate_b.passes[]` covers only one of them. The Phase-4 loop's per-round data is `gates.code_review.rounds[]`. A convergence check that reads only `passes[]` is blind to the longer of the two loops.
 
 ---
 
@@ -125,7 +147,22 @@ Before escalating, log what `priest` **would** have decided. The human's answer 
  "confidence":0.82,"human":"reject","reason":"missed the migration path","at":"..."}
 ```
 
-That yields an empirical agreement rate **per surface class**. A class is promoted from *always-escalate* to *auto-decide* only when measured agreement justifies it — never because the model claims to feel confident. This is the selective-prediction tradeoff stated honestly: declining to answer raises accuracy on what you do answer, at the cost of resolving less automatically, and the tradeoff is only tunable if the uncertainty signal is real.
+That yields an empirical agreement rate **per surface class**.
+
+### `decisions.jsonl` is also the outer loop's only corpus
+
+Not just the agreement tally. This matters for how the row is shaped, so it is settled here rather than at Step 5.
+
+The plugin's `outcomes.jsonl` cannot answer the outer loop's central question. It has **no field recording human surfaces** — no yield count, no acked clauses, no surfaced-clause histogram — and its `escalations` field is a trap: it is `(.effort.history // []) | length`, the count of *effort-tier* escalations (`light`→`standard`→`heavy`), nothing to do with a person being blocked. Rule 0 forbids adding the missing field.
+
+So "where do runs stall on a human" is answerable **only** from this log. Which means:
+
+- **Every** decision writes a row — `answer`, `escalate`, and `park` alike. A park that goes unlogged is a stall that never happened, as far as any later analysis can tell.
+- Rows carry the plugin version and commit, so a pipeline-level pattern can be attributed to a plugin revision rather than to noise.
+- The schema is pinned (`lib/schema/decisions.schema.json`) and versioned. An outer loop reading a log whose shape drifted mid-corpus will find patterns that are artifacts of the schema change.
+- The log lives in this repo, uncommitted. It is per-dispatcher, not per-clone — which answers ROADMAP's open question 4, as `.gitignore` already assumed.
+
+The practical consequence for sequencing: **the outer loop's corpus does not start accumulating until Step 1 ships.** Today's `outcomes.jsonl` holds 2 rows. That pushes "analyze runs and patch the plugin" further out than "after the inner loop is calibrated" — it is gated on a corpus that does not exist yet, and Step 1 is what starts the clock. A class is promoted from *always-escalate* to *auto-decide* only when measured agreement justifies it — never because the model claims to feel confident. This is the selective-prediction tradeoff stated honestly: declining to answer raises accuracy on what you do answer, at the cost of resolving less automatically, and the tradeoff is only tunable if the uncertainty signal is real.
 
 It also makes "no human in almost all cases" measurable rather than aspirational:
 

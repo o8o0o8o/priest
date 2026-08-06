@@ -6,15 +6,29 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 
 ---
 
-## Step 1 — Shadow mode (read-only)
+## Step 1 — Shadow mode (read-only) — **BUILT**
 
-**Build:** a poller over `.auto-task/<branch>/STATE.json` across the clone (shell out to `auto-task-plugin/hooks/auto-task-resume-list.sh` — it is read-only and already enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` yield, classify the surface, compute what `priest` *would* answer, and append to `decisions.jsonl`. Then do nothing.
+**Built:** a poller over `.auto-task/<branch>/STATE.json` across a target clone (shells out to `auto-task-plugin/hooks/auto-task-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
+
+```
+lib/classify.jq       the classifier — pure, fails closed to escalate
+bin/priest-shadow     poll, classify, log, act on nothing
+bin/priest-label      record the human's answer as the label
+tests/run-all.sh      58 tests + the contract drift check
+```
+
+Two things learned in the building that were not in the design:
+
+- **The enumerator is cwd-relative.** It scans the clone it is *invoked from*, so a target is always explicit (`--repo`). Polling from `priest`'s own directory finds zero runs and reports it as "nothing pending" — the wrong kind of silence.
+- **Run identity is `(repo, branch)`, not `branch`.** `priest` polls other repositories; a branch name is not unique across clones.
 
 You keep answering the gates yourself. During shadow, **you are the escalation path** — no notification channel is needed, which is why this step is cheap.
 
-**Exit criterion:** ≥20 logged decisions across ≥3 surface classes, with your actual answers recorded alongside. Enough to compute a first agreement rate.
+**Exit criterion:** ≥20 logged decisions across ≥3 surface classes, with your actual answers recorded alongside (`bin/priest-shadow --stats` reports progress). Enough to compute a first agreement rate.
 
-**Risk:** none. It cannot affect a run even when its decisions are wrong.
+**Added to the exit criterion:** the sample must include the classes Step 2 is about to *act* on — specifically `gate-b-self-inflicted` and `convergence`. Both are listed in DESIGN §3 as needing no judgment, and neither has been shadowed. The very first real classification this poller produced was a `gate-b-self-inflicted` park on a run whose human had explicitly granted a bounded continuation — a disagreement, on n=1. A class Step 2 promotes to acting without shadow evidence is not a mechanical class, it is an unmeasured one.
+
+**Risk:** none, and it is tested rather than asserted: `tests/shadow.test.sh` checksums a fixture clone before and after a poll and fails if a single byte moved.
 
 ---
 
@@ -22,13 +36,23 @@ You keep answering the gates yourself. During shadow, **you are the escalation p
 
 **Build:** the resume loop (DESIGN §1) wired to act on the classes that need no judgment:
 
-- crash resume (`phase:auto-continue`), ≤2
-- flakiness retry, ×1
-- fix-loop budget ack, ≤1 then park
-- second-`self_inflicted` park
-- convergence park
+- crash resume (`crash`), ≤2
+- fix-loop budget ack (`loop-budget-ack`), ≤1 then park
+- second-`self_inflicted` park (`gate-b-self-inflicted`)
+- convergence park (`convergence`)
 
 All deterministic, all reversible, no LLM in the path. Plus `flock`, `timeout`, resume cap, cost cap.
+
+**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `auto-task:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
+
+Reviving it as an acting class needs a structured mid-loop signal that does not exist today, and Rule 0 forbids asking the plugin for one.
+
+The classifier already emits all five. What Step 2 adds is the **caps**, which shadow mode deliberately does not apply: "≤2", "×1", "≤1 then park" are counted across invocations, so they need `decisions.jsonl` as state, not just as a log. `lib/classify.jq` emits the class default and says so.
+
+Two corrections to carry in from Step 1:
+
+- Read `gates.loop_budget.reason` before acting on a park class. A run a human explicitly granted a bounded continuation on is not a run to park on the next pass.
+- Convergence must read **both** loops. `gates.gate_b.passes[]` is the Gate-B loop; `gates.code_review.rounds[]` is the Phase-4 loop and is usually the longer one. The classifier does; a hand-rolled check would likely not.
 
 **Exit criterion:** a week of runs where every intervention was correct and no run was lost or corrupted.
 
@@ -76,7 +100,11 @@ It is a genuinely good idea and it is *not* next. A dispatcher that has not yet 
 
 ## Open questions
 
-- **Task intake.** `priest` currently assumes runs exist. Where do they come from — manual invocation, or the board adapter from `auto-task-plugin`'s `AUTONOMOUS-MODE.md` Phase A? The escalation-rate health signal (>40% = intake problem) only becomes actionable once intake is owned.
+- **Task intake — and one blocker inside it.** `priest` currently assumes runs exist; it resumes, it does not spawn. Where runs come from is still open, but the option this document used to name is gone: **`auto-task-plugin` has no `AUTONOMOUS-MODE.md`**, in `main` or in deleted history, so there is no board adapter to reuse. Intake is unbuilt on both sides.
+
+  The blocker to solve first is not the adapter, it is Phase 1. The plugin fails open on every headless prompt — first-run setup, telemetry, visual assets, the Phase-5 docs ask, the Phase-9 release ask — **except** the clarify router (`phase-1-preamble.md:241`, "ALWAYS FIRST, MANDATORY"). Both of its branches are the only writers of `clarify_forward_pending`, so a headless run that reaches it produces neither the router nor the marker, and the questions survive only in the model's context. CONTRACT §3.1's fail-closed inference detects *that a stop happened*; it cannot recover *what was asked*. Per Rule 0 this may not be fixed by adding a plugin field.
+
+  The escalation-rate health signal (>40% = intake problem) only becomes actionable once intake is owned.
 - **Which model judges.** Different family is the textbook answer for self-preference bias; different-model-same-family is the practical floor. Needs a decision before Step 4.
-- **Queue policy.** One run at a time, or N in parallel across worktrees? Affects the cost cap and the `flock` granularity.
-- **Where the calibration log lives.** In this repo, or next to the clone-wide `outcomes.jsonl`? It is per-dispatcher, not per-clone, which argues for here.
+- **Queue policy.** One run at a time, or N in parallel across worktrees? Affects the cost cap and the `flock` granularity. Note that `--repo` is repeatable, so the poller is already multi-clone; only the *acting* loop needs the decision.
+- ~~**Where the calibration log lives.**~~ **Settled:** in this repo, uncommitted, at `decisions.jsonl`, shaped by `lib/schema/decisions.schema.json`. It is per-dispatcher, not per-clone — and it is also the outer loop's only corpus, because the plugin's ledger records no human surfaces at all (DESIGN §5).

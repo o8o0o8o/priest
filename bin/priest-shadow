@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# priest-shadow — ROADMAP Step 1. Read-only.
+#
+# Enumerates every auto-task run on the clone, classifies each one that is
+# sitting at a human surface, computes what priest WOULD decide, appends that to
+# decisions.jsonl — and then does nothing.
+#
+# THE READ-ONLY GUARANTEE, stated so it can be checked rather than trusted:
+#   - the only file this script writes is its own log (--log, default
+#     ./decisions.jsonl in the priest repo)
+#   - it never writes inside .auto-task/<branch>/, never invokes `claude`,
+#     never runs git write commands, never resumes a run
+#   - the one plugin script it executes is hooks/auto-task-resume-list.sh, which
+#     is documented read-only and exits 0 always (CONTRACT §1)
+#
+# Step 1 cannot affect a run even when its decisions are wrong. That is the whole
+# point of the step, and it is why the exit criterion is about the log's contents
+# rather than about anything happening to a run.
+#
+# Usage:
+#   priest-shadow --repo <path>   clone to poll; repeatable; defaults to $PWD
+#   priest-shadow --dry-run       classify and print; write nothing
+#   priest-shadow --json          emit the classification rows to stdout too
+#   priest-shadow --log <path>    override the log location
+#   priest-shadow --stats         summarise the existing log and exit
+#
+# --repo is not optional in practice. The plugin's enumerator scans the clone it
+# is INVOKED FROM, so polling from priest's own directory finds zero runs — which
+# reads as "nothing pending" rather than as "wrong target".
+#
+# Exit: 0 always on a successful poll (an unreadable run is a logged row, not a
+#       crash), 1 on a usage or dependency error.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+REPO="$(priest_repo_root)"
+CLASSIFY="$REPO/lib/classify.jq"
+LOG="$REPO/decisions.jsonl"
+DRY=0; EMIT=0; STATS=0
+TARGETS=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1 ;;
+    --json)    EMIT=1 ;;
+    --stats)   STATS=1 ;;
+    --log)     shift; LOG="${1:-}"; [ -n "$LOG" ] || priest_die "--log needs a path" ;;
+    --repo)    shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
+               [ -d "$1" ] || priest_die "--repo is not a directory: $1"
+               TARGETS+=( "$( cd "$1" && pwd )" ) ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)         priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
+
+priest_require jq shasum
+[ -f "$CLASSIFY" ] || priest_die "classifier not found: $CLASSIFY"
+
+# ---------------------------------------------------------------------------
+# --stats — what the exit criterion is measured against.
+# ---------------------------------------------------------------------------
+if [ "$STATS" -eq 1 ]; then
+  [ -f "$LOG" ] || { printf 'no log yet: %s\n' "$LOG"; exit 0; }
+  jq -s -r '
+    # A decision is a row where priest committed to a route. `unparseable` is a
+    # read failure, not a decision, and must not inflate progress toward an exit
+    # criterion that is about decisions.
+    map(select(.surface != "terminal" and .surface != "unparseable")) as $d
+    # `judge` rows are unscorable in shadow: the judge is Step 4, so there is no
+    # recommendation to compare the label against. Counting them as disagreements
+    # (outcome "judge" can never equal any label) would report 0% agreement on the
+    # one class Step 4 promotion is gated on. Held out, and reported separately.
+    | ($d | map(select(.outcome != "judge"))) as $scorable
+    | ($scorable | map(select(.human != null))) as $labelled
+    | ($labelled | map(select(.human == .outcome))) as $agree
+    | ($d | map(select(.outcome == "judge" and .human != null))) as $judge_labelled
+    | "decisions       : \($d | length)",
+      "surface classes : \($d | map(.surface) | unique | length)",
+      "labelled        : \($labelled | length) of \($scorable | length) scorable",
+      (if ($labelled | length) > 0
+       then "agreement       : \($agree | length)/\($labelled | length) (\((($agree | length) * 100 / ($labelled | length)) | floor)%)"
+       else "agreement       : n/a — no human labels recorded yet" end),
+      (if ($judge_labelled | length) > 0
+       then "held out        : \($judge_labelled | length) judge row(s) — unscorable until Step 4 records a recommendation"
+       else empty end),
+      "",
+      "exit criterion  : >=20 decisions across >=3 classes with human answers recorded",
+      (if ($d | length) >= 20
+          and ($d | map(.surface) | unique | length) >= 3
+          and ($labelled | length) >= 20
+       then "STATUS          : met" else "STATUS          : not met" end),
+      "",
+      "by surface:",
+      (if ($d | length) == 0 then "  (none)"
+       else ($d | group_by(.surface)[] | "  \(.[0].surface): \(length) (\(.[0].outcome))") end),
+      (if (map(select(.surface == "unparseable")) | length) > 0
+       then "", "unreadable runs : \(map(select(.surface == "unparseable")) | length) (excluded from the counts above)"
+       else empty end)
+  ' "$LOG"
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Poll.
+# ---------------------------------------------------------------------------
+PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
+PLUGIN_VERSION="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
+PLUGIN_COMMIT="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+# Signatures already in the log — a surface is recorded once, not once per poll.
+SEEN=""
+if [ -f "$LOG" ]; then
+  SEEN="$(jq -r '.state_sig // empty' "$LOG" 2>/dev/null | sort -u)"
+fi
+
+RUNS="$(
+  for t in "${TARGETS[@]}"; do
+    priest_enumerate_runs "$t" | jq -c --arg repo "$t" '[ .[] | . + {priest_repo: $repo} ]' 2>/dev/null
+  done | jq -s -c 'add // []'
+)"
+total=0; considered=0; appended=0; skipped=0; newrows=0
+
+# IFS is the unit separator, NOT a tab. Tab is IFS *whitespace*, so bash collapses
+# runs of it and an empty `phase` or `title` would shift every later field left —
+# silently emptying `repo`, which is half of run identity. A non-whitespace IFS
+# preserves empty fields. \037 is the same separator the plugin's own table path
+# uses, and the jq below strips it (plus newlines) from the values.
+while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
+  [ -n "${state_path:-}" ] || continue
+  total=$((total + 1))
+
+  # A degraded row from the enumerator: state truncated or unparseable. Park and
+  # surface the path. Never read as terminal — that is how a fail-open enumerator
+  # would otherwise turn a broken run into "nothing pending".
+  if [ "$parse_ok" != "true" ] || [ ! -f "$state_path" ]; then
+    considered=$((considered + 1))
+    # A broken run stays broken across polls, so it dedups on identity rather
+    # than on a state fingerprint it has no readable state to produce.
+    sig="unparseable:$repo:$branch"
+    case $'\n'"$SEEN"$'\n' in
+      *$'\n'"$sig"$'\n'*) skipped=$((skipped + 1)); continue ;;
+    esac
+    row="$(jq -n -c \
+      --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg repo "$repo" \
+      --arg sig "$sig" \
+      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" \
+      '{schema:1, at:$at, run:$branch, repo:$repo, state_path:$sp,
+        state_sig:$sig,
+        surface:"unparseable", outcome:"park",
+        reason:"State file missing or unparseable — unclassifiable, and explicitly not terminal.",
+        evidence:{}, confidence:null, human:null, human_reason:null,
+        plugin_version:$pv, plugin_commit:$pc, mode:"shadow"}')"
+  else
+    ena="$(jq -r '.expected_next_action // "null"' "$state_path" 2>/dev/null || printf 'null')"
+    # Only human surfaces and crashes are decisions. A healthy mid-pipeline run
+    # (auto-continue while the turn is still alive) is not a surface — but this
+    # poller cannot see whether a turn is live, so auto-continue is recorded and
+    # the crash cap is the caller's job in Step 2.
+    case "$ena" in
+      user-approval|user-push-prompt|auto-continue) ;;
+      *) skipped=$((skipped + 1)); continue ;;
+    esac
+
+    tier="$(jq -r '.effort.tier // "standard"' "$state_path" 2>/dev/null || printf 'standard')"
+    cap="$(priest_tier_cap "$tier")"
+    sig="$(priest_state_signature "$state_path")"
+
+    cls="$(jq --argjson cap "${cap:-4}" -f "$CLASSIFY" "$state_path" 2>/dev/null)"
+    if [ -z "$cls" ]; then
+      cls='{"surface":"unclassified","outcome":"escalate","reason":"Classifier could not evaluate this state.","evidence":{}}'
+    fi
+
+    # `terminal` is not a decision — drop it rather than log a no-op row.
+    if [ "$(printf '%s' "$cls" | jq -r '.surface')" = "terminal" ]; then
+      skipped=$((skipped + 1)); continue
+    fi
+
+    considered=$((considered + 1))
+
+    case $'\n'"$SEEN"$'\n' in
+      *$'\n'"$sig"$'\n'*) skipped=$((skipped + 1)); continue ;;
+    esac
+
+    row="$(printf '%s' "$cls" | jq -c \
+      --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg sig "$sig" \
+      --arg title "$title" --arg phase "$phase" --arg repo "$repo" \
+      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" \
+      '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
+        state_path:$sp, state_sig:$sig,
+        surface:.surface, outcome:.outcome, reason:.reason, evidence:.evidence,
+        confidence:null, human:null, human_reason:null,
+        plugin_version:$pv, plugin_commit:$pc, mode:"shadow"}')"
+  fi
+
+  [ "$EMIT" -eq 1 ] && printf '%s\n' "$row"
+  newrows=$((newrows + 1))
+  if [ "$DRY" -eq 0 ]; then
+    printf '%s\n' "$row" >> "$LOG"
+    appended=$((appended + 1))
+  fi
+  SEEN="$SEEN"$'\n'"$(printf '%s' "$row" | jq -r '.state_sig')"
+done < <(printf '%s' "$RUNS" | jq -r '
+  .[] | [ (.state_path // ""), (.branch // "unknown"),
+          (.parse_ok | tostring), (.phase // ""), (.title // ""),
+          (.priest_repo // "") ]
+  | map(gsub("[\r\n\u001f]"; " ")) | join("\u001f")')
+
+if [ "$DRY" -eq 1 ]; then
+  printf 'priest-shadow (dry run): %d run(s) seen, %d at a surface, %d new — wrote nothing\n' \
+    "$total" "$considered" "$newrows" >&2
+else
+  printf 'priest-shadow: %d run(s) seen, %d at a surface, %d new row(s) → %s\n' \
+    "$total" "$considered" "$appended" "$LOG" >&2
+fi
+exit 0
