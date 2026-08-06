@@ -302,6 +302,19 @@ That records what you would have decided, per surface class. It is how coverage
 grows from measured agreement instead of from anyone's self-report — including
 yours.
 
+**Run it HERE, at the surface, before you resume the run — not once at the end.**
+`priest-shadow` is a point-in-time sampler: it enumerates runs, classifies whatever
+state they are in *right now*, and writes a row only for a run that is **currently
+sitting at a surface**. It cannot reconstruct a surface that has been passed. A run
+you drove to completion and only then sampled reports `0 at a surface, 0 new rows`
+and logs **nothing** — every decision you made is lost to calibration, even though
+the run's own `assumptions[]` still has them.
+
+Observed 2026-08-06: a run decided at eight surfaces, sampled once in Phase 3,
+contributed zero rows; `priest-analyze` then correctly printed *"no logged decisions
+for this run"*. Step 2f is inside the 2a→2g loop for this reason — it fires once per
+decision, not once per run.
+
 ### 2g. Repeat
 
 Back to 2a until the run is terminal, parked, or escalated. An escalation blocks
@@ -450,13 +463,45 @@ and mean it.
 "seems obviously right" is not approval either. A `dispatcher-only` suggestion needs
 its label restated in the approval question, so nobody agrees to one by momentum.
 
-### Close with the two open decisions
+### Offer to send — telemetry is a command, and nobody runs it by accident
+
+`bin/priest-send` is deliberately **not** a hook: priest ships none, and telemetry is
+exactly the convenience that gets quietly wired to an automatic trigger (GOALS L8,
+enforced by `tests/no-silent-invocation.test.sh`). But "manual" became "never" —
+Phase 3 used to name `priest-analyze` and `priest-shadow` and stop, so a
+by-the-book run sent nothing, every time, and the dashboard silently aged.
+
+So: **check whether an endpoint is configured, and if one is, offer the send.**
+
+```bash
+bin/priest-send --repo <clone> --run <branch> --dry-run     # show the payload first
+```
+
+Three things make this an ask, never a default:
+
+- **The payload is not anonymous.** It carries repo paths, branch names, task titles
+  and human free text. That is deliberate — a reading is only reviewable if you can
+  see which run it came from — but it means the user consents each time.
+- **Show what it will send** before sending it. `--dry-run` mutates nothing.
+- **Report the result honestly.** `priest-send` is *not* fail-open, unlike auto-task's
+  sender: a person typed it, so a failure must surface rather than be swallowed. A
+  stale dashboard read as a current one is the failure this prevents.
+
+If no endpoint is configured, say so in one line and move on — do not offer to
+configure one uninvited.
+
+Note what the send can and cannot recover: the **run envelope** is rebuilt from
+`STATE.json`, so it survives a terminal run. The per-surface **decision rows** do
+not — those had to be logged at 2f, while each surface was live.
+
+### Close with the open decisions
 
 End Phase 3 by naming exactly what is waiting on the user, in one short block:
 
 1. **The push decision**, if it is still open — and if `priest-policy get push`
    returned `ask`, say that a standing answer exists and give the command.
 2. **Which suggestions to apply**, if any.
+3. **Whether to send**, if an endpoint is configured and you have not already asked.
 
 Nothing else. Do not re-summarise the run.
 

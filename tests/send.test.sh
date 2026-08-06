@@ -37,6 +37,32 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 CLONE="$TMP/target"; LOG="$TMP/decisions.jsonl"; CFG="$TMP/config"
 
+# Resolve the plugin BEFORE isolating the config root, and pin it explicitly.
+#
+# CLAUDE_CONFIG_DIR is not only where telemetry.json lives — priest_plugin_root()
+# probes `$CLAUDE_CONFIG_DIR/plugins/{marketplaces,cache}/auto-task-plugin` too.
+# Repointing it at a temp dir therefore hid the enumerator as a side effect, so
+# priest_enumerate_runs died, every run envelope came back empty, and 37 of this
+# suite's assertions failed for a reason that had nothing to do with what they
+# test. Pin PRIEST_PLUGIN_ROOT (probe 1, ahead of the config-dir probes) so the
+# isolation still protects the real telemetry config without blinding discovery.
+#
+# The REAL enumerator is used deliberately rather than a stub: this suite exists
+# partly to catch a path that moved (see note 2 in the header), and a hand-written
+# fake would validate priest against the fake instead of against the plugin (R21).
+if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
+  for c in "$REPO/../auto-task-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/auto-task-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin"; do
+    [ -f "$c/hooks/auto-task-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
+  done
+fi
+if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
+  echo "SKIP: auto-task-plugin not installed — the run-envelope cases need its enumerator"
+  exit 0
+fi
+export PRIEST_PLUGIN_ROOT
+
 # Isolated config root, so the test can neither read nor write the real one.
 export CLAUDE_CONFIG_DIR="$CFG"
 mkdir -p "$CFG/priest"
@@ -226,7 +252,35 @@ fr="$(send --repo "$CLONE" --run feat/full --final-review sign-off \
 check "final_review_verdict is carried" "$(printf '%s' "$fr" | jq -c .final_review_verdict)" '"sign-off"'
 check "final_review_summary is carried" "$(printf '%s' "$fr" | jq -c .final_review_summary)" '"reads like the ask"'
 
-# --- 7. it writes nothing into the run -----------------------------------
+# --- 7. an envelope that cannot be built is an ERROR, never an empty array ---
+# The regression this suite could not previously catch, because it was itself the
+# victim of it. priest_enumerate_runs dies inside a command substitution, which
+# kills the subshell and not the script; collect_runs' caller then folded that
+# into `RUNS_JSON='[]'` and exited 0. Net effect: a user who passed --repo/--run
+# got a payload with no runs, no error, and a dashboard that silently stopped
+# gaining rows. priest-send is explicitly NOT fail-open (see its header) — a
+# person typed it, so a failure has to surface.
+out="$(PRIEST_PLUGIN_ROOT="$TMP/nonexistent" send --repo "$CLONE" --run feat/full --dry-run 2>&1)"; rc=$?
+check "an unlocatable plugin fails the send" "$rc" "1"
+case "$out" in
+  *"cannot enumerate runs"*) ok "the failure names enumeration as the cause" ;;
+  *) bad "unlocatable-plugin failure unclear: $out" ;;
+esac
+case "$out" in
+  *'"runs": []'*|*'"runs":[]'*) bad "emitted a runs-less payload instead of failing" ;;
+  *) ok "no runs-less payload was emitted" ;;
+esac
+
+# A --run that matches nothing is the same class of mistake: a typo'd branch must
+# not read as "that run had nothing to report".
+out="$(send --repo "$CLONE" --run feat/does-not-exist --dry-run 2>&1)"; rc=$?
+check "an unmatched --run fails the send" "$rc" "1"
+case "$out" in
+  *"no run 'feat/does-not-exist'"*) ok "the failure names the missing run" ;;
+  *) bad "unmatched-run failure unclear: $out" ;;
+esac
+
+# --- 8. it writes nothing into the run -----------------------------------
 # The read-only guarantee, tested rather than documented — same argument as
 # tests/shadow.test.sh: this is the entire risk case for pointing a sender at a
 # live clone.

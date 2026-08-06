@@ -244,7 +244,12 @@ run_envelope() { # <repo> <state_path>
         requirements_at_approval: $approval.requirements,
         acs_at_approval: $approval.acs,
         requirements_total: ($reqs | length),
-        requirements_satisfied: ($reqs | map(select(.status == "satisfied")) | length),
+        # "done" is the value the adapter actually writes — auto-task'"'"'s schema is
+        # pending|done|dropped, and its own hooks/requirements-coverage.sh treats
+        # "done" as complete. Matching only "satisfied" reported 0 satisfied on
+        # every auto-task run ever sent, including fully-complete ones. "satisfied"
+        # stays accepted so an adapter using that vocabulary is not broken by the fix.
+        requirements_satisfied: ($reqs | map(select(.status == "done" or .status == "satisfied")) | length),
         requirements_dropped: ($reqs | map(select(.status == "dropped")) | length),
         acs_total: ([ $reqs[] | (.covered_by_acs // [])[] ] | unique | length),
         drift_events: ((.history // []) | map(select(.result == "drift")) | length),
@@ -273,8 +278,21 @@ run_envelope() { # <repo> <state_path>
 collect_runs() {
   local repo runs state
   for repo in "${REPOS[@]}"; do
-    runs="$(priest_enumerate_runs "$repo")"
+    # priest_enumerate_runs dies if the plugin cannot be located. That die happens
+    # inside a command substitution, so it kills the subshell and NOT this script —
+    # which used to leave `runs` empty and produce a payload with `runs: []` while
+    # exiting 0. A user who passed --repo/--run asked for envelopes; shipping none
+    # and saying nothing is precisely the "read a stale dashboard as a current one"
+    # failure this tool refuses to fail open on. So check it explicitly.
+    runs="$(priest_enumerate_runs "$repo")" || priest_die \
+      "cannot enumerate runs in $repo — auto-task-plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+    case "$runs" in
+      '') priest_die "cannot enumerate runs in $repo — enumerator returned nothing (set PRIEST_PLUGIN_ROOT)" ;;
+    esac
     [ -n "$RUN" ] && runs="$(printf '%s' "$runs" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
+    if [ -n "$RUN" ] && [ "$(printf '%s' "$runs" | jq 'length')" -eq 0 ]; then
+      priest_die "no run '$RUN' in $repo"
+    fi
     printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r state; do
       [ -f "$state" ] || continue
       run_envelope "$repo" "$state"
@@ -285,7 +303,12 @@ collect_runs() {
 DECISIONS="$(jq -s '.' "$LOG" 2>/dev/null)" || priest_die "cannot parse $LOG"
 RUNS_JSON='[]'
 if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
-  RUNS_JSON="$(collect_runs | jq -s '.' 2>/dev/null)" || RUNS_JSON='[]'
+  # Do NOT collapse a failure here into an empty array. collect_runs dies with a
+  # reason when the plugin is unlocatable or the named run is absent; the old
+  # `|| RUNS_JSON='[]'` swallowed that and sent a runs-less payload with exit 0.
+  runs_raw="$(collect_runs)" || exit 1
+  RUNS_JSON="$(printf '%s' "$runs_raw" | jq -s '.' 2>/dev/null)" \
+    || priest_die "cannot assemble run envelopes from $repo"
   [ -n "$RUNS_JSON" ] || RUNS_JSON='[]'
 fi
 
