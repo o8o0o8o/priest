@@ -1,0 +1,38 @@
+# priest — working instructions
+
+`priest` is an **optional caller/dispatcher** for `auto-task-plugin`. It drives `/auto-task` runs headlessly, answers the gates a human would answer, and escalates to a real human when its policy says it must.
+
+## Read before writing any code
+
+1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `auto-task-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
+2. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
+3. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order. Steps are gated on evidence, not on the previous step existing.
+
+Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
+
+## Status
+
+**Design only. No implementation.** Step 1 (shadow mode) has not been built.
+
+## Invariants — these are not preferences
+
+- **Never ack the merge gate** (`gates.merge`). Irreversibility stays human. Not a later step; never.
+- **Never auto-answer** a non-empty clarify **Asked bucket** or an **unresolved INCONCLUSIVE AC**. Those two hard stops survive even the plugin's own `autonomous` mode; they are what makes optional plan-approval defensible.
+- **Never edit a run's source files or `STATE.json` from outside the run.** It breaks `gates.code_review.reviewed_diff_sha`, the single-commit rule, and Gate B's `verified_diff_sha` boundary. Fixes are applied by *resuming the run with a directive* — that is the only mechanism.
+- **Never flip `autonomy` to `autonomous`** to dodge a gate `priest` doesn't want to answer. Declining to answer is `park`.
+- **Never let a timeout stand in for an approval.** A timed-out escalation degrades to `park`. Silence is not consent.
+- **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
+- **`auto-task-plugin` must never be made to depend on `priest`.** A field added to the plugin "for the dispatcher" is a design smell. If something is unreadable, read something else — or propose the addition on its own independent merits.
+
+## Design principles
+
+- **Route on surface class, not on a confidence score.** Model confidence is systematically miscalibrated; a stated 0.9 is worth roughly 0.75. Confidence may only downgrade an `answer` to an `escalate`, never the reverse.
+- **`escalate` ≠ `park`.** Escalate blocks a human now; park blocks nobody. Conflating them produces a pager everyone mutes.
+- **An escalation blocks a run, never the queue.**
+- **Every decision made in a human's place lands in `assumptions[]`** so the human at the merge gate still sees it. Anything less breaks the plugin's invariant that optional plan-approval never means silently decided.
+- **Log the would-be decision before escalating.** The human's answer is the label. Coverage grows from measured agreement, never from a model's self-report.
+- **Structured state in, never transcript prose.** `expected_next_action`, `gates.*`, `assumptions[]` are the inputs.
+
+## Commit conventions
+
+Conventional commits. Never add `Co-Authored-By: Claude`, a "Generated with Claude Code" line, or any other AI-attribution marker to a commit message or PR body.

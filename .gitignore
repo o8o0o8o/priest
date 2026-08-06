@@ -1,0 +1,10 @@
+# dispatcher runtime output — per-machine, never committed
+decisions.jsonl
+*.log
+.priest/
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+*.swp
