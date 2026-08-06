@@ -1,0 +1,258 @@
+# Goals
+
+What `priest` is for, stated so each goal can be checked rather than believed.
+
+**DRAFT — for review.** Rules come after these are agreed.
+
+---
+
+## The one-line goal
+
+> Guarantee that work driven through a plugin workflow is **reliable and
+> trustworthy**, and surface any run where that is in doubt.
+
+`priest` does not do the work and cannot make it better — the workflow does the
+work. What `priest` adds is **verification of the workflow's own claims** and
+**detection of runs going wrong**. Every goal below is one of those two.
+
+## The governing principle — speak only when spoken to
+
+> **`priest` acts only when the workflow yields, and analyses only after the run is
+> over. It never intervenes in between.**
+
+Two modes, and nothing lives outside them:
+
+| Mode | When | What `priest` may do |
+|---|---|---|
+| **Participate** | the workflow has stopped at one of its own documented yield points and is waiting | answer · escalate · park. Nothing else. |
+| **Post-mortem** | the run has reached a terminal state | analyse · detect abnormalities · suggest · apply on approval |
+
+**There is no third mode.** A run that is working is left alone — no matter what
+the round count, the token spend, or a detector says. `priest` does not stop a
+healthy run, redirect it, correct its course, or edit anything it is using.
+
+Why the line sits exactly there:
+
+- **A yield is an invitation.** The workflow set `expected_next_action` and stopped;
+  answering is participating in a protocol it opened, not interrupting it.
+- **Anything else is interference,** and interference mid-run destroys the run's own
+  evidence. Edit what a gate already reviewed and `reviewed_diff_sha` goes stale
+  under a passed gate. Redirect the work and a bad outcome becomes unattributable —
+  was it the task, or the intervention?
+- **Nothing being detected is urgent.** Every abnormality in section B is still true
+  ten minutes later, at the end, where it can be judged against the outcome instead
+  of guessed at mid-flight.
+
+**The cost, stated plainly:** a runaway run burns to completion before anyone hears
+about it. Post-mortem detection cannot prevent the waste it measures — it can only
+stop the *next* run from repeating it. That is the trade being made deliberately,
+and the alternative was worse: a dispatcher that halts runs on a threshold it has
+no evidence for.
+
+One case that looks like an exception and is not: **a crashed run.** A turn that
+ended while `expected_next_action` still said `auto-continue` has not finished —
+the run's own recorded intent is "keep going". Resuming it honours that intent
+rather than overriding it, so it is participation, not interference.
+
+## A note on what "value" can mean here
+
+The request behind G4 was "too many tokens for too little value". **Value is not
+measurable from run state**, and pretending otherwise would produce a detector
+that fires on exactly the wrong runs — a three-line fix to a race condition is the
+highest-value change in this repo, and it looks identical to a wasted run by every
+available metric.
+
+So none of the goals below claim to measure value. They measure **cost against the
+run's own predictions** and **cost against work done**, and each one names what it
+gets wrong. A ratio that flags a run is a reason to look, never a verdict.
+
+---
+
+## A. What `priest` guarantees
+
+| # | Goal | Checked by |
+|---|---|---|
+| **G1** | **No gate passes on evidence that isn't there.** A `passed: true` flag with an empty or unparseable `evidence` field is a claim, not a result. | every `gates.*.passed` has non-empty `evidence`; `gates.code_review.tool == "skill:auto-task-code-review"` |
+| **G2** | **Nothing consequential is decided invisibly.** Every call `priest` makes in a human's place appears in the run's own ledger *and* in the final report. | count(decisions priest made) == count(`assumptions[]` with `dispatcher-*`) == count of items in the report's "decided without you" |
+| **G3** | **The run's completion claim is true.** "Done" means every requirement is satisfied or explicitly descoped — not that the loop stopped. | `requirements[]` all `satisfied` or `dropped`; no unresolved INCONCLUSIVE AC; nothing owed in `external`/`merge` |
+| **G4** | **Reviewed evidence matches the reviewed code.** A gate that passed against an older diff has not reviewed what is about to land. | `gates.code_review.reviewed_diff_sha` and `gates.gate_b.verified_diff_sha` still match the working diff |
+| **G5** | **`priest` abstains rather than guesses.** A surface it cannot name, it escalates. A signal it cannot read, it escalates. | classifier fails closed to `escalate`; `unclassified` is a real route, not an error |
+| **G6** | **`priest` is measurably right, not confidently right.** Coverage grows from agreement measured per surface class, never from a stated confidence. | `decisions.jsonl` agreement per class; confidence may only downgrade `answer`→`escalate` |
+
+## B. What `priest` detects
+
+**All of these are post-mortem.** None stops a run. They are read after the run is
+terminal, judged against its outcome, and reported.
+
+The availability column still matters, but for a narrower reason than before: a
+field written at Phase 5 is fine for a post-mortem detector and useless for
+anything else. Three defects this week came from routing on a field written too
+late — post-mortem makes that class of mistake mostly harmless, which is a real
+simplification, not just a restriction.
+
+| # | Abnormality | Signal | Available |
+|---|---|---|---|
+| **D1** | **Loops that aren't converging** — rounds spent without the finding count falling | `gates.code_review.rounds[].reopened`, `gates.gate_b.passes[].reopened` | ✅ live, per round |
+| **D2** | **Fixes becoming the defect source** — a pass finding defects inside an earlier pass's fix | `gates.gate_b.passes[].self_inflicted` (content-addressed, ≥2 is the signal) | ✅ live |
+| **D3** | **Long loops with nothing to show** — many rounds, few real findings | round count vs `reopened` sum vs `blockers` sum | ✅ live |
+| **D4** | **Findings deferred in bulk** — individually defensible, collectively a pattern | `gates.code_review.deferred[]` length + labels | ✅ live |
+| **D5** | **Follow-up debt** — work pushed out of scope to let the run finish | `followups[]` length and growth rate | ✅ live |
+| **D6** | **Cost far past the run's own estimate** | `actuals.tokens_output` / `estimate.tokens_output` (never `tokens_total` — it is cache-dominated) | ✅ Phase 5 — which is when we read it |
+| **D7** | **Cost per unit of change** — output tokens per changed line / per AC satisfied | `actuals.*`, `quality.diff`, `requirements[]` | ✅ Phase 5 |
+| **D7b** | **One skill dominating the spend** — e.g. review burning several × implement | `token-usage.sh` `tokens_by_skill`, read once at the end | ✅ Phase 5 |
+| **D8** | **Scope drift** — the run ended up doing something other than what was approved | `requirements[].status == "dropped"` count, diff LOC vs plan, loop-rule clause 2 surfaces | 🟡 partial — descopes are live, drift is inferred |
+| **D9** | **Crashed rather than yielded** — the turn ended while state still said `auto-continue` | `expected_next_action`, observed directly when control returns | ✅ — see the note below |
+| **D10** | **Effort tier escalation** — the run needed more than it was scoped for | `effort.history[]` length (this is the ledger's misleadingly-named `escalations`) | ✅ live |
+| **D11** | ~~Gate re-opened after passing~~ | would need per-poll history | ❌ **out.** Post-mortem sees one final state, not transitions. Dropped rather than left as aspiration. |
+| **D12** | **Repeat failure across runs** — the same class of stall recurring | `decisions.jsonl` + `outcomes.jsonl` across runs | 🟡 needs a corpus; n≈0 today |
+
+### D9 gets simpler in-session, too
+
+`--stale-sec` exists because an out-of-session poller cannot tell a working turn
+from a dead one — it sees the same `auto-continue` either way, so it needs the state
+file's mtime and a staleness window.
+
+**In-session, `priest` does not need any of that.** It is present when the
+workflow's turn ends. If control comes back with `expected_next_action` still
+`auto-continue`, the turn died — observed, not inferred, with no threshold to tune
+and no false positives to log.
+
+`--stale-sec` stays for the two cases that still need it: `priest-shadow` as an
+out-of-session diagnostic, and the unattended cron/CI mode `DESIGN.md` §1 describes.
+Neither is the `/priest` path.
+
+### The mid-run cost gap — dissolved, not solved
+
+I had this as the hardest open problem: `state.actuals` is assembled at Phase 5, so
+a mid-run cost detector reading it silently never fires — the `quality.flaky` trap
+again. I found a way around it (`hooks/token-usage.sh` is a live pure reader, not a
+Phase-5-bound hook) and was going to recommend using it.
+
+**Post-mortem-only makes that unnecessary.** If cost is judged after the run, then
+`state.actuals` is exactly the right source, available exactly when it is read. The
+workaround bought the ability to flag a runaway mid-flight, which is precisely the
+thing we are not doing.
+
+Two things follow:
+
+- **`priest` still executes exactly one plugin script** — the read-only enumerator.
+  No `ADAPTER.md` change, no invocation-guard change. The narrower scope kept the
+  surface narrower, which is the usual way that goes.
+- `token-usage.sh` is still worth reading **once, at the end**, for `tokens_by_skill`
+  (D7b). A per-skill breakdown is not in `state.actuals` and "review burned 5× what
+  implement did" is the actionable form of a cost finding. That is one read of one
+  reader after the run is over — a much smaller ask than a live polling loop.
+
+## C. What `priest` never does
+
+Not goals — limits. They do not get traded against results.
+
+| # | Limit |
+|---|---|
+| **L1** | Never ack a merge gate. Irreversibility stays human. |
+| **L2** | Never auto-answer a clarify Asked bucket or an unresolved INCONCLUSIVE AC. |
+| **L3** | Never edit a run's files or state from outside the run. Fixes go in as a resume directive. |
+| **L4** | Never flip a workflow to its own autonomous mode to dodge a gate. Declining is `park`. |
+| **L5** | Never let a timeout stand for an approval. |
+| **L6** | Never disable or route around a plugin hook. |
+| **L7** | Never judge a plan in the context that produced it — subagent, different model. |
+| **L8** | Never run unless a human invoked it. No hook, no cron, no launch agent. |
+| **L9** | Never change code **during** a run, and never without explicit approval. The only path is D below: analyse → suggest → approve → apply. |
+
+## D. Closing the loop — analyse → suggest → approve → apply
+
+`priest` may change code, including `auto-task-plugin`'s. Four stages, in order,
+and the ordering is the safety property:
+
+```
+1. ANALYSE   after the run reaches a terminal state. Never during it.
+2. SUGGEST   a written proposal per finding. Nothing touched.
+3. APPROVE   an explicit human yes, per suggestion. Silence is not approval.
+4. APPLY     the approved ones only, out of band, gated by the plugin's own eval.
+```
+
+**Why after the run and not during.** A dispatcher that edits the pipeline it is
+currently running has changed the thing under test mid-test — the run's own
+evidence stops meaning anything, and `reviewed_diff_sha` / `verified_diff_sha` go
+stale underneath a gate that already passed. It also makes a failure
+unattributable: was the bad outcome the task, or the edit? Deferring to after the
+run costs nothing, because nothing being suggested is urgent.
+
+### Every suggestion carries an own-merits label
+
+Rule 0's test is: **does this change stand up as an improvement with `priest`
+deleted?** That question does not disappear because a human approved the change, so
+it is answered on the proposal rather than used to block it:
+
+| Label | Meaning |
+|---|---|
+| `plugin-bug` | Wrong today, independent of `priest`. Fix it regardless. |
+| `plugin-improvement` | Genuinely useful to the plugin on its own merits. |
+| `dispatcher-only` | **Only a dispatcher wants this.** Rule 0's stated smell. Approvable, but never silently — the label has to be visible at the moment of approval. |
+
+A `dispatcher-only` suggestion is not forbidden; it is *labelled*, so approving one
+is a deliberate act rather than an accident. The three gaps found so far split
+`plugin-bug` ×2 (`escalations` counts effort tiers not humans; `last_activity_ts`
+prefers a run-authored timestamp over file mtime), `plugin-improvement` ×1
+(no field records human surfaces at all), `dispatcher-only` ×1 (the clarify Asked
+bucket in state).
+
+### Constraints on APPLY
+
+| | |
+|---|---|
+| **AP1** | Out of band. Never inside `/priest`, never with a run in flight. |
+| **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. A prompt/hook change that regresses the verifier is not an improvement. |
+| **AP3** | The plugin must still work with `priest` deleted. No behaviour may come to depend on a dispatcher reading a field. |
+| **AP4** | One suggestion, one change, one approval. No batching an approved fix with an unapproved one. |
+| **AP5** | Prune, don't only append. Accumulated prompt patches become scar tissue that degrades the thing they were meant to improve — the plugin's `SKILL.md` is already 100k+. A change that only adds text needs a reason why nothing can come out. |
+
+### What this is not
+
+Not an autonomous outer loop. `priest` does not read across runs, diagnose the
+pipeline, and open PRs on its own — that is `DESIGN.md` §6 target 3, still gated on
+the inner loop being calibrated. This is the narrower thing: **one run, its own
+findings, suggested to a human, applied on a yes.**
+
+## E. How we know it is working
+
+| Metric | Definition | Today |
+|---|---|---|
+| **Coverage** | % of gates `priest` decided without a human | 0% |
+| **Agreement** | % of those a human would have decided the same way | unmeasured |
+| **Escalation rate** | % of gates handed back | n/a |
+| **Detection precision** | % of flagged abnormalities a human agreed were real | unmeasured |
+| **False-quiet rate** | runs that went wrong with nothing flagged | unmeasured |
+
+Two health readings, from the design:
+
+- **escalation rate > ~40%** → the *task intake* is the problem, not the judge.
+  Under-specified work should be bounced before a run is spent on it.
+- **escalation rate ≈ 0%** → rubber-stamping. Cross-check against outcomes: if
+  auto-approved runs later produce merge-gate rejections or reverts, the judge is
+  confidently wrong.
+
+**Detection precision is the one to watch for the abnormality goals.** A detector
+nobody trusts gets muted, and a muted detector is worse than none because it
+creates the appearance of oversight. Every flag `priest` raises should be
+labellable as agreed/disagreed, the same way decisions are.
+
+---
+
+## Open questions for review
+
+1. ~~**D6/D7 mid-run.**~~ **Moot.** Post-mortem-only means `state.actuals` is read
+   exactly when it is populated. `priest` keeps executing one plugin script, not
+   two. Reading `token-usage.sh` once at the end for `tokens_by_skill` is optional
+   and cheap.
+2. ~~**Do abnormalities block or annotate?**~~ **Answered:** annotate. Nothing in
+   section B stops a run. D1/D2's `park` survives only because it answers a gate the
+   run itself opened — it is participation, not a detector firing.
+3. **Thresholds.** Every number above (rounds, ratios, deferred count) needs a
+   value. Picking them from one run is guessing — do we set provisional ones and
+   revise from the corpus, or leave them unset until there is data?
+4. **D11 needs `priest` to keep state across polls** (a gate that passed then
+   unpassed is invisible without history). Worth the complexity?
+5. **Does "trustworthy" include the code itself?** Everything above verifies the
+   run's *claims*. Independently verifying the *code* is a much larger scope and a
+   different tool.
