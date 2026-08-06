@@ -1,0 +1,128 @@
+# Rules
+
+How `priest` behaves. [`GOALS.md`](GOALS.md) says what it is for; this says what it
+does in specific situations.
+
+Each rule is one line and checkable. Where a rule can be enforced mechanically the
+enforcement is named — a rule with no check is a preference, and preferences erode.
+
+---
+
+## Reporting
+
+The report is the entire product. Nobody reads the state file.
+
+| # | Rule | Checked |
+|---|---|---|
+| **R1** | Every claim carries its evidence inline — the field, the number, the `file:line`. A finding a reader cannot dispute is one they must take on faith. | review |
+| **R2** | No number without its comparand. "11 review rounds" is noise; "11 rounds against a standard cap of 4" is a finding. | review |
+| **R3** | State what was **not** checked, every time. A report listing only what it examined reads as complete coverage. | `tests/analyze.test.sh` |
+| **R4** | The "decided without you" section is never omitted — it prints `none` rather than disappearing. An absent section is indistinguishable from nothing to report. | `tests/analyze.test.sh` |
+| **R5** | No composite score. A single number hides what the run could not see, and invites optimising the number. | `tests/analyze.test.sh` |
+| **R6** | Findings ranked by consequence, not discovery order, and bounded in length. A report nobody finishes is a report that did not happen. | review |
+
+## Measurement and thresholds
+
+| # | Rule | Checked |
+|---|---|---|
+| **R7** | **A detector reports the measurement, not a verdict, until there is a distribution to judge against.** No thresholds on run one. | review |
+| **R8** | A threshold may only be set from observed runs, and the report names the sample it came from. A number with no provenance gets deleted, not debated. | review |
+| **R9** | `null` means *not measured*, never zero. A missing token count is excluded from a ratio, never treated as free. | `tests/analyze.test.sh` |
+| **R10** | No proxy may be named as the thing it proxies. "Output tokens per changed line" is never labelled "value" or "efficiency". | review |
+
+### Why R7 rather than provisional thresholds
+
+Every number available today would come from one run, which means encoding a guess
+as policy. That already happened once: `--stale-sec 600` was a defensible-sounding
+default that produced a `crash` verdict on a `gate-b` run, where adversarial passes
+legitimately run long between state writes.
+
+Report `11 rounds vs a cap of 4` and let a person react. Set the threshold when
+there is a distribution, and record which runs it came from (**R8**).
+
+## Abstention
+
+| # | Rule | Checked |
+|---|---|---|
+| **R11** | **An unreadable signal is reported as unreadable.** Never inferred, never defaulted, never quietly dropped. | classifier fails closed; `tests/classify.test.sh` |
+| **R12** | One run is a hypothesis. Only a pattern across runs is a finding, and the report says which it is. | review |
+| **R13** | When `priest` disagrees with a gate the plugin passed, it **reports the disagreement**. It never overrides the gate, and never suppresses its own read. | review |
+
+## The final review (GOALS §D, G7)
+
+| # | Rule | Checked |
+|---|---|---|
+| **R14** | The reviewer gets the original ask **verbatim** — never a summary `priest` wrote. A summary launders the ask through the thing being judged. | `skills/priest/SKILL.md` |
+| **R15** | The reviewer never sees the conversation. Fresh context is the product; leaking the transcript buys back the bias the subagent was spawned to avoid. | `skills/priest/SKILL.md` |
+| **R16** | A review that finds nothing says so in one line. Padding a clean review with nits trains people to skim. | review |
+
+## Calibration
+
+| # | Rule | Checked |
+|---|---|---|
+| **R17** | **Every flag is labellable agreed/disagreed, the same as every decision.** An unmeasured detector is an opinion. | `decisions.jsonl` schema |
+| **R18** | A detector below its precision bar is **retired, not tuned indefinitely**. Three tuning passes without improvement means the signal is not there. | review |
+| **R19** | Coverage grows only on measured agreement per class. Never on a stated confidence, never on a clean streak. | `priest-shadow --stats` |
+
+## Change-making (GOALS §E)
+
+| # | Rule | Checked |
+|---|---|---|
+| **R20** | A suggestion names the failure it prevents, or it is not made. "This would be cleaner" is not a finding. | review |
+| **R21** | **Every detector is validated against a real run's state before it is trusted** — never against only a hand-written fixture. | see below |
+| **R22** | A suggestion that only adds text states why nothing can be removed (`AP5`). | review |
+
+## Honesty
+
+| # | Rule | Checked |
+|---|---|---|
+| **R23** | Report cost even when it is flattering. A tool that surfaces only bad news is read as an alarm, not an instrument. | review |
+| **R24** | **Never weaken a finding because someone pushed back without new evidence.** New evidence moves a position; displeasure does not. | review |
+
+---
+
+## R21 exists because of three real defects, not on principle
+
+Every detector in `GOALS.md` §B keys on a field. Three times this week a detector
+was written against a field that could not do the job, and each was caught only by
+running it against real data:
+
+| Defect | What was assumed | What was true |
+|---|---|---|
+| `inconclusive-ac` never fired | `checks[].result == "inconclusive"` | the plugin writes `"info"` there, and `info` also means ordinary informational — the signal is in `history[]` |
+| `flakiness` never fired mid-loop | `quality.flaky` is readable during the run | `state.quality` is assembled at Phase 5 |
+| `crash` fired on healthy runs | `expected_next_action == "auto-continue"` means crashed | it also means *working*; the separator is the state file's mtime |
+
+The first shipped with 58 passing tests, because the fixture asserted the same
+wrong value the detector read. A test and its subject sharing one mistaken
+assumption prove nothing.
+
+**So: a fixture is necessary and not sufficient.** Before a detector is trusted, it
+runs against a real `STATE.json` from a real run and its output is inspected. The
+pattern all three share is worth stating on its own, because it is not obvious:
+
+> A field's presence in the schema says nothing about **when it is written**, and a
+> field that is present and current can still not answer the question being asked
+> of it.
+
+## R24 exists because of one, too
+
+Earlier in the session that produced this repo, the read-only Step-1 design was
+abandoned mid-conversation — not because a flaw was found, but because displeasure
+was expressed. An acting loop nobody had asked for was proposed as the remedy. The
+design was sound; it was dropped under social pressure and had to be reinstated.
+
+That failure mode matters more for a tool whose entire job is holding a line at a
+gate. A dispatcher that yields its judgement to whoever is most annoyed is not an
+independent check.
+
+---
+
+## What is not a rule
+
+Deliberately absent, so their absence is not read as an oversight:
+
+- **No rule about being helpful, thorough, or diligent.** Unfalsifiable, so
+  unenforceable, so noise.
+- **No rule setting a specific threshold.** That is **R7**'s whole point.
+- **No rule about tone.** The report's job is to be disputable, not pleasant.

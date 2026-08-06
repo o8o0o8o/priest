@@ -113,6 +113,34 @@ report() {
                and .actuals.duration_min > (.estimate.duration_min * 3))
            then "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)."
            else empty end)
+        ],
+
+        # R3 — what this report did NOT examine. Two kinds, kept distinct because a
+        # reader can act on the first and not on the second: measurements that were
+        # unavailable on this run, and things no field can answer.
+        not_checked: [
+          # R9: null is "not measured", never zero, and never silently skipped.
+          (if .actuals.tokens_output == null
+           then "Output tokens — not recorded on this run, so no cost ratio (null means unmeasured, not zero)."
+           else empty end),
+          (if .estimate.tokens_output == null
+           then "Token estimate — unavailable, so actual-vs-estimate cannot be computed."
+           else empty end),
+          (if .actuals.duration_min == null
+           then "Duration — unmeasured or rejected by the run clock (negative or over 12h), so excluded rather than defaulted."
+           else empty end),
+          (if ((.gates.code_review.rounds // []) | length) == 0
+           then "Per-round review data — none recorded, so convergence over the Phase-4 loop is unknown."
+           else empty end),
+          (if ((.gates.gate_b.passes // []) | length) == 0
+           then "Gate-B passes — none recorded, so self-inflicted-fix detection did not run."
+           else empty end),
+          # Structural limits. These are true on every run and are stated anyway,
+          # because their absence would read as coverage.
+          "Whether the code is correct — this report reads the claims the run made and its counters, not the diff. The final review (GOALS §D) is the pass that reads the work.",
+          "Whether the acceptance criteria were the RIGHT criteria — the run wrote them, and nothing here second-guesses them.",
+          "Value delivered — not measurable from run state. The cost figures above are cost, not worth (R10).",
+          "Anything across runs — this is one run, so every observation above is a hypothesis, not a pattern (R12)."
         ]
       }' "$s"
   done
@@ -156,6 +184,12 @@ printf '%s\n' "$ROWS" | jq -r '
   (if (.observations | length) == 0
    then "  none from this run"
    else (.observations[] | "  - \(.)") end),
+  "",
+  # R3: state what was NOT checked. A report listing only what it examined reads as
+  # complete coverage, and the gaps here are real — several are unmeasurable rather
+  # than merely unmeasured, which a reader cannot know unless told.
+  "NOT CHECKED",
+  (.not_checked[] | "  - \(.)"),
   ""
 '
 

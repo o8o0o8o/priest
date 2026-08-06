@@ -16,8 +16,10 @@ Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design s
 ## Read before writing any code
 
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `auto-task-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
-2. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
-3. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order. Steps are gated on evidence, not on the previous step existing.
+2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
+3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R24, each checkable; four are enforced by `tests/analyze.test.sh`.
+4. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
+5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order. Steps are gated on evidence, not on the previous step existing.
 
 Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
 

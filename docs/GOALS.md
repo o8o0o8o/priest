@@ -2,7 +2,7 @@
 
 What `priest` is for, stated so each goal can be checked rather than believed.
 
-**DRAFT — for review.** Rules come after these are agreed.
+**DRAFT — for review.** The operational rules are in [`RULES.md`](RULES.md).
 
 ---
 
@@ -319,9 +319,9 @@ labellable as agreed/disagreed, the same way decisions are.
 2. ~~**Do abnormalities block or annotate?**~~ **Answered:** annotate. Nothing in
    section B stops a run. D1/D2's `park` survives only because it answers a gate the
    run itself opened — it is participation, not a detector firing.
-3. **Thresholds.** Every number above (rounds, ratios, deferred count) needs a
-   value. Picking them from one run is guessing — do we set provisional ones and
-   revise from the corpus, or leave them unset until there is data?
+3. ~~**Thresholds.**~~ **Answered by `RULES.md` R7/R8:** no thresholds until there
+   is a distribution. Detectors report the measurement with its comparand; a
+   threshold may only be set from observed runs and must name its sample.
 4. ~~**D11 needs cross-poll history.**~~ **Dropped** — post-mortem sees one final
    state, not transitions.
 5. ~~**Does "trustworthy" include the code itself?**~~ **Answered:** yes, scoped to

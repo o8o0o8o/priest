@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# analyze.test.sh — the mechanically checkable reporting rules.
+#
+# docs/RULES.md names R3, R4, R5 and R9 as enforced here rather than by review. A
+# rule with no check is a preference, and preferences erode — these four are the
+# ones a grep can actually hold.
+#
+#   R3  state what was NOT checked, every time
+#   R4  the "decided without you" section is never omitted
+#   R5  no composite score
+#   R9  null means not-measured, never zero
+#
+# Usage: bash tests/analyze.test.sh
+
+set -uo pipefail
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+pass=0; fail=0
+
+ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad()  { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+has()  { if printf '%s' "$2" | grep -qF -- "$1"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
+hasnt(){ if printf '%s' "$2" | grep -qF -- "$1"; then bad "$3 — present: $1"; else ok "$3"; fi; }
+
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+CLONE="$TMP/target"
+mkdir -p "$CLONE"; git -C "$CLONE" init -q
+git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
+echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
+
+mk() { mkdir -p "$CLONE/.auto-task/$1"; printf '%s' "$2" > "$CLONE/.auto-task/$1/STATE.json"; }
+
+# --- a run with NOTHING measured: the R9 / R3 case ------------------------
+# Every metric null, no rounds, no passes, no assumptions. The report must say so
+# rather than print zeros or omit the sections.
+mk "feat/bare" '{
+  "branch":"feat/bare","phase":"done","title":"bare run","effort":{"tier":"light"},
+  "expected_next_action":null,
+  "estimate":{"tokens_output":null,"duration_min":null},
+  "actuals":{"tokens_output":null,"duration_min":null},
+  "assumptions":[],"followups":[],"requirements":[],
+  "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
+
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/bare 2>&1)"
+
+has "NOT CHECKED"           "$OUT" "R3: the report has a NOT CHECKED section"
+has "null means unmeasured, not zero" "$OUT" "R9: a null token count is named as unmeasured"
+has "Duration — unmeasured" "$OUT" "R9: a null duration is excluded, not defaulted"
+has "no rounds recorded"    "$(printf '%s' "$OUT" | sed 's/Per-round review data — none recorded/no rounds recorded/')" \
+                            "R3: absent per-round data is declared"
+has "self-inflicted-fix detection did not run" "$OUT" "R3: absent Gate-B data is declared"
+has "DECIDED WITHOUT YOU"   "$OUT" "R4: the section is present"
+has "none — every call at a gate was made by a human" "$OUT" "R4: it prints none rather than vanishing"
+
+# R3's structural limits must appear on EVERY run, not only sparse ones.
+has "Whether the code is correct"  "$OUT" "R3: names that it does not read the diff"
+has "Value delivered"              "$OUT" "R3/R10: names that value is not measurable"
+has "one run"                      "$OUT" "R3/R12: names that one run is a hypothesis"
+
+# R5 — no composite score anywhere.
+for word in "score:" "Score:" "/100" "grade" "rating"; do
+  hasnt "$word" "$OUT" "R5: no composite score ($word)"
+done
+
+# R9 again, structurally: no metric may render as a bare 0 when it was null.
+if printf '%s' "$OUT" | grep -qE '(tokens|duration)[^:]*: *0( |$)'; then
+  bad "R9: a null metric rendered as 0"
+else
+  ok "R9: no null metric rendered as 0"
+fi
+
+# --- a run WITH data: the sections must still all be present -------------
+mk "feat/full" '{
+  "branch":"feat/full","phase":"done","title":"full run","effort":{"tier":"standard"},
+  "expected_next_action":null,
+  "estimate":{"tokens_output":40000,"duration_min":30},
+  "actuals":{"tokens_output":500000,"duration_min":200},
+  "assumptions":[{"kind":"dispatcher-plan-approval","note":"approved by judge subagent"},
+                 {"kind":"risk-accepted","note":"migration path untested"}],
+  "followups":[{"source":"code-review","note":"x"}],
+  "requirements":[{"id":"R1","covered_by_acs":[1],"status":"dropped"}],
+  "gates":{"code_review":{"passed":true,"rounds":[{"n":1,"reopened":2},{"n":2,"reopened":2}],
+           "deferred":[{"label":"required","location":"a:1"},{"label":"required","location":"b:2"},
+                       {"label":"required","location":"c:3"}]},
+           "gate_b":{"passed":true,"passes":[{"n":1,"reopened":1,"self_inflicted":true},
+                                             {"n":2,"reopened":1,"self_inflicted":true}]},
+           "merge":{"required":true,"acked":false}}}'
+
+OUT2="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/full 2>&1)"
+
+has "NOT CHECKED"                        "$OUT2" "R3: present on a data-rich run too"
+has "dispatcher-plan-approval"           "$OUT2" "R4: a dispatcher decision is surfaced"
+has "approved by judge subagent"         "$OUT2" "R4: with its note, not just its kind"
+has "merge gate unacked"                 "$OUT2" "outstanding work is named"
+has "requirement(s) descoped"            "$OUT2" "a descope is surfaced, not silent"
+has "SELF-INFLICTED"                     "$OUT2" "D2 fires and is visible"
+has "3x its own duration estimate"       "$OUT2" "D6 fires with both numbers (R2)"
+has "Suggests the task was too broad"    "$OUT2" "D2's observation names a cause"
+hasnt "Value delivered — measurable"     "$OUT2" "R10: value is never claimed as measured"
+
+# R2 — the cost observation must carry its comparand, not a bare figure.
+if printf '%s' "$OUT2" | grep -qE '200min vs 30min'; then
+  ok "R2: cost finding carries its comparand"
+else
+  bad "R2: cost finding lacks a comparand"
+fi
+
+# R1 — dispute-ability: the report must name the fields it read, not just verdicts.
+has "reopened"     "$OUT2" "R1: raw per-round figures are shown"
+has "deferred"     "$OUT2" "R1: deferred count is shown"
+
+# --- suggest-only, per L9 / AP1 ------------------------------------------
+has "Nothing was applied" "$OUT2" "the report states it changed nothing"
+SUM_BEFORE="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | sort | shasum)"
+"$REPO/bin/priest-analyze" --repo "$CLONE" >/dev/null 2>&1
+SUM_AFTER="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | sort | shasum)"
+if [ "$SUM_AFTER" = "$SUM_BEFORE" ]; then ok "analyze is read-only (clone byte-identical)"
+else bad "analyze modified the target clone"; fi
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1
