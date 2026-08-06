@@ -2,7 +2,15 @@
 
 Each step is gated on **evidence** from the previous one, not on the previous one merely existing. The dangerous capability (deciding in a human's place) arrives only after the data says the policy is right.
 
-Ship as a script plus a rubric prompt in this repo. **Do not package it as a Claude Code plugin** until the policy stops changing — a plugin buys distribution, and there is nothing to distribute yet.
+Ship as a script plus a rubric prompt in this repo. **Do not package it as a Claude Code plugin** until the policy stops changing — a plugin buys distribution, and there is nothing to distribute yet. (A locally-linked `/priest` skill is not distribution; `install.sh` links one, and the line still holds.)
+
+> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It is also **plugin-neutral**, with `auto-task` as adapter #1.
+>
+> What that changed:
+> - `DESIGN.md` §1's external `claude -p` supervisor loop is **no longer the primary design**. In-session means no headless supervisor, no worktree polling, no resume loop.
+> - Steps below are re-read as *what policy priest may apply at a gate*, not *what daemon exists*. The evidence gating still stands: shadow first, mechanical classes next, judgment last.
+> - The self-preference problem got sharper, not softer. In-session, `priest` and the workflow share a model and a context, so the plan gate is judged by a **subagent on a different model** — see `skills/priest/SKILL.md` Phase 2e. Without that, `/priest` approving a plan is `autonomy: autonomous` with extra steps.
+> - `priest-label`'s hex-sig labelling is largely obsolete: in-session, disagreement is what you say out loud when `priest` proposes something, not something you type afterwards.
 
 ---
 

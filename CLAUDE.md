@@ -1,6 +1,17 @@
 # priest — working instructions
 
-`priest` is an **optional caller/dispatcher** for `auto-task-plugin`. It drives `/auto-task` runs headlessly, answers the gates a human would answer, and escalates to a real human when its policy says it must.
+`priest` is an **optional dispatcher for plugin workflows**, entered by a human typing `/priest <task>`. It hands the task to a plugin's workflow, stands at that workflow's human gates, answers the ones policy permits, escalates the ones it must not, and reports an analysis at the end.
+
+**It is not auto-task-specific.** `auto-task` is adapter #1. Core knows nothing about any particular plugin:
+
+```
+skills/priest/SKILL.md        the /priest protocol — plugin-neutral
+adapters/<name>/ADAPTER.md    the five obligations an adapter owes priest
+adapters/<name>/classify.jq   that plugin's stop → route policy
+lib/, bin/                    plugin-neutral helpers and read-only diagnostics
+```
+
+Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design smell to watch for — it belongs in an adapter.
 
 ## Read before writing any code
 

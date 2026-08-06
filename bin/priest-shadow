@@ -19,6 +19,7 @@
 #
 # Usage:
 #   priest-shadow --repo <path>   clone to poll; repeatable; defaults to $PWD
+#   priest-shadow --adapter <n>   which plugin adapter to classify with (default auto-task)
 #   priest-shadow --dry-run       classify and print; write nothing
 #   priest-shadow --json          emit the classification rows to stdout too
 #   priest-shadow --log <path>    override the log location
@@ -51,7 +52,8 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 
 REPO="$(priest_repo_root)"
-CLASSIFY="$REPO/lib/classify.jq"
+ADAPTER="${PRIEST_ADAPTER:-auto-task}"
+CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
 LOG="$REPO/decisions.jsonl"
 DRY=0; EMIT=0; STATS=0
 # How quiet an `auto-continue` run must be before it reads as crashed rather than
@@ -70,6 +72,9 @@ while [ $# -gt 0 ]; do
     --repo)    shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
                [ -d "$1" ] || priest_die "--repo is not a directory: $1"
                TARGETS+=( "$( cd "$1" && pwd )" ) ;;
+    --adapter) shift; ADAPTER="${1:-}"; [ -n "$ADAPTER" ] || priest_die "--adapter needs a name"
+               CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
+               [ -f "$CLASSIFY" ] || priest_die "no such adapter: $ADAPTER (looked for $CLASSIFY)" ;;
     --stale-sec) shift; STALE_SEC="${1:-}"
                case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
     -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -80,7 +85,7 @@ done
 [ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
 
 priest_require jq shasum
-[ -f "$CLASSIFY" ] || priest_die "classifier not found: $CLASSIFY"
+[ -f "$CLASSIFY" ] || priest_die "no classifier for adapter '$ADAPTER': $CLASSIFY"
 
 # ---------------------------------------------------------------------------
 # --stats — what the exit criterion is measured against.

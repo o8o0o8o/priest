@@ -8,6 +8,10 @@ Read [`CONTRACT.md`](CONTRACT.md) first — this document assumes the field name
 
 ## 1. The loop
 
+> **Superseded as the primary design (2026-08-06).** `priest` is entered as `/priest <task>` and runs **in your session**, so there is no external supervisor, no worktree poller, and no `claude -p`. The orchestration protocol is `skills/priest/SKILL.md`.
+>
+> This section is kept because it is still the correct design for the *unattended* case — a cron-driven or CI-driven `priest` — and because the `phase:auto-continue` insight below survived intact and is now `adapters/auto-task/classify.jq`'s crash branch. Read it as future work, not as what runs today.
+
 Headless `claude -p` is **single-turn and exits**. It is not a daemon. Anything that must survive across turns, crashes, or reboots needs an external supervisor. That supervisor is `priest`.
 
 ```bash

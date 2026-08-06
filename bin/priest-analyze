@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# priest-analyze — what happened on a run, and what was decided without you.
+#
+# SUGGEST ONLY. Reports; changes nothing. It does not edit the run, the plugin, or
+# any other repo, and it does not open a PR. A dispatcher that has not demonstrated
+# it can answer a plan gate correctly has no business rewriting the pipeline it
+# runs on — and a pattern drawn from one run is a hypothesis, not a finding.
+#
+# The section that matters most is "decided without you". Someone approved things
+# in a human's absence; that human gets to see all of it in one place, which is the
+# whole premise on which optional plan-approval is defensible.
+#
+# Usage:
+#   priest-analyze --repo <clone> [--run <branch>]   report on one run (or all)
+#   priest-analyze --repo <clone> --json             machine-readable
+#
+# Exit: 0 always. This is a report, not a gate.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+REPO_DIR=""; RUN=""; JSON=0
+LOG="$(priest_repo_root)/decisions.jsonl"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; REPO_DIR="${1:-}"; [ -d "$REPO_DIR" ] || priest_die "--repo is not a directory: ${1:-}" ;;
+    --run)  shift; RUN="${1:-}" ;;
+    --json) JSON=1 ;;
+    --log)  shift; LOG="${1:-}" ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+priest_require jq
+[ -n "$REPO_DIR" ] || priest_die "--repo is required"
+
+RUNS="$(priest_enumerate_runs "$REPO_DIR")"
+[ -n "$RUN" ] && RUNS="$(printf '%s' "$RUNS" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
+n="$(printf '%s' "$RUNS" | jq 'length')"
+[ "$n" -gt 0 ] || { printf 'no runs found in %s%s\n' "$REPO_DIR" "${RUN:+ matching $RUN}"; exit 0; }
+
+# One report object per run, assembled from state only.
+report() {
+  printf '%s' "$RUNS" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r s; do
+    [ -f "$s" ] || continue
+    jq -c '
+      {
+        run:      (.branch // "unknown"),
+        title:    .title,
+        phase:    .phase,
+        landed:   (.phase == "done"),
+        pr_url:   .pr_url,
+        tier:     .effort.tier,
+
+        # What was decided without a human. The headline section.
+        dispatcher_calls:
+          [ (.assumptions // [])[] | select((.kind // "") | startswith("dispatcher")) ],
+        other_assumptions:
+          [ (.assumptions // [])[] | select(((.kind // "") | startswith("dispatcher")) | not) ],
+
+        # Still owed.
+        owed: [
+          (if (.gates.merge.required == true and .gates.merge.acked != true)
+           then "merge gate unacked" else empty end),
+          (if ((.external.status // "") | IN("declared","awaiting-external"))
+           then "external change not applied: \(.external.status)" else empty end),
+          (if [ (.history // [])[] | select(.phase == "self-verify-ac" or .phase == "gate-a-ac") ]
+               | group_by(.ac) | map(last) | map(select(.result == "inconclusive")) | length > 0
+           then "unresolved INCONCLUSIVE AC" else empty end),
+          (if ((.requirements // []) | map(select(.status == "dropped")) | length) > 0
+           then "\((.requirements // []) | map(select(.status == "dropped")) | length) requirement(s) descoped" else empty end)
+        ],
+
+        # Where effort went. Loop length is the cheapest stall signal there is.
+        loops: { fix: (.iteration.fix // 0), review: (.iteration.review // 0) },
+        review_rounds: [ (.gates.code_review.rounds // [])[] | .reopened ],
+        gate_b_passes: [ (.gates.gate_b.passes // [])[] | { n, reopened, self_inflicted } ],
+        budget_acked_through: .gates.loop_budget.acked_through,
+        deferred: [ (.gates.code_review.deferred // [])[] | { label, location } ],
+        followups: ((.followups // []) | length),
+
+        # Signals worth naming at the plugin level, each with the evidence inline
+        # so a reader can dispute it rather than take it on faith.
+        observations: [
+          (if ([ (.gates.gate_b.passes // [])[] | select(.self_inflicted == true) ] | length) >= 2
+           then "Two or more Gate-B passes found defects inside a fix from an earlier pass — the fixes became the defect source. Suggests the task was too broad, not that the guard needs hardening."
+           else empty end),
+          (if ((.gates.code_review.rounds // []) | length) >= 6
+           then "\((.gates.code_review.rounds // []) | length) review rounds. A loop this long usually means the acceptance criteria were doing less work than they looked like."
+           else empty end),
+          (if (([ (.gates.code_review.rounds // [])[] | .reopened ] | length) >= 2
+               and ([ (.gates.code_review.rounds // [])[] | .reopened ] | .[-1]) >= ([ (.gates.code_review.rounds // [])[] | .reopened ] | .[-2]))
+           then "Reopened count did not decrease on the last round — converged without a clean pass."
+           else empty end),
+          (if ((.gates.code_review.deferred // []) | length) >= 3
+           then "\((.gates.code_review.deferred // []) | length) findings deferred as non-reopening. Worth a look as a batch: individually defensible, collectively a pattern."
+           else empty end),
+          (if (.estimate.duration_min != null and .actuals.duration_min != null
+               and .actuals.duration_min > (.estimate.duration_min * 3))
+           then "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)."
+           else empty end)
+        ]
+      }' "$s"
+  done
+}
+
+ROWS="$(report)"
+
+if [ "$JSON" -eq 1 ]; then
+  printf '%s' "$ROWS" | jq -s '.'
+  exit 0
+fi
+
+printf '%s\n' "$ROWS" | jq -r '
+  "═══ \(.run)\(if .title then " — \(.title)" else "" end)",
+  "",
+  "OUTCOME",
+  "  phase   : \(.phase)\(if .landed then " (landed)" else " (not done)" end)",
+  "  tier    : \(.tier // "unknown")",
+  (if .pr_url then "  pr      : \(.pr_url)" else empty end),
+  (if (.owed | length) > 0
+   then "  STILL OWED:", (.owed[] | "    - \(.)")
+   else "  nothing outstanding" end),
+  "",
+  "DECIDED WITHOUT YOU",
+  (if (.dispatcher_calls | length) == 0
+   then "  none — every call at a gate was made by a human"
+   else (.dispatcher_calls[] | "  - [\(.kind)] \(.note // .reason // "no note recorded")") end),
+  (if (.other_assumptions | length) > 0
+   then "", "  Also recorded by the run itself:",
+        (.other_assumptions[] | "  - [\(.kind)] \(.note // "no note")")
+   else empty end),
+  "",
+  "WHERE EFFORT WENT",
+  "  loops        : fix \(.loops.fix), review \(.loops.review)\(if .budget_acked_through then " (budget acked through \(.budget_acked_through))" else "" end)",
+  "  review rounds: \(if (.review_rounds | length) > 0 then "\(.review_rounds | length), reopened \(.review_rounds | tostring)" else "none recorded" end)",
+  "  gate B       : \(if (.gate_b_passes | length) > 0 then (.gate_b_passes | map("#\(.n) reopened=\(.reopened)\(if .self_inflicted then " SELF-INFLICTED" else "" end)") | join("; ")) else "none" end)",
+  "  deferred     : \(.deferred | length)",
+  "  follow-ups   : \(.followups)",
+  "",
+  "PLUGIN-LEVEL OBSERVATIONS (suggestions — nothing applied)",
+  (if (.observations | length) == 0
+   then "  none from this run"
+   else (.observations[] | "  - \(.)") end),
+  ""
+'
+
+# Calibration context, when there is any. Kept separate from the run report: it is
+# about priest's own accuracy, not about the run.
+if [ -f "$LOG" ]; then
+  printf '%s\n' "─── priest own accuracy record"
+  jq -s -r --arg r "${RUN:-}" '
+    map(select(.surface != "terminal" and .surface != "unparseable"))
+    | (if $r == "" then . else map(select(.run == $r)) end) as $d
+    | if ($d | length) == 0 then "  no logged decisions for this run"
+      else
+        "  decisions logged : \($d | length)",
+        ($d | group_by(.surface)[] | "    \(.[0].surface): \(length) → \(.[0].outcome)"),
+        (($d | map(select(.human != null))) as $l
+         | if ($l | length) == 0
+           then "  agreement        : unmeasured — no human labels on these rows"
+           else "  agreement        : \(($l | map(select(.human == .outcome)) | length))/\($l | length)" end)
+      end' "$LOG"
+  printf '\n'
+fi
+
+printf 'Reported only. Nothing was applied, and no other repo was touched.\n'
+exit 0

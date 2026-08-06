@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # install.sh — put priest's commands on PATH.
 #
+# Installs two things: the /priest skill (the entry point you type) and four
+# read-only diagnostic commands.
+#
 # DELIBERATELY NOT A CLAUDE CODE PLUGIN. ROADMAP.md: "Do not package it as a
 # Claude Code plugin until the policy stops changing — a plugin buys distribution,
-# and there is nothing to distribute yet." This installs three scripts for the
-# person running them. That is the whole scope.
+# and there is nothing to distribute yet." A locally-linked skill is not
+# distribution; a published plugin is. The line still holds.
+#
+# A skill is safe to install because it is USER-INVOKED. A hook is not, and priest
+# ships none — see tests/no-silent-invocation.test.sh.
 #
 # Symlinks rather than copies, on purpose: priest is under active development and
 # a copy would go stale silently. It also keeps decisions.jsonl in the repo, where
@@ -12,7 +18,7 @@
 # symlink back to the checkout, so the log follows the source, not the link.
 #
 # Usage:
-#   ./install.sh                     symlink into ~/.local/bin (or $PRIEST_BIN_DIR)
+#   ./install.sh                     link commands into ~/.local/bin and the skill into ~/.claude/skills
 #   ./install.sh --prefix <dir>      symlink into <dir>
 #   ./install.sh --check             report what is installed; change nothing
 #   ./install.sh --uninstall         remove the symlinks priest owns
@@ -24,7 +30,13 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-label priest-contract-drift)
+CMDS=(priest-shadow priest-analyze priest-label priest-contract-drift)
+# Where the /priest skill goes so it is available in every project, not just this
+# one. A skill runs ONLY when the user types /priest — installing it does not make
+# priest ambient, which is the distinction tests/no-silent-invocation.test.sh
+# enforces: skills are user-invoked, hooks fire on their own. We install the former
+# and never the latter.
+SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
 
@@ -60,6 +72,11 @@ if [ "$MODE" = "uninstall" ]; then
     elif [ -e "$t" ]; then warn "$c exists but is not ours — left alone"
     fi
   done
+  if [ -L "$SKILL_DIR/priest" ] && [ "$(readlink "$SKILL_DIR/priest")" = "$SELF/skills/priest" ]; then
+    rm -f "$SKILL_DIR/priest"; ok "removed the /priest skill"; n=$((n+1))
+  elif [ -e "$SKILL_DIR/priest" ]; then
+    warn "$SKILL_DIR/priest exists but is not ours — left alone"
+  fi
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched,"
   say "including decisions.jsonl if you had accumulated any."
@@ -79,6 +96,9 @@ if [ "$MODE" = "check" ]; then
     else say "  ---   $c not installed"
     fi
   done
+  if [ -L "$SKILL_DIR/priest" ]; then ok "/priest skill → $(readlink "$SKILL_DIR/priest")"
+  elif [ -e "$SKILL_DIR/priest" ]; then warn "$SKILL_DIR/priest present but not ours"
+  else say "  ---   /priest skill not installed"; fi
   say ""
   if command -v priest-shadow >/dev/null 2>&1; then
     ok "priest-shadow resolves on PATH: $(command -v priest-shadow)"
@@ -130,7 +150,21 @@ for c in "${CMDS[@]}"; do
   ok "$c"
 done
 
-# 4. PATH
+# 4. the /priest skill — the entry point the user actually types
+say ""
+say "Linking the /priest skill into $SKILL_DIR"
+mkdir -p "$SKILL_DIR" || { err "cannot create $SKILL_DIR"; exit 1; }
+if [ -e "$SKILL_DIR/priest" ] || [ -L "$SKILL_DIR/priest" ]; then
+  if [ -L "$SKILL_DIR/priest" ] && [ "$(readlink "$SKILL_DIR/priest")" = "$SELF/skills/priest" ]; then
+    rm -f "$SKILL_DIR/priest"
+  else
+    err "$SKILL_DIR/priest exists and is not ours — refusing to overwrite"; exit 1
+  fi
+fi
+ln -s "$SELF/skills/priest" "$SKILL_DIR/priest" || { err "failed to link the skill"; exit 1; }
+ok "/priest available (restart Claude Code, or start a new session, to pick it up)"
+
+# 5. PATH
 say ""
 say "PATH"
 case ":$PATH:" in
@@ -139,7 +173,7 @@ case ":$PATH:" in
      say "        export PATH=\"$BIN_DIR:\$PATH\"" ;;
 esac
 
-# 5. verify. An install that leaves a broken classifier on PATH is worse than no
+# 6. verify. An install that leaves a broken classifier on PATH is worse than no
 #    install, so the real suite runs here rather than a smoke test.
 say ""
 say "Verifying"
@@ -166,9 +200,13 @@ fi
 say ""
 say "Installed."
 say ""
-say "priest is READ-ONLY. It classifies pending gates and logs what it would"
-say "answer; it never resumes a run, never answers a gate, and cannot start one."
+say "priest runs ONLY when you invoke it. It ships no hook, no cron, and no launch"
+say "agent — /priest is a skill, which means it fires when you type it and never"
+say "otherwise. The bin/ commands are read-only diagnostics."
 say ""
+say "  /priest <task>                 drive a plugin workflow end to end (the entry point)"
+say ""
+say "  priest-analyze --repo <clone>  what happened, and what was decided without you"
 say "  priest-shadow --repo <clone>   classify pending surfaces, log, act on nothing"
 say "  priest-label --list            surfaces awaiting your answer as the label"
 say "  priest-shadow --stats          progress toward the Step-1 exit criterion"

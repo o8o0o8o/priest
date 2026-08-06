@@ -24,7 +24,8 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"
-CMDS=(priest-shadow priest-label priest-contract-drift)
+export PRIEST_SKILL_DIR="$TMP/skills"
+CMDS=(priest-shadow priest-analyze priest-label priest-contract-drift)
 
 # --- install ---------------------------------------------------------------
 out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?
@@ -34,6 +35,13 @@ for c in "${CMDS[@]}"; do
   if [ -L "$BIN/$c" ]; then ok "$c linked"; else bad "$c not linked"; fi
 done
 check "links point back at the checkout" "$(readlink "$BIN/priest-shadow")" "$REPO/bin/priest-shadow"
+
+# The /priest skill is the entry point the user types. It must be installed, and it
+# must be a SKILL (user-invoked) and never a hook (fires on its own).
+check "the /priest skill is linked" "$(readlink "$PRIEST_SKILL_DIR/priest")" "$REPO/skills/priest"
+check "and carries its SKILL.md" "$([ -f "$PRIEST_SKILL_DIR/priest/SKILL.md" ] && echo yes)" "yes"
+check "no hook was installed alongside it" \
+  "$(find "$PRIEST_SKILL_DIR" "$BIN" -name 'hooks*' 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 # --- the actual regression: run THROUGH the symlink -----------------------
 # Not from the repo. From a directory that has no lib/ anywhere near it.
@@ -77,7 +85,7 @@ rm -f "$BIN/priest-label"
 bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1
 check "re-install over its own links exits 0" "$?" "0"
 check "still exactly one link per command" \
-  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "3"
+  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "4"
 
 # --- check mode changes nothing -------------------------------------------
 before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"
@@ -90,6 +98,7 @@ check "--check is read-only" "$after" "$before"
 printf '#!/bin/sh\necho keep me\n' > "$BIN/priest-label.bak"
 bash "$REPO/install.sh" --prefix "$BIN" --uninstall >/dev/null 2>&1
 check "uninstall removes every link" "$(find "$BIN" -type l | wc -l | tr -d ' ')" "0"
+check "uninstall removes the skill" "$([ -e "$PRIEST_SKILL_DIR/priest" ] && echo present || echo gone)" "gone"
 check "uninstall leaves foreign files" "$(cat "$BIN/priest-label.bak")" "#!/bin/sh
 echo keep me"
 check "uninstall leaves the checkout intact" "$([ -f "$REPO/bin/priest-shadow" ] && echo yes)" "yes"

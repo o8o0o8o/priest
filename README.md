@@ -1,17 +1,24 @@
 # priest
 
-**An optional caller/dispatcher for [`auto-task-plugin`](../auto-task-plugin).** It invokes `/auto-task` runs headlessly, answers the gates a human would normally answer, and escalates to a real human only when its own policy says it must.
+**An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end.
 
-Status: **Step 1 (shadow mode) built and read-only.** Nothing acts on a run yet. Start at [`docs/ROADMAP.md`](docs/ROADMAP.md).
+`auto-task` is **adapter #1**, not the subject. `priest` core knows nothing about any specific plugin; everything plugin-specific lives in `adapters/<name>/`.
 
 ```bash
-./install.sh                                   # symlink the commands into ~/.local/bin
-priest-shadow --repo ../auto-task-plugin       # classify every pending surface, log, act on nothing
-priest-shadow --stats                          # progress against the Step-1 exit criterion
-priest-label --list                            # surfaces still needing your answer as the label
-priest-contract-drift                          # is CONTRACT.md still describing the installed plugin?
-bash tests/run-all.sh                          # 97 tests + the drift check
+./install.sh                 # links the /priest skill + four read-only diagnostics
+/priest Fix the auth redirect bug          # ← the entry point
 ```
+
+Then, out of band:
+
+```bash
+priest-analyze --repo <clone>   # what happened, and what was decided without you
+priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
+priest-contract-drift           # is the adapter's contract still describing the plugin?
+bash tests/run-all.sh           # 117 tests + the drift check
+```
+
+**It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
 
