@@ -179,7 +179,15 @@ def classify:
       if plan_assembled then
         out("plan-approval"; "judge";
             "Plan is provably fully assembled, so this stop is the Phase-1 plan-approval gate — the one judgeable class.";
+            # `requirements` and `acs` here are the APPROVAL-TIME SCOPE SNAPSHOT,
+            # and this is the only moment it can be taken. By the time the run is
+            # terminal, `requirements[]` is the OUTPUT ledger — comparing it
+            # against itself would report zero drift for a run whose scope
+            # doubled. Recorded as evidence (free-shaped per surface, routes
+            # nothing) so `priest-send` can pair it with the terminal counts.
             { requirements: ((.requirements // []) | length),
+              acs: ([ (.requirements // [])[] | (.covered_by_acs // [])[] ]
+                    | unique | length),
               effort: .effort.tier,
               autonomy: .autonomy })
       else

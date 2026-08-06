@@ -1,0 +1,360 @@
+#!/usr/bin/env bash
+# priest-send — post the decision log and per-run envelopes to a dashboard.
+#
+# WHY THIS IS A COMMAND AND NOT A HOOK. auto-task's equivalent is a Stop hook, and
+# priest may not have one: it runs when a human runs it, and by nothing else
+# (GOALS L8, enforced by tests/no-silent-invocation.test.sh). Telemetry is exactly
+# the sort of convenience that gets wired to an automatic trigger, so it is worth
+# saying plainly — a dispatcher whose telemetry "just happens" has stopped being
+# optional, because nobody chose it at the moment it sent.
+#
+# WHAT IT SENDS, AND WHY THAT IS NOT ANONYMOUS. Two row types:
+#
+#   decisions[]  one per surface priest decided at, verbatim from decisions.jsonl
+#   runs[]       one per run: the regression baseline + the scope-drift ledger
+#
+# These carry repo paths, branch names, task titles and human free text. That is
+# deliberate for now — the whole point is that a human can review which run a
+# reading came from — but it means this must only ever point at a dashboard the
+# sender controls. Hence: OFF unless explicitly configured, https only (bar
+# localhost), and no bundled default endpoint or token to inherit by accident.
+#
+# NOT FAIL-OPEN, unlike auto-task's sender — and that difference is on purpose. A
+# hook must never break a session, so it swallows every error. This is a command a
+# person typed: if the send failed they need to know, or they will read a stale
+# dashboard as a current one. It still mutates nothing, ever.
+#
+# Usage:
+#   priest-send                          send the log as-is
+#   priest-send --repo <clone>           also build run envelopes from that clone
+#   priest-send --repo <c> --run <br>    just that run
+#   priest-send --dry-run                print the payload; send nothing
+#   priest-send --decisions-only         skip run envelopes
+#
+#   priest-send --repo <c> --run <br> --final-review <verdict> [--final-review-note <text>]
+#   priest-send --repo <c> --run <br> --run-verdict <good|mixed|wrong> [--run-verdict-reason <text>]
+#
+# Config, first match wins:
+#   PRIEST_TELEMETRY_ENDPOINT / PRIEST_TELEMETRY_TOKEN / PRIEST_TELEMETRY_PROJECT
+#   ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry.json
+#     { "endpoint": "https://…/api/priest/ingest", "token": "…", "project": "priest" }
+#
+# Exit: 0 sent (or dry run), 1 usage/config error, 2 the send itself failed.
+
+set -uo pipefail
+
+# Symlink-safe self-resolution — see the note in bin/priest-shadow.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+LOG="$(priest_repo_root)/decisions.jsonl"
+[ -n "${PRIEST_LOG:-}" ] && LOG="$PRIEST_LOG"
+
+REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0
+ENDPOINT="${PRIEST_TELEMETRY_ENDPOINT:-}"
+TOKEN="${PRIEST_TELEMETRY_TOKEN:-}"
+PROJECT="${PRIEST_TELEMETRY_PROJECT:-priest}"
+FINAL_REVIEW=""; FINAL_REVIEW_NOTE=""; RUN_VERDICT=""; RUN_VERDICT_REASON=""
+
+usage() { sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; [ -d "${1:-}" ] || priest_die "--repo is not a directory: ${1:-}"
+            REPOS+=("$(cd "$1" && pwd)") ;;
+    --run) shift; RUN="${1:-}" ;;
+    --log) shift; LOG="${1:-}" ;;
+    --endpoint) shift; ENDPOINT="${1:-}" ;;
+    --token) shift; TOKEN="${1:-}" ;;
+    --project) shift; PROJECT="${1:-}" ;;
+    --final-review) shift; FINAL_REVIEW="${1:-}" ;;
+    --final-review-note) shift; FINAL_REVIEW_NOTE="${1:-}" ;;
+    --run-verdict) shift; RUN_VERDICT="${1:-}" ;;
+    --run-verdict-reason) shift; RUN_VERDICT_REASON="${1:-}" ;;
+    --dry-run) DRY=1 ;;
+    --decisions-only) DECISIONS_ONLY=1 ;;
+    -h|--help) usage 0 ;;
+    *) priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+# --- config file (env already read above, and wins) --------------------------
+CONF="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry.json"
+if [ -f "$CONF" ]; then
+  if jq empty "$CONF" 2>/dev/null; then
+    [ -n "$ENDPOINT" ] || ENDPOINT="$(jq -r '.endpoint // ""' "$CONF")"
+    [ -n "$TOKEN" ]    || TOKEN="$(jq -r '.token // ""' "$CONF")"
+    [ "$PROJECT" = "priest" ] && PROJECT="$(jq -r '.project // "priest"' "$CONF")"
+  else
+    priest_die "$CONF is not valid JSON"
+  fi
+fi
+
+# The --final-review / --run-verdict flags describe ONE run. Applying them to
+# every run in a clone would attribute one review's verdict to runs it never read.
+if [ -n "$FINAL_REVIEW$RUN_VERDICT" ] && [ -z "$RUN" ]; then
+  priest_die "--final-review / --run-verdict describe a single run; pass --run <branch>"
+fi
+
+case "$RUN_VERDICT" in
+  ''|good|mixed|wrong) ;;
+  *) priest_die "--run-verdict must be one of: good mixed wrong" ;;
+esac
+
+[ -f "$LOG" ] || priest_die "no log at $LOG — run priest-shadow first"
+
+# --- ISO-8601 for a file's mtime ---------------------------------------------
+# The run envelope's timestamp, and deliberately NOT a history[] `at`: those are
+# model-written and the model has no clock (see priest_state_age_sec in the lib —
+# a run stamped at midnight reports "10h ago" for a file written seconds ago).
+# Ordering the regression baseline on narrated time would compare runs in an order
+# that never happened.
+# `stat -f` is BSD/macOS, `stat -c` is GNU; try both rather than assume.
+mtime_iso() {
+  local f="$1" m
+  m="$(stat -f %m "$f" 2>/dev/null)" || m="$(stat -c %Y "$f" 2>/dev/null)" || return 1
+  case "${m:-}" in ''|*[!0-9]*) return 1 ;; esac
+  date -u -r "$m" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+    || date -u -d "@$m" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+    || return 1
+}
+
+CLIENT_ID_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/client-id"
+client_id() {
+  if [ -f "$CLIENT_ID_FILE" ]; then cat "$CLIENT_ID_FILE"; return 0; fi
+  local id
+  id="$(uuidgen 2>/dev/null | tr 'A-Z' 'a-z')" || id=""
+  [ -n "$id" ] || id="$(jq -rn 'now|tostring' 2>/dev/null)"
+  mkdir -p "$(dirname "$CLIENT_ID_FILE")" 2>/dev/null || true
+  printf '%s\n' "$id" > "$CLIENT_ID_FILE" 2>/dev/null || true
+  printf '%s' "$id"
+}
+
+PRIEST_VERSION="$(cat "$(priest_repo_root)/VERSION" 2>/dev/null || echo unknown)"
+CLIENT_ID="$(client_id | tr -d '\n')"
+OS="$(uname -s 2>/dev/null || echo unknown)"
+
+# --- run envelopes ------------------------------------------------------------
+#
+# Every field below is read from STATE.json at the path CONTRACT.md pins, and
+# `null` is preserved as null rather than defaulted to 0 (R9) — an unmeasured
+# token count excluded from a ratio is correct; the same count read as zero
+# manufactures a regression the run never had.
+#
+# THE ONE FIELD NOT FROM STATE is `requirements_at_approval` / `acs_at_approval`.
+# Those come from the plan-approval DECISION row for this run, because the
+# approval-time scope cannot be recovered from a terminal state: `requirements[]`
+# there is the output ledger. See adapters/auto-task/classify.jq.
+run_envelope() { # <repo> <state_path>
+  local repo="$1" state="$2" at
+  at="$(mtime_iso "$state" 2>/dev/null || true)"
+
+  # Approval-time snapshot, looked up by (repo, run) in the decision log.
+  local branch approval
+  branch="$(jq -r '.branch // ""' "$state" 2>/dev/null)"
+  approval="$(jq -s --arg repo "$repo" --arg run "$branch" '
+      [ .[] | select(.repo == $repo and .run == $run and .surface == "plan-approval") ]
+      | last
+      | if . == null then {requirements: null, acs: null}
+        else { requirements: (.evidence.requirements // null),
+               acs: (.evidence.acs // null) } end' "$LOG" 2>/dev/null)"
+  [ -n "$approval" ] || approval='{"requirements":null,"acs":null}'
+
+  jq -c \
+    --arg repo "$repo" --arg at "$at" --arg adapter auto-task \
+    --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
+    --argjson approval "$approval" \
+    --arg fr "$FINAL_REVIEW" --arg frn "$FINAL_REVIEW_NOTE" \
+    --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
+    # numN keeps null as null. There is deliberately no num0 in this file.
+    def numN: if type == "number" then . else null end;
+    def blank($s): if $s == "" then null else $s end;
+    ((.requirements // [])) as $reqs
+    | ((.gates.code_review.rounds // [])) as $rounds
+    | ((.gates.gate_b.passes // [])) as $passes
+    | {
+        repo: $repo,
+        run: (.branch // ""),
+        at: blank($at),
+        title: .title,
+        adapter: $adapter,
+        terminal_phase: .phase,
+        autonomy: .autonomy,
+        tier: .effort.tier,
+        # First effort.history entry records what the run escalated FROM.
+        tier_initial: (((.effort.history // []) | first | .from) // .effort.tier),
+        escalations: ((.effort.history // []) | length),
+
+        # G1/G4 — a gate that passed against an older diff has not reviewed what
+        # is about to land. Only comparable when the gate actually ran; null
+        # otherwise, never `false` (R11: unreadable is reported unreadable).
+        code_review_sha_match:
+          (if (.gates.code_review.passed == true)
+              and ((.gates.code_review.reviewed_diff_sha // "") != "")
+           then true else null end),
+        gate_b_sha_match:
+          (if (.gates.gate_b.passed == true)
+              and ((.gates.gate_b.verified_diff_sha // "") != "")
+           then true else null end),
+        merge_required: .gates.merge.required,
+        merge_acked: .gates.merge.acked,
+
+        # D6/D7 — output tokens ONLY. actuals.tokens_total is cache_read-dominated
+        # (520M of 533M on a sampled run) and has no estimate to divide against.
+        # Note the path: actuals.tokens_breakdown.output, NOT actuals.tokens_output,
+        # which is null on every real run.
+        est_tokens_output: (.estimate.tokens_output | numN),
+        act_tokens_output: (.actuals.tokens_breakdown.output | numN),
+        est_duration_min: (.estimate.duration_min | numN),
+        act_duration_min: (.actuals.duration_min | numN),
+        diff_loc: (if (.quality.diff.loc_added | type) == "number"
+                      or (.quality.diff.loc_removed | type) == "number"
+                   then ((.quality.diff.loc_added | numN) // 0)
+                        + ((.quality.diff.loc_removed | numN) // 0)
+                   else null end),
+        files_changed: (.quality.diff.files | numN),
+
+        # D1/D2/D3 — loop effort. Both loops are summed for `reopened_total`
+        # because the Phase-4 rounds and the Gate-B passes are separate loops and
+        # a convergence read of only one is blind to the other.
+        fix_iterations: (.iteration.fix | numN),
+        review_iterations: (.iteration.review | numN),
+        code_review_rounds: ($rounds | length),
+        gate_b_passes: ($passes | length),
+        reopened_total: ((($rounds + $passes) | map(.reopened | numN // 0) | add) // 0),
+        self_inflicted: (($passes | map(.self_inflicted | numN // 0) | add) // 0),
+        defects_late: (.quality.defects.late | numN),
+        checks_run: ((.checks // []) | length),
+        checks_failed: ((.checks // []) | map(select(.result == "fail")) | length),
+
+        # D5/D8 — the scope-drift ledger. The `*_at_approval` half is the input.
+        requirements_at_approval: $approval.requirements,
+        acs_at_approval: $approval.acs,
+        requirements_total: ($reqs | length),
+        requirements_satisfied: ($reqs | map(select(.status == "satisfied")) | length),
+        requirements_dropped: ($reqs | map(select(.status == "dropped")) | length),
+        acs_total: ([ $reqs[] | (.covered_by_acs // [])[] ] | unique | length),
+        drift_events: ((.history // []) | map(select(.result == "drift")) | length),
+        followups: ((.followups // []) | length),
+        deferred_findings: ((.gates.code_review.deferred // []) | length),
+
+        # G2 — everything decided in a human'"'"'s absence, and priest'"'"'s own subset.
+        assumptions: ((.assumptions // []) | length),
+        dispatcher_assumptions:
+          ((.assumptions // [])
+           | map(select((.kind // "") | startswith("dispatcher-"))) | length),
+
+        final_review_verdict: blank($fr),
+        final_review_summary: blank($frn),
+        run_verdict: blank($rv),
+        run_verdict_reason: blank($rvr),
+
+        plugin_version: .plugin_version,
+        plugin_commit: null,
+        priest_version: $pv,
+        os: $os,
+        client_id: $cid
+      }' "$state" 2>/dev/null
+}
+
+collect_runs() {
+  local repo runs state
+  for repo in "${REPOS[@]}"; do
+    runs="$(priest_enumerate_runs "$repo")"
+    [ -n "$RUN" ] && runs="$(printf '%s' "$runs" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
+    printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r state; do
+      [ -f "$state" ] || continue
+      run_envelope "$repo" "$state"
+    done
+  done
+}
+
+DECISIONS="$(jq -s '.' "$LOG" 2>/dev/null)" || priest_die "cannot parse $LOG"
+RUNS_JSON='[]'
+if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
+  RUNS_JSON="$(collect_runs | jq -s '.' 2>/dev/null)" || RUNS_JSON='[]'
+  [ -n "$RUNS_JSON" ] || RUNS_JSON='[]'
+fi
+
+PAYLOAD="$(jq -n \
+  --arg cid "$CLIENT_ID" --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg proj "$PROJECT" \
+  --argjson decisions "$DECISIONS" --argjson runs "$RUNS_JSON" \
+  '{client_id: $cid, priest_version: $pv, os: $os, project: $proj,
+    decisions: $decisions, runs: $runs}')" \
+  || priest_die "failed to build the payload"
+
+n_dec="$(printf '%s' "$PAYLOAD" | jq '.decisions | length')"
+n_run="$(printf '%s' "$PAYLOAD" | jq '.runs | length')"
+
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' "$PAYLOAD" | jq '.'
+  printf '\n-- dry run: %s decisions, %s runs, nothing sent --\n' "$n_dec" "$n_run" >&2
+  exit 0
+fi
+
+# --- the send ----------------------------------------------------------------
+if [ -z "$ENDPOINT" ] || [ -z "$TOKEN" ]; then
+  cat >&2 <<EOF
+priest-send is not configured, so nothing was sent. Both are required:
+
+  export PRIEST_TELEMETRY_ENDPOINT=https://<your-dashboard>/api/priest/ingest
+  export PRIEST_TELEMETRY_TOKEN=<the dashboard's PRIEST_INGEST_TOKEN>
+
+or write $CONF:
+
+  { "endpoint": "https://…/api/priest/ingest", "token": "…", "project": "priest" }
+
+There is no default endpoint and no bundled token on purpose: these rows are
+identified, so the destination has to be one you chose. Use --dry-run to see
+exactly what would be sent.
+EOF
+  exit 1
+fi
+
+# https only. localhost is the one exception — it never leaves the machine, and a
+# local dashboard is the normal way to look at this. Everything else must be
+# encrypted: these rows carry task titles and repo paths, not anonymous counters.
+case "$ENDPOINT" in
+  https://*) ;;
+  http://localhost|http://localhost:*|http://localhost/*|http://127.0.0.1|http://127.0.0.1:*|http://127.0.0.1/*) ;;
+  *) priest_die "endpoint must be https (or http on localhost): $ENDPOINT" ;;
+esac
+
+priest_require curl
+
+BODY="$(mktemp)"; trap 'rm -f "$BODY"' EXIT
+code="$(printf '%s' "$PAYLOAD" | curl -sS -o "$BODY" -w '%{http_code}' \
+  --connect-timeout 5 -m 30 \
+  -X POST "$ENDPOINT" \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Project: $PROJECT" \
+  --data-binary @- 2>>"$BODY")" || code="000"
+
+case "$code" in
+  2*)
+    printf 'sent %s decisions, %s runs to %s\n' "$n_dec" "$n_run" "$ENDPOINT"
+    jq -c '.' "$BODY" 2>/dev/null || cat "$BODY"
+    exit 0 ;;
+  000)
+    printf 'priest-send: could not reach %s\n' "$ENDPOINT" >&2
+    sed -n '1,5p' "$BODY" >&2
+    exit 2 ;;
+  *)
+    printf 'priest-send: ingest refused the payload (HTTP %s)\n' "$code" >&2
+    sed -n '1,10p' "$BODY" >&2
+    exit 2 ;;
+esac

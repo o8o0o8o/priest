@@ -51,6 +51,32 @@ rejection.
 
 Step 1's exit criterion (≥20 decisions over ≥3 surface classes, with your answers recorded alongside) is **not yet met** — check with `bin/priest-shadow --stats`. Nothing from Step 2 onward may be built until it is.
 
+**Telemetry (`bin/priest-send`) is built, and is a command — never a hook.**
+It posts `decisions.jsonl` plus a per-run envelope to a dashboard route
+(`auto-task-plugin-admin`, `POST /api/priest/ingest`, tables `priest_decisions` /
+`priest_runs`). Off unless configured; no default endpoint and no bundled token,
+because the rows are **identified** — repo paths, branch names, task titles, human
+free text. `tests/send.test.sh` covers it; `tests/no-silent-invocation.test.sh`
+covers the part that matters, which is that adding telemetry did not add a trigger.
+
+Two things it measures that need naming, because neither is derivable from a
+terminal state alone:
+
+- **Regression** — the latest run against the trailing median of prior runs: loop
+  rounds, reopened findings, self-inflicted passes, cost against its own estimate.
+  The comparand is observed history, never a fixed threshold (**R7/R8**), and the
+  sample size travels with every reading.
+- **Spec drift** — approved scope against delivered scope. This is why the
+  plan-approval `evidence` carries `requirements` **and** `acs`: that is the
+  *input* snapshot, and it can only be taken at the gate. By the time a run is
+  terminal, `requirements[]` is the *output* ledger, so comparing it against itself
+  reports zero drift for a run whose scope doubled. Absent snapshot ⇒ reported
+  `not measurable`, never filled in.
+
+`quality.diff`-derived ratios (changed lines per output token, per minute) are
+carried but rendered **undirected** — **R10**. A small diff is not a worse diff,
+and `GOALS.md` is explicit that value is not measurable from run state.
+
 When adding a surface class: add it to `lib/classify.jq`, to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
 
 ## Invariants — these are not preferences

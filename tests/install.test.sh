@@ -84,8 +84,14 @@ rm -f "$BIN/priest-label"
 # --- idempotent -----------------------------------------------------------
 bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1
 check "re-install over its own links exits 0" "$?" "0"
+# Derived from install.sh's own CMDS rather than hardcoded. The claim being
+# tested is "one link per command" — a literal count restates that as a constant
+# that goes stale the next time a command is added, which is a test failure that
+# teaches nothing about the invariant it was guarding.
+N_CMDS="$(sed -n 's/^CMDS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n' | grep -c .)"
+check "install.sh declares at least one command" "$([ "${N_CMDS:-0}" -gt 0 ] && echo yes)" "yes"
 check "still exactly one link per command" \
-  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "8"
+  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "$N_CMDS"
 
 # --- check mode changes nothing -------------------------------------------
 before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"

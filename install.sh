@@ -30,7 +30,7 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-contract-drift priest-check-version priest-update priest-release)
+CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release)
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
