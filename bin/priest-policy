@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# priest-policy — standing answers for the procedural gates.
+#
+# WHY THIS EXISTS. A handful of the workflow's stops are not judgement calls at all
+# — they are the same answer every time for a given repo. "Push and open a PR" is a
+# property of how you work on that repo, not of what this run did. Asking per run
+# turns a preference into an interruption, and an interruption you always answer the
+# same way trains you to stop reading it.
+#
+# It covers ONLY procedural gates. The gates that carry consequence have no policy
+# and never will: the merge gate, a clarify Asked bucket, an unresolved INCONCLUSIVE
+# AC, a destructive-op confirmation. Those are `escalate`, always, by definition —
+# a standing answer to an irreversible action is the thing GOALS L1/L2 forbid.
+#
+# Precedence, first match wins:
+#   1. $PRIEST_POLICY_<KEY>            environment, for one invocation
+#   2. <repo>/.priest.json             per-repo, next to the code it governs
+#   3. ~/.claude/priest/policy.json    your default across repos
+#   4. the built-in default            always `ask` — never act without being told
+#
+# Usage:
+#   priest-policy show [--repo <dir>]          effective values and where each came from
+#   priest-policy get <key> [--repo <dir>]     one value, bare, for scripting
+#   priest-policy set <key> <value>            write the global default
+#   priest-policy set <key> <value> --repo <d> write the per-repo value
+#   priest-policy keys                         valid keys and their allowed values
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+GLOBAL="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/policy.json"
+
+# key|allowed|default|what it answers
+POLICY_KEYS='push|ask,hold,push,push-and-pr|ask|Phase-5 push / PR / hold
+docs_update|ask,skip,always|ask|Phase-5 docs-update ask
+release|ask,skip,always|ask|Phase-9 release ask'
+
+policy_meta() { printf '%s\n' "$POLICY_KEYS" | awk -F'|' -v k="$1" '$1==k{print;exit}'; }
+policy_allowed() { policy_meta "$1" | cut -d'|' -f2; }
+policy_default() { policy_meta "$1" | cut -d'|' -f3; }
+
+env_var_for() { printf 'PRIEST_POLICY_%s' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
+
+# resolve <key> <repo> -> "<value>|<source>"
+resolve() {
+  local key="$1" repo="${2:-}" v ev
+  ev="$(env_var_for "$key")"
+  v="$(eval "printf '%s' \"\${$ev:-}\"")"
+  [ -n "$v" ] && { printf '%s|environment $%s' "$v" "$ev"; return; }
+  if [ -n "$repo" ] && [ -f "$repo/.priest.json" ]; then
+    v="$(jq -r --arg k "$key" '.[$k] // empty' "$repo/.priest.json" 2>/dev/null)"
+    [ -n "$v" ] && { printf '%s|%s/.priest.json' "$v" "$repo"; return; }
+  fi
+  if [ -f "$GLOBAL" ]; then
+    v="$(jq -r --arg k "$key" '.[$k] // empty' "$GLOBAL" 2>/dev/null)"
+    [ -n "$v" ] && { printf '%s|%s' "$v" "$GLOBAL"; return; }
+  fi
+  printf '%s|built-in default' "$(policy_default "$key")"
+}
+
+priest_require jq
+CMD="${1:-show}"; shift 2>/dev/null || true
+REPO=""
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; REPO="${1:-}"; [ -d "$REPO" ] || priest_die "--repo is not a directory: ${1:-}"
+            REPO="$(cd "$REPO" && pwd)" ;;
+    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) ARGS+=( "$1" ) ;;
+  esac
+  shift
+done
+
+case "$CMD" in
+  keys)
+    printf '%-12s %-24s %-8s %s\n' KEY ALLOWED DEFAULT ANSWERS
+    printf '%s\n' "$POLICY_KEYS" | while IFS='|' read -r k a d w; do
+      printf '%-12s %-24s %-8s %s\n' "$k" "$a" "$d" "$w"
+    done
+    printf '\nNo key exists for the merge gate, a clarify Asked bucket, an unresolved\n'
+    printf 'INCONCLUSIVE AC, or a destructive-op confirmation. Those always escalate.\n'
+    ;;
+
+  show)
+    printf 'priest policy%s\n\n' "${REPO:+ (repo: $REPO)}"
+    printf '%s\n' "$POLICY_KEYS" | cut -d'|' -f1 | while read -r k; do
+      r="$(resolve "$k" "$REPO")"
+      printf '  %-12s %-12s  from %s\n' "$k" "${r%%|*}" "${r#*|}"
+    done
+    printf '\n  merge gate / Asked bucket / INCONCLUSIVE AC / destructive op\n'
+    printf '               always escalate — no policy, by design\n'
+    ;;
+
+  get)
+    k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "get needs a key (see: priest-policy keys)"
+    [ -n "$(policy_meta "$k")" ] || priest_die "unknown key: $k"
+    r="$(resolve "$k" "$REPO")"; printf '%s\n' "${r%%|*}"
+    ;;
+
+  set)
+    k="${ARGS[0]:-}"; v="${ARGS[1]:-}"
+    [ -n "$k" ] && [ -n "$v" ] || priest_die "set needs a key and a value"
+    [ -n "$(policy_meta "$k")" ] || priest_die "unknown key: $k (see: priest-policy keys)"
+    case ",$(policy_allowed "$k")," in
+      *",$v,"*) ;;
+      *) priest_die "invalid value '$v' for $k — allowed: $(policy_allowed "$k")" ;;
+    esac
+    if [ -n "$REPO" ]; then target="$REPO/.priest.json"; else target="$GLOBAL"; mkdir -p "$(dirname "$GLOBAL")"; fi
+    [ -f "$target" ] || printf '{}\n' > "$target"
+    tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+    jq --arg k "$k" --arg v "$v" '.[$k] = $v' "$target" > "$tmp" || priest_die "failed to write $target"
+    cat "$tmp" > "$target"
+    printf 'set %s = %s in %s\n' "$k" "$v" "$target"
+    [ "$k" = "push" ] && [ "$v" = "push-and-pr" ] && \
+      printf '\nNote: priest will now push and open a PR without asking. The merge gate is\nstill never acked — opening a PR is reversible, merging is not.\n'
+    ;;
+
+  *) priest_die "unknown command: $CMD (show | get | set | keys)" ;;
+esac

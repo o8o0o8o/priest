@@ -111,7 +111,7 @@ not a licence to override it silently.
 | `answer` | Resume the run with the decision. Apply the caps below. |
 | `escalate` | Stop and ask the **user**, with the payload from 2d. |
 | `park` | Stop this run, block nobody, tell the user it is parked and why. |
-| `policy` | Answer from standing policy if there is one; otherwise escalate. |
+| `policy` | Read the standing answer: `priest-policy get <key> --repo <clone>`. Act on it. If it is `ask` (the default), escalate. |
 | `judge` | Phase 2e — the plan gate. |
 | `none` | Not a decision (finished, or a turn still in flight). Keep waiting. |
 
@@ -128,6 +128,25 @@ cannot count:**
 **Before acting on any park class, read the loop-budget reason field.** A run a
 human already granted a bounded continuation on is not a run to park on the next
 pass.
+
+**The push prompt is a `policy` surface, and the common one.** `priest-policy get
+push --repo <clone>` returns one of:
+
+| | |
+|---|---|
+| `ask` | escalate — the default, and what you get when nothing is configured |
+| `hold` | commit locally, push nothing, say so |
+| `push` | push the branch, open no PR |
+| `push-and-pr` | push and open the PR |
+
+Opening a PR is reversible, so it is policy-able. **Merging is not, so the merge
+gate has no policy key and never will** (non-negotiable #1). If a user is answering
+this prompt the same way every run, tell them the one command that stops the
+asking:
+
+```bash
+priest-policy set push push-and-pr        # or --repo <dir> for just that repo
+```
 
 ### 2d. Escalate so it can be answered from a phone
 
@@ -216,10 +235,56 @@ Then present, in this order:
 5. **Not checked** — what this report did not examine, including what no field can
    answer (**R3**). Its absence would read as coverage.
 
-**Suggest only. Apply nothing.** Do not edit the plugin, do not open a PR, do not
-touch another repo. A dispatcher that has not yet demonstrated it can answer a plan
-gate correctly has no business rewriting the pipeline it runs on; and an
-observation drawn from one run is a hypothesis, not a finding.
+### Then offer them — do not stop at the report
+
+**The report is not the end of Phase 3.** An analysis that lists three defects and
+then goes quiet has handed the user a to-do list and called it oversight. After
+presenting, turn every observation into a **concrete, approvable suggestion**:
+
+For each one, one block, no more than a few lines:
+
+```
+[<own-merits label>] <the change, specifically — file and what changes>
+  prevents: <the failure it stops. If you cannot name one, drop the suggestion (R20).>
+  scope:    <which repo, roughly how big>
+  evidence: <the field, number, or file:line it rests on (R1)>
+```
+
+Own-merits labels, from GOALS §E — the label is **why** it must be visible at the
+moment of approving, not decoration:
+
+| Label | Meaning |
+|---|---|
+| `plugin-bug` | wrong today regardless of `priest`; fix it either way |
+| `plugin-improvement` | genuinely useful to the plugin on its own merits |
+| `dispatcher-only` | **only a dispatcher wants this** — Rule 0's stated smell. Approvable, never silently. |
+
+Then ask, plainly: **which of these should I apply?** Offer "none" as a real option
+and mean it.
+
+### On approval — and only then
+
+| | |
+|---|---|
+| **AP1** | Out of band. The run is over; never with a run in flight. |
+| **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. |
+| **AP3** | The plugin must still work with `priest` deleted. |
+| **AP4** | One suggestion, one change, one approval. Never batch an approved fix with an unapproved one. |
+| **AP5** | Prune, don't only append. A change that only adds text states why nothing can come out. |
+
+**Without an explicit yes, apply nothing.** Silence is not approval (L5), and
+"seems obviously right" is not approval either. A `dispatcher-only` suggestion needs
+its label restated in the approval question, so nobody agrees to one by momentum.
+
+### Close with the two open decisions
+
+End Phase 3 by naming exactly what is waiting on the user, in one short block:
+
+1. **The push decision**, if it is still open — and if `priest-policy get push`
+   returned `ask`, say that a standing answer exists and give the command.
+2. **Which suggestions to apply**, if any.
+
+Nothing else. Do not re-summarise the run.
 
 ## When to stop and hand back
 

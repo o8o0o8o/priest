@@ -30,7 +30,7 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-analyze priest-label priest-contract-drift)
+CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-contract-drift)
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
@@ -207,6 +207,7 @@ say ""
 say "  /priest <task>                 drive a plugin workflow end to end (the entry point)"
 say ""
 say "  priest-analyze --repo <clone>  what happened, and what was decided without you"
+say "  priest-policy show             standing answers for the procedural gates"
 say "  priest-shadow --repo <clone>   classify pending surfaces, log, act on nothing"
 say "  priest-label --list            surfaces awaiting your answer as the label"
 say "  priest-shadow --stats          progress toward the Step-1 exit criterion"

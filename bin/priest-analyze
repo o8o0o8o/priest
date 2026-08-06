@@ -85,6 +85,13 @@ report() {
            then "\((.requirements // []) | map(select(.status == "dropped")) | length) requirement(s) descoped" else empty end)
         ],
 
+        # Output tokens. The figure is at actuals.tokens_breakdown.output, NOT at
+        # actuals.tokens_output (which is null on every real run). Compared
+        # output-vs-output against estimate.tokens_output; tokens_total is
+        # cache_read-dominated and has no estimate to divide against.
+        tokens_out:  .actuals.tokens_breakdown.output,
+        tokens_est:  .estimate.tokens_output,
+
         # Where effort went. Loop length is the cheapest stall signal there is.
         loops: { fix: (.iteration.fix // 0), review: (.iteration.review // 0) },
         review_rounds: [ (.gates.code_review.rounds // [])[] | .reopened ],
@@ -112,6 +119,10 @@ report() {
           (if (.estimate.duration_min != null and .actuals.duration_min != null
                and .actuals.duration_min > (.estimate.duration_min * 3))
            then "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)."
+           else empty end),
+          (if (.estimate.tokens_output != null and .actuals.tokens_breakdown.output != null
+               and .actuals.tokens_breakdown.output > (.estimate.tokens_output * 3))
+           then "Spent more than 3x its own output-token estimate (\(.actuals.tokens_breakdown.output) vs \(.estimate.tokens_output) estimated). Cost, not value (R10)."
            else empty end)
         ],
 
@@ -120,7 +131,7 @@ report() {
         # unavailable on this run, and things no field can answer.
         not_checked: [
           # R9: null is "not measured", never zero, and never silently skipped.
-          (if .actuals.tokens_output == null
+          (if .actuals.tokens_breakdown.output == null
            then "Output tokens — not recorded on this run, so no cost ratio (null means unmeasured, not zero)."
            else empty end),
           (if .estimate.tokens_output == null
@@ -179,6 +190,8 @@ printf '%s\n' "$ROWS" | jq -r '
   "  gate B       : \(if (.gate_b_passes | length) > 0 then (.gate_b_passes | map("#\(.n) reopened=\(.reopened)\(if .self_inflicted then " SELF-INFLICTED" else "" end)") | join("; ")) else "none" end)",
   "  deferred     : \(.deferred | length)",
   "  follow-ups   : \(.followups)",
+  # R23: cost is reported whether or not it is unflattering. R2: with its comparand.
+  "  output tokens: \(if .tokens_out == null then "not recorded" else "\(.tokens_out)\(if .tokens_est == null then " (no estimate to compare)" else " vs \(.tokens_est) estimated" end)" end)",
   "",
   "PLUGIN-LEVEL OBSERVATIONS (suggestions — nothing applied)",
   (if (.observations | length) == 0

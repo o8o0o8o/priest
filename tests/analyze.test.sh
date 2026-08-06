@@ -77,7 +77,7 @@ mk "feat/full" '{
   "branch":"feat/full","phase":"done","title":"full run","effort":{"tier":"standard"},
   "expected_next_action":null,
   "estimate":{"tokens_output":40000,"duration_min":30},
-  "actuals":{"tokens_output":500000,"duration_min":200},
+  "actuals":{"tokens_output":null,"tokens_breakdown":{"output":500000},"duration_min":200},
   "assumptions":[{"kind":"dispatcher-plan-approval","note":"approved by judge subagent"},
                  {"kind":"risk-accepted","note":"migration path untested"}],
   "followups":[{"source":"code-review","note":"x"}],
@@ -100,6 +100,13 @@ has "SELF-INFLICTED"                     "$OUT2" "D2 fires and is visible"
 has "3x its own duration estimate"       "$OUT2" "D6 fires with both numbers (R2)"
 has "Suggests the task was too broad"    "$OUT2" "D2's observation names a cause"
 hasnt "Value delivered — measurable"     "$OUT2" "R10: value is never claimed as measured"
+
+# R21: the token figure lives at actuals.tokens_breakdown.output. The fixture above
+# sets tokens_output to null exactly as a real run does, so a reader that regressed
+# to the wrong path would report "not recorded" and fail here.
+has "output tokens: 500000 vs 40000 estimated" "$OUT2" "R21: reads the real token path, not tokens_output"
+hasnt "Output tokens — not recorded"           "$OUT2" "R21: does not call a measured figure unrecorded"
+has "3x its own output-token estimate"         "$OUT2" "D6 fires on tokens, not only duration"
 
 # R2 — the cost observation must carry its comparand, not a bare figure.
 if printf '%s' "$OUT2" | grep -qE '200min vs 30min'; then

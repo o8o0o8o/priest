@@ -118,6 +118,24 @@ check_doc '"flaky": false' "$SKILL" "quality.flaky present in the state skeleton
 # and ROADMAP Step 2 gains a class it currently cannot detect.
 check_doc 'Assemble `state.quality`' "$HANDOVER" "quality still assembled at Phase 5 (flakiness branch stays handover-only)"
 
+# Field PATHS the reporters read. A path check is not the same as a name check: the
+# token bug that motivated this passed every name check, because `tokens_output`
+# exists in the schema — just not where priest was reading it.
+check_doc 'actuals.tokens_breakdown.output' "$HANDOVER" "output-token path (actuals.tokens_breakdown.output)"
+
+# And prove it against live data, because the doc can be right while the reader is
+# wrong. Any run carrying a measured figure must have it at the path we read.
+if [ -n "${PRIEST_DRIFT_SCAN_REPO:-}" ] && [ -d "$PRIEST_DRIFT_SCAN_REPO" ]; then
+  misread="$(find "$PRIEST_DRIFT_SCAN_REPO" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+    | xargs -0 -I{} jq -r 'select(.actuals.tokens_breakdown.output != null and .actuals.tokens_output != null)
+                           | "both-paths-set"' {} 2>/dev/null | head -1)"
+  measured="$(find "$PRIEST_DRIFT_SCAN_REPO" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+    | xargs -0 -I{} jq -r 'select(.actuals.tokens_breakdown.output != null) | "yes"' {} 2>/dev/null | head -1)"
+  if [ -n "$measured" ]; then ok "live runs carry output tokens at the path priest reads"
+  else warn "no live run has a measured output-token figure — path unverified against data"; fi
+  [ -z "$misread" ] || warn "some run sets BOTH token paths — check which one priest should prefer"
+fi
+
 # No live run may carry a checks[] result value the classifier does not expect.
 # This is a data check, not a doc check: it catches a vocabulary change that the
 # prose might not announce.

@@ -81,10 +81,32 @@ there is a distribution, and record which runs it came from (**R8**).
 
 ---
 
-## R21 exists because of three real defects, not on principle
+### R21's fourth instance — one commit after the rule was written
 
-Every detector in `GOALS.md` §B keys on a field. Three times this week a detector
-was written against a field that could not do the job, and each was caught only by
+The rule below was committed, and the very next real run caught a fourth instance
+of the same class — in `priest-analyze` itself:
+
+> `.actuals.tokens_output` is `null` on every real run. The figure is at
+> **`.actuals.tokens_breakdown.output`** (`phase-5-handover.md:131`).
+
+So `priest` reported a measured 394,286 output tokens as **"not recorded"** — not a
+detector that silently failed to fire, but an affirmative false statement, under the
+very rule (R9/R3) written to be honest about what was not measured. The fixture
+asserted the same wrong path the reader used, so the tests passed.
+
+`priest-contract-drift` also passed clean, because it checked field *names* and this
+field's name exists — just not at that path. Now fixed: the drift check verifies the
+**path**, and verifies it against live data as well as against the doc, because the
+doc can be right while the reader is wrong.
+
+**The sharpened rule:** validating against a real run means reading a real value out
+of a real state file and *seeing the number*. "The command ran without error" is not
+validation — the false report was error-free.
+
+## R21 exists because of four real defects, not on principle
+
+Every detector in `GOALS.md` §B keys on a field. Four times this week a detector was
+written against a field that could not do the job, and each was caught only by
 running it against real data:
 
 | Defect | What was assumed | What was true |
@@ -92,6 +114,7 @@ running it against real data:
 | `inconclusive-ac` never fired | `checks[].result == "inconclusive"` | the plugin writes `"info"` there, and `info` also means ordinary informational — the signal is in `history[]` |
 | `flakiness` never fired mid-loop | `quality.flaky` is readable during the run | `state.quality` is assembled at Phase 5 |
 | `crash` fired on healthy runs | `expected_next_action == "auto-continue"` means crashed | it also means *working*; the separator is the state file's mtime |
+| cost reported as unrecorded | `actuals.tokens_output` holds the figure | it is `null` on every run; the figure is at `actuals.tokens_breakdown.output` |
 
 The first shipped with 58 passing tests, because the fixture asserted the same
 wrong value the detector read. A test and its subject sharing one mistaken
