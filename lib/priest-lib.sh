@@ -15,8 +15,8 @@
 
 # The plugin commit this repo's CONTRACT.md was verified against.
 # Keep in sync with the pin table in docs/CONTRACT.md.
-PRIEST_PINNED_PLUGIN_VERSION="0.29.0"
-PRIEST_PINNED_PLUGIN_COMMIT="1b16e0c"
+PRIEST_PINNED_PLUGIN_VERSION="0.30.1"
+PRIEST_PINNED_PLUGIN_COMMIT="1d49007"
 
 priest_repo_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd

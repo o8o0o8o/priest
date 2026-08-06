@@ -52,9 +52,14 @@ there is a distribution, and record which runs it came from (**R8**).
 
 | # | Rule | Checked |
 |---|---|---|
-| **R14** | The reviewer gets the original ask **verbatim** — never a summary `priest` wrote. A summary launders the ask through the thing being judged. | `skills/priest/SKILL.md` |
-| **R15** | The reviewer never sees the conversation. Fresh context is the product; leaking the transcript buys back the bias the subagent was spawned to avoid. | `skills/priest/SKILL.md` |
+| **R14** | The reviewer gets the original ask **verbatim** — never a summary `priest` wrote. A summary launders the ask through the thing being judged. | `tests/final-review.test.sh` |
+| **R15** | The reviewer never sees the conversation. Fresh context is the product; leaking the transcript buys back the bias the subagent was spawned to avoid. | `tests/final-review.test.sh` |
 | **R16** | A review that finds nothing says so in one line. Padding a clean review with nits trains people to skim. | review |
+
+R14 and R15 named `skills/priest/SKILL.md` as their check until the review was
+actually wired in (`SKILL.md` 2h). "The document says so" is not a check — it is
+the rule restated. `tests/final-review.test.sh` now holds the clauses that make the
+review independent, so removing one fails the suite instead of passing silently.
 
 ## Calibration
 
@@ -78,6 +83,20 @@ there is a distribution, and record which runs it came from (**R8**).
 |---|---|---|
 | **R23** | Report cost even when it is flattering. A tool that surfaces only bad news is read as an alarm, not an instrument. | review |
 | **R24** | **Never weaken a finding because someone pushed back without new evidence.** New evidence moves a position; displeasure does not. | review |
+
+## The plan gate (DESIGN §3)
+
+| # | Rule | Checked |
+|---|---|---|
+| **R25** | **A design objection quotes the invariant it violates, or it is not raised.** An objection that cannot cite a line someone wrote down is architectural taste, and taste is the miscalibrated signal DESIGN §3 exists to avoid routing on. | `tests/plan-gate.test.sh` |
+| **R26** | Where a repo states no invariants, the design check reports **`not-assessable`** and changes no routing. Absence of a written design is not evidence of conformance, and a clean gate must never read as one. | `tests/plan-gate.test.sh` |
+
+R25 is R20's shape applied one gate earlier: *names the failure it prevents, or it
+is not made*. R26 is R3's, applied to the same place — the dangerous outcome here
+is not a wrong verdict, it is a silent one that a reader scores as coverage.
+
+Both only ever tighten the gate. A quoted contradiction turns an `approve` into an
+`escalate`; nothing in either rule can move a verdict the other way.
 
 ---
 

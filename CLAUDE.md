@@ -17,7 +17,7 @@ Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design s
 
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `auto-task-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
-3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R24, each checkable; four are enforced by `tests/analyze.test.sh`.
+3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R26, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`.
 4. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
 5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order. Steps are gated on evidence, not on the previous step existing.
 
@@ -30,7 +30,24 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `lib/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
 - `bin/priest-shadow` polls, logs to `decisions.jsonl`, and acts on nothing.
 - `bin/priest-label` records the human's answer as the label.
-- `bash tests/run-all.sh` — 58 tests plus the contract drift check.
+- `bash tests/run-all.sh` — 223 tests plus the contract drift check.
+
+**The final review (G7) is also built, and is deliberately not on the ladder.**
+`SKILL.md` 2h: an independent subagent reads the original ask verbatim plus the
+diff, before the work leaves the worktree. It decides nothing and has no veto, so
+it is not gated on Step 1 — see `docs/ROADMAP.md`, "Parallel track". It is the only
+pass that reads the work rather than the run's claims about it; `priest-analyze`
+still does not read the diff and still says so.
+
+**The plan gate also checks the plan against the repo's written design** (`SKILL.md`
+2e). Nothing upstream does: the plugin's critique pass runs `[AC]`/`[Blast]`/
+`[Edge]`/`[Rollback]` and never asks whether the plan contradicts an invariant. The
+judge gets the invariants located by a fixed `git ls-files` glob and returns
+`conforms` / `contradicts` / `not-assessable`. **R25** — quote the invariant or do
+not raise the finding. **R26** — a repo with nothing written down is
+`not-assessable`, which changes no routing and is reported anyway. Both directions
+are one-way: a quoted contradiction escalates an approval, nothing promotes a
+rejection.
 
 Step 1's exit criterion (≥20 decisions over ≥3 surface classes, with your answers recorded alongside) is **not yet met** — check with `bin/priest-shadow --stats`. Nothing from Step 2 onward may be built until it is.
 

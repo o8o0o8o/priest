@@ -8,11 +8,11 @@ Sibling repo: `../auto-task-plugin` (branch `main`).
 
 | | |
 |---|---|
-| Plugin version | `0.29.0` (`.claude-plugin/plugin.json`) |
-| Commit | `1b16e0c` |
+| Plugin version | `0.30.1` (`.claude-plugin/plugin.json`) |
+| Commit | `1d49007` |
 | Verified | 2026-08-06 |
 
-A version alone is not enough to detect drift — the plugin's `main` moved two commits past the `v0.29.0` tag before this contract was first written. Pin the commit and check it:
+A version alone is not enough to detect drift — a plugin's `main` routinely moves past its newest tag, and it did here: this contract was first written against `1b16e0c`, two commits past `v0.29.0`, and every field below was re-verified against `1d49007` when the pin moved to `0.30.1`. Pin the commit and check it:
 
 ```bash
 bin/priest-contract-drift          # exits 3 when the pin is stale

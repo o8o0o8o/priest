@@ -100,6 +100,16 @@ So the primary router is **deterministic on surface class**, reading fields the 
 
 The LLM judge appears in exactly one row that auto-decides (plan approval), and its confidence is used only as a **one-way downgrade**: it may turn an `answer` into an `escalate`, never an `escalate` into an `answer`. That direction is safe under miscalibration; the other is not.
 
+### The judge also answers a question nothing upstream asks
+
+The plugin's Phase-1 critique pass runs on four dimensions — `[AC]`, `[Blast]`, `[Edge]`, `[Rollback]` (`phase-1-preamble.md:441-444`). None of them is *does this plan contradict the design it is being built into*. A plan that violates a written invariant is therefore auto-fixed for AC coverage and reaches the approval gate with nothing flagged, and this gate is the last point before code changes.
+
+So the judge gets a fourth input — the repo's stated invariants, located by a fixed `git ls-files` glob rather than improvised — and returns `conforms` / `contradicts` / `not-assessable` alongside its verdict. See `skills/priest/SKILL.md` 2e.
+
+**This is an input change, not a new mechanism, and it is deliberately not a detector.** "Against the design" is a comparison between prose and prose; no field can hold it, so a structured router cannot see it. Two rules keep it from becoming taste dressed as evidence: **R25** — quote the invariant or do not raise the finding; **R26** — a repo with nothing written down yields `not-assessable`, which changes no routing and is reported anyway.
+
+Both directions are one-way. A quoted contradiction escalates a plan the judge otherwise approved; nothing here can promote a rejection.
+
 **Two rows in this table looked structural and were not.** Both were caught by building the classifier rather than by reading the schema, which is the argument for having built Step 1 before Step 2:
 
 - *Unresolved INCONCLUSIVE AC* — `checks[]` records it as `result: "info"`, indistinguishable there from an ordinary informational row. The real read is the latest `history[]` `*-ac` verdict per AC, minus descoped requirements. See CONTRACT §2.

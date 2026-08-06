@@ -173,7 +173,32 @@ than at the run's claims about it:
 
 | # | Goal | Checked by |
 |---|---|---|
-| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the human answers the merge gate |
+| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the work leaves the worktree. Protocol: `SKILL.md` 2h; clauses enforced by `tests/final-review.test.sh` |
+
+### "Before the merge gate" was the wrong trigger
+
+This section first said the review lands *before the human answers the merge gate*.
+On a corpus of 24 real `STATE.json` files that trigger does not always exist:
+`gates.merge.required` is `false` on 20 of them, because a `supervised` + `pr` run
+under `risk_gate_threshold` has **no merge gate at all**. Its only human stop is the
+Phase-5 push prompt — and a standing `priest-policy set push push-and-pr` answers
+that one without a person.
+
+So the review would have skipped exactly the runs nobody was watching.
+
+The trigger is therefore **the last point before the work becomes shared**: the
+`merge-gate` surface, the `push-prompt` surface, or the run going terminal —
+whichever comes first, once per run. `SKILL.md` 2h.
+
+**A related finding, worth its own line, and still n=1** (**R12**): the merge gate's
+"mechanical high-risk" trigger is not mechanical. `enforce-gates.sh` only enforces
+the *ack* once `required` is set; setting `required` is a Phase-5 prompt instruction
+the model executes. In the corpus, `consumer-web/docs/prudential-center-iframe-embed`
+carries `effort.risk: 6` against a `risk_gate_threshold` of `6`, `supervised`/`pr`,
+one initial scoring in `effort.history` — and `gates.merge.required: false` at
+`phase: "done"`. `monorepo/fix/re-enable-reconciliation-backstop`, same `risk: 6`,
+got `required: true`. Consequence for `priest`: **`gates.merge.required == false` is
+not evidence a run is low-risk.**
 
 ### It is not a re-run of the plugin's code review
 

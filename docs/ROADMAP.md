@@ -40,6 +40,34 @@ You keep answering the gates yourself. During shadow, **you are the escalation p
 
 ---
 
+## Parallel track — the final review (G7) — **BUILT**, and deliberately ungated
+
+Not a step. It sits beside the ladder rather than on it, and it was built while
+Step 1's exit criterion was still unmet (`bin/priest-shadow --stats`: 5 decisions
+of 20). That needs justifying rather than assuming, because `CLAUDE.md` gates
+"Step 2 onward" on that criterion.
+
+**The gate protects one thing: `priest` deciding in a human's place before
+agreement has been measured.** Every step below adds deciding power — that is what
+makes them dangerous and what the evidence is for. The final review adds none:
+
+| | |
+|---|---|
+| Decides anything | no — explicit no-veto, `SKILL.md` 2h |
+| Promotes a surface class | no |
+| Consumes the calibration corpus | no — it writes no `decisions.jsonl` row |
+| Writes to the run | no — read-only diff, same flags the gates hash with |
+| Produces | a report a human reads before the work becomes shared |
+
+So it is the one capability that is *safer built early*: until it exists, `priest`
+can report that every gate passed on a diff nobody independently read. The ladder
+below is unchanged, and Step 2 is still blocked on Step 1's criterion.
+
+**Where it fires** is not where GOALS first said — see GOALS §D, "Before the merge
+gate was the wrong trigger". 20 of 24 real runs have no merge gate.
+
+---
+
 ## Step 2 — Act on the mechanical classes only
 
 **Build:** the resume loop (DESIGN §1) wired to act on the classes that need no judgment:

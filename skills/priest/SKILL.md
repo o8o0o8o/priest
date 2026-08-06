@@ -13,10 +13,12 @@ when the run is done.
 You are the dispatcher. You are **not** re-implementing the workflow — you drive
 it and answer for a human at its gates.
 
-Behaviour is governed by [`docs/RULES.md`](../../docs/RULES.md) — R1–R24. Four
+Behaviour is governed by [`docs/RULES.md`](../../docs/RULES.md) — R1–R26. Six
 matter most here: **R14** the reviewer gets the ask verbatim, **R15** it never sees
 the conversation, **R7** report measurements not verdicts, **R24** never weaken a
-finding because someone pushed back without new evidence.
+finding because someone pushed back without new evidence, **R25** quote the
+invariant or do not raise the design finding, **R26** a repo with no written
+invariants is `not-assessable` and that changes no routing.
 
 ## Non-negotiables
 
@@ -123,6 +125,9 @@ not a licence to override it silently.
 | `judge` | Phase 2e — the plan gate. |
 | `none` | Not a decision (finished, or a turn still in flight). Keep waiting. |
 
+**On a landing surface — `merge-gate` or `push-prompt` — run 2h first.** The final
+review is an input to how you answer them, not something that happens afterwards.
+
 **Caps, counted across the whole run — the classifier emits the class default and
 cannot count:**
 
@@ -186,9 +191,11 @@ Spawn the judge with:
 - **a different model** than this session (`model:` on the Agent call). Same-family
   is the practical floor; the fresh context is what removes the direct
   self-preference path, and a different model adds independence on top.
-- **only** the plan, the workflow's own critique of it, and the risk block. Not the
-  conversation, not your opinion, not what you expect it to say.
-- an explicit three-way output: `approve` / `reject` / `unsure`, with a reason.
+- **only** the plan, the workflow's own critique of it, the risk block, and the
+  repo's stated invariants (below). Not the conversation, not your opinion, not
+  what you expect it to say.
+- an explicit three-way output: `approve` / `reject` / `unsure`, with a reason,
+  **plus** the design verdict below.
 
 Then:
 
@@ -198,6 +205,70 @@ Then:
 - `unsure` → **escalate.** Confidence may only ever downgrade an approve into an
   escalate, never promote a reject into an approve. That direction is safe under
   miscalibration; the other is not.
+
+#### Does the plan contradict the design it is being built into?
+
+Nothing upstream asks this. The workflow's own critique pass has exactly four
+dimensions — `[AC]`, `[Blast]`, `[Edge]`, `[Rollback]` — and none of them is *does
+this fit the architecture*. So a plan that contradicts a written invariant is
+auto-fixed for AC coverage and arrives at this gate carrying no flag at all. This
+is the only place it can be caught before code changes.
+
+**The invariants, located deterministically — never improvised.** Tracked files
+only, read-only, from the run's worktree:
+
+```bash
+git -C <worktree> ls-files -z \
+  'CLAUDE.md' '*/CLAUDE.md' 'AGENTS.md' '*/AGENTS.md' \
+  'ARCHITECTURE.md' '*/ARCHITECTURE.md' \
+  'docs/INVARIANTS.md' 'docs/CONVENTIONS.md' 'docs/DESIGN.md' 'docs/RULES.md'
+```
+
+`*` crosses `/` in a git pathspec, so the starred entries reach nested files at any
+depth. That is load-bearing rather than incidental: the first version of this
+locator was rooted at `docs/` and returned **nothing** for `auto-task-plugin`,
+whose architecture lives at `skills/auto-task/ARCHITECTURE.md` — 37KB of stated
+design, scored `not-assessable`. R26 would have reported it honestly and the check
+would still have been useless on the repo it matters most for.
+
+Pass what that returns **whole**. Never summarise one — the same reasoning as
+**R14**: a summary launders the design through the thing being judged. If the set
+is too large to pass whole, pass the root `CLAUDE.md` and `AGENTS.md` whole and
+**name every file you omitted**, in the judge's brief and again in the report.
+Silent truncation reads as coverage.
+
+Measured, so nobody invents a threshold for "too large" (**R7**/**R8**): across
+`priest`, `auto-task-plugin`, `monorepo`, `gym-tracker` the locator returns
+**4KB–37KB**, 1–3 files. The truncation branch is a safety valve, not a routine
+path. If you find yourself using it, say so in the report — on this sample it
+should not be firing.
+
+**The extra output**, alongside the three-way verdict:
+
+| `design` | Meaning |
+|---|---|
+| `conforms` | read the invariants, found no contradiction |
+| `contradicts` | **quotes the specific invariant**, names its file, and says which step of the plan violates it |
+| `not-assessable` | the repo states no invariants — the locator returned nothing |
+
+**Quote the invariant, or do not raise the finding.** An objection that cannot cite
+a line someone wrote down is architectural taste, and taste is exactly the
+miscalibrated signal DESIGN §3 refuses to route on. Same shape as **R20**.
+
+Routing — and note it only ever tightens the gate:
+
+- `contradicts` → **escalate**, whatever the three-way verdict said. A quoted
+  contradiction outranks an `approve`; this is the one-way downgrade again, so it
+  is safe under miscalibration.
+- `not-assessable` → **changes no routing.** But it is reported, every time. A
+  clean gate on a repo with nothing written down must not read as "the design was
+  checked" (**R3**).
+
+Useful in the brief, but **not** a substitute for the above: `history[]` entries
+with `phase: "define-clarify"` carry `weight: {c, k}` and `watchlisted: true`. A
+watchlisted item is a call the run made itself on a thin cite with a high
+cost-if-wrong — which overlaps design contradictions without being the same set.
+Payload material for the judge, never the detector.
 
 ### 2f. Record every decision you made for the human
 
@@ -221,6 +292,80 @@ yours.
 Back to 2a until the run is terminal, parked, or escalated. An escalation blocks
 **one run**, never the queue.
 
+### 2h. The final review — before the work becomes shared
+
+`GOALS.md` §D, **G7**. The one pass that reads the work itself rather than the
+run's claims about it. Every other thing `priest` does asks *did the gates pass*;
+this asks *is this the work that was asked for*.
+
+**When — once per run**, at the first of these to happen:
+
+- the `merge-gate` surface
+- the `push-prompt` surface
+- the run reaching a terminal state with neither having fired
+
+Not "before the merge gate", which is what GOALS originally said. A `supervised` +
+`pr` run under the risk threshold never has one — `gates.merge.required` stays
+`false` — and its only human stop is the push prompt, which a standing `push`
+policy answers with no person present. The trigger is **the last point before the
+work leaves the worktree**, whichever surface that turns out to be. If it already
+ran for this run, reuse the result; do not review twice.
+
+**What it reads — four inputs, and the first is the one the plugin's own review
+never saw:**
+
+1. The user's original task text, **verbatim** (**R14**). Never your summary of
+   it — a summary launders the ask through the thing being judged.
+2. The diff, read exactly the way the gates hashed it, so the reviewer and
+   `reviewed_diff_sha` are looking at the same bytes:
+   ```bash
+   git -C <worktree> diff --no-color --no-ext-diff --no-textconv --no-renames \
+       --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ <state.base>
+   ```
+   Read-only. Never `git add`, never a stash, never a checkout — non-negotiable #3
+   covers reads that mutate the index just as much as edits.
+3. What was deferred: `gates.code_review.deferred[]`, `followups[]`, and
+   `requirements[]` entries with `status: "dropped"`.
+4. What was decided without the user: `assumptions[]`, including every
+   `dispatcher-*` entry you added at 2f.
+
+**How — spawn a subagent. Never review it inline.**
+
+- **A different model** than this session (`model:` on the Agent call). Two
+  reviews have already run on this diff; a third by the same model in the same
+  context adds a confident opinion, not an independent one.
+- **Fresh context. It never sees this conversation** (**R15**) — and specifically
+  not `PLAN.md`. The plan is the run's own account of what it meant to do, so
+  handing it over invites the reviewer to grade the diff against the plan instead
+  of against the ask. That comparison is Gate A's question and is already answered.
+- **A disciplined reviewer, not an improvised prompt.** Have it follow the
+  `code-review` skill's phases. An ad-hoc "look at this diff" skips the parts that
+  make a review find anything.
+
+**What it answers**, in plain language: does the diff deliver the ask · what is
+missing, and what is there that nobody asked for · is the shape right for the size
+of the problem · is the deferred debt acceptable, or was the finish line moved ·
+would you sign this off.
+
+A review that finds nothing says so in one line (**R16**). Padding a clean review
+with nits trains people to skim past the one that mattered.
+
+**It has no veto, and needs none.**
+
+Report it, then route the surface exactly as 2c says:
+
+- on `merge-gate` → it goes **in the escalation payload**. This is the thing that
+  makes that gate answerable without opening the repo.
+- on `push-prompt` with a standing `push` / `push-and-pr` policy → it is
+  **reported, and the policy is still honoured**. Pushing a branch is reversible,
+  which is why it is policy-able at all, and the human still holds the merge. A
+  review that overrode a standing answer would be `priest` gating the land by
+  another name — non-negotiable #1 wearing a different hat.
+
+The one thing you may not do is soften it. If the review says the diff does not
+deliver the ask, that sentence reaches the user intact, whatever the policy does
+next (**R24**).
+
 ## Phase 3 — Analysis (suggest only)
 
 When the run reaches a terminal state, report:
@@ -232,16 +377,22 @@ bin/priest-analyze --repo <clone> --run <branch>
 Then present, in this order:
 
 1. **Outcome** — did it land, and what is still owed.
-2. **Decided without the user** — every `dispatcher-*` entry, in plain language.
+2. **The final review's verdict** (2h) — one or two lines, plus where the full
+   text was reported. If 2h has not run by now, run it here: a terminal run that
+   never hit a landing surface is the third trigger, not an exemption. Never
+   restate it more favourably than the reviewer wrote it (**R24**).
+3. **Decided without the user** — every `dispatcher-*` entry, in plain language.
    This is the most important section. Someone approved things in their absence and
    they get to see all of it in one place. Never omitted; prints `none` when empty
    (**R4**).
-3. **Where it stalled** — surfaces hit, loops spent, rounds that found nothing new.
-4. **Plugin-level observations** — patterns that look like a defect in the *plugin*
+4. **Where it stalled** — surfaces hit, loops spent, rounds that found nothing new.
+5. **Plugin-level observations** — patterns that look like a defect in the *plugin*
    rather than in this task. Each names the failure it prevents (**R20**) and
    carries an own-merits label (GOALS §E). One run is a hypothesis (**R12**).
-5. **Not checked** — what this report did not examine, including what no field can
-   answer (**R3**). Its absence would read as coverage.
+6. **Not checked** — what this report did not examine, including what no field can
+   answer (**R3**). Its absence would read as coverage. `priest-analyze` still does
+   not read the diff and still says so; 2h is the pass that does, and the two
+   sections are not interchangeable.
 
 ### Then offer them — do not stop at the report
 
