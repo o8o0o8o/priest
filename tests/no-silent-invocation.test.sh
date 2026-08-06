@@ -25,6 +25,11 @@ pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 
+# CAVEAT worth knowing: this scans TRACKED files only, so a brand-new file is
+# invisible to the guard until it is committed. That is exactly how the version
+# check slipped through once — it passed while untracked and failed on the commit
+# that added it. Run the suite after `git add`, not before.
+#
 # Filenames: every tracked path, minus this file (which necessarily names the
 # forbidden things).
 tracked() {
@@ -51,15 +56,27 @@ else bad "hooks/ directory present: $found"; fi
 
 # --- 2. no Claude Code event names anywhere -------------------------------
 # Registering for any of these is how a tool becomes ambient.
+# Comment lines are stripped before matching. The docs and several scripts explain
+# at length WHY priest registers none of these, and a guard that fails on its own
+# rationale is a guard someone deletes rather than satisfies.
+grep_code() { # <pattern> -> files whose NON-COMMENT lines match
+  local pat="$1" f out=""
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    if grep -vE '^[[:space:]]*#' "$f" 2>/dev/null | grep -qE "$pat"; then out="$out $f"; fi
+  done < <(tracked_code)
+  printf '%s' "${out# }"
+}
+
 for ev in SessionStart PreToolUse PostToolUse UserPromptSubmit Notification PreCompact SubagentStop; do
-  hits="$(tracked_code | xargs grep -ln "$ev" 2>/dev/null || true)"
+  hits="$(grep_code "$ev")"
   if [ -z "$hits" ]; then ok "no $ev registration"
-  else bad "$ev referenced in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
+  else bad "$ev referenced in: $hits"; fi
 done
 
 # `Stop` needs a word-boundary match — "Stop hook" appears in prose describing the
 # PLUGIN's hook, which is a thing priest reads about, not a thing priest registers.
-hits="$(tracked_code | xargs grep -lnE '"Stop"|hookEventName|matcher.*Stop' 2>/dev/null || true)"
+hits="$(grep_code '"Stop"|hookEventName|matcher.*Stop')"
 if [ -z "$hits" ]; then ok "no Stop-hook registration (prose references are fine)"
 else bad "Stop-hook registration in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 
@@ -82,7 +99,7 @@ fi
 # --- 4. nothing invokes an auto-task run ----------------------------------
 # priest reads state and shells out to the read-only enumerator. It must never
 # start or resume a run, which is also the Step-1 read-only guarantee.
-hits="$(tracked_code | xargs grep -lnE '(^|[^-])claude[[:space:]]+(-p|--print)|/auto-task[[:space:]]|auto-task:auto-task' 2>/dev/null || true)"
+hits="$(grep_code '(^|[^-])claude[[:space:]]+(-p|--print)|/auto-task[[:space:]]|auto-task:auto-task')"
 if [ -z "$hits" ]; then ok "nothing invokes claude -p or /auto-task"
 else bad "run invocation in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 
