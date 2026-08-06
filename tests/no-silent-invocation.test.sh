@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# no-silent-invocation.test.sh — priest runs only when a human runs it.
+#
+# The invariant: priest is invoked by someone typing a command, and by nothing
+# else. No hook, no cron, no launch agent, no shell-profile edit, no registration
+# inside an /auto-task run.
+#
+# WHY THIS IS A TEST AND NOT A COMMENT. "Optional" has two halves. The documented
+# half — auto-task-plugin never depends on priest — is easy to remember because it
+# points at someone else's repo. This half points at ours, and it is the one that
+# erodes: adding a SessionStart hook so the poll "just happens" is a small, helpful-
+# looking commit that silently converts an optional tool into an ambient one. At
+# that point nobody chose priest at the moment it acted, which is the thing
+# "optional" was supposed to guarantee.
+#
+# A grep in CI is the only thing that survives a well-intentioned future commit.
+#
+# Usage: bash tests/no-silent-invocation.test.sh
+
+set -uo pipefail
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+pass=0; fail=0
+
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+
+# Filenames: every tracked path, minus this file (which necessarily names the
+# forbidden things).
+tracked() {
+  git -C "$REPO" ls-files 2>/dev/null | grep -v 'tests/no-silent-invocation.test.sh$'
+}
+
+# Contents: executable and config files only. Markdown is EXCLUDED on purpose — a
+# hook is registered by code or config, never by prose, and the docs must stay free
+# to describe what priest may not do (CLAUDE.md names the forbidden events; DESIGN
+# §1 shows the resume loop as pseudocode; RESEARCH cites the hooks literature).
+# Scoping this to code is what keeps the guard from punishing its own rationale.
+tracked_code() {
+  tracked | grep -vE '\.md$'
+}
+
+# --- 1. no hook registration files ----------------------------------------
+found="$(tracked | grep -E '(^|/)(hooks\.json|settings-fragment\.json|\.claude-plugin/)' || true)"
+if [ -z "$found" ]; then ok "ships no hook-registration or plugin-manifest file"
+else bad "hook/plugin registration present: $found"; fi
+
+found="$(tracked | grep -E '(^|/)hooks/' || true)"
+if [ -z "$found" ]; then ok "ships no hooks/ directory"
+else bad "hooks/ directory present: $found"; fi
+
+# --- 2. no Claude Code event names anywhere -------------------------------
+# Registering for any of these is how a tool becomes ambient.
+for ev in SessionStart PreToolUse PostToolUse UserPromptSubmit Notification PreCompact SubagentStop; do
+  hits="$(tracked_code | xargs grep -ln "$ev" 2>/dev/null || true)"
+  if [ -z "$hits" ]; then ok "no $ev registration"
+  else bad "$ev referenced in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
+done
+
+# `Stop` needs a word-boundary match — "Stop hook" appears in prose describing the
+# PLUGIN's hook, which is a thing priest reads about, not a thing priest registers.
+hits="$(tracked_code | xargs grep -lnE '"Stop"|hookEventName|matcher.*Stop' 2>/dev/null || true)"
+if [ -z "$hits" ]; then ok "no Stop-hook registration (prose references are fine)"
+else bad "Stop-hook registration in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
+
+# --- 3. the installer only puts executables on PATH -----------------------
+INSTALL="$REPO/install.sh"
+if [ -f "$INSTALL" ]; then
+  # It must not write into any Claude config, crontab, launchd, or shell profile.
+  bad_writes="$(grep -nE 'crontab|launchctl|LaunchAgents|\.zshrc|\.bashrc|\.bash_profile|\.profile|settings\.json|settings\.local\.json' "$INSTALL" || true)"
+  if [ -z "$bad_writes" ]; then ok "install.sh touches no config, cron, launchd, or shell profile"
+  else bad "install.sh references an auto-run surface: $bad_writes"; fi
+
+  # Its only filesystem mutations should be mkdir/ln/rm/chmod under the bin dir.
+  if grep -qE '^\s*(ln -s|mkdir -p|rm -f|chmod \+x)' "$INSTALL"; then
+    ok "install.sh mutates only via mkdir/ln/rm/chmod"
+  else bad "install.sh's mutation pattern changed — re-check what it writes"; fi
+else
+  bad "install.sh missing"
+fi
+
+# --- 4. nothing invokes an auto-task run ----------------------------------
+# priest reads state and shells out to the read-only enumerator. It must never
+# start or resume a run, which is also the Step-1 read-only guarantee.
+hits="$(tracked_code | xargs grep -lnE '(^|[^-])claude[[:space:]]+(-p|--print)|/auto-task[[:space:]]|auto-task:auto-task' 2>/dev/null || true)"
+if [ -z "$hits" ]; then ok "nothing invokes claude -p or /auto-task"
+else bad "run invocation in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
+
+# --- 5. the one plugin script it may execute ------------------------------
+execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
+expected='bash "$plugin/hooks/auto-task-resume-list.sh"'
+if [ "$execs" = "$expected" ]; then ok "executes exactly one plugin script, the read-only enumerator"
+else bad "plugin scripts executed changed: ${execs:-none}"; fi
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1

@@ -69,3 +69,11 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 ## The one-line summary
 
 Escalations are not the failure mode — they are the training data. Every escalation logs what `priest` *would* have decided; the human's answer is the label. Coverage grows from measured agreement, never from a model's self-reported confidence.
+
+## It never runs on its own
+
+`priest` executes when you type one of its commands, and at no other time. It ships no hook, no `hooks.json`, no settings fragment, no cron entry, no launch agent, and no shell-profile edit; `install.sh` only places executables on `PATH`. It is never invoked from inside an `/auto-task` run.
+
+This is the other half of "optional", and the half that is easy to lose. A dispatcher that installs a trigger has stopped being optional whatever its README claims, because nobody chose it at the moment it acted — an automatic poll is indistinguishable from a dependency to the person whose run it touched.
+
+Enforced by `tests/no-silent-invocation.test.sh` rather than by this paragraph.
