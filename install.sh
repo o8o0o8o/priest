@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# install.sh — put priest's commands on PATH.
+#
+# DELIBERATELY NOT A CLAUDE CODE PLUGIN. ROADMAP.md: "Do not package it as a
+# Claude Code plugin until the policy stops changing — a plugin buys distribution,
+# and there is nothing to distribute yet." This installs three scripts for the
+# person running them. That is the whole scope.
+#
+# Symlinks rather than copies, on purpose: priest is under active development and
+# a copy would go stale silently. It also keeps decisions.jsonl in the repo, where
+# DESIGN §5 says the calibration corpus lives — the commands resolve their own
+# symlink back to the checkout, so the log follows the source, not the link.
+#
+# Usage:
+#   ./install.sh                     symlink into ~/.local/bin (or $PRIEST_BIN_DIR)
+#   ./install.sh --prefix <dir>      symlink into <dir>
+#   ./install.sh --check             report what is installed; change nothing
+#   ./install.sh --uninstall         remove the symlinks priest owns
+#
+# Refuses to overwrite a file it does not own. Verifies with the real test suite
+# and the contract drift check after linking, because an install that puts a
+# broken classifier on PATH is worse than no install.
+
+set -uo pipefail
+
+SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CMDS=(priest-shadow priest-label priest-contract-drift)
+BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
+MODE="install"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix)    shift; BIN_DIR="${1:-}"; [ -n "$BIN_DIR" ] || { echo "install: --prefix needs a dir" >&2; exit 1; } ;;
+    --check)     MODE="check" ;;
+    --uninstall) MODE="uninstall" ;;
+    -h|--help)   sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)           echo "install: unknown argument: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '  ok    %s\n' "$*"; }
+warn() { printf '  warn  %s\n' "$*"; }
+err()  { printf '  ERROR %s\n' "$*" >&2; }
+
+# --- is a path a symlink we own? -------------------------------------------
+owned() {
+  [ -L "$1" ] || return 1
+  case "$(readlink "$1")" in "$SELF"/bin/*) return 0 ;; *) return 1 ;; esac
+}
+
+# --- uninstall -------------------------------------------------------------
+if [ "$MODE" = "uninstall" ]; then
+  say "Removing priest from $BIN_DIR"
+  n=0
+  for c in "${CMDS[@]}"; do
+    t="$BIN_DIR/$c"
+    if owned "$t"; then rm -f "$t"; ok "removed $c"; n=$((n+1))
+    elif [ -e "$t" ]; then warn "$c exists but is not ours — left alone"
+    fi
+  done
+  say ""
+  say "Removed $n link(s). The checkout at $SELF is untouched,"
+  say "including decisions.jsonl if you had accumulated any."
+  exit 0
+fi
+
+# --- check -----------------------------------------------------------------
+if [ "$MODE" = "check" ]; then
+  say "priest install check"
+  say "  source : $SELF"
+  say "  bin dir: $BIN_DIR"
+  say ""
+  for c in "${CMDS[@]}"; do
+    t="$BIN_DIR/$c"
+    if owned "$t"; then ok "$c → $(readlink "$t")"
+    elif [ -e "$t" ]; then warn "$c present but not ours: $(readlink "$t" 2>/dev/null || echo 'regular file')"
+    else say "  ---   $c not installed"
+    fi
+  done
+  say ""
+  if command -v priest-shadow >/dev/null 2>&1; then
+    ok "priest-shadow resolves on PATH: $(command -v priest-shadow)"
+  else
+    warn "priest-shadow is not on PATH"
+  fi
+  exit 0
+fi
+
+# --- install ---------------------------------------------------------------
+say "Installing priest from $SELF"
+say ""
+
+# 1. dependencies. jq and shasum are load-bearing (the classifier and the dedup
+#    signature); git is needed to read the plugin commit for the drift pin.
+say "Dependencies"
+missing=0
+for c in bash jq git shasum; do
+  if command -v "$c" >/dev/null 2>&1; then ok "$c ($(command -v "$c"))"
+  else err "$c not found"; missing=1; fi
+done
+[ "$missing" -eq 0 ] || { say ""; err "install aborted — install the missing tools first"; exit 1; }
+
+# 2. the sibling plugin. priest is a caller; without auto-task-plugin it has
+#    nothing to read. Not fatal — the plugin may be installed later — but a
+#    warning, because every command needs it at runtime.
+say ""
+say "auto-task-plugin"
+if plugin="$( . "$SELF/lib/priest-lib.sh"; priest_plugin_root 2>/dev/null )" && [ -n "$plugin" ]; then
+  ok "found at $plugin"
+else
+  warn "not found — set PRIEST_PLUGIN_ROOT, or clone it beside this repo"
+  warn "every priest command needs it; the install will still complete"
+fi
+
+# 3. link
+say ""
+say "Linking into $BIN_DIR"
+mkdir -p "$BIN_DIR" || { err "cannot create $BIN_DIR"; exit 1; }
+for c in "${CMDS[@]}"; do
+  src="$SELF/bin/$c"; t="$BIN_DIR/$c"
+  [ -f "$src" ] || { err "missing source: $src"; exit 1; }
+  chmod +x "$src"
+  if [ -e "$t" ] || [ -L "$t" ]; then
+    if owned "$t"; then rm -f "$t"        # ours: refresh it
+    else err "$t exists and is not ours — refusing to overwrite"; exit 1; fi
+  fi
+  ln -s "$src" "$t" || { err "failed to link $c"; exit 1; }
+  ok "$c"
+done
+
+# 4. PATH
+say ""
+say "PATH"
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ok "$BIN_DIR is on PATH" ;;
+  *) warn "$BIN_DIR is NOT on PATH — add this to your shell profile:"
+     say "        export PATH=\"$BIN_DIR:\$PATH\"" ;;
+esac
+
+# 5. verify. An install that leaves a broken classifier on PATH is worse than no
+#    install, so the real suite runs here rather than a smoke test.
+say ""
+say "Verifying"
+if bash "$SELF/tests/classify.test.sh" >/dev/null 2>&1; then ok "classifier tests pass"
+else err "classifier tests FAIL — the installed commands are not trustworthy"; exit 1; fi
+
+if bash "$SELF/tests/shadow.test.sh" >/dev/null 2>&1; then ok "poller tests pass (incl. the read-only proof)"
+else err "poller tests FAIL — the installed commands are not trustworthy"; exit 1; fi
+
+# The symlink is the thing we just created, so exercise it rather than the source.
+if "$BIN_DIR/priest-shadow" --stats >/dev/null 2>&1; then ok "installed symlink resolves its lib correctly"
+else err "the installed symlink cannot find lib/ — resolution is broken"; exit 1; fi
+
+drift_note=""
+if bash "$SELF/bin/priest-contract-drift" >/dev/null 2>&1; then ok "contract in sync with the installed plugin"
+else
+  case $? in
+    3) warn "contract has DRIFTED from the installed plugin"
+       drift_note="run priest-contract-drift and re-verify docs/CONTRACT.md before trusting a classification" ;;
+    *) warn "drift check could not run (plugin missing?)" ;;
+  esac
+fi
+
+say ""
+say "Installed."
+say ""
+say "priest is READ-ONLY. It classifies pending gates and logs what it would"
+say "answer; it never resumes a run, never answers a gate, and cannot start one."
+say ""
+say "  priest-shadow --repo <clone>   classify pending surfaces, log, act on nothing"
+say "  priest-label --list            surfaces awaiting your answer as the label"
+say "  priest-shadow --stats          progress toward the Step-1 exit criterion"
+say "  priest-contract-drift          is CONTRACT.md still describing the plugin?"
+say ""
+say "The log lands in $SELF/decisions.jsonl (uncommitted, per DESIGN §5)."
+[ -n "$drift_note" ] && say "NOTE: $drift_note"
+exit 0

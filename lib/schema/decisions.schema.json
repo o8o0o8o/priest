@@ -32,7 +32,7 @@
     "surface": {
       "type": "string",
       "enum": [
-        "terminal", "crash", "push-prompt",
+        "terminal", "live-turn", "crash", "push-prompt",
         "clarify-forwarded", "merge-gate", "inconclusive-ac",
         "plan-approval", "phase1-preapproval",
         "gate-b-self-inflicted", "convergence", "flakiness", "loop-budget-ack",
@@ -40,7 +40,7 @@
         "docs-ask", "release-ask",
         "unparseable", "unclassified"
       ],
-      "description": "The surface class. Routing is deterministic on this, never on a confidence score."
+      "description": "The surface class. Routing is deterministic on this, never on a confidence score. `terminal` and `live-turn` carry outcome \"none\" and are never written to the log — they are not decisions; they are listed here only so the enum is complete."
     },
     "outcome": {
       "type": "string",

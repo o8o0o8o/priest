@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# install.test.sh — install/uninstall into a temp prefix, and pin symlink safety.
+#
+# The regression this exists for: every bin/ script locates lib/ relative to
+# itself, so a naive `dirname $BASH_SOURCE` looks beside the SYMLINK instead of
+# beside the real script and the install produces three commands that die on
+# "priest-lib.sh: No such file or directory". Installing is the only way that
+# surfaces, so it has a test.
+#
+# Never touches the real ~/.local/bin — everything happens under mktemp.
+#
+# Usage: bash tests/install.test.sh
+
+set -uo pipefail
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+pass=0; fail=0
+
+ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad()  { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got '$2'"; fi; }
+
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+BIN="$TMP/bin"
+CMDS=(priest-shadow priest-label priest-contract-drift)
+
+# --- install ---------------------------------------------------------------
+out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?
+check "install exits 0" "$rc" "0"
+
+for c in "${CMDS[@]}"; do
+  if [ -L "$BIN/$c" ]; then ok "$c linked"; else bad "$c not linked"; fi
+done
+check "links point back at the checkout" "$(readlink "$BIN/priest-shadow")" "$REPO/bin/priest-shadow"
+
+# --- the actual regression: run THROUGH the symlink -----------------------
+# Not from the repo. From a directory that has no lib/ anywhere near it.
+cd "$TMP"
+for c in "${CMDS[@]}"; do
+  e="$("$BIN/$c" --help 2>&1)"
+  case "$e" in
+    *"No such file or directory"*|*"command not found"*)
+      bad "$c cannot resolve lib/ through the symlink" ;;
+    *) ok "$c resolves lib/ through the symlink" ;;
+  esac
+done
+
+# A symlink-to-a-symlink — the chain the resolver walks.
+ln -s "$BIN/priest-shadow" "$TMP/chained"
+e="$("$TMP/chained" --stats 2>&1)"
+case "$e" in
+  *"No such file or directory"*|*"command not found"*) bad "chained symlink breaks resolution" ;;
+  *) ok "chained symlink resolves" ;;
+esac
+
+# The log must follow the SOURCE, not the link — DESIGN §5 puts the corpus in the
+# repo. If it followed the link, an installed priest would scatter logs wherever
+# the caller happened to be.
+e="$("$BIN/priest-shadow" --stats 2>&1)"
+case "$e" in
+  *"$REPO/decisions.jsonl"*) ok "default log path resolves to the checkout" ;;
+  *) bad "default log path did not resolve to the checkout: $e" ;;
+esac
+cd "$REPO"
+
+# --- refuses to clobber a foreign file -----------------------------------
+rm -f "$BIN/priest-label"
+printf '#!/bin/sh\necho not ours\n' > "$BIN/priest-label"; chmod +x "$BIN/priest-label"
+bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1
+check "refuses to overwrite a file it does not own" "$?" "1"
+check "and leaves that file intact" "$("$BIN/priest-label")" "not ours"
+rm -f "$BIN/priest-label"
+
+# --- idempotent -----------------------------------------------------------
+bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1
+check "re-install over its own links exits 0" "$?" "0"
+check "still exactly one link per command" \
+  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "3"
+
+# --- check mode changes nothing -------------------------------------------
+before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"
+bash "$REPO/install.sh" --prefix "$BIN" --check >/dev/null 2>&1
+after="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"
+check "--check is read-only" "$after" "$before"
+
+# --- uninstall ------------------------------------------------------------
+# A foreign file must survive it, same as install refuses to clobber one.
+printf '#!/bin/sh\necho keep me\n' > "$BIN/priest-label.bak"
+bash "$REPO/install.sh" --prefix "$BIN" --uninstall >/dev/null 2>&1
+check "uninstall removes every link" "$(find "$BIN" -type l | wc -l | tr -d ' ')" "0"
+check "uninstall leaves foreign files" "$(cat "$BIN/priest-label.bak")" "#!/bin/sh
+echo keep me"
+check "uninstall leaves the checkout intact" "$([ -f "$REPO/bin/priest-shadow" ] && echo yes)" "yes"
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1

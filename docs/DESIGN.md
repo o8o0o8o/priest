@@ -77,7 +77,8 @@ So the primary router is **deterministic on surface class**, reading fields the 
 
 | Class | Route | Read from |
 |---|---|---|
-| Turn ended at `auto-continue` (crash) | auto-resume, ≤2 | `expected_next_action` + no `phase` delta |
+| `auto-continue` **and quiet ≥ N** (crash) | auto-resume, ≤2 | `expected_next_action` + state-file mtime age |
+| `auto-continue` **and recently written** | not a surface — a turn in flight | same |
 | Test flakiness (Loop rule cl. 4) | **escalate mid-loop** — see note; auto-retry only once it is recorded at handover | `quality.flaky` (Phase 5 only) |
 | Fix-loop budget ack | auto-grant ≤1, then **park** | `iteration.*`, `gates.loop_budget` |
 | **Second** `self_inflicted` Gate-B pass | **park** — simplify or descope | `gates.gate_b.passes[].self_inflicted` |
@@ -101,6 +102,12 @@ The LLM judge appears in exactly one row that auto-decides (plan approval), and 
 - *Test flakiness* — `quality.flaky` is only assembled at Phase 5, so it is absent exactly when a mid-loop clause-4 surface fires. Mid-loop flakiness is prose-only and therefore escalates.
 
 The pattern in both: a field's *existence* in the schema says nothing about *when it is written*. A router keyed on a field that is populated one phase too late is a router that silently never fires. Every future row added here needs its write-time checked, not just its name.
+
+**And a third, found by running it rather than reading it.** The crash row read `expected_next_action == "auto-continue"` alone. That value means *the run intends to continue*, and the Stop hook blocks turn-end while it says so — hence "a turn that ended anyway crashed." But a poller cannot observe whether the turn ended: a healthy run mid-turn and a dead one present the identical field. On the first live poll that produced a false `crash` on a run whose state had been written five minutes earlier.
+
+The separator is the state file's **mtime**, and specifically *not* the enumerator's `last_activity_ts`, which prefers a run-authored timestamp (see CONTRACT §1). So the crash row is now two-signal — the field plus a staleness window (`--stale-sec`, default 600) — and a run inside the window is not a surface at all.
+
+Why this mattered more than a single wrong row: `crash` is a class ROADMAP Step 2 intends to *act* on, and the false positive fired on **every** healthy run polled mid-turn. A corpus accumulating those would have measured polling frequency, not agreement. The general lesson extends the two above: a field can be both present and current and still not answer the question you are asking of it.
 
 The second-`self_inflicted` rule is a scar, not a heuristic: two rounds finding a defect in the previous round's fix means simplify or park, never harden harder.
 

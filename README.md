@@ -5,12 +5,17 @@
 Status: **Step 1 (shadow mode) built and read-only.** Nothing acts on a run yet. Start at [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ```bash
-bin/priest-shadow --repo ../auto-task-plugin   # classify every pending surface, log, act on nothing
-bin/priest-shadow --stats                      # progress against the Step-1 exit criterion
-bin/priest-label --list                        # surfaces still needing your answer as the label
-bin/priest-contract-drift                      # is CONTRACT.md still describing the installed plugin?
-bash tests/run-all.sh                          # 58 tests + the drift check
+./install.sh                                   # symlink the commands into ~/.local/bin
+priest-shadow --repo ../auto-task-plugin       # classify every pending surface, log, act on nothing
+priest-shadow --stats                          # progress against the Step-1 exit criterion
+priest-label --list                            # surfaces still needing your answer as the label
+priest-contract-drift                          # is CONTRACT.md still describing the installed plugin?
+bash tests/run-all.sh                          # 97 tests + the drift check
 ```
+
+`install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
+
+One knob worth knowing: `--stale-sec` (default 600) is how quiet an `auto-continue` run must be before `priest` reads it as crashed rather than in flight. A poller cannot see whether a turn is still alive, so this window is the only thing separating the two — and every row records the age it judged on, so a call can be disputed after the fact.
 
 ---
 

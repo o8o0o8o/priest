@@ -87,6 +87,29 @@ priest_enumerate_runs() {
   ( cd "$repo" && bash "$plugin/hooks/auto-task-resume-list.sh" --json 2>/dev/null ) || printf '[]'
 }
 
+# Seconds since a run's STATE.json was last WRITTEN, or -1 if that cannot be read.
+#
+# This is the only truthful "is the run moving right now" signal, and it is
+# deliberately NOT the enumerator's last_activity_ts. That field is
+# `(($lastat | fromdateiso8601?) // $mtime)` (auto-task-resume-list.sh:130) — it
+# PREFERS a timestamp the run wrote about itself and falls back to mtime only when
+# that is unparseable. A run whose history entries are stamped at midnight reports
+# "10h ago" for a file written seconds ago, which is exactly the case observed on
+# the first live poll. Narrated activity is not observed activity.
+#
+# `stat -f` is BSD/macOS, `stat -c` is GNU; try both rather than assume a platform.
+priest_state_age_sec() {
+  local f="$1" m now age
+  m="$(stat -f %m "$f" 2>/dev/null)" || m="$(stat -c %Y "$f" 2>/dev/null)" || true
+  case "${m:-}" in ''|*[!0-9]*) printf -- '-1'; return 0 ;; esac
+  now="$(date +%s)"
+  age=$(( now - m ))
+  # A future mtime means clock skew, not a stale run. Treat it as just-written:
+  # the conservative reading, since it keeps a live turn out of the corpus.
+  [ "$age" -lt 0 ] && age=0
+  printf '%s' "$age"
+}
+
 # A stable fingerprint of the routing-relevant slice of a run's state. Two reads
 # of the same undisturbed surface produce the same signature, which is what makes
 # the shadow log idempotent instead of one row per poll.

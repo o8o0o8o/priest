@@ -68,6 +68,8 @@ resumable effort last_activity last_activity_ts pr_url state_path parse_ok
 
 Sorted most-recent-first by `last_activity_ts`. `resumable = phase != "done" && parse_ok`.
 
+> ⚠️ **`last_activity_ts` is not file freshness.** It is `(($lastat | fromdateiso8601?) // $mtime)` (`auto-task-resume-list.sh:130`) — it *prefers* a timestamp the run wrote about itself and falls back to mtime only when that is unparseable. A run whose history entries are stamped at midnight reports `last_activity: "10h ago"` for a `STATE.json` written seconds earlier; this was observed on the first live poll. For "is this run moving right now", `stat` the state file. **Narrated activity is not observed activity** — the third field in this contract whose name promises more than it measures.
+
 **It does not emit `expected_next_action`.** So enumeration is two hops: take `state_path` from the enumerator, then read the interrupt vector out of that `STATE.json` directly. Do not ask for the field to be added — that is a Rule-0 violation (a plugin change existing only for the dispatcher), and the second read is free.
 
 A `parse_ok: false` row is a degraded row (truncated or unparseable state, all keys `null`). Treat it as **unclassifiable, never as terminal** — park it and surface the path; it is the one case where the enumerator's fail-open posture could otherwise read as "no runs pending."

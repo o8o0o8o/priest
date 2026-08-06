@@ -1,10 +1,20 @@
 # classify.jq — pure surface classifier for one auto-task run.
 #
 # Input : the parsed STATE.json object.
-# Args  : $cap — the fix/review loop cap for this run's effort tier, resolved by
-#         the caller from the plugin's own hooks/lib/loop-budget.sh (never
-#         hardcoded here; see bin/priest-shadow).
+# Args  : $cap       — the fix/review loop cap for this run's effort tier, resolved
+#                      by the caller from the plugin's own hooks/lib/loop-budget.sh
+#                      (never hardcoded here; see bin/priest-shadow).
+#         $age_sec   — seconds since the state file was last WRITTEN, or -1 if
+#                      unknown. Supplied by the caller because a pure filter cannot
+#                      stat a file, and because the enumerator's last_activity_ts
+#                      measures run-authored time, not writes (see priest-lib.sh).
+#         $stale_sec — how quiet an `auto-continue` run must be before it counts as
+#                      crashed rather than in flight.
 # Output: { surface, outcome, reason, evidence }
+#
+# An `outcome` of "none" means THIS IS NOT A DECISION (a finished run, a turn still
+# working). The caller must not log those — they are not surfaces, and recording
+# them would inflate a corpus that is supposed to count decisions.
 #
 # Contracts this file implements, and must not drift from:
 #   - docs/CONTRACT.md §2   which fields are readable
@@ -102,12 +112,31 @@ def classify:
       out("terminal"; "none"; "Run reached phase:done — nothing to decide.";
           { phase: $phase })
 
-  # --- crash: the turn ended while the Stop hook was holding it open -------
-  # Not a yield. prevent-mid-protocol-stall.sh blocks turn-end on this value,
-  # so a turn that ended anyway died (timeout, context limit, tool error).
+  # --- auto-continue: a crash, or a turn still in flight? ------------------
+  # `auto-continue` means the run INTENDS to keep going, and the Stop hook blocks
+  # turn-end while it says so — hence "a turn that ended anyway crashed". But a
+  # poller cannot observe whether the turn ended. It sees the same field either
+  # way, so the field alone cannot separate a dead run from a working one.
+  #
+  # $age_sec (seconds since the state file was last written) is what separates
+  # them. This is not a refinement: without it, EVERY healthy run polled mid-turn
+  # logs a spurious crash — a systematic false positive in the corpus Step 1
+  # exists to build, on a class Step 2 intends to act on.
   elif $ena == "auto-continue" then
-      out("crash"; "answer"; "Turn ended at auto-continue — the Stop hook blocks that, so the turn crashed rather than yielded.";
-          { phase: $phase, loop_count: loop_count })
+      if $age_sec < 0 then
+        out("unclassified"; "escalate";
+            "auto-continue, but the state file's age could not be read — a live turn cannot be told from a crash. Refusing to guess in either direction.";
+            { phase: $phase })
+      elif $age_sec < $stale_sec then
+        out("live-turn"; "none";
+            "auto-continue with a state write \($age_sec)s ago (< \($stale_sec)s): a turn in flight, not a surface. Nothing to decide.";
+            { phase: $phase, age_sec: $age_sec, stale_sec: $stale_sec })
+      else
+        out("crash"; "answer";
+            "auto-continue with no state write for \($age_sec)s (>= \($stale_sec)s). The Stop hook blocks turn-end on this value, so a run this quiet ended without yielding — it died rather than stopped.";
+            { phase: $phase, loop_count: loop_count,
+              age_sec: $age_sec, stale_sec: $stale_sec })
+      end
 
   elif $ena == "user-push-prompt" then
       out("push-prompt"; "policy"; "The single Phase-5 push / PR / hold ask.";

@@ -33,7 +33,20 @@
 
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve this script through any symlink chain, so an installed symlink in
+# ~/.local/bin finds the lib/ beside the REAL script rather than beside the link.
+# `readlink -f` is not portable (older macOS ships a readlink without -f), so walk
+# the chain by hand. This must be inline: it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 
@@ -41,6 +54,11 @@ REPO="$(priest_repo_root)"
 CLASSIFY="$REPO/lib/classify.jq"
 LOG="$REPO/decisions.jsonl"
 DRY=0; EMIT=0; STATS=0
+# How quiet an `auto-continue` run must be before it reads as crashed rather than
+# in flight. 10 minutes: auto-task phases legitimately run long between state
+# writes, so a shorter window would call working runs dead — and a crash row is
+# worse than a missed one here, because the corpus is the deliverable.
+STALE_SEC="${PRIEST_CRASH_STALE_SEC:-600}"
 TARGETS=()
 
 while [ $# -gt 0 ]; do
@@ -52,6 +70,8 @@ while [ $# -gt 0 ]; do
     --repo)    shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
                [ -d "$1" ] || priest_die "--repo is not a directory: $1"
                TARGETS+=( "$( cd "$1" && pwd )" ) ;;
+    --stale-sec) shift; STALE_SEC="${1:-}"
+               case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
     -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)         priest_die "unknown argument: $1" ;;
   esac
@@ -66,7 +86,11 @@ priest_require jq shasum
 # --stats — what the exit criterion is measured against.
 # ---------------------------------------------------------------------------
 if [ "$STATS" -eq 1 ]; then
-  [ -f "$LOG" ] || { printf 'no log yet: %s\n' "$LOG"; exit 0; }
+  # Printed unconditionally: which log is being reported on is the first thing you
+  # need to know, and an installed symlink resolves it back to the checkout rather
+  # than to wherever you happen to be standing.
+  printf 'log             : %s\n' "$LOG"
+  [ -f "$LOG" ] || { printf 'no rows yet\n'; exit 0; }
   jq -s -r '
     # A decision is a row where priest committed to a route. `unparseable` is a
     # read failure, not a decision, and must not inflate progress toward an exit
@@ -125,7 +149,7 @@ RUNS="$(
     priest_enumerate_runs "$t" | jq -c --arg repo "$t" '[ .[] | . + {priest_repo: $repo} ]' 2>/dev/null
   done | jq -s -c 'add // []'
 )"
-total=0; considered=0; appended=0; skipped=0; newrows=0
+total=0; considered=0; appended=0; skipped=0; newrows=0; live=0
 
 # IFS is the unit separator, NOT a tab. Tab is IFS *whitespace*, so bash collapses
 # runs of it and an empty `phase` or `title` would shift every later field left —
@@ -171,16 +195,24 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     tier="$(jq -r '.effort.tier // "standard"' "$state_path" 2>/dev/null || printf 'standard')"
     cap="$(priest_tier_cap "$tier")"
     sig="$(priest_state_signature "$state_path")"
+    age="$(priest_state_age_sec "$state_path")"
 
-    cls="$(jq --argjson cap "${cap:-4}" -f "$CLASSIFY" "$state_path" 2>/dev/null)"
+    cls="$(jq --argjson cap "${cap:-4}" \
+              --argjson age_sec "${age:--1}" \
+              --argjson stale_sec "$STALE_SEC" \
+              -f "$CLASSIFY" "$state_path" 2>/dev/null)"
     if [ -z "$cls" ]; then
       cls='{"surface":"unclassified","outcome":"escalate","reason":"Classifier could not evaluate this state.","evidence":{}}'
     fi
 
-    # `terminal` is not a decision — drop it rather than log a no-op row.
-    if [ "$(printf '%s' "$cls" | jq -r '.surface')" = "terminal" ]; then
-      skipped=$((skipped + 1)); continue
-    fi
+    # outcome "none" is not a decision — a finished run, or a turn still in flight.
+    # Dropped rather than logged: a corpus that counts live turns as decisions
+    # measures polling frequency, not agreement.
+    case "$(printf '%s' "$cls" | jq -r '.outcome')" in
+      none)
+        [ "$(printf '%s' "$cls" | jq -r '.surface')" = "live-turn" ] && live=$((live + 1))
+        skipped=$((skipped + 1)); continue ;;
+    esac
 
     considered=$((considered + 1))
 
@@ -212,11 +244,13 @@ done < <(printf '%s' "$RUNS" | jq -r '
           (.priest_repo // "") ]
   | map(gsub("[\r\n\u001f]"; " ")) | join("\u001f")')
 
+livenote=""
+[ "$live" -gt 0 ] && livenote="$(printf ', %d in flight (not a surface)' "$live")"
 if [ "$DRY" -eq 1 ]; then
-  printf 'priest-shadow (dry run): %d run(s) seen, %d at a surface, %d new — wrote nothing\n' \
-    "$total" "$considered" "$newrows" >&2
+  printf 'priest-shadow (dry run): %d run(s) seen, %d at a surface%s, %d new — wrote nothing\n' \
+    "$total" "$considered" "$livenote" "$newrows" >&2
 else
-  printf 'priest-shadow: %d run(s) seen, %d at a surface, %d new row(s) → %s\n' \
-    "$total" "$considered" "$appended" "$LOG" >&2
+  printf 'priest-shadow: %d run(s) seen, %d at a surface%s, %d new row(s) → %s\n' \
+    "$total" "$considered" "$livenote" "$appended" "$LOG" >&2
 fi
 exit 0

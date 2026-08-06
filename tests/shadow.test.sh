@@ -58,6 +58,21 @@ mk "fix/asked" '{
 mk "chore/done" '{
   "branch":"chore/done","phase":"done","expected_next_action":null,"title":"done"}'
 
+# An auto-continue run whose state file was JUST written — a turn in flight. Every
+# fixture here is fresh by construction, so this is the default case and the one
+# that was silently logging spurious crashes before the age gate existed.
+mk "feat/inflight" '{
+  "branch":"feat/inflight","phase":"review","approved":true,
+  "expected_next_action":"auto-continue","title":"inflight",
+  "effort":{"tier":"standard"}}'
+
+# The same shape, but backdated past the stale window, so it IS a crash.
+mk "feat/crashed" '{
+  "branch":"feat/crashed","phase":"review","approved":true,
+  "expected_next_action":"auto-continue","title":"crashed",
+  "effort":{"tier":"standard"}}'
+touch -t 202001010000 "$CLONE/.auto-task/feat/crashed/STATE.json"
+
 # A run at the merge gate.
 mk "feat/landing" '{
   "branch":"feat/landing","phase":"handover","approved":true,
@@ -98,7 +113,17 @@ check "and the dedup key carries it" \
 check "no row has an empty repo" \
   "$(jq -r 'select(.repo == "") | .run' "$LOG" | wc -l | tr -d ' ')" "0"
 check "terminal run logs nothing"      "$(jq -r 'select(.run == "chore/done") | .surface' "$LOG" | wc -l | tr -d ' ')" "0"
-check "one row per surface"            "$(wc -l < "$LOG" | tr -d ' ')" "4"
+
+# The corpus-poisoning regression. A run mid-turn must leave NO row; a genuinely
+# quiet one must leave a crash row.
+check "in-flight run logs nothing"     "$(jq -r 'select(.run == "feat/inflight") | .surface' "$LOG" | wc -l | tr -d ' ')" "0"
+check "backdated auto-continue is a crash" "$(sur feat/crashed)" "crash"
+check "and records the age it judged on" \
+  "$(jq -r 'select(.run == "feat/crashed") | (.evidence.age_sec > .evidence.stale_sec)' "$LOG")" "true"
+check "no live-turn row is ever written" \
+  "$(jq -r 'select(.surface == "live-turn") | .run' "$LOG" | wc -l | tr -d ' ')" "0"
+
+check "one row per surface"            "$(wc -l < "$LOG" | tr -d ' ')" "5"
 
 # --- required fields on every row -----------------------------------------
 missing="$(jq -r '
@@ -114,7 +139,7 @@ check "no row is pre-labelled" \
 
 # --- idempotency ----------------------------------------------------------
 "$REPO/bin/priest-shadow" --repo "$CLONE" --log "$LOG" >/dev/null 2>&1
-check "a second poll appends nothing" "$(wc -l < "$LOG" | tr -d ' ')" "4"
+check "a second poll appends nothing" "$(wc -l < "$LOG" | tr -d ' ')" "5"
 
 # --- a changed surface DOES produce a new row ----------------------------
 mk "fix/asked" '{
@@ -125,7 +150,7 @@ mk "fix/asked" '{
              {"phase":"define-requirements","all_covered":true},
              {"phase":"define-disclaimer","result":"not-required"}]}'
 "$REPO/bin/priest-shadow" --repo "$CLONE" --log "$LOG" >/dev/null 2>&1
-check "a run that advanced gets a fresh row" "$(wc -l < "$LOG" | tr -d ' ')" "5"
+check "a run that advanced gets a fresh row" "$(wc -l < "$LOG" | tr -d ' ')" "6"
 check "and is reclassified as plan-approval" \
   "$(jq -r 'select(.run == "fix/asked") | .surface' "$LOG" | tail -1)" "plan-approval"
 
@@ -140,7 +165,7 @@ SIG="$(jq -r 'select(.run == "feat/landing") | .state_sig' "$LOG" | head -1)"
 PRIEST_LOG="$LOG" "$REPO/bin/priest-label" "$SIG" escalate "paged me, correctly" >/dev/null 2>&1
 check "label lands on the right row" \
   "$(jq -r --arg s "$SIG" 'select(.state_sig == $s) | .human' "$LOG")" "escalate"
-check "labelling does not change the row count" "$(wc -l < "$LOG" | tr -d ' ')" "5"
+check "labelling does not change the row count" "$(wc -l < "$LOG" | tr -d ' ')" "6"
 check "an invalid label is rejected" \
   "$(PRIEST_LOG="$LOG" "$REPO/bin/priest-label" "$SIG" maybe >/dev/null 2>&1; echo $?)" "1"
 

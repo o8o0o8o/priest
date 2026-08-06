@@ -14,11 +14,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLASSIFY="$HERE/../lib/classify.jq"
 pass=0; fail=0
 
-# assert <name> <expected-surface> <expected-outcome> <state-json>
+# assert <name> <expected-surface> <expected-outcome> <state-json> [cap] [age_sec] [stale_sec]
+# age_sec defaults to a value well past the stale window, so every test that is
+# not ABOUT liveness sees the same auto-continue behaviour as before.
 assert() {
-  local name="$1" want_s="$2" want_o="$3" state="$4" cap="${5:-4}"
+  local name="$1" want_s="$2" want_o="$3" state="$4" cap="${5:-4}" age="${6:-9999}" stale="${7:-600}"
   local got got_s got_o
-  got="$(printf '%s' "$state" | jq --argjson cap "$cap" -f "$CLASSIFY" 2>&1)" || {
+  got="$(printf '%s' "$state" | jq --argjson cap "$cap" --argjson age_sec "$age" \
+           --argjson stale_sec "$stale" -f "$CLASSIFY" 2>&1)" || {
     printf 'FAIL %s\n  classifier errored: %s\n' "$name" "$got"; fail=$((fail+1)); return
   }
   got_s="$(printf '%s' "$got" | jq -r '.surface')"
@@ -40,8 +43,27 @@ ASSEMBLED='"requirements":[{"id":"R1","text":"x","covered_by_acs":[1],"status":"
 echo "== terminal & interrupt vector =="
 assert "phase done is not a decision" terminal none \
   '{"phase":"done","expected_next_action":null}'
-assert "auto-continue means the turn crashed" crash answer \
-  '{"phase":"review","expected_next_action":"auto-continue","approved":true}'
+assert "auto-continue gone quiet means the turn crashed" crash answer \
+  '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 9999 600
+
+# The false positive found on the first live poll: a healthy run polled mid-turn
+# looks identical to a crash on the field alone. Without the age gate, EVERY such
+# poll logs a spurious crash into the corpus.
+assert "auto-continue written seconds ago is a live turn, not a crash" live-turn none \
+  '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 5 600
+assert "just under the stale window is still live" live-turn none \
+  '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 599 600
+assert "exactly at the stale window is a crash" crash answer \
+  '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 600 600
+assert "unknown age refuses to guess either way" unclassified escalate \
+  '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 -1 600
+assert "a custom stale window is honoured" crash answer \
+  '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 61 60
+# Liveness governs only auto-continue. A genuine human gate is a surface however
+# recently the file was touched — a run waiting on a person is not "in flight".
+assert "a fresh write does not suppress a real gate" merge-gate escalate \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-approval",
+    "gates":{"merge":{"required":true,"acked":false}}}' 4 1 600
 assert "push prompt routes to policy" push-prompt policy \
   '{"phase":"handover","expected_next_action":"user-push-prompt","approved":true}'
 assert "unknown interrupt vector fails closed" unclassified escalate \
