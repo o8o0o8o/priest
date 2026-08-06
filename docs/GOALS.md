@@ -11,9 +11,12 @@ What `priest` is for, stated so each goal can be checked rather than believed.
 > Guarantee that work driven through a plugin workflow is **reliable and
 > trustworthy**, and surface any run where that is in doubt.
 
-`priest` does not do the work and cannot make it better — the workflow does the
-work. What `priest` adds is **verification of the workflow's own claims** and
-**detection of runs going wrong**. Every goal below is one of those two.
+`priest` does not do the work — the workflow does. What `priest` adds is three
+things, and every goal below is one of them:
+
+1. **Verification of the workflow's own claims** (A) — did the gates pass on real evidence.
+2. **A final review of the work** (D) — one honest read at the end, by something that did not produce it. This is what "trustworthy" means for now.
+3. **Detection of runs going wrong** (B) — loops, cost, drift, judged after the fact.
 
 ## The governing principle — speak only when spoken to
 
@@ -157,9 +160,77 @@ Not goals — limits. They do not get traded against results.
 | **L6** | Never disable or route around a plugin hook. |
 | **L7** | Never judge a plan in the context that produced it — subagent, different model. |
 | **L8** | Never run unless a human invoked it. No hook, no cron, no launch agent. |
-| **L9** | Never change code **during** a run, and never without explicit approval. The only path is D below: analyse → suggest → approve → apply. |
+| **L9** | Never change code **during** a run, and never without explicit approval. The only path is E below: analyse → suggest → approve → apply. |
 
-## D. Closing the loop — analyse → suggest → approve → apply
+## D. The final review — what a human would do at the end
+
+**Scope note:** "trustworthy" will mean more than this later. For now it means
+exactly one thing — **a final review of the work, the way a person does it before
+signing off.**
+
+This is a *seventh guarantee*, and the only one that looks at the work itself rather
+than at the run's claims about it:
+
+| # | Goal | Checked by |
+|---|---|---|
+| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the human answers the merge gate |
+
+### It is not a re-run of the plugin's code review
+
+The workflow already reviewed this diff — Phase 4, then Gate B adversarially. Doing
+that again would spend tokens to re-derive an answer already on disk. The two ask
+**different questions**, and only the second is a human's end-of-work question:
+
+| | Question asked |
+|---|---|
+| The plugin's Phase-4 / Gate-B review | *Is this code correct, safe, and complete against the acceptance criteria?* |
+| `priest`'s final review | *Is this the work that was asked for, and would a person sign it off?* |
+
+The second is not reducible to the first. A run can pass every gate it set for
+itself and still have solved the wrong problem, or solved the right one three times
+larger than needed. Nothing inside the run can catch that, because the run wrote
+the criteria it is being judged against.
+
+### What it reads
+
+Four inputs, and the first is the one the plugin's own review never sees:
+
+1. **The original task description**, verbatim — what was actually asked.
+2. **The diff** — what was actually done.
+3. **What was deferred**: `gates.code_review.deferred[]`, `followups[]`,
+   `requirements[]` marked `dropped`. Is the debt acceptable, or was the finish line
+   moved?
+4. **What was decided without the human**: `assumptions[]`, including every
+   `dispatcher-*` entry `priest` itself added.
+
+Then it answers, in plain language: does the diff deliver the ask · what is missing
+or extra · is the shape right for the size of the problem · is the deferred debt
+acceptable · would you sign this off.
+
+### Independence is the whole point
+
+> **Spawn a subagent. Different model, fresh context. Do not review it inline.**
+
+Same argument as the plan gate (`SKILL.md` Phase 2e), and it binds harder here
+because two reviews have already run: a third pass by the same model in the same
+context adds a confident opinion, not an independent one. What makes this review
+worth its cost is that the reviewer did not write the code, did not choose the
+criteria, and has not seen the conversation that rationalised either.
+
+Use a **disciplined reviewer**, not an improvised prompt — the same rule that
+applies to any review pass in this project. An ad-hoc "look at this diff" prompt
+skips the phases that make a review find things.
+
+### It informs the merge gate, it does not become one
+
+`priest` never acks a merge gate (L1). The final review is **what the human reads
+before answering it** — the thing that makes that gate answerable without opening
+the repo.
+
+So the review has no veto and needs none. It reports; the person decides. A review
+that blocked would be `priest` gating the land by another name.
+
+## E. Closing the loop — analyse → suggest → approve → apply
 
 `priest` may change code, including `auto-task-plugin`'s. Four stages, in order,
 and the ordering is the safety property:
@@ -214,7 +285,7 @@ pipeline, and open PRs on its own — that is `DESIGN.md` §6 target 3, still ga
 the inner loop being calibrated. This is the narrower thing: **one run, its own
 findings, suggested to a human, applied on a yes.**
 
-## E. How we know it is working
+## F. How we know it is working
 
 | Metric | Definition | Today |
 |---|---|---|
@@ -251,8 +322,8 @@ labellable as agreed/disagreed, the same way decisions are.
 3. **Thresholds.** Every number above (rounds, ratios, deferred count) needs a
    value. Picking them from one run is guessing — do we set provisional ones and
    revise from the corpus, or leave them unset until there is data?
-4. **D11 needs `priest` to keep state across polls** (a gate that passed then
-   unpassed is invisible without history). Worth the complexity?
-5. **Does "trustworthy" include the code itself?** Everything above verifies the
-   run's *claims*. Independently verifying the *code* is a much larger scope and a
-   different tool.
+4. ~~**D11 needs cross-poll history.**~~ **Dropped** — post-mortem sees one final
+   state, not transitions.
+5. ~~**Does "trustworthy" include the code itself?**~~ **Answered:** yes, scoped to
+   one final review of the work the way a person does it — see D (G7). Broader
+   meanings come later.
