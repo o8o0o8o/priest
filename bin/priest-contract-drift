@@ -9,13 +9,42 @@
 # Checks, in order of how badly a mismatch would mislead the classifier:
 #   1. the pinned commit still matches
 #   2. the pinned version still matches
+#   2b. the version Claude Code actually LOADED matches the pin
 #   3. the read-only enumerator still offers --json with the fields we read
 #   4. the tier loop caps still match the fallback table in lib/priest-lib.sh
 #   5. the fields lib/classify.jq routes on still appear in the plugin's schema
 #
+# Why 2b exists, and why it is not the same check as 2: checks 1 and 2 read
+# whichever root priest_plugin_root() resolves — the dev checkout, or the newest
+# thing in the plugin cache. That is not necessarily the version Claude Code
+# loaded into the session. Both can be installed at once, and the cache keeps
+# every version it has ever fetched. Observed 2026-08-06: this script reported
+# "version 0.30.1 matches the pin" while the session was running 0.29.0 out of
+#   ~/.claude/plugins/cache/auto-task-plugin/auto-task/0.29.0/skills/auto-task
+# so a genuinely drifted contract would have passed silently. A confidently-wrong
+# classification is worse than none, so an unverified loaded version now downgrades
+# the verdict instead of being ignored.
+#
+# The loaded root is passed in — priest's SKILL.md knows it from the skill's own
+# base directory. Resolution order: --loaded <path>, then $PRIEST_LOADED_PLUGIN_ROOT.
+#
 # Read-only. Exit 0 = in sync, 3 = drifted, 1 = could not check.
 
 set -uo pipefail
+
+LOADED_ROOT="${PRIEST_LOADED_PLUGIN_ROOT:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --loaded) LOADED_ROOT="${2:-}"; shift 2 ;;
+    --loaded=*) LOADED_ROOT="${1#--loaded=}"; shift ;;
+    -h|--help)
+      printf 'usage: priest-contract-drift [--loaded <plugin-root-claude-code-loaded>]\n'
+      printf '  --loaded  the plugin root actually active this session; also $PRIEST_LOADED_PLUGIN_ROOT.\n'
+      printf '            Omitted, the loaded version cannot be verified and the run warns.\n'
+      exit 0 ;;
+    *) printf 'priest-contract-drift: unknown argument %s\n' "$1" >&2; exit 1 ;;
+  esac
+done
 
 # Symlink-safe self-resolution — see the note in bin/priest-shadow.
 priest_self() {
@@ -55,6 +84,48 @@ if [ "$have_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
   ok "version $have_version matches the pin"
 else
   bad "version is $have_version, CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
+fi
+
+# 2b — the version Claude Code actually LOADED
+#
+# Checks 1 and 2 above read the resolved root, which may not be the running one.
+# This is the check that catches it. See the header note.
+loaded_version=''
+if [ -n "$LOADED_ROOT" ]; then
+  # Accept either the plugin root or any path inside it (e.g. the skill's own
+  # base dir), so a caller can pass what it already has without massaging it.
+  probe="$LOADED_ROOT"
+  while [ -n "$probe" ] && [ "$probe" != "/" ]; do
+    if [ -f "$probe/.claude-plugin/plugin.json" ] || [ -f "$probe/hooks/auto-task-resume-list.sh" ]; then
+      break
+    fi
+    probe="$(dirname "$probe")"
+  done
+  if [ -f "$probe/.claude-plugin/plugin.json" ]; then
+    loaded_version="$(jq -r '.version // ""' "$probe/.claude-plugin/plugin.json" 2>/dev/null || printf '')"
+  fi
+  # The cache lays versions out as .../auto-task/<version>/ — fall back to that
+  # when the manifest is absent, since it is the authoritative path segment.
+  if [ -z "$loaded_version" ]; then
+    loaded_version="$(printf '%s' "$LOADED_ROOT" \
+      | sed -n 's|.*/plugins/cache/[^/]*/[^/]*/\([0-9][^/]*\)\(/.*\)\?$|\1|p')"
+  fi
+fi
+
+if [ -z "$LOADED_ROOT" ]; then
+  warn "loaded plugin version NOT verified — pass --loaded <path> (or set"
+  warn "      \$PRIEST_LOADED_PLUGIN_ROOT) so this can be checked. Checks 1-2 above"
+  warn "      describe $PLUGIN, which is not necessarily what this session is running."
+  cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin/auto-task" \
+             -maxdepth 1 -mindepth 1 -type d -exec basename {} \; 2>/dev/null | sort -V | tr '\n' ' ')"
+  [ -n "$cached" ] && warn "      versions present in the cache: $cached"
+elif [ -z "$loaded_version" ]; then
+  bad "could not read a version from the loaded root $LOADED_ROOT"
+elif [ "$loaded_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
+  ok "loaded version $loaded_version matches the pin"
+else
+  bad "LOADED version is $loaded_version but CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
+  bad "      (checks 1-2 read $have_version from $PLUGIN — a different install)"
 fi
 
 # 3 — the enumerator's contract
@@ -149,6 +220,14 @@ fi
 
 printf '\n'
 if [ "$drift" -eq 0 ]; then
+  # An unverified loaded version must not read as a clean bill of health (R3):
+  # every check above described a root that may not be the one running.
+  if [ -z "$LOADED_ROOT" ]; then
+    printf 'in sync for %s — but the LOADED version was not verified, so this is not\n' "$PLUGIN"
+    printf 'a clean bill of health for the plugin this session is actually running.\n'
+    printf 'Re-run with --loaded <path> to close that gap.\n'
+    exit 0
+  fi
   printf 'in sync — CONTRACT.md may be trusted as written.\n'
   exit 0
 fi

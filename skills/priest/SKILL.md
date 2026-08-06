@@ -56,9 +56,23 @@ adapter has no directory, say so and stop — do not improvise a plugin's interf
 Then two checks, once, before starting:
 
 ```bash
-priest-check-version      # is a newer priest release out?
-priest-contract-drift     # is the adapter's contract still accurate?
+priest-check-version                      # is a newer priest release out?
+priest-contract-drift --loaded "<dir>"    # is the adapter's contract still accurate?
 ```
+
+**`--loaded` is not optional in practice — pass the plugin root Claude Code actually
+loaded.** You know it: it is the adapter skill's own base directory, printed when the
+skill loads (for `auto-task`, something like
+`~/.claude/plugins/cache/auto-task-plugin/auto-task/<version>/skills/auto-task`). Any
+path inside the plugin works; the check walks up to the root itself.
+
+Without it the check reads whichever root it can find — the dev checkout, or the newest
+thing in the cache — which **is not necessarily the version running**. Both can be
+installed at once and the cache keeps every version it ever fetched. Observed
+2026-08-06: it reported `version 0.30.1 matches the pin` while the session was running
+**0.29.0**, so a genuinely drifted contract would have passed silently. Omitted, the
+check now warns and refuses to call the result a clean bill of health — but a warning
+you have to notice is a worse guarantee than an argument you always pass.
 
 **The version check only ever notifies.** It prints one line or nothing, exits 0 on
 every path including offline, and never gates the run. Mention its output if there
@@ -67,9 +81,10 @@ here rather than from a background hook because it ships no hooks at all (GOALS 
 a tool whose claim is "runs only when you invoke it" must not install a trigger just
 to announce its own updates.
 
-Exit 3 means the contract has drifted from the installed plugin. **Report it and
-ask before proceeding** — a drifted contract means the classifier may be reading a
-field that moved, and a confidently-wrong classification is worse than none.
+Exit 3 means the contract has drifted from the plugin — either the resolved install or,
+with `--loaded`, the one actually running. **Report it and ask before proceeding** — a
+drifted contract means the classifier may be reading a field that moved, and a
+confidently-wrong classification is worse than none.
 
 ## Phase 1 — Hand the task over
 
