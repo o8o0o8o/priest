@@ -51,11 +51,19 @@ decisions get recorded.
 Default adapter: **`auto-task`**. If the user names another, use it. If the named
 adapter has no directory, say so and stop — do not improvise a plugin's interface.
 
-Then check adapter health once, before starting:
+Then two checks, once, before starting:
 
 ```bash
-bin/priest-contract-drift
+priest-check-version      # is a newer priest release out?
+priest-contract-drift     # is the adapter's contract still accurate?
 ```
+
+**The version check only ever notifies.** It prints one line or nothing, exits 0 on
+every path including offline, and never gates the run. Mention its output if there
+is any, then carry on — an update is not a reason to refuse work. `priest` runs this
+here rather than from a background hook because it ships no hooks at all (GOALS L8):
+a tool whose claim is "runs only when you invoke it" must not install a trigger just
+to announce its own updates.
 
 Exit 3 means the contract has drifted from the installed plugin. **Report it and
 ask before proceeding** — a drifted contract means the classifier may be reading a

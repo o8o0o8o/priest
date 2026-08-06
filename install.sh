@@ -30,7 +30,7 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-contract-drift)
+CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-contract-drift priest-check-version priest-update priest-release)
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
@@ -40,8 +40,14 @@ SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
 
+REMOTE_URL="${PRIEST_REPO_URL:-git@github.com:o8o0o8o/priest.git}"
+MANAGED="${PRIEST_SRC_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src}"
+FROM_REMOTE=0
+
 while [ $# -gt 0 ]; do
   case "$1" in
+    --from-remote) FROM_REMOTE=1 ;;
+    --repo-url)  shift; REMOTE_URL="${1:-}"; [ -n "$REMOTE_URL" ] || { echo "install: --repo-url needs a URL" >&2; exit 1; } ;;
     --prefix)    shift; BIN_DIR="${1:-}"; [ -n "$BIN_DIR" ] || { echo "install: --prefix needs a dir" >&2; exit 1; } ;;
     --check)     MODE="check" ;;
     --uninstall) MODE="uninstall" ;;
@@ -55,6 +61,40 @@ say()  { printf '%s\n' "$*"; }
 ok()   { printf '  ok    %s\n' "$*"; }
 warn() { printf '  warn  %s\n' "$*"; }
 err()  { printf '  ERROR %s\n' "$*" >&2; }
+
+# --- remote install: clone/refresh the managed clone, then run ITS installer ---
+# Everything downstream is unchanged; the only difference is which checkout the
+# symlinks point at. Pinned to the newest release TAG, never the branch tip: a tag
+# is something someone decided to ship.
+if [ "$FROM_REMOTE" -eq 1 ]; then
+  command -v git >/dev/null 2>&1 || { echo "install: git is required for --from-remote" >&2; exit 1; }
+  printf 'Installing priest from %s\n\n' "$REMOTE_URL"
+
+  if [ -d "$MANAGED/.git" ]; then
+    printf '  ok    reusing managed clone at %s\n' "$MANAGED"
+    GIT_TERMINAL_PROMPT=0 git -C "$MANAGED" remote set-url origin "$REMOTE_URL" 2>/dev/null || true
+    GIT_TERMINAL_PROMPT=0 git -C "$MANAGED" fetch --tags --quiet origin \
+      || { echo "  ERROR cannot fetch from $REMOTE_URL" >&2; exit 1; }
+  else
+    mkdir -p "$(dirname "$MANAGED")" || { echo "install: cannot create parent of $MANAGED" >&2; exit 1; }
+    printf '  ..    cloning into %s\n' "$MANAGED"
+    GIT_TERMINAL_PROMPT=0 git clone --quiet "$REMOTE_URL" "$MANAGED" \
+      || { echo "  ERROR clone failed - check access to $REMOTE_URL" >&2; exit 1; }
+  fi
+
+  tag="$(git -C "$MANAGED" tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
+  if [ -n "$tag" ]; then
+    git -C "$MANAGED" -c advice.detachedHead=false checkout --quiet "refs/tags/v$tag" \
+      || { echo "  ERROR cannot check out v$tag" >&2; exit 1; }
+    printf '  ok    at release v%s\n' "$tag"
+  else
+    printf '  warn  no release tags yet - using the default branch\n'
+  fi
+  printf '\n'
+
+  # Hand over to the cloned installer so the links point into the clone.
+  exec bash "$MANAGED/install.sh" --prefix "$BIN_DIR"
+fi
 
 # --- is a path a symlink we own? -------------------------------------------
 owned() {
@@ -214,5 +254,11 @@ say "  priest-shadow --stats          progress toward the Step-1 exit criterion"
 say "  priest-contract-drift          is CONTRACT.md still describing the plugin?"
 say ""
 say "The log lands in $SELF/decisions.jsonl (uncommitted, per DESIGN §5)."
+if [ -f "$SELF/VERSION" ]; then
+  say ""
+  say "Version $(tr -d ' \t\n\r' < "$SELF/VERSION") - check for updates with priest-check-version,"
+  say "apply them with priest-update. There is no background check: priest ships no"
+  say "hooks, so /priest checks once at Phase 0 and otherwise only when you ask."
+fi
 [ -n "$drift_note" ] && say "NOTE: $drift_note"
 exit 0

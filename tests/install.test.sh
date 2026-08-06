@@ -25,7 +25,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"
 export PRIEST_SKILL_DIR="$TMP/skills"
-CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-contract-drift)
+CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-contract-drift priest-check-version priest-update priest-release)
 
 # --- install ---------------------------------------------------------------
 out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?
@@ -85,7 +85,7 @@ rm -f "$BIN/priest-label"
 bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1
 check "re-install over its own links exits 0" "$?" "0"
 check "still exactly one link per command" \
-  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "5"
+  "$(find "$BIN" -type l | wc -l | tr -d ' ')" "8"
 
 # --- check mode changes nothing -------------------------------------------
 before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"

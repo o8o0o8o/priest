@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# priest-check-version — best-effort notice when a newer priest release exists.
+#
+# DESIGN CONTRACT, borrowed from auto-task's check-version.sh: a notification must
+# NEVER break, and never noticeably slow, whatever invoked it. Every error path —
+# no git, offline, no remote, malformed tag, unreadable VERSION, corrupt cache —
+# exits 0 silently. It prints ONLY when certain the installed version is strictly
+# behind the newest release.
+#
+# TWO DELIBERATE DIFFERENCES FROM AUTO-TASK, both forced by priest's own rules:
+#
+#   1. NOT a SessionStart hook. auto-task checks from one; priest ships no hooks at
+#      all (GOALS L8, enforced by tests/no-silent-invocation.test.sh). A tool whose
+#      whole claim is "runs only when you invoke it" cannot install a trigger to
+#      tell you it needs updating. So the check runs when priest runs — /priest
+#      Phase 0 — and on demand here.
+#
+#   2. Reads git tags over SSH, not raw.githubusercontent.com. The repo is private,
+#      so the raw-content URL needs a token; `git ls-remote --tags` uses the SSH key
+#      already configured for push, works private or public, and reads the release
+#      tags themselves rather than a version string that could disagree with them.
+#
+# Releases ARE tags: an annotated `vX.Y.Z` on the default branch. VERSION in the
+# checkout is the installed version. They are kept in sync by bin/priest-release.
+#
+# Test seams (harmless in production):
+#   PRIEST_REMOTE_VERSION   inject the upstream version, skipping the network
+#   PRIEST_SKIP_THROTTLE=1  bypass the 24h cache
+#   PRIEST_VERSION_CACHE    override the cache path
+#
+# Usage:
+#   priest-check-version            one-line notice, or nothing
+#   priest-check-version --verbose  always say something, including "up to date"
+#   priest-check-version --local    print the installed version and exit
+#
+# Exit: 0 always. 0 even when behind — this notifies, it does not gate.
+
+set -u
+
+VERBOSE=0
+for a in "$@"; do
+  case "$a" in
+    --verbose|-v) VERBOSE=1 ;;
+    --local) ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  esac
+done
+
+# Fail silently from here on. Nothing below may abort a caller.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" 2>/dev/null && pwd)" || return 1
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" 2>/dev/null && pwd
+}
+HERE="$(priest_self)" || exit 0
+ROOT="$(cd -P "$HERE/.." 2>/dev/null && pwd)" || exit 0
+
+LOCAL="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || true)"
+[ -n "$LOCAL" ] || exit 0
+
+for a in "$@"; do [ "$a" = "--local" ] && { printf '%s\n' "$LOCAL"; exit 0; }; done
+
+CACHE="${PRIEST_VERSION_CACHE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/version-check}"
+
+# --- resolve the newest remote release ------------------------------------
+remote_version() {
+  # Test seam first, so the suite never touches the network.
+  if [ -n "${PRIEST_REMOTE_VERSION:-}" ]; then printf '%s' "$PRIEST_REMOTE_VERSION"; return 0; fi
+  command -v git >/dev/null 2>&1 || return 1
+  git -C "$ROOT" remote get-url origin >/dev/null 2>&1 || return 1
+
+  # Bound the network call by hand: macOS ships no `timeout`, and the contract says
+  # never noticeably slow the caller. A watchdog kills the fetch; SSH also gets its
+  # own connect timeout so the common failure (unreachable host) returns fast.
+  local out; out="$(mktemp)" || return 1
+  (
+    GIT_TERMINAL_PROMPT=0 \
+    GIT_SSH_COMMAND="ssh -o ConnectTimeout=3 -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
+    git -C "$ROOT" ls-remote --tags --refs origin > "$out" 2>/dev/null
+  ) & local fetch=$!
+  ( sleep 6; kill -TERM "$fetch" 2>/dev/null ) & local dog=$!
+  wait "$fetch" 2>/dev/null
+  kill -TERM "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+
+  # Highest vX.Y.Z tag by version sort. Anything unparseable is simply not a release.
+  local v
+  v="$(sed -n 's#.*refs/tags/v\([0-9][0-9.]*\)$#\1#p' "$out" 2>/dev/null | sort -V | tail -1)"
+  rm -f "$out"
+  [ -n "$v" ] || return 1
+  printf '%s' "$v"
+}
+
+# --- throttle: at most one network check per 24h --------------------------
+now="$(date +%s 2>/dev/null || echo 0)"
+cached=""
+if [ -z "${PRIEST_SKIP_THROTTLE:-}" ] && [ -f "$CACHE" ]; then
+  stamp="$(sed -n '1p' "$CACHE" 2>/dev/null)"
+  cached="$(sed -n '2p' "$CACHE" 2>/dev/null)"
+  case "$stamp" in
+    ''|*[!0-9]*) stamp=0 ;;
+  esac
+  if [ "$now" -gt 0 ] && [ $((now - stamp)) -lt 86400 ] && [ -n "$cached" ]; then
+    REMOTE="$cached"
+  fi
+fi
+
+if [ -z "${REMOTE:-}" ]; then
+  REMOTE="$(remote_version)" || {
+    [ "$VERBOSE" -eq 1 ] && printf 'priest %s — could not reach the release remote (offline, or no releases yet)\n' "$LOCAL"
+    exit 0
+  }
+  mkdir -p "$(dirname "$CACHE")" 2>/dev/null && printf '%s\n%s\n' "$now" "$REMOTE" > "$CACHE" 2>/dev/null || true
+fi
+
+# --- compare -------------------------------------------------------------
+[ -n "$REMOTE" ] || exit 0
+newest="$(printf '%s\n%s\n' "$LOCAL" "$REMOTE" | sort -V | tail -1)"
+
+if [ "$LOCAL" = "$REMOTE" ]; then
+  [ "$VERBOSE" -eq 1 ] && printf 'priest %s — up to date\n' "$LOCAL"
+  exit 0
+fi
+if [ "$newest" = "$LOCAL" ]; then
+  # Ahead of the newest release: normal in a dev checkout, never a problem.
+  [ "$VERBOSE" -eq 1 ] && printf 'priest %s — ahead of the newest release (%s)\n' "$LOCAL" "$REMOTE"
+  exit 0
+fi
+
+printf 'priest %s → %s available. Update with: priest-update\n' "$LOCAL" "$REMOTE"
+exit 0

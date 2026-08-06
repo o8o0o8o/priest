@@ -5,9 +5,16 @@
 `auto-task` is **adapter #1**, not the subject. `priest` core knows nothing about any specific plugin; everything plugin-specific lives in `adapters/<name>/`.
 
 ```bash
-./install.sh                 # links the /priest skill + four read-only diagnostics
+# install from the remote, pinned to the newest release tag
+git clone git@github.com:o8o0o8o/priest.git && cd priest && ./install.sh --from-remote
+
 /priest Fix the auth redirect bug          # ← the entry point
 ```
+
+`--from-remote` maintains a clone at `~/.claude/priest/src`, checks out the newest
+`vX.Y.Z` **tag** (never the branch tip — a tag is something someone chose to ship),
+and links the commands out of it. `./install.sh` with no flags links the checkout
+you are standing in, which is what you want for development.
 
 Then, out of band:
 
@@ -19,6 +26,12 @@ bash tests/run-all.sh           # 117 tests + the drift check
 ```
 
 **It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
+
+**Updates.** `priest-check-version` prints one line when a newer release exists and
+nothing otherwise; `priest-update` applies it. There is no background check — `priest`
+ships no hooks, so `/priest` checks once at Phase 0 and otherwise only when asked.
+A release is an annotated `vX.Y.Z` tag, cut by `priest-release patch|minor|major`,
+which refuses to tag a tree whose suite fails.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
 

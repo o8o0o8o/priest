@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# priest-release — cut a release: bump VERSION, tag it, push it.
+#
+# A release IS an annotated `vX.Y.Z` tag on the default branch. There is no build
+# artifact and no registry: bin/priest-check-version reads the tags directly, and
+# bin/priest-update checks out the tag. VERSION in the tree records which release a
+# given checkout is.
+#
+# Refuses to tag a tree that would not install: the suite runs first, because a
+# release nobody can trust is worse than no release.
+#
+# Usage:
+#   priest-release patch|minor|major        bump, commit, tag, push
+#   priest-release --version <x.y.z>        an explicit version
+#   priest-release --dry-run <bump>         show what would happen
+#   priest-release --notes                  print notes for the pending release
+#
+# Deliberately NOT run by /priest. Cutting a release is an outward-facing act and
+# stays a human's, same as the merge gate.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+ROOT="$(cd -P "$(priest_self)/.." && pwd)"
+
+die() { printf 'priest-release: %s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+
+DRY=0; BUMP=""; EXPLICIT=""; NOTES_ONLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    patch|minor|major) BUMP="$1" ;;
+    --version) shift; EXPLICIT="${1:-}" ;;
+    --dry-run) DRY=1 ;;
+    --notes) NOTES_ONLY=1 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+cd "$ROOT" || die "cannot cd to $ROOT"
+CUR="$(tr -d ' \t\n\r' < VERSION 2>/dev/null)" || die "cannot read VERSION"
+[ -n "$CUR" ] || die "VERSION is empty"
+
+# --- notes: what has landed since the last release -----------------------
+LAST="$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
+notes() {
+  if [ -n "$LAST" ]; then git log --pretty='  - %s' "v$LAST..HEAD"
+  else git log --pretty='  - %s'; fi
+}
+if [ "$NOTES_ONLY" -eq 1 ]; then
+  say "Since ${LAST:-the beginning}:"; notes; exit 0
+fi
+
+# --- resolve the next version -------------------------------------------
+if [ -n "$EXPLICIT" ]; then
+  case "$EXPLICIT" in [0-9]*.[0-9]*.[0-9]*) NEXT="$EXPLICIT" ;; *) die "not a version: $EXPLICIT" ;; esac
+else
+  [ -n "$BUMP" ] || die "say patch, minor, major, or --version <x.y.z>"
+  IFS=. read -r MA MI PA <<EOF
+$CUR
+EOF
+  case "$BUMP" in
+    major) NEXT="$((MA + 1)).0.0" ;;
+    minor) NEXT="$MA.$((MI + 1)).0" ;;
+    patch) NEXT="$MA.$MI.$((PA + 1))" ;;
+  esac
+fi
+
+git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null 2>&1 && die "v$NEXT already exists"
+
+say "priest release: $CUR → $NEXT"
+say ""
+say "Since ${LAST:-the beginning}:"; notes
+say ""
+
+# --- preflight ----------------------------------------------------------
+[ -z "$(git status --porcelain)" ] || { git status --short | sed 's/^/  /'; die "working tree is dirty — commit first"; }
+
+BR="$(git rev-parse --abbrev-ref HEAD)"
+[ "$BR" = "main" ] || say "  warn  on branch '$BR', not main"
+
+say "Verifying before tagging"
+if bash tests/run-all.sh >/dev/null 2>&1; then say "  ok    full suite passes"
+else die "the suite fails — not tagging a release that does not install"; fi
+
+if [ "$DRY" -eq 1 ]; then
+  say ""; say "Dry run. Would: write VERSION=$NEXT, commit, tag v$NEXT, push both."
+  exit 0
+fi
+
+# --- cut it -------------------------------------------------------------
+printf '%s\n' "$NEXT" > VERSION
+git add VERSION
+git commit -q -m "chore(release): v$NEXT" || die "commit failed"
+git tag -a "v$NEXT" -m "priest v$NEXT
+
+$(notes)" || die "tag failed"
+say "  ok    tagged v$NEXT"
+
+if git remote get-url origin >/dev/null 2>&1; then
+  git push -q origin HEAD && say "  ok    pushed commits"      || die "push failed"
+  git push -q origin "v$NEXT" && say "  ok    pushed tag v$NEXT" || die "tag push failed"
+else
+  say "  warn  no origin — tagged locally only"
+fi
+
+say ""
+say "Released v$NEXT. Installs can now pick it up:"
+say "  priest-check-version    # notices the new release"
+say "  priest-update           # applies it"
+exit 0

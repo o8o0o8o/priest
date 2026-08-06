@@ -86,6 +86,25 @@ hits="$(tracked_code | xargs grep -lnE '(^|[^-])claude[[:space:]]+(-p|--print)|/
 if [ -z "$hits" ]; then ok "nothing invokes claude -p or /auto-task"
 else bad "run invocation in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 
+# --- 4b. the version check must not become a trigger ----------------------
+# auto-task checks for updates from a SessionStart hook. priest cannot: a tool whose
+# whole claim is "runs only when you invoke it" must not install something that fires
+# on its own just to announce an update. The check belongs in /priest Phase 0 and in
+# an explicit command, and this asserts nobody wires it up later.
+if [ -f "$REPO/bin/priest-check-version" ]; then
+  # Comments excluded: the file explains at length WHY it is not a SessionStart
+  # hook, and a guard that fails on its own rationale is a guard people delete.
+  hits="$(grep -vE '^[[:space:]]*#' "$REPO/bin/priest-check-version" \
+          | grep -nE 'SessionStart|crontab|launchctl|LaunchAgents|hooks\.json' || true)"
+  if [ -z "$hits" ]; then ok "the version check registers no trigger"
+  else bad "priest-check-version references an auto-run surface: $hits"; fi
+  # And it must never abort a caller: exit 0 on every path, including offline.
+  ( PRIEST_VERSION_CACHE="$(mktemp -d)/c" PRIEST_SKIP_THROTTLE=1 \
+    PRIEST_REPO_URL=ssh://nonexistent.invalid/x bash "$REPO/bin/priest-check-version" >/dev/null 2>&1 )
+  if [ $? -eq 0 ]; then ok "the version check exits 0 even when it cannot reach the remote"
+  else bad "priest-check-version exited non-zero — it can abort a caller"; fi
+fi
+
 # --- 5. the one plugin script it may execute ------------------------------
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
 expected='bash "$plugin/hooks/auto-task-resume-list.sh"'

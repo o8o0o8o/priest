@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# priest-update — fetch the newest release into the managed clone.
+#
+# Only meaningful for a REMOTE install, where install.sh maintains a clone under
+# ~/.claude/priest/src and links the commands out of it. In a dev checkout this
+# refuses and says so: pulling someone's working tree from under them is how you
+# lose uncommitted work.
+#
+# Updates to the newest release TAG, not to the tip of the default branch. A tag is
+# a thing somebody decided to ship; `main` is whatever was pushed last.
+#
+# Usage:
+#   priest-update              update to the newest release
+#   priest-update --check      report what would happen; change nothing
+#   priest-update --to <ver>   pin to a specific release (e.g. 0.1.0)
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+ROOT="$(cd -P "$HERE/.." && pwd)"
+MANAGED="${PRIEST_SRC_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src}"
+
+die() { printf 'priest-update: %s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+
+CHECK=0; TARGET=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) CHECK=1 ;;
+    --to) shift; TARGET="${1:-}"; [ -n "$TARGET" ] || die "--to needs a version" ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+command -v git >/dev/null 2>&1 || die "git is required"
+
+# Refuse to touch anything that is not the managed clone.
+if [ "$ROOT" != "$MANAGED" ]; then
+  say "This is a dev checkout, not the managed clone:"
+  say "  running from : $ROOT"
+  say "  managed clone: $MANAGED"
+  say ""
+  say "priest-update only updates a remote install. In a checkout, use git yourself —"
+  say "pulling a working tree from under its author is how uncommitted work is lost."
+  exit 1
+fi
+
+[ -d "$ROOT/.git" ] || die "$ROOT is not a git clone — reinstall with install.sh --from-remote"
+
+LOCAL="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || echo unknown)"
+
+# Dirty clone: something edited the install in place. Stop rather than clobber it.
+if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+  say "The managed clone has local modifications:"
+  git -C "$ROOT" status --short | sed 's/^/  /'
+  say ""
+  die "refusing to update over them — revert, or reinstall with install.sh --from-remote"
+fi
+
+GIT_TERMINAL_PROMPT=0 git -C "$ROOT" fetch --tags --quiet origin 2>/dev/null \
+  || die "could not fetch from origin (offline, or no access)"
+
+if [ -n "$TARGET" ]; then WANT="$TARGET"
+else
+  WANT="$(git -C "$ROOT" tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
+  [ -n "$WANT" ] || die "no release tags on origin yet — nothing to update to"
+fi
+git -C "$ROOT" rev-parse -q --verify "refs/tags/v$WANT" >/dev/null 2>&1 \
+  || die "no such release: v$WANT"
+
+if [ "$LOCAL" = "$WANT" ]; then
+  say "priest $LOCAL — already the newest release ($WANT). Nothing to do."
+  exit 0
+fi
+
+if [ "$CHECK" -eq 1 ]; then
+  say "priest $LOCAL → $WANT available."
+  say "Changes:"
+  git -C "$ROOT" log --oneline "v$LOCAL..v$WANT" 2>/dev/null | sed 's/^/  /' || true
+  say ""
+  say "Run priest-update to apply."
+  exit 0
+fi
+
+say "Updating priest $LOCAL → $WANT"
+git -C "$ROOT" -c advice.detachedHead=false checkout --quiet "refs/tags/v$WANT" \
+  || die "checkout of v$WANT failed"
+
+NEW="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || echo unknown)"
+say "  now at $NEW"
+
+# The commands are symlinks into this clone, so they are already updated. A NEW
+# command, though, has no symlink yet — so re-link, which is idempotent.
+if [ -x "$ROOT/install.sh" ]; then
+  say ""
+  say "Re-linking (a new release may add commands):"
+  bash "$ROOT/install.sh" 2>&1 | grep -E '^  (ok|warn|ERROR)' | sed 's/^/  /' || true
+fi
+
+say ""
+say "Updated. Restart Claude Code if the /priest skill description changed."
+exit 0
