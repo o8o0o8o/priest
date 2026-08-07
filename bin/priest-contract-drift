@@ -255,18 +255,50 @@ fi
 # above (`self_inflicted documented`) stayed green throughout, because the
 # plugin's schema still documents the field. Only a row can catch this.
 if [ -n "$SCAN" ] && [ -d "$SCAN" ]; then
-  broken="$(find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
-    | xargs -0 -I{} jq -r '(.gates.gate_b.passes // [])[]
-                           | select((has("n") and has("reopened")) | not)
-                           | "x"' {} 2>/dev/null | wc -l | tr -d ' ')"
+  # SPLIT BY RUN STATE, and that is not a softening — it is the difference between
+  # a finding that can mislead a decision and one that cannot.
+  #
+  # priest classifies LIVE state. A malformed row in a run at `phase: "done"` is
+  # history: that run will never be classified again, so the row cannot route
+  # anything. A malformed row in a run still in flight is the opposite — priest may
+  # read it on the next poll and act on it.
+  #
+  # Gating both was a permanent, unclearable stop. A finished run's STATE.json sits
+  # in its worktree forever, so ONE bad legacy row made `--scan` exit 3 on every
+  # future /priest invocation in that clone — un-repinnable (the pin is fine) and
+  # un-fixable without editing another run's state, which the invariants forbid.
+  # A gate that can never be cleared is one everybody learns to wave through, and
+  # then the live-run case gets waved through with it.
+  #
+  # So: live rows DRIFT (exit 3), finished rows WARN and are still reported in full.
+  # Nothing is hidden; only the exit code distinguishes what can still bite.
+  scan_count() { # $1 = jq filter selecting offending rows; $2 = phase test
+    find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+      | xargs -0 -I{} jq -r --arg want "$2" '
+          if ((.phase // "") == "done") == ($want == "done") then
+            (.gates.gate_b.passes // [])[]
+            | select((has("n") and has("reopened")) | not)
+            | "x"
+          else empty end' {} 2>/dev/null | wc -l | tr -d ' '
+  }
+  broken_live="$(scan_count '' live)"
+  broken_done="$(scan_count '' done)"
   total="$(find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
     | xargs -0 -I{} jq -r '(.gates.gate_b.passes // [])[] | "x"' {} 2>/dev/null | wc -l | tr -d ' ')"
   if [ "${total:-0}" -eq 0 ]; then
     warn "no live run records a Gate-B pass — passes[] shape unverified against data"
-  elif [ "${broken:-0}" -eq 0 ]; then
+  elif [ "${broken_live:-0}" -eq 0 ] && [ "${broken_done:-0}" -eq 0 ]; then
     ok "live gate_b.passes[] entries all carry the CONTRACT §226 fields ($total checked)"
   else
-    bad "$broken of $total live gate_b.passes[] entries lack n/reopened — self-inflicted detection is silently partial"
+    if [ "${broken_live:-0}" -gt 0 ]; then
+      bad "$broken_live of $total gate_b.passes[] entries in UNFINISHED runs lack n/reopened — priest may still classify these"
+    fi
+    if [ "${broken_done:-0}" -gt 0 ]; then
+      warn "$broken_done of $total gate_b.passes[] entries lack n/reopened, but only in runs at phase=done —"
+      warn "      history, not a live hazard: those runs are terminal and will not be classified again."
+      warn "      Worth reporting (the plugin wrote a non-contract shape) — not worth blocking a new run."
+      warn "      classify.jq treats an absent 'reopened' as UNEVALUABLE, so it cannot fake a convergence."
+    fi
   fi
 
   # requirements[].status vocabulary. The plugin's own hook defines the enum

@@ -110,5 +110,34 @@ expect "  ...and rewrote NOTHING"             "$B" "$(pins)"
 # trigger by another name, and would destroy the signal that says "re-read the contract".
 expect "  ...and never claims to have repinned" "0" "$(grep -c 'REPINNED' "$WORK/out")"
 
+echo
+echo "== --scan: a malformed row gates a LIVE run, and only reports a finished one =="
+# WHY THIS SPLIT EXISTS. A finished run's STATE.json lives in its worktree forever, so
+# one malformed legacy row made --scan exit 3 on EVERY future /priest in that clone --
+# not repinnable (the pin was fine), not fixable without editing another run's state
+# (which the invariants forbid). A gate nobody can clear is one everybody waves
+# through, and the live-run case gets waved through with it. So the exit code splits
+# on run state while the REPORT stays complete either way.
+copy_priest; set_pin "$REAL_V" "$REAL_C"
+mkscan() { # $1 = phase
+  rm -rf "$WORK/scan"; mkdir -p "$WORK/scan/.auto-task/feat/x"
+  printf '{"phase":"%s","approved":true,"gates":{"gate_b":{"passes":[{"scope":"full","self_inflicted":false,"findings":{"required":1}}]}}}' \
+    "$1" > "$WORK/scan/.auto-task/feat/x/STATE.json"
+}
+mkscan gate-b
+expect "a malformed row in an UNFINISHED run drifts"  "3" "$(run "$PLUG" --scan "$WORK/scan")"
+expect "  ...and names it as still-classifiable"      "1" "$(grep -c 'UNFINISHED runs lack n/reopened' "$WORK/out")"
+mkscan done
+expect "the SAME row in a finished run does not gate" "0" "$(run "$PLUG" --scan "$WORK/scan")"
+expect "  ...but is still reported in full"           "1" "$(grep -c 'only in runs at phase=done' "$WORK/out")"
+expect "  ...and is not silently downgraded to ok"    "0" "$(grep -c 'entries all carry the CONTRACT' "$WORK/out")"
+# A well-formed row must still read ok, or the check has stopped distinguishing anything.
+rm -rf "$WORK/scan"; mkdir -p "$WORK/scan/.auto-task/feat/x"
+printf '{"phase":"done","approved":true,"gates":{"gate_b":{"passes":[{"n":1,"reopened":0,"scope":"full","self_inflicted":false}]}}}' \
+  > "$WORK/scan/.auto-task/feat/x/STATE.json"
+wf_rc="$(run "$PLUG" --scan "$WORK/scan")"   # `run` prints the exit code; capture it first
+expect "a well-formed row does not drift"             "0" "$wf_rc"
+expect "  ...and reads ok"                            "1" "$(grep -c 'entries all carry the CONTRACT' "$WORK/out")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

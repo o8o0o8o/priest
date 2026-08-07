@@ -79,13 +79,41 @@ def inconclusive:
 def self_inflicted_passes:
   [ (.gates.gate_b.passes // [])[] | select(.self_inflicted == true) ];
 
-def reopened_of($arr): [ ($arr // [])[] | num(.reopened) ];
+# A row that does not CARRY `reopened` is not a row whose count is zero, and the
+# difference is the whole class. num() maps an absent field to 0 — correct for a
+# counter, wrong here: two absent values compare as [0,0], `non_decreasing` reads
+# 0 >= 0 as true, and a convergence park fires off data that never existed.
+#
+# Not hypothetical. A real run wrote `{scope, at, self_inflicted, findings:{...},
+# resolution, reason}` instead of the CONTRACT §226 shape, so every row lacked
+# `reopened` — and this classifier would have parked it as converged while
+# reporting `gate_b_reopened: [0,0]`, which reads as measured data rather than as
+# its absence. `priest-contract-drift --scan` is what catches the row; this is
+# what stops the classifier acting on it.
+#
+# `null` means UNEVALUABLE and is deliberately distinct from `[]` (no passes yet).
+# It flows into the evidence block too, so a row that cannot be judged shows null
+# rather than a fabricated series.
+def reopened_of($arr):
+  ($arr // []) as $a
+  | if ($a | length) == 0 then []
+    elif ([ $a[] | has("reopened") ] | all) then [ $a[] | num(.reopened) ]
+    else null
+    end;
 
 # Loop rule clause 5: "a round whose count fails to DECREASE". One such round
 # fires it, so only the latest adjacent pair is compared.
+#
+# An unevaluable series never fires. Refusing to claim convergence on data we
+# cannot read is the conservative direction HERE, which is the opposite of the
+# usual one: this class PARKS, so a false positive does not block a human, it
+# silently ends a loop that had not converged and writes a wrong row into the
+# corpus Step 1 exists to build.
 def non_decreasing($s):
-  ($s | length) as $n
-  | if $n < 2 then false else ($s[$n - 1] >= $s[$n - 2]) end;
+  if $s == null then false
+  else ($s | length) as $n
+    | if $n < 2 then false else ($s[$n - 1] >= $s[$n - 2]) end
+  end;
 
 # CONTRACT §3.1 — plan-assembly markers. All three are mandatory on BOTH
 # branches of every Phase-1 sub-step and all land before the approval gate.

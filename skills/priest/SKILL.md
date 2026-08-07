@@ -71,6 +71,30 @@ Reserve the gate for the case that earns it: a field check that actually drifted
 Asking the user to adjudicate a stale version number every release is how a real
 drift eventually gets waved through with the noise.
 
+**The pre-flight gates on `exit 3` and on nothing else.** The checker already
+encodes which findings can still bite: anything that can mislead a decision on a
+run you are about to drive is `DRIFT` and exits 3; anything that cannot — a
+malformed row in a run at `phase: "done"`, an unverifiable-but-unused field — is
+`warn` and exits 0. **Do not re-adjudicate that split in prose.** A `warn` goes in
+the Phase 3 report, not into a question. Three specific traps, each seen in a real
+session:
+
+- **Do not build a multi-option gate out of a finding that exits 0.** If you find
+  yourself writing "the failure direction is fail-safe, my recommendation is
+  proceed" — that reasoning belongs in the report; you have already concluded it
+  cannot hurt this run, so there is nothing to ask.
+- **Do not gate on another run's history.** A finished run's `STATE.json` sits in
+  its worktree forever. Gating on it is a stop nobody can clear, because the fix
+  would mean editing a run's state from outside the run — which the invariants
+  forbid outright.
+- **Silence from `priest-check-version` is not "up to date."** It prints only when
+  certain, and answers from a ≤24h cache; report it as "no newer release reported",
+  never as a verified-current claim.
+
+The rule that covers all three: **gate only on what can change the outcome of the
+run you are about to start.** Everything else is analysis, and analysis is what the
+final report is for.
+
 **Report blocked runs before starting a new one, every time.** An `escalate` means
 a human is blocked *now*, but `priest` ships no hook and no poller, so an
 escalation raised after the user walked away reaches nobody until they next

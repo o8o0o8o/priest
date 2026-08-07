@@ -318,6 +318,31 @@ assert "review-loop convergence parks too" convergence park \
 assert "decreasing reopened is not convergence" unclassified escalate \
   '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
     "gates":{"gate_b":{"passes":[{"n":1,"reopened":3},{"n":2,"reopened":1}]}}}'
+# ABSENT `reopened` IS NOT ZERO. num() maps a missing field to 0, so two rows that
+# never carried the field used to compare [0,0], read as non-decreasing, and park as
+# CONVERGED off a series that does not exist. The fixture below is the real shape a
+# live run wrote -- {scope, self_inflicted, findings{...}, resolution} instead of
+# CONTRACT §226 -- which is exactly how the bug reached production data.
+assert "rows without reopened cannot fake a convergence" unclassified escalate \
+  '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
+    "gates":{"gate_b":{"passes":[
+      {"scope":"full","self_inflicted":false,"findings":{"required":1},"resolution":"parked"},
+      {"scope":"full","self_inflicted":false,"findings":{"required":1},"resolution":"parked"}]}}}'
+assert "the same holds for the review loop" unclassified escalate \
+  '{"phase":"review","approved":true,"expected_next_action":"user-approval",
+    "gates":{"code_review":{"rounds":[{"n":1},{"n":2}]}}}'
+# A PARTIALLY-populated series is unevaluable too: one row carrying the field does not
+# make the pair comparable, and picking the readable half is how a half-real series
+# gets treated as whole.
+assert "one row with reopened, one without, is still unevaluable" unclassified escalate \
+  '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
+    "gates":{"gate_b":{"passes":[{"n":1,"reopened":2},{"n":2}]}}}'
+# CONTROL: the fix must not have disabled the class. An explicit `reopened: 0` on both
+# rows is a genuine measured non-decrease and MUST still park -- this is the assertion
+# that catches "fixed it by making convergence unreachable".
+assert "explicit reopened:0 twice is a REAL convergence" convergence park \
+  '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
+    "gates":{"gate_b":{"passes":[{"n":1,"reopened":0},{"n":2,"reopened":0}]}}}'
 assert "single pass cannot converge" unclassified escalate \
   '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
     "gates":{"gate_b":{"passes":[{"n":1,"reopened":3}]}}}'
