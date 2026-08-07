@@ -61,6 +61,16 @@ priest-check-version                      # is a newer priest release out?
 priest-contract-drift --loaded "<dir>"    # is the adapter's contract still accurate?
 ```
 
+**A pin-only drift is a one-command fix — do not carry it into the run as a
+question.** `exit 3` with every field-level check reading `ok` means the plugin
+released and the pin has not moved; it is not evidence that anything the classifier
+reads has changed. Re-run with `--repin` (it rewrites `lib/priest-lib.sh` and
+`docs/CONTRACT.md`, and **refuses** if any field check drifted, so it cannot record
+"re-verified" for a contract nobody read), then commit both files and carry on.
+Reserve the gate for the case that earns it: a field check that actually drifted.
+Asking the user to adjudicate a stale version number every release is how a real
+drift eventually gets waved through with the noise.
+
 **Report blocked runs before starting a new one, every time.** An `escalate` means
 a human is blocked *now*, but `priest` ships no hook and no poller, so an
 escalation raised after the user walked away reaches nobody until they next

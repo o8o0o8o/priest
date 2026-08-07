@@ -59,6 +59,39 @@ assert "unknown age refuses to guess either way" unclassified escalate \
   '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 -1 600
 assert "a custom stale window is honoured" crash answer \
   '{"phase":"review","expected_next_action":"auto-continue","approved":true}' 4 61 60
+
+# --- awaiting-agent (plugin 0.31.0's fifth expected_next_action value) -------
+# Before this class existed the value fell through to the unknown-vector branch and
+# escalated. That failed CLOSED, so nothing unsafe happened -- but it paged a human
+# for a run waiting on a subagent report, which needs no human at all. The MATCHING
+# fixture proves the class exists; the NEAR-MISSES below are the ones that matter.
+assert "a fresh awaiting-agent wait is not a surface" awaiting-agent none \
+  '{"phase":"gate-a","expected_next_action":"awaiting-agent","approved":true}' 4 5 600
+assert "just under the stale window is still an in-flight report" awaiting-agent none \
+  '{"phase":"gate-a","expected_next_action":"awaiting-agent","approved":true}' 4 599 600
+# The wait is capped at a few turn-ends, so an overdue report means nothing re-spawned
+# it and the session idled. Same operational condition as a crash, different cause.
+assert "an overdue awaiting-agent wait is a crash" crash answer \
+  '{"phase":"gate-a","expected_next_action":"awaiting-agent","approved":true}' 4 600 600
+assert "awaiting-agent with unknown age refuses to guess" unclassified escalate \
+  '{"phase":"gate-a","expected_next_action":"awaiting-agent","approved":true}' 4 -1 600
+# NEAR-MISSES. Only the exact value is the new class; anything that merely looks like
+# it must still fail closed to escalate, or the class becomes a hole rather than a
+# classification. A regression here is silent -- it reads as "priest got quieter".
+assert "near-miss: awaiting-external is NOT awaiting-agent" unclassified escalate \
+  '{"phase":"gate-a","expected_next_action":"awaiting-external","approved":true}' 4 5 600
+assert "near-miss: bare awaiting is NOT awaiting-agent" unclassified escalate \
+  '{"phase":"gate-a","expected_next_action":"awaiting","approved":true}' 4 5 600
+assert "near-miss: awaiting-agents (plural) is NOT awaiting-agent" unclassified escalate \
+  '{"phase":"gate-a","expected_next_action":"awaiting-agents","approved":true}' 4 5 600
+assert "near-miss: a trailing space is NOT awaiting-agent" unclassified escalate \
+  '{"phase":"gate-a","expected_next_action":"awaiting-agent ","approved":true}' 4 5 600
+# And the fresh wait must NOT inherit auto-continue's liveness semantics: a quiet
+# auto-continue run died (the hook would have blocked the stop), a quiet
+# awaiting-agent run is idle BY DESIGN (the hook permits that yield). Same age,
+# opposite meaning -- pinned so a future refactor cannot merge the two branches.
+assert "control: same age, auto-continue is a live turn not an awaiting-agent" live-turn none \
+  '{"phase":"gate-a","expected_next_action":"auto-continue","approved":true}' 4 5 600
 # Liveness governs only auto-continue. A genuine human gate is a surface however
 # recently the file was touched — a run waiting on a person is not "in flight".
 assert "a fresh write does not suppress a real gate" merge-gate escalate \

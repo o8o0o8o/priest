@@ -218,13 +218,41 @@ def classify:
               age_sec: $age_sec, stale_sec: $stale_sec })
       end
 
+  # --- awaiting-agent: a spawned Agent's report is in flight -----------------
+  # Added in plugin 0.31.0 as the FIFTH value. Before it existed this fell to the
+  # unknown-vector branch below and escalated — safe, because that branch fails
+  # closed, but wrong in substance: it pages a human for a run that needs no human
+  # at all, which is the pager-everyone-mutes failure `escalate != park` names.
+  #
+  # The plugin's Stop hook PERMITS this yield (capped at AUTO_TASK_AGENT_WAIT_LIMIT
+  # consecutive turn-ends in an unchanged state), which is exactly why the
+  # auto-continue reasoning above does NOT transfer: there, a quiet run must have
+  # died, because the hook would have blocked a legitimate stop. Here a quiet run is
+  # the NORMAL case — the session is idle by design, waiting for a task notification
+  # to wake it. Quiet is only alarming once it outlasts any plausible subagent.
+  elif $ena == "awaiting-agent" then
+      if $age_sec < 0 then
+        out("unclassified"; "escalate";
+            "awaiting-agent, but the state file's age could not be read — a report still in flight cannot be told from a wait that never resolved. Refusing to guess in either direction.";
+            { phase: $phase })
+      elif $age_sec < $stale_sec then
+        out("awaiting-agent"; "none";
+            "awaiting-agent with a state write \($age_sec)s ago (< \($stale_sec)s): a spawned Agent's report is in flight and the Stop hook permits this yield. Nothing to decide.";
+            { phase: $phase, age_sec: $age_sec, stale_sec: $stale_sec })
+      else
+        out("crash"; "answer";
+            "awaiting-agent with no state write for \($age_sec)s (>= \($stale_sec)s). The wait is capped at a few turn-ends, so a report this overdue never arrived and nothing re-spawned it — the run idled instead of yielding to a human.";
+            { phase: $phase, loop_count: loop_count,
+              age_sec: $age_sec, stale_sec: $stale_sec })
+      end
+
   elif $ena == "user-push-prompt" then
       out("push-prompt"; "policy"; "The single Phase-5 push / PR / hold ask.";
           { landing: .landing, pr_url: .pr_url })
 
   elif $ena != "user-approval" then
       out("unclassified"; "escalate";
-          "expected_next_action is not one of the four contract values — treat an unknown interrupt vector as unreadable, never as benign.";
+          "expected_next_action is not one of the five contract values — treat an unknown interrupt vector as unreadable, never as benign.";
           { expected_next_action: $ena, phase: $phase })
 
   # === ena == "user-approval" ==============================================

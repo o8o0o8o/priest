@@ -32,7 +32,8 @@
     "surface": {
       "type": "string",
       "enum": [
-        "terminal", "live-turn", "crash", "push-prompt",
+        "terminal", "live-turn",
+            "awaiting-agent", "crash", "push-prompt",
         "clarify-forwarded", "merge-gate", "inconclusive-ac",
         "plan-approval", "plan-approval-exception", "phase1-preapproval",
         "gate-b-self-inflicted", "convergence", "flakiness", "loop-budget-ack",

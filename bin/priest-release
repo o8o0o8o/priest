@@ -121,8 +121,36 @@ else
   say "  warn  no origin — tagged locally only"
 fi
 
+# Expire the version-check cache on this machine, so the NEXT `priest-check-version`
+# does a live lookup instead of answering from a snapshot taken before this release.
+#
+# WHY. check-version throttles to one network call per 24h and answers from a cached
+# "newest remote version" in between. That is right for a notifier that runs on every
+# /priest invocation — but it means a release cut inside the window is invisible for
+# up to a day, and the notifier reports the install as CURRENT while it is behind.
+# Observed 2026-08-07: an install sat at 0.3.1 with 0.4.0 released; the cache still
+# held 0.3.0 from 18h earlier, so `priest-check-version` printed nothing and exited 0,
+# and a session read that silence as "priest is current". The fix that had been
+# released never reached the runtime, and the bug it fixed resurfaced as if unfixed.
+#
+# Deleting the cache is not a trigger and not a background action: it is a local file
+# this command already earned the right to touch by being run, and it only ever makes
+# the next check MORE truthful. If the delete fails the release still succeeded — the
+# printed instructions below remain the fallback, exactly as before.
+CACHE="${PRIEST_VERSION_CACHE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/version-check}"
+if [ -f "$CACHE" ]; then
+  rm -f "$CACHE" 2>/dev/null && say "  ok    expired the version-check cache (next check is live)" \
+                             || say "  warn  could not expire $CACHE — run priest-check-version --force"
+fi
+
 say ""
 say "Released v$NEXT. Installs can now pick it up:"
 say "  priest-check-version    # notices the new release"
 say "  priest-update           # applies it"
+say ""
+# A release that is never installed is the failure this line exists to prevent: the
+# tag moves, the runtime does not, and the next session runs the old code.
+say "The install under \$HOME/.claude/priest/src does NOT update itself."
+say "If this machine runs priest, run priest-update now — a tag nobody installed"
+say "fixes nothing."
 exit 0
