@@ -19,6 +19,13 @@
 # Usage: bash tests/final-review.test.sh
 
 set -uo pipefail
+
+# `printf ... | grep -q` is a SIGPIPE race under `set -o pipefail`, and it made
+# this suite intermittently red on a PASSING assertion. grep -q exits the moment
+# it matches; printf then dies of SIGPIPE (141); pipefail promotes that to the
+# pipeline's status, so a found string reports "missing". Observed roughly one
+# run in five once SKILL.md grew past ~500 lines. Herestrings have no pipeline
+# and no second process to race with.
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 SKILL="$REPO/skills/priest/SKILL.md"
@@ -41,8 +48,8 @@ BLOCK="$(printf '%s' "$SRC" | sed -n '/^### 2h\./,/^## /p')"
 flatten() { printf '%s' "$1" | tr '\n' ' ' | sed 's/\\ / /g' | tr -s ' '; }
 FLAT="$(flatten "$BLOCK")"
 
-has()   { if printf '%s' "$2" | grep -qiF -- "$1"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
-hasre() { if printf '%s' "$2" | grep -qiE -- "$1"; then ok "$3"; else bad "$3 — no match: $1"; fi; }
+has()   { if grep -qiF -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
+hasre() { if grep -qiE -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — no match: $1"; fi; }
 
 # --- the step exists and is reachable -------------------------------------
 if [ -n "$BLOCK" ]; then ok "2h exists as its own step"
@@ -97,7 +104,7 @@ hasre 'never .git add.|never `git add`' \
 
 # --- drift: the diff flags must match the plugin's hash command -----------
 FLAGS='--no-color --no-ext-diff --no-textconv --no-renames --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/'
-if printf '%s' "$FLAT" | tr -s ' \n' '  ' | grep -qF -- "$FLAGS"; then
+if tr -s ' \n' '  ' <<<"$FLAT" | grep -F -- "$FLAGS" >/dev/null; then
   ok "2h reads the diff with the gate-hash flag set"
 else
   bad "2h's diff flags do not match the documented gate-hash flag set"

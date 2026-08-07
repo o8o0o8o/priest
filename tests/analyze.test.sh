@@ -13,14 +13,21 @@
 # Usage: bash tests/analyze.test.sh
 
 set -uo pipefail
+
+# `printf ... | grep -q` is a SIGPIPE race under `set -o pipefail`, and it made
+# this suite intermittently red on a PASSING assertion. grep -q exits the moment
+# it matches; printf then dies of SIGPIPE (141); pipefail promotes that to the
+# pipeline's status, so a found string reports "missing". Observed roughly one
+# run in five once SKILL.md grew past ~500 lines. Herestrings have no pipeline
+# and no second process to race with.
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 pass=0; fail=0
 
 ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad()  { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
-has()  { if printf '%s' "$2" | grep -qF -- "$1"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
-hasnt(){ if printf '%s' "$2" | grep -qF -- "$1"; then bad "$3 — present: $1"; else ok "$3"; fi; }
+has()  { if grep -qF -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
+hasnt(){ if grep -qF -- "$1" <<<"$2"; then bad "$3 — present: $1"; else ok "$3"; fi; }
 
 command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
@@ -66,7 +73,7 @@ for word in "score:" "Score:" "/100" "grade" "rating"; do
 done
 
 # R9 again, structurally: no metric may render as a bare 0 when it was null.
-if printf '%s' "$OUT" | grep -qE '(tokens|duration)[^:]*: *0( |$)'; then
+if grep -qE '(tokens|duration)[^:]*: *0( |$)' <<<"$OUT"; then
   bad "R9: a null metric rendered as 0"
 else
   ok "R9: no null metric rendered as 0"
@@ -161,7 +168,7 @@ hasnt "Output tokens — not recorded"           "$OUT2" "R21: does not call a m
 has "3x its own output-token estimate"         "$OUT2" "D6 fires on tokens, not only duration"
 
 # R2 — the cost observation must carry its comparand, not a bare figure.
-if printf '%s' "$OUT2" | grep -qE '200min vs 30min'; then
+if grep -qE '200min vs 30min' <<<"$OUT2"; then
   ok "R2: cost finding carries its comparand"
 else
   bad "R2: cost finding lacks a comparand"

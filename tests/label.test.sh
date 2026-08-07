@@ -19,6 +19,13 @@
 # Usage: bash tests/label.test.sh
 
 set -uo pipefail
+
+# `printf ... | grep -q` is a SIGPIPE race under `set -o pipefail`, and it made
+# this suite intermittently red on a PASSING assertion. grep -q exits the moment
+# it matches; printf then dies of SIGPIPE (141); pipefail promotes that to the
+# pipeline's status, so a found string reports "missing". Observed roughly one
+# run in five once SKILL.md grew past ~500 lines. Herestrings have no pipeline
+# and no second process to race with.
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 LABEL="$REPO/bin/priest-label"
@@ -60,32 +67,32 @@ run() { PRIEST_LOG="$LOG" "$LABEL" "$@" 2>&1; }
 # --- R28: the blind view withholds the three anchoring things --------------
 SHOW="$(run --show testsig0000000001)"
 
-if printf '%s' "$SHOW" | grep -q 'UNIQUE_PLAN_BODY_MARKER'; then
+if grep -q 'UNIQUE_PLAN_BODY_MARKER' <<<"$SHOW"; then
   ok "--show prints the plan as it stood at the gate"
 else
   bad "--show does not print the snapshot — there is no blind view without it"
 fi
 
-if printf '%s' "$SHOW" | grep -qi 'approve'; then
+if grep -qi 'approve' <<<"$SHOW"; then
   bad "R28: --show leaks priest's verdict — every label anchors to it"
 else
   ok "R28: --show withholds priest's verdict"
 fi
 
-if printf '%s' "$SHOW" | grep -q 'PRIEST_REASON_MARKER'; then
+if grep -q 'PRIEST_REASON_MARKER' <<<"$SHOW"; then
   bad "R28: --show leaks priest's reason, which argues for its verdict"
 else
   ok "R28: --show withholds priest's reason"
 fi
 
-if printf '%s' "$SHOW" | grep -qw 'judge'; then
+if grep -qw 'judge' <<<"$SHOW"; then
   bad "R28: --show leaks the route priest took"
 else
   ok "R28: --show withholds the route"
 fi
 
 # Inputs SHOULD be shown — that is the difference between blind and useless.
-if printf '%s' "$SHOW" | grep -q 'requirements'; then
+if grep -q 'requirements' <<<"$SHOW"; then
   ok "--show prints the approval-time evidence (an input, not a conclusion)"
 else
   bad "--show withholds the evidence too — that is blind to the point of useless"
@@ -93,12 +100,12 @@ fi
 
 # --- a row with no snapshot has no blind view ------------------------------
 NOSNAP="$(run --show testsig0000000002)"
-if printf '%s' "$NOSNAP" | grep -qi 'no snapshot'; then
+if grep -qi 'no snapshot' <<<"$NOSNAP"; then
   ok "a snapshotless row says so rather than offering a partial view"
 else
   bad "a snapshotless row does not declare itself unlabellable"
 fi
-if printf '%s' "$NOSNAP" | grep -qi 'hindsight'; then
+if grep -qi 'hindsight' <<<"$NOSNAP"; then
   ok "and names the reason: a label formed now would be hindsight"
 else
   bad "the snapshotless warning does not say why it matters"
@@ -106,7 +113,7 @@ fi
 
 # --- --next reaches only rows that can be labelled blind -------------------
 NEXT="$(run --next)"
-if printf '%s' "$NEXT" | grep -q 'UNIQUE_PLAN_BODY_MARKER'; then
+if grep -q 'UNIQUE_PLAN_BODY_MARKER' <<<"$NEXT"; then
   ok "--next picks a row that has a snapshot"
 else
   bad "--next offered a row with no blind view"
@@ -119,12 +126,12 @@ fi
 # Checked BEFORE anything is labelled, because --list is defined as the
 # unlabelled set and the scoring section below fills it in.
 LIST="$(run --list)"
-if printf '%s' "$LIST" | grep -q 'testsig0000000002'; then
+if grep -q 'testsig0000000002' <<<"$LIST"; then
   ok "--list shows unlabelled rows"
 else
   bad "--list dropped an unlabelled row"
 fi
-if printf '%s' "$LIST" | grep -q 'snapshot'; then
+if grep -q 'snapshot' <<<"$LIST"; then
   ok "--list flags which rows can be labelled blind"
 else
   bad "--list does not distinguish labellable rows from the rest"
@@ -132,19 +139,19 @@ fi
 
 # --- scoring: a judge row WITH a verdict is ordinary evidence --------------
 AGREE="$(run testsig0000000001 approve)"
-if printf '%s' "$AGREE" | grep -qi 'agrees with priest'; then
+if grep -qi 'agrees with priest' <<<"$AGREE"; then
   ok "a judge row with a verdict scores agreement against the verdict"
 else
   bad "a judge row with a verdict did not score — the Step 4 deadlock is back"
 fi
-if printf '%s' "$AGREE" | grep -qi 'held out'; then
+if grep -qi 'held out' <<<"$AGREE"; then
   bad "a judge row with a verdict was still held out"
 else
   ok "and is not held out"
 fi
 
 REJ="$(run testsig0000000001 reject "changed my mind")"
-if printf '%s' "$REJ" | grep -qi 'DISAGREES'; then
+if grep -qi 'DISAGREES' <<<"$REJ"; then
   ok "a differing label is recorded as a disagreement, not smoothed over"
 else
   bad "a differing label did not register as a disagreement"
@@ -152,12 +159,12 @@ fi
 
 # --- scoring: a judge row WITHOUT a verdict stays held out -----------------
 HELD="$(run testsig0000000002 approve)"
-if printf '%s' "$HELD" | grep -qi 'held out'; then
+if grep -qi 'held out' <<<"$HELD"; then
   ok "a judge row with no verdict is held out, not counted"
 else
   bad "a verdictless judge row was scored — against what?"
 fi
-if printf '%s' "$HELD" | grep -qi 'DISAGREES'; then
+if grep -qi 'DISAGREES' <<<"$HELD"; then
   bad "a verdictless judge row counted as a DISAGREEMENT — 0% on the gated class"
 else
   ok "and is not counted as a disagreement"
@@ -165,7 +172,7 @@ fi
 
 # --- ordinary rows still score against `outcome` ---------------------------
 PARK="$(run testsig0000000003 park)"
-if printf '%s' "$PARK" | grep -qi 'agrees with priest'; then
+if grep -qi 'agrees with priest' <<<"$PARK"; then
   ok "a non-judge row still scores against its route"
 else
   bad "the ordinary scoring path regressed"
@@ -197,17 +204,17 @@ printf '%s\n' \
  > "$STATLOG"
 
 STATS="$("$SHADOW" --stats --log "$STATLOG" 2>&1)"
-if printf '%s' "$STATS" | grep -q '1 escalated by the exception rule (100% escalated)'; then
+if grep -q '1 escalated by the exception rule (100% escalated)' <<<"$STATS"; then
   ok "the firing rate counts only rule-aware rows"
 else
-  bad "the firing rate mixed pre-rule rows in: $(printf '%s' "$STATS" | grep -i 'plan gate')"
+  bad "the firing rate mixed pre-rule rows in: $(grep -i 'plan gate')" <<<"$STATS"
 fi
-if printf '%s' "$STATS" | grep -q 'excluded      : 2 plan-gate row'; then
+if grep -q 'excluded      : 2 plan-gate row' <<<"$STATS"; then
   ok "and says how many rows it set aside, rather than dropping them silently"
 else
   bad "pre-rule rows were excluded without saying so"
 fi
-if printf '%s' "$STATS" | grep -q 'clauses fired : tier-heavy x1'; then
+if grep -q 'clauses fired : tier-heavy x1' <<<"$STATS"; then
   ok "which clauses fired is reported, not just the rate"
 else
   bad "the clause breakdown is missing"

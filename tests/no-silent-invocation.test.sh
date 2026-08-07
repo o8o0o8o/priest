@@ -63,7 +63,10 @@ grep_code() { # <pattern> -> files whose NON-COMMENT lines match
   local pat="$1" f out=""
   while IFS= read -r f; do
     [ -f "$f" ] || continue
-    if grep -vE '^[[:space:]]*#' "$f" 2>/dev/null | grep -qE "$pat"; then out="$out $f"; fi
+    # Not `| grep -qE`: -q exits on the first match, the upstream grep takes
+    # SIGPIPE, and `set -o pipefail` turns a found match into a failed pipeline.
+    # Same race that made four other suites intermittently red.
+    if grep -vE '^[[:space:]]*#' "$f" 2>/dev/null | grep -E "$pat" >/dev/null; then out="$out $f"; fi
   done < <(tracked_code)
   printf '%s' "${out# }"
 }

@@ -17,6 +17,13 @@
 # Usage: bash tests/plan-gate.test.sh
 
 set -uo pipefail
+
+# `printf ... | grep -q` is a SIGPIPE race under `set -o pipefail`, and it made
+# this suite intermittently red on a PASSING assertion. grep -q exits the moment
+# it matches; printf then dies of SIGPIPE (141); pipefail promotes that to the
+# pipeline's status, so a found string reports "missing". Observed roughly one
+# run in five once SKILL.md grew past ~500 lines. Herestrings have no pipeline
+# and no second process to race with.
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 SKILL="$REPO/skills/priest/SKILL.md"
@@ -35,9 +42,9 @@ BLOCK="$(sed -n '/^### 2e\./,/^### 2f\./p' "$SKILL")"
 flatten() { printf '%s' "$1" | tr '\n' ' ' | sed 's/\\ / /g' | tr -s ' '; }
 FLAT="$(flatten "$BLOCK")"
 
-has()   { if printf '%s' "$2" | grep -qiF -- "$1"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
-hasnt() { if printf '%s' "$2" | grep -qiF -- "$1"; then bad "$3 — present: $1"; else ok "$3"; fi; }
-hasre() { if printf '%s' "$2" | grep -qiE -- "$1"; then ok "$3"; else bad "$3 — no match: $1"; fi; }
+has()   { if grep -qiF -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
+hasnt() { if grep -qiF -- "$1" <<<"$2"; then bad "$3 — present: $1"; else ok "$3"; fi; }
+hasre() { if grep -qiE -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — no match: $1"; fi; }
 
 # --- the check exists inside 2e, not merely somewhere in the file ----------
 if [ -n "$BLOCK" ]; then ok "2e block is locatable"
