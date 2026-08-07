@@ -5,14 +5,35 @@
 # Without it, decisions.jsonl records only what priest would have decided, which
 # measures nothing: the human's answer is the label (DESIGN §5).
 #
-# During Step 1 you are answering the gates yourself anyway. After you answer
-# one, label it:
-#
 #   priest-label --list                      surfaces still needing a label
+#   priest-label --show <state_sig>          the decision's inputs, BLIND
+#   priest-label --next                      --show the oldest unlabelled one
 #   priest-label <state_sig> approve         you approved; priest said what it said
 #   priest-label <state_sig> reject "why"    you rejected, with the reason
 #
 # Labels: answer | escalate | park | approve | reject | descope
+#
+# LABELLING BLIND, AND WHY IT IS THE WHOLE POINT
+#
+# A label collected after the fact is worth something only if it was formed
+# without knowing how things turned out. Told that a run landed clean, a person
+# approves its plan; that is hindsight wearing a measurement's clothes, and it
+# inflates the one number Step 4 promotion is gated on.
+#
+# So `--show` deliberately prints LESS than the row contains. It shows what
+# priest was looking at when it decided — the snapshot of PLAN.md taken at the
+# gate — and withholds three things:
+#
+#   1. priest's own verdict, which would anchor the answer
+#   2. the reason it gave, for the same reason
+#   3. anything about what became of the run
+#
+# You answer the question priest answered, from the inputs priest had. Only
+# after the label is recorded does this tool reveal whether the two agreed.
+#
+# That is what buys the non-blocking path. Without a snapshot the only honest
+# label is a real-time one, and a real-time label means standing at the gate —
+# which is the thing the exception rule exists to avoid doing on every plan.
 #
 # Rewrites the log in place via a temp file, preserving row order. It touches no
 # run and no plugin file.
@@ -37,14 +58,74 @@ priest_require jq
 LOG="$(priest_repo_root)/decisions.jsonl"
 [ -n "${PRIEST_LOG:-}" ] && LOG="$PRIEST_LOG"
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 [ -f "$LOG" ] || priest_die "no log at $LOG — run priest-shadow first"
 
+REPO="$(priest_repo_root)"
+
 if [ "$1" = "--list" ]; then
+  # `outcome` is shown here on purpose and withheld by --show. The list is for
+  # picking a row; the show is for answering it. A row you have not opened yet
+  # is not one you are forming a judgement on.
   jq -r 'select(.human == null and .surface != "terminal")
-         | "\(.state_sig)  \(.surface)/\(.outcome)  \(.run)  \(.at)"' "$LOG"
+         | "\(.state_sig)  \(.surface)/\(.outcome)  \(.run)  \(.at)\(if .snapshot then "  [snapshot]" else "" end)"' "$LOG"
   exit 0
+fi
+
+# --show / --next — the blind view. Everything printed here is an INPUT to the
+# decision. Adding priest's verdict, its reason, or the run's fate to this
+# output would silently convert the corpus into hindsight (R28).
+show_blind() {
+  local sig="$1" row snap
+  row="$(jq -c --arg s "$sig" 'select(.state_sig == $s)' "$LOG" | head -1)"
+  [ -n "$row" ] || priest_die "no row with state_sig $sig (try --list)"
+
+  printf '%s' "$row" | jq -r '
+    "run     : \(.run)",
+    "repo    : \(.repo // "?")",
+    "title   : \(.title // "?")",
+    "surface : \(.surface)",
+    "phase   : \(.phase // "?")",
+    "at      : \(.at)",
+    ""'
+
+  # The approval-time scope snapshot: the numbers as they stood at the gate,
+  # not the terminal ledger. These are inputs, so they are shown.
+  printf '%s' "$row" | jq -r '
+    if (.evidence | length) > 0
+    then "evidence at the gate:",
+         (.evidence | to_entries[] | "  \(.key): \(.value | tostring)"), ""
+    else empty end'
+
+  snap="$(printf '%s' "$row" | jq -r '.snapshot // empty')"
+  if [ -n "$snap" ] && [ -f "$REPO/$snap" ]; then
+    printf -- '--- the plan, as it stood at the gate (%s) ---\n\n' "$snap"
+    cat "$REPO/$snap"
+    printf '\n'
+  elif [ -n "$snap" ]; then
+    printf -- '--- snapshot recorded at %s, but the file is missing ---\n' "$snap"
+    printf 'Label this one only if you can reconstruct the plan honestly without it.\n'
+  else
+    printf -- '--- no snapshot ---\n'
+    printf 'This row predates snapshotting, or was written by the poller rather than\n'
+    printf 'at a gate. There is no blind view of it. A label formed now would be\n'
+    printf 'hindsight; leaving it unlabelled is the honest outcome (R28).\n'
+  fi
+
+  printf '\nWhen you have decided:  priest-label %s <label> "why"\n' "$sig"
+}
+
+if [ "$1" = "--show" ]; then
+  [ -n "${2:-}" ] || priest_die "--show needs a state_sig (try --list)"
+  show_blind "$2"; exit 0
+fi
+
+if [ "$1" = "--next" ]; then
+  NEXT="$(jq -r 'select(.human == null and .surface != "terminal" and .snapshot != null)
+                 | .state_sig' "$LOG" | head -1)"
+  [ -n "$NEXT" ] || priest_die "nothing left with a snapshot to label blind (try --list)"
+  show_blind "$NEXT"; exit 0
 fi
 
 SIG="$1"; LABEL="${2:-}"; WHY="${3:-}"
@@ -65,12 +146,16 @@ jq -c --arg s "$SIG" --arg l "$LABEL" --arg w "$WHY" '
 cat "$TMP" > "$LOG"
 
 printf 'labelled %s → %s\n' "$SIG" "$LABEL"
-# Agreement is defined once, the same way bin/priest-shadow --stats defines it:
-# a `judge` row is unscorable in shadow mode because the judge is Step 4, so there
-# is no recommendation to agree or disagree with yet.
+# The reveal, and the only place it belongs: after the label is recorded.
+#
+# Agreement is defined once, the same way bin/priest-shadow --stats defines it.
+# For a `judge` row the recommendation is `verdict`, not `outcome` — `judge`
+# names the route, never the call. A judge row with no verdict recorded nothing
+# to agree with and stays held out; that is an honest gap, not a disagreement.
 jq -r --arg s "$SIG" 'select(.state_sig == $s)
-  | if .outcome == "judge"
-    then "  held out — no recommendation to score against until Step 4 (\(.surface))"
-    elif .human == .outcome
-    then "  agrees with priest (\(.outcome))"
-    else "  DISAGREES — priest would have: \(.outcome) (\(.surface))" end' "$LOG"
+  | (if .outcome == "judge" then .verdict else .outcome end) as $rec
+  | if $rec == null
+    then "  held out — no recommendation was recorded on this row, so it scores nothing (\(.surface))"
+    elif .human == $rec
+    then "  agrees with priest (\($rec))"
+    else "  DISAGREES — priest would have: \($rec) (\(.surface))" end' "$LOG"

@@ -98,6 +98,58 @@ has "merge gate unacked"                 "$OUT2" "outstanding work is named"
 has "requirement(s) descoped"            "$OUT2" "a descope is surfaced, not silent"
 has "SELF-INFLICTED"                     "$OUT2" "D2 fires and is visible"
 has "3x its own duration estimate"       "$OUT2" "D6 fires with both numbers (R2)"
+
+# --- an off-contract gate_b.passes[] shape must not read as data ----------
+# The real defect, from a real run: the plugin wrote
+# `{scope, result, findings{blocker,required,followup}}` where CONTRACT §226
+# names `{n, scope, blockers, required, followups, reopened, self_inflicted, …}`.
+# priest-analyze mapped the missing fields to null and printed
+# `gate B : #null reopened=null; …` — data-shaped output from an unreadable row.
+# Worse, the "none recorded" line never fired, because three entries existed. So
+# the report claimed to have checked something it could not read.
+mk "fix/offcontract" '{
+  "branch":"fix/offcontract","phase":"done","title":"off-contract passes","effort":{"tier":"standard"},
+  "expected_next_action":null,
+  "estimate":{},"actuals":{},"assumptions":[],"followups":[],"requirements":[],
+  "gates":{"code_review":{"passed":true},
+           "gate_b":{"passed":true,"passes":[
+             {"scope":"main","result":"reopened","findings":{"blocker":1,"required":1,"followup":1}},
+             {"scope":"main","result":"findings","findings":{"blocker":1,"required":2,"followup":0}},
+             {"scope":"main","result":"findings","findings":{"blocker":0,"required":1,"followup":2}}]}}}'
+
+OUT3="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/offcontract 2>&1)"
+hasnt "#null"        "$OUT3" "an unreadable pass is not rendered as a null-filled record"
+hasnt "reopened=null" "$OUT3" "and not as a null counter"
+has "do not carry the fields" "$OUT3" "the report says the entries were unreadable"
+has "CONTRACT" "$OUT3" "and cites the contract they failed"
+has "3 of 3"   "$OUT3" "and counts them, so partial drift is visible too"
+# R3's actual claim: what was not checked has to be stated. An unreadable row is
+# the case where that is easiest to get wrong, because something WAS there.
+case "$OUT3" in
+  *"NOT CHECKED"*"do not carry the fields"*) ok "the admission lands in NOT CHECKED, not in the body" ;;
+  *) bad "the unreadable-entry note is not under NOT CHECKED" ;;
+esac
+# And the detector must not claim to have run.
+hasnt "SELF-INFLICTED" "$OUT3" "self-inflicted detection does not fire on unreadable rows"
+
+# --- a MIXED array: some readable, some not -------------------------------
+# The dangerous middle. Two valid self_inflicted entries plus one broken one must
+# still fire the detector on what is readable AND still admit the gap.
+mk "fix/mixedshape" '{
+  "branch":"fix/mixedshape","phase":"done","title":"mixed shapes","effort":{"tier":"standard"},
+  "expected_next_action":null,
+  "estimate":{},"actuals":{},"assumptions":[],"followups":[],"requirements":[],
+  "gates":{"code_review":{"passed":true},
+           "gate_b":{"passed":true,"passes":[
+             {"n":1,"reopened":1,"self_inflicted":true},
+             {"n":2,"reopened":1,"self_inflicted":true},
+             {"scope":"main","result":"findings","findings":{"blocker":0}}]}}}'
+
+OUT4="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/mixedshape 2>&1)"
+has "SELF-INFLICTED"          "$OUT4" "the detector still fires on the readable entries"
+has "1 of 3"                  "$OUT4" "and the unreadable one is still counted"
+hasnt "#null"                 "$OUT4" "the broken entry is dropped, not rendered"
+
 has "Suggests the task was too broad"    "$OUT2" "D2's observation names a cause"
 hasnt "Value delivered — measurable"     "$OUT2" "R10: value is never claimed as measured"
 

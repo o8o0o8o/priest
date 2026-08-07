@@ -34,7 +34,7 @@
       "enum": [
         "terminal", "live-turn", "crash", "push-prompt",
         "clarify-forwarded", "merge-gate", "inconclusive-ac",
-        "plan-approval", "phase1-preapproval",
+        "plan-approval", "plan-approval-exception", "phase1-preapproval",
         "gate-b-self-inflicted", "convergence", "flakiness", "loop-budget-ack",
         "external-handoff", "release-failure",
         "docs-ask", "release-ask",
@@ -58,6 +58,15 @@
       "maximum": 1,
       "description": "Set only for surface=plan-approval, where a judge ran. Usable ONLY as a one-way downgrade of answer→escalate. Never promotes an escalate to an answer, because a stated 0.9 is worth roughly 0.75."
     },
+    "verdict": {
+      "type": ["string", "null"],
+      "enum": ["approve", "reject", "descope", null],
+      "description": "WHAT priest decided, where `outcome` is only HOW it routed. Without this, a plan-approval row can say `judge` — 'this class gets judged' — but never what the judge said, so there is nothing for the human's label to agree or disagree WITH. That is the deadlock this field breaks: ROADMAP §113 gates Step 4 on measured plan-approval agreement, while bin/priest-label held every `judge` row out as unscorable, so Step 1 could not produce the number Step 4 requires. Agreement on a judged row is `verdict` vs `human`, which is why the two share a vocabulary. Optional rather than required, and absent on rows written before it existed: the schema's own rule is to never reshape rows in place, and an absent verdict already means the same as a null one — unscorable."
+    },
+    "snapshot": {
+      "type": ["string", "null"],
+      "description": "Path, relative to the priest repo, of the decision's INPUTS as they stood at decision time — for plan-approval, PLAN.md. `state_sig` is a hash: it detects that state changed, it cannot reconstruct the question. Without this the only honest label is a real-time one, which means blocking at the gate; with it the label can be collected later and BLIND, which is what makes non-blocking async labelling defensible instead of hindsight (R28)."
+    },
     "human": {
       "type": ["string", "null"],
       "enum": ["answer", "escalate", "park", "approve", "reject", "descope", null],
@@ -68,6 +77,10 @@
     "plugin_commit": {
       "type": "string",
       "description": "So a pipeline-level pattern can be attributed to a plugin revision rather than to noise."
+    },
+    "priest_version": {
+      "type": ["string", "null"],
+      "description": "Which priest classified this row. `plugin_version` attributes a pattern to the pipeline; this attributes one to the CLASSIFIER, and the two drift independently. Added when the plan-gate exception rule split `plan-approval` in two: rows written before it carry the old meaning of the same surface name, so a firing rate computed across the boundary mixes two rules and reads as a measurement of one. Absent on rows written before this field, which is itself the marker for `pre-exception-rule`."
     },
     "mode": {
       "type": "string",

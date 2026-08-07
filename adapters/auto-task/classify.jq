@@ -98,6 +98,86 @@ def plan_assembled:
 
 def settings_known: (.settings.source != null);
 
+# --- the plan-gate exception rule (DESIGN §3, R27) -------------------------
+#
+# Which plans priest may judge alone, and which must reach a human. Escalating
+# every plan is not a rule, it is a pass-through; escalating none is Step 4
+# declared rather than earned. The clauses below are the middle, and each one
+# reads a value THE RUN WROTE — never a model's self-report.
+#
+# That constraint is the whole design. DESIGN §101 forbids a confidence number
+# from promoting an escalate into an answer, so "confident enough, skip the
+# human" is unavailable. DESIGN §48 forbids the judge's own approve from
+# standing in for a human, so "it approved, ship it" is unavailable too. What
+# is left is what the plugin recorded about the work before any judge spoke.
+#
+# The rule only ever TIGHTENS. There is no clause that turns an escalate into a
+# judge, and adding one would invert R27.
+def disclaimer_entries:
+  [ (.history // [])[] | select(.phase == "define-disclaimer") ];
+
+# Clause 1 — the run declared a risk worth disclosing. The primary clause.
+#
+# PRESENCE of a trigger, never a score parsed out of one. The strings are not a
+# stable shape and CONTRACT.md does not pin them; across four real runs they
+# appear as "risk-dimension-production-blast=2", "risk dimension 'External
+# integration' scored 2 (third-party CustomerLabs)", "tier=heavy" and
+# "risk>=5 (risk=6)". A rule that greps a number out of that stops firing the
+# day the wording changes — fail-open, on the clause that carries the most.
+#
+# Absence is a real signal rather than a missing write: a not-warranted
+# disclaimer still logs `{result:"not-required"}` with no triggers, explicitly
+# so the call is auditable (CONTRACT §300).
+def clause_disclaimer:
+  ([ disclaimer_entries[] | select(((.triggers // []) | length) > 0) ] | length) > 0;
+
+# Clause 2 — this run is already bound for a human at the merge gate.
+# A plan whose own risk score will stop a person at the land gate is not in the
+# "everything else" bucket at the plan gate either.
+#
+# Backstop, not primary: `risk_gate_threshold` postdates plugin 0.17.1, so on an
+# older run it reads null and this clause does not evaluate. That is deliberate
+# rather than fail-open — clause 1 covers the same ground on every version, and
+# the one real run with a null threshold also recorded `result:"not-required"`.
+def clause_merge_bound:
+  ((.effort.risk | type) == "number")
+  and ((.settings.resolved.risk_gate_threshold | type) == "number")
+  and (.effort.risk >= .settings.resolved.risk_gate_threshold);
+
+# Clause 3 — the heaviest tier.
+def clause_heavy: (.effort.tier == "heavy");
+
+# NOT a clause: `history[]` entries with `watchlisted: true`.
+#
+# It looks like the best signal here — the run itself flagging a call it made on
+# a thin cite with a high cost-if-wrong. It is excluded on measurement (R7/R8),
+# not on taste. Across the six real runs on hand it fires on 4, including a
+# risk-1 standard-tier test-timeout fix with a not-required disclaimer, which is
+# the clearest member of the bucket this rule exists to leave alone. Adding it
+# takes the rule from 3-of-5 to 4-of-5 and turns it into "ask every time"
+# wearing a rule's clothes. SKILL.md 2e already routes it where it belongs:
+# payload for the judge, never the detector.
+def exception_clauses:
+  [ (if clause_disclaimer  then "risk-disclaimer-declared" else empty end),
+    (if clause_merge_bound then "risk-at-or-over-merge-gate-threshold" else empty end),
+    (if clause_heavy       then "tier-heavy" else empty end) ];
+
+# The APPROVAL-TIME SCOPE SNAPSHOT, needed on both routes.
+#
+# This is the only moment it can be taken. By the time the run is terminal,
+# `requirements[]` is the OUTPUT ledger — comparing it against itself reports
+# zero drift for a run whose scope doubled. Recorded as evidence (free-shaped
+# per surface, routes nothing) so `priest-send` can pair it with the terminal
+# counts.
+def approval_snapshot:
+  { requirements: ((.requirements // []) | length),
+    acs: ([ (.requirements // [])[] | (.covered_by_acs // [])[] ]
+          | unique | length),
+    effort: .effort.tier,
+    risk: .effort.risk,
+    risk_gate_threshold: .settings.resolved.risk_gate_threshold,
+    autonomy: .autonomy };
+
 def out($surface; $outcome; $reason; $evidence):
   { surface: $surface, outcome: $outcome, reason: $reason, evidence: $evidence };
 
@@ -177,19 +257,16 @@ def classify:
   # --- Phase-1 pre-approval fan (CONTRACT §3.1) ---------------------------
   elif ($phase == "define" and .approved != true) then
       if plan_assembled then
-        out("plan-approval"; "judge";
-            "Plan is provably fully assembled, so this stop is the Phase-1 plan-approval gate — the one judgeable class.";
-            # `requirements` and `acs` here are the APPROVAL-TIME SCOPE SNAPSHOT,
-            # and this is the only moment it can be taken. By the time the run is
-            # terminal, `requirements[]` is the OUTPUT ledger — comparing it
-            # against itself would report zero drift for a run whose scope
-            # doubled. Recorded as evidence (free-shaped per surface, routes
-            # nothing) so `priest-send` can pair it with the terminal counts.
-            { requirements: ((.requirements // []) | length),
-              acs: ([ (.requirements // [])[] | (.covered_by_acs // [])[] ]
-                    | unique | length),
-              effort: .effort.tier,
-              autonomy: .autonomy })
+        (exception_clauses) as $exc
+        | if ($exc | length) > 0 then
+            out("plan-approval-exception"; "escalate";
+                "Plan approval, but the run declared something that puts it outside what priest may judge alone: \($exc | join(", ")). A human decides this one.";
+                (approval_snapshot + { exception_clauses: $exc }))
+          else
+            out("plan-approval"; "judge";
+                "Plan is provably fully assembled and trips no exception clause, so this stop is the Phase-1 plan-approval gate — the one judgeable class.";
+                (approval_snapshot + { exception_clauses: [] }))
+          end
       else
         out("phase1-preapproval"; "escalate";
             "A Phase-1 human surface that is not provably plan approval — assume the clarify Asked bucket. Fail closed: never auto-answered, and never parked either, because parking would drop an under-specified task on the floor.";

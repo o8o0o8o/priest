@@ -22,6 +22,19 @@ priest_repo_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
 }
 
+# priest's own version, stamped on every decision row.
+#
+# `plugin_version` attributes a pattern to the pipeline; this attributes one to
+# the CLASSIFIER, and they drift independently. It matters the moment a routing
+# rule changes: rows written before the plan-gate exception rule carry the OLD
+# meaning of the surface name `plan-approval`, so a firing rate computed across
+# that boundary mixes two rules and reads as a measurement of one.
+priest_version() {
+  local v
+  v="$(cat "$(priest_repo_root)/VERSION" 2>/dev/null | tr -d '[:space:]')"
+  printf '%s' "${v:-unknown}"
+}
+
 priest_die() { printf 'priest: %s\n' "$*" >&2; exit 1; }
 
 priest_require() {
@@ -34,10 +47,30 @@ priest_require() {
 
 # Locate auto-task-plugin. A candidate counts only if it carries the read-only
 # enumerator — that is the single file we depend on being executable.
+#
+# An explicitly set PRIEST_PLUGIN_ROOT is a PIN, not a hint. If it does not carry
+# the enumerator, resolution fails rather than quietly falling through to the
+# sibling dev checkout or the cache. Silently using a different plugin than the
+# one someone named is the same defect `--loaded` was added to fix: the tool
+# reporting on a version that is not the one in play.
+#
+# It also made a regression test pass by accident of geography. The "unlocatable
+# plugin fails the send" case set PRIEST_PLUGIN_ROOT to a nonexistent path and
+# expected failure — which happened only on a checkout with no
+# ../auto-task-plugin beside it. In the real repo the probe below found the
+# sibling and the send succeeded, so the assertion held in a worktree and failed
+# at home. A test whose result depends on where the clone sits is not testing
+# what it says.
 priest_plugin_root() {
   local c
+  if [ -n "${PRIEST_PLUGIN_ROOT:-}" ]; then
+    if [ -f "$PRIEST_PLUGIN_ROOT/hooks/auto-task-resume-list.sh" ]; then
+      ( cd "$PRIEST_PLUGIN_ROOT" && pwd )
+      return 0
+    fi
+    return 1
+  fi
   for c in \
-    "${PRIEST_PLUGIN_ROOT:-}" \
     "$(priest_repo_root)/../auto-task-plugin" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/auto-task-plugin" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin"

@@ -19,10 +19,12 @@ you are standing in, which is what you want for development.
 Then, out of band:
 
 ```bash
+priest-pending --repo <clone>   # what is blocked on you right now
 priest-analyze --repo <clone>   # what happened, and what was decided without you
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
-priest-contract-drift           # is the adapter's contract still describing the plugin?
-bash tests/run-all.sh           # 117 tests + the drift check
+priest-label --next             # label one decision blind, from the inputs priest had
+priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
+bash tests/run-all.sh           # 359 tests + the drift check
 ```
 
 **It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
@@ -80,10 +82,12 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 
 | Path | What it is |
 |---|---|
-| `lib/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. |
+| `adapters/auto-task/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
-| `bin/priest-label` | Record what the human actually did. The label is the other half of shadow mode. |
-| `bin/priest-contract-drift` | Checks the plugin pin, the enumerator's fields, the tier caps, and the fields the classifier routes on. |
+| `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
+| `bin/priest-decide` | Record a decision **at** the gate, before the run is resumed — with the verdict and a snapshot of the inputs. |
+| `bin/priest-label` | Record what the human actually did, **blind**. The label is the other half of shadow mode. |
+| `bin/priest-contract-drift` | Checks the plugin pin, the enumerator's fields, the tier caps, and the fields the classifier routes on. `--scan <clone>` adds the half that matters: the same claims against real run rows, which is the only way to catch a field priest reads and nothing writes. |
 | `lib/schema/decisions.schema.json` | The `decisions.jsonl` row, pinned and versioned. |
 
 ## The one-line summary

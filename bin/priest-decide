@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# priest-decide — record a decision AT the gate, before the run is resumed.
+#
+# The companion to bin/priest-shadow, and the fix for a real defect rather than a
+# convenience. The poller re-reads LIVE state: by the time priest has resumed a
+# run, the gate is gone and the poller classifies whatever surface is current. So
+# the decision priest actually made is never what gets logged. On the first
+# dispatched plan gate on record, the APPROVE never entered decisions.jsonl at
+# all — its only trace was `assumptions[]` inside the run's own state.
+#
+# A corpus assembled by polling also samples rather than captures: a gate that
+# opens and closes between two polls leaves no row, and the miss is invisible.
+# This tool is called at the gate, so every decision lands exactly once.
+#
+# Usage:
+#   priest-decide --state <STATE.json> [--repo <clone>]
+#                 [--verdict approve|reject|descope]
+#                 [--snapshot <file>]      the decision's INPUTS, usually PLAN.md
+#                 [--confidence <0..1>] [--reason <text>] [--outcome <route>]
+#                 [--mode act|shadow] [--log <path>] [--dry-run]
+#
+# WHAT IT WRITES, so the read-only story stays checkable:
+#   - decisions.jsonl (or --log)
+#   - snapshots/<state_sig>.<ext> inside the priest repo
+#
+# It never writes inside .auto-task/, never resumes a run, never invokes `claude`,
+# and runs only when a human's /priest session calls it. It ships no hook and is
+# registered nowhere — tests/no-silent-invocation.test.sh is what holds that,
+# not this comment.
+#
+# Exit: 0 on a written row, 1 on usage or dependency error.
+
+set -uo pipefail
+
+# Symlink-safe self-resolution — see the note in bin/priest-shadow.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+REPO_ROOT="$(priest_repo_root)"
+LOG="${PRIEST_LOG:-$REPO_ROOT/decisions.jsonl}"
+ADAPTER="auto-task"
+STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"
+REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="${PRIEST_STALE_SEC:-600}"
+
+usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+[ $# -eq 0 ] && usage 1
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --state)      STATE="${2:?--state needs a path}"; shift 2 ;;
+    --repo)       TARGET_REPO="${2:?--repo needs a path}"; shift 2 ;;
+    --adapter)    ADAPTER="${2:?--adapter needs a name}"; shift 2 ;;
+    --verdict)    VERDICT="${2:?--verdict needs a value}"; shift 2 ;;
+    --snapshot)   SNAPSHOT="${2:?--snapshot needs a path}"; shift 2 ;;
+    --confidence) CONFIDENCE="${2:?--confidence needs a number}"; shift 2 ;;
+    --reason)     REASON="${2:?--reason needs text}"; shift 2 ;;
+    --outcome)    OUTCOME="${2:?--outcome needs a route}"; shift 2 ;;
+    --mode)       MODE="${2:?--mode needs a value}"; shift 2 ;;
+    --log)        LOG="${2:?--log needs a path}"; shift 2 ;;
+    --dry-run)    DRY=1; shift ;;
+    -h|--help)    usage 0 ;;
+    *)            priest_die "unknown argument: $1" ;;
+  esac
+done
+
+[ -n "$STATE" ] || priest_die "--state is required"
+[ -f "$STATE" ] || priest_die "no state file at $STATE"
+
+case "$VERDICT" in approve|reject|descope|null) ;;
+  *) priest_die "--verdict must be approve, reject or descope" ;; esac
+case "$MODE" in act|shadow) ;;
+  *) priest_die "--mode must be act or shadow" ;; esac
+
+CLASSIFY="$HERE/../adapters/$ADAPTER/classify.jq"
+[ -f "$CLASSIFY" ] || priest_die "no adapter classifier at $CLASSIFY"
+
+# Classify from the SAME filter the poller uses. A row written here that disagreed
+# with a row written there would split the corpus by which tool happened to see
+# the surface — the exact artifact the schema's version pin exists to prevent.
+tier="$(jq -r '.effort.tier // "standard"' "$STATE" 2>/dev/null || printf 'standard')"
+cap="$(priest_tier_cap "$tier")"
+sig="$(priest_state_signature "$STATE")"
+age="$(priest_state_age_sec "$STATE")"
+[ -n "$sig" ] || priest_die "could not fingerprint $STATE"
+
+cls="$(jq --argjson cap "${cap:-4}" --argjson age_sec "${age:--1}" \
+          --argjson stale_sec "$STALE_SEC" -f "$CLASSIFY" "$STATE" 2>/dev/null)"
+[ -n "$cls" ] || priest_die "classifier could not evaluate $STATE"
+
+# --- the snapshot ----------------------------------------------------------
+# Copied, never referenced in place. PLAN.md inside a live worktree is rewritten
+# by the run itself — AC amendments land there mid-execution — so a path recorded
+# now points at different bytes by the time anyone labels it. A label formed
+# against the amended plan is not a label of the decision that was made.
+SNAP_REL="null"
+if [ -n "$SNAPSHOT" ]; then
+  if [ -f "$SNAPSHOT" ]; then
+    ext="${SNAPSHOT##*.}"; case "$ext" in "$SNAPSHOT"|*/*) ext="txt" ;; esac
+    SNAP_REL="snapshots/$sig.$ext"
+    if [ "$DRY" -eq 0 ]; then
+      mkdir -p "$REPO_ROOT/snapshots" || priest_die "cannot create $REPO_ROOT/snapshots"
+      cp "$SNAPSHOT" "$REPO_ROOT/$SNAP_REL" || priest_die "cannot copy snapshot"
+    fi
+  else
+    printf 'priest-decide: no snapshot file at %s — recording the row without one.\n' "$SNAPSHOT" >&2
+    printf '  That row can only ever be labelled with hindsight, so it will be held out (R28).\n' >&2
+  fi
+fi
+
+PLUGIN="$(priest_plugin_root 2>/dev/null || true)"
+PV="unknown"; PC="unknown"
+if [ -n "$PLUGIN" ]; then
+  PV="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
+  PC="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+fi
+
+branch="$(jq -r '.branch // "unknown"' "$STATE" 2>/dev/null || printf 'unknown')"
+title="$(jq -r '.title // ""' "$STATE" 2>/dev/null || printf '')"
+phase="$(jq -r '.phase // ""' "$STATE" 2>/dev/null || printf '')"
+# Run identity is (repo, branch), and `repo` means the CLONE — never the
+# worktree. Every auto-task run lives in its own worktree, so --show-toplevel
+# would make each run look like it came from a different repository and the
+# grouping in --stats and priest-send would silently fragment. --git-common-dir
+# resolves to the main clone's .git from inside any of its worktrees.
+if [ -z "$TARGET_REPO" ]; then
+  common="$(git -C "$(dirname "$STATE")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+  [ -n "$common" ] && TARGET_REPO="$(cd "$common/.." && pwd)"
+fi
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+row="$(printf '%s' "$cls" | jq -c \
+  --arg at "$NOW" --arg branch "$branch" --arg sp "$STATE" --arg sig "$sig" \
+  --arg title "$title" --arg phase "$phase" --arg repo "$TARGET_REPO" \
+  --arg pv "$PV" --arg pc "$PC" --arg prv "$(priest_version)" --arg mode "$MODE" \
+  --arg verdict "$VERDICT" --arg snap "$SNAP_REL" \
+  --arg conf "$CONFIDENCE" --arg reason "$REASON" --arg outcome "$OUTCOME" \
+  '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
+    state_path:$sp, state_sig:$sig,
+    surface:.surface,
+    # An explicit --outcome overrides the class default, because the caller is
+    # the only layer that can see priest'"'"'s own history and apply the DESIGN §3
+    # per-run caps. It cannot invent a route the schema does not name.
+    outcome:(if $outcome == "" then .outcome else $outcome end),
+    reason:(if $reason == "" then .reason else $reason end),
+    evidence:.evidence,
+    confidence:(if $conf == "null" then null else ($conf | tonumber) end),
+    verdict:(if $verdict == "null" then null else $verdict end),
+    snapshot:(if $snap == "null" then null else $snap end),
+    human:null, human_reason:null,
+    plugin_version:$pv, plugin_commit:$pc, priest_version:$prv, mode:$mode}')"
+
+[ -n "$row" ] || priest_die "failed to assemble the row"
+
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' "$row"
+  printf 'priest-decide (dry run): wrote nothing\n' >&2
+  exit 0
+fi
+
+printf '%s\n' "$row" >> "$LOG" || priest_die "cannot append to $LOG"
+
+printf '%s' "$row" | jq -r '
+  "recorded \(.surface)/\(.outcome)\(if .verdict then " verdict=\(.verdict)" else "" end)  \(.state_sig)",
+  (if .verdict == null and .outcome == "judge"
+   then "  no verdict recorded — this row scores nothing. Pass --verdict."
+   else empty end),
+  (if .snapshot == null
+   then "  no snapshot — cannot be labelled blind later (R28)."
+   else "  snapshot: \(.snapshot)" end),
+  "  label it later:  priest-label --next"'

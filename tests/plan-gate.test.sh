@@ -75,6 +75,51 @@ hasre 'outranks an .approve.|whatever the three-way verdict said' \
 hasre 'never promote a reject into an approve' \
                           "$FLAT" "direction: nothing promotes a reject"
 
+# --- R27: the exception rule runs BEFORE a judge is spawned ----------------
+# The ordering is the rule. Judging first and escalating after would mean the
+# judge's opinion had already been formed on a plan priest was never entitled to
+# decide — and DESIGN §48 is explicit that a judge's approve cannot stand in for
+# a human. Escalating first is what keeps that from being a question of restraint.
+hasre 'plan-approval-exception' "$FLAT" "R27: the escalating surface is named in 2e"
+hasre 'before any judge is spawned|Do not spawn a judge' \
+                        "$FLAT" "R27: the exception is decided before the judge runs"
+hasre 'exception_clauses' "$FLAT" "R27: the fired clauses are carried into the payload"
+hasre 'only ever tightens|only ever tighten' \
+                        "$FLAT" "R27: the direction is stated"
+has 'R27'               "$FLAT" "R27: tied to its rule"
+# The two signals that must never become clauses. Both would look like
+# improvements and both invert the direction R27 exists to hold.
+hasre 'DESIGN .101|§101'  "$FLAT" "R27: confidence is named as unavailable"
+hasre 'DESIGN .48|§48'    "$FLAT" "R27: the judge's own verdict is named as unavailable"
+
+# --- a named reservation is not the same signal as low confidence ----------
+# The distinction is why the clause is usable at all: a reservation is content
+# the judge produced, confidence is a self-report §101 says may only downgrade.
+# Collapsing them back together would silently re-admit the case that shipped an
+# accepted-but-unverified risk on the one dispatched plan gate on record.
+hasre 'named reservation|with a named reservation' \
+                        "$FLAT" "reservation: an approve-with-reservation is its own verdict"
+hasre 'reservation verbatim|carrying the reservation' \
+                        "$FLAT" "reservation: it is carried, not summarised"
+hasre 'not the same signal as low confidence|is .*content' \
+                        "$FLAT" "reservation: distinguished from confidence"
+
+# --- 2f: the decision is logged AT the gate, not polled for afterwards -----
+# The defect this replaced: 2f used to say "run priest-shadow" after resuming.
+# The poller re-reads live state, so the decision priest actually made was never
+# what got logged — on the one dispatched plan gate on record, the APPROVE never
+# entered decisions.jsonl at all.
+BLOCK2F="$(sed -n '/^### 2f\./,/^### 2g\./p' "$SKILL")"
+FLAT2F="$(flatten "$BLOCK2F")"
+hasre 'before you resume|before the run is resumed' \
+                        "$FLAT2F" "2f: logging happens before the resume"
+has 'priest-decide'     "$FLAT2F" "2f: names the tool that writes at the gate"
+hasre 'verdict'         "$FLAT2F" "2f: the verdict is recorded"
+hasre 'snapshot'        "$FLAT2F" "2f: the approval-time inputs are snapshotted"
+has 'R28'               "$FLAT2F" "2f: tied to the blind-labelling rule"
+hasnt 'bin/priest-shadow --repo <clone>' \
+                        "$FLAT2F" "2f: the after-the-fact poller instruction is gone"
+
 # --- the locator is deterministic, not improvised --------------------------
 has 'git -C'          "$FLAT" "the invariants are located by command, not by judgement"
 has 'ls-files'        "$FLAT" "tracked files only"

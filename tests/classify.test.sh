@@ -157,6 +157,113 @@ assert "a forwarded pause outranks an assembled plan" clarify-forwarded escalate
     \"clarify_forward_pending\":{\"pending\":true,\"kind\":\"clarify\"},$ASSEMBLED}"
 
 echo
+echo "== R27 — the plan-gate exception rule =="
+# Both directions per clause. The near-miss is the test that matters: a rule that
+# escalates every plan is a pass-through, and it would pass every "fires" case
+# here while failing the repo's whole reason for existing.
+
+# --- clause 1: a declared risk disclaimer ---------------------------------
+# PRESENCE of a trigger, never a score parsed out of one. These four trigger
+# strings are verbatim from four real runs (R21) and share no format at all.
+DISC_A='"history":[{"phase":"define-requirements","all_covered":true},
+  {"phase":"define-disclaimer","triggers":["risk-dimension-production-blast=2"],"dimensions":["Production blast"]}]'
+DISC_B='"history":[{"phase":"define-requirements","all_covered":true},
+  {"phase":"define-disclaimer","triggers":["risk dimension '"'"'External integration'"'"' scored 2 (third-party CustomerLabs)"],"dimensions":["External integration"]}]'
+DISC_C='"history":[{"phase":"define-requirements","all_covered":true},
+  {"phase":"define-disclaimer","triggers":["tier=heavy","risk>=5 (risk=6)","reversibility=2"],"dimensions":["reversibility"]}]'
+REQ='"requirements":[{"id":"R1","text":"x","covered_by_acs":[1],"status":"pending"}]'
+
+assert "disclaimer with triggers escalates (kv format)" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":4},$REQ,$DISC_A}"
+assert "disclaimer with triggers escalates (prose format)" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":3},$REQ,$DISC_B}"
+assert "disclaimer with triggers escalates (mixed format)" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":4},$REQ,$DISC_C}"
+# The near-miss. A not-warranted disclaimer is still WRITTEN (CONTRACT §300), so
+# this is a real signal rather than a missing field — and it must not escalate.
+assert "a not-required disclaimer is judgeable" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$ASSEMBLED}"
+assert "an empty triggers array is not a declared risk" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":1},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"triggers\":[]}]}"
+
+# --- clause 2: already bound for a human at the merge gate ----------------
+assert "risk at the merge-gate threshold escalates" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":6},
+    \"settings\":{\"source\":\"s\",\"resolved\":{\"risk_gate_threshold\":6}},$ASSEMBLED}"
+assert "risk one under the threshold is judgeable" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":5},
+    \"settings\":{\"source\":\"s\",\"resolved\":{\"risk_gate_threshold\":6}},$ASSEMBLED}"
+# Plugin 0.17.1 predates risk_gate_threshold. The clause does not evaluate, and
+# says so by not firing — clause 1 covers the same ground on every version.
+assert "a null threshold does not fire clause 2" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":9},
+    \"settings\":{\"source\":\"s\",\"resolved\":{\"risk_gate_threshold\":null}},$ASSEMBLED}"
+
+# --- clause 3: the heaviest tier -----------------------------------------
+assert "heavy tier escalates" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"heavy\",\"risk\":1},$ASSEMBLED}"
+assert "light tier is judgeable" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"light\",\"risk\":1},$ASSEMBLED}"
+
+# --- watchlisted is deliberately NOT a clause ----------------------------
+# Excluded on measurement, not taste: it fires on 4 of 6 real runs including a
+# risk-1 test-timeout fix, which takes the rule to "ask every time" wearing a
+# rule's clothes. If someone promotes it to a clause, this test fails and they
+# have to argue with the number rather than with a comment.
+assert "watchlisted alone does not escalate" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":1},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":\"not-required\"},
+                 {\"phase\":\"define-clarify\",\"watchlisted\":true,\"weight\":{\"c\":3,\"k\":4}}]}"
+
+# --- precedence: the hard stops still outrank the exception rule ---------
+# An exception is an escalate either way, but the SURFACE must stay the specific
+# one. Collapsing an Asked bucket into "plan-approval-exception" would lose the
+# reason a human is needed, which is the whole payload of an escalation.
+assert "a forwarded pause outranks an exception" clarify-forwarded escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"heavy\"},
+    \"clarify_forward_pending\":{\"pending\":true,\"kind\":\"clarify\"},$ASSEMBLED}"
+assert "an unassembled plan is preapproval, not an exception" phase1-preapproval escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"heavy\"},\"requirements\":[],\"history\":[]}"
+
+# --- the snapshot rides both routes --------------------------------------
+# Spec drift is measured against the APPROVAL-TIME scope. An escalated plan that
+# a human then approves is still a run whose scope can drift, so the snapshot
+# cannot be attached to the judged route alone.
+snap_check() {
+  local name="$1" state="$2" got
+  got="$(printf '%s' "$state" | jq --argjson cap 4 --argjson age_sec 9999 \
+           --argjson stale_sec 600 -f "$CLASSIFY" 2>&1 \
+         | jq -r '[.evidence.requirements, .evidence.acs] | tostring')"
+  if [ "$got" = "[1,1]" ]; then
+    printf 'ok   %s\n' "$name"; pass=$((pass+1))
+  else
+    printf 'FAIL %s\n  want [1,1] got %s\n' "$name" "$got"; fail=$((fail+1))
+  fi
+}
+snap_check "judged route carries the approval-time scope snapshot" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\"},$ASSEMBLED}"
+snap_check "escalated route carries it too" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"heavy\"},$ASSEMBLED}"
+
+echo
 echo "== park classes =="
 assert "second self_inflicted pass parks" gate-b-self-inflicted park \
   '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",

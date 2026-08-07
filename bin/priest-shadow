@@ -100,34 +100,74 @@ if [ "$STATS" -eq 1 ]; then
     # A decision is a row where priest committed to a route. `unparseable` is a
     # read failure, not a decision, and must not inflate progress toward an exit
     # criterion that is about decisions.
-    map(select(.surface != "terminal" and .surface != "unparseable")) as $d
-    # `judge` rows are unscorable in shadow: the judge is Step 4, so there is no
-    # recommendation to compare the label against. Counting them as disagreements
-    # (outcome "judge" can never equal any label) would report 0% agreement on the
-    # one class Step 4 promotion is gated on. Held out, and reported separately.
-    | ($d | map(select(.outcome != "judge"))) as $scorable
+    map(select(.surface != "terminal" and .surface != "unparseable")) as $d0
+    # What a label is compared against.
+    #
+    # For every route except `judge` that is `outcome` — priest committed to a
+    # route, and the human either took it or did not. For a `judge` row it is
+    # `verdict`, because `outcome:"judge"` says only "this class gets judged"
+    # and never what was judged.
+    #
+    # This used to hold out EVERY judge row as unscorable "until Step 4", which
+    # was a deadlock rather than a caution: ROADMAP §113 gates Step 4 on
+    # measured plan-approval agreement, and plan-approval is the class that only
+    # ever routes to `judge`. So the number Step 4 requires could not be
+    # produced by Step 1. A judge row carrying a verdict is now ordinary
+    # evidence; one without a verdict is still held out, which is the honest
+    # reading of a row that recorded no recommendation.
+    | ($d0 | map(. + { rec: (if .outcome == "judge" then .verdict else .outcome end) })) as $d
+    | ($d | map(select(.rec != null))) as $scorable
     | ($scorable | map(select(.human != null))) as $labelled
-    | ($labelled | map(select(.human == .outcome))) as $agree
-    | ($d | map(select(.outcome == "judge" and .human != null))) as $judge_labelled
+    | ($labelled | map(select(.human == .rec))) as $agree
+    | ($d | map(select(.rec == null))) as $held
+    # The firing rate is computed ONLY over rows a rule-aware priest classified.
+    # `plan-approval` meant "every assembled plan" before the exception rule split
+    # it in two, so counting those rows as "judged, not escalated" would report a
+    # 0% escalation rate for a rule that never ran on them — a measurement of one
+    # rule contaminated by another. Absent `priest_version` is the pre-rule marker.
+    | ($d | map(select(.priest_version != null))) as $dv
+    | ($dv | map(select(.surface == "plan-approval"))) as $pa_judged
+    | ($dv | map(select(.surface == "plan-approval-exception"))) as $pa_exc
+    | ($d | map(select(.priest_version == null
+                       and (.surface | startswith("plan-approval"))))) as $pa_pre
     | "decisions       : \($d | length)",
       "surface classes : \($d | map(.surface) | unique | length)",
       "labelled        : \($labelled | length) of \($scorable | length) scorable",
       (if ($labelled | length) > 0
        then "agreement       : \($agree | length)/\($labelled | length) (\((($agree | length) * 100 / ($labelled | length)) | floor)%)"
        else "agreement       : n/a — no human labels recorded yet" end),
-      (if ($judge_labelled | length) > 0
-       then "held out        : \($judge_labelled | length) judge row(s) — unscorable until Step 4 records a recommendation"
+      (if ($held | length) > 0
+       then "held out        : \($held | length) row(s) with no recommendation recorded — unscorable, not disagreements"
        else empty end),
       "",
+      # Whether the exception rule is a rule or a pass-through wearing one.
+      # A rule that escalates every plan is "ask every time" with extra steps;
+      # one that escalates none is Step 4 declared rather than earned. Reported
+      # so the shape is visible before anyone trusts it (R19).
+      (if (($pa_judged | length) + ($pa_exc | length)) > 0
+       then "plan gate       : \($pa_judged | length) judged by priest, \($pa_exc | length) escalated by the exception rule (\(((($pa_exc | length) * 100) / (($pa_judged | length) + ($pa_exc | length))) | floor)% escalated)"
+       else empty end),
+      (if ($pa_exc | length) > 0
+       then "  clauses fired : \($pa_exc | map(.evidence.exception_clauses // []) | flatten | group_by(.) | map("\(.[0]) x\(length)") | join(", "))"
+       else empty end),
+      (if ($pa_pre | length) > 0
+       then "  excluded      : \($pa_pre | length) plan-gate row(s) classified before the exception rule existed — a different rule, not a 0% reading"
+       else empty end),
+      (if (($pa_judged | length) + ($pa_exc | length) + ($pa_pre | length)) > 0 then "" else empty end),
       "exit criterion  : >=20 decisions across >=3 classes with human answers recorded",
       (if ($d | length) >= 20
           and ($d | map(.surface) | unique | length) >= 3
           and ($labelled | length) >= 20
        then "STATUS          : met" else "STATUS          : not met" end),
       "",
+      # Per class, because R19 grows coverage per class and never in aggregate.
+      # A 90% overall number carried by one easy class promotes nothing.
       "by surface:",
       (if ($d | length) == 0 then "  (none)"
-       else ($d | group_by(.surface)[] | "  \(.[0].surface): \(length) (\(.[0].outcome))") end),
+       else ($d | group_by(.surface)[]
+             | (map(select(.human != null and .rec != null)) | length) as $l
+             | (map(select(.human != null and .rec != null and .human == .rec)) | length) as $a
+             | "  \(.[0].surface): \(length) (\(.[0].outcome))\(if $l > 0 then " — \($a)/\($l) agree" elif (map(select(.rec != null)) | length) > 0 then " — unlabelled" else " — no recommendation recorded" end)") end),
       (if (map(select(.surface == "unparseable")) | length) > 0
        then "", "unreadable runs : \(map(select(.surface == "unparseable")) | length) (excluded from the counts above)"
        else empty end)
@@ -139,6 +179,7 @@ fi
 # Poll.
 # ---------------------------------------------------------------------------
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
+PRIEST_VERSION="$(priest_version)"
 PLUGIN_VERSION="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
 PLUGIN_COMMIT="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -179,13 +220,14 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     row="$(jq -n -c \
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg repo "$repo" \
       --arg sig "$sig" \
-      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" \
+      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" --arg prv "$PRIEST_VERSION" \
       '{schema:1, at:$at, run:$branch, repo:$repo, state_path:$sp,
         state_sig:$sig,
         surface:"unparseable", outcome:"park",
         reason:"State file missing or unparseable — unclassifiable, and explicitly not terminal.",
-        evidence:{}, confidence:null, human:null, human_reason:null,
-        plugin_version:$pv, plugin_commit:$pc, mode:"shadow"}')"
+        evidence:{}, confidence:null, verdict:null, snapshot:null,
+        human:null, human_reason:null,
+        plugin_version:$pv, plugin_commit:$pc, priest_version:$prv, mode:"shadow"}')"
   else
     ena="$(jq -r '.expected_next_action // "null"' "$state_path" 2>/dev/null || printf 'null')"
     # Only human surfaces and crashes are decisions. A healthy mid-pipeline run
@@ -228,12 +270,16 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     row="$(printf '%s' "$cls" | jq -c \
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg sig "$sig" \
       --arg title "$title" --arg phase "$phase" --arg repo "$repo" \
-      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" \
+      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" --arg prv "$PRIEST_VERSION" \
       '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
         state_path:$sp, state_sig:$sig,
         surface:.surface, outcome:.outcome, reason:.reason, evidence:.evidence,
-        confidence:null, human:null, human_reason:null,
-        plugin_version:$pv, plugin_commit:$pc, mode:"shadow"}')"
+        # Shadow mode never runs the judge, so it never has a verdict or a
+        # snapshot to record. Both are written by the /priest skill at the gate
+        # (SKILL.md 2f), which is the only layer that has them.
+        confidence:null, verdict:null, snapshot:null,
+        human:null, human_reason:null,
+        plugin_version:$pv, plugin_commit:$pc, priest_version:$prv, mode:"shadow"}')"
   fi
 
   [ "$EMIT" -eq 1 ] && printf '%s\n' "$row"

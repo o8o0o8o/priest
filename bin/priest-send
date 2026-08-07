@@ -165,8 +165,13 @@ run_envelope() { # <repo> <state_path>
   # Approval-time snapshot, looked up by (repo, run) in the decision log.
   local branch approval
   branch="$(jq -r '.branch // ""' "$state" 2>/dev/null)"
+  # BOTH plan-gate surfaces. A plan that tripped an exception clause escalated to
+  # a human, who then approved it — the scope snapshot was still taken, and that
+  # run is the one whose drift matters most. Matching only `plan-approval` would
+  # report "not measurable" for every escalated plan and look like coverage.
   approval="$(jq -s --arg repo "$repo" --arg run "$branch" '
-      [ .[] | select(.repo == $repo and .run == $run and .surface == "plan-approval") ]
+      [ .[] | select(.repo == $repo and .run == $run
+                     and (.surface | startswith("plan-approval"))) ]
       | last
       | if . == null then {requirements: null, acs: null}
         else { requirements: (.evidence.requirements // null),

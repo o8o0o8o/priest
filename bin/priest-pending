@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# priest-pending — which runs are blocked on you right now.
+#
+# THE GAP THIS CLOSES. `escalate` is defined as "a human is blocked-on now —
+# notify, keep the run warm, wait" (DESIGN §3). There was no notify. An
+# escalation existed only for as long as the /priest session that produced it,
+# and a run that escalated after you walked away waited silently. One did: a
+# dispatched run sat at a `user-approval` stop for sixteen hours while
+# `priest-analyze` rendered it as "not done — nothing outstanding".
+#
+# WHY THIS IS A COMMAND AND NOT A POLLER. priest ships no hook, no cron and no
+# launch agent, and that is not negotiable for a convenience (GOALS L8). So the
+# notification cannot come to you on its own. What it can do is be the first
+# thing /priest reports at Phase 0 — you find out the moment you next engage,
+# which is the earliest a tool with no trigger is allowed to tell you anything.
+#
+# For the case where you want it pushed somewhere instead, set PRIEST_NOTIFY_CMD
+# to a command of your own and pass --notify. There is no default channel and
+# nothing bundled: the rows name repo paths, branches and task titles, and that
+# is yours to route, not priest's to guess.
+#
+# Usage:
+#   priest-pending --repo <clone>    clone to check; repeatable; defaults to $PWD
+#   priest-pending --json            machine-readable
+#   priest-pending --quiet           print only if something is blocked
+#   priest-pending --notify          also pipe the summary to $PRIEST_NOTIFY_CMD
+#
+# READ-ONLY, and more strictly than priest-shadow: it does not even write the
+# decision log. Checking whether anything is blocked must not add rows to the
+# calibration corpus, or the corpus would count how often you looked.
+#
+# Exit: 0 always, whether or not anything is blocked. This is a report, not a
+#       gate — a non-zero exit here would turn "you have work" into a failure in
+#       every caller that runs it.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+EMIT=0; QUIET=0; NOTIFY=0; TARGETS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json)   EMIT=1 ;;
+    --quiet)  QUIET=1 ;;
+    --notify) NOTIFY=1 ;;
+    --repo)   shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
+              [ -d "$1" ] || priest_die "--repo is not a directory: $1"
+              TARGETS+=( "$( cd "$1" && pwd )" ) ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)        priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
+
+# Classified by the SAME poller, so "blocked" here can never mean something
+# different from `escalate` there.
+#
+# --log /dev/null is load-bearing, not tidiness. priest-shadow dedups against the
+# rows already in its log, so pointed at the real log it would stay silent about
+# a blocked run precisely BECAUSE that run had been seen before — which is the
+# opposite of what this command is for. An empty log means "tell me everything
+# that is blocked now", and --dry-run means nothing is written either way.
+args=( --dry-run --json --log /dev/null )
+for t in "${TARGETS[@]}"; do args+=( --repo "$t" ); done
+
+# fromjson? drops the human-readable summary line the poller prints alongside.
+ROWS="$( "$HERE/priest-shadow" "${args[@]}" 2>/dev/null \
+         | jq -R -c 'fromjson? // empty' \
+         | jq -s -c '[ .[] | select(.outcome == "escalate") ]' )"
+[ -n "$ROWS" ] || ROWS='[]'
+
+N="$(printf '%s' "$ROWS" | jq 'length')"
+
+if [ "$EMIT" -eq 1 ]; then
+  printf '%s\n' "$ROWS"
+  exit 0
+fi
+
+if [ "$N" -eq 0 ]; then
+  [ "$QUIET" -eq 1 ] || printf 'nothing is blocked on you.\n'
+  exit 0
+fi
+
+# The resume hint names the WORKTREE and stops there. It deliberately does not
+# print the plugin's own entry command: tests/no-silent-invocation.test.sh scans
+# non-comment lines for exactly that string, and it is right to — a command that
+# prints an invocation is one edit away from running it. Which command to type is
+# the adapter's business and lives in SKILL.md, which the guard exempts because
+# prose cannot invoke anything.
+SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" '
+  "\($n) run(s) blocked on you:",
+  (.[] | "  \(.run)  [\(.surface)]  \(.repo // "?")",
+         "    \(.reason)",
+         "    worktree: \(.state_path | sub("/\\.auto-task/.*$"; ""))",
+         "    detail:   priest-analyze --repo \(.repo // "<clone>") --run \(.run)")')"
+
+printf '%s\n' "$SUMMARY"
+
+# A parked run blocks nobody by definition, so it is deliberately NOT counted
+# here. Conflating the two produces the pager everyone mutes (DESIGN §3).
+
+if [ "$NOTIFY" -eq 1 ]; then
+  if [ -n "${PRIEST_NOTIFY_CMD:-}" ]; then
+    if printf '%s\n' "$SUMMARY" | sh -c "$PRIEST_NOTIFY_CMD"; then
+      printf '\nnotified via $PRIEST_NOTIFY_CMD\n'
+    else
+      # A failed notification must not read as "nothing was blocked". The
+      # summary is already on stdout above, so the information is not lost —
+      # only the push is, and saying so is the whole point.
+      printf '\nPRIEST_NOTIFY_CMD failed — the summary above did NOT get pushed.\n' >&2
+    fi
+  else
+    printf '\n--notify was passed but PRIEST_NOTIFY_CMD is unset, so nothing was pushed.\n' >&2
+    printf 'Set it to a command of your own; priest ships no default channel.\n' >&2
+  fi
+fi
+
+exit 0

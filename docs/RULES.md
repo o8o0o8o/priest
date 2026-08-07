@@ -91,12 +91,43 @@ review independent, so removing one fails the suite instead of passing silently.
 | **R25** | **A design objection quotes the invariant it violates, or it is not raised.** An objection that cannot cite a line someone wrote down is architectural taste, and taste is the miscalibrated signal DESIGN §3 exists to avoid routing on. | `tests/plan-gate.test.sh` |
 | **R26** | Where a repo states no invariants, the design check reports **`not-assessable`** and changes no routing. Absence of a written design is not evidence of conformance, and a clean gate must never read as one. | `tests/plan-gate.test.sh` |
 
+| **R27** | **The plan-gate exception rule reads only values the run wrote, and only ever tightens.** No clause may key on a confidence number or on the judge's own verdict, and no clause may turn an escalation into a judgeable plan. | `tests/classify.test.sh` |
+| **R28** | **A label is collected blind or not at all.** Anything shown to a labeller must be an input the decision was made from — never priest's verdict, never its reason, never what became of the run. A row with no approval-time snapshot has no blind view and stays unlabelled. | `tests/label.test.sh` |
+
 R25 is R20's shape applied one gate earlier: *names the failure it prevents, or it
 is not made*. R26 is R3's, applied to the same place — the dangerous outcome here
 is not a wrong verdict, it is a silent one that a reader scores as coverage.
 
 Both only ever tighten the gate. A quoted contradiction turns an `approve` into an
 `escalate`; nothing in either rule can move a verdict the other way.
+
+R27 is that same direction applied one step earlier still, before a judge is
+spawned at all. Its clauses are deliberately *dumb* — a declared risk disclaimer,
+a risk score at or over the run's own merge-gate threshold, the heaviest tier —
+because every smart signal available here is one of the two DESIGN forbids
+routing on. A confidence number may not promote an escalate (§101); the judge's
+own approve may not stand in for a human (§48). What is left is what the plugin
+recorded about the work before anyone judged it, and that is the point rather
+than a limitation.
+
+R28 exists because the alternative to blind labelling is not "slightly worse
+labelling", it is a number that measures nothing while looking like measurement.
+A person told a run landed clean approves its plan. That inflates precisely the
+figure ROADMAP §113 gates Step 4 on, in the direction that promotes priest.
+
+The two rules are load-bearing together. R27 is what makes not-asking safe on the
+plans it lets through; R28 is what makes not-asking *measurable*. Ship one without
+the other and you get either a pass-through with good manners, or autonomy with no
+instrument pointed at it.
+
+### Why R28 forbids a path where a copy would do
+
+`decisions.jsonl` records `state_sig`, a hash. It proves state changed; it cannot
+reconstruct the question. Worse, PLAN.md inside a live worktree is rewritten by
+the run itself — a real run amended an acceptance criterion mid-execution, after
+approval — so a *path* recorded at the gate points at different bytes by the time
+anyone labels it. Labelling against the amended plan is not labelling the decision
+that was made. Hence a copy, taken at the gate, into the priest repo.
 
 ---
 

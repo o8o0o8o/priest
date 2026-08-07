@@ -27,10 +27,48 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 
 **Step 1 (shadow mode) is built. Read-only — nothing acts on a run.**
 
-- `lib/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
+- `adapters/auto-task/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
 - `bin/priest-shadow` polls, logs to `decisions.jsonl`, and acts on nothing.
+- `bin/priest-decide` records a decision **at** the gate, before the run is resumed.
 - `bin/priest-label` records the human's answer as the label.
-- `bash tests/run-all.sh` — 223 tests plus the contract drift check.
+- `bin/priest-pending` reports what is blocked on a human. Writes nothing at all.
+- `bash tests/run-all.sh` — 359 tests plus the contract drift check.
+
+**The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
+
+`plan-approval` splits in two. A plan that trips no clause is `plan-approval` and
+priest judges it alone; one that trips any clause is `plan-approval-exception` and
+**escalates before a judge is even spawned**. The clauses read only values the run
+wrote — a declared risk disclaimer, a risk score at or over the run's own
+merge-gate threshold, the heaviest tier — because the two signals that look
+better are the two DESIGN forbids: a confidence number may not promote an
+escalate (§101), and the judge's own approve may not stand in for a human (§48).
+Measured on six real runs: 3 escalate, 2 judge. A rule that escalated all six
+would be a pass-through, and `priest-shadow --stats` reports the rate so that
+stays visible.
+
+Trigger *presence* is the signal, never a score parsed out of one. Across four real
+runs the strings are `risk-dimension-production-blast=2`, `risk dimension
+'External integration' scored 2 (…)`, `tier=heavy`, `risk>=5 (risk=6)` — a rule
+that greps a number out of that fails open the day the wording changes.
+**`watchlisted` is deliberately not a clause**: it fires on 4 of 6 runs including a
+risk-1 test-timeout fix, which turns the rule into "ask every time" wearing a
+rule's clothes. Excluded on the number, and `tests/classify.test.sh` holds it out
+so a future promotion has to argue with the measurement.
+
+Because escalation is now the exception rather than the default, the label must be
+collectable **later and blind**. Two fields carry it: `verdict` (what was decided,
+where `outcome` is only how it routed) and `snapshot` (the inputs, copied at the
+gate — `state_sig` is a hash that proves state changed and cannot reconstruct the
+question, and PLAN.md is rewritten mid-run by the run itself). `priest-label
+--show` withholds priest's verdict, its reason and the run's fate, and reveals
+agreement only after the label is recorded.
+
+This also fixed a deadlock rather than only adding a feature: `ROADMAP §113` gates
+Step 4 on measured `plan-approval` agreement, while `priest-label` held every
+`judge` row out as unscorable *until Step 4*. Step 1 could not produce the number
+Step 4 required. A judge row carrying a verdict now scores; one without still does
+not.
 
 **The final review (G7) is also built, and is deliberately not on the ladder.**
 `SKILL.md` 2h: an independent subagent reads the original ask verbatim plus the

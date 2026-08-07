@@ -53,12 +53,26 @@ decisions get recorded.
 Default adapter: **`auto-task`**. If the user names another, use it. If the named
 adapter has no directory, say so and stop — do not improvise a plugin's interface.
 
-Then two checks, once, before starting:
+Then three checks, once, before starting:
 
 ```bash
+priest-pending --repo <clone>             # is anything already blocked on the user?
 priest-check-version                      # is a newer priest release out?
 priest-contract-drift --loaded "<dir>"    # is the adapter's contract still accurate?
 ```
+
+**Report blocked runs before starting a new one, every time.** An `escalate` means
+a human is blocked *now*, but `priest` ships no hook and no poller, so an
+escalation raised after the user walked away reaches nobody until they next
+engage — and this is that moment. Say what is blocked and how long it has been,
+then ask whether to deal with it before taking the new task. Do not silently
+start a second run on top of a first one that is waiting on an answer.
+
+This is deliberately the weakest possible notification, and it is weak on
+purpose: the alternative that would actually page someone is a background poll,
+and a dispatcher that installs a trigger has stopped being optional. If the user
+wants a real push they set `PRIEST_NOTIFY_CMD` and run `priest-pending --notify`
+themselves — their channel, their choice, no default.
 
 **`--loaded` is not optional in practice — pass the plugin root Claude Code actually
 loaded.** You know it: it is the adapter skill's own base directory, printed when the
@@ -73,6 +87,11 @@ installed at once and the cache keeps every version it ever fetched. Observed
 **0.29.0**, so a genuinely drifted contract would have passed silently. Omitted, the
 check now warns and refuses to call the result a clean bill of health — but a warning
 you have to notice is a worse guarantee than an argument you always pass.
+
+`--scan <clone>` is the other half, and independent of `--loaded`: it checks the same
+claims against **real run rows** rather than against the plugin's prose. Pass both when
+you have a clone to hand — a field priest reads that nothing writes passes every
+doc check ever written.
 
 **The version check only ever notifies.** It prints one line or nothing, exits 0 on
 every path including offline, and never gates the run. Mention its output if there
@@ -189,7 +208,33 @@ things:
 An escalation that requires opening the repo to answer is a bug in the escalation,
 not a hard question.
 
-### 2e. The plan gate — judge in a separate context
+### 2e. The plan gate — the exception rule first, then judge in a separate context
+
+#### First: is this a plan you may judge at all?
+
+The classifier answers this before any judge is spawned, and it is not a
+formality — it is the difference between a dispatcher and a pass-through.
+
+| surface | what it means |
+|---|---|
+| `plan-approval` | trips no exception clause. Yours to judge. Continue below. |
+| `plan-approval-exception` | **escalate.** Do not spawn a judge, do not resume. |
+
+The clauses live in the adapter (`adapters/auto-task/classify.jq`), each reading a
+value **the run wrote** — a declared risk disclaimer, a risk score at or over the
+run's own merge-gate threshold, the heaviest tier. Never a confidence number and
+never the judge's own verdict: DESIGN §101 forbids the first from promoting an
+escalate, and DESIGN §48 forbids the second from standing in for a human.
+
+`evidence.exception_clauses` names which fired. Carry those names into the
+escalation payload verbatim — "this plan declares an external-integration risk"
+is answerable from a phone; "priest escalated" is not.
+
+**The rule only ever tightens** (**R27**). Nothing here turns an escalation into a
+judgeable plan, which is why it is safe under miscalibration in the same way the
+design check at the bottom of this section is.
+
+#### Then: judge it in a separate context
 
 The plan-approval gate is the **one** judgment call you auto-decide. It has a hard
 requirement:
@@ -214,7 +259,16 @@ Spawn the judge with:
 
 Then:
 
-- `approve` → resume with approval, and record it (Phase 2f)
+- `approve` **with no named reservation** → resume with approval, and record it
+  (Phase 2f)
+- `approve` **with a named reservation** → **escalate**, carrying the reservation
+  verbatim. This is not the same signal as low confidence, and that is why it is
+  usable: a reservation is *content* — the judge naming something it could not
+  verify — where confidence is a self-report DESIGN §101 says may only downgrade.
+  A verdict of "approve, but I could not check X" is a different verdict from a
+  clean approve, and collapsing the two throws away the judge's most specific
+  output. The one dispatched plan gate on record was exactly this shape: approved,
+  with an unverified claim named in the reservation, resumed anyway.
 - `reject` → **escalate to the user** with the judge's reason. Do not resume, and
   do not argue with the judge.
 - `unsure` → **escalate.** Confidence may only ever downgrade an approve into an
@@ -292,15 +346,36 @@ For each decision, append to the run's own decision ledger — for `auto-task`,
 directive you resume the run with.** Never write the state file yourself
 (non-negotiable #3).
 
-Also log it for calibration:
+Also log it for calibration — **before you resume, never after.**
 
 ```bash
-bin/priest-shadow --repo <clone>
+bin/priest-decide --repo <clone> --state <state_path> \
+  --verdict approve --snapshot <worktree>/.auto-task/<branch>/PLAN.md \
+  [--confidence 0.8] [--reason "..."]
 ```
 
-That records what you would have decided, per surface class. It is how coverage
-grows from measured agreement instead of from anyone's self-report — including
-yours.
+This step used to say *run the poller afterwards*, and that was wrong in a way
+worth stating so it does not come back. The poller re-reads **live** state. By
+the time you have resumed the run, the gate is gone and it classifies whatever
+surface is current — so the decision you actually made is not what gets logged.
+On the one dispatched plan gate on record, the APPROVE never entered
+`decisions.jsonl` at all; its only trace was `assumptions[]` in the run's own
+state. A calibration corpus that misses the decisions priest actually made is
+measuring the poller's timing, not priest.
+
+Two fields carry the weight:
+
+- **`--verdict`** — `approve` / `reject` / `descope`. What you decided, where
+  `outcome` records only how it routed. A `judge` row without a verdict has no
+  recommendation for a label to agree with, and scores nothing.
+- **`--snapshot`** — PLAN.md **as it stands right now**. `state_sig` is a hash: it
+  proves state changed, it cannot reconstruct the question. The snapshot is what
+  lets the label be collected later and *blind*, which is what makes not blocking
+  at the gate defensible instead of hindsight (**R28**).
+
+Then the label is collected out of band, whenever suits — `priest-label --next`.
+Coverage grows from measured agreement instead of from anyone's self-report,
+including yours.
 
 **Run it HERE, at the surface, before you resume the run — not once at the end.**
 `priest-shadow` is a point-in-time sampler: it enumerates runs, classifies whatever

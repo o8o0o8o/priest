@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+# label.test.sh — R28, and the deadlock R28 exists to make survivable.
+#
+#   R28  a label is collected blind or not at all
+#
+# The failure this suite catches is not "labelling is missing". It is labelling
+# that still works, still reads well, and quietly shows the labeller priest's own
+# verdict first — at which point every row agrees, the agreement number climbs,
+# and the number is the one ROADMAP §113 gates Step 4 promotion on. A corpus can
+# be corrupted by being too HELPFUL, and nothing about the output would look
+# wrong.
+#
+# The other half is the scoring rule. `outcome:"judge"` names a route, never a
+# call, so a judge row used to be held out as unscorable "until Step 4" — while
+# Step 4's entry criterion was measured agreement on the only class that routes
+# to `judge`. Step 1 could not produce the number Step 4 required. A judge row
+# carrying a `verdict` must now score; one without a verdict must still be held.
+#
+# Usage: bash tests/label.test.sh
+
+set -uo pipefail
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+LABEL="$REPO/bin/priest-label"
+pass=0; fail=0
+
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+
+[ -x "$LABEL" ] || { echo "FAIL: $LABEL not executable"; exit 1; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+LOG="$TMP/decisions.jsonl"
+
+# The snapshot lives under the priest repo, because that is where priest-label
+# resolves a row's relative `snapshot` path from.
+SNAPDIR="$REPO/snapshots"
+mkdir -p "$SNAPDIR"
+SNAPFILE="$SNAPDIR/testsig0000000001.md"
+cat > "$SNAPFILE" <<'PLAN'
+# Plan: widen the retry window
+UNIQUE_PLAN_BODY_MARKER
+- R1: retry twice, then dead-letter
+PLAN
+cleanup_snap() { rm -f "$SNAPFILE"; }
+trap 'rm -rf "$TMP"; cleanup_snap' EXIT
+
+row() { printf '%s\n' "$1" >> "$LOG"; }
+
+# A judged plan gate WITH a verdict and a snapshot — the labellable shape.
+row '{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/a","repo":"/r","title":"widen the retry window","phase":"define","state_path":"/r/S.json","state_sig":"testsig0000000001","surface":"plan-approval","outcome":"judge","reason":"PRIEST_REASON_MARKER","evidence":{"requirements":2,"acs":3},"confidence":0.8,"verdict":"approve","snapshot":"snapshots/testsig0000000001.md","human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"act"}'
+# A judged gate with NO verdict — recorded nothing to score against.
+row '{"schema":1,"at":"2026-08-01T11:00:00Z","run":"feat/b","repo":"/r","title":"b","phase":"define","state_path":"/r/S.json","state_sig":"testsig0000000002","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}'
+# An ordinary routed row — scores against `outcome`, as it always did.
+row '{"schema":1,"at":"2026-08-01T12:00:00Z","run":"feat/c","repo":"/r","title":"c","phase":"preview","state_path":"/r/S.json","state_sig":"testsig0000000003","surface":"gate-b-self-inflicted","outcome":"park","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}'
+
+run() { PRIEST_LOG="$LOG" "$LABEL" "$@" 2>&1; }
+
+# --- R28: the blind view withholds the three anchoring things --------------
+SHOW="$(run --show testsig0000000001)"
+
+if printf '%s' "$SHOW" | grep -q 'UNIQUE_PLAN_BODY_MARKER'; then
+  ok "--show prints the plan as it stood at the gate"
+else
+  bad "--show does not print the snapshot — there is no blind view without it"
+fi
+
+if printf '%s' "$SHOW" | grep -qi 'approve'; then
+  bad "R28: --show leaks priest's verdict — every label anchors to it"
+else
+  ok "R28: --show withholds priest's verdict"
+fi
+
+if printf '%s' "$SHOW" | grep -q 'PRIEST_REASON_MARKER'; then
+  bad "R28: --show leaks priest's reason, which argues for its verdict"
+else
+  ok "R28: --show withholds priest's reason"
+fi
+
+if printf '%s' "$SHOW" | grep -qw 'judge'; then
+  bad "R28: --show leaks the route priest took"
+else
+  ok "R28: --show withholds the route"
+fi
+
+# Inputs SHOULD be shown — that is the difference between blind and useless.
+if printf '%s' "$SHOW" | grep -q 'requirements'; then
+  ok "--show prints the approval-time evidence (an input, not a conclusion)"
+else
+  bad "--show withholds the evidence too — that is blind to the point of useless"
+fi
+
+# --- a row with no snapshot has no blind view ------------------------------
+NOSNAP="$(run --show testsig0000000002)"
+if printf '%s' "$NOSNAP" | grep -qi 'no snapshot'; then
+  ok "a snapshotless row says so rather than offering a partial view"
+else
+  bad "a snapshotless row does not declare itself unlabellable"
+fi
+if printf '%s' "$NOSNAP" | grep -qi 'hindsight'; then
+  ok "and names the reason: a label formed now would be hindsight"
+else
+  bad "the snapshotless warning does not say why it matters"
+fi
+
+# --- --next reaches only rows that can be labelled blind -------------------
+NEXT="$(run --next)"
+if printf '%s' "$NEXT" | grep -q 'UNIQUE_PLAN_BODY_MARKER'; then
+  ok "--next picks a row that has a snapshot"
+else
+  bad "--next offered a row with no blind view"
+fi
+
+# --- --list is allowed to show the route -----------------------------------
+# The list is for PICKING a row; --show is for answering it. A row you have not
+# opened is not one you are forming a judgement on.
+#
+# Checked BEFORE anything is labelled, because --list is defined as the
+# unlabelled set and the scoring section below fills it in.
+LIST="$(run --list)"
+if printf '%s' "$LIST" | grep -q 'testsig0000000002'; then
+  ok "--list shows unlabelled rows"
+else
+  bad "--list dropped an unlabelled row"
+fi
+if printf '%s' "$LIST" | grep -q 'snapshot'; then
+  ok "--list flags which rows can be labelled blind"
+else
+  bad "--list does not distinguish labellable rows from the rest"
+fi
+
+# --- scoring: a judge row WITH a verdict is ordinary evidence --------------
+AGREE="$(run testsig0000000001 approve)"
+if printf '%s' "$AGREE" | grep -qi 'agrees with priest'; then
+  ok "a judge row with a verdict scores agreement against the verdict"
+else
+  bad "a judge row with a verdict did not score — the Step 4 deadlock is back"
+fi
+if printf '%s' "$AGREE" | grep -qi 'held out'; then
+  bad "a judge row with a verdict was still held out"
+else
+  ok "and is not held out"
+fi
+
+REJ="$(run testsig0000000001 reject "changed my mind")"
+if printf '%s' "$REJ" | grep -qi 'DISAGREES'; then
+  ok "a differing label is recorded as a disagreement, not smoothed over"
+else
+  bad "a differing label did not register as a disagreement"
+fi
+
+# --- scoring: a judge row WITHOUT a verdict stays held out -----------------
+HELD="$(run testsig0000000002 approve)"
+if printf '%s' "$HELD" | grep -qi 'held out'; then
+  ok "a judge row with no verdict is held out, not counted"
+else
+  bad "a verdictless judge row was scored — against what?"
+fi
+if printf '%s' "$HELD" | grep -qi 'DISAGREES'; then
+  bad "a verdictless judge row counted as a DISAGREEMENT — 0% on the gated class"
+else
+  ok "and is not counted as a disagreement"
+fi
+
+# --- ordinary rows still score against `outcome` ---------------------------
+PARK="$(run testsig0000000003 park)"
+if printf '%s' "$PARK" | grep -qi 'agrees with priest'; then
+  ok "a non-judge row still scores against its route"
+else
+  bad "the ordinary scoring path regressed"
+fi
+
+# --- the log is rewritten, not appended to ---------------------------------
+n="$(wc -l < "$LOG" | tr -d ' ')"
+[ "$n" = "3" ] && ok "labelling rewrites rows in place (still 3)" \
+                || bad "labelling changed the row count: $n"
+
+if [ "$(jq -r 'select(.state_sig=="testsig0000000001") | .human' "$LOG")" = "reject" ]; then
+  ok "the last label wins"
+else
+  bad "the label did not persist"
+fi
+
+# --- the firing rate is not computed across a rule change ------------------
+# `plan-approval` meant "every assembled plan" before the exception rule split it
+# in two. Counting those rows as "judged, not escalated" reports 0% escalated for
+# a rule that never ran on them — one rule's number contaminated by another's
+# rows, which is the artifact the schema's version pin exists to prevent.
+SHADOW="$REPO/bin/priest-shadow"
+STATLOG="$TMP/stats.jsonl"
+# two pre-rule rows (no priest_version) and one post-rule escalation
+printf '%s\n' \
+ '{"schema":1,"at":"2026-08-01T10:00:00Z","run":"a","repo":"/r","phase":"define","state_path":"/r/S","state_sig":"s1","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"a","mode":"shadow"}' \
+ '{"schema":1,"at":"2026-08-01T10:01:00Z","run":"b","repo":"/r","phase":"define","state_path":"/r/S","state_sig":"s2","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"a","mode":"shadow"}' \
+ '{"schema":1,"at":"2026-08-01T10:02:00Z","run":"c","repo":"/r","phase":"define","state_path":"/r/S","state_sig":"s3","surface":"plan-approval-exception","outcome":"escalate","reason":"r","evidence":{"exception_clauses":["tier-heavy"]},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"a","priest_version":"0.4.0","mode":"act"}' \
+ > "$STATLOG"
+
+STATS="$("$SHADOW" --stats --log "$STATLOG" 2>&1)"
+if printf '%s' "$STATS" | grep -q '1 escalated by the exception rule (100% escalated)'; then
+  ok "the firing rate counts only rule-aware rows"
+else
+  bad "the firing rate mixed pre-rule rows in: $(printf '%s' "$STATS" | grep -i 'plan gate')"
+fi
+if printf '%s' "$STATS" | grep -q 'excluded      : 2 plan-gate row'; then
+  ok "and says how many rows it set aside, rather than dropping them silently"
+else
+  bad "pre-rule rows were excluded without saying so"
+fi
+if printf '%s' "$STATS" | grep -q 'clauses fired : tier-heavy x1'; then
+  ok "which clauses fired is reported, not just the rate"
+else
+  bad "the clause breakdown is missing"
+fi
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

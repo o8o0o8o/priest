@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # install.sh — put priest's commands on PATH.
 #
-# Installs two things: the /priest skill (the entry point you type) and four
-# read-only diagnostic commands.
+# Installs two things: the /priest skill (the entry point you type) and the
+# commands in bin/. Most are read-only diagnostics; the exceptions are
+# priest-decide, priest-label and priest-policy, which write priest's OWN files
+# (the decision log, its snapshots, the policy file) and never a run's.
 #
 # DELIBERATELY NOT A CLAUDE CODE PLUGIN. ROADMAP.md: "Do not package it as a
 # Claude Code plugin until the policy stops changing — a plugin buys distribution,
@@ -30,7 +32,7 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-analyze priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release)
+CMDS=(priest-shadow priest-decide priest-pending priest-analyze priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release)
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
@@ -249,7 +251,9 @@ say ""
 say "  priest-analyze --repo <clone>  what happened, and what was decided without you"
 say "  priest-policy show             standing answers for the procedural gates"
 say "  priest-shadow --repo <clone>   classify pending surfaces, log, act on nothing"
-say "  priest-label --list            surfaces awaiting your answer as the label"
+say "  priest-pending --repo <clone>  what is blocked on you right now"
+say "  priest-decide --state <s>      record a decision AT the gate, before resuming"
+say "  priest-label --next            label one blind, from the inputs priest had"
 say "  priest-shadow --stats          progress toward the Step-1 exit criterion"
 say "  priest-contract-drift          is CONTRACT.md still describing the plugin?"
 say ""

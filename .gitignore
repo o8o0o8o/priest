@@ -1,5 +1,9 @@
 # dispatcher runtime output — per-machine, never committed
 decisions.jsonl
+# approval-time input snapshots. Identified content (plans, repo paths, task
+# text) and the labelling corpus's other half — same reason decisions.jsonl is
+# not committed.
+snapshots/
 *.log
 .priest/
 .env

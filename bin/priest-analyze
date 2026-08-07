@@ -58,6 +58,14 @@ report() {
   printf '%s' "$RUNS" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r s; do
     [ -f "$s" ] || continue
     jq -c '
+      # A Gate-B pass entry is readable only if it carries the fields
+      # CONTRACT §226 names. Defined once, at the top, because three separate
+      # places need the same answer and a copy that drifts is how the original
+      # fail-open survived: the mapper read the fields, the guard counted the
+      # array, and nothing compared the two.
+      def gb_all:      (.gates.gate_b.passes // []);
+      def gb_readable: [ gb_all[] | select(has("n") and has("reopened")) ];
+      def gb_broken:   [ gb_all[] | select((has("n") and has("reopened")) | not) ];
       {
         run:      (.branch // "unknown"),
         title:    .title,
@@ -95,7 +103,15 @@ report() {
         # Where effort went. Loop length is the cheapest stall signal there is.
         loops: { fix: (.iteration.fix // 0), review: (.iteration.review // 0) },
         review_rounds: [ (.gates.code_review.rounds // [])[] | .reopened ],
-        gate_b_passes: [ (.gates.gate_b.passes // [])[] | { n, reopened, self_inflicted } ],
+        # A pass entry counts only if it carries the fields CONTRACT §226 names.
+        # One real run wrote `{scope, result, findings{blocker,required,followup}}`
+        # instead, and mapping that shape produced `#null reopened=null` rendered
+        # as though it were data — while the "none recorded" guard below stayed
+        # silent, because three entries existed. Unreadable is its own state and
+        # has to be counted separately from absent, or a shape change downgrades
+        # a detector to a no-op without anything saying so.
+        gate_b_passes: [ gb_readable[] | { n, reopened, self_inflicted } ],
+        gate_b_unreadable: (gb_broken | length),
         budget_acked_through: .gates.loop_budget.acked_through,
         deferred: [ (.gates.code_review.deferred // [])[] | { label, location } ],
         followups: ((.followups // []) | length),
@@ -103,7 +119,7 @@ report() {
         # Signals worth naming at the plugin level, each with the evidence inline
         # so a reader can dispute it rather than take it on faith.
         observations: [
-          (if ([ (.gates.gate_b.passes // [])[] | select(.self_inflicted == true) ] | length) >= 2
+          (if ([ gb_readable[] | select(.self_inflicted == true) ] | length) >= 2
            then "Two or more Gate-B passes found defects inside a fix from an earlier pass — the fixes became the defect source. Suggests the task was too broad, not that the guard needs hardening."
            else empty end),
           (if ((.gates.code_review.rounds // []) | length) >= 6
@@ -143,8 +159,15 @@ report() {
           (if ((.gates.code_review.rounds // []) | length) == 0
            then "Per-round review data — none recorded, so convergence over the Phase-4 loop is unknown."
            else empty end),
-          (if ((.gates.gate_b.passes // []) | length) == 0
+          (if (gb_readable | length) == 0 and (gb_broken | length) == 0
            then "Gate-B passes — none recorded, so self-inflicted-fix detection did not run."
+           else empty end),
+          # Present but off-contract. Deliberately a SEPARATE line from "none
+          # recorded": "the run logged nothing" and "the run logged something
+          # this cannot read" are different facts about the plugin, and merging
+          # them would hide a shape drift inside a routine absence.
+          (if (gb_broken | length) > 0
+           then "Gate-B passes — \(gb_broken | length) of \(gb_all | length) entries do not carry the fields CONTRACT §226 names (n, reopened, self_inflicted), so they were excluded rather than read as zeros. Self-inflicted-fix detection is incomplete on this run, and the contract may have drifted."
            else empty end),
           # Structural limits. These are true on every run and are stated anyway,
           # because their absence would read as coverage.

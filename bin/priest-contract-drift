@@ -12,7 +12,9 @@
 #   2b. the version Claude Code actually LOADED matches the pin
 #   3. the read-only enumerator still offers --json with the fields we read
 #   4. the tier loop caps still match the fallback table in lib/priest-lib.sh
-#   5. the fields lib/classify.jq routes on still appear in the plugin's schema
+#   5. the fields the classifier routes on still appear in the plugin's schema
+#   6. with --scan <clone>: the same claims checked against REAL run rows, which
+#      is the only half that can catch a field priest reads and nothing writes
 #
 # Why 2b exists, and why it is not the same check as 2: checks 1 and 2 read
 # whichever root priest_plugin_root() resolves — the dev checkout, or the newest
@@ -32,19 +34,30 @@
 
 set -uo pipefail
 
+# --loaded asks "is the contract pinned to the plugin this SESSION is running?"
+# --scan asks "does a real run's data still look like the contract says?" They are
+# independent and compose; one parser handles both, because two loops means the
+# first consumes the argv the second is waiting for.
 LOADED_ROOT="${PRIEST_LOADED_PLUGIN_ROOT:-}"
+SCAN="${PRIEST_DRIFT_SCAN_REPO:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --loaded) LOADED_ROOT="${2:-}"; shift 2 ;;
     --loaded=*) LOADED_ROOT="${1#--loaded=}"; shift ;;
+    --scan) SCAN="${2:-}"; shift 2 ;;
+    --scan=*) SCAN="${1#--scan=}"; shift ;;
     -h|--help)
-      printf 'usage: priest-contract-drift [--loaded <plugin-root-claude-code-loaded>]\n'
+      printf 'usage: priest-contract-drift [--loaded <plugin-root-claude-code-loaded>] [--scan <clone>]\n'
       printf '  --loaded  the plugin root actually active this session; also $PRIEST_LOADED_PLUGIN_ROOT.\n'
       printf '            Omitted, the loaded version cannot be verified and the run warns.\n'
+      printf '  --scan    a clone whose runs to check the contract against; also\n'
+      printf '            $PRIEST_DRIFT_SCAN_REPO. Omitted, only prose is compared to prose.\n'
       exit 0 ;;
     *) printf 'priest-contract-drift: unknown argument %s\n' "$1" >&2; exit 1 ;;
   esac
 done
+[ -z "$SCAN" ] || [ -d "$SCAN" ] || { printf 'priest-contract-drift: --scan is not a directory: %s\n' "$SCAN" >&2; exit 1; }
+export PRIEST_DRIFT_SCAN_REPO="$SCAN"
 
 # Symlink-safe self-resolution — see the note in bin/priest-shadow.
 priest_self() {
@@ -59,6 +72,12 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+
+# The DATA checks (--scan) are the half that matters: every doc check below
+# compares prose to prose, and prose can be accurate about a field that no run
+# actually writes. The satisfied/done requirement-status bug passed every doc
+# check for its whole life, because CONTRACT.md never claimed "satisfied" —
+# priest invented it, and nothing compared the invention to a real row.
 
 priest_require jq
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
@@ -218,7 +237,45 @@ if [ -n "${PRIEST_DRIFT_SCAN_REPO:-}" ] && [ -d "$PRIEST_DRIFT_SCAN_REPO" ]; the
   else bad "unrecognised checks[].result value(s): $(printf '%s' "$unknown" | tr '\n' ' ')"; fi
 fi
 
+# --- data checks the doc checks cannot make --------------------------------
+# gates.gate_b.passes[] shape. CONTRACT §226 names {n, scope, blockers, required,
+# followups, reopened, self_inflicted, fixed_lines, diff_sha, at}. One real run
+# wrote {scope, result, findings{...}} instead, and priest-analyze rendered the
+# result as `#null reopened=null` — data-shaped output from an unreadable row,
+# with the "none recorded" guard silent because entries existed. The doc check
+# above (`self_inflicted documented`) stayed green throughout, because the
+# plugin's schema still documents the field. Only a row can catch this.
+if [ -n "$SCAN" ] && [ -d "$SCAN" ]; then
+  broken="$(find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+    | xargs -0 -I{} jq -r '(.gates.gate_b.passes // [])[]
+                           | select((has("n") and has("reopened")) | not)
+                           | "x"' {} 2>/dev/null | wc -l | tr -d ' ')"
+  total="$(find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+    | xargs -0 -I{} jq -r '(.gates.gate_b.passes // [])[] | "x"' {} 2>/dev/null | wc -l | tr -d ' ')"
+  if [ "${total:-0}" -eq 0 ]; then
+    warn "no live run records a Gate-B pass — passes[] shape unverified against data"
+  elif [ "${broken:-0}" -eq 0 ]; then
+    ok "live gate_b.passes[] entries all carry the CONTRACT §226 fields ($total checked)"
+  else
+    bad "$broken of $total live gate_b.passes[] entries lack n/reopened — self-inflicted detection is silently partial"
+  fi
+
+  # requirements[].status vocabulary. The plugin's own hook defines the enum
+  # (hooks/requirements-coverage.sh:14) and any value outside it means either the
+  # plugin moved or priest is reading for a value that was never written.
+  unknown_st="$(find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+    | xargs -0 -I{} jq -r '(.requirements // [])[] | (.status // "pending")' {} 2>/dev/null \
+    | sort -u | grep -vE '^(pending|done|dropped)$' || true)"
+  if [ -z "$unknown_st" ]; then ok "requirements[].status values all in {pending,done,dropped}"
+  else bad "unrecognised requirements[].status value(s): $(printf '%s' "$unknown_st" | tr '\n' ' ')"; fi
+fi
+
 printf '\n'
+# Silence about a check that did not run reads exactly like a check that passed.
+if [ -z "$SCAN" ]; then
+  printf 'NOTE: the data checks did NOT run — only prose was compared to prose.\n'
+  printf '      Pass --scan <clone> to validate the contract against real run rows.\n\n'
+fi
 if [ "$drift" -eq 0 ]; then
   # An unverified loaded version must not read as a clean bill of health (R3):
   # every check above described a root that may not be the one running.

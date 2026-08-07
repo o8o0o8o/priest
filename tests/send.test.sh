@@ -89,10 +89,10 @@ cat > "$CLONE/.auto-task/feat/full/STATE.json" <<'JSON'
   "effort": { "tier": "heavy", "history": [ {"from":"standard","to":"heavy"} ] },
   "iteration": { "fix": 4, "review": 6 },
   "requirements": [
-    {"id":"R1","text":"a","covered_by_acs":[1,2],"status":"satisfied"},
-    {"id":"R2","text":"b","covered_by_acs":[3],"status":"satisfied"},
+    {"id":"R1","text":"a","covered_by_acs":[1,2],"status":"done"},
+    {"id":"R2","text":"b","covered_by_acs":[3],"status":"done"},
     {"id":"R3","text":"c","covered_by_acs":[4],"status":"dropped"},
-    {"id":"R4","text":"d","covered_by_acs":[5,6],"status":"satisfied"}
+    {"id":"R4","text":"d","covered_by_acs":[5,6],"status":"done"}
   ],
   "followups": [ {"t":"x"}, {"t":"y"} ],
   "assumptions": [
@@ -211,7 +211,11 @@ check "checks_failed counts only result==fail" "$(g .checks_failed)" '1'
 check "requirements_at_approval from the plan-approval row" "$(g .requirements_at_approval)" '2'
 check "acs_at_approval from the plan-approval row" "$(g .acs_at_approval)" '3'
 check "requirements_total"        "$(g .requirements_total)"        '4'
-check "requirements_satisfied"    "$(g .requirements_satisfied)"    '3'
+# "done", not "satisfied". This fixture used to say "satisfied" and the check
+# passed against it for the life of the file — while every real run wrote "done"
+# and the field reported 0 on all of them. R21 in one line: a detector validated
+# only against a hand-written fixture is validated against its author.
+check "requirements_satisfied counts status==done" "$(g .requirements_satisfied)" '3'
 check "requirements_dropped"      "$(g .requirements_dropped)"      '1'
 check "acs_total is the unique union of covered_by_acs" "$(g .acs_total)" '6'
 check "drift_events counts history result==drift" "$(g .drift_events)" '2'
@@ -238,6 +242,30 @@ check "unmeasured act_tokens_output is null"            "$(h .act_tokens_output)
 check "unmeasured diff_loc is null not 0"               "$(h .diff_loc)"              'null'
 check "a run with no plan-approval row has null approval scope" \
   "$(h .requirements_at_approval)" 'null'
+
+# --- 5b. an ESCALATED plan gate still carries its approval-time scope -----
+# The exception rule (R27) routes a risky plan to `plan-approval-exception`. That
+# plan still reached a human and was still approved, so its scope snapshot still
+# exists — and it is the run whose spec drift matters most. A lookup keyed on the
+# literal string "plan-approval" silently reports "not measurable" for every one
+# of them, which reads identically to having no drift.
+mkdir -p "$CLONE/.auto-task/fix/escalated"
+cat > "$CLONE/.auto-task/fix/escalated/STATE.json" <<JSON
+{ "branch": "fix/escalated", "title": "escalated at the plan gate", "phase": "done",
+  "requirements": [{"id":"R1","status":"done"},{"id":"R2","status":"done"},
+                   {"id":"R3","status":"done"},{"id":"R4","status":"done"}],
+  "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
+JSON
+cat >> "$LOG" <<ROW
+{"schema":1,"at":"2026-08-01T09:00:00Z","run":"fix/escalated","repo":"$CLONE","title":"escalated at the plan gate","phase":"define","state_path":"$CLONE/.auto-task/fix/escalated/STATE.json","state_sig":"aaaa000000000009","surface":"plan-approval-exception","outcome":"escalate","reason":"r","evidence":{"requirements":2,"acs":5,"exception_clauses":["tier-heavy"]},"confidence":null,"verdict":null,"snapshot":null,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.4.0","mode":"act"}
+ROW
+esc="$(send --repo "$CLONE" --run fix/escalated --dry-run 2>/dev/null | jq -c '.runs[0]')"
+e() { printf '%s' "$esc" | jq -c "$1"; }
+check "an escalated plan gate still yields requirements_at_approval" "$(e .requirements_at_approval)" '2'
+check "and acs_at_approval"                                          "$(e .acs_at_approval)"          '5'
+# The point of the snapshot: approved scope 2, delivered 4. Drift is visible only
+# because the input was captured at the gate rather than read back off the ledger.
+check "so drift against the delivered ledger is computable"           "$(e .requirements_total)"       '4'
 
 # --- 6. the per-run verdict flags describe ONE run ------------------------
 out="$(send --repo "$CLONE" --final-review sign-off --dry-run 2>&1)"; rc=$?
