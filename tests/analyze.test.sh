@@ -178,6 +178,27 @@ fi
 has "reopened"     "$OUT2" "R1: raw per-round figures are shown"
 has "deferred"     "$OUT2" "R1: deferred count is shown"
 
+# --- the accuracy footer scores against the recommendation, not the route ---
+# This line read `.human == .outcome`, which scored a judged plan the human
+# APPROVED as a disagreement — `judge` names the route, never the call. It is
+# the third consumer of $PRIEST_REC_JQ, and the one that had drifted; without
+# this assertion the three can silently disagree again.
+ACCLOG="$TMP/acc.jsonl"
+printf '%s\n' \
+  '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a1","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{},"confidence":null,"verdict":"approve","human":"approve","human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"act"}' \
+  '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a2","surface":"merge-gate","outcome":"escalate","cause":"constitutional","reason":"r","evidence":{},"confidence":null,"verdict":"reject","human":"reject","human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"act"}' \
+  '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a3","surface":"crash","outcome":"answer","reason":"r","evidence":{},"confidence":null,"verdict":null,"human":null,"human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"shadow"}' \
+  > "$ACCLOG"
+OUTACC="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/full --log "$ACCLOG" 2>&1)"
+has "agreement        : 2/2" "$OUTACC" "a judged and an escalated row both score against their verdict"
+
+# ...and an unscorable labelled row is held out rather than counted against.
+printf '%s\n' \
+  '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a4","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{},"confidence":null,"verdict":null,"human":"approve","human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"shadow"}' \
+  > "$ACCLOG"
+OUTACC2="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/full --log "$ACCLOG" 2>&1)"
+has "held out" "$OUTACC2" "a labelled row with no recommendation is held out, not a disagreement"
+
 # --- suggest-only, per L9 / AP1 ------------------------------------------
 has "Nothing was applied" "$OUT2" "the report states it changed nothing"
 SUM_BEFORE="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | sort | shasum)"

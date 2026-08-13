@@ -380,13 +380,44 @@ For each decision, append to the run's own decision ledger — for `auto-task`,
 directive you resume the run with.** Never write the state file yourself
 (non-negotiable #3).
 
+**`<surface>` is the classifier's surface name, and only those.** The allowed set
+is the `surface` enum in `lib/schema/decisions.schema.json` — one list, printed by:
+
+```bash
+jq -r '.properties.surface.enum[]' lib/schema/decisions.schema.json
+```
+
+Deliberately **not** restated here. A second copy of a list is the drift this
+change exists to remove, and it had already started: an earlier draft of this
+paragraph enumerated 17 of the enum's 21 names, so a kind that was in the
+vocabulary would have read as outside it against the document claiming to quote
+it.
+
+A kind outside that set opts its decision out of every per-class reading, which
+is the unit coverage actually grows in (**R19**). Observed on real runs:
+`dispatcher-judgment-call-1`, `dispatcher-version-ask`,
+`dispatcher-commit-reference` — none of which is a surface. If a call you made
+genuinely is not a surface — you answered a question the workflow never asked at
+a gate — that is a sign it belongs in the Phase 3 report rather than in the
+ledger.
+
+*Nothing yet reports an off-vocabulary kind automatically.* That check, and the
+capture-rate reading it belongs with, were descoped from the run that introduced
+this section — see `docs/RULES.md` R33 — because they require settling which
+population each of the two ledgers describes, and that question is not settled.
+
 Also log it for calibration — **before you resume, never after.**
 
 ```bash
 bin/priest-decide --repo <clone> --state <state_path> \
   --verdict approve --snapshot <worktree>/.auto-task/<branch>/PLAN.md \
+  [--cause constitutional|blind|unproven] \
   [--confidence 0.8] [--reason "..."]
 ```
+
+**Run it at every surface, not only the plan gate.** An escalation is a decision
+too — the decision to hand it back — and it is the one the corpus most needs,
+because it is where a human answer is available to compare against.
 
 This step used to say *run the poller afterwards*, and that was wrong in a way
 worth stating so it does not come back. The poller re-reads **live** state. By
@@ -400,8 +431,21 @@ measuring the poller's timing, not priest.
 Two fields carry the weight:
 
 - **`--verdict`** — `approve` / `reject` / `descope`. What you decided, where
-  `outcome` records only how it routed. A `judge` row without a verdict has no
-  recommendation for a label to agree with, and scores nothing.
+  `outcome` records only how it routed. **Required on `judge` and on `escalate`,
+  and `priest-decide` refuses the row without it** rather than writing one that
+  can never be scored (**R33**). The `judge` half is obvious: `judge` names the
+  route, never what the judge said. The `escalate` half is the one that was
+  missing for a year — `outcome: "escalate"` says only that a human was asked, so
+  a label compared against it agrees with itself and the agreement rate measures
+  nothing. On an escalation the verdict is **what you would have decided had you
+  been permitted to**, which is exactly what makes the escalation's necessity
+  judgeable afterwards.
+- **`--cause`** — `constitutional` / `blind` / `unproven`. Normally the
+  classifier stamps it and you pass nothing. Pass it when you escalate a surface
+  the classifier routed elsewhere (a `policy` key resolving to `ask` is the
+  common one), because there it cannot know. A value contradicting the
+  classifier's own stamp is refused, not silently applied — a cause is stamped
+  where the escalation is raised (**R34**).
 - **`--snapshot`** — PLAN.md **as it stands right now**. `state_sig` is a hash: it
   proves state changed, it cannot reconstruct the question. The snapshot is what
   lets the label be collected later and *blind*, which is what makes not blocking

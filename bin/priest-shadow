@@ -115,7 +115,13 @@ if [ "$STATS" -eq 1 ]; then
     # produced by Step 1. A judge row carrying a verdict is now ordinary
     # evidence; one without a verdict is still held out, which is the honest
     # reading of a row that recorded no recommendation.
-    | ($d0 | map(. + { rec: (if .outcome == "judge" then .verdict else .outcome end) })) as $d
+    #
+    # The expression is $PRIEST_REC_JQ from lib/priest-lib.sh — one definition,
+    # three consumers. `escalate` joined `judge` there for the same reason: it
+    # names only that a human was asked, so a label compared against it agrees
+    # with itself. Interpolated rather than restated because this rule had
+    # already drifted across its three copies once.
+    | ($d0 | map(. + { rec: ('"$PRIEST_REC_JQ"') })) as $d
     | ($d | map(select(.rec != null))) as $scorable
     | ($scorable | map(select(.human != null))) as $labelled
     | ($labelled | map(select(.human == .rec))) as $agree
@@ -224,6 +230,10 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
       '{schema:1, at:$at, run:$branch, repo:$repo, state_path:$sp,
         state_sig:$sig,
         surface:"unparseable", outcome:"park",
+        # No cause: this row PARKS, and a park escalates nothing. An unreadable
+        # run is a blind spot, but the blind/constitutional/unproven split
+        # answers "why is a human being asked", and nobody is.
+        cause:null,
         reason:"State file missing or unparseable — unclassifiable, and explicitly not terminal.",
         evidence:{}, confidence:null, verdict:null, snapshot:null,
         human:null, human_reason:null,
@@ -249,7 +259,12 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
               --argjson stale_sec "$STALE_SEC" \
               -f "$CLASSIFY" "$state_path" 2>/dev/null)"
     if [ -z "$cls" ]; then
-      cls='{"surface":"unclassified","outcome":"escalate","reason":"Classifier could not evaluate this state.","evidence":{}}'
+      # `cause` is part of this literal, not left to the row builder: this row
+      # ESCALATES, and an escalating row without a cause is the one shape R3
+      # forbids. A classifier that could not evaluate the state is the textbook
+      # blind escalation — priest cannot read the signal, so the fix is a better
+      # read and never more autonomy over it.
+      cls='{"surface":"unclassified","outcome":"escalate","cause":"blind","reason":"Classifier could not evaluate this state.","evidence":{}}'
     fi
 
     # outcome "none" is not a decision — a finished run, or a turn still in flight.
@@ -273,7 +288,8 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
       --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" --arg prv "$PRIEST_VERSION" \
       '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
         state_path:$sp, state_sig:$sig,
-        surface:.surface, outcome:.outcome, reason:.reason, evidence:.evidence,
+        surface:.surface, outcome:.outcome, cause:.cause,
+        reason:.reason, evidence:.evidence,
         # Shadow mode never runs the judge, so it never has a verdict or a
         # snapshot to record. Both are written by the /priest skill at the gate
         # (SKILL.md 2f), which is the only layer that has them.

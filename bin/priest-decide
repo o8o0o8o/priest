@@ -14,10 +14,18 @@
 #
 # Usage:
 #   priest-decide --state <STATE.json> [--repo <clone>]
-#                 [--verdict approve|reject|descope]
+#                 [--verdict approve|reject|descope]        REQUIRED on judge/escalate
+#                 [--cause constitutional|blind|unproven]   REQUIRED on an escalate
+#                                                           the classifier cannot read
 #                 [--snapshot <file>]      the decision's INPUTS, usually PLAN.md
 #                 [--confidence <0..1>] [--reason <text>] [--outcome <route>]
 #                 [--mode act|shadow] [--log <path>] [--dry-run]
+#
+# It REFUSES to write a row it could never score. `outcome` records how a decision
+# routed, which for most classes is also what priest recommended — but `judge`
+# names the route and never what the judge said, and `escalate` names only that a
+# human was asked, so a label compared against it agrees with itself. Both need a
+# verdict, or the row is captured data in appearance only (DESIGN §5, R33).
 #
 # WHAT IT WRITES, so the read-only story stays checkable:
 #   - decisions.jsonl (or --log)
@@ -53,8 +61,9 @@ LOG="${PRIEST_LOG:-$REPO_ROOT/decisions.jsonl}"
 ADAPTER="auto-task"
 STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="${PRIEST_STALE_SEC:-600}"
+CAUSE=""
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 
 while [ $# -gt 0 ]; do
@@ -63,6 +72,7 @@ while [ $# -gt 0 ]; do
     --repo)       TARGET_REPO="${2:?--repo needs a path}"; shift 2 ;;
     --adapter)    ADAPTER="${2:?--adapter needs a name}"; shift 2 ;;
     --verdict)    VERDICT="${2:?--verdict needs a value}"; shift 2 ;;
+    --cause)      CAUSE="${2:?--cause needs a value}"; shift 2 ;;
     --snapshot)   SNAPSHOT="${2:?--snapshot needs a path}"; shift 2 ;;
     --confidence) CONFIDENCE="${2:?--confidence needs a number}"; shift 2 ;;
     --reason)     REASON="${2:?--reason needs text}"; shift 2 ;;
@@ -80,6 +90,16 @@ done
 
 case "$VERDICT" in approve|reject|descope|null) ;;
   *) priest_die "--verdict must be approve, reject or descope" ;; esac
+# Validated at the boundary, like --verdict: an unlisted value written into a row
+# is one the schema's own enum rejects, and nothing executes that schema to catch it.
+case "$CAUSE" in constitutional|blind|unproven|"") ;;
+  *) priest_die "--cause must be constitutional, blind or unproven" ;; esac
+# --outcome is validated for the same reason, and more urgently: BOTH refusals
+# below key on exact string equality with it, so an unvalidated typo does not
+# fail — it silently routes around them. `--outcome escalat` wrote a row with no
+# verdict, no cause, and an outcome the schema enum rejects, at exit 0.
+case "$OUTCOME" in answer|escalate|park|policy|judge|none|"") ;;
+  *) priest_die "--outcome must be one of: answer escalate park policy judge none" ;; esac
 case "$MODE" in act|shadow) ;;
   *) priest_die "--mode must be act or shadow" ;; esac
 
@@ -98,6 +118,68 @@ age="$(priest_state_age_sec "$STATE")"
 cls="$(jq --argjson cap "${cap:-4}" --argjson age_sec "${age:--1}" \
           --argjson stale_sec "$STALE_SEC" -f "$CLASSIFY" "$STATE" 2>/dev/null)"
 [ -n "$cls" ] || priest_die "classifier could not evaluate $STATE"
+
+# --- refuse a row that could never be scored -------------------------------
+#
+# Every check below runs BEFORE the --dry-run branch on purpose: a dry run that
+# passed a check the real write would fail is a rehearsal of the wrong thing.
+cls_outcome="$(printf '%s' "$cls" | jq -r '.outcome // ""')"
+cls_cause="$(printf '%s' "$cls" | jq -r '.cause // ""')"
+eff_outcome="${OUTCOME:-$cls_outcome}"
+
+# A --cause that contradicts a stamp the classifier already made is refused, not
+# silently overwritten. The flag exists for the surfaces the classifier CANNOT
+# read a cause from; overwriting one it did read is the reconstruction R34
+# forbids. A --cause agreeing with the stamp is accepted, so the flag is
+# idempotent and a caller can always pass it.
+#
+# Gated on the value actually being USED. Two orderings were wrong before this
+# one: checking after the drop printed "dropped" and then refused the value it
+# had just discarded; checking before it unconditionally refused a legitimate
+# downgrade whose --cause merely differed from a stamp that was about to be
+# cleared anyway — so `--outcome park --cause blind` failed while `--cause
+# constitutional` succeeded, and both write cause:null. A contradiction only
+# matters where the cause reaches the row.
+if [ "$eff_outcome" = "escalate" ] \
+   && [ -n "$CAUSE" ] && [ -n "$cls_cause" ] && [ "$CAUSE" != "$cls_cause" ]; then
+  printf 'priest-decide: --cause %s contradicts the classifier, which stamped %s (%s).\n' "$CAUSE" "$cls_cause" "$sig" >&2
+  printf '  Drop --cause, or fix the classifier if its stamp is the wrong one. A cause is\n' >&2
+  printf '  stamped where the escalation is raised; overriding it here is reconstruction (R34).\n' >&2
+  exit 1
+fi
+
+# An --outcome override moves the cause with it, in BOTH directions. Overridden
+# up to escalate, a row needs a cause; overridden down to a non-escalating route,
+# it must not keep one, or "did not escalate ⇒ no cause" holds in the classifier
+# and is broken by the very flag that bypasses it.
+if [ "$eff_outcome" = "escalate" ]; then
+  eff_cause="${CAUSE:-$cls_cause}"
+else
+  eff_cause=""
+  [ -n "$CAUSE" ] && printf 'priest-decide: --cause %s dropped — this row routes to %s, and a cause answers "why did this escalate".\n' "$CAUSE" "$eff_outcome" >&2
+fi
+
+case "$eff_outcome" in
+  judge|escalate)
+    if [ "$VERDICT" = "null" ]; then
+      printf 'priest-decide: refusing to write an unscoreable %s row (%s).\n' "$eff_outcome" "$sig" >&2
+      printf '  This row would record only HOW the decision routed, never what was decided,\n' >&2
+      printf '  so a later label would have nothing to agree or disagree with.\n' >&2
+      printf '  Pass --verdict approve|reject|descope — for an escalation, what you would\n' >&2
+      printf '  have decided had you been permitted to (DESIGN §5, R33).\n' >&2
+      exit 1
+    fi ;;
+esac
+
+if [ "$eff_outcome" = "escalate" ] && [ -z "$eff_cause" ]; then
+  printf 'priest-decide: refusing to write an escalate row with no cause (%s).\n' "$sig" >&2
+  printf '  The classifier stamped none, so this is an --outcome override. Pass --cause\n' >&2
+  printf '  constitutional|blind|unproven naming why a human is being asked:\n' >&2
+  printf '    constitutional  a human must decide, always — never reducible\n' >&2
+  printf '    blind           priest could not read the signal — fix the read, not the policy\n' >&2
+  printf '    unproven        priest could have answered; it has not earned the right yet\n' >&2
+  exit 1
+fi
 
 # --- the snapshot ----------------------------------------------------------
 # Copied, never referenced in place. PLAN.md inside a live worktree is rewritten
@@ -146,6 +228,7 @@ row="$(printf '%s' "$cls" | jq -c \
   --arg pv "$PV" --arg pc "$PC" --arg prv "$(priest_version)" --arg mode "$MODE" \
   --arg verdict "$VERDICT" --arg snap "$SNAP_REL" \
   --arg conf "$CONFIDENCE" --arg reason "$REASON" --arg outcome "$OUTCOME" \
+  --arg cause "$eff_cause" \
   '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
     state_path:$sp, state_sig:$sig,
     surface:.surface,
@@ -153,6 +236,9 @@ row="$(printf '%s' "$cls" | jq -c \
     # the only layer that can see priest'"'"'s own history and apply the DESIGN §3
     # per-run caps. It cannot invent a route the schema does not name.
     outcome:(if $outcome == "" then .outcome else $outcome end),
+    # Resolved in the shell above, where the --outcome override is known: it moves
+    # the cause in both directions, so this cannot simply read .cause.
+    cause:(if $cause == "" then null else $cause end),
     reason:(if $reason == "" then .reason else $reason end),
     evidence:.evidence,
     confidence:(if $conf == "null" then null else ($conf | tonumber) end),

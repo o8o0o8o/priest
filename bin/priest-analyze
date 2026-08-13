@@ -240,10 +240,21 @@ if [ -f "$LOG" ]; then
       else
         "  decisions logged : \($d | length)",
         ($d | group_by(.surface)[] | "    \(.[0].surface): \(length) → \(.[0].outcome)"),
-        (($d | map(select(.human != null))) as $l
-         | if ($l | length) == 0
-           then "  agreement        : unmeasured — no human labels on these rows"
-           else "  agreement        : \(($l | map(select(.human == .outcome)) | length))/\($l | length)" end)
+        # Scored against the recommendation, not the route — $PRIEST_REC_JQ from
+        # lib/priest-lib.sh, the same definition priest-shadow --stats and
+        # priest-label use. This line read `.human == .outcome`, which scored a
+        # judged plan the human approved as a DISAGREEMENT, and would have done
+        # the same to every escalation. A row with no recommendation is held out
+        # rather than counted, exactly as the other two consumers hold it out.
+        (($d | map(. + { rec: ('"$PRIEST_REC_JQ"') })) as $dr
+         | ($dr | map(select(.human != null and .rec != null))) as $l
+         | ($dr | map(select(.human != null and .rec == null))) as $held
+         | (if ($l | length) == 0
+            then "  agreement        : unmeasured — no scorable human labels on these rows"
+            else "  agreement        : \(($l | map(select(.human == .rec)) | length))/\($l | length)" end),
+           (if ($held | length) > 0
+            then "  held out         : \($held | length) labelled row(s) recorded no recommendation — unscorable, not disagreements"
+            else empty end))
       end' "$LOG"
   printf '\n'
 fi

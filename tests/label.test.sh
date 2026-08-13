@@ -220,5 +220,55 @@ else
   bad "the clause breakdown is missing"
 fi
 
+# --- an escalation is scored against its verdict, not its route (R33) -----
+# The defect this closes: `outcome: "escalate"` says only that a human was asked,
+# so comparing a label against it makes every escalation agree with itself. The
+# human's answer is approve/reject/descope; the row's verdict is what priest
+# WOULD have answered. Those are the two things that have to be compared, and
+# all three consumers now read the same definition out of lib/priest-lib.sh.
+ESCLOG="$TMP/escalate.jsonl"
+printf '%s\n' \
+  '{"schema":1,"at":"2026-08-02T10:00:00Z","run":"fix/e","repo":"/r","title":"e","phase":"handover","state_path":"/r/S.json","state_sig":"testsig0000000009","surface":"merge-gate","outcome":"escalate","cause":"constitutional","reason":"r","evidence":{},"confidence":null,"verdict":"reject","snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.32.0","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"act"}' \
+  > "$ESCLOG"
+
+REVEAL="$(PRIEST_LOG="$ESCLOG" "$LABEL" testsig0000000009 reject "same call" 2>&1)"
+if grep -q 'agrees with priest (reject)' <<<"$REVEAL"; then
+  ok "an escalation labelled the same way priest would have decided AGREES"
+else
+  bad "an escalation was not scored against its verdict: $REVEAL"
+fi
+
+printf '%s\n' \
+  '{"schema":1,"at":"2026-08-02T10:00:00Z","run":"fix/f","repo":"/r","title":"f","phase":"handover","state_path":"/r/S.json","state_sig":"testsig0000000010","surface":"merge-gate","outcome":"escalate","cause":"constitutional","reason":"r","evidence":{},"confidence":null,"verdict":"reject","snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.32.0","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"act"}' \
+  > "$ESCLOG"
+REVEAL2="$(PRIEST_LOG="$ESCLOG" "$LABEL" testsig0000000010 approve "I would have shipped it" 2>&1)"
+if grep -q 'DISAGREES' <<<"$REVEAL2"; then
+  ok "and a genuinely different answer DISAGREES — the escalation earned its interruption"
+else
+  bad "a real disagreement on an escalation was not detected: $REVEAL2"
+fi
+
+# DESCOPED from this run: the label-vocabulary boundary guard, which refused a
+# route word on a verdict-scored row. Gate B found the guard read the first row
+# matching a state_sig while the write touched every match, so a duplicate sig
+# bypassed it — and that a `policy` row is scored against the literal string
+# "policy", which is in no vocabulary the guard offers. Both are real; neither is
+# fixable without settling which population each ledger describes, which is the
+# question this run got wrong. Requirements R5/R6 are marked dropped and the work
+# is re-planned rather than patched further.
+
+# The same shape of row, through --stats: one definition means one answer.
+# Writes its own fixture rather than inheriting whatever the previous block left
+# behind — a shared mutable log made this assertion depend on test order.
+printf '%s\n' \
+  '{"schema":1,"at":"2026-08-02T10:00:00Z","run":"fix/h","repo":"/r","title":"h","phase":"handover","state_path":"/r/S.json","state_sig":"testsig0000000012","surface":"merge-gate","outcome":"escalate","cause":"constitutional","reason":"r","evidence":{},"confidence":null,"verdict":"reject","snapshot":null,"human":"approve","human_reason":"I would have shipped it","plugin_version":"0.32.0","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"act"}' \
+  > "$ESCLOG"
+STATS_E="$("$REPO/bin/priest-shadow" --stats --log "$ESCLOG" 2>&1)"
+if grep -q 'agreement       : 0/1' <<<"$STATS_E"; then
+  ok "--stats scores the same escalation the same way priest-label does"
+else
+  bad "--stats and priest-label disagree about an escalation: $(grep -i agreement <<<"$STATS_E")"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -160,6 +160,38 @@ cp "$LOG" "$TMP/snap"
 if cmp -s "$LOG" "$TMP/snap"; then ok "--dry-run leaves the log untouched"
 else bad "--dry-run modified the log"; fi
 
+# --- cause reaches the poller row (R34) ----------------------------------
+# The poller writes no verdict — it is a sampler, not a gate — but the cause
+# comes from the classifier, so it must survive the row builder. Absent and null
+# render identically downstream, which is why this asserts the value rather than
+# the key.
+check "an escalating poller row carries its cause" \
+  "$(jq -r '[ .[] | select(.outcome == "escalate") ] | .[0].cause // "MISSING"' <<<"$(jq -s '.' "$LOG")")" \
+  "constitutional"
+# The fallback the row builder cannot fix for itself: when classify.jq yields
+# nothing at all, priest-shadow substitutes a hardcoded row. It ESCALATES, so it
+# needs a cause like any other escalation — Gate A found it emitting null, the
+# one shape R3 forbids, and no test reached it.
+#
+# Asserted against the source rather than by execution, and labelled as such:
+# making classify.jq return empty output requires breaking the file, which would
+# fail every other test in this suite first. A source assertion is the honest
+# check available, and it is better than the nothing that was there before.
+if grep -q '"surface":"unclassified","outcome":"escalate","cause":"blind"' "$REPO/bin/priest-shadow"; then
+  ok "the classifier-failure fallback names a cause (source assertion)"
+else
+  bad "the classifier-failure fallback would write an escalating row with no cause"
+fi
+
+# `// "MISSING"` is load-bearing: on an empty selection `.[0].cause` yields null,
+# which renders as the literal "null" this asserts — so without the guard the
+# check passes when there is nothing to assert. The same empty-reads-as-pass
+# shape the invariant test was corrected for.
+check "a non-escalating poller row carries none" \
+  "$(jq -r '([ .[] | select(.outcome != "escalate" and .surface != "unparseable") ] | .[0]) as $r
+            | if $r == null then "MISSING" else ($r.cause | tostring) end' <<<"$(jq -s '.' "$LOG")")" \
+  "null"
+
 # --- labelling -----------------------------------------------------------
 SIG="$(jq -r 'select(.run == "feat/landing") | .state_sig' "$LOG" | head -1)"
 PRIEST_LOG="$LOG" "$REPO/bin/priest-label" "$SIG" escalate "paged me, correctly" >/dev/null 2>&1

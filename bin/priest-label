@@ -148,12 +148,15 @@ cat "$TMP" > "$LOG"
 printf 'labelled %s → %s\n' "$SIG" "$LABEL"
 # The reveal, and the only place it belongs: after the label is recorded.
 #
-# Agreement is defined once, the same way bin/priest-shadow --stats defines it.
-# For a `judge` row the recommendation is `verdict`, not `outcome` — `judge`
-# names the route, never the call. A judge row with no verdict recorded nothing
-# to agree with and stays held out; that is an honest gap, not a disagreement.
+# Agreement is defined once — literally once, as $PRIEST_REC_JQ in
+# lib/priest-lib.sh, which bin/priest-shadow --stats and bin/priest-analyze read
+# too. For a `judge` or an `escalate` row the recommendation is `verdict`, not
+# `outcome`: both name the route and never the call, and an escalate row scored
+# against its route agrees with itself, which measures nothing. A row with no
+# verdict recorded nothing to agree with and stays held out; that is an honest
+# gap, not a disagreement.
 jq -r --arg s "$SIG" 'select(.state_sig == $s)
-  | (if .outcome == "judge" then .verdict else .outcome end) as $rec
+  | ('"$PRIEST_REC_JQ"') as $rec
   | if $rec == null
     then "  held out — no recommendation was recorded on this row, so it scores nothing (\(.surface))"
     elif .human == $rec

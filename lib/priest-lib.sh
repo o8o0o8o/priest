@@ -143,6 +143,25 @@ priest_state_age_sec() {
   printf '%s' "$age"
 }
 
+# What a human's label is compared against — the ONE definition, shared.
+#
+# `outcome` records how a decision ROUTED; for most classes that is also what
+# priest recommended, so the label can be compared against it directly. Two
+# classes break that:
+#
+#   judge     — says only "this class gets judged", never what the judge said.
+#   escalate  — says only "a human was asked". Comparing a label against it makes
+#               every escalation agree with itself, which measures nothing: the
+#               human's answer is approve/reject/descope, and the row's `verdict`
+#               is what priest WOULD have answered (DESIGN §5, R33).
+#
+# Defined here because three commands need the same answer and a copy that drifts
+# is how a fail-open survives — the exact lesson bin/priest-analyze records about
+# itself. It had already happened to THIS rule: priest-shadow and priest-label
+# carried the judge conditional while priest-analyze compared `.human == .outcome`,
+# so a plan-approval row labelled `approve` scored there as a disagreement.
+PRIEST_REC_JQ='if .outcome == "judge" or .outcome == "escalate" then .verdict else .outcome end'
+
 # A stable fingerprint of the routing-relevant slice of a run's state. Two reads
 # of the same undisturbed surface produce the same signature, which is what makes
 # the shadow log idempotent instead of one row per poll.

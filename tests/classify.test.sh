@@ -411,6 +411,164 @@ assert "an inconclusive AC outranks a park" inconclusive-ac escalate \
 assert "an empty state object fails closed" unclassified escalate \
   '{"expected_next_action":"user-approval"}'
 
+# --- cause (R34) -----------------------------------------------------------
+# Its own helper rather than a fifth parameter on assert(), because assert() has
+# 80+ existing call sites and widening its signature to check a field most of
+# them do not care about is how a helper stops being readable.
+#
+# `want` is the literal string "null" for a row that must carry no cause — jq -r
+# renders JSON null that way, and testing for it explicitly is the point: an
+# absent key renders identically, so these assertions are what stop a silently
+# dropped `cause` from reading as a correct one.
+assert_cause() {
+  local name="$1" want="$2" state="$3" cap="${4:-4}" age="${5:-9999}" stale="${6:-600}"
+  local got
+  got="$(printf '%s' "$state" | jq -r --argjson cap "$cap" --argjson age_sec "$age" \
+           --argjson stale_sec "$stale" -f "$CLASSIFY" 2>&1 | jq -r '.cause | tostring')" || {
+    printf 'FAIL %s\n  classifier errored\n' "$name"; fail=$((fail+1)); return
+  }
+  if [ "$got" = "$want" ]; then
+    printf 'ok   %s (cause=%s)\n' "$name" "$got"; pass=$((pass+1))
+  else
+    printf 'FAIL %s\n  want cause %s\n  got  cause %s\n' "$name" "$want" "$got"; fail=$((fail+1))
+  fi
+}
+
+echo "== cause: constitutional (a human must decide, always) =="
+assert_cause "merge gate is constitutional" constitutional \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-approval",
+    "gates":{"merge":{"required":true,"acked":false}}}'
+assert_cause "an unresolved INCONCLUSIVE AC is constitutional" constitutional \
+  '{"phase":"gate-a","approved":true,"expected_next_action":"user-approval",
+    "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
+assert_cause "a forwarded clarify is constitutional" constitutional \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "clarify_forward_pending":{"pending":true,"kind":"clarify"}}'
+
+echo "== cause: blind (priest could not read the signal) =="
+assert_cause "an unknown interrupt vector is blind" blind \
+  '{"phase":"execute","approved":true,"expected_next_action":"something-new"}'
+assert_cause "auto-continue with an unreadable age is blind" blind \
+  '{"phase":"review","approved":true,"expected_next_action":"auto-continue"}' 4 -1 600
+assert_cause "awaiting-agent with an unreadable age is blind" blind \
+  '{"phase":"gate-a","approved":true,"expected_next_action":"awaiting-agent"}' 4 -1 600
+assert_cause "the fail-closed fallback is blind" blind \
+  '{"expected_next_action":"user-approval"}'
+assert_cause "a Phase-1 stop that is not provably plan approval is blind" blind \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "requirements":[]}'
+
+echo "== cause: unproven (priest could have answered; it has not earned it) =="
+assert_cause "a plan tripping an exception clause is unproven" unproven \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "effort":{"tier":"heavy"},
+    "requirements":[{"id":"R1","covered_by_acs":[1]}],
+    "history":[{"phase":"define-requirements","all_covered":true},
+               {"phase":"define-disclaimer","triggers":["tier=heavy"]}]}'
+
+echo "== cause: null on everything that did not escalate (the near-misses) =="
+# The half that would pass even if `cause` had never been implemented, so it is
+# a regression guard and never evidence the mapping is right. The block above is
+# the half that can fail.
+assert_cause "a judged plan carries no cause" null \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",$ASSEMBLED}"
+assert_cause "a crash resume carries no cause" null \
+  '{"phase":"review","approved":true,"expected_next_action":"auto-continue"}'
+assert_cause "a live turn carries no cause" null \
+  '{"phase":"review","approved":true,"expected_next_action":"auto-continue"}' 4 5 600
+assert_cause "a terminal run carries no cause" null \
+  '{"phase":"done","expected_next_action":null}'
+assert_cause "the push prompt carries no cause" null \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-push-prompt"}'
+assert_cause "a budget-ack answer carries no cause" null \
+  '{"phase":"review","approved":true,"expected_next_action":"user-approval",
+    "iteration":{"fix":0,"review":9},"effort":{"tier":"standard"},
+    "settings":{"source":"/x"}}'
+assert_cause "a convergence park carries no cause" null \
+  '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
+    "gates":{"gate_b":{"passes":[{"n":1,"reopened":2},{"n":2,"reopened":2}]}}}'
+assert_cause "a self-inflicted park carries no cause" null \
+  '{"phase":"gate-b","approved":true,"expected_next_action":"user-approval",
+    "gates":{"gate_b":{"passes":[
+      {"n":1,"reopened":1,"self_inflicted":true},
+      {"n":2,"reopened":1,"self_inflicted":true}]}}}'
+assert_cause "an external handoff park carries no cause" null \
+  '{"phase":"external","approved":true,"expected_next_action":"user-approval",
+    "external":{"status":"awaiting-external"},"settings":{"source":"/x"}}'
+
+echo "== cause: the invariant, derived from the classifier itself =="
+# classify.jq deliberately has no defaulting arm in cause_of and delegates that
+# risk HERE, so this check has to survive a surface being added that no fixture
+# in this file knows about. It therefore reads the classifier's own source for
+# every surface it can emit with outcome "escalate", and asserts cause_of has an
+# arm for each — rather than re-listing the surfaces a second time, which is the
+# enumeration this block used to be and which a new surface would silently skip.
+# NOTE: this suite defines no ok()/bad() helpers — only assert() and
+# assert_cause(). Use printf and the counters directly, as every other block
+# here does. An earlier version of this check called ok/bad, which do not exist:
+# it emitted "command not found" on stderr, left `fail` at 0, and reported the
+# suite green. run-all.sh keys on the exit code, so the whole suite passed while
+# the one assertion classify.jq delegates its fail-open risk to did nothing.
+esc_surfaces="$(grep -o 'out("[a-z0-9-]*"; *"escalate"' "$CLASSIFY" | sed 's/out("//; s/"; *"escalate"//' | sort -u)"
+if [ -z "$esc_surfaces" ]; then
+  printf 'FAIL could not read the escalating surfaces out of the classifier\n'; fail=$((fail+1))
+else
+  missing=""
+  # Bounded by the NEXT top-level `def`, not by a specific indentation of
+  # `end;`. The sed range this replaces was `/^def cause_of/,/^  end;/` — reindent
+  # that one line and the range runs to EOF, swallowing the `out("<surface>";
+  # "escalate"` call sites, so every surface "appears in cause_of" and the check
+  # passes unconditionally. A guard on the extraction follows for the same reason:
+  # a check whose input silently widened is worse than no check.
+  cause_of_src="$(awk '/^def cause_of/{f=1;next} f&&/^def /{exit} f' "$CLASSIFY")"
+  # Matches a CALL SITE (`out("<surface>"; …`), not the bare word: prose in the
+  # surrounding comments legitimately mentions `out()`, and keying on that made
+  # the guard fire on documentation.
+  case "$cause_of_src" in
+    "")        printf 'FAIL could not extract cause_of from the classifier\n'; fail=$((fail+1)) ;;
+    *'out("'*) printf 'FAIL cause_of extraction over-ran into the classify body — the check would pass vacuously\n'; fail=$((fail+1)) ;;
+    *)         printf 'ok   cause_of extracted cleanly (%s lines, no call sites)\n' \
+                 "$(printf '%s\n' "$cause_of_src" | grep -c .)"; pass=$((pass+1)) ;;
+  esac
+  while IFS= read -r sfc; do
+    [ -n "$sfc" ] || continue
+    # An arm exists iff cause_of names this surface.
+    case "$cause_of_src" in *"\"$sfc\""*) ;; *) missing="$missing $sfc" ;; esac
+  done <<<"$esc_surfaces"
+  if [ -z "$missing" ]; then
+    printf 'ok   every escalating surface in the classifier has a cause_of arm (%s surfaces)\n' \
+      "$(printf '%s\n' "$esc_surfaces" | grep -c .)"; pass=$((pass+1))
+  else
+    printf 'FAIL escalating surfaces with no cause_of arm:%s\n' "$missing"; fail=$((fail+1))
+  fi
+fi
+
+# And the runtime half: whatever escalates must actually emit a cause. An empty
+# result is a FAILURE here, not a pass — the earlier version accepted "" so a
+# classifier that errored under 2>/dev/null went green.
+inv_fail=0; inv_seen=0
+for st in \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-approval","gates":{"merge":{"required":true,"acked":false}}}' \
+  '{"phase":"gate-a","approved":true,"expected_next_action":"user-approval","history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}' \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval","clarify_forward_pending":{"pending":true,"kind":"clarify"}}' \
+  '{"phase":"execute","approved":true,"expected_next_action":"something-new"}' \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval","requirements":[]}' \
+  '{"expected_next_action":"user-approval"}' \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval","effort":{"tier":"heavy"},"requirements":[{"id":"R1","covered_by_acs":[1]}],"history":[{"phase":"define-requirements","all_covered":true},{"phase":"define-disclaimer","triggers":["tier=heavy"]}]}'
+do
+  o="$(printf '%s' "$st" | jq -r --argjson cap 4 --argjson age_sec -1 --argjson stale_sec 600 \
+        -f "$CLASSIFY" 2>/dev/null | jq -r 'select(.outcome == "escalate") | .cause | tostring')"
+  case "$o" in
+    constitutional|blind|unproven) inv_seen=$((inv_seen + 1)) ;;
+    *) inv_fail=1 ;;   # "" (classifier errored or did not escalate) and "null" both fail
+  esac
+done
+if [ "$inv_fail" -eq 0 ] && [ "$inv_seen" -eq 7 ]; then
+  printf 'ok   every escalating fixture emits a real cause (%d/7)\n' "$inv_seen"; pass=$((pass+1))
+else
+  printf 'FAIL escalating fixtures emitting a real cause: %d of 7\n' "$inv_seen"; fail=$((fail+1))
+fi
+
 echo
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

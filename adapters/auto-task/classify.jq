@@ -206,8 +206,47 @@ def approval_snapshot:
     risk_gate_threshold: .settings.resolved.risk_gate_threshold,
     autonomy: .autonomy };
 
+# --- the cause of an escalation (R34) --------------------------------------
+#
+# WHY a human is being asked, which is not the same question as WHICH surface
+# asked. Three values, and the split is the whole point — to the person being
+# interrupted a blind escalation and an unproven one look identical, and they
+# have opposite fixes:
+#
+#   constitutional  a human must decide, always. Never reducible — GOALS L1/L2.
+#   blind           priest could not READ the signal. Reducible by a better read,
+#                   never by granting priest more autonomy over it.
+#   unproven        priest could have answered; it has not earned the right yet.
+#                   Reducible by measured agreement.
+#
+# Stamped HERE, where the escalation is raised, because a cause assigned later is
+# the escalation explaining itself after seeing the outcome (R34).
+def cause_of($surface):
+  if   $surface == "merge-gate"
+    or $surface == "inconclusive-ac"
+    or $surface == "clarify-forwarded"        then "constitutional"
+  elif $surface == "unclassified"
+    or $surface == "phase1-preapproval"       then "blind"
+  elif $surface == "plan-approval-exception"  then "unproven"
+  else null
+  end;
+
+# Derived inside out(), never passed in, so no branch can set a cause and a route
+# independently — a cause cannot leak into a row that did not escalate, and it
+# cannot be forgotten on one that did.
+#
+# Gated on $outcome as well as $surface, which is deliberate and is the
+# fail-closed direction: "did not escalate ⇒ no cause" then holds structurally
+# rather than as a property of the surface list, so it survives the list
+# changing. The opposite failure — a NEW escalating surface added without a
+# cause_of arm, silently emitting null — is caught by the invariant test in
+# tests/classify.test.sh rather than by a default that would guess.
 def out($surface; $outcome; $reason; $evidence):
-  { surface: $surface, outcome: $outcome, reason: $reason, evidence: $evidence };
+  { surface: $surface,
+    outcome: $outcome,
+    cause: (if $outcome == "escalate" then cause_of($surface) else null end),
+    reason: $reason,
+    evidence: $evidence };
 
 # ---------------------------------------------------------------------------
 

@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# decide.test.sh — bin/priest-decide, the gate-time capture path.
+#
+# This is the tool that turns a decision into a row something can later score,
+# and its most important behaviour is a REFUSAL: a row recording only how a
+# decision routed is unscoreable, and writing one is worse than writing nothing,
+# because it counts toward the corpus size that gates promotion while
+# contributing nothing to the agreement it is supposed to measure (R33).
+#
+# The suite therefore checks two directions everywhere: that the refusals fire,
+# and that they do NOT fire on the rows where `outcome` already carries the
+# recommendation. A tool that refused everything would pass a one-sided suite.
+#
+# Usage: bash tests/decide.test.sh
+
+set -uo pipefail
+
+# Herestrings, not `printf | grep -q` — the pipeline is a SIGPIPE race under
+# pipefail that reports a found string as missing. Same reasoning as
+# tests/analyze.test.sh, and it was an intermittent red there before the fix.
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+DECIDE="$REPO/bin/priest-decide"
+pass=0; fail=0
+
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+
+command -v jq     >/dev/null 2>&1 || { echo "SKIP: jq not installed";     exit 0; }
+command -v shasum >/dev/null 2>&1 || { echo "SKIP: shasum not installed"; exit 0; }
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+LOG="$TMP/decisions.jsonl"
+
+mk() { printf '%s' "$2" > "$TMP/$1.json"; }
+
+# A surface per route, chosen so none depends on the state file's mtime — an
+# age-dependent fixture would make this suite flaky on a slow machine.
+mk mergegate '{"branch":"fix/a","phase":"handover","approved":true,"expected_next_action":"user-approval","gates":{"merge":{"required":true,"acked":false}}}'
+mk planapproval '{"branch":"fix/b","phase":"define","approved":false,"expected_next_action":"user-approval","requirements":[{"id":"R1","text":"x","covered_by_acs":[1],"status":"pending"}],"history":[{"phase":"define-requirements","all_covered":true},{"phase":"define-disclaimer","result":"not-required"}]}'
+mk budgetack '{"branch":"fix/c","phase":"review","approved":true,"expected_next_action":"user-approval","iteration":{"fix":0,"review":9},"effort":{"tier":"standard"},"settings":{"source":"/x"}}'
+mk park '{"branch":"fix/d","phase":"gate-b","approved":true,"expected_next_action":"user-approval","gates":{"gate_b":{"passes":[{"n":1,"reopened":1,"self_inflicted":true},{"n":2,"reopened":1,"self_inflicted":true}]}}}'
+
+# run <fixture> [args...] -> sets $out (stdout), $err (stderr), $rc
+run() {
+  local f="$1"; shift
+  out="$(PRIEST_LOG="$LOG" bash "$DECIDE" --state "$TMP/$f.json" --log "$LOG" "$@" 2>"$TMP/err")"
+  rc=$?
+  err="$(cat "$TMP/err")"
+  return 0
+}
+
+# --- the refusals ----------------------------------------------------------
+echo "== refuses a row that could never be scored =="
+
+run mergegate --dry-run
+[ "$rc" -ne 0 ] && ok "an escalate row with no verdict is refused" \
+  || bad "an escalate row with no verdict is refused (rc=$rc)"
+[ -z "$out" ] && ok "  and writes no row to stdout" || bad "  and writes no row to stdout"
+case "$err" in *verdict*) ok "  and the message names the verdict" ;; *) bad "  and the message names the verdict" ;; esac
+
+run planapproval --dry-run
+[ "$rc" -ne 0 ] && ok "a judge row with no verdict is refused" \
+  || bad "a judge row with no verdict is refused (rc=$rc)"
+
+# The check runs BEFORE the dry-run branch on purpose: a dry run that passed a
+# check the real write would fail is a rehearsal of the wrong thing.
+run mergegate
+[ "$rc" -ne 0 ] && ok "the refusal is not a dry-run-only check" \
+  || bad "the refusal is not a dry-run-only check (rc=$rc)"
+[ ! -s "$LOG" ] && ok "  and nothing reached the log" || bad "  and nothing reached the log"
+
+# --- the rows that need no verdict ----------------------------------------
+echo "== does not refuse where the route already carries the recommendation =="
+
+run budgetack --dry-run
+[ "$rc" -eq 0 ] && ok "an answer row is written without a verdict" \
+  || bad "an answer row is written without a verdict (rc=$rc; $err)"
+[ "$(jq -r '.verdict | tostring' <<<"$out")" = "null" ] \
+  && ok "  with verdict null" || bad "  with verdict null"
+[ "$(jq -r '.outcome' <<<"$out")" = "answer" ] \
+  && ok "  and outcome answer" || bad "  and outcome answer"
+
+run park --dry-run
+[ "$rc" -eq 0 ] && ok "a park row is written without a verdict" \
+  || bad "a park row is written without a verdict (rc=$rc; $err)"
+
+# --- cause -----------------------------------------------------------------
+echo "== cause (R34) =="
+
+run mergegate --verdict reject --dry-run
+[ "$(jq -r '.cause' <<<"$out")" = "constitutional" ] \
+  && ok "the classifier stamp reaches the row" || bad "the classifier stamp reaches the row"
+
+run budgetack --outcome escalate --verdict approve --dry-run
+[ "$rc" -ne 0 ] && ok "an escalate override with no cause is refused" \
+  || bad "an escalate override with no cause is refused (rc=$rc)"
+case "$err" in *cause*) ok "  and the message names the cause" ;; *) bad "  and the message names the cause" ;; esac
+
+run budgetack --outcome escalate --verdict approve --cause nonsense --dry-run
+[ "$rc" -ne 0 ] && ok "an out-of-enum cause is refused at the boundary" \
+  || bad "an out-of-enum cause is refused at the boundary (rc=$rc)"
+
+run budgetack --outcome escalate --verdict approve --cause blind --dry-run
+[ "$rc" -eq 0 ] && ok "an escalate override with an explicit cause is written" \
+  || bad "an escalate override with an explicit cause is written (rc=$rc; $err)"
+[ "$(jq -r '.cause' <<<"$out")" = "blind" ] && ok "  carrying that cause" || bad "  carrying that cause"
+
+# The override moves the cause in BOTH directions, or "did not escalate implies
+# no cause" holds in the classifier and is broken by the flag that bypasses it.
+run mergegate --outcome park --verdict descope --dry-run
+[ "$rc" -eq 0 ] && ok "a downgrade override is written" || bad "a downgrade override is written (rc=$rc)"
+[ "$(jq -r '.cause | tostring' <<<"$out")" = "null" ] \
+  && ok "  and clears the cause it no longer earns" || bad "  and clears the cause it no longer earns"
+
+run mergegate --verdict reject --cause blind --dry-run
+[ "$rc" -ne 0 ] && ok "a cause contradicting the classifier is refused" \
+  || bad "a cause contradicting the classifier is refused (rc=$rc)"
+case "$err" in *constitutional*) ok "  and the message names both values" ;; *) bad "  and the message names both values" ;; esac
+
+run mergegate --verdict reject --cause constitutional --dry-run
+[ "$rc" -eq 0 ] && ok "a cause agreeing with the classifier is idempotent" \
+  || bad "a cause agreeing with the classifier is idempotent (rc=$rc; $err)"
+
+# The combination neither refusal block was tested against: a DOWNGRADE carrying
+# a differing --cause. The contradiction only matters where the cause reaches the
+# row, and on a downgrade it is cleared regardless — so refusing here rejected a
+# legitimate call over a value that was about to be discarded. Two orderings of
+# these two blocks were wrong before this test existed.
+run mergegate --outcome park --verdict descope --cause blind --dry-run
+[ "$rc" -eq 0 ] && ok "a downgrade is not refused over a cause it discards" \
+  || bad "a downgrade is not refused over a cause it discards (rc=$rc; $err)"
+[ "$(jq -r '.cause | tostring' <<<"$out")" = "null" ] \
+  && ok "  and still clears the cause" || bad "  and still clears the cause"
+# ...while the escalating direction still refuses it.
+run mergegate --outcome escalate --verdict reject --cause blind --dry-run
+[ "$rc" -ne 0 ] && ok "  but an escalating row still refuses a contradicting cause" \
+  || bad "  but an escalating row still refuses a contradicting cause (rc=$rc)"
+
+# --- the real write --------------------------------------------------------
+echo "== the row that lands =="
+
+run mergegate --verdict reject
+[ "$rc" -eq 0 ] && ok "a complete escalate row is written for real" \
+  || bad "a complete escalate row is written for real (rc=$rc; $err)"
+[ -s "$LOG" ] && ok "  and reached the log" || bad "  and reached the log"
+row="$(tail -1 "$LOG")"
+[ "$(jq -r '.verdict' <<<"$row")" = "reject" ] && ok "  with the verdict" || bad "  with the verdict"
+[ "$(jq -r '.cause' <<<"$row")" = "constitutional" ] && ok "  with the cause" || bad "  with the cause"
+
+# additionalProperties is false in the schema and nothing executes it, so a key
+# the schema does not list invalidates every new row silently. This is the only
+# thing that would notice.
+SCHEMA="$REPO/lib/schema/decisions.schema.json"
+unlisted="$(jq -r --slurpfile s "$SCHEMA" 'keys[] | select(. as $k | ($s[0].properties | has($k)) | not)' <<<"$row")"
+[ -z "$unlisted" ] && ok "every key it writes is listed in the schema" \
+  || bad "every key it writes is listed in the schema — unlisted: $unlisted"
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1

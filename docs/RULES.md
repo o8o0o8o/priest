@@ -110,6 +110,57 @@ own approve may not stand in for a human (§48). What is left is what the plugin
 recorded about the work before anyone judged it, and that is the point rather
 than a limitation.
 
+## Capture — the decision has to reach the log
+
+| # | Rule | Checked |
+|---|---|---|
+| **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` |
+| **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/auto-task/classify.jq`; `tests/classify.test.sh` |
+
+R33 is the rule the whole calibration argument rests on, and it was **specified
+and unimplemented**. DESIGN §5 has said "before escalating, log what priest
+*would* have decided" since this repo began; `priest-decide` asked for a verdict
+only on a `judge` row. So every escalation on record carried `outcome:
+"escalate"` and nothing else — and a label compared against *that* agrees with
+itself, because the human did indeed escalate. The number it produces looks like
+an agreement rate and measures nothing.
+
+Measured when the rule was written: six runs driven by priest carried **18**
+`dispatcher-*` entries in their own `assumptions[]`, and `decisions.jsonl` held
+five rows, none with a verdict and none labelled. Capture was 0 of 18. Every
+other figure this repo reports — coverage, agreement, escalation rate — is
+computed over what reached the log, so all of them are conditional on that
+number.
+
+**Nothing reports it yet, and that is deliberate rather than pending.** A
+capture-rate reading was built alongside this rule and then descoped, because the
+two ledgers it compares describe different populations: a `dispatcher-*` entry is
+written by the directive that *resumes* a run, so no outcome that does not resume
+— an escalation, a park, a held push — can ever appear in its denominator.
+Reporting a ratio across them produced readings above 100% on ordinary runs. R33
+is about the row being *written* correctly; reading the rate is a separate
+question that needs that population settled first.
+
+Refusing the row rather than warning is the load-bearing half. A written-but-
+unscoreable row is worse than an absent one: it counts toward the corpus size
+that gates promotion while contributing nothing to the agreement it is supposed
+to measure.
+
+R34's three causes exist because two of them are reducible and one is not:
+
+| Cause | Meaning | Reduced by |
+|---|---|---|
+| `constitutional` | a human must decide, always — the merge gate, a clarify Asked bucket, an unresolved INCONCLUSIVE AC | nothing, ever |
+| `blind` | priest could not **read** the signal | a better read |
+| `unproven` | priest could have answered and has not earned the right yet | measured agreement |
+
+To the person being interrupted, a `blind` escalation and an `unproven` one look
+identical, and their fixes are opposite. Resolving a blind spot by granting
+priest more autonomy over it buys the appearance of coverage with none of the
+evidence — which is why the cause is stamped at the moment the escalation is
+raised. A cause assigned later is the escalation explaining itself after seeing
+the outcome.
+
 R28 exists because the alternative to blind labelling is not "slightly worse
 labelling", it is a number that measures nothing while looking like measurement.
 A person told a run landed clean approves its plan. That inflates precisely the
