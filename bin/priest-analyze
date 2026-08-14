@@ -48,6 +48,24 @@ done
 priest_require jq
 [ -n "$REPO_DIR" ] || priest_die "--repo is required"
 
+# The detector clauses this report renders live in the adapter, because they read
+# plugin-shaped state and because priest-send counts the same ones.
+# Checked here, at startup, and named precisely. Without the module check this
+# report exited 0 and printed `[]` for a clone holding thirteen real runs — an
+# analysis of nothing, shaped exactly like an analysis of a clean slate.
+# ONE list, used to check and to explain. The guard's argument list and the repro
+# command in its own error message were written twice and drifted the moment the
+# three `cr_*` names were added: the message still named four defs, so it handed
+# the operator a command that exits 0 while the tool keeps dying. Deriving the
+# string from the array removes the second copy rather than re-syncing it.
+ADAPTER_DEFS=(gb_all gb_readable gb_broken gb_si_readable gb_si_unreadable
+              cr_all cr_reopened cr_unreadable observations)
+ADAPTER_DIR="$(priest_adapter_module auto-task observations "${ADAPTER_DEFS[@]}")" || case $? in
+  1) priest_die "no adapters/auto-task/ directory — is this a complete checkout?" ;;
+  2) priest_die "adapters/auto-task/observations.jq is missing — this report cannot be assembled without it" ;;
+  3) priest_die "adapters/auto-task/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L adapters/auto-task/ 'include \"observations\"; [ $(IFS=,; printf '%s' "${ADAPTER_DEFS[*]}") ] | empty'" ;;
+esac
+
 RUNS="$(priest_enumerate_runs "$REPO_DIR")"
 [ -n "$RUN" ] && RUNS="$(printf '%s' "$RUNS" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
 n="$(printf '%s' "$RUNS" | jq 'length')"
@@ -57,15 +75,12 @@ n="$(printf '%s' "$RUNS" | jq 'length')"
 report() {
   printf '%s' "$RUNS" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r s; do
     [ -f "$s" ] || continue
-    jq -c '
-      # A Gate-B pass entry is readable only if it carries the fields
-      # CONTRACT §226 names. Defined once, at the top, because three separate
-      # places need the same answer and a copy that drifts is how the original
-      # fail-open survived: the mapper read the fields, the guard counted the
-      # array, and nothing compared the two.
-      def gb_all:      (.gates.gate_b.passes // []);
-      def gb_readable: [ gb_all[] | select(has("n") and has("reopened")) ];
-      def gb_broken:   [ gb_all[] | select((has("n") and has("reopened")) | not) ];
+    # gb_all / gb_readable / gb_broken and the observation clauses come from the
+    # adapter, not from here: priest-send counts the same clauses as the run
+    # envelope's `flags_raised`, and a count that disagreed with this list would
+    # make the dashboard false-quiet reading false. See the header of
+    # adapters/auto-task/observations.jq.
+    jq -c -L "$ADAPTER_DIR" 'include "observations";
       {
         run:      (.branch // "unknown"),
         title:    .title,
@@ -117,30 +132,10 @@ report() {
         followups: ((.followups // []) | length),
 
         # Signals worth naming at the plugin level, each with the evidence inline
-        # so a reader can dispute it rather than take it on faith.
-        observations: [
-          (if ([ gb_readable[] | select(.self_inflicted == true) ] | length) >= 2
-           then "Two or more Gate-B passes found defects inside a fix from an earlier pass — the fixes became the defect source. Suggests the task was too broad, not that the guard needs hardening."
-           else empty end),
-          (if ((.gates.code_review.rounds // []) | length) >= 6
-           then "\((.gates.code_review.rounds // []) | length) review rounds. A loop this long usually means the acceptance criteria were doing less work than they looked like."
-           else empty end),
-          (if (([ (.gates.code_review.rounds // [])[] | .reopened ] | length) >= 2
-               and ([ (.gates.code_review.rounds // [])[] | .reopened ] | .[-1]) >= ([ (.gates.code_review.rounds // [])[] | .reopened ] | .[-2]))
-           then "Reopened count did not decrease on the last round — converged without a clean pass."
-           else empty end),
-          (if ((.gates.code_review.deferred // []) | length) >= 3
-           then "\((.gates.code_review.deferred // []) | length) findings deferred as non-reopening. Worth a look as a batch: individually defensible, collectively a pattern."
-           else empty end),
-          (if (.estimate.duration_min != null and .actuals.duration_min != null
-               and .actuals.duration_min > (.estimate.duration_min * 3))
-           then "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)."
-           else empty end),
-          (if (.estimate.tokens_output != null and .actuals.tokens_breakdown.output != null
-               and .actuals.tokens_breakdown.output > (.estimate.tokens_output * 3))
-           then "Spent more than 3x its own output-token estimate (\(.actuals.tokens_breakdown.output) vs \(.estimate.tokens_output) estimated). Cost, not value (R10)."
-           else empty end)
-        ],
+        # so a reader can dispute it rather than take it on faith. The clause set
+        # belongs to the adapter and is shared with the `flags_raised` count that
+        # priest-send reports — see the include above.
+        observations: observations,
 
         # R3 — what this report did NOT examine. Two kinds, kept distinct because a
         # reader can act on the first and not on the second: measurements that were
@@ -156,8 +151,25 @@ report() {
           (if .actuals.duration_min == null
            then "Duration — unmeasured or rejected by the run clock (negative or over 12h), so excluded rather than defaulted."
            else empty end),
-          (if ((.gates.code_review.rounds // []) | length) == 0
+          (if (cr_all | length) == 0
            then "Per-round review data — none recorded, so convergence over the Phase-4 loop is unknown."
+           else empty end),
+          # Present but unreadable — a SEPARATE line from "none recorded", for the
+          # same reason the Gate-B pair below is two lines. The convergence clause
+          # needs two numeric `reopened` values; rounds that recorded fewer say
+          # something about the plugin, and saying nothing here would let a
+          # `flags_raised: 0` read as "looked and found nothing" when the detector
+          # never got to look.
+          (if cr_unreadable
+           then "Per-round review data — \((cr_all | length) - (cr_reopened | length)) of \(cr_all | length) round(s) carry no numeric `reopened`, so they were excluded rather than compared as zeros. Convergence over the Phase-4 loop is incomplete on this run, and the contract may have drifted."
+           else empty end),
+          # Readability for the self-inflicted DETECTOR, which is a different
+          # question from readability for the panel above: the detector reads
+          # `self_inflicted`, and a pass can carry the CONTRACT §226 shape
+          # without it. Left unsaid, a blind detector let `flags_raised` report
+          # a confident 0 — see gb_si_readable in the adapter module.
+          (if gb_si_unreadable
+           then "Self-inflicted-fix detection — \((gb_all | length) - (gb_si_readable | length)) of \(gb_all | length) Gate-B pass(es) carry no `self_inflicted` field, so they could not be counted either way. The detector ran on \(gb_si_readable | length) of them."
            else empty end),
           (if (gb_readable | length) == 0 and (gb_broken | length) == 0
            then "Gate-B passes — none recorded, so self-inflicted-fix detection did not run."
@@ -166,8 +178,17 @@ report() {
           # recorded": "the run logged nothing" and "the run logged something
           # this cannot read" are different facts about the plugin, and merging
           # them would hide a shape drift inside a routine absence.
+          #
+          # THIS LINE IS ABOUT THE TABLE, NOT THE DETECTOR — and it used to claim
+          # both. `gb_broken` means "missing n or reopened", which is what the
+          # pass table renders; the self-inflicted detector reads a different
+          # field and has its own line above. Once the clause moved to
+          # `gb_si_readable`, the two sets stopped nesting: an entry that is
+          # off-contract AND carries `self_inflicted` is now read by the detector
+          # while still being excluded here, so a sentence claiming detection was
+          # incomplete became false on exactly the shape a live run wrote.
           (if (gb_broken | length) > 0
-           then "Gate-B passes — \(gb_broken | length) of \(gb_all | length) entries do not carry the fields CONTRACT §226 names (n, reopened, self_inflicted), so they were excluded rather than read as zeros. Self-inflicted-fix detection is incomplete on this run, and the contract may have drifted."
+           then "Gate-B passes — \(gb_broken | length) of \(gb_all | length) entries do not carry the fields CONTRACT §226 names (n, reopened), so they were left out of the pass table above rather than rendered as nulls, and the contract may have drifted."
            else empty end),
           # Structural limits. These are true on every run and are stated anyway,
           # because their absence would read as coverage.

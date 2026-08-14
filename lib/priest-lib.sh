@@ -35,6 +35,111 @@ priest_version() {
   printf '%s' "${v:-unknown}"
 }
 
+# Where one adapter's files live: classify.jq, observations.jq, ADAPTER.md.
+#
+# Plugin-neutral on purpose — it resolves a path in priest's own layout and knows
+# nothing about what is inside. The adapter is the only layer allowed to know a
+# particular plugin's state shape, so a command that needs plugin-shaped jq asks
+# for the directory and includes from it rather than spelling the path out at the
+# call site. Fails rather than printing a path that is not there, because the
+# callers hand the result to `jq -L`, where a missing directory degrades into an
+# unhelpful "module not found" instead of naming the real problem.
+priest_adapter_dir() {
+  local name="${1:-auto-task}" d
+  d="$(priest_repo_root)/adapters/$name"
+  [ -d "$d" ] || return 1
+  printf '%s' "$d"
+}
+
+# Resolve an adapter directory AND prove the named jq module inside it actually
+# loads and exports what its callers reference. Prints the directory; the exit
+# code says which thing failed:
+#   1 no such adapter directory   2 no such module
+#   3 the module does not load, or does not export a name a caller references
+#
+# The third check REFERENCES the required names rather than only loading the
+# module, because "it compiles" and "it exports what the callers call" are
+# different claims: a module missing one def loads fine, and the caller then dies
+# inside a per-run jq — which for priest-send is mute, and for priest-analyze is
+# an exit-0 report of nothing. Naming them is what makes the required export set
+# a checked contract rather than a paragraph in ADAPTER.md.
+#
+# WHY THE DIRECTORY CHECK IS NOT ENOUGH. `jq -L <dir> 'include "m";'` resolves at
+# COMPILE time: a missing or broken module is a jq error before a single byte of
+# state is read, and both consumers fail badly at it in different ways.
+# `priest-send` swallows jq's stderr per-run, so it exited 1 printing nothing at
+# all; `priest-analyze` lets the error reach the terminal but still exited 0 with
+# an empty report for a clone holding thirteen real runs. The second is the worse
+# one: an analysis of zero runs where thirteen exist looks like an answer, and it
+# is precisely the "read a stale dashboard as a current one" failure this tool
+# refuses to fail open on.
+#
+# Probing with `-n` runs it against null input, so this costs one process at
+# startup and cannot be confused with a data-dependent error later.
+priest_adapter_module() {
+  local name="${1:?priest_adapter_module needs an adapter name}" \
+        module="${2:?priest_adapter_module needs a module name}" d probe
+  shift 2
+  d="$(priest_adapter_dir "$name")" || return 1
+  [ -f "$d/$module.jq" ] || return 2
+  # Every remaining argument is a def the callers reference. With none given this
+  # degrades to a plain load check.
+  if [ "$#" -eq 0 ]; then
+    probe="include \"$module\"; empty"
+  else
+    # REFERENCED AT TOP LEVEL, not wrapped in a `def`. jq resolves a name only at
+    # a call site, so `def _required: a, b; empty` compiles clean against a module
+    # missing both — the first version of this check was inert for exactly that
+    # reason, and proved it by passing a module with `flags_raised` deleted.
+    # `[ … ] | empty` evaluates the names and discards the result; every export
+    # here is a pure reader with `//` guards, so `-n` (null input) is safe. A
+    # transitively-missing def is caught too: resolving `flags_raised` resolves
+    # its body, which is how a missing `observations_evaluable` surfaces without
+    # being named here.
+    probe="include \"$module\"; [ $(printf '%s, ' "$@" | sed 's/, $//') ] | empty"
+  fi
+  jq -n -L "$d" "$probe" >/dev/null 2>&1 || return 3
+  printf '%s' "$d"
+}
+
+# One definition of "this string is an absence, however a producer here writes it".
+#
+# NOT "however it was written" — that would overclaim. `_ws` below covers ASCII
+# space, tab, LF and CR; the `gsub("\\s")` form it replaced also matched
+# vertical tab, form feed and Unicode whitespace, so an NBSP-padded "unknown"
+# now survives as a value where it used to be nulled. That is a real narrowing,
+# taken deliberately: no producer in this repo writes those (priest-decide
+# writes the bare literal), and the exotic classes are not worth putting a jq
+# build option on the envelope path — see the note above the definition.
+#
+# priest-decide writes the literal "unknown" when it could not locate the plugin;
+# a hand-edited or older row can carry an empty string or a padded one. All of
+# them mean the same thing, and shipping any of them puts a non-version on the
+# dashboard as though it were one. Defined here, in the same shape as
+# $PRIEST_REC_JQ above, because priest-send needs it in TWO jq programs — the
+# decision-log lookup and the envelope — and the guard being applied to only one
+# of a pair of sources is exactly the defect this replaced.
+# NO REGEX, deliberately. `gsub("^\\s+|\\s+$"; "")` was the obvious way to write
+# the trim, and it put a jq-built-with-oniguruma dependency on the ENVELOPE path.
+# Two other regex calls exist in this repo (bin/priest-pending, bin/priest-shadow)
+# so the dependency is not new to priest — what would have been new is where it
+# sat: an undefined `gsub` is a jq COMPILE error, priest-send swallows that jq's
+# stderr per-run, and the send would have exited 1 having printed nothing. That
+# is the exact mute failure the adapter guard was added to eliminate, arriving
+# through a capability nothing checks: `priest_require jq` proves the binary
+# exists, not what it was compiled with, and the module probe cannot see a shell
+# variable. explode/implode are core builtins, so this version needs no build
+# option — and the two older call sites fail loudly, which is why they stay.
+PRIEST_KNOWN_JQ='def known:
+  def _ws: . == 32 or . == 9 or . == 10 or . == 13;
+  if type != "string" then null
+  else ( explode
+         | until(length == 0 or ((.[0] | _ws) | not); .[1:])
+         | until(length == 0 or ((.[-1] | _ws) | not); .[:-1])
+         | implode ) as $t
+       | if $t == "" or $t == "unknown" then null else $t end
+  end;'
+
 priest_die() { printf 'priest: %s\n' "$*" >&2; exit 1; }
 
 priest_require() {

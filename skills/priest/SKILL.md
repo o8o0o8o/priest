@@ -640,6 +640,15 @@ Three things make this an ask, never a default:
   sender: a person typed it, so a failure must surface rather than be swallowed. A
   stale dashboard read as a current one is the failure this prevents.
 
+Two per-run fields in that payload are **derived rather than read**, which is worth
+knowing when you read one back off the dashboard. `flags_raised` counts the abnormality
+clauses that fired — `adapters/auto-task/observations.jq`, the same set `priest-analyze`
+prints — and is **null rather than 0** when no clause could fire, because detectors that
+never had inputs found nothing in a different sense than detectors that looked.
+`plugin_version` / `plugin_commit` fall back to the run's own decision rows, since state
+carries neither on a real run; neither is read from the plugin checkout at send time, so
+a run sent days later is not stamped with a revision it never ran.
+
 If no endpoint is configured, say so in one line and move on — do not offer to
 configure one uninvited.
 

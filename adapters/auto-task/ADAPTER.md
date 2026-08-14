@@ -21,6 +21,68 @@ adapter interface, not a special case for one plugin.
 | 4 | **Classify** — map a stop to a surface class and a route | [`classify.jq`](classify.jq) |
 | 5 | **Record** — where a decision made in a human's place is surfaced back to them | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |
 
+`observations.jq` is listed in the interface block below but is **not a sixth
+obligation** — it is a detail of how obligation 4's adapter answers a reporting
+question. It holds this adapter's abnormality clauses, which read plugin-shaped
+state and are therefore not allowed to live in `bin/` or `lib/`.
+
+**Today both readers require the file, and each checks before it needs it.**
+`priest-analyze` and `priest-send` each run `jq -L <adapter-dir> 'include
+"observations";'`, which is a *compile* step — a missing or broken module fails
+before any state is read. Both resolve it through `priest_adapter_module`, which
+checks the directory, the file, and that the module loads and exports what the
+caller references, then dies naming which of the three failed.
+
+**Where** each checks differs, and deliberately. `priest-analyze` needs the module
+for every invocation, so it checks at startup. `priest-send` needs it only to
+build a run envelope, so it checks on that path alone — `priest-send
+--decisions-only`, and a send with no `--repo`, ship the decision log without an
+adapter at all. That is the flag a person reaches for *when* envelope building is
+broken, and an earlier startup check made it die on the one job it could still do.
+
+The check is not decoration: with only a directory check, an absent module made
+`priest-send` exit 1 printing nothing at all and `priest-analyze` exit 0 printing
+`[]` for a clone holding thirteen real runs — an analysis of nothing, shaped
+exactly like an analysis of a clean slate.
+
+**A second adapter must therefore ship an `observations.jq` that exports all eleven
+definitions**, not just the one the count needs. The readers call them directly:
+
+| export | called by |
+|---|---|
+| `gb_all`, `gb_readable`, `gb_broken` | `priest-analyze` — the Gate-B panel and its two `not_checked` lines |
+| `gb_si_readable`, `gb_si_unreadable` | `priest-analyze` — whether the self-inflicted detector could run, and its own `not_checked` line |
+| `cr_all`, `cr_reopened`, `cr_unreadable` | `priest-analyze` — the Phase-4 round family and its two `not_checked` lines |
+| `observations` | `priest-analyze` — the rendered findings |
+| `flags_raised` | `priest-send` — the envelope's count |
+| `observations_evaluable` | not called directly; `flags_raised` uses it to decide null-versus-count |
+
+Each family comes in a readable/unreadable pair on purpose. "Recorded nothing"
+and "recorded something this cannot read" are different facts about the plugin,
+and a detector that silently skips the second reports a clean bill it never
+earned (R11). Gate B got its pair after a real run wrote an off-contract shape;
+the round family got its own after the convergence clause was found firing on
+entries that never recorded a `reopened` at all.
+
+That check **references** these names — it does not merely load the module — so
+the required set is a checked contract rather than a promise in this paragraph:
+a module that loads but is missing one of them fails at the check instead of
+dropping a single envelope out of the payload with nothing said. Each command
+names the ones it calls (nine for `priest-analyze`, one for `priest-send`);
+`observations_evaluable` is named by neither and does not need to be, because
+resolving `flags_raised` resolves its body too, which is where the eleventh is
+caught. Referencing rather than defining is the load-bearing detail — jq
+resolves a name only at a call site, so wrapping the list in an uninvoked `def`
+compiles clean against a module missing every one of them.
+
+An adapter with no abnormalities named yet still ships all eleven: `observations`
+returning `[]` and `observations_evaluable` returning `false` gives
+`flags_raised: null`, which is the honest reading for a plugin whose failure
+modes nobody has characterised — as opposed to `0`, which would claim someone
+looked. Making an absent module degrade to that instead of failing is a plausible
+future change, but it is not what happens today, and this paragraph describes
+today.
+
 ## Interface, as data
 
 ```
@@ -31,6 +93,7 @@ state_glob       .auto-task/*/STATE.json
 enumerator       hooks/auto-task-resume-list.sh --json   (read-only, exit 0 always)
 yield_field      expected_next_action
 classifier       adapters/auto-task/classify.jq
+detectors        adapters/auto-task/observations.jq
 decision_ledger  state.assumptions[]
 contract         docs/CONTRACT.md
 health           bin/priest-contract-drift
