@@ -122,7 +122,7 @@ draft claims them; only R33 and R34 have landed so far. Full argument in
 | **R42** | **A context gap is raised only with the finding it would have pre-empted, quoted.** A gap inferred from "this would generally have helped" is advice, and advice accumulates faster than it is checked. | `SKILL.md` 2i — unenforced |
 | **R43** | **The retrospective never proposes a route change, a policy key or a loosened gate.** It reports what a run should have been *given*, never what priest should be allowed to *decide*. | `SKILL.md` 2i — unenforced |
 | **R44** | **A work type is assigned from the diff, by the pass that read it, or it is `other`.** Classifying from a branch name is reading `title` by another route. | `SKILL.md` 2i — unenforced |
-| **R45** | **Context the retrospective identifies reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** A dispatcher that seeds the plan it will later judge has no second opinion left to offer. | `SKILL.md` Phase 1 — unenforced |
+| **R45** | **Context the retrospective identifies reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** A dispatcher that seeds the plan it will later judge has no second opinion left to offer. | `tests/prior-art.test.sh` for `bin/priest-prior-art`; otherwise `SKILL.md` Phase 1 — unenforced |
 
 R41 is R3's shape applied to a diagnosis: the dangerous output is not a wrong
 cause but a confident one over counts that cannot support it. Measured over 22

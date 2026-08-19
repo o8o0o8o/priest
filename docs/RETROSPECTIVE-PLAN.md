@@ -71,7 +71,7 @@ near-miss, and the one that matters).
 
 ---
 
-## R2 — `bin/priest-prior-art` · *independent of R0/R1, gated on validation*
+## R2 — `bin/priest-prior-art` · **BUILT**, exit criterion met
 
 The one genuinely new reader. Read-only.
 
@@ -96,6 +96,35 @@ Two things it must do because the input is prose, not a schema:
 
 **Exit:** the `cdc` note is surfaced by the command, and the extraction rate is a
 published number per repo rather than an assumption.
+
+**Met.** `--repo ../monorepo --files apps/sync/src/core/cdc/consumer.ts` surfaces the
+parked epoch note from `fix/cdc-per-channel-resubscribe-liveness` verbatim
+(`drainPendingRecoveries' catch (consumer.ts:1526) delists the entity without
+re-checking the transport epoch…`), alongside 21 others against that one file.
+
+**The published rates, and they are the finding.** Two numbers per repo, because the
+regex is generous and one would hide it — entries yielding a path-shaped token, and
+entries yielding a token that names a file the repo actually tracks:
+
+| repo | entries | token | resolvable | no path at all |
+|---|---|---|---|---|
+| `auto-task-plugin` | 147 | 83.0% | 67.3% | 25 |
+| `monorepo` | 90 | 85.6% | 73.3% | 13 |
+| `gym-tracker` | 71 | 50.7% | **43.7%** | 35 |
+| `priest` | 12 | 75.0% | 58.3% | 3 |
+
+`gym-tracker` is the number that matters: **fewer than half** its parked entries can
+be keyed to a file at all. C1's usefulness is therefore repo-dependent, which is a
+constraint on the R4 proposal rather than a defect in the reader — and it is exactly
+what R39 exists to surface before anyone assumes a rate.
+
+**Two things the build settled that the plan assumed away.** The plugin's enumerator
+does **not** reach `.auto-task-archived/` (measured: 0 of the one archived run in
+`gym-tracker`), so the glob is genuinely needed rather than belt-and-braces. And a
+bare basename is **ambiguous**, not resolvable: `monorepo` holds three files named
+`consumer.ts`, so 21 of the 22 hits above are marked ambiguous with the candidates
+named. Promoting them would hand a planner a hazard from a different module and call
+it prior art.
 
 **Tests:** `tests/prior-art.test.sh` — a followup with a `path.ext:line`
 reference, one with a bare path, one with no path at all (must count as

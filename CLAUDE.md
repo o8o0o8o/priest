@@ -40,7 +40,11 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `bin/priest-rework` reads **Q1** — did a later change modify the lines a run added.
   Content-addressed via blame of the parent, so file overlap is never mistaken for
   rework (**R48**). The independent quality signal the process readings need.
-- `bash tests/run-all.sh` — 655 assertions plus the contract drift check.
+- `bin/priest-prior-art` reads what earlier runs already **parked** about the files you
+  are about to touch — 423 followups across the corpus, 0 reads before this. Its output
+  reaches a run through the plugin's own Phase 1 or through you, **never** through
+  priest's handover (**R45**, enforced by `tests/prior-art.test.sh`).
+- `bash tests/run-all.sh` — 704 assertions plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

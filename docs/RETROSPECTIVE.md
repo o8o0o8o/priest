@@ -139,7 +139,17 @@ plentific         1 run     5
 ```
 
 **No run reads the previous runs' followups for the files it is about to touch.**
-Nothing in the plugin does, and nothing in `priest` does. The `cdc` chain in
+Nothing in the plugin does, and nothing in `priest` did. `bin/priest-prior-art` now
+reads them on demand (**R2 built**) — 22 parked entries key to `cdc/consumer.ts`
+alone — but reading them on demand is not the same as a run being handed them, which
+is what C1 asks for and what only Route A delivers.
+
+Two measured constraints that the plan assumed away, both from actually building it:
+the extraction rate is **repo-dependent and as low as 43.7%** (`gym-tracker`: 35 of 71
+entries name no file at all), and a bare basename is **ambiguous** rather than
+resolvable — `monorepo` holds three files named `consumer.ts`, so 21 of those 22 hits
+carry the candidate list instead of a confident answer. Both belong in the R4
+proposal as limits, not footnotes. The `cdc` chain in
 `USE-CASES.md` §2.2 is the same corpus seen from the quality side: three runs
 reworked `cdc/consumer.ts` in seven days, and the parked notes from each were
 sitting in `.auto-task/` when the next one planned.
