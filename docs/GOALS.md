@@ -103,6 +103,7 @@ simplification, not just a restriction.
 | **D6** | **Cost far past the run's own estimate** | `actuals.tokens_output` / `estimate.tokens_output` (never `tokens_total` — it is cache-dominated) | ✅ Phase 5 — which is when we read it |
 | **D7** | **Cost per unit of change** — output tokens per changed line / per AC satisfied | `actuals.*`, `quality.diff`, `requirements[]` | ✅ Phase 5 |
 | **D7b** | **One skill dominating the spend** — e.g. review burning several × implement | `token-usage.sh` `tokens_by_skill`, read once at the end | ✅ Phase 5 |
+| **D6b** | **The estimator itself being biased** — not one run past its estimate, but a whole cohort's estimates running low or high | `estimate.*` vs `actuals.*` pooled across runs, median per tier and per branch type | ✅ built — `bin/priest-estimator` |
 | **D8** | **Scope drift** — the run ended up doing something other than what was approved | `requirements[].status == "dropped"` count, diff LOC vs plan, loop-rule clause 2 surfaces | 🟡 partial — descopes are live, drift is inferred |
 | **D9** | **Crashed rather than yielded** — the turn ended while state still said `auto-continue` | `expected_next_action`, observed directly when control returns | ✅ — see the note below |
 | **D10** | **Effort tier escalation** — the run needed more than it was scoped for | `effort.history[]` length (this is the ledger's misleadingly-named `escalations`) | ✅ live |
@@ -123,6 +124,30 @@ and no false positives to log.
 `--stale-sec` stays for the two cases that still need it: `priest-shadow` as an
 out-of-session diagnostic, and the unattended cron/CI mode `DESIGN.md` §1 describes.
 Neither is the `/priest` path.
+
+### D6b is the cross-run form, and it is the only signal that learns for free
+
+D6 asks *did this run overshoot its own estimate* and answers it once. D6b asks *is
+the estimate any good in this cohort*, which is a different question and the only one
+that improves anything: a per-run overshoot is history, while a cohort-level bias is a
+statement about the next plan.
+
+It earns its place on this list for one reason that applies to nothing else here.
+Every other cross-run measurement is gated on a label that arrives late or not at all
+— agreement needs a human (**R28**), rework needs a later run to touch the same lines,
+a reversal needs a rejected PR. The estimate is scored by the run's own `actuals` at
+Phase 5, so **the label is free and it arrives on every run.** n grows by one per run
+without anyone doing anything.
+
+What it must never become is a quality reading. `actuals.tokens_*` is disqualified as
+a quality measure in `USE-CASES.md` §2.1 and cost is not worth (**R10**); **R47** is
+that prohibition pointed at this specific number, because this is the number that is
+about to exist in quantity. A ratio says the estimate was low. It says nothing about
+whether the run should have been cheaper.
+
+First reading, 58 runs across 32 clones: output tokens n=30, median **0.90×**;
+duration n=26, median **1.19×**. `light` is n=1 and reports nothing, which is the
+correct output rather than a gap to fill.
 
 ### The mid-run cost gap — dissolved, not solved
 

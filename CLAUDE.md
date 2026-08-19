@@ -34,7 +34,10 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `bin/priest-pending` reports what is blocked on a human. Writes nothing at all.
 - `bin/priest-analyze` reports one run, and now carries the **capture reading (H0)** —
   whether each decision reached *both* ledgers. Two rates, never one (**R46**).
-- `bash tests/run-all.sh` — 493 assertions plus the contract drift check.
+- `bin/priest-estimator` reads how well each run's own cost estimate predicted its
+  own cost, per tier and per branch type, across runs. Self-supervised — the label
+  is the run's own `actuals`, so n grows by one per run with no human (**R47**).
+- `bash tests/run-all.sh` — 585 assertions plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

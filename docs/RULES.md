@@ -146,6 +146,55 @@ on its own merits — and everything else reaches a run because a human chose to
 include it. The route R45 closes is the convenient one, and it fails invisibly:
 a plan seeded by priest still looks independently produced at 2e.
 
+## Calibration — the estimator is the one thing that learns for free
+
+| # | Rule | Checked |
+|---|---|---|
+| **R47** | **A cost ratio is a reading of the *prediction*, never a verdict on the run.** `actual / estimated` says the estimate was low or high. It never says the run was wasteful, and no cell is ranked against another. | `bin/priest-estimator`; `tests/estimator.test.sh` |
+
+R47 exists because this reading is the one that is cheap enough to be run often, and
+therefore the one most likely to be misread. Every other cross-run signal priest
+wants needs something it cannot get for free — agreement needs a human's blind label
+(**R28**), rework needs a later run to touch the same lines, a reversal needs someone
+to reject a PR. A run's cost estimate is different in kind: the run writes
+`estimate.tokens_output` at plan time and `actuals.tokens_breakdown.output` at Phase
+5, so **the prediction gets its own ground truth inside one run, with no human
+involved.** n grows by one per run at no cost, which is true of nothing else here.
+
+That cheapness is the hazard. A table of ratios reads as a leaderboard the moment
+one cell is called bad, and the run that looks worst on it is frequently the one that
+did the most useful work — `GOALS.md` says value is not measurable from run state and
+`USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` as a quality measure outright.
+**R10** already forbids reading a cost proxy as worth; R47 is the same prohibition
+pointed at the specific number this reader produces, because that number is about to
+exist in quantity.
+
+The distinction R47 turns on, stated so it is not re-litigated: calibrating a
+prediction against its own outcome makes **no claim about the work**. "The estimate in
+this cell runs 1.2× low, n=19" is a fact about the estimator. "This run was
+expensive" is a value direction, and there is no evidence for it anywhere in run
+state. The first is reportable; the second is not, and the reader is tested for the
+vocabulary of the second.
+
+Two arithmetic consequences, both already rules and both load-bearing here:
+
+- **Median, never mean** (**R8**'s spirit). The ratio is right-skewed — observed 0.19
+  to 8.52 — and one long run carries a mean. No statistic at all below n=5, and the
+  floor is a floor rather than a caveat printed beside an under-powered number.
+- **n counts predictions, not branches.** `auto-task` keeps earlier attempts as
+  `prev-run-<date>/STATE.json`, and each carried its own estimate, so one hard branch
+  can contribute several readings to a cell. Deduping on `(repo, branch)` would throw
+  four of the five live `cdc-per-channel-resubscribe-liveness` attempts away; the key
+  is the figures themselves, which collapses one run seen twice and keeps two attempts
+  that differ. Where n exceeds the branch count the report says so.
+
+One thing R47 does **not** license: comparing a cell before and after a plugin
+release. Every reading pools runs across plugin versions, and `auto-task` changes
+faster than this evidence accumulates — a cross-revision comparison measures two
+plugins at once. `RETROSPECTIVE.md` §7.4 makes the same point about
+`required_after_r1`, and the reader reports the limitation rather than working around
+it.
+
 ## Capture — the decision has to reach the log
 
 | # | Rule | Checked |

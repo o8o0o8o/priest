@@ -21,6 +21,7 @@ Then, out of band:
 ```bash
 priest-pending --repo <clone>   # what is blocked on you right now
 priest-analyze --repo <clone>   # what happened, and what was decided without you
+priest-estimator --repo <clone> # how well each run's own cost estimate predicted itself
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
 priest-label --next             # label one decision blind, from the inputs priest had
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
