@@ -401,10 +401,22 @@ genuinely is not a surface — you answered a question the workflow never asked 
 a gate — that is a sign it belongs in the Phase 3 report rather than in the
 ledger.
 
-*Nothing yet reports an off-vocabulary kind automatically.* That check, and the
-capture-rate reading it belongs with, were descoped from the run that introduced
-this section — see `docs/RULES.md` R33 — because they require settling which
-population each of the two ledgers describes, and that question is not settled.
+**Both are now reported, per run, by `priest-analyze`** — the off-vocabulary kind
+by name, and the capture rate it belongs with. `docs/RULES.md` **R46** is the
+settlement that unblocked them: the two ledgers describe different populations, so
+there are two rates rather than one, and the three excluded buckets are each
+counted where they were excluded instead of quietly leaving a denominator.
+
+Read it after a run and you get the answer to *did the decisions I made actually
+reach both places*:
+
+```bash
+bin/priest-analyze --repo <clone> --run <branch>   # the CAPTURE (H0) section
+```
+
+`capture` below 100% means a decision you made is lost to calibration for good —
+the fix is this step, at the surface. `disclosure` below 100% means you logged a
+call the human at the merge gate cannot see — the fix is the resume directive.
 
 Also log it for calibration — **before you resume, never after.**
 
@@ -547,6 +559,66 @@ The one thing you may not do is soften it. If the review says the diff does not
 deliver the ask, that sentence reaches the user intact, whatever the policy does
 next (**R24**).
 
+### 2i. The retrospective — why the loop ran as long as it did
+
+[`docs/RETROSPECTIVE.md`](../../docs/RETROSPECTIVE.md). 2h asks *is this the work
+that was asked for*. 2i asks the only question left: **what did nobody know at
+Phase 1 that the review had to discover one round at a time.**
+
+**When — once per run**, immediately after 2h at whichever surface 2h fired on,
+**or** at the loop-budget cap, which is the other way a run ends and the one
+where the cause matters most. If 2h has not run, 2i does not either — it reads
+2h's verdict as an input.
+
+**What it reads.** Nothing new is fetched. `gates.code_review.rounds[]` (`n`,
+`required`, `blockers`, `reopened`, `files`), `gates.gate_b.passes[].self_inflicted`,
+`followups[]`, `gates.code_review.deferred[]`, `requirements[].status`, the TRACE
+entries for the review phase, and 2h's verdict. **It does not re-read the diff.**
+A third read of the diff is a third review; this is an analysis of the loop.
+
+**What it produces** — the six fields in `RETROSPECTIVE.md` §6: `work_type`,
+`cohort`, `rounds`, `loop_cause`, `context_gaps`, `confidence`. All nullable, and
+`loop_cause: "not-determinable"` is a first-class answer. A run that recorded
+counts and no prose cannot be diagnosed from counts, and the guess is worse than
+the gap.
+
+Measured across 22 runs with recorded rounds: **82% of required findings are
+`reopened`** and **63% are raised after round 1**. The default hypothesis is
+therefore *fix-induced*, not *original-defect* — but it is a hypothesis, and 2i
+names the evidence it read for this run or says it had none.
+
+**Who produces the judgment fields.** Not a new subagent. `work_type` and
+`loop_cause` come back as a structured block from the **2h reviewer**, which has
+already read the ask and the diff, in a fresh context, on a different model —
+and is the only reader with no stake in the loop it is explaining. **R44** wants
+the work type assigned by the pass that read the diff; this is that pass. The
+counts are joined from `bin/priest-send`'s run envelope, which already carries
+every one of them.
+
+**Where the context goes** (**R45**). Into the plugin's own Phase 1, or into the
+human's hands, and never into your handover. C1 — prior-run followups for the
+blast radius — belongs in `auto-task` itself, reading its own `.auto-task/`
+directory; what you contribute is the evidence for that proposal, not the code.
+Everything else is printed as a paste-ready block the user may choose to include
+in the next task. Seeding a plan you will later judge at 2e leaves no second
+opinion in the system, and nothing downstream can tell that one was lost.
+
+**Four things it may not do:**
+
+- **Never a count without a cause** (**R41**). "Ten rounds" is the observation.
+- **Never a context gap without the finding it would have pre-empted, quoted**
+  (**R42**).
+- **Never a route change, a policy key or a loosened gate** (**R43**). It reports
+  what the run should have been *given*, never what `priest` may *decide*.
+- **Never a work type guessed from the branch name** (**R44**) — `other` is the
+  honest value. Assigning it from `title` is the read `CONTRACT.md` forbids,
+  arriving by a different door.
+
+**Where it goes.** Phase 3's report, between *Where it stalled* and
+*Plugin-level observations*. It is the explanation of the first and the evidence
+for the second. It never enters an escalation payload: it is about a run that
+already happened, and has nothing to tell someone deciding whether to merge it.
+
 ## Phase 3 — Analysis (suggest only)
 
 When the run reaches a terminal state, report:
@@ -567,10 +639,16 @@ Then present, in this order:
    they get to see all of it in one place. Never omitted; prints `none` when empty
    (**R4**).
 4. **Where it stalled** — surfaces hit, loops spent, rounds that found nothing new.
-5. **Plugin-level observations** — patterns that look like a defect in the *plugin*
+5. **The retrospective** (2i) — `work_type`, the cohort, the round arithmetic, the
+   `loop_cause`, and the context gaps with the finding each would have pre-empted
+   quoted (**R41**, **R42**). If 2i has not run by now, run it here. It proposes no
+   route change and no policy key (**R43**); what it proposes is context a future
+   run should be *handed*, which reaches a run only as a directive or as a change
+   argued on the plugin's own merits.
+6. **Plugin-level observations** — patterns that look like a defect in the *plugin*
    rather than in this task. Each names the failure it prevents (**R20**) and
    carries an own-merits label (GOALS §E). One run is a hypothesis (**R12**).
-6. **Not checked** — what this report did not examine, including what no field can
+7. **Not checked** — what this report did not examine, including what no field can
    answer (**R3**). Its absence would read as coverage. `priest-analyze` still does
    not read the diff and still says so; 2h is the pass that does, and the two
    sections are not interchangeable.

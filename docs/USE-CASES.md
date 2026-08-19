@@ -1,0 +1,542 @@
+# Use cases — buying autonomy without spending quality
+
+**DRAFT — for review.** The end goal is **more autonomy at no cost to quality**.
+This document states that as something checkable, names the measure that plays the
+role of "quality", and specifies the mechanism without which the claim is
+unfalsifiable.
+
+Read [`GOALS.md`](GOALS.md) and [`DESIGN.md`](DESIGN.md) §3 first. Nothing here
+loosens a route on its own; it specifies what would have to be *true* before one
+ever loosens.
+
+**Sample.** Every number below comes from **36 real `STATE.json` files across 10
+clones**, read 2026-08-13; 33 carry a scoreable `effort` block. Per **R8**, no
+threshold is asserted without the count printed beside it.
+
+---
+
+## 1. The objective, stated so it can fail
+
+> **maximise A** (autonomy) **subject to Q** (quality) **not degrading.**
+
+Three consequences follow immediately, and each one is a thing this repo does not
+have yet:
+
+1. **Q must be measurable from outside the run.** Every process signal a run
+   produces — gate booleans, round counts, loop counts, token spend — is a signal
+   `priest`'s own decisions move. Maximising A while measuring Q with those is
+   Goodhart's law with extra steps: approve more plans, pass more gates, read it as
+   quality. §2.
+2. **Q needs a baseline, which means a control group.** "Not degrading" is a
+   comparison against runs a *human* gated. A cell where `priest` answers 100% of
+   the gates has no counterfactual, and its quality can never be contradicted by
+   evidence again. §3.
+3. **A is not one thing.** Some autonomy costs no quality risk at all, and it is
+   most of what is available. Buying that first is not a shortcut, it is the
+   correct order. §4.
+
+The failure this document exists to prevent is not "priest decides something
+wrong". It is **"priest decides more and more, and nothing in the system is capable
+of noticing that it got worse."**
+
+---
+
+## 2. Q — quality, measured where `priest` cannot reach
+
+### 2.1 What is forbidden as a quality measure
+
+`GOALS.md` already says value is not measurable from run state, and the same logic
+disqualifies most of what a run records. Explicitly out:
+
+| Not a quality measure | Why |
+|---|---|
+| `gates.*.passed` | `priest` approves the plan those gates are written against |
+| `gates.code_review.rounds[]`, `iteration.*` | fewer rounds is as easily *less scrutiny* as *better work* |
+| `actuals.tokens_*`, `duration_min` | cost, and **R10** already forbids naming a cost proxy as value |
+| `quality.*` | assembled by the run, at Phase 5, about itself |
+| terminal state `done` | the loop stopping is not the work being right — **G3** |
+
+Every one of these moves in the flattering direction when autonomy rises. That is
+the definition of a metric you must not optimise against.
+
+### 2.2 The four signals that survive
+
+| | Signal | Source | Latency | Independent of `priest`? |
+|---|---|---|---|---|
+| **Q1** | **Rework** — a later run modifies lines this run added | git, content-addressed | days–weeks | ✅ fully |
+| **Q2** | **Human reversal** — PR changes-requested, merge-gate rejection, revert | `gh`, git | days | ✅ fully |
+| **Q3** | **The G7 verdict** — does the diff deliver the ask | the final review (`SKILL.md` 2h) | immediate | 🟡 same model family, fresh context |
+| **Q4** | **Verification floor** — `test-coverage = 2` on touched code | `dimensions[]` | immediate | ✅ — a run property, not an outcome |
+
+**Q1 is the load-bearing one**, and it is already visible in the corpus. Seven
+`cdc-*` runs in `monorepo` over eight days:
+
+```
+Aug 5   fix/re-enable-reconciliation-backstop     index.ts, scheduler/*
+Aug 6   fix/cdc-gap-event-handling                cdc/consumer.ts, queue/consumer.ts, change-type.ts
+Aug 12  fix/cdc-retry-chain-rearm-on-reconnect    cdc/consumer.ts             ← 2nd
+Aug 13  fix/cdc-per-channel-resubscribe-liveness  cdc/consumer.ts, index.ts   ← 3rd
+```
+
+`apps/sync/src/core/cdc/consumer.ts` was reworked by **three separate runs in seven
+days**; `apps/sync/src/index.ts` by two. Every one of those runs passed all of its
+own gates. No process metric available inside any of them says anything is wrong,
+because from inside each run, nothing was.
+
+**Rework is not the same as decomposition**, and the separator is not a heuristic:
+did the later run modify lines the earlier run *added*? That is exactly the
+content-addressed attribution `gates.gate_b.passes[].fixed_lines` already performs
+for `self_inflicted`, applied across runs instead of across passes. The plugin
+proved the technique; `priest` reuses it and asks for no field (Rule 0 clean).
+
+**Q4 is different in kind and belongs anyway.** It is not an outcome — it is the
+observation that a run's gates *could not have failed*. A run with no test coverage
+on touched code that passes self-verify, Gate A, code-review and Gate B has cleared
+four gates against evidence with no failure mode. `GOALS.md`'s **G1**, **G3** and
+**G4** are all void in that cell, so it is not a run whose clean record means
+anything.
+
+> **R29** — Quality is never measured from a signal `priest`'s own decisions
+> influence. A quality reading assembled by the run, about the run, is a process
+> reading wearing a quality label.
+
+### 2.3 What Q cannot do
+
+Q1 and Q2 arrive **after** the decision, by weeks in the worst case. They cannot
+gate a run. They can only gate a *policy* — which is the correct granularity
+anyway, and is why §5's promotion ladder is the only place autonomy ever changes.
+
+---
+
+## 3. The control group — the part that makes the claim falsifiable
+
+"Autonomy did not cost quality" is a comparison between two populations:
+
+```
+Q( gates priest decided )   vs   Q( gates a human decided )   — same cohort
+```
+
+If a promoted cell is answered by `priest` every time, the right-hand side stops
+being produced. From that moment the claim is not *supported* — it is
+*unfalsifiable*, which is worse than unsupported, because it still reads as
+evidence.
+
+> **R30** — A promoted cell **permanently** escalates a random hold-out fraction
+> (default 20%, chosen at random and never by risk). Autonomy with no control group
+> is reverted, not argued about.
+
+Three things this buys beyond the comparison, which is what makes 20% cheap rather
+than a tax:
+
+- **A genuinely blind label.** `SKILL.md` 2d requires forwarding `priest`'s
+  recommendation so an escalation is answerable from a phone — which anchors the
+  human, and anchoring is what **R28** exists to prevent. A hold-out escalation is
+  raised *without* the recommendation, so it is the one label formed from the same
+  inputs `priest` had and nothing else.
+- **Drift detection on the plugin.** A cell can degrade because `auto-task`
+  changed, not because `priest` did. The hold-out is measured under the same plugin
+  version, so the comparison survives a plugin release.
+- **A demotion trigger that needs no argument.** Q(auto) worse than Q(hold-out) by
+  more than ε, at sufficient n, demotes the cell. Mechanical, and therefore not
+  subject to **R24**'s failure mode.
+
+**Random, not risk-weighted.** A hold-out chosen by "the ones that look riskier"
+measures a different population than the one it is the control for, and would
+report `priest` as better than it is on exactly the cell where that matters.
+
+---
+
+## 4. A — three tiers, and only one costs anything
+
+This is the part that answers the goal directly. Autonomy is not a single dial.
+
+| | Tier | Mechanism | Quality risk | Available in the corpus |
+|---|---|---|---|---|
+| **1** | **Free** | fix a *blind spot* — `priest` could always have answered correctly and merely could not read the signal | **none** | 3 undecomposable disclaimers (§5.2) |
+| **2** | **Cheap** | remove the gate entirely — a standing policy on a **reversible** surface. No decision is made, so none can be made wrong | **none**, bounded by reversibility | `push` on 28 pr-landing runs; docs + release asks |
+| **3** | **Expensive** | promote a judgment cell — `priest` decides where a human used to | **real** — requires §3's hold-out and §2's Q | 17 of 33 plan gates at grade G0/G1 |
+
+**Most of the available autonomy is in tiers 1 and 2, and neither trades quality.**
+Tier 2 feels like cheating and is not: a gate never presented cannot be answered
+wrong. Reversibility is the entire bound, which is why the merge gate has no policy
+key and never will (**L1**) — that boundary is already correct and this document
+does not touch it.
+
+Because the tiers are different in kind, the metric must not add them up:
+
+> **R31** — Autonomy is reported split — **gates avoided** (tiers 1–2) versus
+> **gates decided** (tier 3). One number hides which kind was bought, and they have
+> opposite risk profiles.
+
+### 4.1 The constitutional floor
+
+Some contact never goes away, and knowing its size stops the floor from reading as
+failure. Measured across 36 runs:
+
+```
+merge gate required          2
+clarify forwarded pending    0
+unresolved INCONCLUSIVE AC   1
+runs with ANY of the above   3 of 36  =  8%
+```
+
+**8% is the target, not 0%.** A report that shows human contact falling below the
+constitutional floor is reporting a bug — something delegable was delegated that
+should not have been.
+
+---
+
+## 5. Ranking the expensive tier
+
+Tier 3 is the only one that needs a queue, because it is the only one where the
+order changes the risk taken.
+
+### 5.1 Cause — why did this escalate?
+
+Stamped when the escalation is raised, never reconstructed afterwards.
+
+| Cause | Meaning | Fixed by | Tier |
+|---|---|---|---|
+| **constitutional** | never delegable — **L1**/**L2** | nothing, ever | — |
+| **blind** | `priest` could not *read* the signal | a better read | 1 (free) |
+| **unproven** | `priest` could have answered; it has not earned it | measurement | 3 (expensive) |
+
+Keeping these apart is load-bearing, because to the person being interrupted a
+blind escalation and an unproven one are identical, and their fixes are opposite.
+
+> **R35** — A blind escalation is never resolved by promotion. It names a field;
+> the fix is a read. Granting autonomy to cover a blind spot buys the appearance of
+> coverage with none of the evidence.
+
+> **R34** — Cause is stamped at the moment the escalation is raised. A cause
+> assigned later is the escalation explaining itself after seeing the outcome.
+
+### 5.2 The blind spots that exist today
+
+`phase-1-preamble.md:508` specifies one shape for the disclaimer record. Across 33
+runs it arrives as **four**:
+
+| Shape | n | `clause_disclaimer` today |
+|---|---|---|
+| `dimensions[]` + `triggers[]` | 16 | fires ✅ |
+| `triggers[]` only | 1 | fires ✅ |
+| `result: "required…"`, no triggers, no dimensions | **3** | **silent** ❌ |
+| `result: "not-required"` | 10 | correctly quiet ✅ |
+| entry absent | 3 | caught by `plan_assembled` ✅ |
+
+The third row is a measured fail-open: the rule reads `(.triggers // []) | length`,
+so a run that declared a disclaimer **required** and recorded why in the `result`
+string is judged by `priest` alone. One of the three is
+`consumer-web fix/payload-hostname-resolution`, whose result reads
+`"required (external-integration=2, production-blast=2)"` — two dimensions at
+maximum, including the one covering auth, payments, data integrity and
+multi-tenancy.
+
+Neither backstop catches it, and neither catches anything else either:
+
+```
+clause_heavy fires on runs clause_disclaimer misses : 0
+clause_merge fires on runs clause_disclaimer misses : 0
+```
+
+Both are subsumed by construction: a disclaimer is REQUIRED when `tier == "heavy"`
+**or** `risk >= 5` **or** any dimension is 2 (`phase-1-preamble.md:488`), while
+`risk_gate_threshold` defaults to `6` (`settings.sh:94`) and heavy means
+`max(D,R) >= 6`. Keep them — they are cheap insurance against a run that fails to
+write its own disclaimer — but they insure against nothing today, because the
+failure they would need to catch is precisely the one they miss.
+
+The read becomes a ladder, and its last rung is the fix:
+
+```
+1. dimensions[] non-empty     → normalise; an unknown name ⇒ escalate      (16)
+2. triggers[] non-empty       → declared, dimensions unknown ⇒ escalate     (1)
+3. result matches ^required   → declared, dimensions unknown ⇒ escalate     (3)   ← the fix
+4. result == "not-required"   → clean                                      (10)
+5. no entry                   → plan not assembled; upstream branch owns it  (3)
+```
+
+> **R36** — A risk declaration `priest` cannot decompose escalates. "The run said a
+> disclaimer was required and did not say why" is the least safe reading available,
+> not a missing value to default past.
+
+**The dimension vocabulary is unnormalised** — written by a model, so it clusters
+rather than enumerates. Observed, lowercased:
+
+```
+9x external integration   6x test coverage    5x production blast
+3x tier                   1x reversibility    1x reversibility(data)
+1x reversibility/rollback 1x rollback         1x test-coverage
+1x difficulty/breadth     1x reversibility-residue(additive column)
+```
+
+Four canonical dimensions, plus a `tier`/`difficulty` pseudo-dimension that merely
+restates `effort.tier`. Normalisation is a substring map whose **fall-through is
+the point**: anything unrecognised escalates. `reversibility-residue(additive
+column)` is why — a name that looks like a dimension and is not one is exactly
+where guessing is worst.
+
+### 5.3 Grade — how unproven cells are ranked
+
+The grade does not decide anything. It is the queue order for tier 3, and the
+disqualifier for cells that never enter the queue at all.
+
+Computed **max-of-axes**, following the reversibility × blast-radius × stakes
+grading the agent-safety literature converged on. The highest axis sets the grade;
+an average lets two moderate risks cancel a severe one, which is the same
+arithmetic **R5** forbids in the report.
+
+| Grade | Set by | Promotable? | n | % |
+|---|---|---|---|---|
+| **G0** | no disclaimer, tier ≤ standard, risk ≤ 2 | yes — first in the queue | 11 | 33% |
+| **G1** | tier heavy, or risk 3–4, no dimension at 2 | yes — after G0 | 6 | 18% |
+| **G2** | `external-integration` or `test-coverage` at 2 | **no** | 6 | 18% |
+| **G3** | `reversibility` or `production-blast` at 2; risk ≥ threshold; or an undecomposable declaration | **never** | 10 | 30% |
+
+Escalate 16 / judge 17 on n=33 — the same split the current rule produces (18/16).
+That is deliberate. This is not a stricter rule, it is a **legible** one: it catches
+the three fail-opens, and every escalation now names the axis that caused it.
+
+> **R37** — The grade is the maximum over axes. No clause may average, sum, or
+> offset one axis against another.
+
+**Why `test-coverage = 2` disqualifies (G2).** It does not make the change riskier;
+it makes the run's own gates meaningless — Q4. Promoting a cell whose runs cannot
+produce a failing gate is promoting on evidence that cannot exist.
+
+**Why `reversibility` and `production-blast` disqualify permanently (G3).** They
+are the two axes where a wrong answer cannot be walked back by the person who would
+have caught it. Same argument as **L1**, one gate earlier, same treatment: not a
+later step, never.
+
+### 5.4 Feedback latency — the second disqualifier
+
+n is small (36 runs, 6 dispatched), so power to detect a Q regression is poor. The
+standard response is "promote the lowest-risk cells". The better response is
+**promote where the quality signal arrives fastest**.
+
+A docs or config change's Q1 is knowable in days. An external-integration change's
+may not surface for a quarter — so promoting it means running blind between
+promotion reviews no matter how low its risk reads. Latency is an axis independent
+of risk, and it happens to correlate with reversibility, which is why the G3
+dimensions are disqualified twice rather than once.
+
+> **R32** — A cell is promotable only if its quality signal arrives faster than the
+> interval at which promotion is reviewed. Otherwise the system is flying blind
+> between reviews and calling it evidence.
+
+### 5.5 Cohorts — the unit a promotion applies to
+
+```
+cohort = type × domain × tier × risk-band
+```
+
+| Axis | Values | From | Available |
+|---|---|---|---|
+| `type` | feat · fix · chore · docs · refactor · deps · cleanup | branch prefix — the plugin's own vocabulary (`settings.sh:126-132`) | 36/36 |
+| `domain` | repo-defined | `git diff --name-only <base>`, at analysis | 🟡 unbuilt |
+| `tier` | light · standard · heavy | `effort.tier` | 33/36 |
+| `risk-band` | 0–2 · 3–4 · 5+ | `effort.risk` | 34/36 |
+
+Observed: `fix 21 · chore 5 · feat 5 · feature 3 · cleanup 1 · docs 1` —
+**`feat` and `feature` are one type spelled two ways**, so normalise on read or the
+cohort halves and neither half reaches n. And **58% of the corpus is `fix`**, so any
+aggregate agreement number is really a statement about fixes.
+
+`domain` is **not** derivable from state: `gates.code_review.rounds[].files` looks
+right and is populated on 2 of 33 runs. It comes from the diff at analysis time, or
+it is reported `null`.
+
+> **R38** — A cohort axis never routes. `type` and `domain` may gate the
+> *promotion* of a cell; they may not be read at a gate. `CONTRACT.md`'s rule
+> against branching on `title` and `classify.jq`'s structured-state-only rule are
+> both load-bearing here.
+
+> **R40** — A cell moves one step at a time, in one cohort at a time, and the
+> promotion records the sample that justified it. A promotion with no recorded n is
+> reverted, not debated.
+
+---
+
+## 6. Metrics
+
+### 6.1 Autonomy
+
+| # | Metric | Definition | Today |
+|---|---|---|---|
+| **A1** | **Gates avoided** | gates never presented, via policy or a closed blind spot | unmeasured |
+| **A2** | **Gates decided** | gates presented and answered by `priest` | unmeasured |
+| **A3** | **Human contact rate** | runs with ≥1 escalation ÷ runs | unmeasured; floor **8%** |
+
+### 6.2 Quality — the constraint
+
+| # | Metric | Definition | Today |
+|---|---|---|---|
+| **Q1** | **Rework rate** | runs whose added lines a later run modified, within N days | detector unbuilt; validation case is the `cdc` chain |
+| **Q2** | **Reversal rate** | changes-requested / merge-gate rejection / revert ÷ landed runs | unmeasured |
+| **Q3** | **G7 negative rate** | final reviews finding the diff does not deliver the ask | unmeasured — the review is built, the tally is not |
+| **Q4** | **Void-floor rate** | runs with `test-coverage = 2` ÷ runs | 7 of 33 = **21%** |
+| **ΔQ** | **The constraint itself** | Q(auto) − Q(hold-out), per cell | requires §3 |
+
+### 6.3 Instrument health — whether any of the above exists
+
+| # | Metric | Definition | Today |
+|---|---|---|---|
+| **H0a** | **Ledger capture** | in-vocabulary `dispatcher-*` entries priest also logged ÷ those entries | reported per run by `priest-analyze`; **0 / 18** at the last corpus read |
+| **H0b** | **Ledger disclosure** | decisions priest logged that the run also discloses ÷ decisions priest logged | reported per run; **n/a** — no `act`-mode row on record yet |
+| **H1** | **Readability** | per routed field, runs writing it in the expected shape | disclaimer **30/33 = 91%** |
+| **H2** | **Cause mix** | constitutional / blind / unproven | unmeasured |
+| **H3** | **Hold-out integrity** | hold-out escalations actually raised ÷ expected | n/a until §3 |
+
+**H0 was one number and had to become two** (**R46**). The definition above used
+to read *rows in `decisions.jsonl` ÷ `dispatcher-* entries`*, and that ratio is
+wrong in a way that shows: the two ledgers describe different populations — an
+escalation, a park and a held push are all decisions that never resume a run, so
+they cannot appear in the denominator — and it read **above 100%** on ordinary
+runs. The split is not a refinement of the same reading; a capture miss and a
+disclosure miss have opposite fixes, and one averaged number has none. `RULES.md`
+R46 carries the settlement and the three excluded buckets.
+
+**H0a is the meta-metric, and it reads zero.** Six runs in the corpus were driven by
+`priest` and carry **18 `dispatcher-*` assumptions**; `decisions.jsonl` holds 5
+rows, none with a verdict, none labelled. `SKILL.md` 2f was written to fix exactly
+this, and cites a run that decided at eight surfaces and logged none — that run is
+`fix/payload-hostname-resolution`, still in the corpus with 8 dispatcher entries.
+The fix exists as prose. The capture rate is still zero.
+
+Every other metric on this page is `unmeasured` *because* H0a is zero. What changed
+is that it is now a **reading** rather than an assertion — `priest-analyze` prints
+it per run, so the next dispatched run either moves it or shows exactly which
+surface lost the row.
+
+The dispatcher kinds are also freeform — `dispatcher-judgment-call-1`,
+`dispatcher-commit-reference`, `dispatcher-state-write-correction` — none of which
+is a surface name. So even the run-side ledger cannot be sliced by surface.
+
+> **R33** — Every decision, **including every escalation**, records the answer
+> `priest` would have given. An escalation with no recorded would-be answer is a
+> lost measurement and is counted as one. `DESIGN.md` §5 specifies this; nothing
+> implements it.
+
+> **R39** — Every field the classifier routes on has a published readability rate.
+> A rule whose field drops below 95% is reported as *degraded* before it is tuned:
+> a detector that stopped firing is indistinguishable from a clean run unless
+> something counts the difference.
+
+---
+
+## 7. Traceability — what a decision row must carry
+
+`lib/schema/decisions.schema.json`, additive, all nullable so existing rows stay
+valid:
+
+```json
+"verdict":      "approve|reject|descope|answer|escalate|park",   // now required on EVERY row
+"cause":        "constitutional|blind|unproven",
+"grade":        "G0|G1|G2|G3",
+"grade_by":     ["the axis that set it"],
+"dimensions":   ["normalised|UNKNOWN:<raw>"],
+"read_path":    "dimensions|triggers|result|clean|absent",
+"cohort":       { "type": "…", "domain": "…|null", "tier": "…", "risk_band": "…" },
+"holdout":      true,
+"rule_version": "<semver of the routing rule>"
+```
+
+`rule_version` is separate from `priest_version` for the reason `priest_version`
+exists at all: rows written under one routing rule mean something different under
+the next, and a rate computed across the boundary measures two rules at once.
+`--stats` already special-cases pre-exception-rule plan-gate rows; this makes that
+general.
+
+`read_path` makes **H1** computable without re-reading every state file.
+`grade_by` makes an escalation answerable — *"this plan declares an
+external-integration risk"* rather than *"priest escalated"*. `holdout` is what
+keeps the control group's rows separable from the promoted ones, without which §3
+is a comment.
+
+---
+
+## 8. Plan
+
+Ordered by what unblocks what, not by ambition. **Steps 0–3 add no deciding
+power** — they are capture, free autonomy, cheap autonomy and instrumentation — so
+none is gated on `ROADMAP.md` Step 1's exit criterion. Step 4 is, and hard.
+
+### Step 0 — Capture · *blocks everything*
+
+`priest-decide` fires at **every** surface, escalations included, with `--verdict`
+and `--cause` required. `priest-analyze` diffs `dispatcher-*` entries in state
+against rows in the log and reports the miss as a number. Normalise the dispatcher
+kinds to surface names.
+
+**Exit:** H0a ≥ 95% **and** H0b ≥ 95% on the next three dispatched runs, read from
+`priest-analyze`'s CAPTURE section. Both, because one of them being high is how a
+half-captured corpus looks complete.
+
+### Step 1 — Free autonomy · *no quality exposure*
+
+The §5.2 read ladder and the normalised dimension vocabulary with an escalating
+fall-through. A blind-spot ledger, so each future one is a work item rather than a
+mood. Fixture per read-path shape, both directions, plus max-of-axes (**R37**) and
+unknown-dimension (**R36**).
+
+**Exit:** the three fail-open runs escalate; H1 for the disclaimer rises above 95%
+or the ladder is wrong.
+
+### Step 2 — Cheap autonomy · *no quality exposure*
+
+Audit which reversible surfaces still resolve to `ask`, and surface the one command
+per repo. `push` alone is one gate per run on 28 of 36. **No new policy key for any
+irreversible surface, ever.**
+
+**Exit:** A1 is a real number.
+
+### Step 3 — The quality instrument
+
+Q1 from git, content-addressed across runs. Q3 from the G7 verdict already being
+produced. Q4 from `dimensions[]`. Backfill Q1 over the corpus — **per R21 the
+detector must find the `cdc` chain before it is trusted**, and "the command ran
+without error" is not validation.
+
+**Exit:** Q1 reproduces the `cdc` cluster; Q1/Q3/Q4 have baselines with named
+samples.
+
+### Step 4 — Promotion, with the hold-out
+
+`policy/gate-matrix.json`, versioned, holding the per-cell route and the hold-out
+fraction. Every change records the n, the agreement, and the ΔQ that justified it.
+Demotion is automatic.
+
+**Entry:** `ROADMAP.md` Step 1's exit criterion met, **and** for the cell in
+question: grade ≤ G1, Q baseline exists, feedback latency < review interval,
+hold-out wired. Not before, and never a whole column at once.
+
+### The sequencing problem, said out loud
+
+`priest-shadow` writes `snapshot: null` on every row (`priest-shadow:229,280`) and
+`priest-label --next` selects only rows with a snapshot, because **R28** says a row
+with no gate-time snapshot has no blind view. **Polling cannot produce labels.**
+Only dispatched runs calling `priest-decide --snapshot` can. Steps 0–3 are worth
+doing regardless because they are about the rule and the instrument, not the
+corpus — but Step 4 waits on runs actually being driven, and `--stats` will read
+`not met` until they are. That is a supply problem, not a design gap, and it should
+not be diagnosed as one again.
+
+---
+
+## 9. What this does not do
+
+- **It does not raise autonomy.** Steps 0–3 are capture, reads, policy and
+  instruments. The only behaviour changes are three cells escalating that used to be
+  judged.
+- **It cannot detect a cell where you are consistently wrong.** Agreement measures
+  whether `priest` answered as you would. If a cohort's human answers are the
+  problem, promotion proceeds happily. Only Q1/Q2 push back, and slowly.
+- **It has no reading on `domain`**, and 2-of-33 is not a basis for one. The axis is
+  specified so it can be filled in, and reported `null` until it is.
+- **It does not survive the plugin dropping a field.** Every axis except surface
+  reversibility is a value `auto-task` chooses to record, and Rule 0 forbids asking
+  for one. **H1** is the instrument that would notice — not a mitigation.
+- **It does not make Q fast.** Q1 and Q2 arrive in days to weeks. Nothing here gates
+  a run on quality; it gates a *policy*, which is the only granularity the signal
+  supports.

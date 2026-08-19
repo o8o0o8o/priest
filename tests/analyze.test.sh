@@ -207,5 +207,217 @@ SUM_AFTER="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | so
 if [ "$SUM_AFTER" = "$SUM_BEFORE" ]; then ok "analyze is read-only (clone byte-identical)"
 else bad "analyze modified the target clone"; fi
 
+
+# --- H0: the capture reading -----------------------------------------------
+#
+# The reading that was descoped once already, and the reason it was descoped is
+# the thing these tests hold: the two ledgers describe different populations, and
+# a ratio taken across them read above 100% on ordinary runs (docs/RULES.md R46).
+#
+# One fixture carries every exclusion at once, because the failure mode is a
+# denominator quietly absorbing the wrong bucket — and that is only visible when
+# all three buckets are present together.
+mk "feat/capture" '{
+  "branch":"feat/capture","phase":"done","title":"capture fixture","effort":{"tier":"standard"},
+  "expected_next_action":null,
+  "estimate":{},"actuals":{},"followups":[],"requirements":[],
+  "assumptions":[
+    {"kind":"dispatcher-plan-approval","note":"judged and approved"},
+    {"kind":"dispatcher-push-prompt","note":"policy said push-and-pr"},
+    {"kind":"dispatcher-commit-reference","note":"picked the base commit"},
+    {"kind":"risk-accepted","note":"not a dispatcher call at all"}],
+  "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
+
+CAPLOG="$TMP/capture.jsonl"
+row() { # <run> <surface> <outcome> <mode> <sig> [verdict]
+  printf '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"%s","state_path":"x","state_sig":"%s","surface":"%s","outcome":"%s","reason":"r","evidence":{},"confidence":null,"verdict":%s,"human":null,"human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"%s"}\n' \
+    "$1" "$5" "$2" "$3" "${6:-null}" "$4"
+}
+{
+  # matched: the run recorded dispatcher-plan-approval and priest logged it.
+  row feat/capture plan-approval judge act c1 '"approve"'
+  # logged, never disclosed: no dispatcher-docs-ask entry exists. A G2 miss.
+  row feat/capture docs-ask answer act c2
+  # handed back — a human decided. The run owes no ledger entry, so this must not
+  # land in the disclosure denominator.
+  row feat/capture merge-gate escalate act c3 '"reject"'
+  # observed only. priest resumed nothing; counting this would report a permanent
+  # miss on every run priest never drove, which is 5 of 5 rows on record today.
+  row feat/capture crash answer shadow c4
+} > "$CAPLOG"
+
+OUTC="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
+
+has "CAPTURE (H0"          "$OUTC" "H0: the section is present"
+# in_vocab = 2 (plan-approval, push-prompt). NOT 3 — the off-vocabulary kind is
+# excluded from the denominator rather than counted as a miss.
+has "capture    : 1/2"     "$OUTC" "H0: capture counts in-vocabulary entries only"
+# decided = 2 (plan-approval, docs-ask). NOT 4 — escalate and shadow are out.
+has "disclosure : 1/2"     "$OUTC" "H0: disclosure excludes handed-back and shadow rows"
+has "LOST to calibration  : push-prompt x1" "$OUTC" "H0: a decision the run recorded and priest never logged is named"
+has "NOT DISCLOSED to you : docs-ask x1"    "$OUTC" "H0: a decision priest logged and the run never disclosed is named"
+has "1 shadow row(s)"      "$OUTC" "H0: the shadow exclusion is counted, not silent"
+has "1 handed-back row(s)" "$OUTC" "H0: the handed-back exclusion is counted, not silent"
+has "OFF-VOCABULARY: dispatcher-commit-reference" "$OUTC" "H0: an off-vocabulary kind is reported with the kind quoted (SKILL.md 2f)"
+# The near-miss that matters: `risk-accepted` is an assumption but not a dispatcher
+# call, and pulling it into either ledger is the same class of error as pulling in
+# the off-vocabulary kinds.
+hasnt "risk-accepted x"    "$OUTC" "H0: a non-dispatcher assumption is in neither ledger"
+
+# The defect that caused the original descope: a ratio over mismatched populations
+# read ABOVE 100%. No rate this tool prints may.
+if grep -oE '\((1[0-9][0-9]|[2-9][0-9][0-9])%\)' <<<"$OUTC" >/dev/null; then
+  bad "H0: a rate exceeded 100% — the populations are mismatched again"
+else
+  ok "H0: no rate exceeds 100%"
+fi
+
+# --- H0: multiplicity, counted and never paired ---------------------------
+# Two decisions at one surface, one recorded. matched = min(2,1) = 1, and the
+# surplus is reported on the side that has it. Pairing them individually would
+# need a clock the run does not have.
+mk "feat/multi" '{
+  "branch":"feat/multi","phase":"done","title":"multiplicity","effort":{"tier":"light"},
+  "expected_next_action":null,
+  "estimate":{},"actuals":{},"followups":[],"requirements":[],
+  "assumptions":[{"kind":"dispatcher-push-prompt","note":"one of the two"}],
+  "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
+{ row feat/multi push-prompt policy act m1; row feat/multi push-prompt policy act m2; } > "$CAPLOG"
+OUTM="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/multi --log "$CAPLOG" 2>&1)"
+has "capture    : 1/1 (100%)" "$OUTM" "H0: matched is min(logged, recorded), so capture is complete"
+has "disclosure : 1/2 (50%)"  "$OUTM" "H0: the surplus lands on the disclosure side"
+has "NOT DISCLOSED to you : push-prompt x1" "$OUTM" "H0: the surplus is named per surface, not as a total"
+
+# --- H0: an empty denominator is n/a, never 0% and never 100% -------------
+# R9/R11's shape. A run priest never drove has nothing to capture, and both
+# wrong answers are worse than the honest one: 0% reads as a logging failure,
+# 100% reads as complete coverage.
+: > "$CAPLOG"
+OUTE="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/bare --log "$CAPLOG" 2>&1)"
+has "capture    : n/a"    "$OUTE" "H0: no dispatcher entry reads n/a"
+has "disclosure : n/a"    "$OUTE" "H0: no logged decision reads n/a"
+hasnt "capture    : 0/0"  "$OUTE" "H0: an empty denominator is not rendered as a ratio"
+if grep -qE 'capture    : (0|100)%' <<<"$OUTE"; then
+  bad "H0: an empty denominator rendered as a percentage"
+else
+  ok "H0: an empty denominator never renders as a percentage"
+fi
+
+# --- H0: off-vocabulary only — the other half of the same trap -------------
+# Every dispatcher kind outside the enum. The old ratio would have read 0/0 or
+# worse; the honest reading is n/a for capture WITH the kinds named, because the
+# calls were made and the report is where they belong (SKILL.md 2f).
+mk "feat/offvocab" '{
+  "branch":"feat/offvocab","phase":"done","title":"off vocabulary only","effort":{"tier":"light"},
+  "expected_next_action":null,
+  "estimate":{},"actuals":{},"followups":[],"requirements":[],
+  "assumptions":[{"kind":"dispatcher-judgment-call-1","note":"observed on a real run"},
+                 {"kind":"dispatcher","note":"a bare prefix, which must not vanish"}],
+  "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
+: > "$CAPLOG"
+OUTO="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/offvocab --log "$CAPLOG" 2>&1)"
+has "capture    : n/a"                  "$OUTO" "H0: off-vocabulary kinds do not create a denominator"
+has "dispatcher-judgment-call-1"        "$OUTO" "H0: the real observed off-vocabulary kind is reported"
+has "dispatcher,"                       "$OUTO" "H0: a bare 'dispatcher' kind lands in off-vocabulary rather than vanishing"
+
+# --- H0: the vocabulary is read from the schema, not restated -------------
+# SKILL.md 2f makes this argument about its own prose and it applies to code with
+# more force: a second copy of the enum drifts, and a drifted copy reports a kind
+# that IS in the vocabulary as outside it. `terminal` and `unparseable` are the
+# two exempt names — they mark a non-decision, the same two priest-shadow --stats
+# names for the same reason.
+leaked=0
+for s in $(jq -r '.properties.surface.enum[]' "$REPO/lib/schema/decisions.schema.json"); do
+  case "$s" in terminal|unparseable) continue ;; esac
+  if grep -qF -- "\"$s\"" "$REPO/bin/priest-analyze"; then
+    bad "H0: the surface '$s' is restated as a literal in priest-analyze"
+    leaked=1
+  fi
+done
+[ "$leaked" -eq 0 ] && ok "H0: no decision surface is restated as a literal — the enum is read from the schema"
+
+# --- H0: the reading states its own limits --------------------------------
+# A rate printed without them reads as stronger evidence than it is, which is the
+# exact failure R3 exists to prevent.
+has "never paired"        "$OUTC" "R3: the reading admits it counts rather than pairs"
+has "never that it was correct" "$OUTC" "R3: capture is not confused with agreement"
+
+# --- H0 in --json, so a consumer reads the same numbers ------------------
+{ row feat/capture plan-approval judge act c1 '"approve"'; row feat/capture docs-ask answer act c2; } > "$CAPLOG"
+JOUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/capture --json --log "$CAPLOG" 2>&1)"
+if [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.matched')" = "1" ] \
+   && [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.recorded_in_vocab')" = "2" ] \
+   && [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.logged_decided')" = "2" ]; then
+  ok "H0: --json carries the same three counts the text renders"
+else
+  bad "H0: --json capture counts disagree with the text reading"
+fi
+if [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.excluded.off_vocabulary | join(",")')" = "dispatcher-commit-reference" ]; then
+  ok "H0: --json names the off-vocabulary kinds"
+else
+  bad "H0: --json does not carry the off-vocabulary kinds"
+fi
+
+# --- H0: run identity is (repo, branch), never branch alone ---------------
+# The schema says so in the `repo` field's own description, and bin/priest-send
+# already joins on both. Two clones running the same branch name is ordinary — the
+# corpus has two rows sharing `fix/cdc-gap-event-handling` — and joining on the
+# branch alone counts the other clone's decisions as this run's.
+rowrepo() { # <repo> <run> <surface> <outcome> <mode> <sig>
+  printf '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"%s","repo":"%s","state_path":"x","state_sig":"%s","surface":"%s","outcome":"%s","reason":"r","evidence":{},"confidence":null,"verdict":null,"human":null,"human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"%s"}\n' \
+    "$2" "$1" "$6" "$3" "$4" "$5"
+}
+# The clone identity priest-decide would have written for THIS clone, resolved the
+# same way: --git-common-dir, then its parent. Computed rather than assumed, so the
+# assertion cannot pass by both sides being wrong in the same way.
+CID="$(cd "$(git -C "$CLONE" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
+
+mk "feat/samename" '{
+  "branch":"feat/samename","phase":"done","title":"branch name shared across clones","effort":{"tier":"light"},
+  "expected_next_action":null,
+  "estimate":{},"actuals":{},"followups":[],"requirements":[],
+  "assumptions":[{"kind":"dispatcher-push-prompt","note":"decided here"}],
+  "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
+{
+  rowrepo "$CID"            feat/samename push-prompt policy act s1
+  # Same branch, DIFFERENT clone. Must not be counted here at all.
+  rowrepo /elsewhere/clone  feat/samename docs-ask    answer act s2
+  # No `repo` at all — not in the schema's required list, so a row that carries
+  # none predates the field. Dropping it would delete a real decision, so it is
+  # kept: the near-miss that stops the fix from over-correcting.
+  row                       feat/samename plan-approval judge act s3 '"approve"'
+} > "$CAPLOG"
+OUTR="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/samename --log "$CAPLOG" 2>&1)"
+has "capture    : 1/1 (100%)" "$OUTR" "H0: a row from another clone does not inflate matched"
+has "disclosure : 1/2 (50%)"  "$OUTR" "H0: only this clone's rows and the repo-less row are in the denominator"
+hasnt "docs-ask"              "$OUTR" "H0: the other clone's surface is absent from the whole report — the
+#                                     accuracy footer reads the SAME log in the SAME invocation, so a join the
+#                                     two blocks disagree on prints one clone's decision in one and not the other"
+has "NOT DISCLOSED to you : plan-approval x1" "$OUTR" "H0: a row with no repo is kept, not dropped"
+
+# --- H0: a schema with no surface enum degrades, and never empties the report ---
+# `jq -c '.properties.surface.enum'` emits the STRING null at exit 0 on such a
+# schema, so a `|| printf '[]'` fallback never fires. Passing that through as
+# --argjson killed the per-run filter on `IN($surfaces[])` and report() emitted no
+# row at all — an empty report at exit 0, which is the worst failure available.
+STUB="$TMP/stub-schema"
+mkdir -p "$STUB/bin" "$STUB/lib/schema"   # no adapters: analyze never classifies
+cp "$REPO/bin/priest-analyze" "$STUB/bin/"
+cp -R "$REPO/lib/priest-lib.sh" "$STUB/lib/"
+printf '%s' '{"properties":{"surface":{}}}' > "$STUB/lib/schema/decisions.schema.json"
+[ -f "$REPO/VERSION" ] && cp "$REPO/VERSION" "$STUB/VERSION"
+OUTS="$("$STUB/bin/priest-analyze" --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
+has "cannot read the surface enum" "$OUTS" "H0: an unreadable enum is announced, not swallowed"
+has "CAPTURE (H0"                  "$OUTS" "H0: the report still renders — the run does not vanish"
+has "capture    : n/a"             "$OUTS" "H0: with no vocabulary every kind is off-vocabulary, so capture is n/a"
+hasnt "Cannot iterate over null"   "$OUTS" "H0: the filter does not die on a null enum"
+
+
+# R3 again, on the capture reading's own method: a NOT CHECKED line that
+# misdescribes the join is worse than no line, because it reads as a disclosed
+# limit. The join gained `repo` and the prose has to say so.
+has "joined on (repo, run, surface)" "$OUTC" "R3: NOT CHECKED names the actual join key"
+has "Which clone a repo-less decision row came from" "$OUTC" "R3: the one surviving imprecision is disclosed, not left implicit"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

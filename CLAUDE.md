@@ -32,7 +32,9 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `bin/priest-decide` records a decision **at** the gate, before the run is resumed.
 - `bin/priest-label` records the human's answer as the label.
 - `bin/priest-pending` reports what is blocked on a human. Writes nothing at all.
-- `bash tests/run-all.sh` — 359 tests plus the contract drift check.
+- `bin/priest-analyze` reports one run, and now carries the **capture reading (H0)** —
+  whether each decision reached *both* ledgers. Two rates, never one (**R46**).
+- `bash tests/run-all.sh` — 493 assertions plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

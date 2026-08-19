@@ -110,12 +110,49 @@ own approve may not stand in for a human (§48). What is left is what the plugin
 recorded about the work before anyone judged it, and that is the point rather
 than a limitation.
 
+## Retrospective — the run has to explain its own loop
+
+Numbered from R41 to leave R29–R40 for [`USE-CASES.md`](USE-CASES.md), whose
+draft claims them; only R33 and R34 have landed so far. Full argument in
+[`RETROSPECTIVE.md`](RETROSPECTIVE.md).
+
+| # | Rule | Checked |
+|---|---|---|
+| **R41** | **The retrospective names a cause, not a count.** Where the cause is not determinable from what the run recorded, it says `not-determinable` and names the field that was missing. | `SKILL.md` 2i — unenforced |
+| **R42** | **A context gap is raised only with the finding it would have pre-empted, quoted.** A gap inferred from "this would generally have helped" is advice, and advice accumulates faster than it is checked. | `SKILL.md` 2i — unenforced |
+| **R43** | **The retrospective never proposes a route change, a policy key or a loosened gate.** It reports what a run should have been *given*, never what priest should be allowed to *decide*. | `SKILL.md` 2i — unenforced |
+| **R44** | **A work type is assigned from the diff, by the pass that read it, or it is `other`.** Classifying from a branch name is reading `title` by another route. | `SKILL.md` 2i — unenforced |
+| **R45** | **Context the retrospective identifies reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** A dispatcher that seeds the plan it will later judge has no second opinion left to offer. | `SKILL.md` Phase 1 — unenforced |
+
+R41 is R3's shape applied to a diagnosis: the dangerous output is not a wrong
+cause but a confident one over counts that cannot support it. Measured over 22
+runs with recorded rounds, 82% of required findings are `reopened` and 63% arrive
+after round 1 — which makes *fix-induced* the prior, and a prior is exactly the
+thing that produces a plausible narrative when the evidence is absent.
+
+R43 is the one that is easy to lose. A retrospective that has just explained ten
+rounds of rework is the most persuasive possible moment to argue for less
+gating, and it is arguing from a process signal — the category **R29** and
+`GOALS.md` both refuse as a quality reading. Context is tier 1 in
+`USE-CASES.md` §4 and costs no quality; a route change is tier 3 and needs the
+hold-out. Spending the first as evidence for the second is the failure.
+
+R45 resolves a collision rather than adding a preference. Phase 1 forbids priest
+passing hints into the workflow, and the context items R42 produces are hints by
+any reading. The resolution is that they are not priest's to deliver: C1 belongs
+in `auto-task`'s own Phase 1, reading its own `.auto-task/` followups for the
+blast radius it just computed — Rule 0 clean, no dependency on priest, proposed
+on its own merits — and everything else reaches a run because a human chose to
+include it. The route R45 closes is the convenient one, and it fails invisibly:
+a plan seeded by priest still looks independently produced at 2e.
+
 ## Capture — the decision has to reach the log
 
 | # | Rule | Checked |
 |---|---|---|
 | **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` |
 | **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/auto-task/classify.jq`; `tests/classify.test.sh` |
+| **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` |
 
 R33 is the rule the whole calibration argument rests on, and it was **specified
 and unimplemented**. DESIGN §5 has said "before escalating, log what priest
@@ -132,14 +169,63 @@ other figure this repo reports — coverage, agreement, escalation rate — is
 computed over what reached the log, so all of them are conditional on that
 number.
 
-**Nothing reports it yet, and that is deliberate rather than pending.** A
-capture-rate reading was built alongside this rule and then descoped, because the
-two ledgers it compares describe different populations: a `dispatcher-*` entry is
-written by the directive that *resumes* a run, so no outcome that does not resume
-— an escalation, a park, a held push — can ever appear in its denominator.
-Reporting a ratio across them produced readings above 100% on ordinary runs. R33
-is about the row being *written* correctly; reading the rate is a separate
-question that needs that population settled first.
+**The rate is now reported, and R46 below is the settlement it was waiting on.**
+It was descoped once, because the two ledgers compared describe different
+populations: a `dispatcher-*` entry is written by the directive that *resumes* a
+run, so no outcome that does not resume — an escalation, a park, a held push — can
+ever appear in its denominator, and a ratio across them produced readings above
+100% on ordinary runs. R33 is about the row being *written* correctly; R46 is the
+separate question of reading the rate, and it is answered by naming the population
+rather than by choosing a denominator that happens to behave.
+
+R46 is the reading R33 was missing, and the reason it took a second attempt is
+worth keeping. `decisions.jsonl` holds one row per decision priest made at a
+surface. A run's `assumptions[]` holds one `dispatcher-*` entry per decision the
+run was *told about* — written by the directive that resumes it. Those are not the
+same set, and dividing one by the other produced readings above 100% on ordinary
+runs, which is how the first attempt was recognised as wrong rather than merely
+imprecise.
+
+The population is **decisions priest made in a human's place, at a named surface,
+on a run priest drove.** Three exclusions get it there, and each is *counted and
+printed* rather than filtered away, because a silently shrinking denominator is
+indistinguishable from a clean run (**R39**'s shape):
+
+| Excluded | Why it cannot be in the ratio | Reported as |
+|---|---|---|
+| `mode: "shadow"` rows | the poller **observed** the surface; priest resumed nothing, so no ledger entry is owed. **All five rows on record today are shadow** — counting them would report a permanent miss on every run priest never drove | `N shadow row(s)` |
+| `outcome` ∈ {`escalate`, `park`, `none`} | priest decided to hand the question back or hold it. Nothing was decided *in a human's place*, so the run has nothing to disclose | `N handed-back row(s)` |
+| a `dispatcher-*` kind outside the surface enum | it opts its decision out of every per-class reading (**R19**), so there is no class to match it to. Observed live: `dispatcher-judgment-call-1`, `dispatcher-commit-reference` | `OFF-VOCABULARY: <kind>` |
+
+What is left divides two ways, and both are needed because a miss on each side is
+a different defect with an opposite fix:
+
+- **capture** — matched ÷ in-vocabulary `dispatcher-*` entries. *The run recorded a
+  call; did priest log it.* A miss loses that decision to calibration for good
+  (**R33**), and the fix is at `SKILL.md` 2f.
+- **disclosure** — matched ÷ decisions priest logged. *Priest logged a call; can the
+  human at the merge gate see it.* A miss is **G2** failing, and the fix is in the
+  resume directive.
+
+Reporting one number would average those two into something with no fix at all.
+
+The join key is **`(repo, branch)`**, never the branch alone — the schema says so in
+`repo`'s own description, and two rows already on record share the branch
+`fix/cdc-gap-event-handling` across clones. Both sides resolve the clone through
+`--git-common-dir` so the strings are equal by construction rather than by the path
+being typed the same way, and a row carrying **no** `repo` is kept rather than
+dropped: the field is not in the schema's `required` list, so an absent one means the
+row predates it, and dropping it would delete a real decision from the denominator.
+
+Matched is `min(logged, recorded)` **per surface**, never a pairing. Multiplicity
+is real — two push prompts on one run — and pairing individual decisions would need
+a timestamp inside `assumptions[]` that the run does not write, and could not be
+trusted if it did (see `priest_state_age_sec`: the model has no clock). A count is
+the honest join, and the reading says so where it prints.
+
+An empty denominator reads `n/a`, never `0%` and never `100%` (**R9**, **R11**).
+Both wrong answers are worse than the gap: `0%` reads as a logging failure on a run
+priest never drove, and `100%` reads as complete coverage.
 
 Refusing the row rather than warning is the load-bearing half. A written-but-
 unscoreable row is worse than an absent one: it counts toward the corpus size

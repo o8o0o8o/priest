@@ -53,11 +53,49 @@ RUNS="$(priest_enumerate_runs "$REPO_DIR")"
 n="$(printf '%s' "$RUNS" | jq 'length')"
 [ "$n" -gt 0 ] || { printf 'no runs found in %s%s\n' "$REPO_DIR" "${RUN:+ matching $RUN}"; exit 0; }
 
-# One report object per run, assembled from state only.
+# The surface vocabulary, read from the schema and never restated here. SKILL.md 2f
+# makes the same point about its own prose: a second copy of this list is the drift
+# the single source exists to remove, and it had already started once.
+SCHEMA="$HERE/../lib/schema/decisions.schema.json"
+# `jq -c '.properties.surface.enum'` on a schema that HAS no enum emits the string
+# `null` at exit 0, so a `|| printf '[]'` fallback never fires and the `!= "[]"`
+# guard below stays silent — then `--argjson surfaces null` kills the per-run filter
+# on `IN($surfaces[])` ("Cannot iterate over null") and report() emits no row for
+# that run at all. An empty report at exit 0 is the worst available failure, so the
+# type is asserted here rather than assumed.
+SURFACES="$(jq -c 'if (.properties.surface.enum | type) == "array"
+                   then .properties.surface.enum else [] end' "$SCHEMA" 2>/dev/null)"
+case "${SURFACES:-}" in ''|null) SURFACES='[]' ;; esac
+[ "$SURFACES" != "[]" ] || printf 'priest-analyze: cannot read the surface enum from %s — the capture reading will report every dispatcher kind as off-vocabulary, so capture reads n/a rather than a rate.\n' "$SCHEMA" >&2
+
+# The decision log, slurped once. Absent is a legitimate state, not an error: a
+# clone analysed on a machine that has never dispatched has no log, and the
+# capture reading below reports that as an empty denominator rather than as 0%.
+LOGROWS='[]'
+[ -f "$LOG" ] && LOGROWS="$(jq -s -c '.' "$LOG" 2>/dev/null || printf '[]')"
+
+# This clone's identity, resolved the way priest-decide resolves the value it WRITES
+# into a row, so the two strings are equal by construction rather than by the user
+# happening to type the path the same way. `--git-common-dir` resolves to the main
+# clone's .git from inside any of its worktrees, which is the whole point: every
+# auto-task run lives in its own worktree, and --show-toplevel would make each run
+# look like a different repository.
+#
+# Run identity is (repo, branch) and never branch alone — the schema's `repo` field
+# says so in its own description, and two rows on record already share a branch name
+# across clones. Joining on branch alone counts another clone's decisions as this
+# run's, which inflates `matched` or invents a NOT-DISCLOSED line for a run that
+# never existed here.
+CLONE_ID=""
+_common="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+[ -n "$_common" ] && CLONE_ID="$(cd "$_common/.." 2>/dev/null && pwd || printf '')"
+
+# One report object per run, assembled from state joined to the decision log.
 report() {
   printf '%s' "$RUNS" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r s; do
     [ -f "$s" ] || continue
-    jq -c '
+    jq -c --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
+          --arg clone "$CLONE_ID" '
       # A Gate-B pass entry is readable only if it carries the fields
       # CONTRACT §226 names. Defined once, at the top, because three separate
       # places need the same answer and a copy that drifts is how the original
@@ -66,7 +104,62 @@ report() {
       def gb_all:      (.gates.gate_b.passes // []);
       def gb_readable: [ gb_all[] | select(has("n") and has("reopened")) ];
       def gb_broken:   [ gb_all[] | select((has("n") and has("reopened")) | not) ];
-      {
+
+      # --- the capture reading (H0) -------------------------------------------
+      #
+      # Two ledgers, and the whole difficulty is that they describe DIFFERENT
+      # populations — which is why the first attempt at this reading was descoped
+      # rather than shipped: a naive rows ÷ dispatcher-entries ratio read above
+      # 100% on ordinary runs. docs/RULES.md R46 settles it. Three exclusions,
+      # each counted and named separately, and a ratio only over what is left.
+      (.branch // "unknown") as $run
+      # Run identity is (repo, branch). The two escape hatches are deliberate and
+      # neither is a fail-open: `repo` is NOT in the schema'"'"'s required list, so a row
+      # that carries none predates the field or had its resolution fail, and dropping
+      # it would delete a real decision from the denominator; and if THIS side could
+      # not resolve its own clone, matching on run alone is imprecise where reporting
+      # a false zero would be wrong. Only a row naming a DIFFERENT clone is excluded.
+      | [ $log[] | select(.run == $run
+                          and (($clone == "")
+                               or ((.repo // "") == "")
+                               or (.repo == $clone))) ] as $all_rows
+      # EXCLUSION 1 — `mode:"shadow"`. The poller only OBSERVED that surface;
+      # priest resumed nothing, so no dispatcher entry can exist and counting one
+      # would report a permanent miss on every run priest never drove. All five
+      # rows on record today are shadow, which makes this the load-bearing half.
+      | [ $all_rows[] | select(.mode == "shadow") ] as $observed
+      | [ $all_rows[] | select(.mode == "act"
+                               and .surface != "terminal"
+                               and .surface != "unparseable") ] as $rows
+      # EXCLUSION 2 — handed back. escalate/park/none are decisions priest made,
+      # but not IN A HUMAN'"'"'S PLACE: the question went to a person or was held. The
+      # run has nothing to disclose for them, so they belong to the log alone.
+      | [ $rows[] | select(.outcome | IN("answer","policy","judge")) ] as $decided
+      | [ $rows[] | select((.outcome | IN("answer","policy","judge")) | not) ] as $handed_back
+      # Ledger B, under the SAME predicate as dispatcher_calls below, so the two
+      # populations cannot diverge. A bare `dispatcher` strips to "" and lands in
+      # off-vocabulary rather than vanishing from both sides.
+      | [ (.assumptions // [])[] | (.kind // "")
+          | select(startswith("dispatcher")) | sub("^dispatcher-?"; "") ] as $kinds
+      # EXCLUSION 3 — off-vocabulary. A kind outside the surface enum opts its
+      # decision out of every per-class reading (R19), so it cannot be matched to
+      # one. Reported with the kind quoted: SKILL.md 2f says nothing does this
+      # automatically, and this is the line that does.
+      | [ $kinds[] | select(IN($surfaces[])) ] as $in_vocab
+      | [ (.assumptions // [])[] | (.kind // "")
+          | select(startswith("dispatcher"))
+          | select((sub("^dispatcher-?"; "") | IN($surfaces[])) | not) ] as $off_kinds
+      # Matched per surface as min(logged, recorded). Multiplicity is real — two
+      # push prompts on one run — and pairing them individually would need a clock
+      # the run does not have (see priest_state_age_sec). min() needs no pairing.
+      | (($decided | map(.surface)) + $in_vocab | unique) as $all_surf
+      | [ $all_surf[] as $srf
+          | ([ $decided[] | select(.surface == $srf) ] | length) as $a
+          | ([ $in_vocab[] | select(. == $srf) ] | length) as $b
+          | { surface: $srf, logged: $a, recorded: $b,
+              matched: (if $a < $b then $a else $b end) } ] as $per
+      | (($per | map(.matched) | add) // 0) as $matched
+      | {
         run:      (.branch // "unknown"),
         title:    .title,
         phase:    .phase,
@@ -79,6 +172,29 @@ report() {
           [ (.assumptions // [])[] | select((.kind // "") | startswith("dispatcher")) ],
         other_assumptions:
           [ (.assumptions // [])[] | select(((.kind // "") | startswith("dispatcher")) | not) ],
+
+        # H0 — did the decisions reach both ledgers. Two rates, never one, because
+        # a miss on each side is a different defect with a different fix: a capture
+        # miss loses the decision to calibration, a disclosure miss hides it from
+        # the human at the merge gate.
+        capture: {
+          matched:            $matched,
+          recorded_in_vocab:  ($in_vocab | length),
+          logged_decided:     ($decided | length),
+          # An empty denominator is not 0% and not 100% (R9, R11). A run priest
+          # never drove has nothing to capture, and reporting either number as a
+          # percentage would make "no decisions" indistinguishable from "no logging".
+          capture_rate:       (if ($in_vocab | length) == 0 then null
+                               else $matched / ($in_vocab | length) end),
+          disclosure_rate:    (if ($decided | length) == 0 then null
+                               else $matched / ($decided | length) end),
+          per_surface:        $per,
+          excluded: {
+            observed_shadow:  ($observed | length),
+            handed_back:      ($handed_back | length),
+            off_vocabulary:   $off_kinds
+          }
+        },
 
         # Still owed.
         owed: [
@@ -174,7 +290,12 @@ report() {
           "Whether the code is correct — this report reads the claims the run made and its counters, not the diff. The final review (GOALS §D) is the pass that reads the work.",
           "Whether the acceptance criteria were the RIGHT criteria — the run wrote them, and nothing here second-guesses them.",
           "Value delivered — not measurable from run state. The cost figures above are cost, not worth (R10).",
-          "Anything across runs — this is one run, so every observation above is a hypothesis, not a pattern (R12)."
+          "Anything across runs — this is one run, so every observation above is a hypothesis, not a pattern (R12).",
+          # The capture reading'"'"'s own limits, stated where the reading is, because
+          # a rate printed without them reads as stronger evidence than it is.
+          "Whether a matched pair is the SAME decision — the two ledgers are joined on (repo, run, surface) and counted, never paired. A run that decided twice at one surface and logged one of them reports matched=1, which is right as a count and says nothing about which.",
+          "Which clone a repo-less decision row came from — `repo` is not a required field, so a row carrying none is matched to this run rather than dropped. Dropping it would delete a real decision from the denominator; keeping it means a row with no repo from a DIFFERENT clone on the same branch name would still match. That is the one imprecision left in the join.",
+          "Whether a decision priest made was the RIGHT one — capture measures that the row exists, never that it was correct. Agreement is the separate reading below, and it needs a human label."
         ]
       }' "$s"
   done
@@ -207,6 +328,35 @@ printf '%s\n' "$ROWS" | jq -r '
         (.other_assumptions[] | "  - [\(.kind)] \(.note // "no note")")
    else empty end),
   "",
+  # H0. Printed on every run, including the runs where both denominators are
+  # empty: "priest decided nothing here" and "priest decided and logged nothing"
+  # are the two readings this section exists to separate, and omitting the section
+  # when it is empty would make them look alike.
+  "CAPTURE (H0 — did the decisions reach both ledgers)",
+  (.capture as $c
+   | (if $c.capture_rate == null
+      then "  capture    : n/a — the run recorded no in-vocabulary dispatcher call, so there is nothing to have captured"
+      else "  capture    : \($c.matched)/\($c.recorded_in_vocab) (\(($c.capture_rate * 100) | floor)%) — calls the run recorded that priest also logged" end),
+     (if $c.disclosure_rate == null
+      then "  disclosure : n/a — priest logged no decision it made in your place on this run"
+      else "  disclosure : \($c.matched)/\($c.logged_decided) (\(($c.disclosure_rate * 100) | floor)%) — decisions priest logged that the run also discloses to you" end),
+     # Both surpluses, named by their fix. A per-surface line rather than a total:
+     # which class lost the row is what decides whether 2f or the directive is at
+     # fault, and an aggregate percentage cannot say.
+     ($c.per_surface[] | select(.recorded > .matched)
+      | "  LOST to calibration  : \(.surface) x\(.recorded - .matched) — the run recorded it, priest logged no row. That decision cannot be labelled (R33)."),
+     ($c.per_surface[] | select(.logged > .matched)
+      | "  NOT DISCLOSED to you : \(.surface) x\(.logged - .matched) — priest logged it, the run'"'"'s own ledger does not carry it (G2)."),
+     (if $c.excluded.observed_shadow > 0
+      then "  excluded   : \($c.excluded.observed_shadow) shadow row(s) — the poller observed the surface; priest resumed nothing, so no ledger entry is owed"
+      else empty end),
+     (if $c.excluded.handed_back > 0
+      then "  excluded   : \($c.excluded.handed_back) handed-back row(s) — escalate/park/none decided nothing in your place, so the run has nothing to disclose"
+      else empty end),
+     (if ($c.excluded.off_vocabulary | length) > 0
+      then "  OFF-VOCABULARY: \($c.excluded.off_vocabulary | unique | join(", ")) — outside the surface enum, so these opt out of every per-class reading (R19). If the call really was not at a gate, it belongs in this report and not in the ledger."
+      else empty end)),
+  "",
   "WHERE EFFORT WENT",
   "  loops        : fix \(.loops.fix), review \(.loops.review)\(if .budget_acked_through then " (budget acked through \(.budget_acked_through))" else "" end)",
   "  review rounds: \(if (.review_rounds | length) > 0 then "\(.review_rounds | length), reopened \(.review_rounds | tostring)" else "none recorded" end)",
@@ -233,8 +383,14 @@ printf '%s\n' "$ROWS" | jq -r '
 # about priest's own accuracy, not about the run.
 if [ -f "$LOG" ]; then
   printf '%s\n' "─── priest own accuracy record"
-  jq -s -r --arg r "${RUN:-}" '
+  jq -s -r --arg r "${RUN:-}" --arg clone "$CLONE_ID" '
     map(select(.surface != "terminal" and .surface != "unparseable"))
+    # Same clone predicate as the capture reading above, and for a stronger reason
+    # than symmetry: this footer and that section read the SAME log in the SAME
+    # invocation, so a join the two disagree on prints one clone'"'"'s decision here and
+    # omits it there. Run identity is (repo, branch) — see the schema'"'"'s own
+    # description of `repo` — and a row with no repo is kept rather than dropped.
+    | map(select(($clone == "") or ((.repo // "") == "") or (.repo == $clone)))
     | (if $r == "" then . else map(select(.run == $r)) end) as $d
     | if ($d | length) == 0 then "  no logged decisions for this run"
       else
