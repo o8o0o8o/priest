@@ -146,6 +146,53 @@ on its own merits — and everything else reaches a run because a human chose to
 include it. The route R45 closes is the convenient one, and it fails invisibly:
 a plan seeded by priest still looks independently produced at 2e.
 
+## Quality — the one signal priest's own decisions cannot move
+
+| # | Rule | Checked |
+|---|---|---|
+| **R48** | **Rework is measured by line provenance, never by file overlap.** Two runs touching one file is decomposition, coincidence, or two people working. Only a later change to the lines an earlier run *wrote* is rework, and a filename-level heuristic is not a weaker version of that — it is a different measurement. | `bin/priest-rework`; `tests/rework.test.sh` |
+
+`USE-CASES.md` §2.2 states the separator as prose and nothing enforced it. R48 does,
+because the cheap version of Q1 is a file-overlap query and it would be wrong in the
+flattering direction: it reports far more "rework" than exists, which makes a quality
+constraint look like it is working hard.
+
+The technique is not new to this repo — `gates.gate_b.passes[].fixed_lines` already
+content-addresses the same question *within* a run to compute `self_inflicted`. Q1 is
+that applied across runs, which is why it asks the plugin for no new field (Rule 0
+clean) and reads git instead.
+
+**A run's own later commits are excluded.** A run modifying lines it wrote earlier is
+`self_inflicted`, the plugin measures it inside the run, and counting it again here
+would double-report one phenomenon as two.
+
+**Rework is evidence, not a verdict** — the same discipline as **R47** one metric
+over. Code is revisited because requirements move and features grow, so the reading
+leads with the *file* rather than a ranking of runs: one run being revisited is
+ordinary, one file reworked run after run is the pattern worth reading. Nothing here
+scores a run.
+
+### What building it corrected, and it was the validation case itself
+
+`USE-CASES.md` §2.2 named the `cdc` chain as Q1's validation target: `consumer.ts`
+"reworked by three separate runs in seven days". Measured with the detector, those
+four branches share the **identical** merge-base, none is an ancestor of another, and
+none is merged into `main`. By §2.2's own separator they are not rework — they are
+parallel attempts on one file, which is a different phenomenon and possibly a worse
+one, but not this one.
+
+That is the separator doing its job on the example that motivated it, and it is worth
+recording rather than quietly repointing: a file-overlap detector would have
+"confirmed" the case and been believed.
+
+The mapping from a run to its landed commits needed three paths for the same reason —
+checking rather than assuming. `direct` (the branch tip is an ancestor of the default
+branch), `merge` (a merge commit names the branch), `squash` (a `(#N)` commit matches
+`pr_url`). Built with only the first, the reader reported **0 measurable** across a
+repo holding 155 landed changes, because `merge-base(tip, default)..tip` is empty by
+definition whenever the tip is an ancestor. A run whose work cannot be located is
+reported unresolved and counted, never as clean.
+
 ## Calibration — the estimator is the one thing that learns for free
 
 | # | Rule | Checked |

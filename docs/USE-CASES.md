@@ -78,16 +78,34 @@ Aug 12  fix/cdc-retry-chain-rearm-on-reconnect    cdc/consumer.ts             �
 Aug 13  fix/cdc-per-channel-resubscribe-liveness  cdc/consumer.ts, index.ts   ← 3rd
 ```
 
-`apps/sync/src/core/cdc/consumer.ts` was reworked by **three separate runs in seven
-days**; `apps/sync/src/index.ts` by two. Every one of those runs passed all of its
-own gates. No process metric available inside any of them says anything is wrong,
+`apps/sync/src/core/cdc/consumer.ts` was touched by **four separate branches in
+eight days**; `apps/sync/src/index.ts` by two. Every one of those runs passed all of
+its own gates. No process metric available inside any of them says anything is wrong,
 because from inside each run, nothing was.
+
+> **Correction, from building the detector.** This paragraph said *reworked by three
+> separate runs*, and the detector says otherwise: those four branches share the
+> **identical** merge-base, none is an ancestor of another, and none is merged into
+> `main`. They are **parallel attempts on one file**, not a chain — so by the
+> separator stated immediately below, they are not rework at all. Four runs
+> independently reworking the same file would be the stronger finding; four runs
+> independently *attempting* it is a different one, and possibly worse. Either way
+> this is no longer Q1's validation case, and the separator is what caught it.
+> A file-overlap detector would have confirmed the claim and been believed.
 
 **Rework is not the same as decomposition**, and the separator is not a heuristic:
 did the later run modify lines the earlier run *added*? That is exactly the
 content-addressed attribution `gates.gate_b.passes[].fixed_lines` already performs
 for `self_inflicted`, applied across runs instead of across passes. The plugin
 proved the technique; `priest` reuses it and asks for no field (Rule 0 clean).
+
+Now enforced as **R48**, and it earned the rule by disqualifying the example above.
+Two caveats the first reading makes unavoidable: **most runs never land**, so 21 of
+54 are not measurable and are counted rather than read as clean; and **mechanical
+files dominate** — an append-only changelog or a version manifest is rewritten near
+its last edit by every release, which is bookkeeping. No filename filter is applied,
+because deciding which files are mechanical is a judgment; the report leads with the
+file so the pattern is legible instead.
 
 **Q4 is different in kind and belongs anyway.** It is not an outcome — it is the
 observation that a run's gates *could not have failed*. A run with no test coverage
@@ -372,7 +390,7 @@ it is reported `null`.
 
 | # | Metric | Definition | Today |
 |---|---|---|---|
-| **Q1** | **Rework rate** | runs whose added lines a later run modified, within N days | detector unbuilt; validation case is the `cdc` chain |
+| **Q1** | **Rework rate** | runs whose added lines a later change modified | **built** — `bin/priest-rework`. First reading **11/33 = 33%** of runs that landed; 21 of 54 not measurable (never landed). Latency observed 0–8.7 days, median 3.75 |
 | **Q2** | **Reversal rate** | changes-requested / merge-gate rejection / revert ÷ landed runs | unmeasured |
 | **Q3** | **G7 negative rate** | final reviews finding the diff does not deliver the ask | unmeasured — the review is built, the tally is not |
 | **Q4** | **Void-floor rate** | runs with `test-coverage = 2` ÷ runs | 7 of 33 = **21%** |

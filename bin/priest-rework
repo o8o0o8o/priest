@@ -1,0 +1,514 @@
+#!/usr/bin/env bash
+# priest-rework — did a later change modify the lines a run added (Q1).
+#
+# READ-ONLY. Reports; changes nothing, writes nothing, touches no run. A command a
+# human types, registered nowhere. tests/no-silent-invocation.test.sh holds that.
+#
+# WHAT THIS MEASURES, AND WHY THE SEPARATOR IS THE WHOLE POINT.
+#
+# USE-CASES §2.2 makes Q1 the load-bearing quality signal, and states the separator
+# that keeps it honest:
+#
+#   "Rework is not the same as decomposition, and the separator is not a heuristic:
+#    did the later run modify lines the earlier run ADDED?"
+#
+# Two runs touching one file is decomposition, or coincidence, or two people working.
+# A later commit modifying the specific lines an earlier run wrote is rework. Only
+# the second is evidence about quality, and the difference is not visible in
+# `--name-only` output — it needs line provenance.
+#
+# So the attribution is content-addressed, exactly as `gates.gate_b.passes[]` does
+# for `self_inflicted` within a run: for each hunk a later commit changes, blame the
+# PARENT over that hunk's old line range and ask which commit last wrote those
+# lines. If the answer is a run's own commit, that run was reworked. This asks the
+# plugin for no new field (Rule 0 clean) — it reads git.
+#
+# WHY THIS IS NOT A QUALITY VERDICT ON A RUN, EITHER.
+#
+# Rework is evidence and not a judgment. Code gets revisited because requirements
+# moved, because a feature grew, because someone refactored around it. A run whose
+# lines were later changed is not thereby a bad run; a *pattern* of one file being
+# reworked by run after run is a signal worth reading, which is why the report leads
+# with the file and not with a ranking of runs. R10's discipline applies here as it
+# does in priest-estimator: the reading is reported, never scored.
+#
+# WHAT IT CANNOT SEE, and says so rather than reporting zero:
+#
+#   - A run that never landed. Its lines are not in the default branch's history, so
+#     nothing can have reworked them there. Measured on the live corpus this is most
+#     runs, and it is the single most important thing this tool has to admit: the
+#     `cdc` chain USE-CASES §2.2 named as the validation case turns out to be four
+#     PARALLEL branches off one merge-base, none merged and none an ancestor of
+#     another. By §2.2's own separator that is not rework, and a detector that
+#     reported it as rework would be measuring file overlap wearing Q1's name.
+#   - A run whose branch ref is gone. `auto-task-gc` preserves refs, but a manually
+#     deleted branch is unrecoverable and is counted as unmeasurable, not as clean.
+#   - A pure insertion. Adding lines beside someone else's does not modify them, so a
+#     hunk with no old lines is skipped rather than attributed to its neighbour.
+#
+# Usage:
+#   priest-rework --repo <clone> [--repo <clone> ...]
+#   priest-rework --repo <clone> --run <branch>
+#   priest-rework --repo <clone> --json
+#   priest-rework --repo <clone> --commit <sha>   audit one commit's provenance
+#
+# Exit: 0 always. This is a report, not a gate.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+REPOS=(); RUN=""; JSON=0; ONE_COMMIT=""; MAX_FILES="${PRIEST_REWORK_MAX_FILES:-60}"
+
+usage() { sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo)   shift; [ -d "${1:-}" ] || priest_die "--repo is not a directory: ${1:-}"
+              REPOS+=("$(cd "$1" && pwd)") ;;
+    --run)    shift; RUN="${1:-}" ;;
+    --commit) shift; ONE_COMMIT="${1:-}" ;;
+    --json)   JSON=1 ;;
+    -h|--help) usage 0 ;;
+    *) priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+priest_require jq
+priest_require git
+[ "${#REPOS[@]}" -gt 0 ] || priest_die "--repo is required (repeatable)"
+
+# The same clone named twice counts every one of its runs twice, and the duplicate is
+# invisible in the output — the first full-corpus reading listed one run's rework
+# identically twice because `.` and `../priest/` both resolved here. Paths are already
+# absolute by this point, so a set is enough.
+_seen=""; _uniq=()
+for _r in "${REPOS[@]}"; do
+  case ":$_seen:" in *":$_r:"*) continue ;; esac
+  _seen="$_seen:$_r"; _uniq+=("$_r")
+done
+REPOS=("${_uniq[@]}")
+
+# --- the default branch -------------------------------------------------------
+# Resolved, never assumed to be `main`: a clone on `master`, or one whose work lands
+# on a release branch, would otherwise report every run as never-landed — a fail-open
+# that looks exactly like a clean corpus.
+default_branch() { # <repo>
+  local r="$1" d
+  d="$(git -C "$r" symbolic-ref --short -q refs/remotes/origin/HEAD 2>/dev/null)" \
+    && { printf '%s' "${d#origin/}"; return 0; }
+  for c in main master trunk; do
+    git -C "$r" rev-parse --verify -q "$c" >/dev/null 2>&1 && { printf '%s' "$c"; return 0; }
+  done
+  return 1
+}
+
+# --- provenance of one commit -------------------------------------------------
+# For every hunk this commit changes, blame the PARENT over the hunk's OLD line
+# range. The shas that come back are the commits whose lines this commit modified.
+#
+# A hunk whose old length is 0 is a pure insertion: it modifies nobody, and
+# attributing it to the line above would turn "added code near yours" into "reworked
+# your code", which is the decomposition/rework confusion this tool exists to avoid.
+provenance() { # <repo> <commit> [file-filter-regex] -> "<sha8> <file> <lines>" per line
+  local r="$1" L="$2" filt="${3:-}" parent f start len end
+  parent="$(git -C "$r" rev-parse -q --verify "$L^" 2>/dev/null)" || return 0
+  # Merge commits have several parents and their diff against the first is not the
+  # change they introduced. A merge does not write lines; skip it.
+  [ "$(git -C "$r" rev-list --no-walk --count --merges "$L" 2>/dev/null)" = "1" ] && return 0
+
+  # M AND D. The first version filtered to `M` alone, so deleting every line a run
+  # wrote reported as no rework at all — the strongest possible rework rendering as a
+  # measured 0%. `--no-renames` is deliberate and now safe: a rename becomes D+A, and
+  # the D half carries the old line range that blame needs, so a renamed-and-edited
+  # file is attributed through its deletion rather than missed. `A` stays out: a new
+  # file has no prior lines and modifies nobody.
+  # core.quotePath=false is load-bearing, not cosmetic. By default git renders a
+  # non-ASCII path as `--- "a/caf\303\251.txt"`, which does not match the header
+  # pattern below — so the parser kept the PREVIOUS file'"'"'s path and blamed one
+  # file'"'"'s line numbers against another. Demonstrated: a run whose only line was
+  # never touched reported 1/1 (100%) rework, because a second file'"'"'s hunk at line 1
+  # was attributed to the run'"'"'s line 1 in a different file. A quality detector that
+  # invents findings is worse than one that misses them.
+  git -C "$r" -c core.quotePath=false \
+      diff --unified=0 --no-renames --diff-filter=MD "$parent" "$L" 2>/dev/null \
+  | awk -v filt="$filt" '
+      # A DELETED file has no `+++ b/` header — git writes `+++ /dev/null` — so the
+      # path is taken from the `--- a/` side, which is present in both cases and is
+      # the correct side anyway: blame runs against the PARENT.
+      #
+      # The reset is anchored on `diff --git`, which starts every file block, so an
+      # unparseable `---` header leaves f empty and its hunks are SKIPPED rather than
+      # attributed to whatever file came before. Resetting on `^--- ` instead would
+      # have been wrong in the other direction: with --unified=0 a removed source
+      # line reading `-- foo` renders as `--- foo` and would clear the path mid-file.
+      /^diff --git / { f = ""; next }
+      /^--- a\// { f = substr($0, 7); next }
+      /^@@ / {
+        if (f == "") next
+        if (filt != "" && f !~ filt) next
+        # @@ -old_start[,old_len] +new_start[,new_len] @@
+        split($2, a, ",")
+        s = a[1]; sub(/^-/, "", s)
+        l = (2 in a) ? a[2] : 1
+        if (l + 0 == 0) next
+        print f "\t" s "\t" l
+      }' \
+  | while IFS=$'\t' read -r f start len; do
+      [ -n "${f:-}" ] || continue
+      end=$((start + len - 1))
+      git -C "$r" blame -L "$start,$end" --porcelain "$parent" -- "$f" 2>/dev/null \
+        | awk -v file="$f" '/^[0-9a-f]{40} /{print $1 "\t" file}'
+    done
+}
+
+if [ -n "$ONE_COMMIT" ]; then
+  r="${REPOS[0]}"
+  printf 'provenance of %s in %s\n\n' "$ONE_COMMIT" "$r"
+  provenance "$r" "$ONE_COMMIT" | sort | uniq -c | sort -rn \
+    | awk '{printf "  %-10s %4s line(s)  %s\n", substr($2,1,8), $1, $3}'
+  printf '\nEach row is a commit whose lines this commit modified. Blame of the parent over\n'
+  printf 'the old side of each hunk; pure insertions are excluded because they modify nobody.\n'
+  exit 0
+fi
+
+# --- how a run's work reaches the default branch ------------------------------
+#
+# THREE PATHS, and building only the first is why the first version of this tool
+# reported "0 measurable" across a repo with 155 landed changes. Checking the data
+# rather than the assumption is the whole lesson (R21, four prior instances):
+#
+#   direct  the branch tip is an ancestor of the default branch and has commits
+#           above the merge-base. The commits themselves landed.
+#   merge   a "Merge pull request #N from org/<branch>" commit exists. The branch
+#           side of that merge is the run's commits — precise, like `direct`.
+#   squash  a commit on the default branch whose subject ends `(#N)` for the PR in
+#           `pr_url`. The branch commits never landed; ONE new commit carries the
+#           work, and blame attributes to that commit.
+#
+# Order is direct, merge, squash — most precise first. `squash` is last because it
+# collapses a run into a single sha, so line-level provenance points at the squash
+# rather than at the run's own commit. That is still correct attribution of the
+# LANDED lines, which is what Q1 asks about, and the path is recorded so a reading
+# can be filtered by how it was resolved.
+#
+# A ref reset to the default branch resolves to no commits under `direct` and looks
+# unmerged — three monorepo runs did exactly that. Without `merge`/`squash` they
+# would have been reported as never-landed, which reads as "nothing to measure"
+# rather than as "the mapping failed".
+pr_number() { # <pr_url>
+  printf '%s' "${1:-}" | sed -n 's|.*/pull/\([0-9][0-9]*\).*|\1|p'
+}
+
+landed_commits() { # <repo> <branch> <default> <pr> -> "<path>\t<sha8> <sha8> ..."
+  local r="$1" br="$2" def="$3" pr="$4" tip commits msha
+
+  tip="$(git -C "$r" rev-parse --verify -q "$br" 2>/dev/null \
+         || git -C "$r" rev-parse --verify -q "origin/$br" 2>/dev/null || printf '')"
+
+  # MERGE first, and the order matters: merging makes the branch tip an ancestor of
+  # the default branch, so `direct` would fire and return only the tip, silently
+  # dropping the run'"'"'s other commits that the merge'"'"'s branch side carries in full.
+  #
+  # "Merge pull request #N from <org>/<branch>". Matched on the branch name after the
+  # org, compared for EQUALITY rather than by regex, so `fix/a` cannot match `fix/ab`
+  # and a branch containing regex metacharacters cannot misfire. No gensub: that is a
+  # GNU-awk extension and macOS ships BWK awk, where it is a hard error.
+  msha="$(git -C "$r" log --merges --format='%H%x09%s' "$def" 2>/dev/null \
+          | awk -F'\t' -v b="$br" '
+              $2 !~ /^Merge pull request #[0-9]+ from / { next }
+              { n = index($2, " from "); if (n == 0) next
+                src = substr($2, n + 6)
+                slash = index(src, "/"); if (slash == 0) next
+                src = substr(src, slash + 1)
+                if (src == b) { print $1; exit } }')"
+  if [ -n "$msha" ]; then
+    commits="$(git -C "$r" rev-list --no-merges "$msha^1..$msha^2" 2>/dev/null | tr '\n' ' ')"
+    case "${commits// /}" in ?*) printf 'merge\t%s' "$commits"; return 0 ;; esac
+  fi
+
+  # DIRECT: the tip is an ancestor of the default branch, so the work landed and the
+  # tip IS the landed commit.
+  #
+  # The first version asked for `merge-base(tip, def)..tip` here, which is empty BY
+  # DEFINITION whenever the tip is an ancestor — merge-base of an ancestor is the
+  # ancestor itself. So the path could never resolve a landed branch, and priest'"'"'s
+  # own `feat/decision-ledger-capture` reported not-landed while sitting on main.
+  #
+  # One commit, per auto-task'"'"'s single-commit rule. A run that landed several
+  # fast-forwarded commits is under-counted here rather than guessed at: the fork
+  # point is not recoverable from a linear history, and `--fork-point` reads the
+  # reflog, which is local, expiring, and absent on a fresh clone.
+  if [ -n "$tip" ] && git -C "$r" merge-base --is-ancestor "$tip" "$def" 2>/dev/null; then
+    printf 'direct\t%s ' "$tip"; return 0
+  fi
+
+  # SQUASH: the branch commits never landed; one new commit on the default branch
+  # carries the work, so blame attributes to that commit. Last because it collapses
+  # a run into a single sha.
+  if [ -n "$pr" ]; then
+    # %H, not %h. Every other path yields a full sha and provenance blames full
+    # shas; a 7-character abbreviation here matched nothing, so a squash-merged run
+    # resolved successfully and then reported zero rework — a clean-looking answer
+    # produced by a string-length mismatch.
+    commits="$(git -C "$r" log --no-merges --format='%H%x09%s' "$def" 2>/dev/null \
+               | awk -F'\t' -v pr="$pr" '$2 ~ ("\\(#" pr "\\)$") { print $1; exit }')"
+    case "${commits// /}" in ?*) printf 'squash\t%s ' "$commits"; return 0 ;; esac
+  fi
+
+  printf 'unresolved\t'
+  return 0
+}
+
+# --- one row per run ----------------------------------------------------------
+collect() {
+  local repo runs def
+  for repo in "${REPOS[@]}"; do
+    def="$(default_branch "$repo")" || {
+      printf 'priest-rework: cannot resolve a default branch in %s — skipping it rather than assuming main.\n' "$repo" >&2
+      continue
+    }
+    runs="$(priest_enumerate_runs "$repo")" || priest_die \
+      "cannot enumerate runs in $repo — auto-task-plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+
+    # (branch, pr_url) per run, deduped. pr_url comes from state; the branch alone
+    # cannot find a squashed commit.
+    local pairs
+    pairs="$(printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path' 2>/dev/null \
+             | while read -r sp; do [ -f "$sp" ] && jq -r '[(.branch // ""), (.pr_url // "")] | @tsv' "$sp" 2>/dev/null; done \
+             | LC_ALL=C sort -u \
+             | awk -F'\t' '
+                 # One branch legitimately has several state files — auto-task keeps
+                 # earlier attempts as prev-run-*, and cdc-per-channel-resubscribe-
+                 # liveness has five. First-wins made measurability depend on
+                 # enumeration order: if the retained row carried pr_url:null the
+                 # squash path could not fire, while another order resolved it.
+                 # Prefer a row WITH a pr_url, then the lexically first, so the
+                 # answer is deterministic and never less resolvable than the data.
+                 { if (!($1 in best) || (best[$1] == "" && $2 != "")) best[$1] = $2 }
+                 END { for (b in best) print b "\t" best[b] }' \
+             | LC_ALL=C sort)"
+
+    # A PR shared by several runs cannot attribute a squash commit to ONE of them.
+    # Three monorepo runs share pull/532. Guessing would invent a rework finding
+    # against a run that may not have written the line.
+    local shared
+    shared="$(printf '%s\n' "$pairs" | awk -F'\t' '$2 != "" { n = $2; sub(/.*\/pull\//, "", n); sub(/[^0-9].*/, "", n); if (n != "") c[n] = c[n] " " $1 } END { for (k in c) { split(c[k], a, " "); m = 0; for (i in a) if (a[i] != "") m++; if (m > 1) print k } }')"
+
+    printf '%s\n' "$pairs" | while IFS=$'\t' read -r br pr_url; do
+      [ -n "${br:-}" ] || continue
+      [ -n "$RUN" ] && [ "$br" != "$RUN" ] && continue
+
+      local pr path commits ambiguous
+      pr="$(pr_number "${pr_url:-}")"
+      ambiguous=false
+      if [ -n "$pr" ] && printf '%s\n' "$shared" | grep -qx "$pr"; then ambiguous=true; fi
+
+      IFS=$'\t' read -r path commits <<< "$(landed_commits "$repo" "$br" "$def" "$pr")"
+      commits="$(printf '%s' "${commits:-}" | tr ' ' '\n' | grep . | sort -u | tr '\n' ' ')"
+
+      if [ "$path" = "unresolved" ] || [ -z "${commits// /}" ]; then
+        local why="no-landed-commit"
+        [ -z "$(git -C "$repo" rev-parse --verify -q "$br" 2>/dev/null \
+                || git -C "$repo" rev-parse --verify -q "origin/$br" 2>/dev/null)" ] && why="no-branch-ref"
+        jq -cn --arg repo "$repo" --arg run "$br" --arg def "$def" --arg why "$why" \
+          '{repo:$repo, run:$run, default_branch:$def, status:"not-landed", mapping:"unresolved",
+            reason:$why, commits:0, ambiguous_pr:false, files_truncated:false, reworked_by:[]}'
+        continue
+      fi
+      # A squash commit under a shared PR is measurable as a COMMIT and not
+      # attributable to one run. Reported as its own state rather than counted
+      # either way.
+      if [ "$ambiguous" = "true" ] && [ "$path" = "squash" ]; then
+        jq -cn --arg repo "$repo" --arg run "$br" --arg def "$def" --arg pr "$pr" \
+          '{repo:$repo, run:$run, default_branch:$def, status:"ambiguous-pr", mapping:"squash",
+            pr:$pr, commits:0, ambiguous_pr:true, files_truncated:false, reworked_by:[]}'
+        continue
+      fi
+
+      local files nfiles truncated filt later hits newest
+      # core.quotePath=false here too, for the same reason as in provenance(): by
+      # default `--name-only` emits `"caf\303\251.txt"` WITH the quotes, so the file
+      # list and the filter built from it never match the diff'"'"'s real path, and
+      # rework inside any non-ASCII-named file is invisible. Fixing only the diff
+      # side turned a false positive into a silent miss — half a fix reading clean.
+      files="$(for c in $commits; do git -C "$repo" -c core.quotePath=false \
+                 show --pretty=format: --name-only --no-renames "$c" 2>/dev/null; done | grep . | sort -u)"
+      nfiles="$(printf '%s' "$files" | grep -c . || true)"
+      truncated=false
+      if [ "${nfiles:-0}" -gt "$MAX_FILES" ]; then
+        files="$(printf '%s' "$files" | head -n "$MAX_FILES")"; truncated=true
+      fi
+      filt="$(printf '%s' "$files" | sed 's/[][\.*^$(){}?+|\/]/\\&/g' | paste -sd'|' - 2>/dev/null)"
+
+      # Later commits on the default branch: newer than the newest of this run's
+      # landed commits, touching a file it touched, and never one of its own —
+      # a run modifying its own earlier lines is self_inflicted, measured inside
+      # the run by the plugin, and counting it here would double-report it as Q1.
+      newest="$(for c in $commits; do git -C "$repo" log -1 --format='%ct %H' "$c" 2>/dev/null; done | sort -rn | head -1)"
+      local newest_sha="${newest##* }" newest_ct="${newest%% *}"
+      later="$(printf '%s\n' "$files" | grep . | tr '\n' '\0' 2>/dev/null \
+               | xargs -0 git -C "$repo" log --format='%H' --no-merges "$newest_sha..$def" -- 2>/dev/null | sort -u)"
+
+      hits=""
+      if [ -n "$later" ]; then
+        while read -r L; do
+          [ -n "$L" ] || continue
+          case " $commits " in *" $L "*) continue ;; esac
+          # NOT sort -u. provenance emits one row per blamed LINE, and deduping to
+          # unique (sha, file) pairs made the field named `lines` count files: the
+          # first reading said "2 lines" for a commit that had rewritten 12. A
+          # mislabelled unit understates the magnitude and reads as precision.
+          local p
+          p="$(provenance "$repo" "$L" "${filt:-}")"
+          [ -n "$p" ] || continue
+          while IFS=$'\t' read -r sha file; do
+            case " $commits " in
+              *" $sha "*) hits="$hits$L\t$sha\t$file\n" ;;
+            esac
+          done <<< "$p"
+        done <<< "$later"
+      fi
+
+      # Also not sort -u, for the same reason: one row per blamed line is the count.
+      printf '%b' "$hits" | grep . \
+      | jq -R -s -c --arg repo "$repo" --arg run "$br" --arg def "$def" --arg path "$path" \
+            --argjson ncommits "$(printf '%s' "$commits" | tr ' ' '\n' | grep -c . || echo 0)" \
+            --argjson truncated "$truncated" --argjson rundate "${newest_ct:-0}" \
+            --arg dates "$(printf '%b' "$hits" | grep . | cut -f1 | sort -u | while read -r c; do printf '%s:%s ' "$c" "$(git -C "$repo" log -1 --format=%ct "$c" 2>/dev/null)"; done)" '
+          ( [ split("\n")[] | select(length > 0) | split("\t") | {by: .[0], line_of: .[1], file: .[2]} ] ) as $rows
+          | ( $dates | split(" ") | map(select(length > 0) | split(":")) | map({key: .[0], value: (.[1] | tonumber)}) | from_entries ) as $when
+          | { repo: $repo, run: $run, default_branch: $def, status: "landed", mapping: $path,
+              commits: $ncommits, ambiguous_pr: false, files_truncated: $truncated,
+              reworked_by: ( $rows | group_by(.by) | map({
+                  commit: (.[0].by[0:8]),
+                  lines: length,
+                  files: (map(.file) | unique),
+                  # Observed, never thresholded (R7): the window is reported so a
+                  # distribution can be read off it later, not compared to a number
+                  # nobody has evidence for.
+                  days_after: (if ($when[.[0].by] // null) == null or $rundate == 0 then null
+                               else ((($when[.[0].by] - $rundate) / 86400) * 10 | round) / 10 end)
+                }) | sort_by(-.lines) ) }'
+    done
+  done
+}
+
+ROWS="$(collect | jq -s -c '.')"
+[ -n "$ROWS" ] || ROWS='[]'
+
+AGG="$(printf '%s' "$ROWS" | jq -c '
+  (map(select(.status == "landed"))) as $m
+  | (map(select(.status != "landed"))) as $u
+  | ($m | map(select((.reworked_by | length) > 0))) as $rw
+  # GROUPED, never hand-listed. The first version filtered for three named statuses;
+  # renaming them left twelve of thirteen runs matching no bucket and vanishing from
+  # the report while the rate still printed. A state nobody enumerated now shows up
+  # as its own row instead of disappearing, and the arithmetic below is checked.
+  | ($u | group_by(.status + ":" + (.reason // "")) 
+        | map({ state: (.[0].status + (if ((.[0].reason // "") == "") then "" else " (" + .[0].reason + ")" end)),
+                n: length })
+        | sort_by(-.n)) as $states
+  | { runs_seen: length,
+      measurable: ($m | length),
+      reworked: ($rw | length),
+      # A rate over an empty denominator is not 0% (R9/R11).
+      rework_rate: (if ($m | length) == 0 then null else (($rw | length) / ($m | length)) end),
+      not_measurable: $states,
+      # Every run is either measurable or in exactly one state bucket. Printed, so a
+      # future status that escapes the grouping is visible in the report itself
+      # rather than only in a test.
+      accounted: (($m | length) + ($states | map(.n) | add // 0)),
+      mapping_paths: ($m | group_by(.mapping) | map({path: .[0].mapping, n: length}) | sort_by(-.n)),
+      truncated: ($m | map(select(.files_truncated)) | length),
+      latencies: ($rw | map(.reworked_by[].days_after) | map(select(. != null)) | sort),
+      runs: ($rw | sort_by(-([.reworked_by[].lines] | add // 0))),
+      # The unit that actually carries the signal. One run being revisited is
+      # ordinary; one FILE reworked by run after run is the cdc-shaped pattern, and
+      # leading with a ranking of runs would invite reading rework as a run'"'"'s fault.
+      files: ($rw | map(.reworked_by[].files[]) | group_by(.) | map({file: .[0], n: length}) | sort_by(-.n)) }')"
+
+if [ "$JSON" -eq 1 ]; then
+  printf '%s' "$AGG" | jq --argjson rows "$ROWS" '. + {rows: $rows}'
+  exit 0
+fi
+
+printf '%s' "$AGG" | jq -r '
+  "REWORK (Q1) — did a later change modify the lines a run added",
+  "",
+  "  Content-addressed: for each hunk a later commit changed, the parent is blamed",
+  "  over that hunk to find whose lines it modified. Two runs touching one file is",
+  "  NOT rework — that separator is the whole point (USE-CASES 2.2). A run'"'"'s own",
+  "  later commits are excluded; that is self_inflicted, which the plugin measures.",
+  "",
+  "  Rework is evidence, not a verdict. Code is revisited because requirements move",
+  "  and features grow. The signal is a FILE reworked run after run, not a run whose",
+  "  lines were touched (R10).",
+  "",
+  (if .rework_rate == null
+   then "  rework rate  : n/a — no run has landed on a default branch, so nothing could be reworked there"
+   else "  rework rate  : \(.reworked)/\(.measurable) (\((.rework_rate * 100) | floor)%) of runs that landed" end),
+  (if (.latencies | length) > 0
+   then "  latency      : observed \(.latencies | min)-\(.latencies | max) days, median \(.latencies | (if (length % 2) == 1 then .[(length-1)/2] else (.[(length/2)-1] + .[length/2]) / 2 end))  (observed, never a threshold — R7)"
+   else empty end),
+  "",
+  "  \(.runs_seen) run(s) seen, \(.measurable) measurable",
+  (if (.mapping_paths | length) > 0
+   then "  resolved by  : \(.mapping_paths | map("\(.path) x\(.n)") | join(", "))  — direct/merge give the run'"'"'s own commits, squash collapses them into one"
+   else empty end),
+  "",
+  "  not measurable (counted, never reported as clean — R9/R11)",
+  (if (.not_measurable | length) == 0
+   then "    none"
+   else (.not_measurable[] | "    \(.n) run(s)  \(.state)") end),
+  (if .accounted != .runs_seen
+   then "    ACCOUNTING BROKEN: \(.accounted) of \(.runs_seen) runs accounted for — a status escaped the grouping"
+   else empty end),
+  (if .truncated > 0
+   then "    \(.truncated) run(s) had their file list truncated by the scan bound — a partial answer, not a clean one"
+   else empty end),
+  "",
+  (if (.files | length) > 0
+   then "  FILES REWORKED MOST (the unit that carries the signal)",
+        (.files[] | "    \(.n)x  \(.file)"), ""
+   else empty end),
+  (if (.runs | length) > 0
+   then "  RUNS WHOSE LINES WERE LATER CHANGED",
+        (.runs[] | "    \(.run)  (\(.commits) commit(s))",
+                   (.reworked_by[] | "        by \(.commit)  \(.lines) line(s)\(if .days_after == null then "" else "  \(.days_after)d later" end)  \(.files | join(", "))")),
+        ""
+   else empty end),
+  "NOT CHECKED",
+  "  - Whether the rework was a defect or a requirement change. Blame proves a line",
+  "    was rewritten; it says nothing about why, and the why is not in git.",
+  "  - Whether the file changes MECHANICALLY. An append-only changelog, a version",
+  "    manifest or a README badge is rewritten near its last edit by every release,",
+  "    and that is bookkeeping rather than rework. It dominated the first reading of",
+  "    this corpus (release-notes.json, marketplace.json, plugin.json, README.md),",
+  "    which is why the report leads with the FILE: the pattern is legible there and",
+  "    invisible in the rate. No filename filter is applied, because deciding which",
+  "    files are mechanical is a judgment and a heuristic is what this tool refuses.",
+  "  - Whether a commit belongs to an auto-task run at all. Later commits are read as",
+  "    commits; a human'"'"'s manual fix to a run'"'"'s line counts as rework, which is",
+  "    correct for Q1 and means the reworking side is not always a run.",
+  "  - Anything about a run that never landed, which on this corpus is most of them.",
+  "    Unmerged parallel branches touching one file are the case USE-CASES 2.2 named",
+  "    as the validation target, and by its own separator they are not rework.",
+  "  - Whether the default branch is where value lands. It is resolved from",
+  "    origin/HEAD, not assumed; a repo that ships from elsewhere is measured against",
+  "    the wrong history and nothing here would detect that.",
+  ""
+'
+printf 'Reported only. Nothing was applied, and no repo was written to.\n'
+exit 0

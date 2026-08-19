@@ -25,7 +25,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"
 export PRIEST_SKILL_DIR="$TMP/skills"
-CMDS=(priest-shadow priest-analyze priest-estimator priest-policy priest-label priest-contract-drift priest-check-version priest-update priest-release)
+CMDS=(priest-shadow priest-analyze priest-estimator priest-rework priest-policy priest-label priest-contract-drift priest-check-version priest-update priest-release)
 
 # --- install ---------------------------------------------------------------
 out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?

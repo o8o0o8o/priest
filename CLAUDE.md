@@ -37,7 +37,10 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `bin/priest-estimator` reads how well each run's own cost estimate predicted its
   own cost, per tier and per branch type, across runs. Self-supervised — the label
   is the run's own `actuals`, so n grows by one per run with no human (**R47**).
-- `bash tests/run-all.sh` — 585 assertions plus the contract drift check.
+- `bin/priest-rework` reads **Q1** — did a later change modify the lines a run added.
+  Content-addressed via blame of the parent, so file overlap is never mistaken for
+  rework (**R48**). The independent quality signal the process readings need.
+- `bash tests/run-all.sh` — 655 assertions plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 
