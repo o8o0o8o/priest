@@ -19,7 +19,7 @@ be rewritten (see the awk entry). It would have shipped as stated if the rule ha
 been trusted rather than run.
 
 Measured on: `awk version 20200816` (BWK awk, macOS 26), `jq 1.7`, system `perl`,
-`/bin/sh` (bash in POSIX mode). Where behaviour is version-dependent the entry
+`/bin/sh` (bash in POSIX mode), `biome` 2.x. Where behaviour is version-dependent the entry
 says so — an unqualified claim about a tool is a claim about every version of it,
 which is almost never what was measured.
 
@@ -132,22 +132,63 @@ string — `sh -c 'cmd "$@"' _ "$file"`, or skip the shell entirely. And append
 `--` only when the target list is non-empty: appended unconditionally it breaks
 any command whose parser rejects a bare `--` with zero operands.
 
-## `eslint` — a git worktree nested inside its own clone loads two configs
+## Tooling breaks in a git worktree nested inside its own clone
 
-**This one is a recipe, not a one-liner**, and it is marked as such rather than
-dressed up as a reproducer. In a worktree created *inside* the clone directory,
-`eslint` discovers the config files of both trees and cannot resolve the shared
-plugins uniquely.
+Two tools, two different mechanisms, one class: a config written for the clone
+root does not mean the same thing when the working directory is
+`<clone>/.claude/worktrees/<branch>/`. Both were found the hard way, in separate
+runs.
+
+**Ignore globs swallow the whole worktree.** A pattern meant to skip an agent's
+scratch directory (`!**/.claude`) also matches every file inside a worktree living
+under it — so the check examines **zero files**:
+
+```console
+$ mkdir -p bt/.claude/worktrees/wt/src bt/src && cd bt
+$ echo '{"files":{"includes":["**","!**/.claude"]},"formatter":{"enabled":true}}' > biome.json
+$ printf 'const x   =    1\n' > src/a.ts
+$ printf 'const y   =    2\n' > .claude/worktrees/wt/src/b.ts
+
+$ biome check .                      # from the clone root
+  - src/a.ts                         # found, needs formatting
+
+$ cd .claude/worktrees/wt
+$ biome check . --config-path=../../..
+Checked 0 files in 177µs. No fixes applied.
+  × No files were processed in the specified paths.
+$ echo $?
+1
+```
+
+**Failure direction — and this is the part to get right.** Biome is *well
+behaved*: it exits **1** and says "No files were processed", so a check run this
+way fails loudly rather than passing vacuously. The hazard is not a false green
+from the tool; it is (a) a wrapper script or CI step that treats "nothing to do"
+as success, and (b) a developer running the repo's `format` task inside a
+worktree, getting silence, and assuming the tree is clean — the unformatted code
+surfaces much later, somewhere else. Do not assume every tool is this polite:
+check your own tool's exit code for the zero-file case before relying on it.
+
+**Plugin resolution finds two configs.** Separately, `eslint` in a nested
+worktree discovers the config of both trees and cannot resolve shared plugins
+uniquely:
 
 ```
-# in a worktree at <clone>/.worktrees/<branch>
 npx eslint .                                   # fails: plugin resolved twice
 npx eslint --resolve-plugins-relative-to . .   # resolves against this tree only
 ```
 
-**Rule:** either pass `--resolve-plugins-relative-to .`, or create worktrees
-*outside* the clone. Version-dependent — the flag's behaviour has changed across
-major eslint versions, so confirm against yours rather than trusting this line.
+This half is a **recipe, not a verified reproducer** — it needs a real nested
+worktree with installed plugins, and the flag's behaviour has changed across
+eslint major versions. Confirm against yours.
+
+**Rule:** create worktrees **outside** the clone if you can. If you cannot, then
+for every lint/format/scan tool in the repo, check what it does from inside one —
+and assert the file count, not just the exit code. A tool that reports zero files
+is reporting that it looked nowhere.
+
+*Measured: biome 2.x from a real monorepo checkout; the eslint half on a separate
+run and not re-verified here.*
 
 ---
 
