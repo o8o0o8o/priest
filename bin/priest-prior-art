@@ -41,8 +41,8 @@
 #     from a clean repo.
 #   - A bare basename is **ambiguous when the repo holds more than one file with that
 #     name**, and it is reported that way with the candidates listed. Measured: three
-#     files in `monorepo` are named `consumer.ts` — `core/cdc/`, `queue/` and
-#     `packages/sync-queue/src/`. Promoting a basename hit to a confident match would
+#     files in one clone are named `consumer.ts`, under three different module
+#     directories. Promoting a basename hit to a confident match would
 #     hand a planner another module's hazard and call it prior art.
 #
 # Usage:
@@ -88,8 +88,8 @@ REPO_DIR="$(cd "$REPO_DIR" && pwd)"
 # --- where the state files are ------------------------------------------------
 #
 # TWO SOURCES, unioned, and the second is not redundant: the plugin's enumerator
-# reaches worktree copies but **not** `.auto-task-archived/`. Measured on
-# `gym-tracker`, which holds one archived run: the enumerator returned 0 of it. A
+# reaches worktree copies but **not** `.auto-task-archived/`. Measured on a clone
+# holding one archived run: the enumerator returned 0 of it. A
 # reader that trusted the enumerator alone would silently lose every archived run's
 # parked notes, which is the population most likely to be old enough to matter.
 #

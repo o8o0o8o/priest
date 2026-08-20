@@ -43,7 +43,7 @@ C="$TMP/clone"
 mkdir -p "$C/src/a" "$C/src/b" "$C/docs"
 # TWO files share the basename `target.ts`, which is what makes a bare reference
 # ambiguous. `unique.ts` has no twin, so a bare reference to it is exact. Both shapes
-# exist in the live corpus: monorepo holds three files named `consumer.ts`.
+# exist in the live corpus: one clone holds three files named `consumer.ts`.
 printf 'x\n' > "$C/src/a/target.ts"
 printf 'x\n' > "$C/src/b/target.ts"
 printf 'x\n' > "$C/src/unique.ts"
@@ -173,7 +173,7 @@ has "deferred"                      "$OUTD" "gates.code_review.deferred[] is rea
 has "still needs the boundary check" "$OUTD" "and a deferred finding is surfaced"
 
 # --- .auto-task-archived is read: the enumerator does not reach it --------
-# Measured on gym-tracker, which holds one archived run: the plugin enumerator
+# Measured on a clone holding one archived run: the plugin enumerator
 # returned 0 of it. A reader trusting the enumerator alone loses every archived run's
 # parked notes — the population most likely to be old enough to matter.
 runstate ".auto-task-archived/fix/old" "fix/old" '[

@@ -130,12 +130,12 @@ Two honest caveats, because both cut against the table:
 reviewer who had just read that code, parked because it was out of scope.
 
 ```
-auto-task-plugin  7 runs   97 followups        monorepo        14 runs  84
-gym-tracker       9 runs   71                  gtm-forge        3 runs  26
-consumer-web      3 runs   17                  white-label      5 runs  14
-res-widgets       1 run    13                  priest           2 runs  12
-activehousing     3 runs   12 (+14 deferred)   easypark         2 runs   3
-plentific         1 run     5
+auto-task-plugin  7 runs   97 followups     repo-A   14 runs  84
+repo-B            9 runs   71               repo-F    3 runs  26
+repo-C            3 runs   17               repo-D    5 runs  14
+repo-G            1 run    13               priest    2 runs  12
+repo-E            3 runs   12 (+14 def.)    repo-I    2 runs   3
+repo-H            1 run     5
 ```
 
 **No run reads the previous runs' followups for the files it is about to touch.**
@@ -145,9 +145,9 @@ alone — but reading them on demand is not the same as a run being handed them,
 is what C1 asks for and what only Route A delivers.
 
 Two measured constraints that the plan assumed away, both from actually building it:
-the extraction rate is **repo-dependent and as low as 43.7%** (`gym-tracker`: 35 of 71
+the extraction rate is **repo-dependent and as low as 43.7%** (`repo-B`: 35 of 71
 entries name no file at all), and a bare basename is **ambiguous** rather than
-resolvable — `monorepo` holds three files named `consumer.ts`, so 21 of those 22 hits
+resolvable — `repo-A` holds three files named `consumer.ts`, so 21 of those 22 hits
 carry the candidate list instead of a confident answer. Both belong in the R4
 proposal as limits, not footnotes. The `cdc` chain in
 `USE-CASES.md` §2.2 is the same corpus seen from the quality side: three runs

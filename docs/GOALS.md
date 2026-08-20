@@ -218,10 +218,10 @@ whichever comes first, once per run. `SKILL.md` 2h.
 **A related finding, worth its own line, and still n=1** (**R12**): the merge gate's
 "mechanical high-risk" trigger is not mechanical. `enforce-gates.sh` only enforces
 the *ack* once `required` is set; setting `required` is a Phase-5 prompt instruction
-the model executes. In the corpus, `consumer-web/docs/prudential-center-iframe-embed`
+the model executes. In the corpus, `repo-C/docs/a-vendor-iframe-embed`
 carries `effort.risk: 6` against a `risk_gate_threshold` of `6`, `supervised`/`pr`,
 one initial scoring in `effort.history` — and `gates.merge.required: false` at
-`phase: "done"`. `monorepo/fix/re-enable-reconciliation-backstop`, same `risk: 6`,
+`phase: "done"`. `repo-A/fix/re-enable-reconciliation-backstop`, same `risk: 6`,
 got `required: true`. Consequence for `priest`: **`gates.merge.required == false` is
 not evidence a run is low-risk.**
 

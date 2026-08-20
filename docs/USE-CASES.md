@@ -69,7 +69,7 @@ the definition of a metric you must not optimise against.
 | **Q4** | **Verification floor** — `test-coverage = 2` on touched code | `dimensions[]` | immediate | ✅ — a run property, not an outcome |
 
 **Q1 is the load-bearing one**, and it is already visible in the corpus. Seven
-`cdc-*` runs in `monorepo` over eight days:
+`cdc-*` runs in `repo-A` over eight days:
 
 ```
 Aug 5   fix/re-enable-reconciliation-backstop     index.ts, scheduler/*
@@ -245,7 +245,7 @@ runs it arrives as **four**:
 The third row is a measured fail-open: the rule reads `(.triggers // []) | length`,
 so a run that declared a disclaimer **required** and recorded why in the `result`
 string is judged by `priest` alone. One of the three is
-`consumer-web fix/payload-hostname-resolution`, whose result reads
+`repo-C fix/payload-hostname-resolution`, whose result reads
 `"required (external-integration=2, production-blast=2)"` — two dimensions at
 maximum, including the one covering auth, payments, data integrity and
 multi-tenancy.

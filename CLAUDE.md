@@ -158,6 +158,15 @@ When adding a surface class: add it to `lib/classify.jq`, to the `surface` enum 
 - **Never let a timeout stand in for an approval.** A timed-out escalation degrades to `park`. Silence is not consent.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
 - **`auto-task-plugin` must never be made to depend on `priest`.** A field added to the plugin "for the dispatcher" is a design smell. If something is unreadable, read something else — or propose the addition on its own independent merits.
+- **Never commit another project's identity.** Measurements come from real clones, and
+  the clone's name is not the measurement. Repo names, client names, and branch names
+  that carry either one are replaced with stable neutral labels (`repo-A`, `repo-B`, …)
+  or with the property that actually mattered ("a clone holding one archived run").
+  This is the same rule that keeps `decisions.jsonl` and `snapshots/` out of git —
+  those are gitignored *because* they are identified — and a docs file quoting the same
+  names defeats it in public. Keep `priest` and `auto-task-plugin`: they are this
+  project, not someone else's.
+
 - **`priest` must never run except when a human runs it.** It is invoked by typing a command, and by nothing else. It ships **no** hook, no `hooks.json`, no settings fragment, no `SessionStart`/`Stop`/`PreToolUse` registration, no cron entry, no launch agent, and no shell-profile edit. It is never invoked from inside an `/auto-task` run, and `install.sh` may only ever place executables on `PATH`.
 
   This is the other half of "optional", and the half that is easy to lose: a dispatcher that installs a trigger has stopped being optional no matter what its README says, because nobody chose it at the moment it acted. "Convenient" is not a reason — an automatic poll is indistinguishable from a dependency to the person whose run it touched. Enforced by `tests/no-silent-invocation.test.sh`, not by this paragraph.

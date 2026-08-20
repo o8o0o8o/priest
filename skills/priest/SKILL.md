@@ -341,7 +341,7 @@ is too large to pass whole, pass the root `CLAUDE.md` and `AGENTS.md` whole and
 Silent truncation reads as coverage.
 
 Measured, so nobody invents a threshold for "too large" (**R7**/**R8**): across
-`priest`, `auto-task-plugin`, `monorepo`, `gym-tracker` the locator returns
+four clones — this repo, the plugin, and two application repos — the locator returns
 **4KB–37KB**, 1–3 files. The truncation branch is a safety valve, not a routine
 path. If you find yourself using it, say so in the report — on this sample it
 should not be firing.

@@ -204,7 +204,7 @@ fi
 # can be filtered by how it was resolved.
 #
 # A ref reset to the default branch resolves to no commits under `direct` and looks
-# unmerged — three monorepo runs did exactly that. Without `merge`/`squash` they
+# unmerged — three runs in one clone did exactly that. Without `merge`/`squash` they
 # would have been reported as never-landed, which reads as "nothing to measure"
 # rather than as "the mapping failed".
 pr_number() { # <pr_url>
@@ -301,7 +301,7 @@ collect() {
              | LC_ALL=C sort)"
 
     # A PR shared by several runs cannot attribute a squash commit to ONE of them.
-    # Three monorepo runs share pull/532. Guessing would invent a rework finding
+    # Three runs in the corpus share one PR number. Guessing would invent a rework finding
     # against a run that may not have written the line.
     local shared
     shared="$(printf '%s\n' "$pairs" | awk -F'\t' '$2 != "" { n = $2; sub(/.*\/pull\//, "", n); sub(/[^0-9].*/, "", n); if (n != "") c[n] = c[n] " " $1 } END { for (k in c) { split(c[k], a, " "); m = 0; for (i in a) if (a[i] != "") m++; if (m > 1) print k } }')"
