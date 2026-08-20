@@ -147,6 +147,30 @@ PRIEST_VERSION="$(cat "$(priest_repo_root)/VERSION" 2>/dev/null || echo unknown)
 CLIENT_ID="$(client_id | tr -d '\n')"
 OS="$(uname -s 2>/dev/null || echo unknown)"
 
+# The abnormality clauses counted as the envelope's `flags_raised` live in the
+# adapter and are the same ones priest-analyze renders as prose. Shared rather
+# than copied: false-quiet means "went wrong and priest flagged nothing", which
+# is only true if "nothing" means the same thing in both places.
+# Resolved WHERE IT IS NEEDED, not at startup — see require_adapter below.
+ADAPTER_DIR=""
+
+# The adapter module is required to build a run envelope, and for nothing else.
+# Checking it at startup made `--decisions-only` die on a checkout with no
+# adapter, which is precisely backwards: that flag is what a person reaches for
+# WHEN envelope building is broken, and it needs no adapter to ship the decision
+# log. So the guard runs on the envelope path only.
+#
+# It is still checked before the first envelope rather than left to jq, because a
+# jq `include` failure is a COMPILE error and this file swallows jq's stderr
+# per-run: unguarded, an absent module exited 1 having printed nothing at all.
+require_adapter() {
+  ADAPTER_DIR="$(priest_adapter_module auto-task observations flags_raised)" || case $? in
+    1) priest_die "no adapters/auto-task/ directory — is this a complete checkout?" ;;
+    2) priest_die "adapters/auto-task/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
+    3) priest_die "adapters/auto-task/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/auto-task/ 'include \"observations\"; [ flags_raised ] | empty'" ;;
+  esac
+}
+
 # --- run envelopes ------------------------------------------------------------
 #
 # Every field below is read from STATE.json at the path CONTRACT.md pins, and
@@ -162,28 +186,51 @@ run_envelope() { # <repo> <state_path>
   local repo="$1" state="$2" at
   at="$(mtime_iso "$state" 2>/dev/null || true)"
 
-  # Approval-time snapshot, looked up by (repo, run) in the decision log.
-  local branch approval
+  # What the decision log already knows about this run, looked up by (repo, run).
+  # Two questions over the same rows, so one pass rather than two reads.
+  #
+  # 1. THE APPROVAL-TIME SCOPE SNAPSHOT, from BOTH plan-gate surfaces. A plan that
+  #    tripped an exception clause escalated to a human, who then approved it —
+  #    the scope snapshot was still taken, and that run is the one whose drift
+  #    matters most. Matching only `plan-approval` would report "not measurable"
+  #    for every escalated plan and look like coverage.
+  #
+  # 2. THE PLUGIN REVISION. `state.plugin_version` is null on every real run
+  #    sampled and `plugin_commit` is not in the state schema at all, so an
+  #    envelope built from state alone attributed nothing to a pipeline version —
+  #    which is the entire purpose of the field. The rows priest wrote standing at
+  #    that run's own gates carry both, stamped by priest-decide from the plugin
+  #    checkout WHILE THE RUN WAS LIVE. That is the honest source. Reading HEAD
+  #    here instead would stamp a run sent days later with a revision it never
+  #    executed under.
+  #
+  # A missing log cannot reach this: the `[ -f "$LOG" ]` check above already died.
+  # An unparseable one degrades to nulls via the fallback below.
+  local branch logfacts
   branch="$(jq -r '.branch // ""' "$state" 2>/dev/null)"
-  # BOTH plan-gate surfaces. A plan that tripped an exception clause escalated to
-  # a human, who then approved it — the scope snapshot was still taken, and that
-  # run is the one whose drift matters most. Matching only `plan-approval` would
-  # report "not measurable" for every escalated plan and look like coverage.
-  approval="$(jq -s --arg repo "$repo" --arg run "$branch" '
-      [ .[] | select(.repo == $repo and .run == $run
-                     and (.surface | startswith("plan-approval"))) ]
-      | last
-      | if . == null then {requirements: null, acs: null}
-        else { requirements: (.evidence.requirements // null),
-               acs: (.evidence.acs // null) } end' "$LOG" 2>/dev/null)"
-  [ -n "$approval" ] || approval='{"requirements":null,"acs":null}'
+  logfacts="$(jq -s --arg repo "$repo" --arg run "$branch" '
+      '"$PRIEST_KNOWN_JQ"'
+      [ .[] | select(.repo == $repo and .run == $run) ] as $rows
+      | ($rows | map(select(.surface | startswith("plan-approval"))) | last) as $ap
+      # The NEWEST row that actually knows, per field — not simply the newest
+      # row. The poller writes rows for the same run, and one written while the
+      # plugin was unlocatable carries "unknown"; taking it because it came last
+      # would drop a revision an earlier row on this run recorded correctly.
+      | def newest_known(f): [ $rows[] | f | known | select(. != null) ] | last;
+        { requirements: ($ap.evidence.requirements // null),
+          acs: ($ap.evidence.acs // null),
+          plugin_version: newest_known(.plugin_version),
+          plugin_commit: newest_known(.plugin_commit) }' "$LOG" 2>/dev/null)"
+  [ -n "$logfacts" ] || logfacts='{"requirements":null,"acs":null,"plugin_version":null,"plugin_commit":null}'
 
-  jq -c \
+  jq -c -L "$ADAPTER_DIR" \
     --arg repo "$repo" --arg at "$at" --arg adapter auto-task \
     --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
-    --argjson approval "$approval" \
+    --argjson log "$logfacts" \
     --arg fr "$FINAL_REVIEW" --arg frn "$FINAL_REVIEW_NOTE" \
     --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
+    include "observations";
+    '"$PRIEST_KNOWN_JQ"'
     # numN keeps null as null. There is deliberately no num0 in this file.
     def numN: if type == "number" then . else null end;
     def blank($s): if $s == "" then null else $s end;
@@ -246,8 +293,8 @@ run_envelope() { # <repo> <state_path>
         checks_failed: ((.checks // []) | map(select(.result == "fail")) | length),
 
         # D5/D8 — the scope-drift ledger. The `*_at_approval` half is the input.
-        requirements_at_approval: $approval.requirements,
-        acs_at_approval: $approval.acs,
+        requirements_at_approval: $log.requirements,
+        acs_at_approval: $log.acs,
         requirements_total: ($reqs | length),
         # "done" is the value the adapter actually writes — auto-task'"'"'s schema is
         # pending|done|dropped, and its own hooks/requirements-coverage.sh treats
@@ -267,13 +314,38 @@ run_envelope() { # <repo> <state_path>
           ((.assumptions // [])
            | map(select((.kind // "") | startswith("dispatcher-"))) | length),
 
+        # B — detector output: how many abnormality clauses fired on this run.
+        #
+        # NULL WHEN THE DETECTORS HAD NOTHING TO READ, and that distinction is the
+        # whole value of the field: an empty list from clauses that never had
+        # inputs is "not measured", not "looked and found nothing" (R9/R11). The
+        # dashboard false-quiet rate counts runs that went wrong with nothing
+        # flagged, so an inert detector reported as a clean one manufactures a
+        # quiet the run never had. The any-family-versus-every-family rule, and
+        # what it knowingly under-reports, are in observations.jq.
+        #
+        # A COUNT IS NOT A CORPUS. Detection PRECISION — the share of flags a
+        # human agreed were real — still needs per-flag ids to label against, and
+        # these clauses render prose (R17). That reading stays unmeasured; only
+        # the zero-versus-nonzero one becomes available here.
+        flags_raised: flags_raised,
+
         final_review_verdict: blank($fr),
         final_review_summary: blank($frn),
         run_verdict: blank($rv),
         run_verdict_reason: blank($rvr),
 
-        plugin_version: .plugin_version,
-        plugin_commit: null,
+        # State first, the decision log second. See the lookup above: every real
+        # run sampled carries null in state, while the rows priest wrote standing
+        # at the gates of that same run carry both fields.
+        #
+        # `known` GUARDS BOTH SOURCES, not just the log. In jq `""` and "unknown"
+        # are both truthy, so an unguarded state field would not only ship a
+        # non-version — it would win the `//` and suppress a log fallback that
+        # had the real answer. The guard is one definition in lib/priest-lib.sh
+        # precisely because applying it to one of a pair of sources is the defect.
+        plugin_version: ((.plugin_version | known) // $log.plugin_version),
+        plugin_commit: $log.plugin_commit,
         priest_version: $pv,
         os: $os,
         client_id: $cid
@@ -308,6 +380,7 @@ collect_runs() {
 DECISIONS="$(jq -s '.' "$LOG" 2>/dev/null)" || priest_die "cannot parse $LOG"
 RUNS_JSON='[]'
 if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
+  require_adapter
   # Do NOT collapse a failure here into an empty array. collect_runs dies with a
   # reason when the plugin is unlocatable or the named run is absent; the old
   # `|| RUNS_JSON='[]'` swallowed that and sent a runs-less payload with exit 0.

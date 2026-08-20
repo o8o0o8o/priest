@@ -228,6 +228,26 @@ check "merge_acked"               "$(g .merge_acked)"               'false'
 check "code_review_sha_match"     "$(g .code_review_sha_match)"     'true'
 check "gate_b_sha_match"          "$(g .gate_b_sha_match)"          'true'
 
+# --- 4b. detector output and plugin provenance ----------------------------
+#
+# THE DETECTOR COUNT. This fixture trips exactly two clauses — 3 deferred
+# findings, and >3x the run's own output-token estimate — and trips neither the
+# self-inflicted one (no pass carries `self_inflicted: true`) nor the
+# round-count one. The count and the prose list priest-analyze renders come from
+# one definition in the adapter; a count that drifted from the list it counts is
+# the failure that sharing it exists to prevent.
+check "flags_raised counts the clauses that fired" "$(g .flags_raised)" '2'
+
+# WHY THE PLUGIN REVISION COMES OFF THE DECISION LOG. `state.plugin_version` is
+# null on every real run sampled, and `plugin_commit` is not in the state schema
+# at all — so a run envelope built from state alone attributed nothing to a
+# pipeline revision, which is the entire purpose of the field. The rows priest
+# wrote at that run's own gates carry both, stamped while the run was live.
+# Reading the plugin checkout's HEAD here instead would stamp a run sent days
+# later with a revision it never ran under.
+check "plugin_version prefers what the run itself recorded" "$(g .plugin_version)" '"0.30.1"'
+check "plugin_commit is recovered from the decision log"    "$(g .plugin_commit)"  '"abc1234"'
+
 # --- 5. a gate that never ran is null, never false ------------------------
 mkdir -p "$CLONE/.auto-task/fix/nogates"
 cat > "$CLONE/.auto-task/fix/nogates/STATE.json" <<'JSON'
@@ -242,6 +262,17 @@ check "unmeasured act_tokens_output is null"            "$(h .act_tokens_output)
 check "unmeasured diff_loc is null not 0"               "$(h .diff_loc)"              'null'
 check "a run with no plan-approval row has null approval scope" \
   "$(h .requirements_at_approval)" 'null'
+
+# THE DISTINCTION THE FALSE-QUIET RATE RESTS ON. This run recorded no rounds, no
+# Gate-B passes, no deferrals and no actuals, so every detector clause was inert.
+# Reporting 0 would say "priest looked and flagged nothing", and a run that then
+# turned out to have gone wrong would be counted as a false quiet that never
+# happened. Unmeasured is its own answer (R9/R11).
+check "flags_raised is null when no detector could fire" "$(h .flags_raised)" 'null'
+# And a run the log knows nothing about reports no revision rather than one
+# invented from whatever the plugin checkout happens to be right now.
+check "a run with no decision rows has no plugin_commit"  "$(h .plugin_commit)"  'null'
+check "nor a plugin_version"                              "$(h .plugin_version)" 'null'
 
 # --- 5b. an ESCALATED plan gate still carries its approval-time scope -----
 # The exception rule (R27) routes a risky plan to `plan-approval-exception`. That
@@ -266,6 +297,171 @@ check "and acs_at_approval"                                          "$(e .acs_a
 # The point of the snapshot: approved scope 2, delivered 4. Drift is visible only
 # because the input was captured at the gate rather than read back off the ledger.
 check "so drift against the delivered ledger is computable"           "$(e .requirements_total)"       '4'
+# The other half of the provenance pair: this run's state carries NO
+# plugin_version, which is what every real run looks like. Without the log
+# lookup the field is null here.
+check "a run with none in state recovers it from the log" "$(e .plugin_version)" '"0.30.1"'
+
+# --- 5c. an absence is an absence, however it was written -----------------
+# priest-decide writes the literal "unknown" when it could not locate the
+# plugin, and the poller writes rows for the same run. Taking the newest row
+# outright would let one such row erase a revision an earlier row on that run
+# recorded correctly — a worse answer than the one it replaced. An empty string
+# is the same absence wearing a value's clothes.
+for bad in unknown ""; do
+  cat >> "$LOG" <<ROW
+{"schema":1,"at":"2026-08-01T12:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.auto-task/feat/full/STATE.json","state_sig":"aaaa00000000001$RANDOM","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"$bad","plugin_commit":"$bad","priest_version":"0.5.1","mode":"shadow"}
+ROW
+  unk="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
+  label="${bad:-empty string}"
+  check "a newer '$label' row does not erase a known plugin_commit" \
+    "$(printf '%s' "$unk" | jq -c .plugin_commit)" '"abc1234"'
+done
+
+# Whitespace is the other way an absence gets written. The guard trims first and
+# then tests, so " unknown " is the same absence as "unknown" — before the trim
+# moved, it survived and would have shipped to the dashboard as a version.
+cat >> "$LOG" <<ROW
+{"schema":1,"at":"2026-08-01T13:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.auto-task/feat/full/STATE.json","state_sig":"aaaa000000000021","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"  unknown  ","plugin_commit":"  unknown  ","priest_version":"0.5.1","mode":"shadow"}
+ROW
+ws="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
+check "a padded '  unknown  ' is an absence too" \
+  "$(printf '%s' "$ws" | jq -c .plugin_commit)" '"abc1234"'
+
+# --- 5d. state BEATS the log, and the fixture can tell the difference -----
+#
+# THE ASSERTION THAT HAD TO BE ABLE TO FAIL. The other precedence checks use a
+# run whose state and log agree on "0.30.1", so they pass identically whichever
+# source wins — they prove the field is populated, not that state is preferred.
+# This run disagrees on purpose: state says 9.9.9, the log says 0.30.1. Only a
+# state-first read reports 9.9.9.
+mkdir -p "$CLONE/.auto-task/fix/precedence"
+cat > "$CLONE/.auto-task/fix/precedence/STATE.json" <<'JSON'
+{ "branch": "fix/precedence", "title": "state and log disagree", "phase": "done",
+  "plugin_version": "9.9.9",
+  "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
+JSON
+cat >> "$LOG" <<ROW
+{"schema":1,"at":"2026-08-01T14:00:00Z","run":"fix/precedence","repo":"$CLONE","title":"state and log disagree","phase":"handover","state_path":"$CLONE/.auto-task/fix/precedence/STATE.json","state_sig":"aaaa000000000022","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"shadow"}
+ROW
+prec="$(send --repo "$CLONE" --run fix/precedence --dry-run 2>/dev/null | jq -c '.runs[0]')"
+p() { printf '%s' "$prec" | jq -c "$1"; }
+check "state's plugin_version wins over a differing log row" "$(p .plugin_version)" '"9.9.9"'
+# ...and the commit still comes from the log, because state has no such field at
+# all. The two resolve independently; this pins that they do.
+check "plugin_commit still comes from the log"               "$(p .plugin_commit)"  '"abc1234"'
+
+# --- 5e. state loses when what it holds is an absence ---------------------
+#
+# The other half of precedence, and the one that bites. In jq both "" and
+# "unknown" are TRUTHY, so an unguarded state field would not merely ship a
+# non-version — it would win the `//` and suppress a log fallback that had the
+# real answer. The absence guard therefore runs on both sources, from one
+# definition. `record-outcome.sh` in the plugin writes exactly the literal
+# "unknown" as its own absence marker, so this is the shape to expect.
+for empty_state in unknown "" "  unknown  "; do
+  cat > "$CLONE/.auto-task/fix/precedence/STATE.json" <<JSON
+{ "branch": "fix/precedence", "title": "state and log disagree", "phase": "done",
+  "plugin_version": "$empty_state",
+  "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
+JSON
+  pv="$(send --repo "$CLONE" --run fix/precedence --dry-run 2>/dev/null | jq -c '.runs[0].plugin_version')"
+  check "state '${empty_state:-empty string}' is an absence, so the log answers" "$pv" '"0.30.1"'
+done
+
+# --- 5f. an honest zero ---------------------------------------------------
+#
+# THE VALUE THE FIELD EXISTS FOR. `null` says the detectors had nothing to read;
+# `0` says they read something and found nothing wrong. The dashboard's
+# false-quiet rate is computed over exactly that difference, and 2 of 13 runs in
+# the live corpus report `0` — so it is the common case, not a corner. Without
+# this assertion, tightening `observations_evaluable` could turn every `0` into a
+# `null` and no test would notice.
+mkdir -p "$CLONE/.auto-task/fix/clean"
+cat > "$CLONE/.auto-task/fix/clean/STATE.json" <<'JSON'
+{ "branch": "fix/clean", "title": "detectors ran and found nothing", "phase": "done",
+  "requirements": [],
+  "gates": { "code_review": { "rounds": [ {"n":1,"reopened":2} ], "deferred": [] },
+             "gate_b": { "passes": [ {"n":1,"reopened":0,"self_inflicted":false} ] } },
+  "estimate": { "duration_min": 60, "tokens_output": 50000 },
+  "actuals": { "duration_min": 55, "tokens_breakdown": { "output": 40000 } },
+  "quality": {} }
+JSON
+cln="$(send --repo "$CLONE" --run fix/clean --dry-run 2>/dev/null | jq -c '.runs[0].flags_raised')"
+check "flags_raised is 0 — not null — when the detectors ran and found nothing" "$cln" '0'
+
+# --- 5f1. Gate-B passes recorded, `self_inflicted` not ---------------------
+#
+# THE SHAPE THE PLUGIN ACTUALLY WRITES. Two of fourteen real runs carry passes
+# keyed {at, blockers, n, reopened, required, scope, verdict} — CONTRACT-shaped,
+# and with no `self_inflicted` at all. The readability predicate tested `n` and
+# `reopened`, which no clause reads, and not `self_inflicted`, which the only
+# Gate-B clause does. So those entries counted as readable, the clause read them
+# as "not self-inflicted", nothing was reported unreadable, and the family
+# counted as having inputs — a confident number computed with one detector
+# blind. Here Gate B is the ONLY family with entries, so the honest answer is
+# null: not measured, rather than looked-and-found-nothing.
+mkdir -p "$CLONE/.auto-task/fix/no-self-inflicted"
+cat > "$CLONE/.auto-task/fix/no-self-inflicted/STATE.json" <<'JSON'
+{ "branch": "fix/no-self-inflicted", "title": "gate-b passes with no self_inflicted", "phase": "done",
+  "requirements": [],
+  "gates": { "gate_b": { "passes": [ {"n":1,"reopened":0,"scope":"main"},
+                                     {"n":2,"reopened":0,"scope":"main"} ] } },
+  "estimate": {}, "actuals": {}, "quality": {} }
+JSON
+nsi="$(send --repo "$CLONE" --run fix/no-self-inflicted --dry-run 2>/dev/null | jq -c '.runs[0].flags_raised')"
+check "a blind self-inflicted detector reports null, not a confident 0" "$nsi" 'null'
+
+# --- 5f2. rounds recorded, `reopened` not — a family present but unreadable
+#
+# THE CLAUSE THAT USED TO FIRE ON NOTHING. `[ rounds[] | .reopened ]` over
+# entries that never recorded one is `[null, null]`, and jq total-orders types,
+# so `null >= null` is true: the convergence clause fired and `flags_raised`
+# reported 1 for a run whose convergence input was never written — a number
+# standing in for "not measurable", which is the inversion of the rule the whole
+# field rests on. It must read 0 here: the OTHER families had inputs (there are
+# rounds), so the detectors did run; this one could not be evaluated, and
+# priest-analyze says so on its own `not_checked` line.
+mkdir -p "$CLONE/.auto-task/fix/unreadable-rounds"
+cat > "$CLONE/.auto-task/fix/unreadable-rounds/STATE.json" <<'JSON'
+{ "branch": "fix/unreadable-rounds", "title": "rounds with no reopened", "phase": "done",
+  "requirements": [],
+  "gates": { "code_review": { "rounds": [ {"n":1}, {"n":2}, {"n":3} ], "deferred": [] } },
+  "estimate": {}, "actuals": {}, "quality": {} }
+JSON
+ur="$(send --repo "$CLONE" --run fix/unreadable-rounds --dry-run 2>/dev/null | jq -c '.runs[0].flags_raised')"
+check "an unreadable round family reports 0, not a fired clause" "$ur" '0'
+
+# --- 5g. off-type state must not take the whole payload down --------------
+#
+# The clauses are the only arithmetic on this path. Guarded on `!= null` alone,
+# an object where a minute count belongs made `* 3` a hard jq error — which this
+# file swallows per-run, so the send exited 1 having printed NOTHING, where the
+# version before this change returned the envelope with `est_duration_min: null`.
+# A ratio clause is a suggestion; it does not get to delete the payload.
+mkdir -p "$CLONE/.auto-task/fix/mistyped"
+cat > "$CLONE/.auto-task/fix/mistyped/STATE.json" <<'JSON'
+{ "branch": "fix/mistyped", "title": "state with an off-type duration", "phase": "done",
+  "requirements": [], "gates": {},
+  "estimate": { "duration_min": {"min": 60}, "tokens_output": "50000" },
+  "actuals": { "duration_min": 300, "tokens_breakdown": { "output": 400000 } },
+  "quality": {} }
+JSON
+mt="$(send --repo "$CLONE" --run fix/mistyped --dry-run 2>/dev/null)"; rc=$?
+check "off-type state still produces a payload, not a mute exit" "$rc" "0"
+check "and the run is still in it" \
+  "$(printf '%s' "$mt" | jq -c '.runs[0].run')" '"fix/mistyped"'
+# The unreadable figures are reported unreadable (R11) rather than guessed at,
+# and the clauses that could not read them simply do not fire.
+check "the off-type estimate is null, not coerced" \
+  "$(printf '%s' "$mt" | jq -c '.runs[0].est_duration_min')" 'null'
+# NULL, not 0 — and the difference is the point. This run has no rounds, no
+# Gate-B passes and no deferrals, so the ratio pairs were its only possible
+# inputs, and neither pair is readable. "Nothing fired" would be a claim the
+# detectors looked; they could not. An off-type figure is unreadable in exactly
+# the sense R9/R11 mean, not a zero.
+check "and unreadable inputs report unmeasured, not a clean bill" \
+  "$(printf '%s' "$mt" | jq -c '.runs[0].flags_raised')" 'null'
 
 # --- 6. the per-run verdict flags describe ONE run ------------------------
 out="$(send --repo "$CLONE" --final-review sign-off --dry-run 2>&1)"; rc=$?
@@ -316,6 +512,90 @@ before="$(find "$CLONE" -type f -exec shasum {} \; 2>/dev/null | sort | shasum)"
 send --repo "$CLONE" --dry-run >/dev/null 2>&1
 after="$(find "$CLONE" -type f -exec shasum {} \; 2>/dev/null | sort | shasum)"
 check "the target clone is byte-identical afterwards" "$after" "$before"
+
+# --- 9. the adapter-module guard, which exists to make a failure LOUD -----
+#
+# THE FAILURE THIS RECORDS. The module is a COMPILE-time dependency of the
+# envelope, and this file swallows jq's stderr per-run. Guarded at the directory
+# only, an absent module made this command exit 1 having printed nothing at all,
+# and priest-analyze exit 0 printing `[]` for a clone holding thirteen real runs.
+# A guard that restores loudness with nothing pinning it is one refactor away
+# from being silently removed — the repo's own rule is that an invariant is
+# enforced by a test, not by a paragraph.
+#
+# Runs against a COPY of bin/lib/adapters so the real tree is never broken.
+GUARD="$TMP/guard"
+mkdir -p "$GUARD"
+cp -R "$REPO/bin" "$REPO/lib" "$REPO/adapters" "$GUARD/" 2>/dev/null
+guard_send() { PRIEST_LOG="$LOG" "$GUARD/bin/priest-send" "$@" 2>&1; }
+
+# (a) intact — the guard passes and the envelope is built.
+out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
+check "guard: an intact adapter builds envelopes" "$rc" "0"
+
+# (b) the module is gone. Absent, not "directory absent" — the message has to
+#     name the file, which is the whole complaint the directory-only guard drew.
+mv "$GUARD/adapters/auto-task/observations.jq" "$GUARD/observations.jq.bak"
+out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
+check "guard: a missing module fails the send" "$rc" "1"
+case "$out" in
+  *"observations.jq is missing"*) ok "guard: and the failure names the file" ;;
+  *) bad "guard: the failure did not name the missing module — got: $out" ;;
+esac
+case "$out" in
+  *"--decisions-only"*) ok "guard: and points at the flag that still works" ;;
+  *) bad "guard: the message did not mention --decisions-only" ;;
+esac
+
+# (c) THE FLAG THAT MUST STILL WORK. --decisions-only builds no envelope, so it
+#     needs no adapter — and it is exactly what a person reaches for when
+#     envelope building is broken. A startup guard broke this.
+#     --repo IS PASSED ON PURPOSE. Without it `REPOS` is empty and the envelope
+#     branch is skipped for that reason alone, so the case would pass even if
+#     --decisions-only were ignored entirely — it has to be the flag doing the
+#     work, not the absence of a target.
+out="$(guard_send --repo "$CLONE" --decisions-only --dry-run)"; rc=$?
+check "guard: --decisions-only still works with no adapter module" "$rc" "0"
+check "guard: and still carries the decisions" \
+  "$(printf '%s' "$out" | jq '.decisions | length' 2>/dev/null)" \
+  "$(jq -s 'length' "$LOG")"
+
+# (d) the module is present but does not compile.
+printf 'def observations: [ ;\n' > "$GUARD/adapters/auto-task/observations.jq"
+out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
+check "guard: a module that does not compile fails the send" "$rc" "1"
+case "$out" in
+  *"does not load"*) ok "guard: and says so, rather than dying mute" ;;
+  *) bad "guard: a broken module did not report a load failure — got: ${out:-<nothing at all>}" ;;
+esac
+
+# (e) it compiles but is MISSING A DEF the caller references. "It loads" and "it
+#     exports what the callers call" are different claims: this state used to
+#     pass the probe and then die inside a per-run jq whose stderr is swallowed,
+#     dropping one envelope out of the payload with nothing said.
+grep -v '^def flags_raised:' "$GUARD/observations.jq.bak" \
+  | grep -v '^  if observations_evaluable then' > "$GUARD/adapters/auto-task/observations.jq"
+out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
+check "guard: a module missing a required def fails the send" "$rc" "1"
+#     THE MESSAGE IS THE ASSERTION HERE, not the exit code. rc=1 also arrives
+#     from the mute path this guard exists to replace — the per-run jq failing
+#     and `collect_runs || exit 1` propagating it with nothing printed. Only the
+#     message proves the guard caught it first. Verified by mutation: with the
+#     probe removed, rc is still 1 and this line is what fails.
+case "$out" in
+  *"missing a definition"*) ok "guard: and names a missing definition, not a mute exit" ;;
+  *) bad "guard: a missing def was not reported by the guard — got: ${out:-<nothing at all>}" ;;
+esac
+
+# (f) the adapter directory itself is gone.
+cp "$GUARD/observations.jq.bak" "$GUARD/adapters/auto-task/observations.jq"
+mv "$GUARD/adapters/auto-task" "$GUARD/auto-task.bak"
+out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
+check "guard: a missing adapter directory fails the send" "$rc" "1"
+case "$out" in
+  *"directory"*) ok "guard: and names the directory, not the file" ;;
+  *) bad "guard: the message did not distinguish a missing directory — got: $out" ;;
+esac
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

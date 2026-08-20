@@ -127,6 +127,26 @@ terminal state alone:
 carried but rendered **undirected** — **R10**. A small diff is not a worse diff,
 and `GOALS.md` is explicit that value is not measurable from run state.
 
+Two envelope fields exist because the alternative was a silent null:
+
+- **`flags_raised`** — how many abnormality clauses fired on the run. The clause
+  set is the adapter's (`adapters/auto-task/observations.jq`), shared with the
+  prose list `priest-analyze` renders, because a count that disagreed with the
+  list it counts would make the dashboard's false-quiet reading false. It is
+  **null rather than 0** when no clause could fire: an empty list from detectors
+  that never had inputs is *not measured*, not *looked and found nothing*, and
+  the second claim is what a false quiet is computed from. A count is not a
+  corpus — detection *precision* still needs per-flag ids and stays unmeasured
+  (**R17**).
+- **`plugin_version` / `plugin_commit`** — recovered from the run's own decision
+  rows when state carries nothing, which is every real run sampled
+  (`state.plugin_version` is null, and `plugin_commit` is not in the state schema
+  at all). The rows were stamped while the run was live, so they attribute the
+  run to the revision it actually executed under. Reading the plugin checkout's
+  HEAD at send time would stamp a run sent days later with a revision it never
+  ran, so that is deliberately not done — and `"unknown"` or an empty string in a
+  row is an absence, never a value to ship.
+
 When adding a surface class: add it to `lib/classify.jq`, to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
 
 ## Invariants — these are not preferences
