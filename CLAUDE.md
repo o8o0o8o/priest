@@ -22,6 +22,15 @@ Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design s
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
 6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4). Steps are gated on evidence, not on the previous step existing.
 
+Three harvest files sit outside that list and are read on demand, never at
+session start: [`docs/PROCESS-RULES.md`](docs/PROCESS-RULES.md) (six rules keyed
+to a phase or a round, measured across 6 of 11 clones),
+[`docs/PITFALLS.md`](docs/PITFALLS.md) (tool traps, each with a runnable
+reproducer, and shareable with anyone) and
+[`docs/LESSONS.md`](docs/LESSONS.md) (path-keyed and project-local). A rule
+enters one of them only with the evidence that produced it, and leaves when it
+stops matching.
+
 `docs/RETROSPECTIVE.md` is the evidence base the rules cite (§4's 423 parked entries with 0 reads is why R45 and `priest-prior-art` exist). Read it when a rule's justification matters, not before.
 
 Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.

@@ -4,12 +4,15 @@
 
 | | Holds | Shareable |
 |---|---|---|
-| `~/.claude/CLAUDE.md` → "Lessons from measured failures" | 6 cross-repo *process* rules, always loaded | personal |
+| [`PROCESS-RULES.md`](PROCESS-RULES.md) | 6 cross-repo *process* rules, keyed to a phase or a round | **yes — anyone** |
 | [`PITFALLS.md`](PITFALLS.md) | tool and language traps, each with a reproducer | **yes — anyone** |
 | **this file** | rules keyed to a **path in a specific repo** | no — project-local |
 
-The test that separates the last two: **does the trigger name a tool, or a
-place?** A tool is everyone's; a path is nobody else's business.
+Two tests separate them: **does the trigger name a phase, a tool, or a place?**
+A phase or a tool is everyone's; a path is nobody else's business.
+
+None of the three auto-loads. That is the deliberate trade for having them
+versioned and reviewable in the repo rather than in a personal config file.
 
 ## How this file earns its place
 
@@ -20,7 +23,7 @@ plus 16 `gates.code_review.deferred[]`:
 | Bucket | Count |
 |---|---|
 | Domain rule, mechanically triggerable — **this file** | ~16 |
-| Process rule, recurrent across repos — `~/.claude/CLAUDE.md` | ~6 |
+| Process rule, recurrent across clones — [`PROCESS-RULES.md`](PROCESS-RULES.md) | ~6 |
 | Task-specific defect, no reusable rule — stays in `followups[]`, keyed by file | ~45 |
 | Already written down elsewhere | ~3 |
 
