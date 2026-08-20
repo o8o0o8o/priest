@@ -127,6 +127,45 @@ has 'R28'               "$FLAT2F" "2f: tied to the blind-labelling rule"
 hasnt 'bin/priest-shadow --repo <clone>' \
                         "$FLAT2F" "2f: the after-the-fact poller instruction is gone"
 
+# --- the order of operations at the gate -----------------------------------
+#
+# WHY THIS EXISTS. Both clauses below were violated on one dispatched run, and
+# each failure was invisible at the time:
+#
+#   (a) `priest-decide` was never called, so an escalation carrying a real human
+#       answer — the corpus's most valuable row — was LOST to calibration (R33).
+#       `priest-analyze` read `capture 0/1`. This is the SECOND occurrence; 2f
+#       already documented the first.
+#   (b) the judge was spawned BEFORE the classifier ran, on a plan that then
+#       classified `plan-approval-exception`. The route was identical (escalate),
+#       so nothing looked wrong — but the judge's approve reached the escalation
+#       payload, which is the substitution DESIGN §48 forbids. Same route is not
+#       the same guarantee, which is why this is pinned on the ORDER and not on
+#       the outcome.
+#
+# Both were prose-only when they broke. Prose the suite does not read is a
+# comment, so these are the assertions that make the ordering checkable.
+has 'classify'          "$FLAT" "2e: the order names classification as step 1"
+has 'priest-decide'     "$FLAT" "2e: the log step is named AT the gate, not only in 2f"
+hasre 'before the judge|before you resume|before the resume' \
+                        "$FLAT" "2e: logging is ordered before the judge and the resume"
+has 'state_sig'         "$FLAT" "2e: the receipt that cannot be produced without logging"
+has 'LOST to calibration' \
+                        "$FLAT" "2e: the measured failure is recorded, not just the rule"
+has 'R33'               "$FLAT" "2e: tied to the unscorable-row rule"
+
+# The judge brief must carry the classifier's verdict verbatim. This is the
+# ordering as a DATA dependency: an exception plan cannot produce the line, so a
+# judge spawned early has nothing to quote. Pinned as the literal string a brief
+# has to contain, because a paraphrase would let the dependency dissolve.
+has 'surface: plan-approval, exception_clauses: []' \
+                        "$FLAT" "2e: the judge brief quotes the classification verbatim"
+hasre 'first line'      "$FLAT" "2e: and its position in the brief is fixed"
+has 'DESIGN §48'        "$FLAT" "2e: names the rule a pre-classification judge breaks"
+
+# The mutation that must fail: if the ordering block is deleted, every assertion
+# above goes red rather than one. Verified by deleting the block during authoring.
+
 # --- the locator is deterministic, not improvised --------------------------
 has 'git -C'          "$FLAT" "the invariants are located by command, not by judgement"
 has 'ls-files'        "$FLAT" "tracked files only"

@@ -268,6 +268,41 @@ is answerable from a phone; "priest escalated" is not.
 judgeable plan, which is why it is safe under miscalibration in the same way the
 design check at the bottom of this section is.
 
+#### The order of operations, and why it is a precondition rather than advice
+
+**Both of these were violated on the same dispatched run**, so neither is stated
+as a preference:
+
+```
+1. classify   →  adapters/auto-task/classify.jq, giving `surface` + evidence
+2. LOG        →  bin/priest-decide  (2f) — before the judge, before the resume,
+                 before the escalation message is written
+3. only then  →  judge (plan-approval)  |  escalate (plan-approval-exception)
+```
+
+**Step 2 comes before step 3, not after it.** Its command lives in 2f for
+reference, but the point in the loop where it must run is *here* — a gate you have
+already left cannot be logged, because the poller re-reads live state and finds a
+different surface. Measured twice now: on the first dispatched plan gate the
+APPROVE never reached `decisions.jsonl`, and on the next one an escalation at
+`plan-approval-exception` was recorded by the run and by nothing else —
+`priest-analyze` read `capture 0/1` and reported the decision **LOST to
+calibration** (**R33**). Both were the corpus's most valuable row type: a decision
+with a human answer beside it.
+
+`priest-decide` prints a receipt — `recorded <surface>/<outcome> verdict=<v>
+<state_sig>`. **Quote that `state_sig` in the escalation you raise and in the
+resume directive you write.** Not ceremony: it is the one thing you cannot produce
+without having logged, so an unlogged gate becomes visible at the moment it
+happens rather than in the next `--stats` reading.
+
+**Step 3 for an exception is `escalate`, and forming its verdict does not license
+a judge.** The escalate row's verdict is *what you would have decided had you been
+permitted to* — which on this surface is **your own read**, reached without
+spawning anything. A judge's `approve` carried into an escalation payload is
+exactly the substitution DESIGN §48 forbids, and it does not stop being that
+because a human answered afterwards.
+
 #### Then: judge it in a separate context
 
 The plan-approval gate is the **one** judgment call you auto-decide. It has a hard
@@ -290,6 +325,19 @@ Spawn the judge with:
   what you expect it to say.
 - an explicit three-way output: `approve` / `reject` / `unsure`, with a reason,
   **plus** the design verdict below.
+- **the classifier's own verdict, quoted verbatim as the brief's first line** —
+  `surface: plan-approval, exception_clauses: []`. This is the ordering above
+  turned into a data dependency: an exception plan cannot produce that line, so a
+  judge briefed before classification has nothing to put there and a judge briefed
+  on an exception plan is contradicted by its own brief. A brief whose first line
+  is missing, or reads `plan-approval-exception`, is a judge that should not have
+  been spawned — stop and escalate instead of reading its answer.
+
+**On a dispatched run this was got wrong**: the judge was spawned *before* the
+classifier ran, on a plan that then classified as `plan-approval-exception`. The
+route was identical either way — it escalated — but the judge's `approve` was
+carried into the escalation payload, which is the one thing the exception rule
+exists to prevent. Same route is not the same guarantee.
 
 Then:
 
