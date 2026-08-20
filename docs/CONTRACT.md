@@ -8,7 +8,7 @@ Sibling repo: `../auto-task-plugin` (branch `main`).
 
 | | |
 |---|---|
-| Plugin version | `0.38.0` (`.claude-plugin/plugin.json`) |
+| Plugin version | `0.39.0` (`.claude-plugin/plugin.json`) |
 | Commit | `186fa53` |
 | Verified | 2026-08-06 |
 

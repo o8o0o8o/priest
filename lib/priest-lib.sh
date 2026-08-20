@@ -15,7 +15,7 @@
 
 # The plugin commit this repo's CONTRACT.md was verified against.
 # Keep in sync with the pin table in docs/CONTRACT.md.
-PRIEST_PINNED_PLUGIN_VERSION="0.38.0"
+PRIEST_PINNED_PLUGIN_VERSION="0.39.0"
 PRIEST_PINNED_PLUGIN_COMMIT="186fa53"
 
 priest_repo_root() {
