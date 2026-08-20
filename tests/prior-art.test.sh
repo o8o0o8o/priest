@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# prior-art.test.sh — the parked-note reader (RETROSPECTIVE-PLAN R2).
+# prior-art.test.sh — the parked-note reader (ROADMAP, retrospective track R2).
 #
 # The input is PROSE, not a schema, so the four cases R2 fixes in advance are the
 # spine of this suite: a `path.ext:line` reference, a bare path, one with no path at

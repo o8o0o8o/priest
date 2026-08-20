@@ -68,6 +68,98 @@ gate was the wrong trigger". 20 of 24 real runs have no merge gate.
 
 ---
 
+## Parallel track — the retrospective (2i) — R2 **BUILT**, the rest open
+
+Also not a step, and ungated for the same reason G7 is: **none of R0–R5 adds
+deciding power.** They add *reading*. `SKILL.md` 2i asks what nobody knew at the
+start of a run that the run then paid for, and **R43** binds the answer — the
+retrospective reports what a run should have been *given*, never what `priest`
+should be allowed to *decide*. A pass that has just explained ten rounds of
+rework is the most persuasive possible moment to argue for less gating, and it
+would be arguing from a process signal. `docs/RULES.md:123` carries the rule and
+its rationale; this track inherits it whole.
+
+Evidence base: [`RETROSPECTIVE.md`](RETROSPECTIVE.md) — §1 the loop is finding
+the *fixes* rather than the change, §3 the work-type table, §4 the 423 parked
+entries with 0 reads.
+
+| | Status |
+|---|---|
+| **R0** — 2i emits a structured block (`work_type`, `loop_cause`, `context_gaps`) instead of prose | **open** · blocks R1, R3 |
+| **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **open** · depends on R0 |
+| **R2** — `bin/priest-prior-art` | **BUILT**, exit criterion met |
+| **R3** — the cell table becomes computable | **open** · depends on R1 |
+| **R4** — the proposal to `auto-task-plugin` | **open** · depends on R2 only |
+| **R5** — the falsification | **open** · entry-gated on time |
+
+**R3 — the cell table.** `RETROSPECTIVE.md` §3 was computed by hand from a
+one-off jq sweep. Make it a reading over stored rows: the `work_type × repo`
+table, statistic `required_after_r1`, **n printed beside every cell** and **no
+mean below n=5** (**R8**). *Exit:* the table reproduces from `retro` rows, and
+cells that are currently one-repo hypotheses print as hypotheses (**R12**).
+
+**R4 — the proposal, and none of it is `priest` code.** C1 belongs in the
+plugin's own Phase 1: `auto-task` reading its own `.auto-task/` followups for the
+blast radius it just computed. Rule 0 clean, no dependency on `priest`, delivered
+by **Route A** (**R45**) and never by a handover hint. What `priest` contributes
+is the evidence — 354 parked entries across 50 runs, 0 reads, the `cdc` chain,
+and R2's measured extraction rate proving the read is mechanically possible. What
+it does not contribute is the implementation, or an argument that the plugin
+should do this *for the dispatcher*. *Exit:* the proposal is filed with its own
+merits stated and its own evidence attached. **Whether it is accepted is not this
+repo's exit criterion and must not be written as one.**
+
+**R5 — the falsification.** *Entry, all four:* R4 landed behind a flag · both
+arms inside **one** plugin revision · **≥15 runs per arm** in a single
+`work_type` cell · R1 rows present for all of them. *Measure:*
+`required_after_r1`, within the cell, within the revision. **The honest cost,
+stated so it is not rediscovered as a disappointment:** no power calculation has
+been run and the variance does not invite one — 22 runs, rounds spanning 1–12. At
+roughly 50 runs across 11 clones per corpus window, ≥15 per arm is a **quarter,
+not a week**. *What falsifies it:* `required_after_r1` unchanged where C1 fired
+with a confirmed non-empty prior-art block — which `RETROSPECTIVE.md` §1 already
+interprets: findings created by the *fixing* rather than missed in the *planning*
+are untouched by any pre-run context, and the lever is inside the fix loop
+instead. That outcome is reported, not re-explained.
+
+The track's own "Never" list is not restated here: R45, "no step edits a run's
+files or `STATE.json`", and "no hook, ever" are `CLAUDE.md` invariants already,
+and `tests/no-silent-invocation.test.sh` is the check for the last one.
+
+---
+
+## Parallel track — buying autonomy without spending quality (A0–A4)
+
+The third ungated track, and the one whose steps are **renumbered A0–A4 here on
+purpose**: `USE-CASES.md` §8 wrote them as "Step 0–4", which collides with the
+numbered ladder below and has already been read as the same sequence. It is not.
+A0–A3 add no deciding power — capture, free autonomy, cheap autonomy,
+instrumentation — so none is gated on Step 1's exit criterion. **A4 is, and
+hard.**
+
+Full specification, including what is forbidden as a quality measure (§2.1), the
+four surviving signals (§2.2), the control group (§3), and the cohort definition
+(§5.5): [`USE-CASES.md`](USE-CASES.md), which also owns rules **R29–R40**.
+
+| | | Gated on Step 1 |
+|---|---|---|
+| **A0** — capture: `priest-decide` at **every** surface, escalations included, `--verdict` and `--cause` required; `priest-analyze` reports the miss as a number | *Exit:* H0a **and** H0b ≥ 95% over three dispatched runs — both, because one being high is how a half-captured corpus looks complete | no |
+| **A1** — free autonomy: the §5.2 read ladder, the normalised dimension vocabulary with escalating fall-through, a blind-spot ledger so each future one is a work item rather than a mood | *Exit:* the three fail-open runs escalate; H1 rises above 95% or the ladder is wrong | no |
+| **A2** — cheap autonomy: audit which **reversible** surfaces still resolve to `ask` (`push` alone is one gate per run on 28 of 36). **No new policy key for any irreversible surface, ever.** | *Exit:* A1 is a real number | no |
+| **A3** — the quality instrument: Q1 content-addressed from git, Q3 from the G7 verdict already produced, Q4 from `dimensions[]`; backfill over the corpus | *Exit:* Q1 reproduces the `cdc` cluster (**R21** — "the command ran without error" is not validation); Q1/Q3/Q4 have baselines with named samples | no |
+| **A4** — promotion with the hold-out: `policy/gate-matrix.json`, versioned, per-cell route + hold-out fraction; every change records the n, the agreement and the ΔQ that justified it; demotion automatic | *Entry:* Step 1's criterion met **and**, for the cell in question, grade ≤ G1 · Q baseline exists · feedback latency < review interval · hold-out wired. Never a whole column at once | **yes** |
+
+**The sequencing problem, said out loud — do not re-diagnose this as a design
+gap.** `priest-shadow` writes `snapshot: null` on every row
+(`priest-shadow:229,280`) and `priest-label --next` selects only rows carrying a
+snapshot, because **R28** says a row with no gate-time snapshot has no blind view.
+**Polling cannot produce labels.** Only dispatched runs calling `priest-decide
+--snapshot` can. A0–A3 are worth doing regardless — they are about the rule and
+the instrument, not the corpus — but A4 waits on runs actually being driven, and
+`--stats` will read `not met` until they are. That is a **supply problem**.
+
+---
+
 ## Step 2 — Act on the mechanical classes only
 
 **Build:** the resume loop (DESIGN §1) wired to act on the classes that need no judgment:
@@ -141,6 +233,9 @@ It is a genuinely good idea and it is *not* next. A dispatcher that has not yet 
   The blocker to solve first is not the adapter, it is Phase 1. The plugin fails open on every headless prompt — first-run setup, telemetry, visual assets, the Phase-5 docs ask, the Phase-9 release ask — **except** the clarify router (`phase-1-preamble.md:241`, "ALWAYS FIRST, MANDATORY"). Both of its branches are the only writers of `clarify_forward_pending`, so a headless run that reaches it produces neither the router nor the marker, and the questions survive only in the model's context. CONTRACT §3.1's fail-closed inference detects *that a stop happened*; it cannot recover *what was asked*. Per Rule 0 this may not be fixed by adding a plugin field.
 
   The escalation-rate health signal (>40% = intake problem) only becomes actionable once intake is owned.
+- **Does `loop_cause` survive contact with a second labeller?** (retrospective track) It is a judgment produced by one model reading one run, and nothing measures whether two readers agree — an unreliable cause field would make R3's table confident noise. Cheapest check is `priest-label`'s own shape: collect a human's cause on a handful of runs and compare. Not scheduled, because R0 must produce rows before there is anything to disagree about.
+- **Is `cli-text-pipeline` a work type or a repo?** (retrospective track) n=7 over 2 clones, both of them ours. R3 answers it or keeps printing it as a hypothesis; no third option.
+- **Where does the paste-ready block for Route B live** so a human finds it a week later — the 2i report only, or a file in the clone? Unresolved, and it decides whether C2–C5 are usable or merely printed.
 - **Which model judges.** Different family is the textbook answer for self-preference bias; different-model-same-family is the practical floor. Needs a decision before Step 4.
 - **Queue policy.** One run at a time, or N in parallel across worktrees? Affects the cost cap and the `flock` granularity. Note that `--repo` is repeatable, so the poller is already multi-clone; only the *acting* loop needs the decision.
 - ~~**Where the calibration log lives.**~~ **Settled:** in this repo, uncommitted, at `decisions.jsonl`, shaped by `lib/schema/decisions.schema.json`. It is per-dispatcher, not per-clone — and it is also the outer loop's only corpus, because the plugin's ledger records no human surfaces at all (DESIGN §5).

@@ -476,69 +476,15 @@ is a comment.
 
 ## 8. Plan
 
-Ordered by what unblocks what, not by ambition. **Steps 0–3 add no deciding
-power** — they are capture, free autonomy, cheap autonomy and instrumentation — so
-none is gated on `ROADMAP.md` Step 1's exit criterion. Step 4 is, and hard.
+Build order lives in [`ROADMAP.md`](ROADMAP.md), under "Parallel track — buying
+autonomy without spending quality (A0–A4)". The steps are **renumbered A0–A4
+there**: they were written here as "Step 0–4" and that collides with the ladder
+`ROADMAP.md` owns, which is a different sequence. A0–A3 add no deciding power and
+are ungated; A4 is gated on `ROADMAP.md` Step 1's exit criterion.
 
-### Step 0 — Capture · *blocks everything*
-
-`priest-decide` fires at **every** surface, escalations included, with `--verdict`
-and `--cause` required. `priest-analyze` diffs `dispatcher-*` entries in state
-against rows in the log and reports the miss as a number. Normalise the dispatcher
-kinds to surface names.
-
-**Exit:** H0a ≥ 95% **and** H0b ≥ 95% on the next three dispatched runs, read from
-`priest-analyze`'s CAPTURE section. Both, because one of them being high is how a
-half-captured corpus looks complete.
-
-### Step 1 — Free autonomy · *no quality exposure*
-
-The §5.2 read ladder and the normalised dimension vocabulary with an escalating
-fall-through. A blind-spot ledger, so each future one is a work item rather than a
-mood. Fixture per read-path shape, both directions, plus max-of-axes (**R37**) and
-unknown-dimension (**R36**).
-
-**Exit:** the three fail-open runs escalate; H1 for the disclaimer rises above 95%
-or the ladder is wrong.
-
-### Step 2 — Cheap autonomy · *no quality exposure*
-
-Audit which reversible surfaces still resolve to `ask`, and surface the one command
-per repo. `push` alone is one gate per run on 28 of 36. **No new policy key for any
-irreversible surface, ever.**
-
-**Exit:** A1 is a real number.
-
-### Step 3 — The quality instrument
-
-Q1 from git, content-addressed across runs. Q3 from the G7 verdict already being
-produced. Q4 from `dimensions[]`. Backfill Q1 over the corpus — **per R21 the
-detector must find the `cdc` chain before it is trusted**, and "the command ran
-without error" is not validation.
-
-**Exit:** Q1 reproduces the `cdc` cluster; Q1/Q3/Q4 have baselines with named
-samples.
-
-### Step 4 — Promotion, with the hold-out
-
-`policy/gate-matrix.json`, versioned, holding the per-cell route and the hold-out
-fraction. Every change records the n, the agreement, and the ΔQ that justified it.
-Demotion is automatic.
-
-**Entry:** `ROADMAP.md` Step 1's exit criterion met, **and** for the cell in
-question: grade ≤ G1, Q baseline exists, feedback latency < review interval,
-hold-out wired. Not before, and never a whole column at once.
-
-### The sequencing problem, said out loud
-
-`priest-shadow` writes `snapshot: null` on every row (`priest-shadow:229,280`) and
-`priest-label --next` selects only rows with a snapshot, because **R28** says a row
-with no gate-time snapshot has no blind view. **Polling cannot produce labels.**
-Only dispatched runs calling `priest-decide --snapshot` can. Steps 0–3 are worth
-doing regardless because they are about the rule and the instrument, not the
-corpus — but Step 4 waits on runs actually being driven, and `--stats` will read
-`not met` until they are. That is a supply problem, not a design gap, and it should
-not be diagnosed as one again.
+The sequencing constraint travels with them: **polling cannot produce labels**,
+because `priest-shadow` writes `snapshot: null` and **R28** makes a row without a
+gate-time snapshot unscorable. That is a supply problem, not a design gap.
 
 ---
 

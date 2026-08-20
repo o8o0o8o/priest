@@ -17,9 +17,9 @@ This document does two things, in order:
    stepping around it. §7.4 states what would falsify the whole idea.
 4. **§8** the rules that keep it from becoming a self-report.
 
-Build order lives in [`RETROSPECTIVE-PLAN.md`](RETROSPECTIVE-PLAN.md) — R0 capture,
-R1 persistence, R2 the prior-art reader, R3 the cell table, R4 the proposal to the
-plugin, R5 the falsification.
+Build order lives in [`ROADMAP.md`](ROADMAP.md), under "Parallel track — the
+retrospective (2i)" — R0 capture, R1 persistence, R2 the prior-art reader (built),
+R3 the cell table, R4 the proposal to the plugin, R5 the falsification.
 
 Read [`USE-CASES.md`](USE-CASES.md) first. The retrospective is where its cohort
 axes get filled in for a single run, and where a **blind spot** (§5.1 there,

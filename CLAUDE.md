@@ -17,9 +17,12 @@ Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design s
 
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `auto-task-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
-3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R26, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`.
-4. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
-5. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order. Steps are gated on evidence, not on the previous step existing.
+3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R26 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **R29–R40 are not here** — they belong to `USE-CASES.md`, which the numbering deliberately leaves room for.
+4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — the quality constraint, and **the one doc whose definitions the code cites by section number**. §2.1 what is forbidden as a quality measure (`actuals.tokens_*` among them), §2.2 the four signals that survive and Q1's rework separator, §3 the control group, §5.5 the cohort as `type × domain × tier × risk-band`. `bin/priest-estimator`, `bin/priest-rework` and their tests quote these sections in their own output — change a definition here and you have changed what those commands claim.
+5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
+6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4). Steps are gated on evidence, not on the previous step existing.
+
+`docs/RETROSPECTIVE.md` is the evidence base the rules cite (§4's 423 parked entries with 0 reads is why R45 and `priest-prior-art` exist). Read it when a rule's justification matters, not before.
 
 Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
 
