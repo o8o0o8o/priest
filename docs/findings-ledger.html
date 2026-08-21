@@ -1,0 +1,2080 @@
+<title>The Findings Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+
+<style>
+  :root {
+    --paper:      #EDEFEA;
+    --paper-2:    #E3E7E0;
+    --card:       #F6F7F4;
+    --ink:        #1B211F;
+    --ink-2:      #4A544F;
+    --ink-3:      #6E7873;
+    --rule:       #C3C9C0;
+    --rule-soft:  #D8DDD6;
+    --signal:     #1F5F5B;
+    --signal-bg:  #DDE8E5;
+    --decay:      #8A4B33;
+    --decay-bg:   #EFE1DA;
+    --live:       #3E6B3A;
+    --live-bg:    #E0E8DC;
+
+    --display: "Newsreader", Georgia, "Times New Roman", serif;
+    --body:    "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --mono:    "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+
+    --measure: 68ch;
+    --rail: 4.5rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper:     #141816;
+      --paper-2:   #1B211E;
+      --card:      #1E2522;
+      --ink:       #E4E8E3;
+      --ink-2:     #AEB6B1;
+      --ink-3:     #838C87;
+      --rule:      #333C38;
+      --rule-soft: #262E2A;
+      --signal:    #6FBDB4;
+      --signal-bg: #1C302E;
+      --decay:     #D08D6E;
+      --decay-bg:  #2E211B;
+      --live:      #8FB889;
+      --live-bg:   #1E2A1C;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --paper:     #141816;
+    --paper-2:   #1B211E;
+    --card:      #1E2522;
+    --ink:       #E4E8E3;
+    --ink-2:     #AEB6B1;
+    --ink-3:     #838C87;
+    --rule:      #333C38;
+    --rule-soft: #262E2A;
+    --signal:    #6FBDB4;
+    --signal-bg: #1C302E;
+    --decay:     #D08D6E;
+    --decay-bg:  #2E211B;
+    --live:      #8FB889;
+    --live-bg:   #1E2A1C;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 17px;
+    line-height: 1.62;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 78rem;
+    margin: 0 auto;
+    padding: 0 1.5rem 6rem;
+  }
+
+  /* ---------- masthead ---------- */
+  .mast {
+    border-bottom: 2px solid var(--ink);
+    padding: 3.5rem 0 1.25rem;
+    margin-bottom: 2.5rem;
+  }
+  .mast .kicker {
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--signal);
+    margin: 0 0 1.25rem;
+  }
+  .mast h1 {
+    font-family: var(--display);
+    font-weight: 500;
+    font-size: clamp(2.6rem, 6vw, 4.4rem);
+    line-height: 1.02;
+    letter-spacing: -.02em;
+    margin: 0 0 .75rem;
+    text-wrap: balance;
+  }
+  .mast .standfirst {
+    font-family: var(--display);
+    font-size: clamp(1.05rem, 2vw, 1.3rem);
+    line-height: 1.5;
+    color: var(--ink-2);
+    max-width: 46ch;
+    margin: 0 0 1.75rem;
+  }
+  .mast dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 1rem 2rem;
+    margin: 0;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: .78rem;
+  }
+  .mast dt {
+    color: var(--ink-3);
+    text-transform: uppercase;
+    letter-spacing: .09em;
+    font-size: .68rem;
+    margin-bottom: .25rem;
+  }
+  .mast dd { margin: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  /* ---------- sections ---------- */
+  section { margin-bottom: 4.5rem; }
+
+  .shead {
+    display: grid;
+    grid-template-columns: var(--rail) 1fr;
+    gap: 0 1.5rem;
+    align-items: baseline;
+    border-top: 1px solid var(--ink);
+    padding-top: 1rem;
+    margin-bottom: 1.75rem;
+  }
+  .shead .num {
+    font-family: var(--mono);
+    font-size: .8rem;
+    font-weight: 500;
+    color: var(--signal);
+    font-variant-numeric: tabular-nums;
+  }
+  .shead h2 {
+    font-family: var(--display);
+    font-weight: 500;
+    font-size: clamp(1.5rem, 3vw, 2.05rem);
+    line-height: 1.16;
+    letter-spacing: -.01em;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .shead .sub {
+    grid-column: 2;
+    font-family: var(--mono);
+    font-size: .74rem;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin-top: .5rem;
+  }
+
+  .body-col {
+    max-width: var(--measure);
+    margin-left: calc(var(--rail) + 1.5rem);
+  }
+  @media (max-width: 46rem) {
+    .body-col { margin-left: 0; }
+    .shead { grid-template-columns: 1fr; gap: .35rem; }
+    .shead .sub { grid-column: 1; }
+  }
+
+  p { margin: 0 0 1.15em; }
+  .body-col > p:last-child { margin-bottom: 0; }
+
+  h3 {
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.16rem;
+    margin: 2.25rem 0 .6rem;
+    letter-spacing: -.005em;
+  }
+  h4 {
+    font-family: var(--mono);
+    font-weight: 500;
+    font-size: .76rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin: 2rem 0 .6rem;
+  }
+
+  strong { font-weight: 600; }
+  em { font-style: italic; }
+  code {
+    font-family: var(--mono);
+    font-size: .875em;
+    background: var(--paper-2);
+    padding: .1em .32em;
+    border-radius: 2px;
+  }
+  a { color: var(--signal); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+  /* ---------- measured-claim chip ---------- */
+  .src {
+    font-family: var(--mono);
+    font-size: .7rem;
+    letter-spacing: .03em;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+  .n {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    font-size: .94em;
+  }
+  .hl { color: var(--signal); font-weight: 600; }
+  .bad { color: var(--decay); font-weight: 600; }
+  .good { color: var(--live); font-weight: 600; }
+
+  /* ---------- figures ---------- */
+  figure {
+    margin: 2.25rem 0;
+    max-width: 100%;
+  }
+  figure.wide { margin-left: 0; }
+  .figbox {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    padding: 1.5rem 1.25rem 1.25rem;
+    overflow-x: auto;
+  }
+  figure svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+  figcaption {
+    font-family: var(--mono);
+    font-size: .74rem;
+    line-height: 1.55;
+    color: var(--ink-2);
+    margin-top: .85rem;
+    padding-left: .1rem;
+    border-left: 2px solid var(--signal);
+    padding-left: .75rem;
+    max-width: 74ch;
+  }
+  figcaption b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- tables ---------- */
+  .tbl-scroll { overflow-x: auto; margin: 1.75rem 0; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: .875rem;
+    min-width: 34rem;
+  }
+  caption {
+    text-align: left;
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    padding-bottom: .6rem;
+  }
+  th {
+    text-align: left;
+    font-family: var(--mono);
+    font-weight: 500;
+    font-size: .7rem;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--ink);
+    padding: .5rem .8rem .45rem 0;
+    vertical-align: bottom;
+  }
+  td {
+    padding: .6rem .8rem .6rem 0;
+    border-bottom: 1px solid var(--rule-soft);
+    vertical-align: top;
+  }
+  td.num, th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; padding-right: 1.2rem; }
+  tbody tr:last-child td { border-bottom: 1px solid var(--rule); }
+
+  /* ---------- callouts ---------- */
+  .box {
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--signal);
+    background: var(--card);
+    padding: 1.15rem 1.35rem;
+    margin: 1.9rem 0;
+  }
+  .box.warn { border-left-color: var(--decay); }
+  .box .lbl {
+    font-family: var(--mono);
+    font-size: .68rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--signal);
+    display: block;
+    margin-bottom: .5rem;
+  }
+  .box.warn .lbl { color: var(--decay); }
+  .box p:last-child { margin-bottom: 0; }
+  .box p { font-size: .95rem; }
+
+  /* ---------- decision list ---------- */
+  ol.dec { list-style: none; counter-reset: d; padding: 0; margin: 1.5rem 0; }
+  ol.dec > li {
+    counter-increment: d;
+    display: grid;
+    grid-template-columns: 2.4rem 1fr;
+    gap: 0 .9rem;
+    padding: .85rem 0;
+    border-bottom: 1px solid var(--rule-soft);
+    font-size: .95rem;
+  }
+  ol.dec > li::before {
+    content: counter(d, decimal-leading-zero);
+    font-family: var(--mono);
+    font-size: .78rem;
+    font-weight: 500;
+    color: var(--signal);
+    padding-top: .18em;
+  }
+  ol.dec > li:last-child { border-bottom: 1px solid var(--rule); }
+
+  ul.plain { padding-left: 1.1rem; margin: 1rem 0 1.15rem; }
+  ul.plain li { margin-bottom: .5rem; }
+
+  .pill {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: .66rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: .16em .5em;
+    border-radius: 2px;
+    vertical-align: .1em;
+  }
+  .pill.built { background: var(--live-bg); color: var(--live); }
+  .pill.prop  { background: var(--signal-bg); color: var(--signal); }
+  .pill.no    { background: var(--decay-bg); color: var(--decay); }
+
+  footer {
+    border-top: 2px solid var(--ink);
+    margin-top: 4rem;
+    padding-top: 1.25rem;
+    font-family: var(--mono);
+    font-size: .74rem;
+    color: var(--ink-3);
+    max-width: var(--measure);
+    margin-left: calc(var(--rail) + 1.5rem);
+  }
+  @media (max-width: 46rem) { footer { margin-left: 0; } }
+
+
+  pre.code, pre.tree {
+    font-family: var(--mono);
+    font-size: .775rem;
+    line-height: 1.72;
+    margin: 0;
+    color: var(--ink);
+    white-space: pre;
+    tab-size: 2;
+  }
+  pre .c   { color: var(--ink-3); }
+  pre .cm  { color: var(--ink-3); font-style: italic; }
+  pre .k   { color: var(--signal); font-weight: 500; }
+  pre .s   { color: var(--ink); }
+  pre .v   { color: var(--decay); }
+  pre .p   { color: var(--ink-3); }
+  pre .stg { color: var(--signal); font-weight: 600; letter-spacing: .04em; }
+  pre .ar  { color: var(--signal); }
+  pre .ok  { color: var(--live); font-weight: 600; }
+  pre .no  { color: var(--decay); font-weight: 600; }
+  pre .amb { color: var(--decay); }
+  pre .ex  { color: var(--live); font-weight: 600; }
+  pre .pr  { color: var(--signal); font-weight: 600; }
+
+  /* ---------- summary panel ---------- */
+  .tldr {
+    border: 1px solid var(--ink);
+    background: var(--card);
+    padding: 1.75rem 1.75rem 1.5rem;
+    margin: 0 0 3.5rem;
+  }
+  .tldr h2 {
+    font-family: var(--mono);
+    font-size: .72rem;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--signal);
+    margin: 0 0 1.25rem;
+    font-weight: 500;
+  }
+  .tldr .lede {
+    font-family: var(--display);
+    font-size: clamp(1.15rem, 2.4vw, 1.5rem);
+    line-height: 1.42;
+    margin: 0 0 1.5rem;
+    max-width: 52ch;
+    text-wrap: balance;
+  }
+  .tldr dl {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr;
+    gap: .1rem 1.25rem;
+    margin: 0;
+    border-top: 1px solid var(--rule);
+    padding-top: 1.15rem;
+  }
+  .tldr dt {
+    font-family: var(--mono);
+    font-size: .68rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    padding: .5rem 0;
+  }
+  .tldr dd {
+    margin: 0;
+    padding: .42rem 0;
+    font-size: .93rem;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .tldr dl > dd:last-of-type { border-bottom: none; }
+  .tldr dt + dd { border-bottom: 1px solid var(--rule-soft); }
+  @media (max-width: 40rem) {
+    .tldr dl { grid-template-columns: 1fr; gap: 0; }
+    .tldr dt { padding-bottom: 0; }
+    .tldr dd { padding-top: .15rem; }
+  }
+  .tldr .tail {
+    margin: 1.35rem 0 0;
+    font-size: .9rem;
+    color: var(--ink-2);
+    max-width: 62ch;
+  }
+
+
+  /* --- SVG literals mapped to tokens: a CSS fill/stroke beats the presentation
+         attribute, so the diagrams follow all three theme states. --- */
+  [fill="#1F5F5B"]   { fill: var(--signal); }
+  [stroke="#1F5F5B"] { stroke: var(--signal); }
+  [fill="#DDE8E5"]   { fill: var(--signal-bg); }
+  [fill="#173F3C"]   { fill: var(--signal); }
+
+  [fill="#8A4B33"]   { fill: var(--decay); }
+  [stroke="#8A4B33"] { stroke: var(--decay); }
+  [fill="#EFE1DA"]   { fill: var(--decay-bg); }
+
+  [fill="#3E6B3A"]   { fill: var(--live); }
+  [stroke="#3E6B3A"] { stroke: var(--live); }
+  [fill="#E0E8DC"]   { fill: var(--live-bg); }
+  [fill="#2F5A2C"]   { fill: var(--live); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="wrap">
+
+<header class="mast">
+  <p class="kicker">priest · design proposal · nothing here is built</p>
+  <h1>The Findings Ledger</h1>
+  <p class="standfirst">Sixty automated runs wrote 423 defect findings and then buried every one of them. This is the machine for collecting them, keeping them true, and putting them in front of the run that needs them.</p>
+  <dl>
+    <div><dt>Corpus</dt><dd>60 runs · 12 repos</dd></div>
+    <div><dt>Findings parked</dt><dd>423</dd></div>
+    <div><dt>Ever read</dt><dd>0</dd></div>
+    <div><dt>Status</dt><dd>Proposal</dd></div>
+    <div><dt>Measured</dt><dd>2026-08-21</dd></div>
+  </dl>
+</header>
+
+
+<div class="tldr">
+  <h2>In short</h2>
+  <p class="lede">Runs already write down the defects they find. Nothing ever reads them. We are building the part that reads them back.</p>
+  <dl>
+    <dt>What we collect</dt>
+    <dd>Defect findings a run parked as out-of-scope — <span class="n">423</span> of them across <span class="n">60</span> runs, from <code>followups[]</code>, <code>deferred[]</code> and failed <code>history[]</code> entries.</dd>
+
+    <dt>How we store it</dt>
+    <dd>A <strong>dedicated clone-wide ledger, written when the finding is made</strong> — not scraped from leftover run state. One JSON line per finding, anchored to code by content hash.</dd>
+
+    <dt>Where</dt>
+    <dd><code>&lt;main-tree&gt;/.auto-task/findings.jsonl</code>, beside the outcome ledger the plugin already keeps there. Local, opt-in by <code>touch</code>, never transmitted.</dd>
+
+    <dt>When it loads</dt>
+    <dd>At the next run's planning step, scoped to the files that run is about to touch, capped at three, with the withheld count shown.</dd>
+
+    <dt>How it is tagged</dt>
+    <dd>Four tags — <code>where</code>, <code>kind</code>, <code>scope</code>, <code>consume_at</code>. One judgement (<code>kind</code>); the delivery moment is a <strong>fixed table lookup</strong>, not a per-entry guess, so it is testable.</dd>
+
+    <dt>How we measure</dt>
+    <dd>Was each served finding acted on. Google's thresholds: over <span class="n">10%</span> ignored puts a source on probation, <span class="n">25%</span> retires it.</dd>
+
+    <dt>Why now</dt>
+    <dd><code>auto-task-gc</code> deletes the findings with the worktrees — merged runs first. <strong>The 60 runs are now frozen</strong>, so the existing 423 are safe and become a one-time backfill.</dd>
+  </dl>
+  <p class="tail"><strong>The one insight everything rests on:</strong> the findings were never missing. Identical analysis delivered as a nightly report gets fixed <span class="bad">~0%</span> of the time and delivered at the moment of work <span class="good">&gt;70%</span> of the time. Our 423 were filed where nobody was standing.</p>
+  <p class="tail"><strong>And the storage follows the same logic.</strong> The plugin's outcome ledger already records <code>"followups": 6</code> — the count of findings a run parked — in a clone-wide file that survives worktree deletion by design. It keeps the number and discards the findings. That is the gap.</p>
+</div>
+
+<!-- ============ REQUIREMENTS ============ -->
+<section>
+  <div class="shead">
+    <span class="num">01</span>
+    <h2>Requirements register</h2>
+    <p class="sub">Everything asked for, everything forbidden, everything the evidence forced</p>
+  </div>
+  <div class="body-col">
+    <p>Three sources of requirement, kept separate because they carry different authority. <strong>U</strong> is what you asked for and cannot be overruled by evidence. <strong>I</strong> is what the repo already forbids. <strong>E</strong> is what a measurement forced on the design — each one is only as strong as the number beside it.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>U · Asked for — your words, in the order they arrived</caption>
+      <thead>
+        <tr><th>ID</th><th>Requirement</th><th>Where it landed</th><th class="num">Status</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>U1</code></td><td>Learn from mistakes — not just record them</td><td>the whole design; §15 is the honest limit</td><td class="num"><span class="pill prop">designed</span></td></tr>
+        <tr><td><code>U2</code></td><td>Collect findings <em>during</em> runs</td><td>§03 — written at <code>Stop</code>, not scraped after</td><td class="num"><span class="pill prop">designed</span></td></tr>
+        <tr><td><code>U3</code></td><td>Save them durably</td><td>§03 — clone-wide <code>findings.jsonl</code></td><td class="num"><span class="pill prop">designed</span></td></tr>
+        <tr><td><code>U4</code></td><td>Apply them <em>depending on the work</em></td><td>§07 tags + §10 delivery timing</td><td class="num"><span class="pill prop">designed</span></td></tr>
+        <tr><td><code>U5</code></td><td>Decide <strong>what</strong> we collect</td><td>§05 — six real input shapes, counted</td><td class="num"><span class="pill built">answered</span></td></tr>
+        <tr><td><code>U6</code></td><td>Decide <strong>how and where</strong> we store</td><td>§04, §06 — paths, format, schema</td><td class="num"><span class="pill built">answered</span></td></tr>
+        <tr><td><code>U7</code></td><td>Decide <strong>how and when</strong> we load</td><td>§07, §10, §11 — three delivery points</td><td class="num"><span class="pill built">answered</span></td></tr>
+        <tr><td><code>U8</code></td><td>Decide <strong>how we measure impact</strong></td><td>§15 — not-useful rate, and what can't be measured</td><td class="num"><span class="pill built">answered</span></td></tr>
+        <tr><td><code>U9</code></td><td>Works for <strong>other people</strong>, not just you</td><td>§16 — portability, consent, poisoning</td><td class="num"><span class="pill built">answered</span></td></tr>
+        <tr><td><code>U10</code></td><td>Evidence that it works, not assertion</td><td>every number carries its sample size</td><td class="num"><span class="pill built">standing</span></td></tr>
+        <tr><td><code>U11</code></td><td><strong>Dedicated storage</strong> — never rely on what's left after a run</td><td>§03 — this corrected the design</td><td class="num"><span class="pill prop">designed</span></td></tr>
+        <tr><td><code>U12</code></td><td><strong>Tag findings</strong> so they load in the right place at the right time</td><td>§07 — four tags, fixed routing table</td><td class="num"><span class="pill prop">designed</span></td></tr>
+        <tr><td><code>U13</code></td><td>Docs with diagrams — understandable end to end</td><td>this page · 15 figures</td><td class="num"><span class="pill built">done</span></td></tr>
+        <tr><td><code>U14</code></td><td>Show the data shape, miss no detail, stay readable</td><td>§05–§09</td><td class="num"><span class="pill built">done</span></td></tr>
+        <tr><td><code>U15</code></td><td>Concise — short version first</td><td><em>In short</em>, above</td><td class="num"><span class="pill built">done</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <div class="box warn">
+      <span class="lbl">The numbering you started is incomplete</span>
+      <p>You gave <code>U11</code> as <em>“first”</em> and <code>U12</code> as <em>“second”</em>. If there is a third and beyond, it is not in this register and the design has not accounted for it. Everything below <code>U12</code> is my inference from earlier messages, not your enumeration.</p>
+    </div>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>I · Invariants — already binding, not up for negotiation here</caption>
+      <thead>
+        <tr><th>ID</th><th>Invariant</th><th>What it forces on this design</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>I1</code></td><td><code>auto-task-plugin</code> must never depend on priest</td><td>The write side is proposed on the plugin's own merits; priest is a consumer only</td></tr>
+        <tr><td><code>I2</code></td><td>priest runs only when a human runs it — ships no hook</td><td>priest cannot inject anything; delivery must use the plugin's own hooks or a person</td></tr>
+        <tr><td><code>I3</code></td><td><strong>R45</strong> — prior art reaches a run via the plugin's Phase 1 or a human, never priest's handover</td><td>Route C is forbidden; the 2e second opinion must stay independent</td></tr>
+        <tr><td><code>I4</code></td><td>Never edit a run's source files or <code>STATE.json</code> from outside the run</td><td>The nested-<code>CLAUDE.md</code> delivery option is under objection for this reason</td></tr>
+        <tr><td><code>I5</code></td><td>Never commit another project's identity</td><td>Repo paths stay local; no repo names in any doc</td></tr>
+        <tr><td><code>I6</code></td><td>Route on class, never on a confidence score</td><td>Serving ranks by anchor confidence, not by a model's self-rating</td></tr>
+        <tr><td><code>I7</code></td><td>Structured state in, never transcript prose</td><td>Tags are fields; the free-text note is evidence, not the interface</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>E · Forced by evidence — each only as strong as its number</caption>
+      <thead>
+        <tr><th>ID</th><th>Requirement</th><th>The measurement that forced it</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>E1</code></td><td>Deliver at the moment of work, never as a backlog</td><td>Infer batch <span class="bad">~0%</span> → diff-time <span class="good">&gt;70%</span>; Semgrep 43d → 4.8d across 50k repos</td></tr>
+        <tr><td><code>E2</code></td><td>Never build a browsable backlog UI for the consumer</td><td>Google: dashboards <em>“only useful for analysis writers”</em></td></tr>
+        <tr><td><code>E3</code></td><td>Cap what is served; report what was withheld</td><td>Reflexion caps at 1–3; context degrades monotonically with length across 18 models</td></tr>
+        <tr><td><code>E4</code></td><td>Distil exactly once; never re-distil</td><td><span class="n">100%</span> → <span class="bad">52.6%</span> over ten consolidation rounds on the same data</td></tr>
+        <tr><td><code>E5</code></td><td>Never re-extract from what was served</td><td>One false fact → <span class="n">808</span> duplicates; <span class="bad">97.8%</span> junk in a real store</td></tr>
+        <tr><td><code>E6</code></td><td>Verify before storing</td><td>Voyager: unverified writes corrupt a compounding resource</td></tr>
+        <tr><td><code>E7</code></td><td>Content-address anchors; line numbers are hints only</td><td><span class="n">42.3%</span> carry a line number; <span class="n">20.4%</span> of basenames collide</td></tr>
+        <tr><td><code>E8</code></td><td>Invalidate, never delete</td><td>Deletion destroys the record of what a run was told — the only basis for §15's readings</td></tr>
+        <tr><td><code>E9</code></td><td>Primary metric is per-item not-useful rate</td><td>Tricorder: ≥<span class="n">10%</span> probation, <span class="n">25%</span> retire; best run 0–3%</td></tr>
+        <tr><td><code>E10</code></td><td>Never use self-reported usefulness</td><td>METR: perceived <span class="n">+20%</span>, measured <span class="bad">−19%</span> — wrong <em>sign</em></td></tr>
+        <tr><td><code>E11</code></td><td>Measure the store itself, not only outcomes</td><td>A store 97.8% junk scored fine on its own benchmark</td></tr>
+        <tr><td><code>E12</code></td><td>Fix the taxonomy before collecting</td><td>ODC: a post-hoc category can be retrofitted to make any pattern appear</td></tr>
+        <tr><td><code>E13</code></td><td>Ship rules as content; ship the store empty</td><td>Cross-project transfer succeeds in <span class="bad">21/622</span> pairs = <span class="n">3.4%</span></td></tr>
+        <tr><td><code>E14</code></td><td>Opt-in by default; plainly worded</td><td>Homebrew punished for the default; Audacity for vague wording</td></tr>
+        <tr><td><code>E15</code></td><td>Treat the store as an injection surface</td><td><span class="n">&gt;95%</span> injection success, query-only, no store access needed</td></tr>
+        <tr><td><code>E16</code></td><td>The delivery moment is a fixed table, not a judgement</td><td>No published basis for per-entry moment-picking; a table is falsifiable</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <h4>Explicitly not requirements</h4>
+    <ul class="plain">
+      <li><strong>Not a gate.</strong> The ledger is advisory. Prose-loaded instructions carry <em>“no guarantee of strict compliance”</em>, and priest may not ship a hook — so anything that must never be skipped belongs in the plugin as a gate instead (<code>I2</code>, §17).</li>
+      <li><strong>Not an autonomous learner.</strong> Nothing in this design changes its own behaviour from outcomes. That is <code>A4</code> on the roadmap and it is gated on evidence this system does not yet have.</li>
+      <li><strong>Not a decision-maker.</strong> No finding routes, approves, or blocks anything.</li>
+      <li><strong>Not cross-user sharing.</strong> <code>E13</code> and <code>E14</code> together mean the store never leaves the machine in this design.</li>
+    </ul>
+
+    <h4>Open — needs your input, not more research</h4>
+    <ul class="plain">
+      <li><strong>Is there a third requirement?</strong> Your <em>“first / second”</em> numbering suggests more.</li>
+      <li><strong>Delivery point 3</strong> — adopt nested <code>CLAUDE.md</code> for path-proximity loading, or reject it on <code>I4</code>?</li>
+      <li><strong>The write side is a proposal to a sibling repo.</strong> Who makes that case, and when?</li>
+      <li><strong>Two ratified decisions worth re-examining</strong> — Google's not-useful thresholds are calibrated on Google's volume, and the one-hop rule rests substantially on a single ablation.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ 1 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">02</span>
+    <h2>What is being built</h2>
+    <p class="sub">One sentence, then the whole mechanism</p>
+  </div>
+  <div class="body-col">
+    <p>A <strong>ledger of findings harvested from finished runs</strong>, anchored to the code they describe, and served back — capped and scoped — to the next run that touches that code. Nothing decides anything. It is a reference desk, not a gate.</p>
+    <p>The pipeline has six stages. Five are new; the sixth already exists in a weaker form as <code>bin/priest-prior-art</code>, which queries the runs live instead of keeping a store.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 1120 330" role="img" aria-label="Six-stage pipeline: a finished run's findings are harvested out of the worktree, distilled once, anchored to code, stored, then served capped and scoped into the next run's plan, whose not-useful feedback returns to the store.">
+        <defs>
+          <marker id="ar" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+          <marker id="ars" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#1F5F5B"/>
+          </marker>
+        </defs>
+
+        <!-- stage boxes -->
+        <g font-family="IBM Plex Mono, monospace" font-size="12">
+          <!-- 1 RUN -->
+          <rect x="12" y="86" width="152" height="76" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="24" y="106" font-size="9.5" letter-spacing="1.2" fill="currentColor" opacity=".62">STAGE 1 · EXISTS</text>
+          <text x="24" y="126" font-size="13" font-weight="600" fill="currentColor">FINISHED RUN</text>
+          <text x="24" y="144" font-size="10.5" fill="currentColor" opacity=".7">followups · deferred</text>
+          <text x="24" y="157" font-size="10.5" fill="currentColor" opacity=".7">history · rounds</text>
+
+          <!-- 2 HARVEST -->
+          <rect x="204" y="86" width="140" height="76" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="216" y="106" font-size="9.5" letter-spacing="1.2" fill="#1F5F5B">STAGE 2 · NEW</text>
+          <text x="216" y="126" font-size="13" font-weight="600" fill="currentColor">WRITE AT Stop</text>
+          <text x="216" y="144" font-size="10.5" fill="currentColor" opacity=".7">clone-wide ledger,</text>
+          <text x="216" y="157" font-size="10.5" fill="currentColor" opacity=".7">gc can't reach it</text>
+
+          <!-- 3 DISTIL -->
+          <rect x="384" y="86" width="140" height="76" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="396" y="106" font-size="9.5" letter-spacing="1.2" fill="#1F5F5B">STAGE 3 · NEW</text>
+          <text x="396" y="126" font-size="13" font-weight="600" fill="currentColor">DISTIL ×1</text>
+          <text x="396" y="144" font-size="10.5" fill="currentColor" opacity=".7">claim + evidence,</text>
+          <text x="396" y="157" font-size="10.5" fill="currentColor" opacity=".7">raw kept</text>
+
+          <!-- 4 ANCHOR -->
+          <rect x="564" y="86" width="140" height="76" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="576" y="106" font-size="9.5" letter-spacing="1.2" fill="#1F5F5B">STAGE 4 · NEW</text>
+          <text x="576" y="126" font-size="13" font-weight="600" fill="currentColor">ANCHOR</text>
+          <text x="576" y="144" font-size="10.5" fill="currentColor" opacity=".7">content-addressed</text>
+          <text x="576" y="157" font-size="10.5" fill="currentColor" opacity=".7">via blame</text>
+
+          <!-- 5 STORE -->
+          <rect x="744" y="76" width="140" height="96" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="2"/>
+          <text x="756" y="98" font-size="9.5" letter-spacing="1.2" fill="#1F5F5B">STAGE 5 · NEW</text>
+          <text x="756" y="118" font-size="13" font-weight="600" fill="#173F3C">LEDGER</text>
+          <text x="756" y="136" font-size="10.5" fill="#173F3C">local · gitignored</text>
+          <text x="756" y="149" font-size="10.5" fill="#173F3C">schema-versioned</text>
+          <text x="756" y="162" font-size="10.5" fill="#173F3C">outside all repos</text>
+
+          <!-- 6 PLAN -->
+          <rect x="944" y="86" width="164" height="76" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="956" y="106" font-size="9.5" letter-spacing="1.2" fill="currentColor" opacity=".62">STAGE 6 · WEAK TODAY</text>
+          <text x="956" y="126" font-size="13" font-weight="600" fill="currentColor">NEXT RUN'S PLAN</text>
+          <text x="956" y="144" font-size="10.5" fill="currentColor" opacity=".7">Phase 1, blast</text>
+          <text x="956" y="157" font-size="10.5" fill="currentColor" opacity=".7">radius known</text>
+        </g>
+
+        <!-- arrows between stages -->
+        <g stroke="currentColor" stroke-width="1.5" fill="none" color="currentColor">
+          <line x1="166" y1="124" x2="200" y2="124" marker-end="url(#ar)"/>
+          <line x1="346" y1="124" x2="380" y2="124" marker-end="url(#ar)"/>
+          <line x1="526" y1="124" x2="560" y2="124" marker-end="url(#ar)"/>
+          <line x1="706" y1="124" x2="740" y2="124" marker-end="url(#ar)"/>
+        </g>
+        <g stroke="#1F5F5B" stroke-width="2" fill="none">
+          <line x1="886" y1="124" x2="940" y2="124" marker-end="url(#ars)"/>
+        </g>
+        <text x="913" y="112" font-family="IBM Plex Mono, monospace" font-size="9.5" text-anchor="middle" fill="#1F5F5B">serve ≤3</text>
+        <text x="913" y="146" font-family="IBM Plex Mono, monospace" font-size="9.5" text-anchor="middle" fill="#1F5F5B">scoped</text>
+
+        <!-- gc hazard on stage 1 -->
+        <g stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="4 3" fill="none">
+          <line x1="88" y1="86" x2="88" y2="48" marker-end="url(#ar)" color="#8A4B33"/>
+        </g>
+        <text x="88" y="38" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle" fill="#8A4B33">gc deletes per-run state in 7–30d</text>
+        <text x="88" y="24" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle" fill="#8A4B33">— which stage 2 no longer depends on</text>
+
+        <!-- feedback arc -->
+        <path d="M 1026 166 L 1026 240 L 814 240 L 814 176" stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ar)" color="currentColor"/>
+        <text x="920" y="232" font-family="IBM Plex Mono, monospace" font-size="10.5" text-anchor="middle" fill="currentColor" opacity=".8">not-useful → retire the source</text>
+
+        <!-- retire branch -->
+        <path d="M 780 176 L 780 284 L 320 284" stroke="#8A4B33" stroke-width="1.5" fill="none" marker-end="url(#ar)" color="#8A4B33"/>
+        <text x="556" y="276" font-family="IBM Plex Mono, monospace" font-size="10.5" text-anchor="middle" fill="#8A4B33">anchor stopped resolving → invalidate, never delete</text>
+
+        <line x1="12" y1="308" x2="1108" y2="308" stroke="currentColor" stroke-width="1" opacity=".25"/>
+        <text x="12" y="324" font-family="IBM Plex Mono, monospace" font-size="10" fill="currentColor" opacity=".6">write path ─────────────────────────────────────────────────────▶  read path ◀── feedback</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 1 — the whole machine.</b> Stages 2–5 are new. Stage 2 is the correction: the finding is <em>written</em> when it is made, into a clone-wide ledger, rather than read back later out of state gc is about to delete. A dead anchor retires rather than being served hedged. The teal arrow is the only place any of this touches a live run.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ DEDICATED STORAGE ============ -->
+<section>
+  <div class="shead">
+    <span class="num">03</span>
+    <h2>Dedicated storage, written when the finding is made</h2>
+    <p class="sub">Correcting this design — harvesting leftovers was the wrong architecture</p>
+  </div>
+  <div class="body-col">
+    <p>An earlier draft of this document proposed reading findings out of whatever run state survived on disk. That is scavenging, and it inherits every defect of the thing it scavenges: six drifting shapes, day-resolution timestamps, prose that needs a regex, and a deletion clock.</p>
+    <p>The findings need a store of their own, written at the moment a reviewer parks one. And the plugin already contains that exact mechanism — built, debugged, and documented — for a different kind of record.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>The precedent already in the plugin</caption>
+      <thead>
+        <tr><th>Property</th><th><code>outcomes.jsonl</code> — exists</th><th><code>findings.jsonl</code> — proposed</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Written by</td><td><code>record-outcome.sh</code>, a <code>Stop</code> hook</td><td>the same hook, one more append</td></tr>
+        <tr><td>Path</td><td><code>&lt;main-tree&gt;/.auto-task/outcomes.jsonl</code></td><td><code>&lt;main-tree&gt;/.auto-task/findings.jsonl</code></td></tr>
+        <tr><td>Scope</td><td>clone-wide, via <code>lib/clone-scope.sh</code></td><td>identical — same helper</td></tr>
+        <tr><td>Survives gc?</td><td><span class="good">yes</span> — gc prunes branch <em>folders</em>, not this file</td><td><span class="good">yes</span>, by the same mechanism</td></tr>
+        <tr><td>Consent</td><td>opt-in by <code>touch</code>; delete to opt out</td><td>identical</td></tr>
+        <tr><td>Network</td><td>none — <em>“no data leaves the machine”</em></td><td>none</td></tr>
+        <tr><td>Failure policy</td><td>fail open, every path exits 0</td><td>identical</td></tr>
+        <tr><td>Records findings?</td><td><span class="bad">the count only — <code>"followups": 6</code></span></td><td><span class="good">the findings themselves</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <div class="box">
+      <span class="lbl">The whole proposal in one line</span>
+      <p>The outcome ledger already writes down <strong>how many</strong> findings a run parked. It just does not keep <strong>which</strong>. Everything else — the clone-wide path, the survival mechanism, the opt-in gate, the fail-open policy — is already built and already correct.</p>
+    </div>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 940 322" role="img" aria-label="Two write paths compared. The rejected one harvests findings from per-worktree run state after the fact, which gc deletes. The proposed one appends findings to a clone-wide ledger at the Stop hook, in the main working tree, which gc does not touch.">
+        <defs>
+          <marker id="a8" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+          <marker id="a8r" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#8A4B33"/>
+          </marker>
+          <marker id="a8g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#3E6B3A"/>
+          </marker>
+        </defs>
+        <g font-family="IBM Plex Mono, monospace">
+          <!-- shared origin -->
+          <rect x="16" y="132" width="150" height="58" fill="none" stroke="currentColor" stroke-width="2"/>
+          <text x="91" y="156" font-size="11.5" font-weight="600" text-anchor="middle" fill="currentColor">A REVIEWER</text>
+          <text x="91" y="173" font-size="10" text-anchor="middle" fill="currentColor" opacity=".75">parks a finding</text>
+
+          <!-- REJECTED path -->
+          <text x="212" y="34" font-size="9.5" letter-spacing="1.3" fill="#8A4B33">REJECTED · READ IT BACK LATER</text>
+          <rect x="212" y="44" width="164" height="58" fill="none" stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <text x="224" y="66" font-size="11" font-weight="600" fill="#8A4B33">PER-WORKTREE</text>
+          <text x="224" y="82" font-size="10" fill="#8A4B33" opacity=".9">.auto-task/&lt;branch&gt;/</text>
+          <text x="224" y="95" font-size="10" fill="#8A4B33" opacity=".9">STATE.json</text>
+
+          <rect x="428" y="44" width="150" height="58" fill="none" stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <text x="440" y="66" font-size="11" font-weight="600" fill="#8A4B33">HARVEST LATER</text>
+          <text x="440" y="82" font-size="10" fill="#8A4B33" opacity=".9">6 shapes, regex,</text>
+          <text x="440" y="95" font-size="10" fill="#8A4B33" opacity=".9">day-resolution time</text>
+
+          <rect x="630" y="38" width="152" height="70" fill="#EFE1DA" stroke="#8A4B33" stroke-width="2"/>
+          <text x="706" y="62" font-size="11" font-weight="600" text-anchor="middle" fill="#8A4B33">gc DELETES</text>
+          <text x="706" y="79" font-size="10" text-anchor="middle" fill="#8A4B33">the folder, on a</text>
+          <text x="706" y="93" font-size="10" text-anchor="middle" fill="#8A4B33">7–30 day clock</text>
+          <text x="812" y="76" font-size="10" fill="currentColor" opacity=".7">a race we lose</text>
+
+          <path d="M 168 146 L 190 146 L 190 73 L 208 73" stroke="#8A4B33" stroke-width="1.5" fill="none" stroke-dasharray="5 3" marker-end="url(#a8r)"/>
+          <line x1="378" y1="73" x2="424" y2="73" stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#a8r)"/>
+          <line x1="580" y1="73" x2="626" y2="73" stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#a8r)"/>
+
+          <!-- PROPOSED path -->
+          <text x="212" y="222" font-size="9.5" letter-spacing="1.3" fill="#3E6B3A">PROPOSED · WRITE IT WHEN IT IS MADE</text>
+          <rect x="212" y="232" width="164" height="58" fill="none" stroke="#3E6B3A" stroke-width="1.75"/>
+          <text x="224" y="254" font-size="11" font-weight="600" fill="#3E6B3A">Stop HOOK</text>
+          <text x="224" y="270" font-size="10" fill="#3E6B3A" opacity=".9">record-outcome.sh</text>
+          <text x="224" y="283" font-size="10" fill="#3E6B3A" opacity=".9">already runs here</text>
+
+          <rect x="428" y="232" width="150" height="58" fill="none" stroke="#3E6B3A" stroke-width="1.75"/>
+          <text x="440" y="254" font-size="11" font-weight="600" fill="#3E6B3A">clone-scope.sh</text>
+          <text x="440" y="270" font-size="10" fill="#3E6B3A" opacity=".9">resolves to the</text>
+          <text x="440" y="283" font-size="10" fill="#3E6B3A" opacity=".9">MAIN working tree</text>
+
+          <rect x="630" y="226" width="152" height="70" fill="#E0E8DC" stroke="#3E6B3A" stroke-width="2"/>
+          <text x="706" y="250" font-size="11" font-weight="600" text-anchor="middle" fill="#2F5A2C">findings.jsonl</text>
+          <text x="706" y="267" font-size="10" text-anchor="middle" fill="#2F5A2C">append-only ·</text>
+          <text x="706" y="281" font-size="10" text-anchor="middle" fill="#2F5A2C">gc never touches it</text>
+          <text x="812" y="264" font-size="10" fill="currentColor" opacity=".7">no race at all</text>
+
+          <path d="M 168 176 L 190 176 L 190 261 L 208 261" stroke="#3E6B3A" stroke-width="1.75" fill="none" marker-end="url(#a8g)"/>
+          <line x1="378" y1="261" x2="424" y2="261" stroke="#3E6B3A" stroke-width="1.75" marker-end="url(#a8g)"/>
+          <line x1="580" y1="261" x2="626" y2="261" stroke="#3E6B3A" stroke-width="1.75" marker-end="url(#a8g)"/>
+
+          <!-- backfill -->
+          <path d="M 706 112 L 706 160 L 300 160 L 300 186" stroke="currentColor" stroke-width="1.5" fill="none" stroke-dasharray="3 3" marker-end="url(#a8)"/>
+          <text x="503" y="152" font-size="10.5" text-anchor="middle" fill="currentColor" opacity=".8">the 423 already written: ONE-TIME BACKFILL from the frozen corpus, then never again</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption><b>Figure 9 — the write path, corrected.</b> The rejected path races a deletion clock and pays extraction costs forever. The proposed path writes once, at the moment the finding exists, into a location whose <em>entire purpose</em> is surviving branch folders. The dotted arrow is the only role left for harvesting: seeding the ledger with the 423 findings already written, once.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <h4>What the write side gains, beyond survival</h4>
+    <ul class="plain">
+      <li><strong>Exact anchors, free.</strong> At <code>Stop</code> the run knows its own diff and commit SHA. An anchor recorded then needs no regex and no basename guessing — the <span class="n">61.2%</span> extraction reach and <span class="n">20.4%</span> ambiguity in §05 are artefacts of reading prose after the fact, not facts about findings.</li>
+      <li><strong>A real timestamp.</strong> Not <code>T00:00:00Z</code>.</li>
+      <li><strong>One shape, from the start.</strong> The six shapes in §05 exist because nothing ever specified one.</li>
+      <li><strong>Resolution is observable.</strong> A finding fixed in a later round can be marked closed by the run that closed it, rather than inferred by us.</li>
+    </ul>
+
+    <div class="box warn">
+      <span class="lbl">Rule 0 — and why this does not violate it</span>
+      <p>priest may never make <code>auto-task-plugin</code> depend on it, and a field added “for the dispatcher” is a design smell. <strong>This is not that.</strong> The proposal is that the plugin keep the findings it already counts, in the ledger it already maintains, for its own <code>auto-task-stats</code> reader. It is argued entirely on the plugin's merits and mentions priest nowhere. priest is a <em>consumer</em> of a file that would be worth writing even if priest did not exist.</p>
+      <p>The tell that this is the right shape: <code>lib/clone-scope.sh</code> exists <em>only</em> because a cross-run ledger resolved per-worktree “fragments into nothing”. That is our problem, already diagnosed and already fixed, by them, for a different record.</p>
+    </div>
+
+    <h4>The awkward measurement</h4>
+    <p>The pattern exists and is almost entirely unused: <strong><span class="n">8</span> outcome rows, in <span class="n">1</span> of <span class="n">13</span> repositories.</strong> Twelve clones never ran <code>touch .auto-task/outcomes.jsonl</code>. So a findings ledger inherits a real adoption problem alongside a correct design — and the opt-in gate that makes it privacy-respecting is the same gate that makes it empty. That trade-off is deliberate in the plugin and should stay; it just means the first honest reading of any new ledger is its opt-in rate.</p>
+  </div>
+</section>
+
+<!-- ============ DATA: WHERE ============ -->
+<section>
+  <div class="shead">
+    <span class="num">04</span>
+    <h2>Where everything lives</h2>
+    <p class="sub">Every path, and which ones already exist</p>
+  </div>
+  <div class="body-col">
+    <p>Four locations, and the separation is the design. Findings are <em>written</em> clone-wide by the plugin, where gc cannot reach them. priest's own ledger is <em>derived</em> from that and is disposable — it can be rebuilt from the write side at any time, which is what makes it safe for priest to change its mind about distillation or anchoring without losing data.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+<pre class="tree"><span class="c">┌─ SOURCE ── written by auto-task, deleted by gc ────────────────────────┐</span>
+&lt;repo&gt;/.claude/worktrees/&lt;slug&gt;/.auto-task/&lt;branch&gt;/STATE.json   <span class="ex">exists</span>
+&lt;repo&gt;/.auto-task-archived/&lt;branch&gt;/STATE.json                    <span class="ex">exists</span>  <span class="c">1 run</span>
+
+<span class="c">┌─ FROZEN CORPUS ── done today · read-only · never edited ───────────────┐</span>
+~/.claude/priest/corpus/
+├── README.md                     <span class="c">why this exists, and the gc clock</span>      <span class="ex">exists</span>
+├── state/
+│   ├── 001.STATE.json            <span class="c">verbatim copy, sha256-verified</span>         <span class="ex">exists</span>
+│   ├── 002.STATE.json
+│   └── … 060.STATE.json          <span class="c">60 runs · 2.2 MB total</span>
+└── meta/
+    └── index-20260821T053609Z.tsv  <span class="c">seq · repo · branch · phase ·</span>       <span class="ex">exists</span>
+                                     <span class="c">branch-tip epoch · src · sha256</span>
+
+<span class="c">┌─ THE WRITE SIDE ── clone-wide · gc never touches it ───────────────────┐</span>
+&lt;main-tree&gt;/.auto-task/
+├── outcomes.jsonl                <span class="c">one row per finished run</span>                <span class="ex">exists</span>
+└── findings.jsonl                <span class="c">one row per finding, at Stop</span>            <span class="pr">new</span>
+                                  <span class="c">same hook · same clone-scope · same opt-in</span>
+
+<span class="c">┌─ THE READ SIDE ── priest's own · derived, disposable ──────────────────┐</span>
+~/.claude/priest/ledger/
+├── schema.json                   <span class="c">JSON Schema for one entry</span>              <span class="pr">new</span>
+├── entries.jsonl                 <span class="c">distilled claims, anchored</span>             <span class="pr">new</span>
+├── raw.jsonl                     <span class="c">the source text each entry cites</span>       <span class="pr">new</span>
+├── feedback.jsonl                <span class="c">served → acted on? (the metric)</span>        <span class="pr">new</span>
+└── state.json                    <span class="c">schema_version · last sync · counts</span>     <span class="pr">new</span>
+                                  <span class="c">rebuildable from findings.jsonl at any time</span>
+
+<span class="c">┌─ SHIPPED WITH THE TOOL ── content, not data ───────────────────────────┐</span>
+priest/docs/PROCESS-RULES.md      <span class="c">travels · phase-keyed</span>                  <span class="ex">exists</span>
+priest/docs/PITFALLS.md           <span class="c">travels at ~half strength</span>              <span class="ex">exists</span>
+priest/docs/LESSONS.md            <span class="c">does NOT travel · project-local</span>        <span class="ex">exists</span>
+</pre>
+    </div>
+    <figcaption><b>Figure 8 — three storage tiers, three lifetimes.</b> A new user inherits the bottom block as content and an <em>empty</em> ledger, because path-keyed knowledge does not travel. <code>entries</code> and <code>raw</code> are split so a claim can be read without paying for its evidence, and so an append never rewrites a line.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <div class="box">
+      <span class="lbl">Why JSONL and not SQLite</span>
+      <p>Every existing priest ledger is JSONL — <code>decisions.jsonl</code> already carries a <code>schema</code> field per row. Append-only lines survive a crash mid-write, diff readably, and need no migration tooling for the common case of adding a field. The cost is that queries are a <code>jq</code> scan; at 423 entries that is microseconds, and if the corpus ever reaches a size where it matters, that is a real signal rather than a guess.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DATA: INPUT SHAPES ============ -->
+<section>
+  <div class="shead">
+    <span class="num">05</span>
+    <h2>The shape of what we read</h2>
+    <p class="sub">Six real shapes across three sources — counted, not assumed</p>
+  </div>
+  <div class="body-col">
+    <p>The harvester's difficulty is not volume, it is that the plugin never promised a schema for these arrays and so they drift. Every shape below was counted in the frozen corpus. A harvester written against the common case alone would silently drop the rest.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>Every input shape present in 60 runs</caption>
+      <thead>
+        <tr><th>Source</th><th>Shape</th><th class="num">Count</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td rowspan="2"><code>followups[]</code></td>
+          <td><code>{at, note, source}</code></td>
+          <td class="num">403</td>
+          <td>The common case</td>
+        </tr>
+        <tr>
+          <td><code>"bare string"</code></td>
+          <td class="num">4</td>
+          <td><span class="bad">no <code>at</code>, no <code>source</code></span> — must not be dropped</td>
+        </tr>
+        <tr>
+          <td rowspan="4"><code>gates.code_review<wbr>.deferred[]</code></td>
+          <td><code>{at, label, location, note}</code></td>
+          <td class="num">12</td>
+          <td><code>location</code> is a structured path — best anchor available</td>
+        </tr>
+        <tr><td><code>{at, n, note}</code></td><td class="num">2</td><td>No location at all</td></tr>
+        <tr><td><code>{at, location, note}</code></td><td class="num">1</td><td>No label</td></tr>
+        <tr>
+          <td><code>{at, finding, grade,<br>resolved, resolved_at}</code></td>
+          <td class="num">1</td>
+          <td><span class="bad">already resolved</span> — serving it would be a false alarm</td>
+        </tr>
+        <tr>
+          <td><code>history[]</code><br>fail · drift · reopened</td>
+          <td><code>{at, phase, result, summary}</code><br>sometimes <code>+ files[]</code></td>
+          <td class="num">69</td>
+          <td><span class="good">10 carry <code>files[]</code></span> — structured paths, no regex needed</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <h4>Three consequences that change the build</h4>
+    <ul class="plain">
+      <li><strong>An already-resolved entry must never be served.</strong> One deferred finding carries <code>resolved</code> and <code>resolved_at</code>. Serving it would report a fixed defect as outstanding — the fastest way to earn a not-useful click and lose the channel.</li>
+      <li><strong><code>files[]</code> beats prose extraction where it exists.</strong> 80 history entries carry a structured <code>files[]</code> array — 160 paths total, no regex, no ambiguity. Only 10 of those are on fail/drift/reopened entries, so it is a small win, but it is a <em>free</em> one and it is the only exact-path source in the corpus.</li>
+      <li><strong><code>at</code> is day-resolution, not a timestamp.</strong> Most values are <code>…T00:00:00Z</code>. Ordering two findings within one day is not possible from this field, which is why the frozen index also records the branch-tip commit epoch.</li>
+    </ul>
+
+    <div class="box warn">
+      <span class="lbl">The source label does not normalise cleanly — and we publish that</span>
+      <p><code>followups[].source</code> has <span class="n">72</span> distinct raw values across the corpus: <code>gate-b</code> (90 uses), <code>gate-b-pass-2</code>, <code>code-review-r11</code>, <code>gate-b-1-F4</code>, <code>plan-decision-watchlist</code>, <code>review-comb-r4</code>. Stripping round and pass suffixes gets it to <span class="n">49</span> — still not a vocabulary.</p>
+      <p>So we map to a small closed set (<code>plan</code>, <code>critique</code>, <code>execute</code>, <code>code-review</code>, <code>gate-a</code>, <code>gate-b</code>, <code>docs</code>, <code>final-review</code>, <code>handover</code>) with an explicit <code>other</code> bucket, and <strong>publish the unmapped rate</strong> the way <code>priest-prior-art</code> already publishes its extraction rate. A normaliser that silently buckets the unknown into the nearest match is how a phase-keyed reading becomes fiction.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DATA: THE RECORD ============ -->
+<section>
+  <div class="shead">
+    <span class="num">06</span>
+    <h2>The shape of a ledger entry</h2>
+    <p class="sub">Every field, why it exists, and which section argued for it</p>
+  </div>
+  <div class="body-col">
+    <p>One entry, one line of <code>entries.jsonl</code>. Comments below are annotations, not part of the format.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+<pre class="code"><span class="p">{</span>
+  <span class="k">"schema"</span>: <span class="v">1</span><span class="p">,</span>                              <span class="c">// §08 · migrate, never guess</span>
+  <span class="k">"id"</span>: <span class="s">"f_9c41e2a8"</span><span class="p">,</span>                     <span class="c">// sha256(repo+anchor+claim)[0:8] — stable</span>
+  <span class="k">"status"</span>: <span class="s">"live"</span><span class="p">,</span>                       <span class="c">// live | moved | invalidated  (Fig 6)</span>
+
+  <span class="cm">// ── WHERE IT APPLIES ─────────────────────────────────────────</span>
+  <span class="k">"repo"</span>: <span class="s">"&lt;repo-root-abs-path&gt;"</span><span class="p">,</span>          <span class="c">// local only; never transmitted (§09)</span>
+  <span class="k">"anchor"</span>: <span class="p">{</span>
+    <span class="k">"path"</span>: <span class="s">"src/models/app-config.js"</span><span class="p">,</span>   <span class="c">// path at harvest time</span>
+    <span class="k">"line_hint"</span>: <span class="v">83</span><span class="p">,</span>                      <span class="c">// hint ONLY — never matched on (§07)</span>
+    <span class="k">"blame_sha"</span>: <span class="s">"1b16e0c"</span><span class="p">,</span>               <span class="c">// parent commit the lines lived in</span>
+    <span class="k">"content_key"</span>: <span class="s">"a4f1…"</span><span class="p">,</span>               <span class="c">// hash of the anchored lines — survives moves</span>
+    <span class="k">"confidence"</span>: <span class="s">"exact"</span>                  <span class="c">// exact | basename | none</span>
+  <span class="p">}</span><span class="p">,</span>
+
+  <span class="cm">// ── THE CLAIM ────────────────────────────────────────────────</span>
+  <span class="k">"claim"</span>: <span class="s">"findByHostname() returns the first match without"</span>
+           <span class="s">"asserting uniqueness; two configs sharing a hostname"</span>
+           <span class="s">"resolve non-deterministically."</span><span class="p">,</span>
+  <span class="k">"kind"</span>: <span class="s">"deferred-defect"</span><span class="p">,</span>              <span class="c">// deferred-defect | hazard | drift | test-gap</span>
+  <span class="k">"raw_ref"</span>: <span class="s">"r_4471"</span><span class="p">,</span>                    <span class="c">// → raw.jsonl · the evidence (§07)</span>
+  <span class="k">"distil_hops"</span>: <span class="v">1</span><span class="p">,</span>                       <span class="c">// MUST stay 1 · the 100%→52.6% rule</span>
+  <span class="k">"distilled_by"</span>: <span class="s">"claude-opus-5"</span><span class="p">,</span>        <span class="c">// strong model; ExpeL's finding</span>
+
+  <span class="cm">// ── PROVENANCE ───────────────────────────────────────────────</span>
+  <span class="k">"origin"</span>: <span class="p">{</span>
+    <span class="k">"run_branch"</span>: <span class="s">"fix/event-schema-location"</span><span class="p">,</span>
+    <span class="k">"source_array"</span>: <span class="s">"gates.code_review.deferred"</span><span class="p">,</span>
+    <span class="k">"source_label"</span>: <span class="s">"code-review-r3"</span><span class="p">,</span>      <span class="c">// raw, unnormalised</span>
+    <span class="k">"phase"</span>: <span class="s">"code-review"</span><span class="p">,</span>              <span class="c">// normalised · or "other"</span>
+    <span class="k">"at"</span>: <span class="s">"2026-08-07T00:00:00Z"</span><span class="p">,</span>        <span class="c">// day-resolution, as found</span>
+    <span class="k">"run_tip_epoch"</span>: <span class="v">1754582614</span>            <span class="c">// orders same-day findings</span>
+  <span class="p">}</span><span class="p">,</span>
+
+  <span class="cm">// ── LIFECYCLE · bi-temporal, Zep's model (Fig 6) ──────────────</span>
+  <span class="k">"first_seen"</span>: <span class="s">"2026-08-21T05:36:09Z"</span><span class="p">,</span>    <span class="c">// when the ledger learned it</span>
+  <span class="k">"last_confirmed"</span>: <span class="s">"2026-08-21T05:36:09Z"</span><span class="p">,</span> <span class="c">// last harvest where anchor resolved</span>
+  <span class="k">"invalid_at"</span>: <span class="v">null</span><span class="p">,</span>                     <span class="c">// set when code went away</span>
+  <span class="k">"retired_reason"</span>: <span class="v">null</span><span class="p">,</span>                 <span class="c">// anchor-gone | resolved-upstream | not-useful</span>
+
+  <span class="cm">// ── SERVING RECORD · this is the metric (§07) ──────────────────</span>
+  <span class="k">"served_count"</span>: <span class="v">0</span><span class="p">,</span>
+  <span class="k">"acted_count"</span>: <span class="v">0</span><span class="p">,</span>                       <span class="c">// numerator of the not-useful rate</span>
+  <span class="k">"suppressed"</span>: <span class="v">false</span>                     <span class="c">// a human said "stop showing me this"</span>
+<span class="p">}</span></pre>
+    </div>
+    <figcaption><b>Figure 9 — one entry, annotated.</b> Four fields carry the design's hard-won rules: <code>distil_hops</code> must never exceed 1; <code>line_hint</code> is explicitly a hint and is never matched on; <code>invalid_at</code> means retirement without deletion; and <code>acted_count</code> over <code>served_count</code> is the primary metric. <code>confidence</code> is what stops a basename collision being served as an exact hit.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <h4>The two companion files</h4>
+    <p><code>raw.jsonl</code> holds the evidence, one record per source entry: <code>{id, run_branch, source_array, verbatim, harvested_at}</code>. It exists so a claim can always be checked against the words that produced it, and so the distillation is auditable rather than trusted. It is written once and never rewritten.</p>
+    <p><code>feedback.jsonl</code> is the measurement ledger: <code>{at, entry_id, run_branch, outcome, note}</code> where <code>outcome</code> is <code>acted</code>, <code>not-useful</code>, or <code>already-fixed</code>. Kept separate from <code>entries.jsonl</code> so that recomputing a rate never mutates an entry, and so the same entry can be judged differently by different runs.</p>
+  </div>
+</section>
+
+<!-- ============ TAGGING ============ -->
+<section>
+  <div class="shead">
+    <span class="num">07</span>
+    <h2>Tagging — so a finding surfaces at the right moment, not just the right file</h2>
+    <p class="sub">Four tag dimensions · one fixed routing table · no per-entry guessing</p>
+  </div>
+  <div class="body-col">
+    <p><strong>In short:</strong> a path tells you <em>where</em> a finding applies. It does not tell you <em>when</em> anyone can act on it. A missing test fixture is actionable while planning and while writing tests — and useless at the moment it was found. So each finding carries four tags, and one fixed table turns them into delivery moments.</p>
+    <p>The table is fixed on purpose. A model deciding per entry when its own finding should resurface is unfalsifiable; a table is testable with near-miss fixtures, exactly as <code>lib/classify.jq</code> is.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>The four tag dimensions</caption>
+      <thead>
+        <tr><th>Tag</th><th>Answers</th><th>How it is set</th><th>Vocabulary</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>where</code></td>
+          <td>Which code does this concern?</td>
+          <td><span class="good">exact at write time</span> — the run knows its diff</td>
+          <td>a path, or a glob for cross-cutting ones (<code>**/*.test.ts</code>)</td>
+        </tr>
+        <tr>
+          <td><code>kind</code></td>
+          <td>What sort of thing is it?</td>
+          <td>the one distillation judgement</td>
+          <td>seven — see the routing table below</td>
+        </tr>
+        <tr>
+          <td><code>scope</code></td>
+          <td>May it leave this repo?</td>
+          <td>from <code>kind</code> + whether the claim names repo-specific code</td>
+          <td><code>repo</code> · <code>tool</code> · <code>process</code></td>
+        </tr>
+        <tr>
+          <td><code>consume_at[]</code></td>
+          <td>Which phase should see it?</td>
+          <td><span class="hl">derived from <code>kind</code> by fixed table</span> — never guessed</td>
+          <td>the plugin's own phase names</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <p>Only <code>kind</code> requires judgement. <code>where</code> is free at write time, <code>scope</code> follows from <code>kind</code> plus a check for repo-specific identifiers, and <code>consume_at</code> is a lookup. That is deliberate: one judgement per finding, made once, auditable against <code>raw_ref</code>.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 980 470" role="img" aria-label="The routing table: seven finding kinds map to the phases where each becomes actionable. Defect and security serve at plan and code-review; hazard at plan and implement; test-gap at plan and verify; drift at plan only; perf at implement and code-review; doc-drift at docs only.">
+        <g font-family="IBM Plex Mono, monospace">
+          <text x="330" y="26" font-size="9.5" letter-spacing="1.3" fill="currentColor" opacity=".65">THE RUN'S PHASES — LEFT TO RIGHT IN TIME</text>
+          <line x1="330" y1="36" x2="946" y2="36" stroke="currentColor" stroke-width="1" opacity=".3"/>
+          <text x="362" y="52" font-size="10" font-weight="600" text-anchor="middle" fill="currentColor">plan</text>
+          <text x="470" y="52" font-size="10" font-weight="600" text-anchor="middle" fill="currentColor">implement</text>
+          <text x="578" y="52" font-size="10" font-weight="600" text-anchor="middle" fill="currentColor">verify</text>
+          <text x="700" y="52" font-size="10" font-weight="600" text-anchor="middle" fill="currentColor">code-review</text>
+          <text x="820" y="52" font-size="10" font-weight="600" text-anchor="middle" fill="currentColor">docs</text>
+          <text x="912" y="52" font-size="10" font-weight="600" text-anchor="middle" fill="currentColor">gate-b</text>
+          <g stroke="currentColor" stroke-width="1" opacity=".13">
+            <line x1="362" y1="62" x2="362" y2="404"/><line x1="470" y1="62" x2="470" y2="404"/>
+            <line x1="578" y1="62" x2="578" y2="404"/><line x1="700" y1="62" x2="700" y2="404"/>
+            <line x1="820" y1="62" x2="820" y2="404"/><line x1="912" y1="62" x2="912" y2="404"/>
+          </g>
+          <g font-size="9.5">
+            <text x="16" y="88" font-size="10.5" font-weight="600" fill="currentColor">defect</text>
+            <text x="16" y="102" font-size="8.5" fill="currentColor" opacity=".6">real bug, parked</text>
+            <text x="286" y="90" font-size="8.5" fill="currentColor" opacity=".5">plurality</text>
+            <rect x="338" y="76" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="362" y="89" text-anchor="middle" fill="#173F3C">serve</text>
+            <rect x="676" y="76" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="700" y="89" text-anchor="middle" fill="#173F3C">serve</text>
+
+            <text x="16" y="136" font-size="10.5" font-weight="600" fill="currentColor">security</text>
+            <text x="16" y="150" font-size="8.5" fill="currentColor" opacity=".6">ranks above defect</text>
+            <text x="286" y="138" font-size="8.5" fill="currentColor" opacity=".5">15</text>
+            <rect x="338" y="124" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="362" y="137" text-anchor="middle" fill="#173F3C">serve</text>
+            <rect x="676" y="124" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="700" y="137" text-anchor="middle" fill="#173F3C">serve</text>
+
+            <text x="16" y="184" font-size="10.5" font-weight="600" fill="currentColor">hazard</text>
+            <text x="16" y="198" font-size="8.5" fill="currentColor" opacity=".6">fragile under a named X</text>
+            <text x="286" y="186" font-size="8.5" fill="currentColor" opacity=".5">18</text>
+            <rect x="338" y="172" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="362" y="185" text-anchor="middle" fill="#173F3C">serve</text>
+            <rect x="446" y="172" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="470" y="185" text-anchor="middle" fill="#173F3C">serve</text>
+
+            <text x="16" y="232" font-size="10.5" font-weight="600" fill="currentColor">test-gap</text>
+            <text x="16" y="246" font-size="8.5" fill="currentColor" opacity=".6">no fixture discriminates</text>
+            <text x="286" y="234" font-size="8.5" fill="currentColor" opacity=".5">32</text>
+            <rect x="338" y="220" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="362" y="233" text-anchor="middle" fill="#173F3C">serve</text>
+            <rect x="554" y="220" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="578" y="233" text-anchor="middle" fill="#173F3C">serve</text>
+
+            <text x="16" y="280" font-size="10.5" font-weight="600" fill="currentColor">drift</text>
+            <text x="16" y="294" font-size="8.5" fill="currentColor" opacity=".6">blast radius grew here</text>
+            <text x="286" y="282" font-size="8.5" fill="#8A4B33">~10 · from history[]</text>
+            <rect x="338" y="268" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="362" y="281" text-anchor="middle" fill="#173F3C">serve</text>
+
+            <text x="16" y="328" font-size="10.5" font-weight="600" fill="#1F5F5B">perf</text>
+            <text x="16" y="342" font-size="8.5" fill="currentColor" opacity=".6">was missing from my first cut</text>
+            <text x="286" y="330" font-size="8.5" fill="#1F5F5B">23</text>
+            <rect x="446" y="316" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="470" y="329" text-anchor="middle" fill="#173F3C">serve</text>
+            <rect x="676" y="316" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="700" y="329" text-anchor="middle" fill="#173F3C">serve</text>
+            <text x="118" y="342" font-size="8.5" fill="#8A4B33">not at plan — usually already accepted</text>
+
+            <text x="16" y="376" font-size="10.5" font-weight="600" fill="#1F5F5B">doc-drift</text>
+            <text x="16" y="390" font-size="8.5" fill="currentColor" opacity=".6">was missing from my first cut</text>
+            <text x="286" y="378" font-size="8.5" fill="#1F5F5B">33</text>
+            <rect x="796" y="364" width="48" height="18" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="1.4"/><text x="820" y="377" text-anchor="middle" fill="#173F3C">serve</text>
+            <text x="118" y="390" font-size="8.5" fill="currentColor" opacity=".55">nothing to decide; it is a docs-phase edit</text>
+          </g>
+          <line x1="16" y1="418" x2="946" y2="418" stroke="currentColor" stroke-width="1" opacity=".28"/>
+          <text x="16" y="438" font-size="10" fill="#8A4B33" font-weight="600">DROPPED: `convention` — zero observed population. A kind I invented; the corpus does not contain it.</text>
+          <text x="16" y="456" font-size="10" fill="#1F5F5B" font-weight="600">plan is on five of seven rows — the table's real job is suppression at plan, and reachability after it.</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption><b>Figure 10 — the routing table, revised against the corpus.</b> Seven kinds. Counts are keyword-derived and indicative — they establish that a population exists, not its exact size. <code>perf</code> and <code>doc-drift</code> were absent from my first cut and together are roughly 14% of the corpus; <code>convention</code> is gone for having none. <code>drift</code> is the odd one: it never appears in <code>followups[]</code> at all, only in <code>history[]</code>, so a reader looking in the wrong array finds none and concludes wrongly.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <h3><code>scope</code> is a safety tag, not a routing tag</h3>
+    <p>Cross-project defect prediction succeeds in <span class="bad">3.4%</span> of project pairs (§12). So a <code>repo</code>-scoped finding must be structurally incapable of being served in another repository — not merely unlikely to be. <code>scope</code> is what enforces that, and it is the one tag that fails closed: absent or unclear means <code>repo</code>.</p>
+
+    <div class="tbl-scroll">
+      <table>
+        <caption>What each scope may reach</caption>
+        <thead><tr><th>scope</th><th>Serves in</th><th>Ships to another user?</th><th>Example</th></tr></thead>
+        <tbody>
+          <tr><td><code>repo</code></td><td>its own repo only</td><td><span class="pill no">never</span></td><td>“<code>findByHostname()</code> does not assert uniqueness”</td></tr>
+          <tr><td><code>tool</code></td><td>any repo using that tool</td><td><span class="pill prop">at half strength</span></td><td>“a <code>jq</code> <code>//</code> default masks a null you needed to see”</td></tr>
+          <tr><td><code>process</code></td><td>any run</td><td><span class="pill prop">believed</span></td><td>“a fix in round N is the likely cause of the round N+1 finding”</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Where a tagged finding can actually be delivered</h3>
+    <p>Three real injection points exist today. Two are already patterns in the plugin; the third is a Claude Code mechanism nobody has used this way.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+<pre class="code"><span class="stg">1 · PLAN TIME — the primary path</span>                          <span class="ok">strongest evidence</span>
+    plugin Phase 1 reads findings.jsonl for its own blast radius
+    filter: consume_at ∋ plan · where ∩ blast_radius · scope ok · cap 3
+    <span class="c">Route A. Diff-time equivalent (Fig 2). What R45 permits.</span>
+
+<span class="stg">2 · ANY PHASE — UserPromptSubmit injection</span>                <span class="ex">pattern exists</span>
+    hooks/inject-history-reminder.sh already does exactly this:
+    stdout is injected into context · opt-in · settings-gated · off by default
+    filter: consume_at ∋ &lt;current phase&gt; · same scope and cap rules
+    <span class="c">This is how "right time" becomes real for phases after plan.</span>
+
+<span class="stg">3 · PATH PROXIMITY — nested CLAUDE.md</span>                     <span class="no">option, with an objection</span>
+    Claude Code loads a subdirectory CLAUDE.md <span class="k">lazily</span> — only when a file
+    in that directory is read. Proximity in the tree IS the glob. No hook,
+    no plugin change, and it fires at exactly the moment of touching the code.
+    <span class="no">OBJECTION: it means writing generated files into the repo. Weigh against</span>
+    <span class="no">"never edit a run's source files from outside the run" before adopting.</span></pre>
+    </div>
+    <figcaption><b>Figure 11 — the delivery points, ranked by evidence.</b> Point 1 carries the Infer/Semgrep result behind it. Point 2 is the mechanism that makes non-plan phases reachable at all, and it is a pattern the plugin already ships, gated off by default. Point 3 is genuinely elegant — lazy, path-keyed, hook-free — and genuinely risky, because it puts generated content in the working tree.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <h3>The tags on the record</h3>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+<pre class="code"><span class="k">"tags"</span>: <span class="p">{</span>
+  <span class="k">"where"</span>: <span class="p">{</span> <span class="k">"path"</span>: <span class="s">"src/models/app-config.js"</span><span class="p">,</span>
+              <span class="k">"glob"</span>: <span class="v">null</span><span class="p">,</span>              <span class="c">// set instead of path for cross-cutting</span>
+              <span class="k">"module"</span>: <span class="s">"models"</span> <span class="p">},</span>     <span class="c">// coarse fallback when the file is renamed</span>
+  <span class="k">"kind"</span>: <span class="s">"test-gap"</span><span class="p">,</span>                   <span class="c">// the ONE judgement · drives the row below</span>
+  <span class="k">"scope"</span>: <span class="s">"repo"</span><span class="p">,</span>                      <span class="c">// fails closed to "repo"</span>
+  <span class="k">"consume_at"</span>: <span class="p">[</span><span class="s">"plan"</span><span class="p">,</span> <span class="s">"verify"</span><span class="p">],</span>     <span class="c">// LOOKED UP from kind, never written by a model</span>
+  <span class="k">"table_version"</span>: <span class="v">1</span>                   <span class="c">// so a table change is a re-derivation, not a rewrite</span>
+<span class="p">}</span></pre>
+    </div>
+    <figcaption><b>Figure 12 — <code>consume_at</code> is derived, and says so.</b> Storing it denormalised keeps serving a cheap filter instead of a join, and <code>table_version</code> means changing the routing table re-derives every row rather than silently leaving old rows on old rules — the same reason <code>decisions.jsonl</code> carries <code>schema</code>.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <div class="box warn">
+      <span class="lbl">What could go wrong with this, honestly</span>
+      <p><strong>The table is a guess until measured.</strong> Nothing in the research says a test-gap is best surfaced at plan rather than at verify. The five kinds and their phases are a reasonable first cut, and the not-useful rate per <code>(kind, phase)</code> cell is what will correct them. Publish that breakdown from the first serving, or the table becomes folklore.</p>
+      <p><strong>Five kinds may be too few or too many.</strong> ODC-style classification needs the taxonomy fixed <em>before</em> collection or it can be retrofitted to make any pattern appear — so these five are frozen now, deliberately, and a sixth requires a near-miss fixture arguing for it.</p>
+      <p><strong><code>plan</code> is on four of five rows</strong>, so the routing table does less work than it appears to. Its measurable value is suppression at plan time and reachability after plan — not clever moment-picking.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DATA: WORKED EXAMPLE ============ -->
+<section>
+  <div class="shead">
+    <span class="num">08</span>
+    <h2>One real finding, all the way through</h2>
+    <p class="sub">Taken verbatim from the frozen corpus</p>
+  </div>
+  <div class="body-col">
+    <p>Abstract pipelines hide their problems. Here is an actual deferred finding from the corpus at each of the four transformations, so the losses and the judgements are visible.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+<pre class="code"><span class="stg">STAGE 1 · AS THE RUN WROTE IT</span>   <span class="c">gates.code_review.deferred[n]</span>
+<span class="p">{</span> <span class="k">"location"</span>: <span class="s">"src/__tests__/_app.test.js:83,99"</span><span class="p">,</span>
+  <span class="k">"note"</span>: <span class="s">"required-labelled but non-reopening: the precedence checks were</span>
+           <span class="s">enumerated in the round-2 batch and pass; no fixture distinguishes</span>
+           <span class="s">the two orderings."</span><span class="p">,</span>
+  <span class="k">"at"</span>: <span class="s">"2026-08-13T00:00:00Z"</span> <span class="p">}</span>
+
+<span class="ar">│</span>  <span class="c">harvest — copy out of the worktree, verbatim, sha-verified</span>
+<span class="ar">▼</span>
+<span class="stg">STAGE 2 · IN raw.jsonl</span>   <span class="c">nothing interpreted yet</span>
+<span class="p">{</span> <span class="k">"id"</span>: <span class="s">"r_4471"</span><span class="p">,</span> <span class="k">"run_branch"</span>: <span class="s">"feat/heading-structure"</span><span class="p">,</span>
+  <span class="k">"source_array"</span>: <span class="s">"gates.code_review.deferred"</span><span class="p">,</span>
+  <span class="k">"verbatim"</span>: <span class="s">"{…the object above, unchanged…}"</span><span class="p">,</span>
+  <span class="k">"harvested_at"</span>: <span class="s">"2026-08-21T05:36:09Z"</span> <span class="p">}</span>
+
+<span class="ar">│</span>  <span class="c">distil ×1 — a strong model, once, from the raw record only</span>
+<span class="ar">▼</span>
+<span class="stg">STAGE 3 · THE CLAIM</span>   <span class="c">the note said what was deferred; the claim says what is true</span>
+<span class="k">claim</span>  <span class="s">"The two precedence orderings in _app.test.js are covered only</span>
+        <span class="s">by enumeration, not by a discriminating fixture — a regression</span>
+        <span class="s">in ordering would not fail the suite."</span>
+<span class="k">kind</span>   <span class="s">"test-gap"</span>          <span class="c">← not "deferred-defect"; nothing is broken</span>
+<span class="k">hops</span>   <span class="v">1</span>                    <span class="c">← and it stays 1, forever</span>
+
+<span class="ar">│</span>  <span class="c">anchor — resolve the path, then content-address it via blame</span>
+<span class="ar">▼</span>
+<span class="stg">STAGE 4 · THE ANCHOR</span>
+<span class="k">path</span>          <span class="s">"src/__tests__/_app.test.js"</span>   <span class="c">structured — no regex needed</span>
+<span class="k">line_hint</span>     <span class="v">83</span>                             <span class="c">recorded, never matched on</span>
+<span class="k">content_key</span>   <span class="s">"a4f1…"</span>                        <span class="c">hash of the blamed lines</span>
+<span class="k">confidence</span>    <span class="ok">"exact"</span>                        <span class="c">one file in the repo bears this path</span>
+
+<span class="ar">│</span>  <span class="c">…and the check that decides whether it is stored at all</span>
+<span class="ar">▼</span>
+<span class="stg">STAGE 5 · VERIFY BEFORE STORE</span>
+anchor resolves to exactly one live file  <span class="ok">✓ stored</span>
+anchor gone / file deleted               <span class="no">✗ not stored — Voyager's rule</span>
+already carries resolved / resolved_at   <span class="no">✗ not stored — it is fixed</span>
+</pre>
+    </div>
+    <figcaption><b>Figure 10 — the judgement happens at stage 3.</b> The run's note records a <em>process</em> decision, useless to a future planner. The claim restates it as a property of the code, and reclassifies defect → test-gap. That reframing is the whole value of distillation — and exactly where a bad one would invent something, which is why <code>raw_ref</code> is mandatory.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ DATA: COMMANDS ============ -->
+<section>
+  <div class="shead">
+    <span class="num">09</span>
+    <h2>The commands, and what each one prints</h2>
+    <p class="sub">Four new · all read-only except the harvester · none of them a hook</p>
+  </div>
+  <div class="body-col">
+    <p>Every command is typed by a human. priest ships no hook, no cron entry, no shell-profile edit — an invariant enforced by <code>tests/no-silent-invocation.test.sh</code> rather than by this sentence.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>Command surface</caption>
+      <thead>
+        <tr><th>Command</th><th>Does</th><th>Writes</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>priest-freeze</code></td>
+          <td>Copy run state out of the worktrees before gc takes it</td>
+          <td><code>corpus/</code></td>
+          <td><span class="pill built">done today</span></td>
+        </tr>
+        <tr>
+          <td><code>priest-harvest</code></td>
+          <td>Read the frozen corpus → distil → anchor → append</td>
+          <td><code>entries.jsonl</code><br><code>raw.jsonl</code></td>
+          <td><span class="pill prop">new</span></td>
+        </tr>
+        <tr>
+          <td><code>priest-prior-art</code></td>
+          <td>Serve entries for a set of files, capped, with withheld count</td>
+          <td>nothing</td>
+          <td><span class="pill built">exists</span> — reads live state; to be repointed at the ledger</td>
+        </tr>
+        <tr>
+          <td><code>priest-ledger --health</code></td>
+          <td>Anchor-resolution rate, duplicates, age distribution</td>
+          <td>nothing</td>
+          <td><span class="pill prop">new</span></td>
+        </tr>
+        <tr>
+          <td><code>priest-ledger --feedback</code></td>
+          <td>Record acted / not-useful / already-fixed for a served entry</td>
+          <td><code>feedback.jsonl</code></td>
+          <td><span class="pill prop">new</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <h4>What a serving actually looks like</h4>
+    <p>This is the whole product surface — the thing a human or a Phase 1 reads. Note what it refuses to do: it does not rank by a confidence score, it does not hide what it withheld, and it does not pretend an ambiguous match is an exact one.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+<pre class="code"><span class="c">$</span> priest-prior-art --repo . --files src/models/app-config.js,src/lib/host.ts
+
+<span class="stg">PRIOR ART · 2 of 5 shown · 3 withheld (cap 3, ranked by anchor confidence)</span>
+
+<span class="ok">exact</span>   src/models/app-config.js  <span class="c">·  test-gap  ·  code-review  ·  14 days old</span>
+        findByHostname() returns the first match without asserting
+        uniqueness; two configs sharing a hostname resolve
+        non-deterministically.
+        <span class="c">raw: r_4471   entry: f_9c41e2a8   from: fix/event-schema-location</span>
+
+<span class="amb">basename</span> host.ts  <span class="c">·  hazard  ·  gate-b  ·  31 days old</span>
+        <span class="amb">AMBIGUOUS: 3 files in this repo are named host.ts —</span>
+        <span class="amb">src/lib/host.ts · server/util/host.ts · test/fixtures/host.ts</span>
+        Origin run touched only server/util/. Treat as a lead, not a hit.
+        <span class="c">raw: r_2210   entry: f_1de07b33   from: chore/remove-slack-logger</span>
+
+<span class="stg">WITHHELD</span>
+  2  over the cap of 3          <span class="c">(--all to see them)</span>
+  1  invalidated 2026-08-19     <span class="c">anchor no longer resolves</span>
+
+<span class="stg">READINGS</span>
+  anchor resolution   65.7%   <span class="c">161/245 pairs · falling means rot</span>
+  extraction reach    61.2%   <span class="c">259/423 findings name a path at all</span>
+  not-useful rate     <span class="c">n/a — 0 served, 0 judged (needs n≥1)</span>
+
+<span class="c">This output is evidence. It reaches a run through the plugin's own Phase 1
+or through you — never through priest's handover. (R45)</span></pre>
+    </div>
+    <figcaption><b>Figure 11 — the serving refuses to overstate itself.</b> Ambiguity is labelled and its candidates listed rather than one being picked; the withheld block makes the cap visible instead of truncating silently; the readings travel with the output. R45 is printed where it cannot be forgotten.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 2 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">10</span>
+    <h2>Why the last arrow is the whole design</h2>
+    <p class="sub">The finding was never missing. Nobody was standing where it landed.</p>
+  </div>
+  <div class="body-col">
+    <p>Not a storage problem and not a search problem. The findings were on disk, structured, keyed by branch. The same failure has been measured at scale twice, and both times the fix was <em>when</em>, not <em>where</em>.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 940 300" role="img" aria-label="Comparison: the same finding routed two ways. Into a batch report it reaches a backlog nobody stands at and is fixed at roughly zero percent. Delivered at diff time to the author it is fixed at over seventy percent.">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+          <marker id="a2b" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#8A4B33"/>
+          </marker>
+          <marker id="a2g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#3E6B3A"/>
+          </marker>
+        </defs>
+
+        <!-- shared source -->
+        <rect x="16" y="122" width="150" height="60" fill="none" stroke="currentColor" stroke-width="2"/>
+        <text x="91" y="147" font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600" text-anchor="middle" fill="currentColor">ONE FINDING</text>
+        <text x="91" y="166" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle" fill="currentColor" opacity=".7">identical in both paths</text>
+
+        <!-- split -->
+        <path d="M 168 140 L 210 140 L 210 66" stroke="#8A4B33" stroke-width="1.75" fill="none" marker-end="url(#a2b)"/>
+        <path d="M 168 164 L 210 164 L 210 232" stroke="#3E6B3A" stroke-width="1.75" fill="none" marker-end="url(#a2g)"/>
+
+        <!-- TOP: batch -->
+        <g font-family="IBM Plex Mono, monospace">
+          <text x="228" y="34" font-size="9.5" letter-spacing="1.3" fill="#8A4B33">PATH A · BATCH</text>
+          <rect x="228" y="44" width="146" height="52" fill="none" stroke="#8A4B33" stroke-width="1.5"/>
+          <text x="240" y="66" font-size="11.5" font-weight="600" fill="#8A4B33">NIGHTLY SWEEP</text>
+          <text x="240" y="83" font-size="10" fill="#8A4B33" opacity=".85">whole codebase</text>
+
+          <rect x="424" y="44" width="146" height="52" fill="none" stroke="#8A4B33" stroke-width="1.5"/>
+          <text x="436" y="66" font-size="11.5" font-weight="600" fill="#8A4B33">A BACKLOG</text>
+          <text x="436" y="83" font-size="10" fill="#8A4B33" opacity=".85">nobody stands here</text>
+
+          <rect x="620" y="38" width="150" height="64" fill="#EFE1DA" stroke="#8A4B33" stroke-width="2"/>
+          <text x="695" y="64" font-size="22" font-weight="600" text-anchor="middle" fill="#8A4B33">~0%</text>
+          <text x="695" y="84" font-size="10" text-anchor="middle" fill="#8A4B33">fixed</text>
+
+          <text x="800" y="60" font-size="10" fill="currentColor" opacity=".7">Infer, batch mode</text>
+          <text x="800" y="76" font-size="10" fill="currentColor" opacity=".7">43-day MTTR at</text>
+          <text x="800" y="92" font-size="10" fill="currentColor" opacity=".7">Semgrep scale</text>
+        </g>
+        <g stroke="#8A4B33" stroke-width="1.5" fill="none">
+          <line x1="376" y1="70" x2="420" y2="70" marker-end="url(#a2b)"/>
+          <line x1="572" y1="70" x2="616" y2="70" marker-end="url(#a2b)"/>
+        </g>
+
+        <!-- BOTTOM: diff-time -->
+        <g font-family="IBM Plex Mono, monospace">
+          <text x="228" y="222" font-size="9.5" letter-spacing="1.3" fill="#3E6B3A">PATH B · AT THE MOMENT OF WORK</text>
+          <rect x="228" y="232" width="146" height="52" fill="none" stroke="#3E6B3A" stroke-width="1.5"/>
+          <text x="240" y="254" font-size="11.5" font-weight="600" fill="#3E6B3A">ON THE DIFF</text>
+          <text x="240" y="271" font-size="10" fill="#3E6B3A" opacity=".85">scoped to changed</text>
+
+          <rect x="424" y="232" width="146" height="52" fill="none" stroke="#3E6B3A" stroke-width="1.5"/>
+          <text x="436" y="254" font-size="11.5" font-weight="600" fill="#3E6B3A">THE AUTHOR</text>
+          <text x="436" y="271" font-size="10" fill="#3E6B3A" opacity=".85">holding the context</text>
+
+          <rect x="620" y="226" width="150" height="64" fill="#E0E8DC" stroke="#3E6B3A" stroke-width="2"/>
+          <text x="695" y="252" font-size="22" font-weight="600" text-anchor="middle" fill="#2F5A2C">&gt;70%</text>
+          <text x="695" y="272" font-size="10" text-anchor="middle" fill="#2F5A2C">fixed</text>
+
+          <text x="800" y="248" font-size="10" fill="currentColor" opacity=".7">Infer, diff time</text>
+          <text x="800" y="264" font-size="10" fill="currentColor" opacity=".7">4.8-day MTTR at</text>
+          <text x="800" y="280" font-size="10" fill="currentColor" opacity=".7">Semgrep scale</text>
+        </g>
+        <g stroke="#3E6B3A" stroke-width="1.5" fill="none">
+          <line x1="376" y1="258" x2="420" y2="258" marker-end="url(#a2g)"/>
+          <line x1="572" y1="258" x2="616" y2="258" marker-end="url(#a2g)"/>
+        </g>
+
+        <line x1="16" y1="160" x2="16" y2="160" stroke="currentColor"/>
+      </svg>
+    </div>
+    <figcaption><b>Figure 2 — the difference is delivery, not content.</b> Infer at Meta: batch reporting produced a <span class="bad">~0%</span> fix rate; the same findings delivered on the diff produced <span class="good">&gt;70%</span>. Independently reproduced by Semgrep across 50,000+ repos — <span class="n">4.8</span>-day resolution at PR time versus <span class="n">43</span> days for the same finding types in batch. Our 423 sat on Path A.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <div class="box warn">
+      <span class="lbl">The corollary nobody likes</span>
+      <p>Google states plainly that its analysis dashboards were <em>“only useful for analysis writers”</em>, not for driving fixes — ordinary developers are shown no backlog view at all. <strong>Any “browse the ledger” screen we build is for us, and must be labelled that way.</strong> It is not the product.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">11</span>
+    <h2>Where it may be delivered, and the one route that is forbidden</h2>
+    <p class="sub">Rule R45 · enforced by tests/prior-art.test.sh</p>
+  </div>
+  <div class="body-col">
+    <p>Our moment of work is Phase 1 of the next run, when the blast radius is known. Three ways to get it there; one of them breaks something.</p>
+    <p>priest also <em>judges</em> the plan. Seed the plan and then review it, and the second opinion collapses into the first — invisibly, because the plan still looks independently produced.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 960 340" role="img" aria-label="Three delivery routes. Route A: the ledger informs the plugin's own Phase 1 directly. Route B: a human reads the ledger and writes the task. Route C, forbidden: priest injects prior art at handover and then judges the same plan, collapsing its own second opinion.">
+        <defs>
+          <marker id="a3" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+          <marker id="a3g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#3E6B3A"/>
+          </marker>
+          <marker id="a3r" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#8A4B33"/>
+          </marker>
+        </defs>
+
+        <!-- ledger -->
+        <rect x="20" y="136" width="120" height="64" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="2"/>
+        <text x="80" y="163" font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600" text-anchor="middle" fill="#173F3C">LEDGER</text>
+        <text x="80" y="181" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle" fill="#173F3C">the store</text>
+
+        <!-- Route A -->
+        <g font-family="IBM Plex Mono, monospace">
+          <text x="196" y="34" font-size="9.5" letter-spacing="1.3" fill="#3E6B3A">ROUTE A · WHAT THE EVIDENCE SAYS WORKS</text>
+          <rect x="196" y="44" width="180" height="56" fill="none" stroke="#3E6B3A" stroke-width="1.75"/>
+          <text x="208" y="66" font-size="11.5" font-weight="600" fill="#3E6B3A">PLUGIN PHASE 1</text>
+          <text x="208" y="84" font-size="10" fill="#3E6B3A" opacity=".85">reads its own followups</text>
+          <text x="392" y="66" font-size="10" fill="currentColor" opacity=".72">needs a change to the</text>
+          <text x="392" y="82" font-size="10" fill="currentColor" opacity=".72">sibling repo · long lead</text>
+        </g>
+        <path d="M 96 132 L 96 72 L 192 72" stroke="#3E6B3A" stroke-width="1.75" fill="none" marker-end="url(#a3g)"/>
+
+        <!-- Route B -->
+        <g font-family="IBM Plex Mono, monospace">
+          <text x="196" y="150" font-size="9.5" letter-spacing="1.3" fill="currentColor" opacity=".7">ROUTE B · SHIPS THIS WEEK</text>
+          <rect x="196" y="160" width="180" height="56" fill="none" stroke="currentColor" stroke-width="1.75"/>
+          <text x="208" y="182" font-size="11.5" font-weight="600" fill="currentColor">A HUMAN READS IT</text>
+          <text x="208" y="200" font-size="10" fill="currentColor" opacity=".8">puts it in the next task</text>
+          <text x="392" y="182" font-size="10" fill="currentColor" opacity=".72">weaker: outside the</text>
+          <text x="392" y="198" font-size="10" fill="currentColor" opacity=".72">moment of work</text>
+        </g>
+        <line x1="144" y1="182" x2="190" y2="182" stroke="currentColor" stroke-width="1.75" marker-end="url(#a3)"/>
+
+        <!-- Route C forbidden -->
+        <g font-family="IBM Plex Mono, monospace">
+          <text x="196" y="256" font-size="9.5" letter-spacing="1.3" fill="#8A4B33">ROUTE C · FORBIDDEN, AND THE CONVENIENT ONE</text>
+          <rect x="196" y="266" width="180" height="56" fill="#EFE1DA" stroke="#8A4B33" stroke-width="1.75" stroke-dasharray="5 3"/>
+          <text x="208" y="288" font-size="11.5" font-weight="600" fill="#8A4B33">PRIEST HANDOVER</text>
+          <text x="208" y="306" font-size="10" fill="#8A4B33" opacity=".9">injects prior art itself</text>
+        </g>
+        <path d="M 96 204 L 96 294 L 192 294" stroke="#8A4B33" stroke-width="1.75" fill="none" stroke-dasharray="5 3" marker-end="url(#a3r)"/>
+
+        <!-- the collapse loop -->
+        <g font-family="IBM Plex Mono, monospace">
+          <rect x="470" y="266" width="150" height="56" fill="none" stroke="#8A4B33" stroke-width="1.75"/>
+          <text x="482" y="288" font-size="11.5" font-weight="600" fill="#8A4B33">THE PLAN</text>
+          <text x="482" y="306" font-size="10" fill="#8A4B33" opacity=".9">now partly priest's</text>
+
+          <rect x="700" y="266" width="180" height="56" fill="none" stroke="#8A4B33" stroke-width="1.75"/>
+          <text x="712" y="288" font-size="11.5" font-weight="600" fill="#8A4B33">PRIEST JUDGES IT</text>
+          <text x="712" y="306" font-size="10" fill="#8A4B33" opacity=".9">gate 2e</text>
+        </g>
+        <line x1="378" y1="294" x2="466" y2="294" stroke="#8A4B33" stroke-width="1.75" marker-end="url(#a3r)"/>
+        <line x1="622" y1="294" x2="696" y2="294" stroke="#8A4B33" stroke-width="1.75" marker-end="url(#a3r)"/>
+        <path d="M 790 262 L 790 240 L 545 240 L 545 262" stroke="#8A4B33" stroke-width="1.5" fill="none" stroke-dasharray="4 3"/>
+        <text x="667" y="232" font-family="IBM Plex Mono, monospace" font-size="10.5" text-anchor="middle" fill="#8A4B33">reviews its own contribution — silently</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 3 — the forbidden route is the convenient one.</b> A and B preserve priest's independence at gate 2e. C does not: the dashed return edge is the second opinion collapsing into the first, with no visible symptom. A test asserts this, not a comment.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 4 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">12</span>
+    <h2>What survives from 423 to served</h2>
+    <p class="sub">Measured against the real corpus, not estimated</p>
+  </div>
+  <div class="body-col">
+    <p>Every stage loses entries, and the losses are big enough that quoting “423” as the payload would be dishonest.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 980 316" role="img" aria-label="Funnel from 423 parked findings: 259 name an extractable path; of 245 distinct repo-path pairs, 161 resolve to one live file, 34 are stale and 50 ambiguous; roughly 40 percent are confidently serviceable, and serving is capped at three per run.">
+        <defs>
+          <marker id="a4" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+        </defs>
+        <g font-family="IBM Plex Mono, monospace">
+          <!-- bars -->
+          <rect x="20" y="52" width="420" height="46" fill="none" stroke="currentColor" stroke-width="1.75"/>
+          <text x="34" y="72" font-size="18" font-weight="600" fill="currentColor">423</text>
+          <text x="90" y="72" font-size="11" fill="currentColor">parked findings</text>
+          <text x="34" y="89" font-size="9.5" fill="currentColor" opacity=".62">407 followups + 16 deferred · 60 runs · 12 repos</text>
+
+          <rect x="20" y="118" width="257" height="46" fill="none" stroke="currentColor" stroke-width="1.75"/>
+          <text x="34" y="138" font-size="18" font-weight="600" fill="currentColor">259</text>
+          <text x="90" y="138" font-size="11" fill="currentColor">name a path at all</text>
+          <text x="34" y="155" font-size="9.5" fill="currentColor" opacity=".62">61.2% · the rest are prose with no file</text>
+          <text x="292" y="142" font-size="10.5" fill="#8A4B33">−164 unextractable</text>
+
+          <!-- resolution split -->
+          <rect x="20" y="184" width="160" height="46" fill="#E0E8DC" stroke="#3E6B3A" stroke-width="1.75"/>
+          <text x="34" y="204" font-size="18" font-weight="600" fill="#2F5A2C">161</text>
+          <text x="86" y="204" font-size="10.5" fill="#2F5A2C">resolve · live</text>
+          <text x="34" y="221" font-size="9.5" fill="#2F5A2C" opacity=".8">65.7% of 245 pairs</text>
+
+          <rect x="192" y="184" width="112" height="46" fill="#EFE1DA" stroke="#8A4B33" stroke-width="1.75"/>
+          <text x="204" y="204" font-size="18" font-weight="600" fill="#8A4B33">34</text>
+          <text x="240" y="204" font-size="10.5" fill="#8A4B33">stale</text>
+          <text x="204" y="221" font-size="9.5" fill="#8A4B33" opacity=".85">file is gone</text>
+
+          <rect x="316" y="184" width="124" height="46" fill="none" stroke="currentColor" stroke-width="1.75" stroke-dasharray="4 3"/>
+          <text x="328" y="204" font-size="18" font-weight="600" fill="currentColor">50</text>
+          <text x="364" y="204" font-size="10.5" fill="currentColor">ambiguous</text>
+          <text x="328" y="221" font-size="9.5" fill="currentColor" opacity=".65">basename collides</text>
+
+          <!-- serviceable -->
+          <rect x="20" y="250" width="168" height="46" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="2"/>
+          <text x="34" y="270" font-size="18" font-weight="600" fill="#173F3C">~40%</text>
+          <text x="104" y="270" font-size="10.5" fill="#173F3C">serviceable</text>
+          <text x="34" y="287" font-size="9.5" fill="#173F3C" opacity=".85">confident, live, unambiguous</text>
+
+          <!-- arrows down -->
+          <line x1="150" y1="100" x2="150" y2="114" stroke="currentColor" stroke-width="1.5" marker-end="url(#a4)"/>
+          <line x1="150" y1="166" x2="150" y2="180" stroke="currentColor" stroke-width="1.5" marker-end="url(#a4)"/>
+          <line x1="100" y1="232" x2="100" y2="246" stroke="currentColor" stroke-width="1.5" marker-end="url(#a4)"/>
+
+          <!-- right column: the cap -->
+          <line x1="500" y1="46" x2="500" y2="300" stroke="currentColor" stroke-width="1" opacity=".28"/>
+          <text x="528" y="60" font-size="9.5" letter-spacing="1.3" fill="#1F5F5B">AND THEN THE CAP</text>
+
+          <rect x="528" y="76" width="176" height="66" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="540" y="98" font-size="11.5" font-weight="600" fill="currentColor">HITS ON A RUN</text>
+          <text x="540" y="116" font-size="10" fill="currentColor" opacity=".78">median 0 · max 12</text>
+          <text x="540" y="132" font-size="10" fill="currentColor" opacity=".78">15 of 48 runs fire</text>
+
+          <rect x="742" y="76" width="216" height="66" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="2"/>
+          <text x="754" y="98" font-size="11.5" font-weight="600" fill="#173F3C">SERVE ≤3 + WITHHELD N</text>
+          <text x="754" y="116" font-size="10" fill="#173F3C">Reflexion caps memory at 1–3</text>
+          <text x="754" y="132" font-size="10" fill="#173F3C">12 items is 12 distractors</text>
+          <line x1="706" y1="109" x2="738" y2="109" stroke="#1F5F5B" stroke-width="1.75" marker-end="url(#a4)" color="#1F5F5B"/>
+
+          <text x="528" y="182" font-size="10.5" fill="currentColor" opacity=".8">The distribution is concentrated, not uniform:</text>
+          <text x="528" y="200" font-size="10.5" fill="currentColor" opacity=".8">most runs get nothing, a few get a lot. So</text>
+          <text x="528" y="218" font-size="10.5" fill="currentColor" opacity=".8">“did it fire this run” is the wrong metric —</text>
+          <text x="528" y="236" font-size="10.5" fill="currentColor" opacity=".8">it reads as failure on the 69% of runs where</text>
+          <text x="528" y="254" font-size="10.5" fill="currentColor" opacity=".8">there was legitimately nothing to say.</text>
+          <text x="528" y="284" font-size="10.5" fill="#1F5F5B">Measure per-served-item usefulness instead.</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption><b>Figure 4 — the honest payload.</b> Of 423 parked findings, roughly <span class="n">40%</span> are confidently serviceable today: <span class="n">61.2%</span> name a path, and of the 245 distinct repo-path pairs, <span class="n">65.7%</span> resolve to exactly one live file. <span class="bad">34</span> point at files that no longer exist and would be served as pure noise. The right-hand column is why a cap matters more than recall.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 5 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">13</span>
+    <h2>Why this is urgent rather than merely good</h2>
+    <p class="sub">The evidence base is on a deletion timer</p>
+  </div>
+  <div class="body-col">
+    <p>The corpus lives <em>inside</em> the worktrees <code>auto-task-gc</code> reclaims, and gc prunes the history folder too. Merged-and-clean goes always; the rest on a per-type clock. So the runs whose findings matter most — the ones that landed — are deleted first.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 900 268" role="img" aria-label="The corpus lives inside the worktree directory that auto-task-gc deletes, along with the pruned history folder. The proposed ledger sits outside every repository, beyond gc's reach.">
+        <defs>
+          <marker id="a5" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#8A4B33"/>
+          </marker>
+          <marker id="a5g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="#1F5F5B"/>
+          </marker>
+        </defs>
+        <g font-family="IBM Plex Mono, monospace">
+          <!-- repo container -->
+          <rect x="20" y="54" width="470" height="176" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <text x="34" y="76" font-size="11" font-weight="600" fill="currentColor">&lt;repo&gt;/</text>
+
+          <!-- worktrees container: the blast radius -->
+          <rect x="42" y="90" width="426" height="120" fill="#EFE1DA" stroke="#8A4B33" stroke-width="2" stroke-dasharray="6 3"/>
+          <text x="56" y="112" font-size="10.5" font-weight="600" fill="#8A4B33">.claude/worktrees/&lt;slug&gt;/</text>
+          <text x="56" y="128" font-size="9.5" fill="#8A4B33" opacity=".85">gc deletes this whole directory</text>
+
+          <rect x="62" y="140" width="180" height="56" fill="none" stroke="#8A4B33" stroke-width="1.5"/>
+          <text x="74" y="160" font-size="10" font-weight="600" fill="#8A4B33">.auto-task/&lt;branch&gt;/</text>
+          <text x="74" y="176" font-size="11" font-weight="600" fill="#8A4B33">STATE.json</text>
+          <text x="74" y="189" font-size="9" fill="#8A4B33" opacity=".8">← all 423 findings</text>
+
+          <rect x="260" y="140" width="190" height="56" fill="none" stroke="#8A4B33" stroke-width="1.5"/>
+          <text x="272" y="160" font-size="10" font-weight="600" fill="#8A4B33">node_modules/ etc.</text>
+          <text x="272" y="176" font-size="9.5" fill="#8A4B33" opacity=".85">the multi-GB reason</text>
+          <text x="272" y="189" font-size="9.5" fill="#8A4B33" opacity=".85">gc exists at all</text>
+
+          <!-- gc -->
+          <text x="255" y="34" font-size="11" font-weight="600" text-anchor="middle" fill="#8A4B33">auto-task-gc</text>
+          <line x1="255" y1="42" x2="255" y2="84" stroke="#8A4B33" stroke-width="2" marker-end="url(#a5)"/>
+
+          <!-- schedule -->
+          <text x="524" y="76" font-size="9.5" letter-spacing="1.3" fill="#8A4B33">RECLAMATION CLOCK</text>
+          <text x="524" y="100" font-size="10.5" fill="currentColor">merged + clean</text>
+          <text x="736" y="100" font-size="10.5" font-weight="600" fill="#8A4B33">always</text>
+          <text x="524" y="120" font-size="10.5" fill="currentColor">chore · docs</text>
+          <text x="736" y="120" font-size="10.5" fill="currentColor">7 days</text>
+          <text x="524" y="140" font-size="10.5" fill="currentColor">fix</text>
+          <text x="736" y="140" font-size="10.5" fill="currentColor">14 days</text>
+          <text x="524" y="160" font-size="10.5" fill="currentColor">feat · refactor</text>
+          <text x="736" y="160" font-size="10.5" fill="currentColor">30 days</text>
+          <line x1="518" y1="108" x2="860" y2="108" stroke="currentColor" stroke-width="1" opacity=".2"/>
+          <text x="524" y="190" font-size="10.5" fill="#8A4B33">The runs that landed are</text>
+          <text x="524" y="206" font-size="10.5" fill="#8A4B33">deleted first.</text>
+
+          <!-- the ledger, outside -->
+          <rect x="20" y="238" width="1" height="1" fill="none"/>
+          <rect x="518" y="222" width="342" height="34" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="2"/>
+          <text x="532" y="244" font-size="11" font-weight="600" fill="#173F3C">~/.claude/priest/corpus/ — outside every repo</text>
+          <path d="M 152 210 L 152 240 L 512 240" stroke="#1F5F5B" stroke-width="2" fill="none" marker-end="url(#a5g)"/>
+          <text x="300" y="234" font-size="10" fill="#1F5F5B">harvest, before gc runs</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption><b>Figure 5 — the store must live outside the blast radius.</b> gc removing those directories is correct — they hold multi-gigabyte dependency trees. Harvesting is just moving the records out of a building scheduled for demolition.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <div class="box">
+      <span class="lbl">Why step one needs no decisions</span>
+      <p>Copying 60 state files to a durable path requires no schema, no distillation rule, no anchor design and no answer on Route A versus B. It is reversible and it makes every later choice reversible too. Everything else in this document can be argued for a week without cost; this cannot.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">14</span>
+    <h2>Keeping entries true</h2>
+    <p class="sub">Anchors, one distillation hop, and retirement</p>
+  </div>
+  <div class="body-col">
+    <p>An entry is worth serving only if it still describes reality. Two mechanisms keep that honest, both shaped by measured failures rather than taste.</p>
+
+    <h3>Anchors are content-addressed, never positional</h3>
+    <p>Line numbers are worthless: <span class="n">42.3%</span> of findings carry one, and the code has moved under most of them. Paths are weak: <span class="n">20.4%</span> of basenames collide inside the same repo. <code>bin/priest-rework</code> already content-addresses via blame of the parent commit — the ledger reuses it rather than inventing a second scheme.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 900 200" role="img" aria-label="Anchor state machine: an entry is live while its anchor resolves; when the code moves the blame-based anchor still resolves; when the code is deleted the entry is invalidated but retained, never hard-deleted, so the audit trail survives.">
+        <defs>
+          <marker id="a6" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+        </defs>
+        <g font-family="IBM Plex Mono, monospace">
+          <rect x="20" y="60" width="164" height="62" fill="#E0E8DC" stroke="#3E6B3A" stroke-width="2"/>
+          <text x="34" y="84" font-size="11.5" font-weight="600" fill="#2F5A2C">LIVE</text>
+          <text x="34" y="101" font-size="10" fill="#2F5A2C">anchor resolves to</text>
+          <text x="34" y="114" font-size="10" fill="#2F5A2C">exactly one file</text>
+
+          <rect x="256" y="60" width="164" height="62" fill="none" stroke="currentColor" stroke-width="1.75"/>
+          <text x="270" y="84" font-size="11.5" font-weight="600" fill="currentColor">MOVED</text>
+          <text x="270" y="101" font-size="10" fill="currentColor" opacity=".8">path changed, blame</text>
+          <text x="270" y="114" font-size="10" fill="currentColor" opacity=".8">still finds the lines</text>
+
+          <rect x="492" y="60" width="164" height="62" fill="#EFE1DA" stroke="#8A4B33" stroke-width="2"/>
+          <text x="506" y="84" font-size="11.5" font-weight="600" fill="#8A4B33">INVALIDATED</text>
+          <text x="506" y="101" font-size="10" fill="#8A4B33">lines are gone ·</text>
+          <text x="506" y="114" font-size="10" fill="#8A4B33">no longer served</text>
+
+          <rect x="728" y="60" width="152" height="62" fill="none" stroke="#8A4B33" stroke-width="1.75" stroke-dasharray="5 3"/>
+          <text x="742" y="84" font-size="11.5" font-weight="600" fill="#8A4B33">RETAINED</text>
+          <text x="742" y="101" font-size="10" fill="#8A4B33" opacity=".9">still readable for</text>
+          <text x="742" y="114" font-size="10" fill="#8A4B33" opacity=".9">“what were we told?”</text>
+
+          <line x1="186" y1="91" x2="250" y2="91" stroke="currentColor" stroke-width="1.75" marker-end="url(#a6)"/>
+          <text x="218" y="82" font-size="9.5" text-anchor="middle" fill="currentColor" opacity=".7">refactor</text>
+          <line x1="422" y1="91" x2="486" y2="91" stroke="currentColor" stroke-width="1.75" marker-end="url(#a6)"/>
+          <text x="454" y="82" font-size="9.5" text-anchor="middle" fill="currentColor" opacity=".7">deleted</text>
+          <line x1="658" y1="91" x2="722" y2="91" stroke="#8A4B33" stroke-width="1.75" marker-end="url(#a6)" color="#8A4B33"/>
+          <text x="690" y="82" font-size="9.5" text-anchor="middle" fill="#8A4B33">never dropped</text>
+
+          <path d="M 338 56 L 338 32 L 102 32 L 102 56" stroke="currentColor" stroke-width="1.5" fill="none" stroke-dasharray="4 3" marker-end="url(#a6)"/>
+          <text x="220" y="24" font-size="9.5" text-anchor="middle" fill="currentColor" opacity=".7">re-confirmed on next harvest</text>
+
+          <text x="20" y="158" font-size="10.5" fill="currentColor" opacity=".8">Deleting a retired entry would destroy the record of what a run was actually told at its gate —</text>
+          <text x="20" y="176" font-size="10.5" fill="currentColor" opacity=".8">which is the only evidence any impact measurement in §7 can rest on. Invalidate; do not delete.</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption><b>Figure 6 — retirement preserves the audit trail.</b> Zep's bi-temporal model is the precedent: a contradicted fact keeps its history and gains an invalidation date rather than vanishing. <span class="n">34</span> of our <span class="n">245</span> anchors are already in the invalidated state and are currently served anyway.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <h3>One distillation hop. Never distil a distillation.</h3>
+    <p>Two results pull against each other here, and the resolution is the single most important rule in the design.</p>
+    <p><strong>For distilling:</strong> Reflexion measures that a written-out lesson beats replaying the raw trajectory by <span class="n">+8</span> points, and that removing the reflection step erases the benefit entirely — <em>“blind trial and error debugging techniques without self-reflection are ineffective on harder tasks.”</em></p>
+    <p><strong>Against re-distilling:</strong> an agent solving a puzzle set at <span class="n">100%</span> accuracy was given the correct answers and asked to consolidate them into memory. After ten consolidation rounds, accuracy on the same set had fallen to <span class="bad">52.6%</span>. The ablation isolates the consolidation step, not the data, with three named failure modes: misgrouping, overgeneralisation, and overfitting.</p>
+
+    <div class="box warn">
+      <span class="lbl">The rule that follows</span>
+      <p>Distil <strong>once</strong>, from the source run. Keep the raw entry as the claim's provenance. <strong>Never re-extract from anything the ledger has served.</strong> That last clause is what breaks the loop that turned one hallucinated fact into <span class="n">808</span> duplicate entries in a production memory store where <span class="bad">97.8%</span> of 10,134 entries were junk on manual audit — and where upgrading the extraction model did not help, because it was a pipeline-topology bug, not a model-quality one.</p>
+    </div>
+
+    <p>This is the shape <code>docs/PROCESS-RULES.md</code> already has by hand: a rule, plus “22 entries, 6 of 11 clones”, plus the measured failure quotes. The provenance is what makes it auditable and what stops the claim drifting from what was observed.</p>
+  </div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">15</span>
+    <h2>How we will know whether it works</h2>
+    <p class="sub">And the two things that cannot be measured at this size</p>
+  </div>
+  <div class="body-col">
+    <p>One primary metric, borrowed from Tricorder because it was operated at scale and is about usefulness rather than correctness. An <strong>effective false positive</strong> is <em>“any report where a user chooses not to take action.”</em> Google's thresholds, from a year of click logs: <span class="n">10%</span> ignored → probation, <span class="n">25%</span> → switched off; their best run <span class="n">0–3%</span>.</p>
+    <p>Why it is the right signal: of several hundred hand-coded real suppressions, only <span class="n">4–5%</span> were true false positives — <span class="n">61%</span> were <em>unactionable</em> and <span class="n">34%</span> deliberate deferral. It measures actionability, which is what we want to know.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>Readings, and what each one is for</caption>
+      <thead>
+        <tr><th>Reading</th><th>How</th><th class="num">Available at</th><th>Guards against</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Not-useful rate per item</strong></td><td>Was the served finding acted on</td><td class="num">n = 1</td><td>Serving noise</td></tr>
+        <tr><td><strong>Anchor resolution rate</strong></td><td>Share still resolving to one live file</td><td class="num">n = 1</td><td>Silent rot — already 65.7%</td></tr>
+        <tr><td><strong>Duplicate rate</strong></td><td>Same claim, same anchor</td><td class="num">n = 1</td><td>The 808-from-one loop</td></tr>
+        <tr><td><strong>Served / withheld counts</strong></td><td>Printed on every serving</td><td class="num">n = 1</td><td>Unreportable precision</td></tr>
+        <tr><td><strong>Age distribution</strong></td><td>Against the 90–180 day decay curve</td><td class="num">n = 1</td><td>Serving the long-dead</td></tr>
+        <tr><td><strong>Recurrence counts</strong></td><td>≥2 events in a pre-fixed taxonomy</td><td class="num">n = 20</td><td>Post-hoc category fitting</td></tr>
+        <tr><td>Recurrence <em>rate</em></td><td>Distribution comparison</td><td class="num">n = 100+</td><td>—</td></tr>
+        <tr><td>Causal effect of a served item</td><td>Task-level randomised hold-out</td><td class="num">n ≈ 250</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <h4>What we will not measure, and why</h4>
+    <p><strong>Self-reported usefulness.</strong> In a randomised trial of 16 developers over 246 tasks, participants predicted a <span class="n">24%</span> speedup and — <em>after finishing</em> — still perceived a <span class="n">20%</span> speedup, while being measured <span class="bad">19% slower</span>. Self-report did not merely miss the magnitude; it got the sign wrong and stayed wrong in hindsight. That is a validity problem, not a sample-size problem: more observations cannot fix it. This matters because “was that useful?” is exactly the metric a memory system is tempted to collect.</p>
+    <p><strong>Volume as quality.</strong> Already forbidden here by R10. The external corroboration: across 153–211M analysed lines, duplicated blocks rose roughly <span class="n">8×</span> while refactoring fell from <span class="n">25%</span> to under <span class="n">10%</span> of changed lines — a volume metric moving in the opposite direction from quality.</p>
+    <p><strong>“Findings captured.”</strong> A count with no denominator. Surveying deployed lessons-learned systems at NASA Goddard, Army CALL, DOE and Lockheed Martin, Weber and Aha concluded: <em>“we learned that LL systems, although well-intentioned, are rarely used.”</em> Our 423-and-zero is that finding reproduced at small scale.</p>
+
+    <div class="box warn">
+      <span class="lbl">The honest limit</span>
+      <p>Attributing an outcome to a specific retrieved item is <strong>unsolved on published evidence</strong>, not merely under-resourced. Case-based reasoning — a field built around retrieved-case reuse — still has no benchmark datasets or metrics for comparing reuse effectiveness after thirty years. And a store can rot invisibly behind a healthy outcome metric: the memory system whose store was 97.8% junk scored respectably on its benchmark, because the benchmark's questions did not probe the junk. <strong>This is why we measure the store directly and not only the outcome.</strong></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">16</span>
+    <h2>Shipping it to other people</h2>
+    <p class="sub">Three things change the moment this is not one person's local store</p>
+  </div>
+  <div class="body-col">
+    <h3>Most of what we learn does not travel</h3>
+    <p>The governing number is blunt: cross-project defect prediction succeeds in <span class="bad">21 of 622</span> project pairs — <span class="n">3.4%</span>. Assume nothing path- or code-shaped travels until measured.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>Portability by tier — and this repo's existing three-file split was right</caption>
+      <thead>
+        <tr><th>Tier</th><th>Our file</th><th>Travels?</th><th>Evidence</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Path-keyed prior art</td>
+          <td><code>LESSONS.md</code></td>
+          <td><span class="pill no">no</span></td>
+          <td>Repo-local by construction; no literature even claims otherwise</td>
+        </tr>
+        <tr>
+          <td>Tool &amp; language traps</td>
+          <td><code>PITFALLS.md</code></td>
+          <td><span class="pill prop">half</span></td>
+          <td>+11pt within-project vs <strong>+6pt cross-project</strong> — about half the benefit survives</td>
+        </tr>
+        <tr>
+          <td>Process rules</td>
+          <td><code>PROCESS-RULES.md</code></td>
+          <td><span class="pill prop">believed</span></td>
+          <td>Practitioner consensus; evidence is qualitative, not measured</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <p>The practical consequence for a tool someone else installs: <strong>ship the process and pitfall tiers as content, and ship the path tier as an empty store.</strong> A new user inherits the rules and none of the entries.</p>
+    <p>One caveat worth carrying: <code>PROCESS-RULES.md</code>'s evidence — “6 of 11 clones” — is all <em>one operator's</em> clones. Generalising across repositories is a weaker claim than generalising across people, and only the first has been measured.</p>
+
+    <h3>An ingesting store is an attack surface</h3>
+    <p>Easily missed, because it does not look like a security question. A store that harvests run text and feeds it into a later run's planning context is a <strong>persistent-state injection target</strong> — and unlike prompt injection, it does not reset between sessions.</p>
+    <p>Published attacks are query-only: one reaches <span class="n">&gt;95%</span> injection and <span class="n">&gt;70%</span> attack success with no store access, while barely disturbing normal function. Another injects entries disguised as successful experiences through <strong>benign-looking content such as README files</strong>.</p>
+    <p>Not hypothetical for us: our entries are distilled from text written while a run read repository content, so a repo carrying crafted text can shape what a later run is told about it.</p>
+    <p>The mitigations are already in the design: provenance on every claim, invalidate-not-delete, the serving cap, and never re-extracting from served content — which breaks the amplification loop.</p>
+
+    <h3>Privacy: the default is what gets punished</h3>
+    <p>Two incidents mark out the real exposure, and they are different failures. Homebrew's 2016 analytics were enabled <strong>opt-out with no consent prompt</strong> — the collection was modest; the default was the offence. Audacity's 2021 backlash tracked <strong>vague legal wording</strong> about data use, largely independent of what was actually collected.</p>
+    <p>So: local-first storage, gitignored, no default endpoint, no bundled token, nothing leaves without an explicit act, and a plainly-worded statement of what a row contains. The rows are identified — repo paths, branch names, task titles, human free text — and a distilled claim about a file can carry a client's architecture even after the path is stripped.</p>
+  </div>
+</section>
+
+<!-- ============ 9 ============ -->
+<section>
+  <div class="shead">
+    <span class="num">17</span>
+    <h2>The limit we cannot engineer around</h2>
+    <p class="sub">This ledger is advisory, by construction</p>
+  </div>
+  <div class="body-col">
+    <p>Seven independently built coding agents converged on the same five loading modes. Knowing which one we use settles several arguments at once.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="figbox">
+      <svg viewBox="0 0 900 234" role="img" aria-label="Five converged loading modes ordered by context cost: always-on concatenation, glob-scoped attachment, description-routed inclusion, manual invocation, and agent-managed just-in-time memory. The ledger uses scoped, capped serving at plan time.">
+        <defs>
+          <marker id="a7" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
+            <polygon points="0,0 10,4 0,8" fill="currentColor"/>
+          </marker>
+        </defs>
+        <g font-family="IBM Plex Mono, monospace">
+          <line x1="20" y1="42" x2="856" y2="42" stroke="currentColor" stroke-width="1.5" marker-end="url(#a7)"/>
+          <text x="20" y="30" font-size="10" fill="currentColor" opacity=".7">always paid, every session</text>
+          <text x="856" y="30" font-size="10" text-anchor="end" fill="currentColor" opacity=".7">paid only when relevant</text>
+
+          <g font-size="10.5">
+            <rect x="20" y="60" width="152" height="70" fill="#EFE1DA" stroke="#8A4B33" stroke-width="1.75"/>
+            <text x="32" y="80" font-size="10.5" font-weight="600" fill="#8A4B33">ALWAYS-ON</text>
+            <text x="32" y="97" font-size="9.5" fill="#8A4B33" opacity=".9">whole file, every</text>
+            <text x="32" y="110" font-size="9.5" fill="#8A4B33" opacity=".9">session. Capped by</text>
+            <text x="32" y="123" font-size="9.5" fill="#8A4B33" opacity=".9">every vendor.</text>
+
+            <rect x="192" y="60" width="152" height="70" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text x="204" y="80" font-size="10.5" font-weight="600" fill="currentColor">GLOB-SCOPED</text>
+            <text x="204" y="97" font-size="9.5" fill="currentColor" opacity=".8">loads when a</text>
+            <text x="204" y="110" font-size="9.5" fill="currentColor" opacity=".8">matching file is</text>
+            <text x="204" y="123" font-size="9.5" fill="currentColor" opacity=".8">in context</text>
+
+            <rect x="364" y="60" width="152" height="70" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text x="376" y="80" font-size="10.5" font-weight="600" fill="currentColor">DESCRIPTION-</text>
+            <text x="376" y="93" font-size="10.5" font-weight="600" fill="currentColor">ROUTED</text>
+            <text x="376" y="110" font-size="9.5" fill="currentColor" opacity=".8">one line always in;</text>
+            <text x="376" y="123" font-size="9.5" fill="currentColor" opacity=".8">body on judgement</text>
+
+            <rect x="536" y="60" width="146" height="70" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <text x="548" y="80" font-size="10.5" font-weight="600" fill="currentColor">MANUAL</text>
+            <text x="548" y="97" font-size="9.5" fill="currentColor" opacity=".8">only when a human</text>
+            <text x="548" y="110" font-size="9.5" fill="currentColor" opacity=".8">names it</text>
+
+            <rect x="702" y="60" width="154" height="70" fill="#DDE8E5" stroke="#1F5F5B" stroke-width="2"/>
+            <text x="714" y="80" font-size="10.5" font-weight="600" fill="#173F3C">SCOPED + CAPPED</text>
+            <text x="714" y="97" font-size="9.5" fill="#173F3C">at plan time, to the</text>
+            <text x="714" y="110" font-size="9.5" fill="#173F3C">blast radius, ≤3</text>
+            <text x="714" y="123" font-size="9.5" fill="#173F3C" font-weight="600">← the ledger</text>
+          </g>
+
+          <text x="20" y="164" font-size="10.5" fill="currentColor" opacity=".85">Why not always-on: performance degrades monotonically with context length even on trivial tasks,</text>
+          <text x="20" y="181" font-size="10.5" fill="currentColor" opacity=".85">across 18 models tested. Instruction-following plateaus near 68% at scale. Reflexion caps retrieved</text>
+          <text x="20" y="198" font-size="10.5" fill="currentColor" opacity=".85">memory at 1–3 items explicitly to fit context. A single irrelevant item measurably hurts accuracy.</text>
+          <text x="20" y="222" font-size="10.5" font-weight="600" fill="#8A4B33">And serving is not using: agents invoked available stored workflows in only 18.5% of tasks.</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption><b>Figure 7 — where the ledger sits, and why not further left.</b> A scoped, capped variant of description-routing. Everything left of it costs context on every run, relevant or not — and irrelevant context is not free: items that do not fit actively mislead.</figcaption>
+  </figure>
+
+  <div class="body-col">
+    <div class="box warn">
+      <span class="lbl">The constraint that shapes everything</span>
+      <p>Claude Code's own documentation states that an instruction file is delivered as a message, not baked into weights: <em>“Claude reads it and tries to follow it, but there's no guarantee of strict compliance.”</em> Hard enforcement requires a hook — and <strong>priest may not ship a hook.</strong> That is an existing invariant and it is load-bearing.</p>
+      <p>So the consequence is direct and must not be wished away: <strong>anything that must never be skipped cannot live in this ledger.</strong> It belongs in the plugin as a gate, argued on its own merits. Designed as advisory, this is honest. Designed as a control, it is a control with no enforcement.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 10 ============ -->
+<!-- ============ SETTLED ============ -->
+<section>
+  <div class="shead">
+    <span class="num">18</span>
+    <h2>Settled by investigation</h2>
+    <p class="sub">Six open questions, closed against the corpus — three of my answers were wrong</p>
+  </div>
+  <div class="body-col">
+    <p>Recorded so they are not re-opened without new evidence, and so the wrong first answers stay visible.</p>
+  </div>
+
+  <div class="tbl-scroll">
+    <table>
+      <caption>Closed questions</caption>
+      <thead><tr><th>Question</th><th>Answer</th><th>How it was settled</th></tr></thead>
+      <tbody>
+        <tr><td>Who assigns <code>kind</code>?</td><td><strong>priest, on harvest</strong></td><td>The plugin has severity — <code>required</code> ×33, <code>followup</code> ×27, <code>blocker</code> ×21 — not type. Asking it for a kind vocabulary is a Rule 0 smell.</td></tr>
+        <tr><td>Are five kinds right?</td><td><span class="bad">No — seven</span>, and <code>convention</code> dropped</td><td><code>perf</code> 23 and <code>doc-drift</code> 33 had nowhere to go; <code>convention</code> had zero population.</td></tr>
+        <tr><td>How do <code>tool</code>/<code>process</code> scopes enter the ledger?</td><td><strong>They do not</strong></td><td>Pathless notes are still repo-specific — they name functions, flags, component props. ~15 of 407 are genuinely tool-shaped and belong in <code>PITFALLS.md</code>. The cross-repo serving path is <strong>not built</strong>.</td></tr>
+        <tr><td>How is <code>repo_key</code> derived?</td><td>The <strong>hash half</strong> of the plugin's <code>project_key()</code></td><td>It hashes the common-dir parent, so every worktree of one clone shares it. The basename is dropped — it is an identity.</td></tr>
+        <tr><td>Can priest derive the blast radius?</td><td><span class="bad">No</span> — the caller always supplies it</td><td>It lives in <code>PLAN.md</code> as prose. No such array exists in any of 60 runs.</td></tr>
+        <tr><td>Nested <code>CLAUDE.md</code> for delivery?</td><td><span class="bad">Rejected</span></td><td><strong>Unmeasurable by construction</strong> — no way to know it was read. Defeats the primary metric.</td></tr>
+        <tr><td>Is there a third requirement?</td><td>No</td><td>Confirmed.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="body-col">
+    <div class="box warn">
+      <span class="lbl">Shape drift found by crashing into it</span>
+      <p><code>gates.code_review.rounds</code> is an array in 36 runs, <code>null</code> in 23, and <strong>a bare number in 1</strong>. A reader that assumes array iterates a number and dies — which is how this was found. Same caution for <code>followups[]</code>: objects 403 times, bare strings 4 times. <strong>Type-check every array before iterating.</strong></p>
+    </div>
+
+    <h4>Still genuinely open</h4>
+    <ul class="plain">
+      <li><strong>The routing table's phases.</strong> The kinds are evidence-backed now; which phase each is best served at is not. Only the per-cell not-useful rate settles it.</li>
+      <li><strong>Whether the plugin accepts the write side.</strong> Not ours to schedule.</li>
+      <li><strong>Two ratified thresholds</strong> — Tricorder's 10%/25% are calibrated on Google's volume, and the one-hop rule rests substantially on a single ablation.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="shead">
+    <span class="num">19</span>
+    <h2>What is being decided, and what is still open</h2>
+    <p class="sub">Eleven to ratify · three genuinely undecided</p>
+  </div>
+  <div class="body-col">
+    <ol class="dec">
+      <li><strong>Harvest into a durable store outside the worktrees.</strong> gc deletes the corpus, merged runs first. Extend <code>priest-prior-art</code>; do not build a second system.</li>
+      <li><strong>Widen sources</strong> to <code>history[]</code> fail/drift/reopened (69 available), <code>rounds[]</code> (148), <code>passes[]</code> (92). <strong>Drop <code>dimensions[]</code> from every plan — it does not exist in any of 60 runs.</strong></li>
+      <li><strong>Store distilled claims with their evidence</strong>, one hop only, raw entry retained, extracted by a strong model. Never re-extract from what was served.</li>
+      <li><strong>Verify before storing.</strong> An entry whose anchor does not resolve is not stored hedged — it is not stored.</li>
+      <li><strong>Content-address anchors</strong> via the blame mechanism <code>priest-rework</code> already has. Invalidate rather than delete.</li>
+      <li><strong>Serve at plan time</strong>, scoped to the blast radius, capped, with the withheld count printed. Never a browsable backlog.</li>
+      <li><strong>Route A or Route B only.</strong> R45 unchanged.</li>
+      <li><strong>Primary metric is per-item not-useful rate</strong>, starting from Tricorder's thresholds.</li>
+      <li><strong>Publish the hit rate and withheld count</strong> on every serving — R39's discipline.</li>
+      <li><strong>Measure the store itself</strong>, not only outcomes: anchor resolution, duplicates, age.</li>
+      <li><strong>Local-first, gitignored, schema-versioned.</strong> The rows are identified.</li>
+    </ol>
+
+    <h4>Still open</h4>
+    <ul class="plain">
+      <li><strong>Route A or Route B.</strong> Route A — the plugin's Phase 1 reads its own followups natively — is what the evidence says works and what the retrospective says is actually needed. But it is a change to a sibling repo, argued on its own merits, and Rule 0 means priest cannot ask for it as a favour. Route B ships this week and is measurably weaker.</li>
+      <li><strong>Whether the process tier travels across <em>users</em>.</strong> The path tier does not travel; the pitfall tier travels at about half strength. The process tier's portability is still an assertion, and its evidence is all one operator.</li>
+      <li><strong>Whether a ratchet is the right shape at all.</strong> Every major tool converges on it — baseline states, new-code gating, diff-aware scanning — and <strong>no empirical study compares ratcheting against its alternatives.</strong> The most obvious candidate solution is unvalidated. Worth knowing before assuming it.</li>
+    </ul>
+
+    <h4>Two flagged for likely objection</h4>
+    <p>Decision <strong>08</strong> adopts Google's not-useful thresholds as our starting numbers, and they were calibrated on Google's click volume, not ours. Decision <strong>03</strong> costs storage and makes entries longer, and its argument rests substantially on a single paper's ablation. Both are defensible; neither is obvious.</p>
+  </div>
+</section>
+
+<footer>
+  <p>priest · docs/findings-ledger.html · companion to docs/MEMORY.md, which carries the full source list. Corpus measured 2026-08-21 by read-only sweep over 60 STATE.json files across 12 repositories. Repository identities are deliberately omitted.</p>
+  <p>Every figure in this document depicts a mechanism that is proposed, not built. The only thing measured is the corpus.</p>
+</footer>
+
+</div>
