@@ -1,0 +1,729 @@
+#!/usr/bin/env bash
+# priest-harvest — backfill the findings ledger from the frozen run corpus.
+#
+# WHAT THIS IS FOR. 423 findings across 60 runs in 12 repositories were written by
+# reviewers who had just read that code, parked as out of scope, and never read by
+# anything again. This command is the first half of fixing that: it moves them out
+# of per-run state and into one durable, anchored ledger. It does NOT serve them —
+# serving is a later step, and serving is where the value actually is.
+#
+# WHAT IT DELIBERATELY DOES NOT DO.
+#   * No model. Nothing here distils, summarises or classifies. A finding's `kind`
+#     needs judgement (LEDGER-SPEC §4.1) and judgement is not reproducible, so this
+#     step leaves it null and marks the row pending.
+#
+#     TWO exceptions, and both are DERIVED rather than judged, so they stay
+#     deterministic (§4.1: "a derivable mapping beats a judgement wherever one
+#     exists"). `history[]` with `result: drift` -> kind `drift`, from a structured
+#     field. A finding whose text carries `weakly-satisfied` -> kind `test-gap`,
+#     because a weakly-satisfied verdict means no fixture discriminates the
+#     criterion. `result` is structured and the marker is prose, so drift wins
+#     where both could apply.
+#   * No serving path, no health readings, no feedback ledger, no delivery.
+#
+# WHAT A PENDING ROW CARRIES, and why it is not the note.
+#   claim: null · kind: null · consume_at: [] · distil_hops: 0 · distilled_by: null
+#   pending_distillation: true · raw_ref: ALWAYS set
+#
+# `verbatim` survives tab, newline, CR and backslash intact: findings are carried
+# out of jq as base64 rather than through a delimited format, because @tsv escapes
+# all four and nothing would unescape them — a note containing `\t` was stored as
+# `\\t`, measured, before this was fixed.
+#
+# It is NOT byte-exact in one respect, stated here rather than claimed away: the
+# text reaches the shell through a command substitution, which strips TRAILING
+# newlines, and cannot carry a NUL at all. The corpus contains no note of either
+# shape (measured), and `source_element` below preserves the element's exact bytes,
+# so nothing is actually lost — but "byte-exact" was the wrong word for it and an
+# overstated invariant is how the rest of this file's bugs started. Alongside it, `source_element` carries the WHOLE
+# original array element as JSON, so fields the text extraction drops (`at`,
+# `source`, `label`, `location`, `grade`, `resolved`) are not lost: §4.1 makes the
+# raw record the distiller's only input, and a distiller that cannot see `location`
+# cannot do §3.4's phase normalisation.
+#
+# The obvious shortcut is to shove the finding's note into `claim`. That is wrong:
+# §2.1 constrains `claim` to 1-400 chars, one present-tense assertion, and a real
+# note is routinely neither. The note is preserved VERBATIM in raw.jsonl — which
+# this command writes first, before any entry — and every entry points at it by
+# `raw_ref`. So nothing is lost and nothing is mangled to fit a field.
+#
+# DETERMINISM, stated precisely rather than optimistically. The ledger's IDENTITY is
+# reproducible: `id`, `raw_ref` and `content_key` are pure functions of the corpus
+# and of a PINNED commit per run, so the same corpus rebuilds the same rows. The
+# rows are not byte-identical across rebuilds, because `harvested_at`/`first_seen`
+# carry a real clock. Identity is what dedup, re-confirmation and serving key on;
+# the timestamps are metadata.
+#
+# The pin matters and is easy to get wrong. Anchors are blamed against the commit
+# the run's branch pointed at WHEN THE CORPUS WAS FROZEN (`branch_tip_ts` in the
+# frozen index), not against wherever that branch points today. Six of the twelve
+# origin repos carry live work; blaming their current head would silently re-key
+# every anchor the day someone commits, breaking idempotence and anchoring findings
+# to code they never described.
+#
+# READ-ONLY WHERE IT MATTERS. It writes only its own ledger. It never writes to the
+# corpus and never to any of the twelve origin repositories it reads. Every foreign
+# git call goes through `gitro`, which pins `GIT_OPTIONAL_LOCKS=0`,
+# `core.fsmonitor=false` and `gc.auto=0` — an index-reading command in a repo with
+# fsmonitor enabled can otherwise spawn a daemon that writes under its `.git/`,
+# which is a mutation none of the five test signals would see.
+# tests/harvest.test.sh hashes five signals per repo before and after, because four
+# were not enough: HEAD catches a commit, porcelain catches a NEW untracked path,
+# the two diff hashes catch tracked-content changes staged or not, and hashing
+# untracked CONTENT catches a write to a path that was already untracked. Each of
+# the first four versions of that check looked sound and had a hole.
+#
+# OPT-IN BY EXISTENCE (§7.3), matching the plugin's own record-outcome.sh: if the
+# ledger directory does not exist this command does nothing and says how to opt in.
+# It never creates the store implicitly. The default is off because the default is
+# what gets punished.
+#
+# IDEMPOTENT (§5): re-running adds no duplicate row to EITHER file — entries are
+# deduped by `id` and raw records by `raw_ref` — so a partial run can be re-run
+# without doubling the corpus. Dedup is by CONTENT, not by position, so a run the
+# corpus happens to hold twice contributes its findings once.
+#
+# Usage:
+#   priest-harvest --from-corpus [--dry-run] [--json]
+#
+#   --dry-run   print the funnel, write nothing
+#   --json      the funnel as one JSON object
+#
+# Test overrides, not the interface: PRIEST_CORPUS, PRIEST_LEDGER.
+#
+# Exit: 0 on every reporting path. It is a report and a writer, never a gate. It
+# exits 1 only on a refusal to act at all — an unusable argument, a missing corpus,
+# or a ledger whose contents are corrupt (see check_tail).
+# ---8<--- end of --help ---8<---
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+ROOT="$(cd -P "$HERE/.." && pwd)"
+
+die() { printf 'priest-harvest: %s\n' "$*" >&2; exit 1; }
+command -v jq >/dev/null 2>&1 || die "jq is required"
+
+# Every foreign-repo git call goes through this. The three settings are not
+# cosmetic: fsmonitor can spawn a daemon that WRITES under a repo's .git/ as a
+# side effect of reading its index, and gc.auto can trigger a repack. Both would
+# be mutations of a repo we promised only to read, and neither is visible to the
+# five signals the test hashes.
+gitro() { GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -c gc.auto=0 "$@"; }
+
+CORPUS="${PRIEST_CORPUS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/corpus}"
+LEDGER="${PRIEST_LEDGER:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger}"
+TABLE="$ROOT/adapters/auto-task/consume-at.json"
+
+FROM_CORPUS=0; DRY=0; JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from-corpus) FROM_CORPUS=1 ;;
+    --dry-run)     DRY=1 ;;
+    --json)        JSON=1 ;;
+    # Bounded by a sentinel, not by a line number. The old `2,50p` had already
+    # drifted past the Usage block it was meant to include.
+    -h|--help)     sed -n '2,/^# ---8<--- end of --help/p' "$0" \
+                     | grep -v '^# ---8<---' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)             die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[ "$FROM_CORPUS" -eq 1 ] || die "--from-corpus is required (the only mode this step implements)"
+[ -d "$CORPUS/state" ] || die "no corpus at $CORPUS/state"
+[ -f "$TABLE" ] || die "routing table missing: $TABLE"
+
+# --- opt-in by existence (§7.3) ----------------------------------------------
+# Absent ledger means the user has not opted in. Do nothing, create nothing, and
+# name the single command that opts in. This is a no-op path, not an error.
+if [ ! -d "$LEDGER" ]; then
+  printf 'priest-harvest: the ledger does not exist, so nothing was harvested.\n\n'
+  printf '  The ledger is opt-in by existence, the same way the plugin gates its own\n'
+  printf '  outcome ledger. Nothing is written until you create it. To opt in:\n\n'
+  printf '    mkdir -p %s\n\n' "$LEDGER"
+  printf '  To opt back out later, delete that directory. Deleting it is a clean and\n'
+  printf '  complete undo: the ledger is derived, so re-running rebuilds every row.\n'
+  exit 0
+fi
+
+ENTRIES="$LEDGER/entries.jsonl"
+RAW="$LEDGER/raw.jsonl"
+
+# --- crash safety: a corrupt line from an interrupted run --------------------
+# §1.3's temp-file+mv safety covers whole-file rewrites. These two files are
+# APPENDED across 60 runs, so a kill mid-write can leave half a JSON line. Appending
+# after it would bury a corrupt line mid-file where nothing looks for it, so refuse.
+#
+# It validates EVERY line, not just the last. A corrupt line mid-file is the worse
+# case, not the milder one: `jq -r` over the file aborts at it, so the dedup set
+# below would load only the ids BEFORE it and silently re-store everything after —
+# a truncated seen-set reads exactly like a fresh ledger.
+check_tail() {
+  local f="$1" bad
+  [ -s "$f" ] || return 0
+  bad="$(jq -R 'fromjson? // "BAD"' "$f" 2>/dev/null | grep -c '^"BAD"$' || true)"
+  if [ "${bad:-0}" -gt 0 ] || ! tail -n 1 "$f" | jq -e . >/dev/null 2>&1; then
+    printf 'priest-harvest: %s contains %s malformed line(s) — an earlier run was interrupted.\n' \
+      "$f" "${bad:-1}" >&2
+    printf '  Refusing to append, which would bury the corrupt line where nothing looks.\n' >&2
+    printf '  The ledger is derived and rebuildable: remove it and re-run.\n' >&2
+    printf '    rm -rf %s && mkdir -p %s\n' "$LEDGER" "$LEDGER" >&2
+    exit 1
+  fi
+}
+check_tail "$ENTRIES"
+check_tail "$RAW"
+
+# --- identity ----------------------------------------------------------------
+# repo_key is the HASH HALF of the plugin's project_key, recomputed rather than
+# split out of it. project_key is "<basename>-<hash>" and basenames here contain
+# hyphens (auto-task-plugin, consumer-web, activehousing-com), so ${key##*-} is
+# only accidentally correct. Same value, computed the way settings.sh computes it.
+repo_key() {
+  printf '%s' "$1" | shasum 2>/dev/null | awk '{print $1}' | cut -c1-12
+}
+entry_id() { printf 'f_%s' "$(printf '%s' "$1" | shasum | awk '{print $1}' | cut -c1-8)"; }
+raw_id()   { printf 'r_%s' "$(printf '%s' "$1" | shasum | awk '{print $1}' | cut -c1-8)"; }
+
+# Already-present ids, so a re-run adds nothing (§5 idempotence). Read with
+# `fromjson?` rather than plain `jq -r`, which aborts at the first unparsable line
+# and would hand back a SHORT set that looks like a complete one.
+#
+# Both sets are also appended to as the run stores, not only loaded at the start.
+# Loading once was a real bug: two identical findings in the same pass both missed
+# the set and both stored, under the same id.
+SEEN_IDS=""
+SEEN_RAW=""
+[ -s "$ENTRIES" ] && SEEN_IDS="$(jq -Rr 'fromjson? | .id // empty' "$ENTRIES" 2>/dev/null | tr '\n' ' ')"
+[ -s "$RAW" ]     && SEEN_RAW="$(jq -Rr 'fromjson? | .id // empty' "$RAW" 2>/dev/null | tr '\n' ' ')"
+seen()     { case " $SEEN_IDS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+seen_raw() { case " $SEEN_RAW " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+# --- the routing table -------------------------------------------------------
+consume_at_for() {  # <kind> -> JSON array; [] for a null/unknown kind
+  [ -n "${1:-}" ] && [ "$1" != "null" ] || { printf '[]'; return; }
+  jq -c --arg k "$1" '(.kinds[$k] // [])' "$TABLE"
+}
+
+# --- funnel ------------------------------------------------------------------
+n_in=0; n_unclaimable=0; n_anchor_gone=0; n_resolved=0; n_stored=0; n_dup=0
+n_no_text=0; n_malformed_src=0; n_raw_dup=0; n_src_err=0
+n_pin_ts=0; n_pin_base=0; n_pin_head=0; n_entry_err=0
+pin_route=""
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+: > "$TMP/entries.add"
+: > "$TMP/raw.add"
+
+# One clock read per run rather than one per record. Two reasons: 492 subshells is
+# pure waste, and a single value keeps every row of one harvest agreeing about when
+# it happened.
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+IDX="$(ls "$CORPUS"/meta/index-*.tsv 2>/dev/null | sort | tail -1)"
+
+# origin repo + branch + FROZEN TIP TIMESTAMP for a state file, from the frozen
+# index. The timestamp is what pins the blame commit — see the header.
+origin_of() {  # <state-file> -> "<root>\t<branch>\t<branch_tip_ts>"
+  local f="$1" base
+  base="$(basename -- "$f")"
+  [ -n "$IDX" ] || { printf '\t\t'; return; }
+  awk -F'\t' -v want="${base%%.*}" \
+    'NR>1 && $1==want {print $2 "\t" $3 "\t" $5; exit}' "$IDX"
+}
+
+# --- extract path candidates from a finding ----------------------------------
+# Structured first (a `location` field, a history `files[]`), prose regex second.
+# The regex reach is published rather than assumed: measured at 61.2% over this
+# corpus, and an entry it cannot place is refused, never guessed at.
+#
+# Emits "<path>\t<line-or-empty>" in FIRST-MENTION order. Three things here are
+# each a fixed bug rather than a style choice:
+#
+#   * ORDER IS PRESERVED. This used to end in `sort -u`, which anchored a note to
+#     its alphabetically-first path. 107 of the 290 path-bearing notes in this
+#     corpus cite two or more distinct files, so over a third of the population
+#     could anchor to a file the note mentioned only in passing — the measured case
+#     stored the file a reviewer had called "fine", carrying the OTHER file's line.
+#   * THE LINE TRAVELS WITH ITS OWN PATH. A single `grep -oE ':[0-9]+' | head -1`
+#     over the whole note took the first colon-number ANYWHERE, so `resets at
+#     11:20 — see src/alpha.ts:2` hashed line 20 of alpha.ts. `line_hint` is never
+#     matched on, but `content_key` is DERIVED from the line, and content_key is
+#     load-bearing.
+#   * THE EXTENSION MUST END THE TOKEN. An unanchored alternation let `data.jsonl`
+#     match `data.json` and resolve, with "exact" confidence, to a different
+#     tracked file.
+#
+# It still interpolates nothing into a pattern: the filename never becomes part of
+# a regex, which is the bug class that produced the first version of this.
+paths_from() {  # stdin: the finding's text -> "<path>\t<line>" lines
+  grep -oE '[A-Za-z0-9_./-]+(:[0-9]+)?' 2>/dev/null | awk '
+    {
+      tok = $0
+      sub(/[.,;:)]+$/, "", tok)          # prose punctuation the scan swept up
+      line = ""
+      if (match(tok, /:[0-9]+$/)) {      # a line cite belongs to THIS token only
+        line = substr(tok, RSTART + 1)
+        tok  = substr(tok, 1, RSTART - 1)
+        # Strip leading zeros HERE. `$(( 08 > 3 ))` is a bash octal error, and it
+        # killed the whole content_key subshell before the past-EOF fallback could
+        # run, so `alpha.ts:08` was refused while `alpha.ts:8` stored fine.
+        line = line + 0
+        # `:0` is not a line. It passed the non-empty test and stored a hint that
+        # cannot be true; dropping it here means line_hint is either absent or
+        # real, never decorative.
+        if (line < 1) line = ""
+      }
+      # A repo-relative path never starts with `/`. Dropping these stops a URL
+      # from anchoring to an unrelated repo file by basename — the same
+      # wrong-anchor class as the alphabetical-path blocker.
+      if (tok ~ /^\//) next
+      if (tok !~ /\.(ts|tsx|js|jsx|mjs|cjs|json|jsonl|md|mdx|sh|jq|py|css|scss|yml|yaml|sql|go|rs|rb|java|kt|swift|php|html)$/) next
+      if (seen[tok]++) next              # dedup by path, keeping first mention
+      print tok "\t" line
+    }'
+}
+
+# --- resolve one path in one repo -------------------------------------------
+# exactly one tracked file  -> exact
+# one basename match        -> basename (candidates recorded, never promoted)
+# more than one             -> basename with the full candidate list
+# none                      -> none, and the entry is refused
+# The PINNED tree's file list, cached per (repo, tip). One `ls-tree` per run
+# rather than one per candidate — a monorepo is among the origins.
+tree_list() {  # <repo> <tip> -> path to the cached list
+  local r="$1" tip="$2" key f
+  key="$(printf '%s|%s' "$r" "$tip" | shasum | awk '{print $1}' | cut -c1-16)"
+  f="$TMP/tree.$key"
+  [ -s "$f" ] || gitro -C "$r" ls-tree -r --name-only "$tip" > "$f" 2>/dev/null
+  printf '%s' "$f"
+}
+
+resolve_path() {  # <repo> <tip> <path> -> "<confidence>\t<resolved>\t<candidates csv>"
+  local r="$1" tip="$2" p="$3" tl base hits n
+  tl="$(tree_list "$r" "$tip")"
+  if awk -v p="$p" 'BEGIN{e=1} $0==p {e=0; exit} END{exit e}' "$tl" 2>/dev/null; then
+    printf 'exact\t%s\t\n' "$p"; return
+  fi
+  base="$(basename -- "$p")"
+  hits="$(awk -v b="$base" -F/ '$NF==b' "$tl" 2>/dev/null | sort -u)"
+  n="$(printf '%s' "$hits" | grep -c . || true)"
+  case "$n" in
+    0) printf 'none\t\t\n' ;;
+    1) printf 'basename\t%s\t\n' "$hits" ;;
+    *) printf 'basename\t%s\t%s\n' "$(printf '%s' "$hits" | head -1)" "$(printf '%s' "$hits" | tr '\n' ',')" ;;
+  esac
+}
+
+# --- content-address an anchor ----------------------------------------------
+# The technique is bin/priest-rework:171 — blame a line range against a known
+# commit. rework blames a hunk's old range to attribute churn; here we blame the
+# finding's cited lines to capture the CONTENT, so the anchor survives the file
+# moving. Line numbers are recorded as a hint and never matched on: 42.3% of these
+# findings cite one and the code has moved under most of them.
+#
+# Returns "<hash>\t<line-actually-used>". The second field exists because the line
+# window can FAIL: `blame -L` clamps an end past EOF but is fatal when the START is
+# past EOF, which is the ordinary case for a stale hint against a file that shrank.
+# That used to refuse the whole finding as `anchor-gone` even though the headless
+# branch would have anchored it fine. Now it falls back — and reports which branch
+# ran, so `line_hint` and `content_key` never disagree about what was hashed.
+content_key() {  # <repo> <path> <line-or-empty> <tip> -> "<hash>\t<line-used>"
+  local r="$1" p="$2" ln="$3" tip="$4" start end body used=""
+  gitro -C "$r" cat-file -e "$tip:$p" 2>/dev/null || return 1
+  if [ -n "$ln" ]; then
+    start=$(( ln > 3 ? ln - 3 : 1 )); end=$(( ln + 3 ))
+    body="$(gitro -C "$r" blame -L "$start,$end" --porcelain "$tip" -- "$p" 2>/dev/null \
+            | sed -n 's/^\t//p')"
+    [ -n "$body" ] && used="$ln"
+  fi
+  if [ -z "$body" ]; then
+    body="$(gitro -C "$r" show "$tip:$p" 2>/dev/null | head -40)"
+    used=""
+  fi
+  [ -n "$body" ] || return 1
+  printf '%s\t%s' \
+    "$(printf '%s' "$body" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//' | shasum | awk '{print $1}')" \
+    "$used"
+}
+
+emit() {  # <repo> <branch> <tip> <src_array> <src_label> <at> <kind> <text> <loc> <src_json> <resolved>
+  local repo="$1" branch="$2" tip="$3" arr="$4" label="$5" at="$6" kind="$7" text="$8" loc="$9"
+  local src="${10}" resolved="${11}"
+  n_in=$((n_in+1))
+
+  local rkey rid
+  rkey="$(repo_key "$repo")"
+  rid="$(raw_id "$repo|$branch|$arr|$text")"
+
+  # raw record FIRST, verbatim, before anything can refuse the finding — INCLUDING
+  # the no-text class below. Returning before this write is what made raw read 486
+  # against in=492: the six history entries with no `summary` are still findings the
+  # run recorded, and "this existed and carried no text" is itself evidence worth
+  # keeping.
+  #
+  # THE INVARIANT, stated exactly, because the obvious version is wrong:
+  #     raw_written + raw_already_present == in
+  # and NOT `wc -l raw.jsonl == in`. The two differ whenever the corpus holds the
+  # same finding twice, and it does: monorepo/fix/cdc-per-channel-resubscribe-
+  # liveness is frozen twice, so 492 emitted rows carry 488 distinct
+  # (repo, branch, array, text) tuples. Collapsing those four is correct — it is
+  # one finding from one run, snapshotted twice, not four findings — but it means
+  # a line count is the wrong thing to assert. `raw_closes` reports the real one.
+  #
+  # Deduped by raw id, which the entry dedup below does NOT cover: the two files
+  # are appended independently, so guarding only entries doubled raw.jsonl on every
+  # re-run while the funnel still reported a clean `in`. The header promises a
+  # partial run can be re-run; that promise is what triggered it.
+  if seen_raw "$rid"; then
+    n_raw_dup=$((n_raw_dup+1))
+  else
+    jq -nc --arg id "$rid" --arg rb "$branch" --arg sa "$arr" --arg v "$text" \
+           --argjson src "$src" --arg at "$NOW" \
+      '{schema:1,id:$id,run_branch:$rb,source_array:$sa,
+        verbatim:$v,source_element:$src,harvested_at:$at}' \
+      >> "$TMP/raw.add"
+    SEEN_RAW="$SEEN_RAW $rid"
+  fi
+
+  # A finding with no text at all cannot be anchored — 6 of the fail/drift/reopened
+  # history entries carry no `summary`. Counting it as its own class rather than
+  # skipping it is the difference between an honest denominator and one that quietly
+  # shrinks: the funnel closed at 486 of 492 while this guard sat outside emit, and
+  # looked perfectly correct doing it.
+  if [ -z "$text" ]; then n_no_text=$((n_no_text+1)); return; fi
+
+  # A finding the run already closed is not outstanding — count and skip.
+  #
+  # The flag arrives OUT OF BAND. It used to be smuggled through `loc` as the
+  # literal string "__RESOLVED__", which is a sentinel living in the same field as
+  # reviewer prose: a note whose `location` happened to be that text had a live
+  # finding silently reclassified as resolved and dropped, while both printed
+  # invariants still reported closing. history[].files reached the same branch.
+  # No content can reach this test now, because content no longer travels here.
+  # Tested against the literal "1", NOT for non-emptiness. `jq -r` renders an
+  # ABSENT field as the four-character string "null", which is non-empty — so a
+  # future filter branch that forgot to emit `resolved` would silently drop every
+  # one of its findings as already-resolved. Fail-live rather than fail-resolved:
+  # anything that is not exactly "1" keeps the finding.
+  if [ "$resolved" = "1" ]; then n_resolved=$((n_resolved+1)); return; fi
+
+  # Candidate paths: the structured location first, the note as a FALLBACK when the
+  # location yields nothing. This used to be exclusive rather than a cascade, so a
+  # prose `location` ("the hostname section of the payload config") suppressed the
+  # note entirely and refused a finding whose note named an exactly-resolvable file.
+  local cands=""
+  [ -n "$loc" ] && cands="$(printf '%s\n' "$loc" | paths_from)"
+  [ -n "$cands" ] || cands="$(printf '%s\n' "$text" | paths_from)"
+  if [ -z "$cands" ]; then n_unclaimable=$((n_unclaimable+1)); return; fi
+
+  # `rpath`, not `resolved`: that name is already the incoming flag, and one name
+  # meaning two things in one scope is the shape that produced the sentinel bug.
+  local p pline conf rpath candidates line ck ckline got=0
+  line=""
+  while IFS=$'\t' read -r p pline; do
+    [ -n "$p" ] || continue
+    IFS=$'\t' read -r conf rpath candidates <<< "$(resolve_path "$repo" "$tip" "$p")"
+    [ "$conf" = "none" ] && continue
+    IFS=$'\t' read -r ck ckline <<< "$(content_key "$repo" "$rpath" "$pline" "$tip" || true)"
+    [ -n "$ck" ] || continue
+    line="$ckline"; got=1; break
+  done <<< "$cands"
+
+  if [ "$got" -eq 0 ]; then n_anchor_gone=$((n_anchor_gone+1)); return; fi
+
+  local eid ca
+  eid="$(entry_id "$rkey|$ck|$text")"
+  if seen "$eid"; then n_dup=$((n_dup+1)); return; fi
+  ca="$(consume_at_for "$kind")"
+
+  jq -nc \
+    --arg id "$eid" --arg rkey "$rkey" --arg path "$rpath" \
+    --arg conf "$conf" --arg cands "$candidates" --arg ck "$ck" \
+    --arg line "${line:-}" --arg tip "$tip" --arg rid "$rid" \
+    --arg rb "$branch" --arg arr "$arr" --arg label "$label" --arg at "$at" \
+    --arg kind "${kind:-}" --argjson ca "$ca" --arg pin "${pin_route:-unknown}" \
+    --arg now "$NOW" \
+    '{schema:1,id:$id,status:"live",repo_key:$rkey,
+      anchor:{path:$path,glob:null,
+              module:(($path|split("/")[:-1]|join("/")) | if .=="" then null else . end),
+              line_hint:(if $line=="" then null else ($line|tonumber) end),
+              blame_sha:$tip,blame_pin:$pin,content_key:$ck,confidence:$conf,
+              candidates:(if $cands=="" then null else ($cands|rtrimstr(",")|split(",")) end)},
+      claim:null,
+      raw_ref:$rid,distil_hops:0,distilled_by:null,pending_distillation:true,
+      tags:{kind:(if $kind=="" then null else $kind end),scope:"repo",
+            consume_at:$ca,table_version:1},
+      origin:{run_branch:$rb,source_array:$arr,source_label:$label,at:$at},
+      first_seen:$now,last_confirmed:$now,invalid_at:null,retired_reason:null,
+      served_count:0,acted_count:0,suppressed:false}' \
+    >> "$TMP/entries.add" || { n_entry_err=$((n_entry_err+1)); return; }
+  n_stored=$((n_stored+1))
+  SEEN_IDS="$SEEN_IDS $eid"
+}
+
+# --- reading one source array ------------------------------------------------
+# Materialised to a file rather than piped through process substitution, and the
+# exit status is CHECKED. jq streams: on a type error mid-array it emits the
+# records it already produced, then aborts — so `< <(jq … 2>/dev/null)` yielded a
+# short list and no visible failure, every later finding in that file vanished, and
+# the funnel still closed. That is exactly the silently-shrinking denominator §8
+# forbids. The partial records are still real findings, so they are kept; the
+# failure is counted and printed loudly.
+read_array() {  # <state> <jq-filter> <outfile> -> 0 ok, 1 jq failed
+  jq -r "$2" "$1" > "$3" 2>/dev/null
+}
+
+# Every concatenation and join below is totalised with `tostring`. A numeric
+# `phase`, or a non-string element in `files[]`, is the exact input that made jq
+# abort mid-array — and `rounds` is already a number in one real run, so shape
+# drift here is observed, not hypothetical.
+F_FOLLOWUPS='
+  if (.followups | type) != "array" then empty
+  else .followups[]
+    | if type == "string" then { at:"", label:"", text:., kind:"", loc:"", src:., resolved:"" }
+      elif type == "object" then
+        { at:((.at // "")|tostring), label:((.source // "")|tostring),
+          text:((.note // "")|tostring), kind:"", loc:"", src:., resolved:"" }
+      else { at:"", label:"", text:"", kind:"", loc:"", src:., resolved:"" } end
+    | @base64 end'
+
+# Note on the `resolved` test below: jq's truth table is NOT the one a reader
+# expects. Only `false` and `null` are falsy there, so `resolved: ""` and
+# `resolved: 0` are both TRUTHY (measured). An empty string is not a resolution,
+# so the test is `true` or a NON-EMPTY string and nothing else.
+#
+# `resolved` is also carried as its OWN field rather than smuggled through `loc`.
+# It used to travel as the literal string "__RESOLVED__" in the same field that
+# holds reviewer prose, so a note whose `location` was that text had a live
+# finding silently dropped as already-resolved while both invariants reported
+# closing. A sentinel sharing a field with free text is indistinguishable from
+# that text by construction, which is why six rounds of shape testing missed it.
+F_DEFERRED='
+  if (.gates.code_review.deferred | type) != "array" then empty
+  else .gates.code_review.deferred[]
+    | if type == "object" then
+        { at:((.at // "")|tostring), label:((.label // "deferred")|tostring),
+          text:((.note // .finding // "")|tostring), kind:"",
+          loc:((.location // "")|tostring),
+          src:.,
+          resolved:(if (.resolved == true)
+                       or ((.resolved|type) == "string" and (.resolved|length) > 0)
+                    then "1" else "" end) }
+      elif type == "string" then { at:"", label:"deferred", text:., kind:"", loc:"", src:., resolved:"" }
+      else { at:"", label:"", text:"", kind:"", loc:"", src:., resolved:"" } end
+    | @base64 end'
+
+F_HISTORY='
+  if (.history | type) != "array" then empty
+  else .history[]
+    | select(type == "object")
+    | select(.result == "fail" or .result == "drift" or .result == "reopened")
+    | { at:((.at // "")|tostring),
+        label:(((.phase // "history")|tostring) + ":" + ((.result // "")|tostring)),
+        text:((.summary // "")|tostring),
+        kind:(if .result == "drift" then "drift"
+              elif ((.summary // "")|tostring|test("weakly-satisfied")) then "test-gap"
+              else "" end),
+        loc:((.files // []) | if type=="array" then (map(tostring)|join(" ")) else tostring end),
+        src:., resolved:"" }
+    | @base64 end'
+
+drain() {  # <state> <filter> <array-name> — read one array and emit every record
+  local f="$1" filter="$2" arr="$3" b64 rec at label text kind loc src resolved
+  if ! read_array "$f" "$filter" "$TMP/pass"; then
+    n_src_err=$((n_src_err+1))
+  fi
+  while IFS= read -r b64; do
+    [ -n "$b64" ] || continue
+    rec="$(printf '%s' "$b64" | base64 -d 2>/dev/null)" || continue
+    at="$(printf '%s'    "$rec" | jq -r '.at')"
+    label="$(printf '%s' "$rec" | jq -r '.label')"
+    text="$(printf '%s'  "$rec" | jq -r '.text')"
+    kind="$(printf '%s'  "$rec" | jq -r '.kind')"
+    loc="$(printf '%s'   "$rec" | jq -r '.loc')"
+    src="$(printf '%s'   "$rec" | jq -c '.src')"
+    resolved="$(printf '%s' "$rec" | jq -r '.resolved')"
+    emit "$repo" "$branch" "$tip" "$arr" "$label" "$at" "$kind" "$text" "$loc" "$src" "$resolved"
+  done < "$TMP/pass"
+}
+
+# --- pin the blame commit ----------------------------------------------------
+# Returns "<sha>\t<route>", route being frozen-ts | state-base | branch-head.
+#
+# WHY THIS IS NOT A ONE-LINER. git's approxidate NEVER REJECTS: `--before=0` and
+# `--before=<garbage>` both exit 0 and return the branch's CURRENT head. So a
+# successful `rev-list` is not evidence of a pin, and any measurement of the form
+# "every row resolved to a commit" cannot fail — it was in this file, and it did
+# not fail, and the pin was still degrading. The resolved commit is therefore
+# VERIFIED by reading its own committer date back.
+#
+# Three routes, in descending order of trustworthiness:
+#   frozen-ts    the commit the branch pointed at when the corpus was frozen
+#   state-base   a full SHA the run itself recorded — an EARLIER tree, but stable
+#   branch-head  last resort, and a DRIFTING key
+#
+# state-base outranks branch-head deliberately. An earlier tree refuses findings
+# about code that did not exist yet, and a refusal is counted and visible. A
+# drifting head instead re-keys `content_key`, so the same finding is stored again
+# under a new id every time someone commits to that branch — corruption that the
+# funnel reports as a clean `duplicate: 0`. Six of the twelve origin repos carry
+# live work, so this is a matter of when, not whether.
+resolve_pin() {  # <repo> <branch> <state-file> <tip_ts> -> "<sha>\t<route>"
+  local r="$1" br="$2" f="$3" ts="$4" sha cdate base
+  # A plausible epoch, or nothing. Whitespace, an empty field and prose all fall
+  # through to the stabler routes rather than being handed to approxidate.
+  case "$ts" in
+    ''|*[!0-9]*) ts="" ;;
+    *) [ "$ts" -gt 0 ] 2>/dev/null || ts="" ;;
+  esac
+  if [ -n "$ts" ]; then
+    sha="$(gitro -C "$r" rev-list -1 --before="$ts" "refs/heads/$br" 2>/dev/null || true)"
+    if [ -n "$sha" ]; then
+      cdate="$(gitro -C "$r" show -s --format=%ct "$sha" 2>/dev/null || true)"
+      # The verification that makes the pin real rather than assumed.
+      if [ -n "$cdate" ] && [ "$cdate" -le "$ts" ] 2>/dev/null; then
+        printf '%s\tfrozen-ts' "$sha"; return 0
+      fi
+    fi
+  fi
+  base="$(jq -r '.base // empty' "$f" 2>/dev/null)"
+  # A full 40-hex object name, or nothing. `rev-parse "HEAD^{commit}"` succeeds
+  # and returns a commit that MOVES, which would be recorded as the `state-base`
+  # route — documented stable — with the drift warning suppressed and the pins
+  # funnel reporting `branch-head: 0`. Same shape of guard as the $ts one above:
+  # a state-recorded value is validated before git is allowed to interpret it.
+  case "$base" in
+    ''|*[!0-9a-fA-F]*) base="" ;;
+    *) [ "${#base}" -eq 40 ] || base="" ;;
+  esac
+  if [ -n "$base" ]; then
+    sha="$(gitro -C "$r" rev-parse --verify -q "${base}^{commit}" 2>/dev/null || true)"
+    [ -n "$sha" ] && { printf '%s\tstate-base' "$sha"; return 0; }
+  fi
+  sha="$(gitro -C "$r" rev-parse --verify -q "refs/heads/$br" 2>/dev/null || true)"
+  [ -n "$sha" ] && { printf '%s\tbranch-head' "$sha"; return 0; }
+  printf '\t'; return 1
+}
+
+# --- walk the corpus ---------------------------------------------------------
+for f_state in "$CORPUS"/state/*.json; do
+  [ -f "$f_state" ] || continue
+  jq -e . "$f_state" >/dev/null 2>&1 || { n_malformed_src=$((n_malformed_src+1)); continue; }
+
+  IFS=$'\t' read -r repo branch tip_ts <<< "$(origin_of "$f_state")"
+  [ -n "$repo" ] || { n_malformed_src=$((n_malformed_src+1)); continue; }
+  { [ -d "$repo/.git" ] || [ -f "$repo/.git" ]; } || { n_malformed_src=$((n_malformed_src+1)); continue; }
+
+  # PIN the blame commit — see resolve_pin. Never the branch's current head unless
+  # nothing stabler exists, and the route is recorded either way.
+  IFS=$'\t' read -r tip pin_route <<< "$(resolve_pin "$repo" "$branch" "$f_state" "$tip_ts" || true)"
+  [ -n "$tip" ] || { n_malformed_src=$((n_malformed_src+1)); continue; }
+  case "$pin_route" in
+    frozen-ts)   n_pin_ts=$((n_pin_ts+1)) ;;
+    state-base)  n_pin_base=$((n_pin_base+1)) ;;
+    branch-head) n_pin_head=$((n_pin_head+1)) ;;
+  esac
+
+  # followups[] — objects 403 times, bare strings 4 times. Type-checked, and an
+  # element of neither shape is emitted as a no-text finding rather than dropped
+  # uncounted.
+  drain "$f_state" "$F_FOLLOWUPS" "followups"
+
+  # gates.code_review.deferred[] — four shapes, one of them already resolved
+  drain "$f_state" "$F_DEFERRED" "gates.code_review.deferred"
+
+  # history[] fail/drift/reopened — the ONLY source of the drift kind (§3.1), and
+  # the array a regression would silently drop.
+  drain "$f_state" "$F_HISTORY" "history"
+done
+
+# --- write, unless this is a dry run ----------------------------------------
+# The counts come from the append SUCCEEDING, not from the temp file's size: an
+# ENOSPC halfway through `cat` used to still print "appended: N".
+wrote_entries=0; wrote_raw=0
+if [ "$DRY" -eq 0 ]; then
+  if [ -s "$TMP/raw.add" ]; then
+    cat "$TMP/raw.add" >> "$RAW" || die "append to $RAW failed — the ledger may be short"
+    wrote_raw="$(grep -c . "$TMP/raw.add" || true)"
+  fi
+  if [ -s "$TMP/entries.add" ]; then
+    cat "$TMP/entries.add" >> "$ENTRIES" || die "append to $ENTRIES failed — the ledger may be short"
+    wrote_entries="$(grep -c . "$TMP/entries.add" || true)"
+  fi
+fi
+
+# --- the funnel --------------------------------------------------------------
+# Every refusal is counted. A silently shrinking denominator is indistinguishable
+# from a clean corpus, which is the whole reason this prints rather than tallying
+# only what succeeded.
+#
+# TWO invariants, not one. The disposition funnel closes over `in`; the raw ledger
+# is `written + already-there == in`, which is the invariant that catches a
+# double-append and which nothing checked before.
+if [ "$JSON" -eq 1 ]; then
+  jq -nc --argjson i "$n_in" --argjson u "$n_unclaimable" --argjson a "$n_anchor_gone" \
+         --argjson r "$n_resolved" --argjson s "$n_stored" --argjson d "$n_dup" \
+         --argjson nt "$n_no_text" --argjson m "$n_malformed_src" \
+         --argjson rd "$n_raw_dup" --argjson se "$n_src_err" \
+         --argjson pt "$n_pin_ts" --argjson pb "$n_pin_base" --argjson ph "$n_pin_head" \
+         --argjson ee "$n_entry_err" \
+         --argjson wr "${wrote_raw:-0}" --argjson dry "$DRY" \
+         --arg ledger "$LEDGER" --arg corpus "$CORPUS" \
+    '{corpus:$corpus,ledger:$ledger,dry_run:($dry==1),
+      funnel:{in:$i,"no-text":$nt,unclaimable:$u,"anchor-gone":$a,
+              "already-resolved":$r,stored:$s,duplicate:$d,
+              unreadable_state_files:$m,unreadable_source_arrays:$se,
+              raw_already_present:$rd,raw_written:$wr,entry_write_errors:$ee},
+      pins:{"frozen-ts":$pt,"state-base":$pb,"branch-head":$ph},
+      closes:(($nt+$u+$a+$r+$s+$d)==$i),
+      raw_closes:(if $dry==1 then ($rd<=$i) else (($wr+$rd)==$i) end)}'
+else
+  printf '\npriest-harvest — backfill from %s\n' "$CORPUS"
+  printf 'ledger  : %s%s\n\n' "$LEDGER" "$([ "$DRY" -eq 1 ] && printf '   (dry run — nothing written)')"
+  printf '  in              : %d\n' "$n_in"
+  printf '  no-text         : %d   (recorded, but carries no text to anchor)\n' "$n_no_text"
+  printf '  unclaimable     : %d   (names no resolvable path)\n' "$n_unclaimable"
+  printf '  anchor-gone     : %d   (path named, no longer in the tree)\n' "$n_anchor_gone"
+  printf '  already-resolved: %d   (the run closed it itself)\n' "$n_resolved"
+  printf '  stored          : %d\n' "$n_stored"
+  [ "$n_dup" -gt 0 ] && printf '  duplicate       : %d   (already in the ledger — re-run is idempotent)\n' "$n_dup"
+  [ "$n_raw_dup" -gt 0 ] && printf '  raw already there: %d  (re-run: the evidence record was kept, not doubled)\n' "$n_raw_dup"
+  [ "$n_malformed_src" -gt 0 ] && printf '  unreadable      : %d state file(s) skipped\n' "$n_malformed_src"
+  [ "$n_src_err" -gt 0 ] && printf '  *** %d source array(s) FAILED TO READ — findings after the error were lost\n' "$n_src_err"
+  [ "$n_entry_err" -gt 0 ] && printf '  *** %d entry/entries could not be written\n' "$n_entry_err"
+  printf '\n  blame pins      : %d frozen-ts, %d state-base, %d branch-head\n' \
+    "$n_pin_ts" "$n_pin_base" "$n_pin_head"
+  [ "$n_pin_head" -gt 0 ] && printf '                    (a branch-head pin DRIFTS — those anchors re-key when the branch moves)\n'
+  if [ $((n_no_text + n_unclaimable + n_anchor_gone + n_resolved + n_stored + n_dup)) -eq "$n_in" ]; then
+    printf '\n  funnel closes: %d + %d + %d + %d + %d + %d = %d\n' \
+      "$n_no_text" "$n_unclaimable" "$n_anchor_gone" "$n_resolved" "$n_stored" "$n_dup" "$n_in"
+  else
+    printf '\n  *** FUNNEL DOES NOT CLOSE — a finding was neither stored nor counted\n'
+  fi
+  if [ "$DRY" -eq 0 ]; then
+    printf '  appended: %d raw, %d entries\n' "${wrote_raw:-0}" "${wrote_entries:-0}"
+    if [ $(( ${wrote_raw:-0} + n_raw_dup )) -eq "$n_in" ]; then
+      printf '  raw ledger closes: %d written + %d already there = %d read\n' \
+        "${wrote_raw:-0}" "$n_raw_dup" "$n_in"
+    else
+      printf '  *** RAW LEDGER DOES NOT CLOSE — %d written + %d present != %d read\n' \
+        "${wrote_raw:-0}" "$n_raw_dup" "$n_in"
+    fi
+  fi
+  printf '\n  Every stored row is pending distillation: claim, kind and consume_at are\n'
+  printf '  empty by design. The verbatim note is in raw.jsonl, reachable by raw_ref,\n'
+  printf '  alongside the whole source element the note was extracted from.\n'
+  printf '  Nothing here is servable yet — that is a later step.\n\n'
+fi
+exit 0

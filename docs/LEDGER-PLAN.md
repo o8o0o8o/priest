@@ -95,6 +95,51 @@ This is the only harvest that ever runs. Continuous collection is Step 5's job.
 named a path, how many anchored exactly, how many refused. Refused entries are counted,
 never silently dropped.
 
+### Step 2 — measured (built, pending land)
+
+`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 159 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
+
+| | |
+|---|---|
+| in | **492** |
+| no-text | 6 — recorded, carries no text to anchor |
+| unclaimable | 184 — names no resolvable path |
+| anchor-gone | 28 — path named, not in the pinned tree |
+| already-resolved | 1 — the run closed it itself |
+| **stored** | **273** |
+| pins | `frozen-ts` 59 · `state-base` 1 · `branch-head` 0 |
+| kinds | 259 null (pending distillation) · 9 `drift` · 5 `test-gap` |
+| confidence | 161 exact · 112 basename |
+
+Two invariants, both printed every run, because one was not enough:
+
+```
+no-text + unclaimable + anchor-gone + already-resolved + stored + duplicate == in
+raw_written + raw_already_present == in
+```
+
+The second is **not** `wc -l raw.jsonl == in`. `monorepo/fix/cdc-per-channel-resubscribe-liveness`
+is frozen twice, so 492 emitted rows carry 488 distinct findings — collapsing those four is
+correct, and a line count would have called it a bug. This forced the only amendment to an
+approved acceptance criterion in the run; see the blockquote in that run's `PLAN.md`.
+
+**The stop condition at the bottom of this file does not fire.** 273 stored against 219
+refused, with 90.7% of the 301 claimable findings anchoring.
+
+The refusal rate is *consistent with* the separately published path-regex reach, but the
+two are **not the same measurement** and this is deliberately no longer stated as a
+cross-check: the published figure is 259/423 = **61.229%** over the 423 parked followups,
+while claimable here is 301/492 = **61.179%** over all 492 findings across all six source
+arrays. Overlapping but distinct populations, agreeing to three significant figures by
+coincidence of rounding. Consistency between them is mild supporting evidence, not
+independent corroboration, and an earlier draft of this section claimed the stronger thing.
+
+**`branch-head` is 0 and must stay 0.** It is the drifting pin route — an anchor keyed to a
+ref that moves re-keys its own `content_key` and re-stores the same finding under a new id
+every time anyone commits, which a funnel reports as a clean `duplicate: 0`. Spec §6.2
+carries it as a target-0 health metric for that reason. The one `state-base` row is index
+row 007, whose `branch_tip_ts` is empty.
+
 ## Step 3 — Health readings
 
 Before anything is served, the store must be able to report its own condition: anchor

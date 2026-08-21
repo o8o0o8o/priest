@@ -133,6 +133,7 @@ every row.
     "module": "src/models",    // coarse fallback when the file is renamed away
     "line_hint": 83,           // hint only; never matched on
     "blame_sha": "1b16e0c",
+    "blame_pin": "frozen-ts",  // frozen-ts | state-base | branch-head — see §4.2
     "content_key": "a4f1c39e…",// sha256 of the normalised anchored lines
     "confidence": "exact"      // exact | basename | module | none
   },
@@ -182,6 +183,7 @@ every row.
 | `anchor.glob` | string\|null | null iff `path` set; exactly one of the two is non-null |
 | `anchor.line_hint` | int\|null | informational; a reader that matches on it is a bug |
 | `anchor.content_key` | string\|null | null only when `confidence` is `none` |
+| `anchor.blame_pin` | `frozen-ts` \| `state-base` \| `branch-head` | which route produced `blame_sha` (§4.2). A `branch-head` row is anchored to a **drifting** ref and its `content_key` will re-key when that branch moves; a store carrying any is not reproducible |
 | `anchor.confidence` | enum | `exact` `basename` `module` `none` |
 | `claim` | string | 1–400 chars; a single assertion, present tense |
 | `raw_ref` | string | required, non-null; an entry without evidence is not storable |
@@ -195,11 +197,32 @@ every row.
 
 ```jsonc
 { "schema": 1, "id": "r_4471", "run_branch": "…", "source_array": "gates.code_review.deferred",
-  "verbatim": "{…the source object, unchanged…}", "harvested_at": "2026-08-21T05:36:09Z" }
+  "verbatim": "findByHostname() returns the first match…",  // the finding's TEXT
+  "source_element": { … },     // the whole array element, unchanged
+  "harvested_at": "2026-08-21T05:36:09Z" }
 ```
 
-Write once, never rewrite. `verbatim` is the source element serialised as-is — including
-the four bare-string followups, which are stored as strings rather than coerced.
+Write once, never rewrite. **Two fields, not one**, and the split is load-bearing:
+
+- `verbatim` is the finding's **text** — the note, or the bare string for the four
+  bare-string followups, which are stored as strings rather than coerced. This is what a
+  distiller reads and what the fidelity tests pin. It survives tab, newline, CR and
+  backslash intact (carried out of `jq` as base64, never through a delimited format).
+  Two limits, stated rather than claimed away: it reaches the shell through a command
+  substitution, so **trailing newlines are stripped** and a **NUL cannot be carried**. The
+  corpus contains no note of either shape.
+- `source_element` is the **whole array element**, unchanged. It exists because §4.1 makes
+  the raw record the distiller's only input, and a distiller that cannot see `location`
+  cannot do §3.4's phase normalisation. Storing only the text silently dropped `at`,
+  `source`, `label`, `location`, `grade` and `resolved` from the store — recoverable only
+  because the corpus is frozen and permanent.
+
+Deduped by `id`, which is content-addressed over `(repo, branch, source_array, text)`. So
+the invariant is **`raw_written + raw_already_present == in`**, *not* `wc -l raw.jsonl == in`:
+the two differ whenever the corpus holds the same finding twice, and it does —
+`monorepo/fix/cdc-per-channel-resubscribe-liveness` is frozen twice, so 492 emitted rows
+carry 488 distinct findings. Collapsing those four is correct: one finding, one run, two
+snapshots.
 
 ### 2.3 `feedback.jsonl`
 
@@ -374,6 +397,44 @@ reader who has never seen this run act on the claim?
 
 ### 4.2 Anchoring
 
+**Both halves must be pinned, and `blame` is only one half.** An anchor is a function of a
+specific tree, so *path resolution* and *blame* must read the same one. Resolving paths
+against a repo's live index while blaming a pinned commit means the same corpus rebuilds a
+different ledger the moment someone deletes or renames a cited file — six of the twelve
+origin repos carry uncommitted work, so this is a matter of when. Resolve against
+`ls-tree -r --name-only <pin>`, never `ls-files`.
+
+**Establishing the pin, in descending order of trust.** The route taken is recorded as
+`anchor.blame_pin`, because a pinned row and a fallback row are otherwise indistinguishable:
+
+| route | source | stable? |
+|---|---|---|
+| `frozen-ts` | the commit the branch pointed at when the corpus was frozen | yes |
+| `state-base` | a full SHA the run itself recorded in `state.base` | yes, though an **earlier** tree |
+| `branch-head` | the branch's current head | **no — drifts** |
+
+`state-base` deliberately outranks `branch-head`. An earlier tree refuses findings about
+code that did not exist yet, and a refusal is counted and visible; a drifting head instead
+re-keys `content_key`, so the same finding is stored again under a new `id` every time
+anyone commits — corruption a funnel reports as a clean `duplicate: 0`.
+
+> **`git rev-list --before=<x>` succeeding is NOT evidence of a pin.** git's approxidate
+> never rejects: `--before=0` and `--before=<garbage>` both exit 0 and return the branch's
+> **live head**. So the timestamp must be validated as a plausible epoch *before* git sees
+> it, and the resolved commit must then be **verified** by reading its own committer date
+> back and comparing it to the freeze time. Any check of the form "every row resolved to a
+> commit" is unfalsifiable and will pass while the pin is degrading — one was written, and
+> it did pass, and it was wrong. Measured on the real corpus: `frozen-ts` 59,
+> `state-base` 1 (row 007 carries an **empty** `branch_tip_ts`), `branch-head` 0.
+
+A line hint is a hint. `blame -L` clamps a range whose *end* is past EOF but is **fatal**
+when the *start* is, which is the ordinary case for a stale hint against a file that has
+shrunk — fall back to the headless anchor and **null the hint**, so `line_hint` and
+`content_key` never disagree about what was hashed. Normalise the digits where they are
+extracted: `$(( 08 > 3 ))` is a shell octal error, and it aborts the anchor before any
+fallback can run.
+
+
 ```
 1. candidates ← paths from the source
       deferred[].location            structured, preferred
@@ -462,22 +523,58 @@ observed, and prior usefulness is observed. None of the three is a self-report.
 for each of the 60 frozen STATE.json:
   for each element of followups[], gates.code_review.deferred[],
       and history[] where result ∈ {fail, drift, reopened}:
-    skip if the element carries resolved / resolved_at   → count as already-resolved
+    skip if the element is RESOLVED BY VALUE             → count as already-resolved
+      resolved == true, or a non-empty string. NOT mere presence of the key:
+      `resolved: false` is explicitly not resolved, and `resolved: ""` is not a
+      resolution. This matters because jq's truth table is not the expected one —
+      only `false` and `null` are falsy there, so a bare `if .resolved` treats
+      `""` and `0` as resolved. `resolved_at` is not read at all; it never
+      appears without `resolved` in the corpus.
     write raw.jsonl record
     distil                                              → may refuse (unclaimable)
     anchor                                              → may refuse (anchor-gone)
     derive scope, look up consume_at
     append entries.jsonl
-publish the funnel: in / unclaimable / anchor-gone / already-resolved / stored
+publish the funnel:
+  in / no-text / unclaimable / anchor-gone / already-resolved / stored / duplicate
+  plus disclosures: unreadable_state_files, unreadable_source_arrays,
+                    entry_write_errors, raw_already_present, raw_written
+  plus pins: frozen-ts / state-base / branch-head
+  TWO invariants, both printed:
+    no-text + unclaimable + anchor-gone + already-resolved + stored + duplicate == in
+    raw_written + raw_already_present == in
 ```
 
 Handle all six input shapes from the corpus, including the 4 bare-string followups (no
 `at`, no `source` → `phase: other`, `at` from `run_tip_epoch`).
 
+**Never carry a flag in a field that also carries user text.** The resolved flag
+was smuggled through the same variable as the reviewer's free-text `location` (and
+`history[].files`) as the literal string `__RESOLVED__`, so a note whose location
+happened to be that text had a live finding silently reclassified as resolved and
+dropped — while both published invariants still reported closing. Six code-review
+rounds missed it because every one of them attacked the SHAPE of the input and
+none attacked its CONTENT; a sentinel sharing a field with prose is
+indistinguishable from that prose by construction. Carry flags out of band.
+
 **Type-check every array before iterating.** `gates.code_review.rounds` is an array in 36
 runs, `null` in 23, and **a bare number in 1**. A reader that assumes array iterates a
 number and dies — which is exactly how this was found. The same caution applies to
 `followups[]`, whose elements are objects 403 times and bare strings 4 times.
+
+**A `jq` type error mid-array does not die — it TRUNCATES.** `jq` streams, so on a type
+error it emits the records it already produced and then aborts. Behind process
+substitution the exit status is never seen, so every later finding in that file vanishes
+**and the funnel still closes**. Totalise every concatenation and join with `tostring`,
+materialise each pass to a file and **check its status**, and count the failure. Note that
+`join` is not the hazard people expect: it stringifies numbers happily
+(`["a.ts",7]|join(" ")` → `"a.ts 7"`) and errors only on an object or array element.
+
+**Every refusal is counted, and a shrinking denominator is the failure mode to design
+against.** Two real examples from Step 2, both of which printed a cleanly-closing funnel
+while wrong: BSD `tr` does not understand `\x1f` (it maps tab to the letter `x`), which
+skipped all 492 findings and reported a closed funnel of **zero**; and an empty-text guard
+placed outside the counter dropped six real findings, closing at 486 of 492.
 
 ---
 
@@ -544,6 +641,7 @@ below n=5 in a cell, consistent with R8.
 | anchor resolution | `live+moved / total` | record at Step 3 |
 | exact-anchor share | `confidence==exact / total` | record at Step 3 |
 | duplicate rate | rows sharing `(repo_key, content_key, kind)` / total | target 0 |
+| drifting anchors | rows whose `anchor.blame_pin` is `branch-head` / total | target 0 — any is a store that will re-key itself (§4.2) |
 | age distribution | percentiles of `now − first_seen` | against the 90–180 day decay curve |
 | `other`-phase rate | `phase=="other" / total` | the normaliser's honesty check |
 | unclaimable rate | refused at distillation / offered | the distiller's honesty check |
