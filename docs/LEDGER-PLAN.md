@@ -18,7 +18,7 @@ Read the two rules that set the order before the steps:
 | # | Step | Blocked on | Exit criterion |
 |---|---|---|---|
 | **0** | **Freeze the corpus** | — | ✅ **done** — 60 runs, sha256-verified, outside every repo |
-| **1** | Freeze the taxonomy and routing table | 0 | **7** kinds and their phases committed as data, with a near-miss test per kind |
+| **1** | **Freeze the taxonomy and routing table** | 0 | ✅ **done, shipped in v0.7.0** — `adapters/auto-task/consume-at.json` + `tests/ledger-taxonomy.test.sh`, 7 kinds, near-miss per kind, mutation-verified 7/7 by three independent parties |
 | **2** | Backfill from the frozen corpus | 1 | `entries.jsonl` + `raw.jsonl` built from 423 findings; funnel counts published |
 | **3** | Health readings | 2 | `--health` reports anchor resolution, duplicates, age; baseline recorded |
 | **4** | Serving + feedback in one step | 1, 2, 3 | a serving prints ≤3 tagged, scoped entries and the withheld count; every serving is recordable as acted / not-useful / already-fixed. **Caller supplies the file list** — see spec §4.3 |
@@ -38,7 +38,38 @@ Two findings from doing it: one run's branch ref is already gone, and the corpus
 repos rather than 13 — a path-stripping rule that handled `.auto-task/` and not
 `.auto-task-archived/`.
 
-## Step 1 — Freeze the taxonomy and routing table
+## Step 1 — Freeze the taxonomy and routing table ✅
+
+**Done. Shipped in `v0.7.0` (`4f76270`), dispatched through `/priest`.**
+
+`adapters/auto-task/consume-at.json` holds the seven kinds, their `consume_at` phase
+sets, `table_version: 1`, and a declared `phase_vocabulary`.
+`tests/ledger-taxonomy.test.sh` asserts it in both directions — 22 assertions.
+
+What the gates cost and what they caught, because that is the part worth keeping:
+
+- The suite's **first draft contained an assertion that could never fail** — a jq filter
+  that could not reach `.phase_vocabulary`, with the error swallowed by `|| true`. Caught
+  before any run. The exact defect this step's own near-miss requirement exists to
+  detect, committed in the change that adds the check for it.
+- The plan critique found that **a typo'd phase would have passed every criterion** —
+  only the key set and non-emptiness were checked, never the values. Became AC 11.
+- Its re-critique found **AC 10 asserted output `run-all.sh` never prints** ("16 suites
+  reported"); split into a literal-string check plus a header count.
+- **Gate B reopened the loop once**: a `LEDGER_TABLE` left exported redirects the suite,
+  so the regression gate could print `all suites passed` having certified a scratch file.
+  Fixed with a notice bracketing both output streams.
+- The **final review closed the plan judge's reservation** by reading the off-branch spec
+  and checking all seven cells against §3.1. Every one matched.
+- Landing broke `tests/no-silent-invocation.test.sh`: it excluded prose by **extension**
+  (`\.md$`) rather than by intent, so an HTML design page discussing the plugin's
+  `UserPromptSubmit` hook tripped a guard whose own comment says prose cannot register
+  one. Widened to `\.(md|html)$` and mutation-tested — a real `hooks.json` still fails it.
+
+Calibration from the run: two decisions logged with verdicts **and** snapshots, both
+labelled, **agreement 2/2**. `snapshots/` had been empty since the project began.
+
+### Original step definition (kept for reference)
 
 Seven kinds — `defect`, `doc-drift`, `test-gap`, `perf`, `hazard`, `security`, `drift` —
 and the phases each is served at. Committed as data, not prose, so a change is a diff.
