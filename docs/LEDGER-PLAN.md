@@ -95,7 +95,7 @@ This is the only harvest that ever runs. Continuous collection is Step 5's job.
 named a path, how many anchored exactly, how many refused. Refused entries are counted,
 never silently dropped.
 
-### Step 2 — measured (built, pending land)
+### Step 2 — measured (**done**, landed in v0.8.0 as `5455e0a`)
 
 `bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 159 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
 
@@ -169,6 +169,51 @@ Long-lead, because it is a change to a sibling repo. **Start it alongside Steps 
 the backfill gives the read side something to work against while this lands.
 
 **Exit:** the proposal is opened. Acceptance is not ours to schedule.
+
+### What Step 5 inherits from Step 2, and must not repeat
+
+Step 2 read a **frozen** corpus. Step 5 reads **live** state, so three defects Step 2 could
+park become reachable there. Written down now because the reasoning was expensive and will
+not survive in anyone's head.
+
+**1. `jq`'s truth table is not the one you expect, and this cost three defects.** Only
+`false` and `null` are falsy — `""` and `0` are **truthy**. So:
+
+```jq
+if .resolved then …        # "" is RESOLVED. Almost never what you meant.
+.note // .finding          # does NOT fall through when .note is ""
+```
+
+That second one is **parked, not fixed**, in `bin/priest-harvest`. It is unreachable there
+only because the corpus is frozen and verified to hold **0** elements carrying both keys — an
+argument that evaporates the moment a reader is live. An element with `note: ""` and a
+populated `finding` yields empty text, is counted `no-text`, and the content is lost **from
+`raw.jsonl` too**, which is the one file whose entire purpose is losing nothing. Step 5 must
+test length explicitly, never `//` and never bare truthiness. A round-1 review note asserted
+the opposite about `resolved: ""` and was believed until measured; measure it.
+
+**2. `jq` truncates mid-array rather than dying.** On a type error it emits the records it
+already produced and then aborts. Behind process substitution the exit status is invisible, so
+later findings vanish **and the funnel still closes**. Totalise every concatenation and join
+with `tostring`, materialise each pass and check its status, and count the failure. Note
+`join` is not the hazard people assume — it stringifies numbers happily
+(`["a.ts",7]|join(" ")` → `"a.ts 7"`) and errors only on an object or array element.
+
+**3. Never carry a flag in a field that also carries user text.** Six code-review rounds
+cleared Step 2; **Gate B** then found a sentinel — the resolved flag travelling as the literal
+string `__RESOLVED__` in the same variable as the reviewer's free-text `location`. A note whose
+location *was* that text had a live finding silently dropped while both invariants reported
+clean. Those six rounds all attacked the input's **shape**; none attacked its **content**, and
+a sentinel sharing a field with prose is indistinguishable from that prose by construction.
+Carry flags out of band, and when reviewing a reader of foreign data, treat shape coverage and
+content coverage as separate axes.
+
+**And the meta-lesson, which applies to the measurements as much as the code:** two of Step
+2's own published measurements could not fail. "All 60 rows resolve to a commit" — but
+`git rev-list --before=<garbage>` exits 0 and returns the live head. "Claimable 61.2% matches
+the published reach 61.2% exactly" — but those were two fractions over different populations
+(259/423 vs 301/492) agreeing only by rounding, leaned on as an independent cross-check it
+never was. Before quoting agreement as evidence, ask what input would make the check fail.
 
 ## Step 6 — Delivery beyond plan time
 

@@ -741,6 +741,13 @@ test goes red. A test a mutation does not fail is not a test.
 
 Argued on the plugin's own merits; priest is not mentioned.
 
+> **Before writing the reader, read `docs/LEDGER-PLAN.md` §"What Step 5 inherits from Step
+> 2".** Step 2 read a frozen corpus; Step 5 reads live state, so three defects Step 2 was
+> able to park become reachable. In particular `.note // .finding` is parked in
+> `bin/priest-harvest` **only** because the corpus is frozen and verified to hold 0 elements
+> carrying both keys — in jq an empty string is truthy, so `//` does not fall through, and the
+> text is lost from `raw.jsonl` as well as from the entry. Test length explicitly.
+
 **Claim:** `outcomes.jsonl` records `"followups": 6` — how many findings a run parked — and
 discards which. `auto-task-stats` can report a count it cannot explain.
 
