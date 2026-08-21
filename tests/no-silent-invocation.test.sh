@@ -36,13 +36,23 @@ tracked() {
   git -C "$REPO" ls-files 2>/dev/null | grep -v 'tests/no-silent-invocation.test.sh$'
 }
 
-# Contents: executable and config files only. Markdown is EXCLUDED on purpose — a
-# hook is registered by code or config, never by prose, and the docs must stay free
+# Contents: executable and config files only. PROSE FORMATS are EXCLUDED on purpose —
+# a hook is registered by code or config, never by prose, and the docs must stay free
 # to describe what priest may not do (CLAUDE.md names the forbidden events; DESIGN
 # §1 shows the resume loop as pseudocode; RESEARCH cites the hooks literature).
 # Scoping this to code is what keeps the guard from punishing its own rationale.
+#
+# `.html` joined `.md` here after a real failure, and the reason is worth keeping:
+# docs/findings-ledger.html discusses the plugin's own `UserPromptSubmit` hook as a
+# delivery option — describing a mechanism priest may READ ABOUT but never register.
+# The filter had been written extension-first (`\.md$`) rather than intent-first, so
+# a documentation page in HTML tripped a guard whose own comment says prose cannot
+# register a hook. Nothing was weakened: assertion 1 above catches real registration
+# by FILENAME (hooks.json, settings-fragment.json, .claude-plugin/), which no prose
+# file can satisfy. If a third prose format ever appears, widen this list rather than
+# rewording the doc — a guard that punishes its own rationale is one someone deletes.
 tracked_code() {
-  tracked | grep -vE '\.md$'
+  tracked | grep -vE '\.(md|html)$'
 }
 
 # --- 1. no hook registration files ----------------------------------------
