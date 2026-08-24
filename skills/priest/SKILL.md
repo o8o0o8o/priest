@@ -591,6 +591,34 @@ would you sign this off.
 A review that finds nothing says so in one line (**R16**). Padding a clean review
 with nits trains people to skim past the one that mattered.
 
+**And one more thing, asked of the same reviewer in the same pass — the three judgment fields
+2i needs.** They are asked for here rather than in a pass of their
+own because this is the only reader that has seen the ask and the diff, in a fresh
+context, on a different model — and the only one with no stake in the loop it is
+being asked to explain. `RETROSPECTIVE.md` §7.1: three fields are not collected,
+and one source is right for all three. Add to the brief:
+
+> Also return, as a separate block:
+>
+> - `work_type` — one of `cli-text-pipeline` · `concurrency-lifecycle` ·
+>   `policy-guard-routing` · `removal-or-config-sweep` · `other`. Assign it **from
+>   the diff you just read**. `other` is the honest answer; never infer it from the
+>   branch name or the task title (**R44**).
+> - `loop_cause` — one of `original-defect` · `fix-induced` · `coverage-claim` ·
+>   `out-of-diff-residue` · `convention-divergence` · `not-determinable`. Which of
+>   these explains the review rounds this run spent. **`not-determinable` is a
+>   first-class answer** (**R41**): if the run recorded counts and no prose, say so
+>   rather than picking the plausible one.
+> - `context_gaps` — the ids of what nobody knew at Phase 1 that the loop then had
+>   to discover, **each with the finding it would have pre-empted, quoted verbatim**
+>   (**R42**). A gap you cannot attach a quoted finding to is advice, and advice
+>   accumulates faster than it is checked — leave it out.
+
+**Do not ask it for the other three.** `rounds`, `cohort` and `confidence` are
+derived from what the run already recorded (§7.1: "The arithmetic is already
+collected… nothing new should be built"), and a narrated count is a different
+measurement wearing the same name. `bin/priest-retro` computes them.
+
 **It has no veto, and needs none.**
 
 Report it, then route the surface exactly as 2c says:
@@ -624,11 +652,47 @@ where the cause matters most. If 2h has not run, 2i does not either — it reads
 entries for the review phase, and 2h's verdict. **It does not re-read the diff.**
 A third read of the diff is a third review; this is an analysis of the loop.
 
-**What it produces** — the six fields in `RETROSPECTIVE.md` §6: `work_type`,
-`cohort`, `rounds`, `loop_cause`, `context_gaps`, `confidence`. All nullable, and
-`loop_cause: "not-determinable"` is a first-class answer. A run that recorded
-counts and no prose cannot be diagnosed from counts, and the guess is worse than
-the gap.
+**What it produces** — this block, pinned by `lib/schema/retro.schema.json`:
+
+```json
+{
+  "work_type":    "cli-text-pipeline|concurrency-lifecycle|policy-guard-routing|removal-or-config-sweep|other",
+  "cohort":       { "type": "…", "domain": null, "tier": "…", "risk_band": "0-2|3-4|5+" },
+  "rounds":       { "n": 0, "required": 0, "reopened": 0, "required_after_r1": 0 },
+  "loop_cause":   "original-defect|fix-induced|coverage-claim|out-of-diff-residue|convention-divergence|not-determinable",
+  "context_gaps": ["C1", "C4"],
+  "confidence":   "one-run hypothesis | consistent with N prior runs"
+}
+```
+
+Every field is nullable, and `loop_cause: "not-determinable"` is a first-class
+answer. A run that recorded counts and no prose cannot be diagnosed from counts,
+and the guess is worse than the gap.
+
+**Three of the six are judgments; three are derived, and the split is not a
+convenience.** `work_type`, `loop_cause` and `context_gaps` come back from the 2h
+reviewer (see the block added to its brief in 2h above). `rounds`, `cohort` and
+`confidence` are computed from what the run already recorded — §7.1 is explicit
+that the arithmetic is already collected and nothing new should be built for it,
+and a count you narrate is a different measurement from a count you read.
+
+**Record it with the recorder, not by hand:**
+
+```bash
+bin/priest-retro --repo <clone> --state <worktree>/.auto-task/<branch>/STATE.json \
+  --loop-cause <one of the six> [--work-type <one of the five>] \
+  [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...]
+```
+
+It derives the other three, refuses a row with no `--loop-cause` (**R41**) and a
+gap with no quoted evidence (**R42**), writes one row per run to `retro.jsonl` in
+priest's own repo — so a pruned clone loses nothing — and renders the report
+section with `--show`. `bin/priest-send` then attaches the row to the run
+envelope as a nullable `retro` object, **ids only**: the quoted findings stay on
+your machine, because anything sent cannot be unsent.
+
+`priest-analyze` deliberately does not read this store. The cross-run cell table
+is `ROADMAP.md`'s R3, and it is a different reading with its own n-thresholds.
 
 Measured across 22 runs with recorded rounds: **82% of required findings are
 `reopened`** and **63% are raised after round 1**. The default hypothesis is

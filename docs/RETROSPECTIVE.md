@@ -253,7 +253,8 @@ the loop it is being asked to explain. So 2i adds **no agent**: it adds a
 structured block to what 2h already returns, and the counts are joined to it from
 the envelope.
 
-**C1 needs a reader, and it is the one genuinely new piece of code.**
+**C1 needs a reader, and it is one of the two genuinely new pieces of code** — the
+other is `bin/priest-retro`, which records the three judgment fields below.
 
 ```
 bin/priest-prior-art --repo <clone> --files <path>[,<path>…]
@@ -271,7 +272,12 @@ reported unextracted rather than dropped.
 **Where the rows live.** Not `decisions.jsonl` — that is one row per decision,
 shaped by **R28**'s blind-labelling contract, and a retrospective is per *run*
 and deliberately not blind. It goes in the run envelope as a nullable `retro`
-object, additive, alongside the fields above.
+object, additive, alongside the fields above. It also persists locally, in
+`retro.jsonl` at the priest repo root — per-dispatcher and gitignored, exactly as
+`decisions.jsonl` is — so a pruned or garbage-collected clone loses nothing. The
+envelope reads that store rather than being handed a row at send time, and ships
+the `context_gaps` ids only: the quoted findings **R42** requires stay on the
+machine.
 
 ### 7.2 Analysis — the cell, not the run
 

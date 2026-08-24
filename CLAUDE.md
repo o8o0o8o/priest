@@ -56,7 +56,13 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
   are about to touch — 423 followups across the corpus, 0 reads before this. Its output
   reaches a run through the plugin's own Phase 1 or through you, **never** through
   priest's handover (**R45**, enforced by `tests/prior-art.test.sh`).
-- `bash tests/run-all.sh` — 794 assertions across 16 suites, plus the contract drift check.
+- `bin/priest-retro` records the **2i retrospective** — one row per run, in `retro.jsonl`
+  here rather than in the clone, so a pruned clone loses nothing. It derives `rounds`,
+  `cohort` and `confidence` and accepts only the three fields the 2h reviewer judges,
+  because a narrated count is a different measurement (`RETROSPECTIVE.md` §7.1). Refuses a
+  row with no cause (**R41**) and a context gap with no quoted finding (**R42**); the quote
+  stays local and only the gap ids reach `priest-send`'s envelope.
+- `bash tests/run-all.sh` — 1003 assertions across 18 suites, plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

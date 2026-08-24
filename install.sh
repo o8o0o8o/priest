@@ -32,7 +32,7 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-decide priest-pending priest-analyze priest-estimator priest-rework priest-prior-art priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release)
+CMDS=(priest-shadow priest-decide priest-pending priest-analyze priest-estimator priest-rework priest-prior-art priest-retro priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release)
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
@@ -252,6 +252,7 @@ say "  priest-analyze --repo <clone>  what happened, and what was decided withou
 say "  priest-estimator --repo <c>    how well each run's own estimate predicted its cost"
 say "  priest-rework --repo <c>       whether a later change rewrote a run's lines (Q1)"
 say "  priest-prior-art --repo <c> --files <p>   what earlier runs parked about those files"
+say "  priest-retro --state <s> --loop-cause <c> why the loop ran as long as it did (2i)"
 say "  priest-policy show             standing answers for the procedural gates"
 say "  priest-shadow --repo <clone>   classify pending surfaces, log, act on nothing"
 say "  priest-pending --repo <clone>  what is blocked on you right now"

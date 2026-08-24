@@ -30,6 +30,7 @@
 #   priest-send --repo <c> --run <br>    just that run
 #   priest-send --dry-run                print the payload; send nothing
 #   priest-send --decisions-only         skip run envelopes
+#   priest-send --retro-log <path>       read 2i rows from there (default retro.jsonl)
 #
 #   priest-send --repo <c> --run <br> --final-review <verdict> [--final-review-note <text>]
 #   priest-send --repo <c> --run <br> --run-verdict <good|mixed|wrong> [--run-verdict-reason <text>]
@@ -62,6 +63,16 @@ priest_require jq
 LOG="$(priest_repo_root)/decisions.jsonl"
 [ -n "${PRIEST_LOG:-}" ] && LOG="$PRIEST_LOG"
 
+# The 2i retrospective store, read for the envelope's nullable `retro` object.
+# A SECOND store rather than a field on the log above, because that log is one row
+# per decision under R28's blind-labelling contract and a retrospective is per run
+# and deliberately not blind. Read here rather than passed as a flag for the same
+# reason `plugin_version` is recovered from the rows: the retrospective is produced
+# when the run ends and the send may happen days later, so a flag would carry
+# whatever the sender happened to type instead of what the run recorded.
+RETRO_LOG="$(priest_repo_root)/retro.jsonl"
+[ -n "${PRIEST_RETRO_LOG:-}" ] && RETRO_LOG="$PRIEST_RETRO_LOG"
+
 REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0
 ENDPOINT="${PRIEST_TELEMETRY_ENDPOINT:-}"
 TOKEN="${PRIEST_TELEMETRY_TOKEN:-}"
@@ -76,6 +87,7 @@ while [ $# -gt 0 ]; do
             REPOS+=("$(cd "$1" && pwd)") ;;
     --run) shift; RUN="${1:-}" ;;
     --log) shift; LOG="${1:-}" ;;
+    --retro-log) shift; RETRO_LOG="${1:-}" ;;
     --endpoint) shift; ENDPOINT="${1:-}" ;;
     --token) shift; TOKEN="${1:-}" ;;
     --project) shift; PROJECT="${1:-}" ;;
@@ -223,10 +235,37 @@ run_envelope() { # <repo> <state_path>
           plugin_commit: newest_known(.plugin_commit) }' "$LOG" 2>/dev/null)"
   [ -n "$logfacts" ] || logfacts='{"requirements":null,"acs":null,"plugin_version":null,"plugin_commit":null}'
 
+  # The 2i retrospective for this run, or null. Three things this lookup has to
+  # get right, and each of them was a way to ship something false:
+  #
+  #   `fromjson? // empty`  skips a line that does not parse rather than aborting.
+  #                         The store is append-only, so an interrupted write can
+  #                         leave one torn final line; a reader that died on it
+  #                         would make one bad byte cost every envelope.
+  #   `| last`              the newest row for the run wins. `priest-retro
+  #                         --replace` supersedes by APPENDING, so an earlier row
+  #                         is still in the file and `first` would ship the
+  #                         retracted reading.
+  #   evidence stripped     `context_gap_evidence` quotes findings out of other
+  #                         people's repositories. The schema §6 ships gap IDS, and
+  #                         anything sent cannot be unsent — so the strip happens
+  #                         HERE, at the boundary, and not by asking the recorder
+  #                         to store less than R42 requires.
+  #
+  # A missing store is a null retro, never an error: telemetry may not be the
+  # reason a retrospective exists, and a run recorded before this field did is
+  # not a broken run.
+  local retro
+  retro="$(jq -R -c 'fromjson? // empty' "$RETRO_LOG" 2>/dev/null | jq -s -c \
+      --arg repo "$repo" --arg run "$branch" '
+      [ .[] | select(.repo == $repo and .run == $run) ] | last
+      | if . == null then null else del(.context_gap_evidence) end' 2>/dev/null)"
+  [ -n "$retro" ] || retro='null'
+
   jq -c -L "$ADAPTER_DIR" \
     --arg repo "$repo" --arg at "$at" --arg adapter auto-task \
     --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
-    --argjson log "$logfacts" \
+    --argjson log "$logfacts" --argjson retro "$retro" \
     --arg fr "$FINAL_REVIEW" --arg frn "$FINAL_REVIEW_NOTE" \
     --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
     include "observations";
@@ -329,6 +368,17 @@ run_envelope() { # <repo> <state_path>
         # these clauses render prose (R17). That reading stays unmeasured; only
         # the zero-versus-nonzero one becomes available here.
         flags_raised: flags_raised,
+
+        # 2i — why the loop ran as long as it did. Null on a run with no recorded
+        # retrospective, and null rather than `{}`: an absent reading is not an
+        # empty one, which is the same R9/R11 distinction `flags_raised` turns on.
+        #
+        # The counts inside it duplicate `code_review_rounds` / `reopened_total`
+        # above ON PURPOSE. Those are the arithmetic of this envelope; these are
+        # the arithmetic that `loop_cause` was formed against, frozen at the moment
+        # it was recorded. A later re-read of state can move the first and must not
+        # move the second, or the cause and its evidence drift apart.
+        retro: $retro,
 
         final_review_verdict: blank($fr),
         final_review_summary: blank($frn),

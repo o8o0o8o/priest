@@ -4,6 +4,10 @@ decisions.jsonl
 # text) and the labelling corpus's other half — same reason decisions.jsonl is
 # not committed.
 snapshots/
+# per-run retrospectives. Repo paths, branch names, and the findings a context
+# gap is quoted against — the most identified content of the three, which is why
+# only the gap IDS ever reach an envelope and the quotes stay here.
+retro.jsonl
 *.log
 .priest/
 .env

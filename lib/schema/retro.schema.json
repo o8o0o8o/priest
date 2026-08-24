@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/retro.schema.json",
+  "title": "priest retro.jsonl row",
+  "description": "One row per RUN, not per decision — which is the whole reason this is a second store rather than a field on decisions.jsonl. That log is one row per decision, shaped by R28's blind-labelling contract; a retrospective is per run and deliberately not blind, so folding the two together would put hindsight-bearing rows inside the corpus whose value is that it has none (RETROSPECTIVE.md §7.1, 'Where the rows live'). The store lives in the priest repo rather than the clone so a pruned or garbage-collected clone loses nothing — it is per-dispatcher, exactly as decisions.jsonl is.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "at", "repo", "run",
+    "work_type", "cohort", "rounds", "loop_cause", "context_gaps", "confidence"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Row schema version. Bump on any breaking shape change and never reshape rows in place — the same rule decisions.schema.json carries, and for the same reason: a reading over a store whose shape drifted mid-collection finds patterns that are artifacts of the drift."
+    },
+    "at": { "type": "string", "format": "date-time" },
+    "repo": {
+      "type": "string",
+      "description": "The clone the run lived in. Run identity is (repo, run) and never run alone, because priest drives runs in other repositories and a branch name is not unique across clones."
+    },
+    "run": { "type": "string", "description": "The run's branch — the stable run identity." },
+    "title": {
+      "type": ["string", "null"],
+      "description": "Cosmetic run label, carried so a human reading the store recognises the run. Never branch on it, and never derive work_type from it (R44). Nullable, and typed so deliberately: a state file may legitimately carry no title, and the recorder writes what it read. `null` is the honest value there — NOT `\"\"`, which bin/priest-send's plugin_version note already establishes reads as a non-value that wins a `//` and suppresses the fallback that had the real answer. This field was the one un-nulled string in the row until an adversarial pass pointed out that the writer and this schema disagreed on a reachable input."
+    },
+    "work_type": {
+      "type": ["string", "null"],
+      "enum": [
+        "cli-text-pipeline", "concurrency-lifecycle", "policy-guard-routing",
+        "removal-or-config-sweep", "other", null
+      ],
+      "description": "A JUDGMENT, supplied by the 2h reviewer — the only pass that read the ask and the diff, in a fresh context, on a different model. R44: assigned from the diff by the pass that read it, or it is `other`. Classifying from a branch name is reading `title` by another route, so nothing in this pipeline may infer it. `other` is the honest value, never a fallback to be embarrassed about."
+    },
+    "cohort": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["type", "domain", "tier", "risk_band"],
+      "description": "DERIVED, not judged. The promotion unit from USE-CASES.md §5.5 — type × domain × tier × risk-band. R38: a cohort axis never routes; it may gate the promotion of a cell, it may not be read at a gate.",
+      "properties": {
+        "type": {
+          "type": ["string", "null"],
+          "description": "The branch prefix, from the plugin's own vocabulary. `feature` normalises to `feat`: USE-CASES.md §5.5 observed both spellings in one corpus, and left unnormalised the cohort halves and neither half reaches n."
+        },
+        "domain": {
+          "type": "null",
+          "description": "Always null, and typed as null rather than left nullable-by-courtesy. USE-CASES.md §5.5: domain is not derivable from state — `gates.code_review.rounds[].files` looks right and was populated on 2 of 33 runs — so it comes from the diff at analysis time or it is reported absent. A schema that permitted a string here would invite a guess."
+        },
+        "tier": {
+          "type": ["string", "null"],
+          "enum": ["light", "standard", "heavy", null],
+          "description": "From effort.tier. Null when the run recorded none."
+        },
+        "risk_band": {
+          "type": ["string", "null"],
+          "enum": ["0-2", "3-4", "5+", null],
+          "description": "effort.risk bucketed per §5.5. Null when the run recorded no risk score — absence is not band 0-2."
+        }
+      }
+    },
+    "rounds": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["n", "required", "reopened", "required_after_r1"],
+      "description": "DERIVED from the counts the run already recorded — RETROSPECTIVE.md §7.1: 'The arithmetic is already collected… Nothing new is needed for it and nothing new should be built.' Every field is nullable and an absent counter reads null rather than 0: zero rounds is a measurement, an absent rounds[] is not (R9/R11). Both loops are summed, because the Phase-4 rounds and the Gate-B passes are separate loops and a convergence read of one is blind to the other.",
+      "properties": {
+        "n": { "type": ["integer", "null"], "description": "Total rounds across both loops." },
+        "required": { "type": ["integer", "null"], "description": "Raw `required` label counts, summed. Deliberately NOT the convergence basis." },
+        "reopened": { "type": ["integer", "null"], "description": "Findings that met the reopen test. The plugin's own declared convergence basis." },
+        "required_after_r1": {
+          "type": ["integer", "null"],
+          "description": "The statistic §7.2 makes the unit of analysis, in preference to total rounds — which moves with diff size and with how long the loop was allowed to run. §7.2 names the statistic without giving the arithmetic, so the reading here is stated rather than implied: `reopened` summed over entries at index >= 2, i.e. findings that did not exist at first review. A later correction to that reading is a visible change to this description, not a silent one."
+        }
+      }
+    },
+    "loop_cause": {
+      "type": ["string", "null"],
+      "enum": [
+        "original-defect", "fix-induced", "coverage-claim",
+        "out-of-diff-residue", "convention-divergence", "not-determinable", null
+      ],
+      "description": "A JUDGMENT, and the field the whole step exists for. `not-determinable` is FIRST-CLASS, not a failure: a run whose rounds carry counts and no prose cannot be diagnosed from counts, and the guess is worse than the gap (R41). Note the asymmetry the recorder enforces — `not-determinable` is a value, absence is not, so a row with no loop_cause is refused rather than written null."
+    },
+    "context_gaps": {
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "description": "A JUDGMENT: the ids of the context items (C1, C4, …) that would have pre-empted a finding this loop had to discover. Ids only — this is the field the run envelope ships, and §6's schema is ids. R42 requires a gap be raised only WITH the finding it would have pre-empted, quoted; the quote lives in context_gap_evidence below and stays on this machine."
+    },
+    "context_gap_evidence": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gap", "quote"],
+        "properties": {
+          "gap": { "type": "string", "description": "The id in context_gaps this quote is the evidence for." },
+          "quote": { "type": "string", "description": "The finding, verbatim, that this gap would have pre-empted." }
+        }
+      },
+      "description": "LOCAL ONLY — the half of R42 that never leaves this machine, and the one field bin/priest-send strips before building an envelope. A gap without one of these is refused at the boundary, because a gap inferred from 'this would generally have helped' is advice, and advice accumulates faster than it is checked. It is stripped rather than capped because it quotes findings out of other people's repositories, and anything sent cannot be unsent."
+    },
+    "confidence": {
+      "type": ["string", "null"],
+      "description": "DERIVED, and phrased as a claim about sample size rather than as a number — R12: one run is a hypothesis. Counts DISTINCT RUNS in the same work_type × repo cell (§7.2's unit), never rows, so a run re-recorded with --replace cannot inflate its own n. Names the cell in its own text so the reading is not ambiguous to a later reader."
+    },
+    "superseded_by_replace": {
+      "type": "boolean",
+      "description": "True on a row written with --replace. The store is append-only, so 'replace' means the NEWEST row for a (repo, run) wins and every reader resolves with `| last` — the same newest-known discipline bin/priest-send already applies to decisions.jsonl rows for one run. This flag records that a superseding write happened, so an earlier row left in place is explicable rather than looking like a double-record."
+    },
+    "priest_version": {
+      "type": ["string", "null"],
+      "description": "Which priest recorded the row. Attributes a pattern to the recorder, which drifts independently of the pipeline the run executed under."
+    }
+  }
+}

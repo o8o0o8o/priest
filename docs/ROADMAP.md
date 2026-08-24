@@ -68,7 +68,7 @@ gate was the wrong trigger". 20 of 24 real runs have no merge gate.
 
 ---
 
-## Parallel track — the retrospective (2i) — R2 **BUILT**, the rest open
+## Parallel track — the retrospective (2i) — R0, R1, R2 **BUILT**; R3-R5 open
 
 Also not a step, and ungated for the same reason G7 is: **none of R0–R5 adds
 deciding power.** They add *reading*. `SKILL.md` 2i asks what nobody knew at the
@@ -85,10 +85,10 @@ entries with 0 reads.
 
 | | Status |
 |---|---|
-| **R0** — 2i emits a structured block (`work_type`, `loop_cause`, `context_gaps`) instead of prose | **open** · blocks R1, R3 |
-| **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **open** · depends on R0 |
+| **R0** — 2i emits a structured block (`work_type`, `loop_cause`, `context_gaps`) instead of prose | **BUILT** — `lib/schema/retro.schema.json` pins the six fields; `SKILL.md` 2h asks the reviewer for the three judgments and 2i carries the literal block |
+| **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **BUILT** — `bin/priest-retro` records one row per run to `retro.jsonl` in *this* repo, gitignored; `priest-send`'s envelope reads it as a nullable `retro`, ids only |
 | **R2** — `bin/priest-prior-art` | **BUILT**, exit criterion met |
-| **R3** — the cell table becomes computable | **open** · depends on R1 |
+| **R3** — the cell table becomes computable | **open** · dependency on R1 now satisfied; blocked on rows accumulating, not on code |
 | **R4** — the proposal to `auto-task-plugin` | **open** · depends on R2 only |
 | **R5** — the falsification | **open** · entry-gated on time |
 

@@ -69,7 +69,12 @@ mkdir -p "$CFG/priest"
 # Unset any real configuration from the environment.
 unset PRIEST_TELEMETRY_ENDPOINT PRIEST_TELEMETRY_TOKEN PRIEST_TELEMETRY_PROJECT
 
-send() { bash "$REPO/bin/priest-send" --log "$LOG" "$@"; }
+# --retro-log is pinned for EVERY call, not only the retro assertions. Without it
+# the envelope reads the real `retro.jsonl` in the developer's checkout, so
+# `.runs[0].retro` in the assertions above would depend on rows this suite never
+# wrote — the same isolation the --log pin gives the decision store.
+RETRO="$TMP/retro.jsonl"
+send() { bash "$REPO/bin/priest-send" --log "$LOG" --retro-log "$RETRO" "$@"; }
 
 # --- fixture clone ---------------------------------------------------------
 mkdir -p "$CLONE"
@@ -247,6 +252,66 @@ check "flags_raised counts the clauses that fired" "$(g .flags_raised)" '2'
 # later with a revision it never ran under.
 check "plugin_version prefers what the run itself recorded" "$(g .plugin_version)" '"0.30.1"'
 check "plugin_commit is recovered from the decision log"    "$(g .plugin_commit)"  '"abc1234"'
+
+# --- 4c. the 2i retrospective (R0/R1) --------------------------------------
+#
+# Three claims, and the third is the one that would be expensive to get wrong.
+#
+# The store is deliberately EMPTY for the assertions above: a run with no
+# recorded retrospective must carry `retro: null` — present and null, not absent —
+# because an absent reading is not an empty one, and the dashboard reads a missing
+# key and a null one differently.
+check "no retro row means retro null, not absent" "$(g '.retro')" 'null'
+[ "$(g 'has("retro")')" = "true" ] \
+  && ok "envelope carries retro as a key even with nothing to put in it" \
+  || bad "envelope carries retro as a key even with nothing to put in it"
+
+# Now record one, through the real recorder rather than by hand-writing a row —
+# a hand-written fixture would validate the envelope against its author (R21) and
+# would not notice the recorder and the reader disagreeing about the row shape.
+# The quote carries a sentinel so its absence downstream is provable rather than
+# assumed.
+retro_out="$(PRIEST_RETRO_LOG="$RETRO" bash "$REPO/bin/priest-retro" \
+  --state "$CLONE/.auto-task/feat/full/STATE.json" --repo "$CLONE" --log "$RETRO" \
+  --loop-cause fix-induced --work-type policy-guard-routing \
+  --context-gaps C1,C4 \
+  --gap-evidence 'C1=blocker: SENTINEL-QUOTE-DO-NOT-SEND stale sha shipped' \
+  --gap-evidence 'C4=required: SENTINEL-QUOTE-DO-NOT-SEND no ignore entry' 2>&1)"
+rc=$?
+check "the recorder wrote a row for the fixture run" "$rc" "0"
+[ -s "$RETRO" ] || bad "the retro store is empty after recording: $retro_out"
+
+env_retro="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0].retro')"
+[ "$env_retro" != "null" ] && [ -n "$env_retro" ] \
+  && ok "envelope carries retro as an object once a row exists" \
+  || bad "envelope carries retro as an object once a row exists (got '$env_retro')"
+
+r() { printf '%s' "$env_retro" | jq -c "$1"; }
+check "retro.loop_cause"  "$(r .loop_cause)"       '"fix-induced"'
+check "retro.work_type"   "$(r .work_type)"        '"policy-guard-routing"'
+check "retro.cohort.tier" "$(r .cohort.tier)"      '"heavy"'
+# The fixture's two Phase-4 rounds and two Gate-B passes, first of each dropped.
+check "retro.rounds.n over both loops"  "$(r .rounds.n)" '4'
+check "retro.context_gaps are ids"      "$(r '.context_gaps | join(",")')" '"C1,C4"'
+
+# THE ONE THAT MATTERS. `context_gap_evidence` quotes findings out of other
+# people's repositories, and anything sent cannot be unsent — so it is stripped at
+# the envelope boundary. Asserted on the WHOLE payload rather than on the retro
+# object, because a strip that only cleaned the object it was told about would
+# still ship the quote if any other field ever picked it up.
+payload="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null)"
+case "$payload" in
+  *SENTINEL-QUOTE-DO-NOT-SEND*) bad "quoted evidence stays local — the sentinel reached the payload" ;;
+  *) ok "quoted evidence stays local — the sentinel is nowhere in the payload" ;;
+esac
+[ "$(r 'has("context_gap_evidence")')" = "false" ] \
+  && ok "  and the key itself is gone, not merely emptied" \
+  || bad "  and the key itself is gone, not merely emptied"
+# The local row still HAS it, or the strip has been implemented by asking the
+# recorder to store less than R42 requires.
+[ "$(jq -s -r '[.[] | select(.run == "feat/full")] | last | .context_gap_evidence | length' "$RETRO")" = "2" ] \
+  && ok "  while the local row keeps both quotes (R42)" \
+  || bad "  while the local row keeps both quotes (R42)"
 
 # --- 5. a gate that never ran is null, never false ------------------------
 mkdir -p "$CLONE/.auto-task/fix/nogates"
