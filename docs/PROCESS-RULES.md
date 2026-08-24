@@ -1,9 +1,16 @@
 # PROCESS RULES — what recurring failures taught about *how* to work
 
-Six rules harvested from **61 auto-task runs across 11 clones**. Each is here
+Six rules harvested from **62 auto-task runs across 11 clones**. Each is here
 because it recurred in **several** clones, not because it happened once — the
 recurrence count and clone spread are stated with every rule, and they are the
 only reason it earns a reader's attention.
+
+**No rule was added by the 62nd run**, deliberately. It produced six findings that
+would each have made a plausible-sounding rule, and every one of them was a fresh
+instance of a rule already here. Adding them as new entries would have inflated the
+file while telling a reader nothing new; the evidence went onto the existing rules
+instead, and one of them got a sharper statement out of it. A harvest that only
+grows is not being read.
 
 These are the *process* half of the harvest. They are keyed to a **phase or a
 round**, not to a path or a tool, which is what separates them from the other two
@@ -40,15 +47,30 @@ make for you.
   something unique, or assert the count.
 
 - **A fix in round N is the most likely cause of the round N+1 finding.**
-  *(8 entries, 6 of 11 clones.)* Recorded as "half-applied", "regression from my
-  own round-2 fix", "reintroduced", "4 required, all self-inflicted by earlier
-  fixes in this run". Before re-running a gate, re-verify the delta you just
-  wrote — not the original defect, which is the thing you are already looking at.
+  *(12 entries, 6 of 11 clones — the four newest from one run, so the clone spread
+  was not recomputed and is stated as it was.)* Recorded as "half-applied",
+  "regression from my own round-2 fix", "reintroduced", "4 required, all
+  self-inflicted by earlier fixes in this run". Before re-running a gate,
+  re-verify the delta you just wrote — not the original defect, which is the thing
+  you are already looking at.
+
+  **The four newest are one run, and they share a shape worth naming: a fix
+  applied to one of two symmetric paths.** A rate gated in the renderer but not in
+  the structured output. A file-population fix applied to one of two input flags.
+  A guard computed over already-filtered data, so it could not fail. A fix whose
+  stated cause was never reproduced at all. Every one passed its own review round
+  and was caught by the *next* one. So the sharper form of this rule: **when a fix
+  touches something that exists twice — two output modes, two input paths, two
+  copies of a rule — the second one is where the finding will come from.** Grep
+  for the sibling before declaring the fix complete.
 
 - **Doc and test figures go stale the moment the tree they were measured on is
-  superseded.** *(7 entries, 3 clones.)* Counts in a README, an assertion tally, a
+  superseded.** *(9 entries, 3 clones.)* Counts in a README, an assertion tally, a
   comment quoting a threshold: re-measure against the final tree at the end, never
-  trust the number you wrote mid-run.
+  trust the number you wrote mid-run. The two newest are from one run that wrote an
+  assertion count into `CLAUDE.md` at its midpoint and had to correct it at
+  handover, because its own later review rounds added the tests — the number was
+  right when written and wrong by the time it shipped.
 
 - **A "weakly-satisfied" verdict almost always means no fixture discriminates the
   criterion.** *(13 entries, 5 clones.)* Do not argue the verdict — add the

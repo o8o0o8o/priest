@@ -385,11 +385,20 @@ if [ -n "$MOD_TABLE" ] && [ -n "$CLS_TABLE" ]; then
     ok "drift: the two dimension vocabularies are identical ($(printf '%s\n' "$MOD_TABLE" | wc -l | tr -d ' ') aliases)"
   else
     bad "drift: the vocabularies differ — a dimension classify.jq routes on may be invisible to Q4"
-    # LC_ALL=C on comm as well as on the sort that produced these. The tables are
-    # sorted under the C collation; comm run under a different one decides the input
-    # is unsorted and prints NOTHING, which leaves the failure saying "they differ"
-    # and naming no alias. Measured: mutating one alias produced exactly that empty
-    # diagnostic, so the guard fired and told a developer nothing.
+    # LC_ALL=C on comm as well as on the sort that produced these, so the two agree
+    # about collation. Kept as hygiene, NOT because a failure was observed — see the
+    # correction below, which is the honest version of what this comment used to say.
+    #
+    # It used to claim: "Measured: mutating one alias produced exactly that empty
+    # diagnostic." That was FALSE. The empty diagnostic I saw came from my own
+    # inspection command — I piped this suite through
+    # `grep -E 'FAIL drift|only in'`, which matches the two HEADER lines and not the
+    # indented table rows beneath them, so the content was filtered out by the
+    # filter. The guard had been printing the drifted alias correctly all along.
+    # Re-running the mutation with and without LC_ALL=C produces identical, correct
+    # output on this machine (LANG=C.UTF-8, where C and the default collation
+    # coincide). The general trap is in docs/PITFALLS.md; the lesson about asserting
+    # an unverified cause is in docs/LESSONS.md.
     printf '     only in classify.jq:\n'
     LC_ALL=C comm -13 <(printf '%s\n' "$MOD_TABLE") <(printf '%s\n' "$CLS_TABLE") | sed 's/^/       /'
     printf '     only in void-floor.jq:\n'

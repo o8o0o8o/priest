@@ -192,6 +192,48 @@ run and not re-verified here.*
 
 ---
 
+## `grep` — filtering a test's output can hide the lines you are inspecting
+
+A failing assertion often prints a **header** and then indented **detail** beneath
+it. Grepping that output for the header's wording keeps the header and drops the
+detail — so the failure looks like it printed nothing, and the natural conclusion
+is that the *diagnostic* is broken rather than the *filter*.
+
+```console
+$ cat > /tmp/t.sh <<'EOF'
+printf 'FAIL tables differ\n'
+printf '  only in A:\n'
+printf '    alpha\tone\n'
+printf '  only in B:\n'
+printf '    alpha\ttwo\n'
+EOF
+
+$ sh /tmp/t.sh | grep -E 'FAIL|only in'
+FAIL tables differ
+  only in A:
+  only in B:
+                      # the two detail lines are GONE — the report looks empty
+
+$ sh /tmp/t.sh | grep -A2 -E 'FAIL'
+FAIL tables differ
+  only in A:
+    alpha	one       # -A/-B/-C keep the surrounding lines
+```
+
+The detail lines contain neither `FAIL` nor `only in`, so they never match. Nothing
+warns you: `grep` exits 0, having found the headers.
+
+**So: never diagnose a diagnostic from filtered output.** Re-run it unfiltered, or
+use `-A`/`-B`/`-C` and be sure the window covers the whole block. The cost of the
+mistake is not the wasted minute — it is that a fix gets written for the wrong
+cause, and the comment explaining that cause is then wrong forever.
+
+*Measured: `ugrep 7.8.4` standing in as `grep` on macOS 26, `/bin/sh`. Version-independent
+by construction — the detail lines simply do not contain the pattern, so any conforming
+`grep` drops them. Not re-run under BSD or GNU grep, and the entry does not claim it was.*
+
+---
+
 ## Contributing an entry
 
 1. **Run the reproducer, in a scratch directory, before writing it down.** One of

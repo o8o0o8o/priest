@@ -98,6 +98,22 @@ re-read, which is the laundering the drift check exists to prevent. Repin as its
 own deliberate pass.
 *Evidence: pin at plugin 0.32.0 while the plugin was at 0.39.0, every field check `ok`, during the v0.6.0 cut.*
 
+**TRIGGER — writing a comment that begins "Measured:" anywhere under `tests/` or `bin/`**
+State only what you actually ran. A comment asserting a *cause* is believed far
+longer than the code around it, and a wrong one sends the next reader after the
+wrong mechanism. The discipline that catches this is the one
+[`PITFALLS.md`](PITFALLS.md) applies to itself: run the reproducer before shipping
+the claim, and if it does not reproduce, the claim does not ship.
+*Evidence: `tests/void-floor.test.sh`'s drift block shipped `LC_ALL=C` on `comm` with the comment "Measured: mutating one alias produced exactly that empty diagnostic". Both halves were false. The empty output came from the inspection command — the suite was piped through `grep -E 'FAIL drift|only in'`, which matches the two header lines and not the indented table rows under them. Re-running the mutation with and without `LC_ALL=C` gives identical, correct output. The flag was kept as collation hygiene and the comment rewritten to say so; the general trap is now a `PITFALLS.md` entry.*
+
+**TRIGGER — writing an `at` timestamp into `.auto-task/<branch>/STATE.json` by hand**
+Read it from `date -u` per write, or leave the field to the hook-stamped clock.
+Hand-written ISO strings drift, and they drift *forward* — a plausible-looking
+value that no longer measures anything. `lib/priest-lib.sh` already states the
+principle for the enumerator's activity field: *"Narrated activity is not observed
+activity."* The same trap applies one layer up, to the orchestrator's own writes.
+*Evidence: a run whose history carried entries stamped 19:00Z–23:45Z, all written before the real 18:49Z. Order and content were correct; only the wall-clock values were invented. `actuals.duration_min` was taken from `.run-clock.json` (159 min) rather than from any narrated value, and nothing today reads history `at` — which is exactly why it went unnoticed.*
+
 ## Cross-repo — language and tool traps
 
 **Moved.** These are properties of a *tool*, not of a place, so they are useful to
