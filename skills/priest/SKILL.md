@@ -260,9 +260,53 @@ run's own merge-gate threshold, the heaviest tier. Never a confidence number and
 never the judge's own verdict: DESIGN §101 forbids the first from promoting an
 escalate, and DESIGN §48 forbids the second from standing in for a human.
 
-`evidence.exception_clauses` names which fired. Carry those names into the
-escalation payload verbatim — "this plan declares an external-integration risk"
-is answerable from a phone; "priest escalated" is not.
+`evidence.exception_clauses` names **which clause** fired, and it is deliberately
+coarse: `risk-disclaimer-declared`, `risk-at-or-over-merge-gate-threshold`,
+`tier-heavy`. Carry those names verbatim.
+
+**But the clause name is not the sentence a human can answer.** "This plan
+declares an external-integration risk" is answerable from a phone;
+`risk-disclaimer-declared` is barely better than "priest escalated". The
+dimension names live in **`evidence.disclaimer`**, alongside the rung the read
+landed on:
+
+```
+{ rung: 1..4, declared: bool,
+  dimensions:         [ canonical names the run declared ],
+  unknown_dimensions: [ names the alias table could not resolve ] }
+```
+
+The ladder itself has five rungs, but only **1-4** can appear here: the object is
+attached inside the `plan_assembled` branch, and `plan_assembled` requires a
+`define-disclaimer` entry to exist — which is precisely what rung 5 means the
+absence of. A run with no entry surfaces as `phase1-preapproval` and carries no
+`disclaimer` object at all.
+
+**Branch on `rung`, not on whether the arrays are empty.** Both arrays are built
+from `dimensions[]` alone, so at rungs 2 and 3 they are empty *by construction* —
+there was no list to normalise. Conditioning the payload on "is
+`unknown_dimensions` non-empty" therefore says nothing at exactly the rungs that
+need saying: **6 of 60** runs on the frozen corpus — 1 at rung 2, 5 at rung 3 —
+and those 5 are the whole population this ladder made readable, **2 of which it
+also newly escalates** (`001`, `048`; the other 3 were already reaching a human by
+another route). Readable and newly-escalated are different counts, and the
+smaller one is the honest headline: [`docs/BLIND-SPOTS.md`](../../docs/BLIND-SPOTS.md) §1.
+
+| rung | what to put in front of the human |
+|---|---|
+| **1** | the names: quote `dimensions`. If `unknown_dimensions` is also non-empty, name those too — the run declared something `priest` could not resolve, and that is worth its own sentence. |
+| **2**, **3** | **"the run declared a risk and did not say which."** No dimension name exists to quote. This is **R36**'s case, it is a *different* escalation from a named one, and it must not be reported as though nothing was declared. |
+| **4** | this clause did not fire. Another one still might — check `exception_clauses` for `risk-at-or-over-merge-gate-threshold` or `tier-heavy`. |
+
+`declared` is the field that separates "escalating with nothing to name" from
+"not escalating", and it is the one to trust: `rung` alone does **not** identify
+the shape the run wrote, because rung 4 is reached both by an explicit
+`not-required` and by an entry that declared nothing at all.
+
+Both objects ride **both** routes — a judged plan carries `evidence.disclaimer`
+as well, so a later reader can see what was decomposed on the plans nobody was
+asked about. The readability of this field, and what it still cannot see, is
+published in [`docs/BLIND-SPOTS.md`](../../docs/BLIND-SPOTS.md) §1-§3.
 
 **The rule only ever tightens** (**R27**). Nothing here turns an escalation into a
 judgeable plan, which is why it is safe under miscalibration in the same way the

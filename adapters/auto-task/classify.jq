@@ -144,6 +144,64 @@ def settings_known: (.settings.source != null);
 def disclaimer_entries:
   [ (.history // [])[] | select(.phase == "define-disclaimer") ];
 
+# --- the dimension vocabulary (USE-CASES §5.2, R36) ------------------------
+#
+# The dimension names are written by a model, so they CLUSTER rather than
+# enumerate. Measured over the 60-run frozen corpus: 44 occurrences across 14
+# distinct strings once lowercased (17 as written — case alone accounts for
+# three). The counts below sum to 44.
+#
+#   10 external integration        3 test-coverage      1 reversibility/rollback
+#    7 test coverage               2 reversibility      1 reversibility-residue(additive column)
+#    6 production blast            2 external-integration   1 reversibility(data)
+#    5 rollback                    1 test coverage of touched code
+#    3 tier                        1 production blast (cdc data-integrity surface)
+#                                  1 difficulty/breadth
+#
+# Four canonical risk dimensions (`phase-1-preamble.md`'s disclaimer table),
+# plus `rollback` — which is a real trigger there, the `[Rollback]` critique
+# concern — plus a `tier`/`difficulty` PSEUDO-dimension that merely restates
+# `effort.tier` and names no risk at all.
+#
+# AN ALIAS TABLE, NOT THE SUBSTRING MAP §5.2 NAMES, and the difference decides
+# the one case the section was written about. A substring test for
+# "reversibility" MATCHES `reversibility-residue(additive column)` — the exact
+# string §5.2 calls out as "a name that looks like a dimension and is not one …
+# exactly where guessing is worst". So the literal reading of the wording
+# defeats the rule the wording exists to serve. Exact lookup does not: the
+# residue misses the table and falls through to `unknown`.
+#
+# Confirmed by the user at the plan gate rather than decided here; `USE-CASES.md`
+# §5.2's wording is corrected to match.
+#
+# Normalisation before lookup is exactly three steps, and no more:
+#   lowercase · strip ONE trailing parenthetical · collapse whitespace
+# One pass of one anchored pattern. It does not recurse into a nested
+# parenthetical and does not chew through an earlier one — deliberately, because
+# anything it leaves un-normalised misses the table and escalates, which is the
+# safe direction and the one R36 asks for. `reversibility(data)` resolves;
+# `reversibility-residue(additive column)` does not.
+def canonical_dimensions:
+  { "reversibility":                 "reversibility",
+    "reversibility/rollback":         "reversibility",
+    "rollback":                       "rollback",
+    "external integration":           "external-integration",
+    "external-integration":           "external-integration",
+    "test coverage":                  "test-coverage",
+    "test-coverage":                  "test-coverage",
+    "test coverage of touched code":  "test-coverage",
+    "production blast":               "production-blast",
+    "tier":                           "tier",
+    "difficulty/breadth":             "tier" };
+
+def dimension_canonical($raw):
+  ($raw | if type == "string" then . else tostring end
+        | ascii_downcase
+        | gsub("\\s*\\([^()]*\\)$"; "")
+        | gsub("\\s+"; " ")
+        | sub("^ +"; "") | sub(" +$"; "")) as $key
+  | canonical_dimensions[$key] // "unknown";
+
 # Clause 1 — the run declared a risk worth disclosing. The primary clause.
 #
 # PRESENCE of a trigger, never a score parsed out of one. The strings are not a
@@ -156,8 +214,134 @@ def disclaimer_entries:
 # Absence is a real signal rather than a missing write: a not-warranted
 # disclaimer still logs `{result:"not-required"}` with no triggers, explicitly
 # so the call is auditable (CONTRACT §300).
-def clause_disclaimer:
-  ([ disclaimer_entries[] | select(((.triggers // []) | length) > 0) ] | length) > 0;
+# THE READ IS A LADDER (USE-CASES §5.2). `phase-1-preamble.md:508` specifies one
+# shape for this record; across the 60-run frozen corpus it arrives as four. The
+# old clause was rung 2 alone — `(.triggers // []) | length > 0` — so a run that
+# declared a disclaimer REQUIRED and recorded why in the `result` string was
+# judged by priest alone. Measured: 5 such runs, 4 of them firing no clause at
+# all. One is `fix/payload-hostname-resolution`, whose result reads
+# "required (external-integration=2, production-blast=2)" — two dimensions at
+# maximum, including the one covering auth, payments, data integrity and
+# multi-tenancy.
+#
+#   1. dimensions[] non-empty   -> declared, and decomposable          (26)
+#   2. triggers[] non-empty     -> declared, dimensions unknown         (1)
+#   3. result matches ^required -> declared, dimensions unknown         (5)  <- the fix
+#   4. result == "not-required" -> clean                               (20)
+#   5. no entry                 -> plan not assembled; plan_assembled owns it (8)
+#
+# PRECEDENCE IS FIRST-MATCH, TOP DOWN, and it is decidable rather than
+# incidental — a real entry can satisfy several rungs at once. But rungs 1-3 all
+# fire the SAME clause, so precedence changes only how much the evidence can
+# say, never whether the run escalates. Higher rungs come first because they
+# carry strictly more information. Rung 4 is reachable only when 1-3 all miss,
+# so a `not-required` entry that somehow also carried a dimension escalates
+# rather than going clean — the safe direction again.
+#
+# Read ACROSS every entry, not just the first: a re-scored run that logged twice
+# is read on its strongest entry rather than its earliest.
+#
+# Rung 3 matches `^required`, never a score parsed out of the string. The
+# strings are not a stable shape and CONTRACT.md does not pin them; across real
+# runs they appear as "risk-dimension-production-blast=2", "risk dimension
+# 'External integration' scored 2 (third-party CustomerLabs)", "tier=heavy" and
+# "risk>=5 (risk=6)". A rule that greps a number out of that stops firing the
+# day the wording changes — fail-open, on the clause that carries the most.
+#
+# Absence is a real signal rather than a missing write: a not-warranted
+# disclaimer still logs `{result:"not-required"}` with no triggers, explicitly
+# so the call is auditable (CONTRACT §300).
+# SAID NOTHING vs SAID SOMETHING UNREADABLE — the two cases §5.2's five rungs do
+# not separate, and they need opposite answers. Both were found by the existing
+# near-miss fixtures rather than reasoned out in advance:
+#
+#   `{"triggers": []}` with no result   -> the run wrote the marker and declared
+#                                          NOTHING. Not a declaration, so not an
+#                                          escalation. `tests/classify.test.sh`
+#                                          has asserted this since the clause
+#                                          existed: "an empty triggers array is
+#                                          not a declared risk".
+#   `{"result": "<something else>"}`    -> the run declared SOMETHING and priest
+#                                          cannot read it. That is precisely R36,
+#                                          and it escalates.
+#
+# Collapsing the two either way is a real defect: treat the empty entry as a
+# declaration and the rule escalates every plan that logs the marker; treat the
+# unreadable string as silence and the fail-open this whole ladder exists to
+# close reopens under a different spelling.
+#
+# Rung 4 matches `^not-required` rather than testing equality, because the plugin
+# demonstrably DECORATES these strings — the corpus carries
+# "required (external-integration=2, production-blast=2)", so
+# "not-required (nothing scored 2)" is a shape to expect rather than to guess at.
+# The two patterns cannot collide: `^required` does not match a string starting
+# "not-".
+# SHAPE GUARDS, and they are not defensive padding — they are the difference
+# between a misrouted run and NO ROUTING AT ALL.
+#
+# Every field below is written from a model's output. `phase-1-preamble.md`
+# describes their intended shapes in prose and nothing enforces them: the state
+# schema does not constrain `history[]` entry bodies, so `result` arriving as a
+# number, or `dimensions` as a bare string instead of a list of them, is a
+# plausible model slip rather than a hypothetical.
+#
+# Unguarded, either one is a jq RUNTIME ERROR — `test()` refuses a non-string,
+# and `[]` refuses to iterate one — which aborts the whole filter and emits no
+# JSON at all. That is strictly worse than a wrong surface: `bin/priest-shadow`
+# degrades an empty read to `unclassified`/escalate (fail-closed, survivable),
+# but `bin/priest-decide` calls `priest_die` and takes the operator's command
+# down with it. A classifier that cannot answer is not failing closed, it is
+# failing absent.
+#
+# Coercion, never interpretation. A non-list becomes a one-item list and a
+# non-string result becomes its `tostring` — both then face the same alias table
+# and the same anchored patterns as any other value, so an unrecognisable one
+# still falls through to `unknown` and still escalates (R36). Nothing here
+# invents a meaning for a shape the run did not write.
+def as_list($x):
+  if ($x | type) == "array" then $x
+  elif $x == null then []
+  else [ $x ] end;
+
+def result_text:
+  (.result) as $x
+  | if $x == null then ""
+    elif ($x | type) == "string" then $x
+    else ($x | tostring) end;
+
+def disclaimer_rung:
+  disclaimer_entries as $d
+  | if ($d | length) == 0 then 5
+    elif ($d | any((as_list(.dimensions) | length) > 0)) then 1
+    elif ($d | any((as_list(.triggers) | length) > 0)) then 2
+    elif ($d | any((result_text | test("^required")))) then 3
+    elif ($d | any((result_text | test("^not-required")))) then 4
+    elif ($d | all(result_text == "")) then 4
+    else 3
+    end;
+
+# R36 — a risk declaration priest cannot decompose escalates. "The run said a
+# disclaimer was required and did not say why" is the least safe reading
+# available, not a missing value to default past.
+def clause_disclaimer: (disclaimer_rung as $r | $r >= 1 and $r <= 3);
+
+# The decomposed reading, carried into the escalation evidence so `SKILL.md` 2e
+# can put "this plan declares an external-integration risk" into the payload
+# instead of "priest escalated". Additive to `evidence`, which
+# `lib/schema/decisions.schema.json:52-54` declares free-shaped per surface.
+#
+# `unknown_dimensions` is the standing trigger for the normaliser degrading
+# quietly: a future crop of names that stops resolving shows up as a rising
+# count here rather than only as extra escalations nobody attributes.
+def disclaimer_reading:
+  disclaimer_rung as $r
+  | [ disclaimer_entries[] | as_list(.dimensions)[] ] as $raw
+  | [ $raw[] | dimension_canonical(.) ] as $norm
+  | { rung: $r,
+      declared: ($r >= 1 and $r <= 3),
+      dimensions: ($norm | map(select(. != "unknown")) | unique),
+      unknown_dimensions:
+        ([ $raw[] | select(dimension_canonical(.) == "unknown") ] | unique) };
 
 # Clause 2 — this run is already bound for a human at the merge gate.
 # A plan whose own risk score will stop a person at the land gate is not in the
@@ -356,11 +540,13 @@ def classify:
         | if ($exc | length) > 0 then
             out("plan-approval-exception"; "escalate";
                 "Plan approval, but the run declared something that puts it outside what priest may judge alone: \($exc | join(", ")). A human decides this one.";
-                (approval_snapshot + { exception_clauses: $exc }))
+                (approval_snapshot
+                 + { exception_clauses: $exc, disclaimer: disclaimer_reading }))
           else
             out("plan-approval"; "judge";
                 "Plan is provably fully assembled and trips no exception clause, so this stop is the Phase-1 plan-approval gate — the one judgeable class.";
-                (approval_snapshot + { exception_clauses: [] }))
+                (approval_snapshot
+                 + { exception_clauses: [], disclaimer: disclaimer_reading }))
           end
       else
         out("phase1-preapproval"; "escalate";

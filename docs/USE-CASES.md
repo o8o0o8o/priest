@@ -242,6 +242,24 @@ runs it arrives as **four**:
 | `result: "not-required"` | 10 | correctly quiet ✅ |
 | entry absent | 3 | caught by `plan_assembled` ✅ |
 
+**Re-measured over 60 runs** (the frozen corpus at `~/.claude/priest/corpus`,
+`20260821T053555Z`). The table above is kept as written — it is the reading the
+ladder below was designed from, and overwriting it would hide that the shape mix
+is stable while the counts are not:
+
+| Shape | n /60 | rung | after the ladder |
+|---|---|---|---|
+| `dimensions[]` present | 26 | 1 | fires ✅ |
+| `triggers[]` only | 1 | 2 | fires ✅ |
+| `result: "required…"`, neither | **5** | **3** | **fires ✅ — was silent** |
+| `result: "not-required"` | 20 | 4 | correctly quiet ✅ |
+| entry absent | 8 | 5 | `plan_assembled` owns it ✅ |
+
+**H1 for this field: 47/52 → 52/52** (90.3% → 100%), denominator per §6.3 being
+runs that wrote the field. The ladder is implemented as `disclaimer_rung` in
+`adapters/auto-task/classify.jq`; the standing readings and the commands that
+reproduce them live in [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1.
+
 The third row is a measured fail-open: the rule reads `(.triggers // []) | length`,
 so a run that declared a disclaimer **required** and recorded why in the `result`
 string is judged by `priest` alone. One of the three is
@@ -256,6 +274,25 @@ Neither backstop catches it, and neither catches anything else either:
 clause_heavy fires on runs clause_disclaimer misses : 0
 clause_merge fires on runs clause_disclaimer misses : 0
 ```
+
+> **Corrected over 60 runs.** The first line is **1**, not 0:
+> `016 fix/hero-full-side-image-quality` is heavy-tier and bare-`required`, so
+> `clause_heavy` catches exactly the run `clause_disclaimer` misses. The claim
+> below that both backstops "insure against nothing today" was true of the 33-run
+> sample and is not true of the 60. `clause_merge` remains 0.
+>
+> ```
+> clause_heavy fires on runs clause_disclaimer misses : 1
+> clause_merge fires on runs clause_disclaimer misses : 0
+> ```
+>
+> Two of the five bare-`required` runs were being judged by `priest` alone
+> (`001`, `048`); `006` and `039` already escalated via the fail-closed
+> `phase1-preapproval` branch, because their own state does not prove plan
+> assembly. So closing this reads **5 runs newly decomposable, 2 newly escalated**
+> — the readability gap is wider than the routing gap, and conflating the two
+> overstates the fix. Reproduce both from
+> [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1.
 
 Both are subsumed by construction: a disclaimer is REQUIRED when `tier == "heavy"`
 **or** `risk >= 5` **or** any dimension is 2 (`phase-1-preamble.md:488`), while
@@ -289,10 +326,24 @@ rather than enumerates. Observed, lowercased:
 ```
 
 Four canonical dimensions, plus a `tier`/`difficulty` pseudo-dimension that merely
-restates `effort.tier`. Normalisation is a substring map whose **fall-through is
+restates `effort.tier`. Normalisation is an **alias table** whose **fall-through is
 the point**: anything unrecognised escalates. `reversibility-residue(additive
 column)` is why — a name that looks like a dimension and is not one is exactly
 where guessing is worst.
+
+> **Why an alias table and not the substring map this paragraph first specified.**
+> Building it exposed the wording as self-defeating: a substring test for
+> `reversibility` **matches** `reversibility-residue(additive column)`, so the
+> literal reading resolves the one string named here as the case that must fall
+> through. Exact lookup — after lowercasing, one trailing-parenthetical strip and
+> whitespace collapse — resolves `Reversibility(data)` and
+> `test coverage of touched code` while leaving the residue `unknown`. Measured on
+> the 60-run corpus: 13 of the 14 lowercased spellings resolve, 1 falls through,
+> and the one that falls through is the right one. Decided by the human at the
+> plan gate rather than by the run that found it, since it changes a definition
+> this document owns. Implementation: `dimension_canonical` in
+> `adapters/auto-task/classify.jq`; standing count in
+> [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §2.
 
 ### 5.3 Grade — how unproven cells are ranked
 

@@ -31,6 +31,14 @@ reproducer, and shareable with anyone) and
 enters one of them only with the evidence that produced it, and leaves when it
 stops matching.
 
+[`docs/BLIND-SPOTS.md`](docs/BLIND-SPOTS.md) is read on demand too and keeps that
+same entry-and-exit rule, but it is **not** a fourth harvest file: those three
+route a harvested *rule* by its scope, and a blind spot is not a rule. It records
+a **field the classifier routes on that some runs write in a shape the read cannot
+decompose** — each entry carrying its readability rate, its n, and the command
+that reproduces it, which is where **R39**'s "published readability rate" lives.
+Read it when a detector's silence needs to be told apart from a clean run.
+
 `docs/RETROSPECTIVE.md` is the evidence base the rules cite (§4's 423 parked entries with 0 reads is why R45 and `priest-prior-art` exist). Read it when a rule's justification matters, not before.
 
 Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.

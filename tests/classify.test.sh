@@ -262,6 +262,261 @@ assert "watchlisted alone does not escalate" plan-approval judge \
                  {\"phase\":\"define-disclaimer\",\"result\":\"not-required\"},
                  {\"phase\":\"define-clarify\",\"watchlisted\":true,\"weight\":{\"c\":3,\"k\":4}}]}"
 
+# --- the read ladder (USE-CASES §5.2) and its vocabulary -----------------
+#
+# Rung 3 is the fix. `phase-1-preamble.md:508` specifies ONE shape for the
+# disclaimer record and the corpus contains four; the old clause read rung 2
+# alone, so a run that declared a disclaimer REQUIRED and said why in the
+# `result` string was judged by priest alone. Measured over the 60-run frozen
+# corpus: 5 such runs, of which `001 fix/payload-hostname-resolution` and
+# `048 chore/review-pr-521` were genuinely being judged rather than escalated.
+#
+# Every string below is verbatim from that corpus (R21). A hand-invented shape
+# would test the fixture rather than the field.
+RESULT_001='"required (external-integration=2, production-blast=2)"'
+
+assert "rung 3: a bare 'required' result escalates" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":4},
+    \"settings\":{\"source\":\"s\",\"resolved\":{\"risk_gate_threshold\":6}},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":$RESULT_001}]}"
+# The near-miss, and the one that matters: `not-required` is ALSO a bare result
+# string with no triggers and no dimensions. Rung 3 must not swallow rung 4, or
+# the rule becomes "every plan escalates" — a pass-through wearing a rule.
+assert "rung 4: 'not-required' is still judgeable" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":\"not-required\"}]}"
+# A word that merely CONTAINS "required" is not a declaration. `^` is load-bearing.
+assert "rung 3 anchors: 'not-required' does not match ^required" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"light\",\"risk\":0},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":\"not-required (nothing scored 2)\"}]}"
+
+# Said-nothing vs said-something-unreadable. The pair below is the whole reason
+# the ladder needs a sixth branch: an entry that declares NOTHING is judgeable
+# (asserted as "an empty triggers array is not a declared risk", above), while an
+# entry that declares SOMETHING priest cannot read is R36 and escalates. Both
+# fixtures are near-misses of each other — that is what makes them worth having.
+assert "an unreadable result string is a declaration priest cannot decompose" \
+  plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":\"deferred pending review\"}]}"
+assert "an entry that declares nothing at all is not a declaration" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"triggers\":[],\"dimensions\":[]}]}"
+
+# --- precedence between rungs --------------------------------------------
+# Rungs 1-3 all fire the SAME clause, so precedence decides only how much the
+# evidence can say. Asserted anyway: an unasserted ordering decays into an
+# accident, and the decomposed dimension list is the payload SKILL.md 2e puts in
+# front of a human.
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+
+# check_rung <want-rung> <name> <state-json>
+check_rung() {
+  local want="$1" name="$2" state="$3" got
+  got="$(printf '%s' "$state" | jq -c --argjson cap 4 --argjson age_sec 9999 \
+           --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null \
+         | jq -r '.evidence.disclaimer.rung // "none"' 2>/dev/null)"
+  if [ "$got" = "$want" ]; then ok "$name (rung $got)"; else bad "$name — rung $got, wanted $want"; fi
+}
+check_rung 1 "precedence: dimensions[] beats a bare 'required' result" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":$RESULT_001,
+                  \"dimensions\":[\"External integration\"]}]}"
+check_rung 2 "precedence: triggers[] beats a bare 'required' result" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":$RESULT_001,
+                  \"triggers\":[\"tier=heavy\"]}]}"
+# Read across every entry, not just the first: a re-scored run that logged twice
+# is read on its strongest entry rather than its earliest.
+check_rung 1 "the ladder reads across entries, not just the first" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":\"not-required\"},
+                 {\"phase\":\"define-disclaimer\",\"dimensions\":[\"Production blast\"]}]}"
+
+# --- the dimension vocabulary, and its fall-through -----------------------
+# R36: a risk declaration priest cannot decompose escalates. The fall-through is
+# the point, and `reversibility-residue(additive column)` is why it cannot be a
+# substring map: a substring test for "reversibility" MATCHES it, and §5.2 names
+# that exact string as the case guessing is worst on.
+# check_dims <name> <want-json> <dimension-list-literal>
+check_dims() {
+  local name="$1" want="$2" dims="$3" state got
+  state="$(printf '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "effort":{"tier":"standard","risk":2},%s,
+    "history":[{"phase":"define-requirements","all_covered":true},
+               {"phase":"define-disclaimer","dimensions":[%s]}]}' "$REQ" "$dims")"
+  got="$(printf '%s' "$state" | jq -c --argjson cap 4 --argjson age_sec 9999 \
+           --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null \
+         | jq -c '.evidence.disclaimer | [.dimensions, .unknown_dimensions]' 2>/dev/null)"
+  if [ "$got" = "$want" ]; then ok "$name"; else bad "$name — got $got, wanted $want"; fi
+}
+check_dims "vocabulary: the plugin's own rubric wording normalises" \
+  '[["test-coverage"],[]]' '"Test coverage of touched code"'
+check_dims "vocabulary: a parenthetical decoration is stripped" \
+  '[["reversibility"],[]]' '"Reversibility(data)"'
+check_dims "vocabulary: a parenthetical on a spaced name is stripped" \
+  '[["production-blast"],[]]' '"production blast (CDC data-integrity surface)"'
+check_dims "vocabulary: the hyphen/space variants collapse to one canonical name" \
+  '[["external-integration"],[]]' '"External integration","external-integration"'
+# THE near-miss. If this ever reports ["reversibility"] someone has replaced the
+# alias table with a substring map, and R36 is defeated on the one string it was
+# written for.
+check_dims "fall-through: a name that only LOOKS like a dimension is unknown" \
+  '[[],["reversibility-residue(additive column)"]]' '"reversibility-residue(additive column)"'
+check_dims "fall-through: an unrecognised name is named, never dropped" \
+  '[[],["totally-made-up-name"]]' '"totally-made-up-name"'
+# `tier` restates effort.tier and names no risk. It stays a FIRING dimension all
+# the same: de-escalating on it would loosen the rule, which R27 forbids.
+check_dims "the tier pseudo-dimension is recognised, not unknown" \
+  '[["tier"],[]]' '"tier","difficulty/breadth"'
+assert "a run whose only dimension is the tier pseudo-dimension still escalates" \
+  plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"dimensions\":[\"tier\"]}]}"
+
+# --- malformed shapes: the classifier must ANSWER, not abort --------------
+#
+# Every field here is written from a model's output and nothing constrains its
+# type. Unguarded, `test()` on a non-string and `[]` on a non-array are jq
+# RUNTIME ERRORS that abort the filter and emit no JSON at all — which is worse
+# than a wrong surface, because `bin/priest-decide` calls `priest_die` on an
+# unreadable classification and takes the operator's command down with it.
+#
+# Found by the Gate-B adversarial pass; two of these were regressions this
+# ladder introduced, and `triggers` as a boolean crashed the PREVIOUS classifier
+# too. The bar asserted below is deliberately the weak one — *some* valid JSON
+# surface — because the strong claim (which surface) is asserted per-shape
+# elsewhere. A crash is the failure mode being prevented.
+malformed_ok=1
+for entry in \
+  '{"phase":"define-disclaimer","result":5}' \
+  '{"phase":"define-disclaimer","result":true}' \
+  '{"phase":"define-disclaimer","result":{"a":1}}' \
+  '{"phase":"define-disclaimer","dimensions":"reversibility"}' \
+  '{"phase":"define-disclaimer","dimensions":{"a":1}}' \
+  '{"phase":"define-disclaimer","dimensions":[7]}' \
+  '{"phase":"define-disclaimer","triggers":true}' \
+  '{"phase":"define-disclaimer","triggers":"tier=heavy"}' \
+  '{"phase":"define-disclaimer","result":"^.*$("}' ; do
+  got="$(printf '%s' "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},$entry]}" \
+    | jq -c --argjson cap 4 --argjson age_sec 9999 --argjson stale_sec 600 -f "$CLASSIFY" 2>&1)"
+  printf '%s' "$got" | jq -e '.surface and .outcome' >/dev/null 2>&1 || {
+    malformed_ok=0
+    printf 'FAIL malformed shape aborted the classifier: %s\n  %s\n' "$entry" "$(printf '%s' "$got" | head -1)"
+  }
+done
+if [ "$malformed_ok" = 1 ]; then
+  ok "a malformed disclaimer shape is routed, never crashed (9 shapes)"
+else
+  bad "a malformed disclaimer shape aborted the classifier — priest-decide dies on an empty read"
+fi
+# A non-string result is a declaration priest cannot read, so R36 applies to it
+# exactly as to an unreadable string: escalate, never default past.
+assert "a non-string result is an undecomposable declaration" plan-approval-exception escalate \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":5}]}"
+# ...but an ABSENT one is still not a declaration. The coercion must not invent
+# a risk out of a null, or every plan that logs the marker escalates.
+assert "a null result is still not a declaration" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"result\":null,\"dimensions\":null}]}"
+# A bare string where a list belongs is a SHAPE slip, not a semantic one, so the
+# coercion reads it as one dimension and it still faces the alias table — a
+# recognised name resolves, an unrecognised one falls through to `unknown`.
+# Asserted directly rather than through check_dims, which wraps its argument in
+# a list and so cannot express a non-array value at all.
+dims_raw() {
+  printf '%s' "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},
+                 {\"phase\":\"define-disclaimer\",\"dimensions\":$1}]}" \
+  | jq -c --argjson cap 4 --argjson age_sec 9999 --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null \
+  | jq -c '.evidence.disclaimer | [.dimensions, .unknown_dimensions]' 2>/dev/null
+}
+got="$(dims_raw '"reversibility"')"
+if [ "$got" = '[["reversibility"],[]]' ]; then
+  ok "a non-array dimensions value is decomposed, not dropped"
+else bad "a non-array dimensions value — got $got"; fi
+got="$(dims_raw '"not-a-dimension"')"
+if [ "$got" = '[[],["not-a-dimension"]]' ]; then
+  ok "a non-array dimensions value still falls through when unrecognised"
+else bad "a non-array unrecognised dimension — got $got"; fi
+
+# --- R27, forward direction: every rung that fires today must keep firing --
+# The no-loosening loop below cannot cover rung 3, because a rung-3 state did
+# NOT escalate before this change — that IS the change. So the directional guard
+# needs its other half: a future edit that narrows `^required`, reorders the
+# elif chain, or drops a rung would keep every no-loosening fixture green while
+# silently reopening the fail-open this whole ladder closed.
+# Found by Gate B: the original loop's three states all escalated identically
+# under the OLD classifier, so it guarded nothing that mattered.
+rung_fires=1
+for spec in \
+  '1|{"phase":"define-disclaimer","dimensions":["Production blast"]}' \
+  '2|{"phase":"define-disclaimer","triggers":["tier=heavy"]}' \
+  '3|{"phase":"define-disclaimer","result":"required (external-integration=2, production-blast=2)"}' ; do
+  want="${spec%%|*}"; entry="${spec#*|}"
+  got="$(printf '%s' "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"light\",\"risk\":0},$REQ,
+    \"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},$entry]}" \
+    | jq -c --argjson cap 4 --argjson age_sec 9999 --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null)"
+  o="$(printf '%s' "$got" | jq -r '.outcome' 2>/dev/null)"
+  r="$(printf '%s' "$got" | jq -r '.evidence.disclaimer.rung' 2>/dev/null)"
+  # light tier, risk 0, no threshold: the disclaimer clause is the ONLY thing
+  # that can escalate these, so the assertion cannot be satisfied by a backstop.
+  [ "$o" = "escalate" ] && [ "$r" = "$want" ] || {
+    rung_fires=0; printf 'FAIL rung %s did not fire alone: outcome=%s rung=%s\n' "$want" "$o" "$r"; }
+done
+if [ "$rung_fires" = 1 ]; then
+  ok "R27 forward: rungs 1, 2 and 3 each escalate on their own, with no backstop available"
+else
+  bad "R27 forward: a firing rung stopped firing — the fail-open has reopened"
+fi
+
+# --- R27: the ladder only ever TIGHTENS ----------------------------------
+# The no-loosening half. Every content assertion above would still pass if a
+# future edit let some rung turn an escalate into a judge, so the direction is
+# asserted separately — the same shape as tests/plan-gate.test.sh's own
+# one-way check.
+tighten_only=1
+for st in \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",\"effort\":{\"tier\":\"heavy\",\"risk\":1},$REQ,\"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},{\"phase\":\"define-disclaimer\",\"result\":\"not-required\"}]}" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",\"effort\":{\"tier\":\"standard\",\"risk\":6},\"settings\":{\"source\":\"s\",\"resolved\":{\"risk_gate_threshold\":6}},$REQ,\"history\":[{\"phase\":\"define-requirements\",\"all_covered\":true},{\"phase\":\"define-disclaimer\",\"result\":\"not-required\"}]}" \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",\"effort\":{\"tier\":\"standard\",\"risk\":2},$REQ,$DISC_A}" ; do
+  got="$(printf '%s' "$st" | jq -r --argjson cap 4 --argjson age_sec 1 --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null | jq -r '.outcome' 2>/dev/null)"
+  [ "$got" = "escalate" ] || tighten_only=0
+done
+if [ "$tighten_only" = 1 ]; then
+  ok "R27: every state that escalated before the ladder still escalates"
+else
+  bad "R27: the ladder turned an escalate into a judge — it may only tighten"
+fi
+
 # --- precedence: the hard stops still outrank the exception rule ---------
 # An exception is an escalate either way, but the SURFACE must stay the specific
 # one. Collapsing an Asked bucket into "plan-approval-exception" would lose the
