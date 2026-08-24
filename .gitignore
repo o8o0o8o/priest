@@ -8,6 +8,9 @@ snapshots/
 # gap is quoted against — the most identified content of the three, which is why
 # only the gap IDS ever reach an envelope and the quotes stay here.
 retro.jsonl
+# per-run G7 verdicts (Q3). Repo paths, branch names and the reviewer's prose
+# about a specific diff — same reason as the three above.
+final-review.jsonl
 *.log
 .priest/
 .env

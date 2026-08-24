@@ -50,6 +50,11 @@ FLAT="$(flatten "$BLOCK")"
 
 has()   { if grep -qiF -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
 hasre() { if grep -qiE -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — no match: $1"; fi; }
+# The negative form. Added with the Q3 block below, which needs to assert that a
+# suppressed rate prints NO percentage — and an absent helper is worse than an
+# absent assertion: bash prints "command not found", the assertion never runs, and
+# the suite still reports 0 failed. That happened here, once.
+hasnt() { if grep -qiF -- "$1" <<<"$2"; then bad "$3 — present: $1"; else ok "$3"; fi; }
 
 # --- the step exists and is reachable -------------------------------------
 if [ -n "$BLOCK" ]; then ok "2h exists as its own step"
@@ -138,6 +143,118 @@ if [ -f "$PLUGIN_HOOK" ]; then
   fi
 else
   printf 'skip  drift: sibling auto-task-plugin not present\n'
+fi
+
+# ==========================================================================
+# Q3 — the verdict is RECORDED, and the recording is what makes it countable
+#
+# 2h produced a verdict long before any of this existed, and USE-CASES §6.2 still
+# read "unmeasured — the review is built, the tally is not". The gap was never the
+# review; it was that the verdict reached only `priest-send --final-review` as a
+# free-text argument, so a run that was never sent contributed nothing and no two
+# runs were guaranteed to use the same word. These assertions are about the part
+# that closes that: a closed vocabulary, written at the moment the verdict exists.
+# ==========================================================================
+FR="$REPO/bin/priest-final-review"
+
+# The step must live INSIDE 2h. Written as a Phase-3 step it becomes "do it at the
+# end", which is how telemetry became never — the reason Phase 3 had to be made to
+# offer `priest-send` at all.
+has 'priest-final-review' "$BLOCK" "2h records the verdict, in the step where the verdict exists"
+hasre 'delivers|shortfall|unsure' "$FLAT" "2h names the closed vocabulary rather than leaving the wording open"
+hasre "reviewer's answer|from the reviewer" "$FLAT" \
+      "2h records the reviewer's answer, not the dispatcher's reading of it (R24)"
+
+if [ -f "$FR" ]; then
+  ok "bin/priest-final-review exists"
+  if [ -x "$FR" ]; then ok "and is executable"; else bad "priest-final-review is not executable"; fi
+
+  if command -v jq >/dev/null 2>&1; then
+    T3="$(mktemp -d)"
+    export PRIEST_FINAL_REVIEW_LOG="$T3/final-review.jsonl"
+
+    # An out-of-vocabulary verdict is REFUSED and nothing is written. A store that
+    # accepts an unreadable value has moved the failure from one write to every
+    # future read — which is precisely the free-text flag this replaces.
+    if "$FR" --repo "$REPO" --run fix/vocab --verdict maybe-ish >/dev/null 2>&1; then
+      bad "an out-of-vocabulary verdict was accepted"
+    else
+      ok "an out-of-vocabulary verdict is refused"
+      if [ ! -s "$PRIEST_FINAL_REVIEW_LOG" ]; then ok "and nothing was appended on the refusal"
+      else bad "the refused verdict still wrote a row"; fi
+    fi
+
+    "$FR" --repo "$REPO" --run fix/one --verdict shortfall --note n >/dev/null 2>&1
+    if [ "$("$FR" --repo "$REPO" --run fix/one --show --json 2>/dev/null | jq -r '.verdict')" = "shortfall" ]; then
+      ok "a recorded verdict reads back"
+    else bad "a recorded verdict did not read back"; fi
+
+    # One row per run: the review runs once per run, so a second verdict is either
+    # a re-review or a mistake and the two must not be indistinguishable.
+    if "$FR" --repo "$REPO" --run fix/one --verdict delivers >/dev/null 2>&1; then
+      bad "a second verdict for one run was accepted without --replace"
+    else ok "a second verdict needs --replace, so a re-review is explicit"; fi
+
+    # --replace supersedes by APPENDING, and the reader takes the last. `first`
+    # would ship a retracted verdict; double-counting would inflate the n.
+    "$FR" --repo "$REPO" --run fix/one --verdict delivers --replace >/dev/null 2>&1
+    if [ "$("$FR" --repo "$REPO" --run fix/one --show --json 2>/dev/null | jq -r '.verdict')" = "delivers" ]; then
+      ok "--replace supersedes: the newest row wins"
+    else bad "--replace did not supersede"; fi
+    if [ "$("$FR" --tally --json 2>/dev/null | jq -r '.n')" = "1" ]; then
+      ok "and the superseded row is not counted twice"
+    else bad "--replace double-counted the run"; fi
+
+    # R8 on the tally, printed as a refusal rather than an omission.
+    OUT4="$("$FR" --tally 2>&1)"
+    has   'not reported' "$OUT4" "R8: below n=5 the Q3 rate is a printed refusal"
+    hasnt '%'            "$OUT4" "R8: and no percentage appears anywhere in that output"
+
+    # n=0 is the honest baseline for a store nobody has written to, and it is NOT a
+    # zero rate: 0% would claim every review found the diff delivered.
+    export PRIEST_FINAL_REVIEW_LOG="$T3/empty.jsonl"
+    OUT0="$("$FR" --tally 2>&1)"
+    has 'not reported' "$OUT0" "an empty store reports no rate"
+    hasre 'corpus is empty|not a zero rate' "$OUT0" \
+          "and says the corpus is empty rather than implying a measured zero"
+    if [ "$("$FR" --tally --json 2>/dev/null | jq -r '.rate')" = "null" ]; then
+      ok "json: the suppressed rate is null, never 0"
+    else bad "json: an empty store emitted a numeric rate"; fi
+
+    # Five verdicts, one shortfall: the rate becomes reportable, and `unsure` is
+    # folded into neither side.
+    export PRIEST_FINAL_REVIEW_LOG="$T3/five.jsonl"
+    for i in 1 2 3; do "$FR" --repo "$REPO" --run "fix/d$i" --verdict delivers >/dev/null 2>&1; done
+    "$FR" --repo "$REPO" --run fix/s1 --verdict shortfall >/dev/null 2>&1
+    "$FR" --repo "$REPO" --run fix/u1 --verdict unsure    >/dev/null 2>&1
+    J5="$("$FR" --tally --json 2>/dev/null)"
+    if [ "$(jq -r '.n' <<<"$J5")" = "5" ] && [ "$(jq -r '.shortfall' <<<"$J5")" = "1" ] \
+       && [ "$(jq -r '.unsure' <<<"$J5")" = "1" ] && [ "$(jq -r '.rate_reported' <<<"$J5")" = "true" ]; then
+      ok "at n=5 the rate is reported, and unsure is counted separately from both sides"
+    else bad "the n=5 boundary did not report: $(jq -c '{n,delivers,shortfall,unsure,rate_reported}' <<<"$J5")"; fi
+    if [ "$(jq -r '.rate' <<<"$J5")" = "0.2" ]; then
+      ok "Q3 is shortfall over verdicts — unsure is in the denominator, not the numerator"
+    else bad "Q3's arithmetic folded unsure into a side: rate=$(jq -r '.rate' <<<"$J5")"; fi
+
+    unset PRIEST_FINAL_REVIEW_LOG
+    rm -rf "$T3"
+  else
+    printf 'skip  jq not installed — store behaviour not exercised\n'
+  fi
+else
+  bad "bin/priest-final-review missing — 2h has nothing to record the verdict with"
+fi
+
+# The envelope must read the store, or a verdict recorded at 2h never reaches the
+# dashboard and the tally is the only place it exists.
+SEND="$REPO/bin/priest-send"
+if [ -f "$SEND" ]; then
+  SENDSRC="$(cat "$SEND")"
+  has   'FINAL_REVIEW_LOG' "$SENDSRC" "priest-send reads the verdict store"
+  hasre 'flag still wins|flag STILL WINS' "$SENDSRC" \
+        "and the flag still wins over the store, so a deliberate override is honoured"
+else
+  bad "bin/priest-send missing"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

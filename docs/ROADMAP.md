@@ -146,8 +146,28 @@ four surviving signals (§2.2), the control group (§3), and the cohort definiti
 | **A0** — capture: `priest-decide` at **every** surface, escalations included, `--verdict` and `--cause` required; `priest-analyze` reports the miss as a number | *Exit:* H0a **and** H0b ≥ 95% over three dispatched runs — both, because one being high is how a half-captured corpus looks complete | no |
 | **A1** — free autonomy: the §5.2 read ladder, the normalised dimension vocabulary with escalating fall-through, a blind-spot ledger so each future one is a work item rather than a mood | **BUILT.** *Exit as written:* "the three fail-open runs escalate; H1 rises above 95% or the ladder is wrong." *Exit as measured:* **five bare-required runs escalate** (not three — that count was a 33-run reading and the frozen corpus is 60), and **H1 for the disclaimer field is 52/52 = 100%**, up from 47/52 = 90.3%. See [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1 | no |
 | **A2** — cheap autonomy: audit which **reversible** surfaces still resolve to `ask` (`push` alone is one gate per run on 28 of 36). **No new policy key for any irreversible surface, ever.** | *Exit:* A1 is a real number | no |
-| **A3** — the quality instrument: Q1 content-addressed from git, Q3 from the G7 verdict already produced, Q4 from `dimensions[]`; backfill over the corpus | *Exit:* Q1 reproduces the `cdc` cluster (**R21** — "the command ran without error" is not validation); Q1/Q3/Q4 have baselines with named samples | no |
+| **A3** — the quality instrument: Q1 content-addressed from git, Q3 from the G7 verdict already produced, Q4 from `dimensions[]`; backfill over the corpus | **BUILT.** *Exit as written:* "Q1 reproduces the `cdc` cluster (**R21**); Q1/Q3/Q4 have baselines with named samples." *Exit as measured:* Q1 **16/45 = 35%**, Q4 **10/45 = 22%** with readability **45/59**, Q3 **n=0** — see below | no |
 | **A4** — promotion with the hold-out: `policy/gate-matrix.json`, versioned, per-cell route + hold-out fraction; every change records the n, the agreement and the ΔQ that justified it; demotion automatic | *Entry:* Step 1's criterion met **and**, for the cell in question, grade ≤ G1 · Q baseline exists · feedback latency < review interval · hold-out wired. Never a whole column at once | **yes** |
+
+**A3's exit is met, and Q3's baseline is a zero sample rather than a zero rate.**
+Two of the three readings were already latent in data nobody had queried, and the
+third had no data at all — which is the distinction the exit criterion is easy to
+blur. Q1 needed no detector change: `bin/priest-rework` already reproduces the
+`cdc` disqualification on real state (`not-landed`, 0 measurable, and the report
+names that cluster as §2.2's validation target itself), so its slice was recording
+the baseline with its sample. Q4 needed a reading built on a field the classifier
+already normalises — `10/45 measurable = 22%`, with a **published readability rate
+of 45/59** because seven runs declare a risk that cannot be decomposed and seven
+more wrote nothing, and neither may be counted clean. Q3 needed a **store**: the
+verdict had only ever existed as a free-text argument to `priest-send`, so the
+baseline is `n=0` and the tally says the corpus is empty rather than printing `0%`.
+That is the same supply problem the sequencing note below describes for labels, in
+a second place: the instrument is built, and only dispatched runs fill it.
+
+One defect worth recording because a test caught it and prose would not have: the
+first version of `priest-void-floor` applied the n≥5 refusal to the Q4 rate and
+then printed a `100%` readability figure one line above it, on a three-run corpus.
+A rate is a rate — **R8** binds both.
 
 **A1's two numbers are not the same number, and the smaller one is the honest
 headline.** Closing the disclaimer blind spot made **5** runs decomposable and

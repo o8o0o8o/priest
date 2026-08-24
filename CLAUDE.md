@@ -60,6 +60,29 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `bin/priest-rework` reads **Q1** — did a later change modify the lines a run added.
   Content-addressed via blame of the parent, so file overlap is never mistaken for
   rework (**R48**). The independent quality signal the process readings need.
+  Baseline **16/45 = 35%** of runs that landed, 17 of 62 not measurable.
+- `bin/priest-final-review` records and tallies **Q3** — the G7 negative rate. A
+  **third** store (`final-review.jsonl`), not a field on either existing one: a
+  verdict formed after reading the finished diff is hindsight, which is what
+  `decisions.jsonl` is valuable for not holding (**R28**), and `priest-retro`
+  refuses a row with no cause (**R41**), so a verdict riding there would be lost
+  whenever the cause was. The vocabulary is **closed** — `delivers` / `shortfall` /
+  `unsure` — and an out-of-vocabulary verdict is refused rather than stored, because
+  the free-text flag it replaces is exactly why Q3 could not be counted. Baseline
+  **n=0**: the instrument exists and its corpus is empty, which is reported as such
+  and never as `0%`.
+- `bin/priest-void-floor` reads **Q4** — the runs whose gates *could not have
+  failed*. Its population is **closed**: `decomposable · undecomposable · clean ·
+  no-entry` must sum to the runs seen, and the reading asserts it, because a rate
+  over an unstated population is where a dropped run hides. Baseline **10/45
+  measurable = 22%** with a published readability rate of **45/59** (**R39**). The
+  plugin-specific half lives in `adapters/auto-task/void-floor.jq`, which carries a
+  second copy of the classifier's dimension vocabulary — a deliberate copy, because
+  `classify.jq` is a jq *program* and giving it an `include` would make `-L`
+  mandatory at 38 call sites. `tests/void-floor.test.sh` binds the two tables, and
+  self-checks that its own extraction is non-empty first: a drift test whose
+  extraction has stopped matching compares empty against empty and reports
+  agreement it never checked. **Revisit trigger: a third consumer of the table.**
 - `bin/priest-prior-art` reads what earlier runs already **parked** about the files you
   are about to touch — 423 followups across the corpus, 0 reads before this. Its output
   reaches a run through the plugin's own Phase 1 or through you, **never** through
@@ -70,7 +93,7 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
   because a narrated count is a different measurement (`RETROSPECTIVE.md` §7.1). Refuses a
   row with no cause (**R41**) and a context gap with no quoted finding (**R42**); the quote
   stays local and only the gap ids reach `priest-send`'s envelope.
-- `bash tests/run-all.sh` — 1003 assertions across 18 suites, plus the contract drift check.
+- `bash tests/run-all.sh` — 1117 assertions across 19 suites, plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

@@ -141,5 +141,39 @@ expected='bash "$plugin/hooks/auto-task-resume-list.sh"'
 if [ "$execs" = "$expected" ]; then ok "executes exactly one plugin script, the read-only enumerator"
 else bad "plugin scripts executed changed: ${execs:-none}"; fi
 
+# --- 6. every command in bin/ is covered by this sweep --------------------
+# The assertions above are content sweeps over `tracked_code`, so a new command is
+# covered the moment it is tracked — and INVISIBLE while it is untracked. This
+# file's own header records that trap ("it passed while untracked and failed on the
+# commit that added it"), and a sweep that silently skips the newest command is the
+# shape of the problem: the guard would keep passing while the thing it guards grows.
+#
+# So the sweep now asserts its own coverage. Every executable in bin/ must be a
+# tracked path, which is the precondition every check above depends on.
+for cmd in "$REPO"/bin/priest-*; do
+  [ -f "$cmd" ] || continue
+  name="bin/$(basename "$cmd")"
+  if tracked | grep -qxF "$name"; then
+    ok "$name is tracked, so the content sweeps above actually see it"
+  else
+    bad "$name is UNTRACKED — every assertion in this file skips it silently"
+  fi
+done
+
+# The two Q4/Q3 reading commands are named explicitly, not just swept. They were
+# added after this file was written, and a named assertion is what proves the sweep
+# was extended deliberately rather than merely happening to glob them.
+for cmd in priest-final-review priest-void-floor; do
+  f="$REPO/bin/$cmd"
+  if [ ! -f "$f" ]; then bad "$cmd is missing from bin/"; continue; fi
+  # Registered nowhere: it must not appear in any config-shaped tracked file.
+  reg="$(tracked | grep -E '\.(json|toml|ya?ml)$' | while read -r p; do
+           grep -lF "$cmd" "$REPO/$p" 2>/dev/null; done || true)"
+  if [ -z "$reg" ]; then ok "$cmd is named in no config file — nothing can invoke it but a human"
+  else bad "$cmd appears in a config file: $reg"; fi
+  if [ -x "$f" ]; then ok "$cmd is executable, so install.sh needs no special case"
+  else bad "$cmd is not executable"; fi
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

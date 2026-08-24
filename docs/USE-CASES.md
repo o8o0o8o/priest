@@ -441,11 +441,79 @@ it is reported `null`.
 
 | # | Metric | Definition | Today |
 |---|---|---|---|
-| **Q1** | **Rework rate** | runs whose added lines a later change modified | **built** — `bin/priest-rework`. First reading **11/33 = 33%** of runs that landed; 21 of 54 not measurable (never landed). Latency observed 0–8.7 days, median 3.75 |
+| **Q1** | **Rework rate** | runs whose added lines a later change modified | **built** — `bin/priest-rework`. **16/45 = 35%** of runs that landed; 17 of 62 not measurable (never landed). Latency observed 0–12.1 days, median 4. Sample named below |
 | **Q2** | **Reversal rate** | changes-requested / merge-gate rejection / revert ÷ landed runs | unmeasured |
-| **Q3** | **G7 negative rate** | final reviews finding the diff does not deliver the ask | unmeasured — the review is built, the tally is not |
-| **Q4** | **Void-floor rate** | runs with `test-coverage = 2` ÷ runs | 7 of 33 = **21%** |
+| **Q3** | **G7 negative rate** | final reviews finding the diff does not deliver the ask | **built** — `bin/priest-final-review --tally`. Baseline **n=0**: no verdict has ever been persisted. Not `0%` — see below |
+| **Q4** | **Void-floor rate** | runs with `test-coverage = 2` ÷ runs | **built** — `bin/priest-void-floor`. **10/45 measurable = 22%**, readability **45/59 = 76%**. Sample named below |
 | **ΔQ** | **The constraint itself** | Q(auto) − Q(hold-out), per cell | requires §3 |
+
+**The three baselines, with the samples they rest on (R40 — a promotion with no
+recorded n is reverted, not debated).** All three are commands now, so the numbers
+below are reproducible rather than recalled. The clones are labelled `repo-A…L`
+here: the readings are taken over real client checkouts, and the clone's name is
+not the measurement.
+
+**Q1 — 16/45 = 35%**, over the 12 clones the frozen corpus index names, 62 runs
+seen. Resolved by `direct` ×22, `squash` ×14, `merge` ×9. The earlier reading of
+11/33 stands as what it was — a smaller clone set — and the two are not a trend
+(**R12**); the rate moved 33% → 35% while the denominator grew by 12, which is what
+a stable rate looks like on a growing sample.
+
+*Validated by reproducing the `cdc` cluster, which is the one case §2.2 named and
+then disqualified — and that disqualification is the validation, not an obstacle to
+it.* Run against `fix/cdc-gap-event-handling` the detector reports `rework rate :
+n/a — no run has landed on a default branch`, `1 run(s) seen, 0 measurable`,
+`not-landed (no-landed-commit)`, and its own `NOT CHECKED` section names the case:
+*"Unmerged parallel branches touching one file are the case USE-CASES 2.2 named as
+the validation target, and by its own separator they are not rework."* That agrees
+with §2.2's correction above — the four `cdc` branches share one merge-base, none is
+an ancestor of another, none is merged — so the detector declines exactly the
+example a file-overlap detector would have confirmed and been believed on.
+
+This is **R21** discharged rather than asserted: the rule requires a detector be
+validated against a real run's state before it is trusted, and its sharpened form
+says *"the command ran without error" is not validation* — the reading above is a
+real value out of a real state file with the number seen. R21 exists because four
+detectors passed their fixtures while reading a field that could not answer the
+question; a fixture asserting the same wrong path the reader used proves nothing.
+
+*The mechanical-file caveat §2.2 predicted is now visible in the data, and it
+dominates.* The four most-reworked files are all bookkeeping: `release-notes.json`
+(6×), `marketplace.json` (5×), `plugin.json` (5×) and `README.md` (5×) — 21 of the
+42 file-level hits, all in `auto-task-plugin`, all rewritten near their last edit by
+every release. Strip them and the signal is a long tail of single hits. No filename
+filter is applied, because deciding which files are mechanical is a judgment; the
+report leads with the file so the pattern stays legible instead. Two of ours are in
+that tail on their own merits — `bin/priest-send` and `skills/priest/SKILL.md`, each
+reworked once.
+
+**Q3 — n=0, and this is the honest baseline rather than a shortfall of one.** The
+instrument exists and its corpus is empty: before `bin/priest-final-review` the
+verdict reached only `priest-send --final-review` as a free-text argument, so
+nothing was ever stored and there is no history to backfill. The tally prints
+`not reported` and says the corpus is empty. **It deliberately does not print
+`0%`** — zero would claim every review found the diff delivered, which is a
+measured negative asserted from an absence, the substitution **R9**/**R11** forbid.
+The first real reading arrives one dispatched run at a time, exactly as `--stats`
+does for the labelling corpus, and for the same reason: only a driven run produces
+the row.
+
+**Q4 — 10/45 measurable = 22%**, over the frozen 60-run corpus (`20260821T053555Z`),
+59 runs after collapsing the one branch that owns several state files. The closed
+population is `decomposable 25 · undecomposable 7 · clean 20 · no-entry 7 = 59`.
+Readability **45/59 = 76%**, published because a Q4 rate over a partly unreadable
+population is a different claim from the same rate over a readable one (**R39**).
+The ten void-floor runs are named in the command's own output; five carry
+`test-coverage` alone and five pair it with `external-integration`,
+`production-blast` or `reversibility` — so half of the void-floor cell is also
+disqualified from promotion on a second axis (§5.3's G2 and G3).
+
+*This supersedes the hand sweep, and agrees with it.* §6.2 previously carried
+`7 of 33 = 21%` from a one-off jq pass; the command reads 22% on a larger and
+differently-scoped sample. The agreement is worth stating because the two
+denominators are not the same quantity: the hand sweep divided by *runs*, the
+command divides by *measurable* runs and counts the other 14 rather than reading
+them as clean.
 
 ### 6.3 Instrument health — whether any of the above exists
 

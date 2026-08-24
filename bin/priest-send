@@ -31,6 +31,11 @@
 #   priest-send --dry-run                print the payload; send nothing
 #   priest-send --decisions-only         skip run envelopes
 #   priest-send --retro-log <path>       read 2i rows from there (default retro.jsonl)
+#   priest-send --final-review-log <p>   read G7 verdicts from there (default
+#                                        final-review.jsonl)
+#
+#   The G7 verdict is read from that store when no --final-review flag is passed;
+#   the flag still wins when given. bin/priest-final-review is what writes it.
 #
 #   priest-send --repo <c> --run <br> --final-review <verdict> [--final-review-note <text>]
 #   priest-send --repo <c> --run <br> --run-verdict <good|mixed|wrong> [--run-verdict-reason <text>]
@@ -72,6 +77,8 @@ LOG="$(priest_repo_root)/decisions.jsonl"
 # whatever the sender happened to type instead of what the run recorded.
 RETRO_LOG="$(priest_repo_root)/retro.jsonl"
 [ -n "${PRIEST_RETRO_LOG:-}" ] && RETRO_LOG="$PRIEST_RETRO_LOG"
+FINAL_REVIEW_LOG="$(priest_repo_root)/final-review.jsonl"
+[ -n "${PRIEST_FINAL_REVIEW_LOG:-}" ] && FINAL_REVIEW_LOG="$PRIEST_FINAL_REVIEW_LOG"
 
 REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0
 ENDPOINT="${PRIEST_TELEMETRY_ENDPOINT:-}"
@@ -88,6 +95,7 @@ while [ $# -gt 0 ]; do
     --run) shift; RUN="${1:-}" ;;
     --log) shift; LOG="${1:-}" ;;
     --retro-log) shift; RETRO_LOG="${1:-}" ;;
+    --final-review-log) shift; FINAL_REVIEW_LOG="${1:-}" ;;
     --endpoint) shift; ENDPOINT="${1:-}" ;;
     --token) shift; TOKEN="${1:-}" ;;
     --project) shift; PROJECT="${1:-}" ;;
@@ -262,11 +270,37 @@ run_envelope() { # <repo> <state_path>
       | if . == null then null else del(.context_gap_evidence) end' 2>/dev/null)"
   [ -n "$retro" ] || retro='null'
 
+  # The G7 verdict, read from its own store when no flag was passed.
+  #
+  # The flag STILL WINS when given — a human typing `--final-review` at send time
+  # is stating something deliberately, and a stored row must not override it. The
+  # store is the fallback, and it exists because the flag alone made Q3
+  # uncountable: a verdict that lives only in an argument reaches one envelope and
+  # is then gone, so a run that was never sent contributed nothing and no two runs
+  # were guaranteed to use the same word (USE-CASES 6.2, "the review is built, the
+  # tally is not").
+  #
+  # `| last` for the same reason the retro read uses it: --replace supersedes by
+  # appending, so `first` would ship a retracted verdict.
+  local fr_row fr_verdict fr_note
+  fr_verdict="$FINAL_REVIEW"; fr_note="$FINAL_REVIEW_NOTE"
+  if [ -z "$fr_verdict" ]; then
+    fr_row="$(jq -R -c 'fromjson? // empty' "$FINAL_REVIEW_LOG" 2>/dev/null | jq -s -c \
+        --arg repo "$repo" --arg run "$branch" '
+        [ .[] | select(.repo == $repo and .run == $run) ] | last // null' 2>/dev/null)"
+    if [ -n "$fr_row" ] && [ "$fr_row" != "null" ]; then
+      fr_verdict="$(printf '%s' "$fr_row" | jq -r '.verdict // ""')"
+      # Only inherit the stored note alongside a stored verdict. A note without
+      # its verdict would attach the store's prose to a flag-supplied outcome.
+      [ -z "$fr_note" ] && fr_note="$(printf '%s' "$fr_row" | jq -r '.note // ""')"
+    fi
+  fi
+
   jq -c -L "$ADAPTER_DIR" \
     --arg repo "$repo" --arg at "$at" --arg adapter auto-task \
     --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
     --argjson log "$logfacts" --argjson retro "$retro" \
-    --arg fr "$FINAL_REVIEW" --arg frn "$FINAL_REVIEW_NOTE" \
+    --arg fr "$fr_verdict" --arg frn "$fr_note" \
     --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
     include "observations";
     '"$PRIEST_KNOWN_JQ"'

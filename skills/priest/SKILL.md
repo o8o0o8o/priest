@@ -663,6 +663,37 @@ derived from what the run already recorded (§7.1: "The arithmetic is already
 collected… nothing new should be built"), and a narrated count is a different
 measurement wearing the same name. `bin/priest-retro` computes them.
 
+**Then record the verdict, before you route the surface.** One command, and it is
+what turns G7 from a pass that happens into **Q1's sibling reading** — `USE-CASES.md`
+§6.2's **Q3**, the G7 negative rate:
+
+```bash
+bin/priest-final-review --repo <clone> --run <branch> \
+  --verdict delivers|shortfall|unsure --note "<the reviewer's own one or two lines>"
+```
+
+- `delivers` — the diff delivers the ask · `shortfall` — it does not, and this is
+  Q3's numerator · `unsure` — the reviewer could not tell. The vocabulary is
+  **closed**, and an out-of-vocabulary verdict is refused rather than stored.
+- **Record it from the reviewer's answer, never from your reading of it.** 2h asks
+  the reviewer "does the diff deliver the ask" in plain language; the verdict is
+  that answer mapped to one of three words, and mapping is all you may do. The
+  moment you record `delivers` for a review that said otherwise, **R24** is broken
+  and Q3 is measuring the dispatcher's comfort.
+- **Record it whatever the surface does next**, including when a standing `push`
+  policy is about to honour itself over a `shortfall`. The review has no veto and
+  the reading has no veto either — but a shortfall the policy shipped anyway is
+  exactly the row Q3 exists to count.
+
+This step is inside 2h rather than in Phase 3 for the same reason 2f is inside the
+loop: the verdict exists **here**, and a step written as "do it at the end" became
+"never" for telemetry until Phase 3 was made to offer it. Until this command was
+built the verdict reached only `priest-send --final-review` as free text, so a run
+that was never sent contributed nothing and no two runs were guaranteed to use the
+same word — which is why §6.2 read *"unmeasured — the review is built, the tally is
+not"*. `priest-send` now reads the store when no flag is passed; the flag still
+wins.
+
 **It has no veto, and needs none.**
 
 Report it, then route the surface exactly as 2c says:
@@ -789,7 +820,12 @@ Then present, in this order:
 2. **The final review's verdict** (2h) — one or two lines, plus where the full
    text was reported. If 2h has not run by now, run it here: a terminal run that
    never hit a landing surface is the third trigger, not an exemption. Never
-   restate it more favourably than the reviewer wrote it (**R24**).
+   restate it more favourably than the reviewer wrote it (**R24**). **Confirm the
+   verdict was recorded** (2h's `priest-final-review` step); if it was not, record
+   it now from what the reviewer actually wrote, and say that it was recorded late
+   — a row stamped at Phase 3 attributes the verdict to the same run either way,
+   but a verdict reconstructed from memory is a different measurement from one
+   taken at the review.
 3. **Decided without the user** — every `dispatcher-*` entry, in plain language.
    This is the most important section. Someone approved things in their absence and
    they get to see all of it in one place. Never omitted; prints `none` when empty
@@ -801,10 +837,29 @@ Then present, in this order:
    route change and no policy key (**R43**); what it proposes is context a future
    run should be *handed*, which reaches a run only as a directive or as a change
    argued on the plugin's own merits.
-6. **Plugin-level observations** — patterns that look like a defect in the *plugin*
+6. **The quality readings** — `USE-CASES.md` §6.2's Q-signals, which are about the
+   *corpus* rather than this run and are reported here because Phase 3 is the only
+   place anyone is looking:
+
+   ```bash
+   bin/priest-final-review --tally                       # Q3 — the G7 negative rate
+   bin/priest-void-floor --repo <clone>                  # Q4 — the verification floor
+   bin/priest-rework --repo <clone>                      # Q1 — rework
+   ```
+
+   Report each with **its n beside it**, and report a refusal as a refusal: below
+   n=5 all three print `not reported` rather than a number (**R8**), and Q4
+   additionally publishes its **readability rate** so a rate over a partly
+   unreadable population is never mistaken for one over a readable one (**R39**).
+   Do not average them, do not combine them into a score, and do not read a
+   movement across two runs as a trend (**R12**). None of them gates anything: Q1
+   and Q2 arrive days-to-weeks after the decision, which is why §2.3 says they can
+   only ever gate a *policy*.
+
+7. **Plugin-level observations** — patterns that look like a defect in the *plugin*
    rather than in this task. Each names the failure it prevents (**R20**) and
    carries an own-merits label (GOALS §E). One run is a hypothesis (**R12**).
-7. **Not checked** — what this report did not examine, including what no field can
+8. **Not checked** — what this report did not examine, including what no field can
    answer (**R3**). Its absence would read as coverage. `priest-analyze` still does
    not read the diff and still says so; 2h is the pass that does, and the two
    sections are not interchangeable.

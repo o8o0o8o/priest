@@ -23,12 +23,14 @@ priest-pending --repo <clone>   # what is blocked on you right now
 priest-analyze --repo <clone>   # what happened, and what was decided without you
 priest-estimator --repo <clone> # how well each run's own cost estimate predicted itself
 priest-rework --repo <clone>    # did a later change rewrite the lines a run added (Q1)
+priest-final-review --tally     # how often a final review found the diff missed the ask (Q3)
+priest-void-floor --repo <clone>  # runs whose own gates could not have failed (Q4)
 priest-prior-art --repo <clone> --files <p>   # what earlier runs already parked about those files
 priest-retro --repo <c> --run <br> --show   # why the loop ran as long as it did (2i)
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
 priest-label --next             # label one decision blind, from the inputs priest had
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
-bash tests/run-all.sh           # 1003 assertions across 18 suites + the drift check
+bash tests/run-all.sh           # 1117 assertions across 19 suites + the drift check
 ```
 
 **It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
