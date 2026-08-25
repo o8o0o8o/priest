@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# priest-decompose — the deterministic half of the `ripper` stage.
+#
+# READ-ONLY. Reports; changes nothing, writes nothing, touches no run. A command
+# a human types, registered nowhere.
+#
+# WHAT LIVES HERE rather than in skills/ripper/SKILL.md: everything that must not
+# be left to the model that produced the split. A decomposition is the one
+# artifact in the pipeline whose errors are SILENT — each child run verifies
+# itself against its own acceptance criteria and passes, while the whole is
+# unfinished. Nothing downstream catches that, because nothing downstream is
+# holding the original ask.
+#
+# So the checks here are the ones a producer cannot be trusted to run on itself:
+#
+#   coverage      `unaddressed` non-empty REQUIRES claim=partial. A split that
+#                 lists what it missed and calls itself complete is the exact
+#                 failure above, self-reported and then overridden.
+#   tier          `heavy` is a SPLIT FAILURE, not a size. The point of ripping is
+#                 standard-size children; a heavy child means the split did not
+#                 happen, and it is reported rather than passed on.
+#   dependencies  a cycle, or an edge to a task that does not exist. A cycle
+#                 deadlocks the pipeline with no run ever eligible to start.
+#   acceptance    every task has at least one criterion, and none of them is one
+#                 of the unverifiable phrasings that read as criteria and are not.
+#
+# THE GATE IS NOT OPTIONAL AND NOT IMPLEMENTED HERE. This command NEVER approves
+# a decomposition; `--check` reports and exits, and there is deliberately no
+# `--approve`. docs/PIPELINE.md: ripper's output is always a human gate, with no
+# exception rule, because a bad split is unrecoverable downstream and there is no
+# labelled sample that would justify an exception. n=0 is not evidence of safety.
+#
+# Exit 0 = the split is well-formed (NOT approved), 2 = malformed, 1 = cannot check.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+DEC=""; BUNDLE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check)  DEC="${2:-}"; shift 2 ;;
+    --bundle) BUNDLE="${2:-}"; shift 2 ;;
+    -h|--help) usage 0 ;;
+    *) printf 'priest-decompose: unknown argument %s\n' "$1" >&2; exit 1 ;;
+  esac
+done
+[ -n "$DEC" ] || usage 1
+[ -f "$DEC" ] || priest_die "no such decomposition: $DEC"
+jq -e . "$DEC" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$DEC"; exit 2; }
+
+fail=0
+bad() { printf '  INVALID %s\n' "$*"; fail=1; }
+ok()  { printf '  ok    %s\n' "$*"; }
+note(){ printf '  note  %s\n' "$*"; }
+
+for req in schema_version task produced_at sensitivity tasks rejected coverage; do
+  jq -e "has(\"$req\")" "$DEC" >/dev/null 2>&1 || bad "missing required field: $req"
+done
+[ "$(jq -r '.schema_version' "$DEC")" = "1" ] || bad "schema_version must be 1"
+[ "$(jq '.tasks | length' "$DEC")" -gt 0 ] 2>/dev/null || bad "tasks[] is empty — that is not a decomposition"
+
+# --- coverage -----------------------------------------------------------------
+claim="$(jq -r '.coverage.claim // ""' "$DEC")"
+unadd="$(jq -r '.coverage.unaddressed // [] | length' "$DEC")"
+if [ "$claim" = "complete" ] && [ "$unadd" -gt 0 ]; then
+  bad "coverage claims complete while naming $unadd unaddressed part(s) — those cannot both be true, and downstream believes the claim"
+  jq -r '.coverage.unaddressed[]? | "          unaddressed: \(.)"' "$DEC"
+elif [ "$claim" = "partial" ]; then
+  ok "coverage is declared partial ($unadd unaddressed, named)"
+  note "a partial split is legitimate; the human at the gate decides whether the remainder is acceptable, which is why this is not a refusal"
+elif [ "$claim" = "complete" ]; then
+  ok "coverage claims complete with nothing unaddressed"
+  note "this command CANNOT verify that claim — it has the split, not the judgement. Verifying it is the gate's job (R25's shape: the claim is checkable only against the ask itself)"
+else
+  bad "coverage.claim must be complete|partial, got '${claim:-<absent>}'"
+fi
+
+# --- tier ---------------------------------------------------------------------
+# Not a preference. `heavy` reaching the adapter means the child gets the heaviest
+# loop budget AND trips the plan-gate exception clause (R27), so a failed split
+# converts directly into escalations the human then answers one by one — the work
+# ripping was supposed to remove.
+heavy="$(jq -r '[.tasks[] | select(.tier == "heavy") | .id] | join(", ")' "$DEC")"
+if [ -n "$heavy" ]; then
+  bad "tier=heavy on: $heavy — heavy is a SPLIT FAILURE, not a size. Split further or say why it cannot be split, in rejected[]"
+else
+  ok "no heavy children ($(jq -r '[.tasks[].tier] | group_by(.) | map("\(length)×\(.[0])") | join(", ")' "$DEC"))"
+fi
+
+# --- acceptance ---------------------------------------------------------------
+noac="$(jq -r '[.tasks[] | select((.acceptance // []) | length == 0) | .id] | join(", ")' "$DEC")"
+[ -z "$noac" ] || bad "tasks with no acceptance criteria: $noac"
+# Phrasings that occupy the slot without being verifiable. A child run treats
+# these as its contract and passes trivially.
+vague="$(jq -r '
+  [ .tasks[] | . as $t | (.acceptance // [])[]
+    | select(test("(?i)^\\s*(works|works correctly|is correct|no (issues|bugs|regressions)|as expected|properly|looks good|is clean|handles? (it|errors) (well|properly))\\s*\\.?\\s*$"))
+    | "\($t.id): \(.)" ] | join("; ")' "$DEC" 2>/dev/null)"
+if [ -n "$vague" ]; then
+  bad "acceptance criteria that cannot be objectively checked: $vague"
+else
+  ok "every task carries at least one criterion, none trivially unverifiable"
+fi
+
+# --- dependencies -------------------------------------------------------------
+dangling="$(jq -r '[.tasks[].id] as $ids | [.tasks[] | . as $t | (.depends_on // [])[] as $d
+  | select(($ids | index($d)) == null) | "\($t.id)->\($d)"] | join(", ")' "$DEC")"
+[ -z "$dangling" ] || bad "depends_on names tasks that do not exist: $dangling"
+selfdep="$(jq -r '[.tasks[] | . as $t | select((($t.depends_on // []) | index($t.id)) != null) | $t.id] | join(", ")' "$DEC")"
+[ -z "$selfdep" ] || bad "tasks depending on themselves: $selfdep"
+
+# Cycle detection by repeated removal of unblocked tasks. A cycle deadlocks the
+# pipeline outright: no child is ever eligible, and the symptom is a queue that
+# looks idle rather than an error.
+# Cycle detection by repeated removal of unblocked tasks. A cycle deadlocks the
+# pipeline outright: no child is ever eligible, and the symptom is a queue that
+# looks idle rather than an error.
+#
+# `set -o pipefail` is NOT in force here (see the top of the file), so a jq that
+# errors would print a diagnostic to stderr, yield an empty string, and be read
+# as "no cycle" — a false clean, which is what the first draft did. The exit
+# status is therefore captured and checked before the value is believed.
+cyc="$(jq -r '
+  . as $ts
+  | reduce range(0; ($ts | length)) as $_ ({done: [], left: $ts};
+      .done as $d
+      | ([ .left[] | select(((.depends_on // []) - $d) | length == 0) | .id ]) as $ready
+      | if ($ready | length) == 0 then .
+        else {done: ($d + $ready),
+              left: [ .left[] | . as $t | select(($ready | index($t.id)) == null) ]}
+        end)
+  | [.left[].id] | join(", ")' <<< "$(jq -c '.tasks' "$DEC")" 2>&1)"
+cyc_rc=$?
+if [ "$cyc_rc" -ne 0 ]; then
+  bad "the cycle check itself failed to run ($cyc) — treated as a failure, never as 'no cycle'"
+  cyc=""
+elif [ -n "$cyc" ]; then
+  bad "dependency cycle among: $cyc — no task in it is ever eligible to start"
+else
+  ok "dependency graph is acyclic and fully resolved"
+fi
+
+# --- provenance into the bundle -----------------------------------------------
+if [ -n "$BUNDLE" ]; then
+  if [ ! -f "$BUNDLE" ]; then
+    bad "--bundle given but not found: $BUNDLE"
+  else
+    missing="$(jq -r --slurpfile b "$BUNDLE" '
+      ([$b[0].findings[]?.id] // []) as $ids
+      | [ .tasks[] | . as $t | (.context_refs // [])[] as $r
+          | select(($ids | index($r)) == null) | "\($t.id)->\($r)" ] | join(", ")' "$DEC" 2>/dev/null)"
+    [ -z "$missing" ] || bad "context_refs cite findings absent from the bundle: $missing"
+    bs="$(jq -r '.sensitivity // ""' "$BUNDLE")"; ds="$(jq -r '.sensitivity // ""' "$DEC")"
+    if [ -n "$bs" ] && [ "$bs" != "$ds" ]; then
+      bad "sensitivity is '$ds' but the bundle it derives from is '$bs' — inherited, never recomputed (docs/PIPELINE.md)"
+    else
+      ok "sensitivity inherited correctly from the bundle ($ds)"
+    fi
+  fi
+fi
+
+printf '\n'
+if [ "$fail" -eq 0 ]; then
+  printf 'WELL-FORMED — %s task(s). THIS IS NOT AN APPROVAL.\n' "$(jq '.tasks|length' "$DEC")"
+  printf 'Every check above is structural. Whether this split is the RIGHT split is a\n'
+  printf 'judgement about the original ask, and docs/PIPELINE.md makes that a human\n'
+  printf 'gate with no exception rule. There is no --approve flag, on purpose.\n'
+  exit 0
+fi
+printf 'MALFORMED — fix the INVALID lines above. The gate is downstream of this,\n'
+printf 'not a substitute for it: a human should not be asked to eyeball a split\n'
+printf 'that does not yet parse as one.\n'
+exit 2

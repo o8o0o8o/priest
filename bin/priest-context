@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# priest-context — the deterministic half of the `lurker` stage.
+#
+# READ-ONLY. Reports; changes nothing, writes nothing outside the bundle path it
+# is given, touches no run. A command a human types, registered nowhere.
+#
+# WHAT THIS IS AND IS NOT. `lurker` reads sources priest cannot re-read — Slack,
+# Jira, Asana, a repo's own history — and the reading itself is a model's job, so
+# it lives in skills/lurker/SKILL.md. What lives HERE is everything that must not
+# be left to a model's discretion:
+#
+#   --profiles          which scopes exist, and what each may reach
+#   --sources           which of them are configured on this machine RIGHT NOW,
+#                       so an unconfigured source reports `unconfigured` instead
+#                       of silently contributing nothing
+#   --validate          the bundle matches lib/schema/context-bundle.schema.json
+#   --require-profile   the structural guard against cross-profile contamination
+#
+# THE GUARD IS THE POINT. Multi-account support is an authorisation problem, not
+# a configuration one: the failure mode is not "I forgot to set a token", it is
+# reading client B's tickets into client A's task and never noticing, because the
+# result is plausible either way. Careful prompting does not prevent that. A
+# bundle that records the profile it was gathered under, and a consumer that
+# refuses a mismatch, does.
+#
+# WHY THE BUNDLE IS NOT IN THE REPO. It is the most identified artifact this
+# project touches — other people's message text, ticket titles, names. See
+# docs/PIPELINE.md, Sensitivity. `.priest/` is gitignored; the default lives
+# beside the frozen corpus, which is outside every repo for the same reason.
+#
+# Exit 0 = ok, 2 = invalid bundle, 3 = profile mismatch, 1 = could not check.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+PROFILE_DIR="${PRIEST_PROFILE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/profiles}"
+SCHEMA="$HERE/../lib/schema/context-bundle.schema.json"
+
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+MODE=""; BUNDLE=""; WANT_PROFILE=""; REPO=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --profiles)        MODE=profiles; shift ;;
+    --sources)         MODE=sources; shift ;;
+    --validate)        MODE=validate; BUNDLE="${2:-}"; shift 2 ;;
+    --require-profile) WANT_PROFILE="${2:-}"; shift 2 ;;
+    --profile)         WANT_PROFILE="${2:-}"; shift 2 ;;
+    --repo)            REPO="${2:-}"; shift 2 ;;
+    -h|--help)         usage 0 ;;
+    *) printf 'priest-context: unknown argument %s\n' "$1" >&2; exit 1 ;;
+  esac
+done
+[ -n "$MODE" ] || usage 1
+
+# --- profiles -----------------------------------------------------------------
+# A profile is a JSON file naming a scope and the sources it may reach. It lives
+# outside the repo because it names accounts and workspaces, and because a
+# profile committed to git is a credential-shaped thing in a shared history.
+#
+# There is deliberately NO default profile. A stage that reads external sources
+# with no scope named is the cross-contamination failure with extra steps.
+list_profiles() {
+  [ -d "$PROFILE_DIR" ] || return 0
+  find "$PROFILE_DIR" -maxdepth 1 -name '*.json' 2>/dev/null | sort
+}
+
+if [ "$MODE" = profiles ]; then
+  n=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    name="$(basename "$f" .json)"
+    if ! jq -e . "$f" >/dev/null 2>&1; then
+      printf '  %-20s UNREADABLE (not valid JSON)\n' "$name"; n=$((n+1)); continue
+    fi
+    printf '  %-20s sources: %s\n' "$name" "$(jq -r '[.sources[]?.kind] | join(", ") // "none"' "$f")"
+    n=$((n+1))
+  done < <(list_profiles)
+  if [ "$n" -eq 0 ]; then
+    printf 'No profiles configured.\n\n'
+    printf 'A profile scopes one account/project so a bundle gathered for one\n'
+    printf 'cannot be read into another. There is no default, on purpose.\n\n'
+    printf 'Create %s/<name>.json:\n' "$PROFILE_DIR"
+    printf '  {"profile":"acme","sources":[{"id":"acme-slack","kind":"slack","workspace":"acme"}]}\n'
+  fi
+  exit 0
+fi
+
+# --- sources ------------------------------------------------------------------
+# Which sources can actually be reached from this machine. Reported per profile,
+# and `unconfigured` is a first-class answer rather than an omission: the bundle
+# schema separates `empty` (asked, found nothing — a measured negative) from
+# `unconfigured` (never asked), because reading the second as the first is how a
+# gathering stage reports a clean sweep it never performed.
+if [ "$MODE" = sources ]; then
+  # Local sources need no credentials and are always available. They are what
+  # makes lurker useful on day one with nothing configured at all.
+  printf 'local (no configuration required)\n'
+  if [ -n "$REPO" ] && [ -d "$REPO/.git" ]; then
+    printf '  %-14s %-14s %s\n' git ok "$REPO"
+  elif [ -n "$REPO" ]; then
+    printf '  %-14s %-14s %s\n' git unreachable "not a git clone: $REPO"
+  else
+    printf '  %-14s %-14s %s\n' git unconfigured "pass --repo <clone>"
+  fi
+  if [ -x "$HERE/priest-prior-art" ]; then
+    printf '  %-14s %-14s %s\n' prior-art ok "bin/priest-prior-art"
+  else
+    printf '  %-14s %-14s %s\n' prior-art unreachable "bin/priest-prior-art missing"
+  fi
+
+  printf '\nexternal (per profile)\n'
+  found=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    jq -e . "$f" >/dev/null 2>&1 || continue
+    name="$(jq -r '.profile // "?"' "$f")"
+    [ -z "$WANT_PROFILE" ] || [ "$WANT_PROFILE" = "$name" ] || continue
+    found=1
+    printf '  %s\n' "$name"
+    jq -r '.sources[]? | "    \(.kind)\t\(.id)"' "$f" | while IFS=$'\t' read -r kind id; do
+      # A source is "configured" only if the profile names it. Whether the
+      # MCP server behind it is authenticated is not knowable from here, and
+      # claiming otherwise would be the confident-wrong reading priest avoids.
+      printf '    %-12s %-14s %s\n' "$kind" declared "$id"
+    done
+  done < <(list_profiles)
+  [ "$found" -eq 1 ] || printf '  none%s\n' "${WANT_PROFILE:+ for profile '$WANT_PROFILE'}"
+  printf '\nNOTE: `declared` means the profile names it, NOT that it is authenticated.\n'
+  printf '      Auth lives in the MCP server; this command cannot see it and does\n'
+  printf '      not guess. The bundle records what each source ACTUALLY returned.\n'
+  exit 0
+fi
+
+# --- validate -----------------------------------------------------------------
+[ -n "$BUNDLE" ] || priest_die "--validate needs a bundle path"
+[ -f "$BUNDLE" ] || priest_die "no such bundle: $BUNDLE"
+jq -e . "$BUNDLE" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$BUNDLE"; exit 2; }
+
+fail=0
+say_bad() { printf '  INVALID %s\n' "$*"; fail=1; }
+
+# Structural checks, in jq rather than a JSON-schema validator: the repo depends
+# on jq already and adding ajv for two schemas would put a node toolchain on the
+# critical path of a bash dispatcher. The schema file stays the documentation of
+# record and tests/pipeline.test.sh binds the two.
+for req in schema_version profile task gathered_at sensitivity sources findings gaps; do
+  jq -e "has(\"$req\")" "$BUNDLE" >/dev/null 2>&1 || say_bad "missing required field: $req"
+done
+[ "$(jq -r '.schema_version' "$BUNDLE")" = "1" ] || say_bad "schema_version must be 1"
+jq -e '.profile | test("^[a-z0-9][a-z0-9-]{0,63}$")' "$BUNDLE" >/dev/null 2>&1 \
+  || say_bad "profile is missing or not a slug"
+jq -e '.sensitivity | IN("identified","local-only")' "$BUNDLE" >/dev/null 2>&1 \
+  || say_bad "sensitivity must be identified|local-only"
+
+# Provenance (obligation 3). A finding whose source_id names no declared source
+# is unattributable — it cannot be checked, and cannot be withdrawn when the
+# source turns out to be wrong.
+orphans="$(jq -r '[.sources[]?.id] as $s | [.findings[]? | select((.source_id // "") as $x | ($s | index($x)) | not) | .id] | join(", ")' "$BUNDLE" 2>/dev/null)"
+[ -z "$orphans" ] || say_bad "findings cite sources that are not declared: $orphans"
+noprov="$(jq -r '[.findings[]? | select((.provenance // "") == "") | .id] | join(", ")' "$BUNDLE" 2>/dev/null)"
+[ -z "$noprov" ] || say_bad "findings with no provenance: $noprov"
+
+# The completeness trap. Both lists empty claims a full read that found nothing
+# AND had nothing it could not establish — almost always an unreported failure.
+if [ "$(jq '(.findings|length) + (.gaps|length)' "$BUNDLE")" = "0" ]; then
+  say_bad "no findings AND no gaps — that claims a complete read that learned nothing; name the gap"
+fi
+
+# Sensitivity must match content, not intent. A bundle carrying a non-local
+# source is identified whatever its author typed.
+if [ "$(jq -r '.sensitivity' "$BUNDLE")" = "local-only" ]; then
+  ext="$(jq -r '[.sources[]? | select(.kind | IN("git","prior-art","file") | not) | .kind] | unique | join(", ")' "$BUNDLE")"
+  [ -z "$ext" ] || say_bad "sensitivity is local-only but external sources are present: $ext"
+fi
+
+# --- the cross-profile guard --------------------------------------------------
+# Deliberately checked AFTER validity and reported with its own exit code: "this
+# bundle is malformed" and "this bundle belongs to someone else" need different
+# responses, and collapsing them into one non-zero hides the second.
+if [ -n "$WANT_PROFILE" ]; then
+  got="$(jq -r '.profile // ""' "$BUNDLE")"
+  if [ "$got" != "$WANT_PROFILE" ]; then
+    printf '  REFUSED bundle profile is "%s", caller requires "%s"\n' "$got" "$WANT_PROFILE"
+    printf '\nPROFILE MISMATCH — this bundle was gathered under a different scope.\n'
+    printf 'Reading it into this task is the cross-contamination the profile exists\n'
+    printf 'to prevent. Re-gather under "%s" rather than overriding this.\n' "$WANT_PROFILE"
+    exit 3
+  fi
+  printf '  ok    profile "%s" matches\n' "$got"
+fi
+
+if [ "$fail" -eq 0 ]; then
+  printf '  ok    bundle is valid (%s findings, %s gaps, %s sources)\n' \
+    "$(jq '.findings|length' "$BUNDLE")" "$(jq '.gaps|length' "$BUNDLE")" "$(jq '.sources|length' "$BUNDLE")"
+  # Absence-vs-negative, reported rather than assumed.
+  unread="$(jq -r '[.sources[]? | select(.status | IN("unconfigured","unreachable","denied")) | "\(.id)(\(.status))"] | join(", ")' "$BUNDLE")"
+  [ -z "$unread" ] || printf '  note  sources that were NOT read, so their silence is not evidence: %s\n' "$unread"
+  exit 0
+fi
+printf '\nBUNDLE REJECTED.\n'
+exit 2

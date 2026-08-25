@@ -32,12 +32,18 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-decide priest-pending priest-analyze priest-estimator priest-rework priest-prior-art priest-retro priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release)
+CMDS=(priest-shadow priest-decide priest-pending priest-analyze priest-estimator priest-rework priest-prior-art priest-retro priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release priest-context priest-decompose)
+# SKILLS are the user-typed entry points. `priest` is the dispatcher; `lurker` and
+# `ripper` are the two optional pipeline stages (docs/PIPELINE.md). Linking a skill
+# does NOT make it ambient — a skill runs only when a human types its name, which
+# is exactly the distinction the note below draws and the reason all three may be
+# installed without breaking "priest never runs except when a human runs it".
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
 # enforces: skills are user-invoked, hooks fire on their own. We install the former
 # and never the latter.
+SKILLS=(priest lurker ripper)
 SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
@@ -114,11 +120,13 @@ if [ "$MODE" = "uninstall" ]; then
     elif [ -e "$t" ]; then warn "$c exists but is not ours — left alone"
     fi
   done
-  if [ -L "$SKILL_DIR/priest" ] && [ "$(readlink "$SKILL_DIR/priest")" = "$SELF/skills/priest" ]; then
-    rm -f "$SKILL_DIR/priest"; ok "removed the /priest skill"; n=$((n+1))
-  elif [ -e "$SKILL_DIR/priest" ]; then
-    warn "$SKILL_DIR/priest exists but is not ours — left alone"
-  fi
+  for sk in "${SKILLS[@]}"; do
+    if [ -L "$SKILL_DIR/$sk" ] && [ "$(readlink "$SKILL_DIR/$sk")" = "$SELF/skills/$sk" ]; then
+      rm -f "$SKILL_DIR/$sk"; ok "removed the /$sk skill"; n=$((n+1))
+    elif [ -e "$SKILL_DIR/$sk" ]; then
+      warn "$SKILL_DIR/$sk exists but is not ours — left alone"
+    fi
+  done
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched,"
   say "including decisions.jsonl if you had accumulated any."
@@ -138,9 +146,11 @@ if [ "$MODE" = "check" ]; then
     else say "  ---   $c not installed"
     fi
   done
-  if [ -L "$SKILL_DIR/priest" ]; then ok "/priest skill → $(readlink "$SKILL_DIR/priest")"
-  elif [ -e "$SKILL_DIR/priest" ]; then warn "$SKILL_DIR/priest present but not ours"
-  else say "  ---   /priest skill not installed"; fi
+  for sk in "${SKILLS[@]}"; do
+    if [ -L "$SKILL_DIR/$sk" ]; then ok "/$sk skill → $(readlink "$SKILL_DIR/$sk")"
+    elif [ -e "$SKILL_DIR/$sk" ]; then warn "$SKILL_DIR/$sk present but not ours"
+    else say "  ---   /$sk skill not installed"; fi
+  done
   say ""
   if command -v priest-shadow >/dev/null 2>&1; then
     ok "priest-shadow resolves on PATH: $(command -v priest-shadow)"
@@ -192,19 +202,23 @@ for c in "${CMDS[@]}"; do
   ok "$c"
 done
 
-# 4. the /priest skill — the entry point the user actually types
+# 4. the skills — the entry points the user actually types
 say ""
-say "Linking the /priest skill into $SKILL_DIR"
+say "Linking skills into $SKILL_DIR"
 mkdir -p "$SKILL_DIR" || { err "cannot create $SKILL_DIR"; exit 1; }
-if [ -e "$SKILL_DIR/priest" ] || [ -L "$SKILL_DIR/priest" ]; then
-  if [ -L "$SKILL_DIR/priest" ] && [ "$(readlink "$SKILL_DIR/priest")" = "$SELF/skills/priest" ]; then
-    rm -f "$SKILL_DIR/priest"
-  else
-    err "$SKILL_DIR/priest exists and is not ours — refusing to overwrite"; exit 1
+for sk in "${SKILLS[@]}"; do
+  [ -f "$SELF/skills/$sk/SKILL.md" ] || { err "missing skill source: skills/$sk/SKILL.md"; exit 1; }
+  if [ -e "$SKILL_DIR/$sk" ] || [ -L "$SKILL_DIR/$sk" ]; then
+    if [ -L "$SKILL_DIR/$sk" ] && [ "$(readlink "$SKILL_DIR/$sk")" = "$SELF/skills/$sk" ]; then
+      rm -f "$SKILL_DIR/$sk"
+    else
+      err "$SKILL_DIR/$sk exists and is not ours — refusing to overwrite"; exit 1
+    fi
   fi
-fi
-ln -s "$SELF/skills/priest" "$SKILL_DIR/priest" || { err "failed to link the skill"; exit 1; }
-ok "/priest available (restart Claude Code, or start a new session, to pick it up)"
+  ln -s "$SELF/skills/$sk" "$SKILL_DIR/$sk" || { err "failed to link /$sk"; exit 1; }
+  ok "/$sk available"
+done
+say "        (restart Claude Code, or start a new session, to pick them up)"
 
 # 5. PATH
 say ""

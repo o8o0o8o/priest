@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "lurker context bundle",
+  "description": "Stage obligation 2. Read-only context gathered for one task, under one profile. IDENTIFIED DATA — see docs/PIPELINE.md, Sensitivity. Never committed, never sent.",
+  "type": "object",
+  "required": ["schema_version", "profile", "task", "gathered_at", "sensitivity", "sources", "findings", "gaps"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "profile": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Which account/project scope this was gathered under. Structural guard against reading one client's context into another's task."
+    },
+    "task": { "type": "string", "minLength": 1, "description": "The task text verbatim, never a summary (R14's reason)." },
+    "gathered_at": { "type": "string", "format": "date-time" },
+    "sensitivity": {
+      "type": "string",
+      "enum": ["identified", "local-only"],
+      "description": "'identified' = third-party content present. 'local-only' = only this repo's own history. Anything else is a schema change, not a value."
+    },
+    "sources": {
+      "type": "array",
+      "description": "Every source ASKED, including those that returned nothing and those that could not be reached. A source that is silently absent is indistinguishable from one that found nothing, and only the second is evidence.",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["git", "prior-art", "slack", "jira", "asana", "notion", "file"] },
+          "status": {
+            "type": "string",
+            "enum": ["ok", "empty", "unconfigured", "unreachable", "denied"],
+            "description": "'empty' is a measured negative. 'unconfigured'/'unreachable'/'denied' are absences and must never be read as one."
+          },
+          "detail": { "type": "string" },
+          "item_count": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "description": "What was learned. Obligation 3: every finding carries provenance, so it can be checked and withdrawn.",
+      "items": {
+        "type": "object",
+        "required": ["id", "source_id", "claim", "provenance"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^f[0-9]+$" },
+          "source_id": { "type": "string", "minLength": 1 },
+          "claim": { "type": "string", "minLength": 1 },
+          "provenance": { "type": "string", "minLength": 1, "description": "Where exactly: a URL, a commit sha, a file:line, a message permalink. Not 'Slack'." },
+          "confidence": { "type": "string", "enum": ["quoted", "inferred"], "description": "'quoted' = the source says this. 'inferred' = lurker concluded it. Only 'quoted' may be handed on as fact." }
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "description": "What could NOT be established, named. An empty findings list with an empty gaps list claims a complete read; one of the two is usually a lie.",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

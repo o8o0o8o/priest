@@ -6,10 +6,35 @@
 
 ```
 skills/priest/SKILL.md        the /priest protocol — plugin-neutral
+skills/lurker/SKILL.md        stage 1 — read-only context gathering
+skills/ripper/SKILL.md        stage 2 — decomposition, always a human gate
 adapters/<name>/ADAPTER.md    the five obligations an adapter owes priest
 adapters/<name>/classify.jq   that plugin's stop → route policy
+plugins/crusher/              the vendored workflow plugin (auto-task, deprecated upstream)
 lib/, bin/                    plugin-neutral helpers and read-only diagnostics
 ```
+
+**Adapters and stages are different contracts.** An adapter is a gated workflow
+priest supervises (five obligations, `ADAPTER.md`); a stage is a bounded producer
+that runs to completion and hands on a validated artifact (four obligations,
+[`docs/PIPELINE.md`](docs/PIPELINE.md)). `crusher` is the first, `lurker` and
+`ripper` the second. Giving a stage gates would manufacture yield points that
+exist only so priest has somewhere to stand — and **no stage writes a
+`decisions.jsonl` row**, because a stage decides nothing in a human's place and
+rows that were never decisions inflate every agreement rate priest publishes.
+
+**Both stages are off by default.** `/priest <task>` with nothing requested goes
+straight to the adapter. **Ripper's output is always a human gate, with no
+exception rule** — a bad split fails *green*, since each child then verifies
+itself against its own criteria while the whole is unfinished. `bin/priest-decompose`
+ships no `--approve` flag on purpose.
+
+**A context bundle is the most identified artifact in this repo's orbit** — other
+people's message text, ticket titles, names. It is gitignored, scoped to one
+profile (`--require-profile` exits 3 on a mismatch, distinct from 2 for
+malformed), and **never reaches `priest-send`**: the envelope carries the user's
+own runs, and no consent covers third-party messages. `tests/pipeline.test.sh`
+holds that rather than this paragraph.
 
 Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design smell to watch for — it belongs in an adapter.
 

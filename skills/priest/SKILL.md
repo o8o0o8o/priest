@@ -139,6 +139,55 @@ with `--loaded`, the one actually running. **Report it and ask before proceeding
 drifted contract means the classifier may be reading a field that moved, and a
 confidently-wrong classification is worse than none.
 
+## Phase 0b — The optional stages (off by default)
+
+`lurker` and `ripper` are **stages**, not adapters: bounded producers that run to
+completion and hand on an artifact. [`docs/PIPELINE.md`](../../docs/PIPELINE.md)
+carries the contract and the reason it is a different one.
+
+**Both are off unless the user asks for them.** `/priest <task>` with nothing
+requested goes straight to Phase 1, exactly as before. This is the same property
+`CLAUDE.md` protects for priest itself — a thing nobody chose at the moment it
+acted has stopped being optional, whatever its docs say.
+
+Run a stage when the user asks for it by name, or when they ask for what it does
+("check Slack first", "this is too big, split it"). Never insert one because the
+task looks like it would benefit.
+
+### lurker — if context is wanted
+
+1. `bin/priest-context --profiles` — no profile configured and external sources
+   needed means stop and say so; there is no default profile.
+2. Invoke `skill:lurker`. It emits a bundle.
+3. `bin/priest-context --validate <bundle> --require-profile <name>`.
+   Exit 3 is a profile mismatch — re-gather, never override.
+4. The bundle informs the task description you hand to Phase 1. It does **not**
+   go into `priest-send`, is never committed, and its `inferred` findings are not
+   passed on as fact.
+
+**R45 still binds.** Prior art reaches a run through the plugin's own Phase 1 or
+through the user — never through priest's handover. A bundle is context for
+writing the task text, not a payload to inject into the workflow.
+
+### ripper — if the task is too big
+
+1. Invoke `skill:ripper` with the task verbatim, and the bundle if there is one.
+2. `bin/priest-decompose --check <decomposition> [--bundle <bundle>]`.
+   Exit 0 means **well-formed, not approved**.
+3. **Present the split to the user and wait.** This gate has no exception rule,
+   no confidence threshold and no timeout path. It is not a surface class, it is
+   not classified, and it never reaches `classify.jq` — priest does not decide it
+   at all. A bad split fails green downstream: each child passes its own
+   acceptance criteria while the whole is unfinished.
+4. On approval, each child is its own Phase 1 → Phase 2 pass, in dependency
+   order. Children with no unmet dependency may run in parallel; a child whose
+   dependency has not landed does not start.
+
+Neither stage writes a `decisions.jsonl` row. A stage decides nothing in a
+human's place, and rows that were never decisions would inflate the denominator
+of every agreement rate priest publishes — including `ROADMAP` Step 1's exit
+criterion, which would then be met by arithmetic rather than by judgment.
+
 ## Phase 1 — Hand the task over
 
 Invoke the adapter's workflow with the task, verbatim. For `auto-task`: invoke the

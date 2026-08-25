@@ -1,0 +1,71 @@
+---
+name: lurker
+description: Gather context for a task from every source you can reach — the repo's own history, prior runs, and any configured external source (Slack, Jira, Asana, Notion) — and emit one validated context bundle. Strictly read-only. Use when asked to "gather context", "what do we know about", "check Slack/Jira for", or as the first stage of a `/priest` pipeline.
+---
+
+# lurker — read everything, change nothing, attribute all of it
+
+A **stage**, not an adapter: it runs to completion and produces one artifact.
+See [`docs/PIPELINE.md`](../../docs/PIPELINE.md) for what that distinction buys.
+
+## Non-negotiables
+
+1. **Read-only, everywhere.** No message is sent, no ticket transitioned, no
+   comment posted, no file written outside the bundle. You are reading other
+   people's systems; a write is not a mistake you can apologise for afterwards.
+2. **One profile per bundle.** Never mix sources across profiles. The failure is
+   not noisy — reading client B's tickets into client A's task produces a
+   plausible bundle, and nothing downstream can tell.
+3. **Every finding carries provenance.** A URL, a permalink, a commit sha, a
+   `file:line`. Not "Slack". An unattributed claim cannot be checked and cannot
+   be withdrawn when its source turns out to be wrong.
+4. **Never guess at a source you could not read.** `unconfigured`, `unreachable`
+   and `denied` are distinct from `empty`, and only `empty` is evidence.
+5. **The bundle never enters git and never enters an envelope.** It is the most
+   identified artifact this project touches.
+
+## Procedure
+
+**1. Resolve the profile.** `bin/priest-context --profiles`. If none is
+configured and the task needs external sources, say so and stop — there is no
+default profile, deliberately. Local-only gathering needs no profile; use
+`local` as the profile name and `sensitivity: "local-only"`.
+
+**2. See what is actually reachable.** `bin/priest-context --sources --repo
+<clone> [--profile <name>]`. `declared` means the profile names a source, **not**
+that it is authenticated. You find out by asking it.
+
+**3. Read the local sources first.** They need no credentials and answer most
+questions:
+- `git log`/`git log -S` over the files the task names — who changed this, when, why.
+- `bin/priest-prior-art --repo <clone> --paths <files>` — what earlier runs
+  already **parked** about these files. 423 followups exist across the corpus
+  with 0 reads before that command; this is the cheapest context in the pipeline.
+- The repo's own docs, tests and `CLAUDE.md`.
+
+**4. Then external sources, one profile only.** For each, record what you asked
+and what came back — including nothing. Prefer quoting to summarising: mark a
+finding `quoted` only when the source says it, `inferred` when you concluded it.
+**Only `quoted` findings may be handed on as fact.**
+
+**5. Name the gaps.** What you could not establish is part of the reading. A
+bundle with findings and no gaps is claiming a complete sweep, which is almost
+never true.
+
+**6. Emit and validate.**
+
+```
+bin/priest-context --validate <bundle.json> [--require-profile <name>]
+```
+
+Write the bundle to `.priest/context/<slug>.json` (gitignored) or
+`~/.claude/priest/context/`. Exit 2 = malformed, 3 = profile mismatch. Fix rather
+than override; both refusals are about the two failure modes above.
+
+## What good looks like
+
+A bundle whose every finding names where it came from, whose `sources[]` lists
+what was asked and not just what answered, and whose `gaps[]` is honest enough
+that the reader knows what the bundle does **not** cover. A long findings list
+with an empty gaps list is a worse bundle than a short one that says what it
+could not see.

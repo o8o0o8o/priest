@@ -19,3 +19,9 @@ final-review.jsonl
 # OS / editor
 .DS_Store
 *.swp
+
+# lurker context bundles — identified third-party content (message text, ticket
+# titles, names of people who are not the user). The strongest case of the same
+# rule as the four above: docs/PIPELINE.md, Sensitivity. `.priest/` already
+# covers the default location; this names the artifact so the reason travels.
+.priest/context/
