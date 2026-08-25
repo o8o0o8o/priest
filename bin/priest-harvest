@@ -186,7 +186,7 @@ check_tail "$RAW"
 # --- identity ----------------------------------------------------------------
 # repo_key is the HASH HALF of the plugin's project_key, recomputed rather than
 # split out of it. project_key is "<basename>-<hash>" and basenames here contain
-# hyphens (auto-task-plugin, consumer-web, activehousing-com), so ${key##*-} is
+# hyphens (repo-A-plugin, repo-B-web, repo-C-com), so ${key##*-} is
 # only accidentally correct. Same value, computed the way settings.sh computes it.
 repo_key() {
   printf '%s' "$1" | shasum 2>/dev/null | awk '{print $1}' | cut -c1-12

@@ -32,8 +32,19 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 #
 # Filenames: every tracked path, minus this file (which necessarily names the
 # forbidden things).
+# `plugins/` is EXCLUDED, and the exclusion is the narrow one: it holds VENDORED
+# plugins, which ship hooks because that is what a plugin is. The invariant was
+# never "this git repo contains no hook" — it is "PRIEST registers no hook", and
+# those stopped being the same sentence when the plugin moved in-repo.
+#
+# The exclusion is only safe because of check 5 below: a vendored hook is inert
+# until something installs it, so the guard moves from "does a hook file exist"
+# to "does priest's own installer wire one up". Delete check 5 and this exclusion
+# becomes the hole it looks like.
 tracked() {
-  git -C "$REPO" ls-files 2>/dev/null | grep -v 'tests/no-silent-invocation.test.sh$'
+  git -C "$REPO" ls-files 2>/dev/null \
+    | grep -v 'tests/no-silent-invocation.test.sh$' \
+    | grep -v '^plugins/'
 }
 
 # Contents: executable and config files only. PROSE FORMATS are EXCLUDED on purpose —
@@ -177,3 +188,44 @@ done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
+
+# --- 5. priest's own installer never wires a vendored plugin's hooks ----------
+# The compensating check for the `plugins/` exclusion in `tracked()`. A vendored
+# plugin ships hooks legitimately; priest installing them on the user's behalf is
+# how an optional dispatcher acquires a trigger nobody chose. install.sh may only
+# place executables on PATH — CLAUDE.md, and it is the whole of "optional".
+hits=""
+for f in install.sh $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
+  [ -f "$REPO/$f" ] || continue
+  if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
+     | grep -E 'plugins/[a-z-]+/(hooks|settings-fragment)' >/dev/null; then
+    hits="$hits $f"
+  fi
+done
+if [ -z "$hits" ]; then ok "installer wires no vendored plugin hooks"
+else bad "vendored hook path referenced by priest's own code:$hits"; fi
+
+# TWO vendored paths may be reached, both read-only, both named explicitly so a
+# third has to argue with a test rather than slip in:
+#
+#   hooks/auto-task-resume-list.sh   the run enumerator — executed, scans and prints
+#   hooks/lib/loop-budget.sh         the tier-cap table — SOURCED for a constant,
+#                                    so the numbers cannot drift from the authority
+#                                    that enforces them (priest_tier_cap)
+#
+# Neither is a registration: nothing here puts either on a Claude Code event. The
+# distinction this check defends is executing a hook's CODE (fine, it is just a
+# script) versus wiring a hook to an EVENT (never).
+hits=""
+for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
+  [ -f "$REPO/$f" ] || continue
+  while IFS= read -r h; do
+    case "$h" in
+      *auto-task-resume-list.sh*) ;;
+      */hooks/lib) ;;   # loop-budget.sh, sourced for lb_cap_for_tier
+      *) hits="$hits $f:$h" ;;
+    esac
+  done < <(grep -oE '\$plugin/hooks/[A-Za-z0-9._-]+' "$REPO/$f" 2>/dev/null)
+done
+if [ -z "$hits" ]; then ok "only the two named read-only plugin paths are reached"
+else bad "another plugin hook is executed:$hits"; fi

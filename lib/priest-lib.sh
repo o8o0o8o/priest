@@ -150,8 +150,20 @@ priest_require() {
   [ "$missing" -eq 0 ] || exit 1
 }
 
-# Locate auto-task-plugin. A candidate counts only if it carries the read-only
+# Locate the plugin. A candidate counts only if it carries the read-only
 # enumerator — that is the single file we depend on being executable.
+#
+# `plugins/crusher` is the vendored copy and is probed FIRST: auto-task is
+# deprecated, and crusher is the implementation this repo now owns. The sibling
+# and cache candidates stay behind it so an existing checkout keeps resolving
+# while the vendored copy is still being proven, and so a run that executed under
+# the sibling can still be read by pinning PRIEST_PLUGIN_ROOT at it.
+#
+# The wire format is NOT renamed with the plugin. `.auto-task/` as the state
+# directory, `skill:auto-task-code-review` as the value of gates.code_review.tool,
+# and the `auto-task-*` hook filenames are FROZEN IDENTIFIERS in STATE.json, not
+# names. Tidying them is a schema change wearing a rename's clothes, and it resets
+# every baseline in docs/ to n=0.
 #
 # An explicitly set PRIEST_PLUGIN_ROOT is a PIN, not a hint. If it does not carry
 # the enumerator, resolution fails rather than quietly falling through to the
@@ -176,6 +188,7 @@ priest_plugin_root() {
     return 1
   fi
   for c in \
+    "$(priest_repo_root)/plugins/crusher" \
     "$(priest_repo_root)/../auto-task-plugin" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/auto-task-plugin" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin"
