@@ -99,8 +99,47 @@ warn()    { printf '  warn  %s\n' "$*"; }
 printf 'priest-contract-drift — plugin at %s\n\n' "$PLUGIN"
 
 # 1 + 2 — the pin
-have_commit="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
-have_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
+#
+# VENDORED vs EXTERNAL, and why the commit cannot be read the same way in both.
+#
+# When the plugin was a sibling checkout, `git rev-parse HEAD` inside it WAS the
+# plugin's commit. Vendored into plugins/, the same command returns PRIEST'S OWN
+# HEAD — the copy has no independent history. Observed 2026-08-25: the pin read
+# 12a42b3 (a priest commit) against CONTRACT.md's 4715760, reporting drift that
+# was an artifact of geography. Worse, every FIELD check passed, so `--repin`
+# would have pinned the contract to a priest commit, after which the pin moves on
+# every commit to this repo and detects nothing at all.
+#
+# So provenance comes from the VENDORED marker, which records what upstream
+# revision the tree was copied from. A marker nobody verifies is just a claim, so
+# vendor_tree_sha() recomputes the tree hash and check 1b compares it: a local
+# edit to the vendored plugin invalidates the provenance instead of inheriting it.
+# That check has no external equivalent — upstream's git history did the job.
+plugin_is_vendored() {
+  local top
+  top="$(git -C "$PLUGIN" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -n "$top" ] || return 1
+  [ "$top" = "$(cd "$HERE/.." && pwd)" ] || return 1
+  [ -f "$PLUGIN/VENDORED" ]
+}
+vendor_tree_sha() {
+  local top rel
+  top="$(cd "$HERE/.." && pwd)"
+  rel="${PLUGIN#$top/}"
+  git -C "$top" ls-files -s "$rel" 2>/dev/null \
+    | grep -v '/VENDORED$' | shasum | awk '{print $1}' | cut -c1-16
+}
+
+VENDORED=0
+if plugin_is_vendored; then
+  VENDORED=1
+  have_commit="$(jq -r '.upstream_commit // "unknown"' "$PLUGIN/VENDORED" 2>/dev/null || printf 'unknown')"
+  have_version="$(jq -r '.upstream_version // "unknown"' "$PLUGIN/VENDORED" 2>/dev/null || printf 'unknown')"
+  printf '  note  vendored plugin — provenance read from VENDORED, not git HEAD\n'
+else
+  have_commit="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+  have_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
+fi
 
 if [ "$have_commit" = "$PRIEST_PINNED_PLUGIN_COMMIT" ]; then
   ok "commit $have_commit matches the pin"
@@ -112,6 +151,33 @@ if [ "$have_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
   ok "version $have_version matches the pin"
 else
   bad_pin "version is $have_version, CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
+fi
+
+# 1b — the vendored tree still IS what VENDORED says it is.
+#
+# Only meaningful for a vendored plugin, and it is a FIELD drift, not a pin drift:
+# an edited vendored tree is not a stale pin someone can --repin away, it is a
+# local fork whose contract was verified against different bytes. Routing it to
+# field_drift is what stops --repin from papering over it.
+if [ "$VENDORED" -eq 1 ]; then
+  want_tree="$(jq -r '.tree_sha // ""' "$PLUGIN/VENDORED" 2>/dev/null || printf '')"
+  have_tree="$(vendor_tree_sha)"
+  if [ -z "$want_tree" ]; then
+    warn "VENDORED carries no tree_sha — provenance is a claim, not a check"
+  elif [ -z "$have_tree" ]; then
+    warn "could not recompute the vendored tree hash (untracked copy?)"
+  elif [ "$want_tree" = "$have_tree" ]; then
+    ok "vendored tree matches VENDORED ($have_tree)"
+  else
+    bad "vendored tree is $have_tree, VENDORED claims $want_tree — the copy has been edited locally, so upstream $have_commit no longer describes it"
+  fi
+  # The copy's own plugin.json must agree with the marker, or one of the two is lying.
+  json_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
+  if [ "$json_version" = "$have_version" ]; then
+    ok "VENDORED and plugin.json agree on $have_version"
+  else
+    bad "VENDORED says $have_version but the copy's plugin.json says $json_version"
+  fi
 fi
 
 # 2b — the version Claude Code actually LOADED
@@ -369,6 +435,22 @@ if [ "$REPIN" -eq 1 ]; then
   new_version="$have_version"
   [ -n "$LOADED_ROOT" ] && [ -n "${loaded_version:-}" ] && new_version="$loaded_version"
   new_commit="$have_commit"
+  # A vendored plugin's commit is upstream's, recorded in VENDORED — never a commit
+  # of this repo. If they are equal, provenance was not read and the repin would
+  # pin the contract to priest's own HEAD, which then moves on every commit here.
+  # Membership, not equality. An earlier draft compared against HEAD alone and a
+  # marker naming any OLDER commit of this repo passed — caught by the test, which
+  # commits once more after planting the lie. "Is this commit in priest's history"
+  # is the question; upstream's revisions are in a different repo and resolve here
+  # as unknown objects, which is exactly the discrimination wanted.
+  if [ "$VENDORED" -eq 1 ]; then
+    if git -C "$HERE/.." cat-file -e "${new_commit}^{commit}" 2>/dev/null; then
+      printf 'REFUSING TO REPIN — %s is a commit of THIS repo, not an upstream revision.\n' "$new_commit"
+      printf 'A pin to priest'"'"'s own history advances on every commit here and detects nothing.\n'
+      printf 'Put the real upstream revision in plugins/*/VENDORED first.\n'
+      exit 1
+    fi
+  fi
   if [ "$new_version" = "unknown" ] || [ "$new_commit" = "unknown" ]; then
     printf 'REFUSING TO REPIN — could not read a version (%s) and/or commit (%s) from %s.\n' \
       "$new_version" "$new_commit" "$PLUGIN"

@@ -139,5 +139,105 @@ wf_rc="$(run "$PLUG" --scan "$WORK/scan")"   # `run` prints the exit code; captu
 expect "a well-formed row does not drift"             "0" "$wf_rc"
 expect "  ...and reads ok"                            "1" "$(grep -c 'entries all carry the CONTRACT' "$WORK/out")"
 
+# --- vendored provenance ------------------------------------------------------
+# WHY THIS BLOCK EXISTS. Vendoring the plugin into plugins/ broke the commit check
+# in a way that read as an ordinary drift: `git rev-parse HEAD` inside the copy
+# returns PRIEST'S head, not the plugin's, because the copy has no history of its
+# own. Every FIELD check still passed, so the failure mode was not a red check —
+# it was `--repin` cheerfully pinning CONTRACT.md to a priest commit, after which
+# the pin advances on every commit to this repo and can never detect anything.
+#
+# So the assertions here are about PROVENANCE, and all three are negative: the
+# marker must be believed only while it is verifiable, and refused when it names
+# this repo's own HEAD.
+VSRC="$ROOT/plugins/crusher"
+if [ ! -f "$VSRC/VENDORED" ]; then
+  printf '\nSKIP vendored provenance: no vendored plugin at %s\n' "$VSRC"
+else
+  printf '\n== vendored provenance ==\n'
+  VREPO="$WORK/vrepo"
+  mkvendored() { # rebuild a self-contained git repo that LOOKS like priest-with-crusher
+    rm -rf "$VREPO"; mkdir -p "$VREPO/plugins"
+    cp -R "$ROOT/bin" "$ROOT/lib" "$ROOT/docs" "$VREPO/"
+    cp -R "$VSRC" "$VREPO/plugins/crusher"
+    git -C "$VREPO" init -q
+    git -C "$VREPO" config user.email t@t; git -C "$VREPO" config user.name t
+    git -C "$VREPO" add -A >/dev/null 2>&1
+    git -C "$VREPO" commit -qm init >/dev/null 2>&1
+  }
+  # The tree hash must be recomputed for THIS repo: ls-files -s hashes blobs, which
+  # survive the copy, but a stale marker would make every case below fail for the
+  # wrong reason and look like the check working.
+  retree() {
+    local t
+    t="$(git -C "$VREPO" ls-files -s plugins/crusher | grep -v '/VENDORED$' | shasum | awk '{print $1}' | cut -c1-16)"
+    jq --arg t "$t" '.tree_sha=$t' "$VREPO/plugins/crusher/VENDORED" > "$VREPO/v.tmp"
+    mv "$VREPO/v.tmp" "$VREPO/plugins/crusher/VENDORED"
+    git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm retree >/dev/null 2>&1
+  }
+  vrun() { "$VREPO/bin/priest-contract-drift" "$@" > "$WORK/vout" 2>&1; printf '%s' "$?"; }
+
+  mkvendored; retree
+  vrc="$(vrun)"
+  expect "vendored: provenance is read from VENDORED, not git HEAD" \
+    "1" "$(grep -c 'provenance read from VENDORED' "$WORK/vout")"
+  expect "vendored: the upstream commit is NOT this repo's HEAD" \
+    "0" "$(grep -c "commit is $(git -C "$VREPO" rev-parse --short HEAD)" "$WORK/vout")"
+  expect "vendored: a clean copy reports the tree as matching" \
+    "1" "$(grep -c 'vendored tree matches VENDORED' "$WORK/vout")"
+
+  # 1. an edited copy invalidates its own provenance, and is FIELD drift — so it
+  #    cannot be repinned away. An edited vendored tree is a local fork, not a
+  #    stale pin, and those need opposite responses.
+  mkvendored; retree
+  printf '\n# local tweak\n' >> "$VREPO/plugins/crusher/hooks/auto-task-resume-list.sh"
+  git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm edit >/dev/null 2>&1
+  vrun >/dev/null
+  expect "vendored: a locally edited copy drifts" \
+    "1" "$(grep -c 'the copy has been edited locally' "$WORK/vout")"
+  vrun --repin >/dev/null
+  expect "vendored: an edited copy REFUSES the repin (field, not pin)" \
+    "1" "$(grep -c 'a field the classifier reads has drifted' "$WORK/vout")"
+
+  # 2. a marker naming a commit of THIS repo is refused even when every field is ok.
+  #    Note the extra retree commit after the lie: the marker then names a commit
+  #    that is no longer HEAD, which is what proved an equality check insufficient.
+  #    This is the exact laundering the block exists to prevent: fields green, pin
+  #    stale, repin available — and the value it would write is meaningless.
+  mkvendored; retree
+  head="$(git -C "$VREPO" rev-parse --short HEAD)"
+  jq --arg h "$head" '.upstream_commit=$h' "$VREPO/plugins/crusher/VENDORED" > "$VREPO/v.tmp"
+  mv "$VREPO/v.tmp" "$VREPO/plugins/crusher/VENDORED"
+  git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm lie >/dev/null 2>&1
+  retree
+  vrun --repin >/dev/null
+  expect "vendored: a marker naming a commit of this repo REFUSES the repin" \
+    "1" "$(grep -c "REFUSING TO REPIN — $head is a commit of THIS repo" "$WORK/vout")"
+  expect "vendored: ...and the pin is left untouched" \
+    "$REAL_C" "$(sed -n 's/^PRIEST_PINNED_PLUGIN_COMMIT="\(.*\)"/\1/p' "$VREPO/lib/priest-lib.sh")"
+
+  # 3. a marker disagreeing with the copy's own plugin.json — one of the two is
+  #    wrong and neither is authoritative over the other, so it drifts rather than
+  #    picking a winner.
+  mkvendored
+  jq '.upstream_version="0.0.1-not-real"' "$VREPO/plugins/crusher/VENDORED" > "$VREPO/v.tmp"
+  mv "$VREPO/v.tmp" "$VREPO/plugins/crusher/VENDORED"
+  git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm mismatch >/dev/null 2>&1
+  retree; vrun >/dev/null
+  expect "vendored: VENDORED disagreeing with plugin.json drifts" \
+    "1" "$(grep -c "VENDORED says 0.0.1-not-real but the copy's plugin.json says" "$WORK/vout")"
+
+  # 4. THE NON-REGRESSION. An external checkout must still read git HEAD — the
+  #    vendored path is an addition, not a replacement, and a sibling checkout is
+  #    still how a run that executed under the old plugin gets read.
+  if [ -d "$SRC/.git" ]; then
+    PRIEST_PLUGIN_ROOT="$SRC" vrun >/dev/null
+    expect "external: still reads git HEAD, no vendored note" \
+      "0" "$(grep -c 'provenance read from VENDORED' "$WORK/vout")"
+    expect "external: reports the sibling's own commit" \
+      "1" "$(grep -c "$(git -C "$SRC" rev-parse --short HEAD)" "$WORK/vout")"
+  fi
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

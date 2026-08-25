@@ -1,1 +1,7 @@
-v0.41.0 4715760
+{
+  "upstream_version": "0.41.0",
+  "upstream_commit": "4715760",
+  "vendored_from": "../auto-task-plugin",
+  "tree_sha": "46ebb0aa665e9005",
+  "note": "Provenance for a VENDORED plugin. git HEAD inside this tree is priests own commit, never the plugins — read these fields instead. tree_sha is git ls-files -s over plugins/crusher minus this file; it goes stale the moment the vendored tree is edited locally, which is the point."
+}
