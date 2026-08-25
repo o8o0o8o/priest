@@ -95,7 +95,7 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
   because a narrated count is a different measurement (`RETROSPECTIVE.md` §7.1). Refuses a
   row with no cause (**R41**) and a context gap with no quoted finding (**R42**); the quote
   stays local and only the gap ids reach `priest-send`'s envelope.
-- `bash tests/run-all.sh` — 1117 assertions across 19 suites, plus the contract drift check.
+- `bash tests/run-all.sh` — every suite, plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

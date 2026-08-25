@@ -30,7 +30,7 @@ priest-retro --repo <c> --run <br> --show   # why the loop ran as long as it did
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
 priest-label --next             # label one decision blind, from the inputs priest had
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
-bash tests/run-all.sh           # 1117 assertions across 19 suites + the drift check
+bash tests/run-all.sh           # every suite + the contract drift check
 ```
 
 **It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.

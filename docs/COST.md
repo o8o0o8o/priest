@@ -98,52 +98,215 @@ not accuracy. It is rows.
 **`priest-estimator` cannot calibrate anything yet**, and it says so rather than
 printing a mean:
 
+Snapshot of `bin/priest-estimator --repo <clone>`, taken 2026-08-25 over 8 runs.
+**Re-run it rather than trusting this block** — the population moves every time a run
+lands, so a pasted reading goes stale by design. Full capture:
+`.auto-task/fix/cost-md-ranked-followups/artifacts/estimator-snapshot.txt`.
+
 ```
-── output tokens — 3 of 7 runs carry both an estimate and an actual
+── output tokens — 3 of 8 runs carry both an estimate and an actual
      no statistic: n=3, below the n>=5 floor (R8)
-── duration (min) — 2 of 7 runs carry both an estimate and an actual
-     no statistic: n=2, below the n>=5 floor (R8)
+
      excluded (counted, never filtered away — R9/R11)
-       4 run(s) wrote no actual — not terminal, or the figure was never written
+       0 run(s) wrote no estimate
+       5 run(s) wrote no actual — not terminal, or the figure was never written
+
+── duration (min) — 2 of 8 runs carry both an estimate and an actual
+     no statistic: n=2, below the n>=5 floor (R8)
+
+     excluded (counted, never filtered away — R9/R11)
+       0 run(s) wrote no estimate
+       6 run(s) wrote no actual — not terminal, or the figure was never written
 ```
 
-**The blocker is that most runs never record their own cost — 4 of 7.** Two more
-terminal runs that write `actuals` takes duration to n=5 and produces the first real
-calibration reading. Whether the estimator is *good* is not yet answerable, and
-nothing on this page claims it is.
+The two metrics differ by one run and the reason is worth keeping: duration excludes
+six rather than five because `feat/decision-ledger-capture` recorded output tokens
+but no `duration_min`. A single run can be measurable on one axis and not the other,
+so the two excluded blocks are separate readings and must not be merged into one.
 
-**Step 1's gate is the same shape.** `priest-shadow --stats` at v0.11.0: **15
-decisions, 7 surface classes, agreement 6/7 (85%)**, against a criterion of ≥20
-across ≥3 classes with human answers recorded. Five more decisions clears the gate
-that blocks Steps 2–5 *and* A4 — and only dispatched runs produce them, because
-`priest-shadow` writes `snapshot: null` and **R28** makes an unsnapshotted row
-unscorable. Polling cannot close it. Q3's corpus (n=1) has the identical shape.
+**The blocker is that most runs never record their own cost — 4 of the 7 terminal
+runs.** Two more terminal runs that write `actuals` takes duration to n=5 and
+produces the first real calibration reading. Whether the estimator is *good* is not
+yet answerable, and nothing on this page claims it is.
 
-## 5. Two defects with evidence, both small
+Why those four wrote nothing is no longer open — see §7. It is not a tooling
+failure, which is what makes it cheap to stop repeating.
 
-- **`dispatcher-only`** — the classifier misroutes a Gate-B reopen as
-  `docs-ask`/`policy`: no clause fires on a *first* `self_inflicted` pass, so the
-  surface falls through to the Phase-5 procedural branch. It is already visible in
-  the corpus — `--stats` shows `docs-ask: 1 (escalate)`, which is that misroute
-  sitting in the calibration data as a mislabelled row. Prevents: reading a push
-  policy while a code-quality surface is live.
-- **`plugin-improvement`** — `priest-contract-drift`'s sibling-plugin assertion
-  silently skips in a git worktree, because it resolves `../auto-task-plugin` from
-  the repo root. Every auto-task run lives in a worktree, so that claim is
-  effectively unverified for all of them. Prevents: a drift check reporting clean on
-  something it never tested.
+**Step 1's gate is the same shape.** Reading of `bin/priest-shadow --stats`, taken
+2026-08-25: **21 decisions, 9 surface classes, agreement 6/7 (85%), 7 of 19
+scorable, `STATUS: not met`**. **Re-run these figures rather than trusting them** —
+the decision count moves whenever a dispatched run records a decision.
+
+What survives the drift is the shape. The raw decision count passed the criterion's
+≥20 while the gate stayed **shut**, because it is bounded by *labelled* rows, not by
+rows written. That gate blocks Steps 2–5 *and* A4. Polling cannot close it. Q3's
+corpus has the same shape at n=2.
+
+## 5. Two recorded defects, and what each turned out to be
+
+- **`dispatcher-only` — DIAGNOSED, attempted, and descoped from this run.** The
+  entry read: "no clause fires on a *first* `self_inflicted` pass, so the surface
+  falls through to the Phase-5 procedural branch." True, but it describes one
+  instance rather than the defect. The `docs-ask` and `release-ask` branches tested
+  only their settings value and sat **above** the fail-closed `unclassified`
+  branch, so in a repo whose mode is `ask` they captured *every* `user-approval`
+  stop the classifier could not otherwise name — a loop-rule surface, a
+  destructive-op confirmation, and a state carrying no `phase` at all, which
+  reproduces identically. `CONTRACT.md` §271 had already stated each trigger as a
+  conjunction (`"ask"` **and** a non-empty staleness report); only the settings half
+  was implemented. The diagnosis above is the durable part of this entry and it
+  holds; the fix does not ship here.
+
+  **Why it was descoped, because the attempt is the more useful record.** Adding
+  the phase conjunct to both branches was implemented and reviewed clean. Gate B
+  then found it admitted an interrupted release (`release.status: "in-progress"`)
+  to an *answerable* class, and that the acceptance criterion's own fixture pinned
+  that misroute as correct. Fixing that produced three further reachable defects in
+  one round: `phase: "handover"` hosts **two** Gate-B re-gates and the conjunct
+  closed only `regate:docs`, leaving `regate:merge`; a closed status allow-list
+  omitted five values that reach a genuine ask; and widening the park branch turned
+  a live `regate:release` gate surface into a `park`, which blocks nobody. Reopened
+  counts went `0 → 3` and the convergence rule surfaced it. The user descoped it.
+
+  **What that buys the next attempt.** The defect is not "the branches ignore the
+  phase" but "phase-keyed branches enumerate a plugin vocabulary partially". The
+  same shape is already visible at the `external` branch, which admits two of nine
+  documented statuses. So the first change is not a conjunct, it is a test
+  asserting that for every phase-keyed branch, **every** documented enum value
+  routes somewhere named. Written first, that test fails on the current tree and
+  keeps failing until the enumeration is complete — which is what four rounds of
+  hand-grepping siblings did not achieve. Prevents: reading a push policy while a
+  code-quality surface is live.
+
+  **The mislabelled rows stay mislabelled.** `--stats` shows `docs-ask: 2`, and the
+  two rows carry *different* outcomes — `escalate` at 2026-08-24T18:18:54Z and
+  `policy` at 2026-08-25T06:59:40Z, the second written by the run that produced this
+  page. The tally prints one outcome per surface, so the parenthesis names the first
+  and is not a property of both. Neither row is rewritten: the tally reads the
+  `surface` string stored at decision time and never re-classifies. That is
+  deliberate — a row records what priest actually decided at that moment, not what
+  the classifier would decide today, and rewriting it would falsify the calibration
+  corpus in the one direction that flatters priest.
+
+- **The `plugin-improvement` recorded here does not reproduce, and is withdrawn.**
+  It claimed `priest-contract-drift`'s sibling-plugin assertion "silently skips in a
+  git worktree", leaving the claim unverified for every run. Run from inside a
+  worktree, it does not skip: `priest_plugin_root` (`lib/priest-lib.sh:178-187`)
+  falls through three candidates, and when `../auto-task-plugin` misses it resolves
+  `~/.claude/plugins/marketplaces/auto-task-plugin` — a real clone, at the pinned
+  commit `4715760`. Every field assertion ran and the command exited 0. This entry
+  is the §2 lesson happening to this page: *a fix written for a cause that was never
+  reproduced*. It was caught only because the fix attempt began with a reproduction.
+
+  **What is real, and is a different bug:** `priest_repo_root`
+  (`lib/priest-lib.sh:21-23`) resolves to the checkout the executable lives in, so a
+  priest command run from a worktree reads and writes `decisions.jsonl`,
+  `retro.jsonl`, `final-review.jsonl` and `snapshots/` *beside the worktree*.
+  Reproduced: `bin/priest-shadow --stats` from a worktree reports `no rows yet`
+  against a populated ledger in the main clone, and `ROADMAP.md:274` states the
+  ledger is "per-dispatcher, not per-clone". Held out of the run that found it.
+  Prevents: a split calibration corpus that reads as an empty one.
 
 ## 6. Ranked, with the reason each is ranked there
 
+Item 3 is **done** — struck through rather than deleted, because what it turned out
+to be is the useful part. **Item 2 is not.** It was attempted in this run and
+descoped; §5 records the attempt and what the next one should start with. It is
+left unstruck deliberately, so this list cannot be read as finished.
+
 1. **Apply the sibling-grep rule.** Free, already written down, and it was a third of
-   this run's cost.
-2. **Fix the classifier misroute.** Small, evidenced, and it is currently putting a
-   mislabelled row into the corpus that Step 1's agreement rate is computed from.
-3. **Diagnose why 4 of 7 runs wrote no actual.** Deliberately *third*, and
-   deliberately a diagnosis rather than a patch — guessing at the cause is how this
-   run produced its half-applied fixes.
-4. **Drive runs.** The only thing that moves Step 1's 15→20, the estimator's n, and
-   Q3's corpus. Nothing else on this list unblocks the ladder.
+   this run's cost. Still first, and still the only item on this page that is a
+   practice rather than a change — and this run is now its own best evidence. It was
+   applied by hand while attempting item 2 and still missed three siblings in one
+   round: a second re-gate scope at the same phase, five statuses in one allow-list,
+   and a gate surface converted to a `park`. A rule applied by hand at the moment of
+   fixing is weaker than the same rule expressed as a test that fails.
+2. **Fix the classifier misroute.** **Still open — attempted and descoped, see §5.**
+   The cause recorded in §5 was the symptom; the defect is more general and is
+   restated there. Start with the enum-coverage test, not with another conjunct.
+3. ~~**Diagnose why 4 of 7 runs wrote no actual.**~~ **Done — see §7.** The
+   diagnosis-not-a-patch instruction earned itself: the first plausible cause (the
+   run's worktree has no session transcript under its own slug) is **wrong**, and
+   the 2×2 refutes it in both directions. A patch written on it would have been the
+   §2 defect again.
+4. **Drive runs.** The only thing that moves Step 1's *labelled* rows, the
+   estimator's n, and Q3's corpus. Nothing else on this list unblocks the ladder —
+   and with §7 in hand
+   each further run now costs one extra step to make countable.
+
+## 7. Why four terminal runs recorded no cost — the diagnosis
+
+**n=8 runs enumerated, 7 terminal.** Three carry `actuals.at`
+(`feat/quality-instrument-q3-q4`, `feat/retro-block-and-persistence`,
+`feat/decision-ledger-capture`); four do not (`chore/continue-roadmap`,
+`feat/ledger-harvest-backfill`, `feat/ledger-taxonomy-routing-table`,
+`fix/telemetry-envelope-gaps`). The eighth is the run that wrote this section.
+
+**Established: the step ran, the input existed, and the field was still not
+written.** Three facts, each checked rather than inferred:
+
+1. **Handover ran on all seven; the metrics *sub-step* ran on exactly the three
+   that recorded numbers.** The marker is `handover-metrics` in `state.history` —
+   the plugin's own designated signal, and it correlates perfectly: present once on
+   each of the three runs carrying `actuals`, absent on all four that carry none.
+   **7/7.** `fix/telemetry-envelope-gaps` settles what that means: it logged eight
+   *other* `handover-*` entries (`-commit`, `-push`, `-land`, `-merge-gate`,
+   `-diagram`, `-docs`, `-artifacts`, `-highlights`) and no `handover-metrics`, so
+   step 4 is a set of separately-followed sub-instructions and this one specifically
+   was skipped while its siblings ran.
+
+   Note what is *not* the evidence, because it was the first thing reached for and
+   it does not support the claim: every terminal run also has a `CONTEXT.md`
+   (6.1KB–10.9KB), but they are separate sub-steps of Phase 5 — the Actuals bullet is
+   `phase-5-handover.md:148`, and the CONTEXT.md template block follows the guard at
+   `:152` — so a rendered CONTEXT.md says nothing about whether the measurement ran.
+   That guard does say outright *"Do not use `actuals.at` as the marker"*, naming the
+   same run shape this section is about; the sub-step separation is structural rather
+   than something `:152` states, and is cited that way here.
+   CONTEXT.md proves handover happened, not that the measurement did.
+2. **The transcripts the helper reads were present.** Pointed at the two failing
+   runs that still have their session transcript, `hooks/token-usage.sh` returns
+   real numbers today — 672,711 and 2,105,274 output tokens, over 926 and 1368
+   messages. The helper works and the data survives.
+3. **`tokens_by_skill` is `{}` on all four.** Not a partial write: nothing from the
+   helper reached state at all.
+
+So the omission is at the **write**, not the read. Nothing enforces it — the
+pre-commit hook gates `gates.*`, the review-staleness hash and the loop budget, and
+never an `actuals` field — so a run that skips the measurement still passes every
+gate and reaches `done` looking complete.
+
+**Refuted, and worth recording because it is the plausible answer.** The obvious
+cause is that a run lives in a worktree, and `token-usage.sh` derives its transcript
+directory from `$PWD`, so a worktree's slug would have no transcripts. The 2×2 kills
+it in both directions:
+
+| | transcript dir present | absent |
+|---|---|---|
+| **recorded actuals** | 1 | 2 |
+| **recorded none** | 2 | 2 |
+
+Two runs with a transcript dir wrote nothing; two without one wrote actuals anyway.
+Uncorrelated. A patch built on this would have been §2's defect for the third time.
+
+**Not established.** *Why* the sub-step was skipped on those four. The correlation
+above says precisely which instruction went unexecuted; it does not say what made a
+run skip it. Nothing separates the four from the three: `sealed` on the run clock
+does not discriminate (`feat/ledger-harvest-backfill` is sealed with no actuals;
+`feat/retro-block-and-persistence` is unsealed with them), and neither does the
+presence of a `phase-5-handover` TRACE entry. The honest reading is a
+model-compliance gap in a prose-instructed sub-step, not a mechanism with a findable
+switch — which is also why the plugin already carries a terminal guard for it
+(`phase-5-handover.md:152`), keyed on the history entry rather than on any output
+artifact. That guard is the right shape and it did not hold on four of seven runs;
+why *it* did not fire is the open question, and it belongs to the plugin, not here.
+
+**What the numbers above are not.** They are proof the input existed, and nothing
+more. They were produced with an unbounded `--since`, which sums a whole session
+transcript rather than one run's window, and the helper's own header calls sub-agent
+sidechains and concurrent same-session work approximate. They must not be
+back-filled into `actuals` as though measured — a plausible number nobody can source
+is what §1 already warns about.
 
 ## Not checked
 
