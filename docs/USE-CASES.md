@@ -459,6 +459,25 @@ seen. Resolved by `direct` ×22, `squash` ×14, `merge` ×9. The earlier reading
 (**R12**); the rate moved 33% → 35% while the denominator grew by 12, which is what
 a stable rate looks like on a growing sample.
 
+**Reproducing it — and the one baseline the freeze does not protect.** Q1 is the
+exception to `--corpus`, by construction rather than by omission: it is
+content-addressed through `git blame` of the parent commit (**R48**), so it needs
+the *live clones*, not frozen state. `bin/priest-rework` therefore has no
+`--corpus` flag, and the invocation is `--repo <clone>` repeated over the twelve
+clones the frozen index's repo column names:
+
+```
+awk -F'\t' 'NR>1{print $2}' ~/.claude/priest/corpus/meta/index-20260821T053555Z.tsv | sort -u
+```
+
+The consequence is worth stating rather than discovering: the freeze was taken
+because `auto-task-gc` reclaims the worktrees the originals live in, and it
+rescues **Q4 but not Q1**. Every reclaimed worktree removes a run from Q1's
+denominator permanently, and the rate over the survivors is not the rate over the
+corpus — pruning is not random with respect to outcome. A Q1 reading over a
+partial clone set must say which clones it saw; `35%` over four of them is a
+different claim wearing the same number.
+
 *Validated by reproducing the `cdc` cluster, which is the one case §2.2 named and
 then disqualified — and that disqualification is the validation, not an obstacle to
 it.* Run against `fix/cdc-gap-event-handling` the detector reports `rework rate :
@@ -509,7 +528,13 @@ The ten void-floor runs are named in the command's own output; five carry
 disqualified from promotion on a second axis (§5.3's G2 and G3).
 
 *This supersedes the hand sweep, and agrees with it.* §6.2 previously carried
-`7 of 33 = 21%` from a one-off jq pass; the command reads 22% on a larger and
+Reproduce with `bin/priest-void-floor --corpus ~/.claude/priest/corpus/state` —
+`--corpus`, never `--repo`. The `--repo` form reads whatever clones are on disk
+today and answers a different question; run over an arbitrary subset it returns a
+plausible number with no sign that the population changed, which is exactly how a
+correct baseline gets mistaken for a rotted one.
+
+Earlier reading: `7 of 33 = 21%` from a one-off jq pass; the command reads 22% on a larger and
 differently-scoped sample. The agreement is worth stating because the two
 denominators are not the same quantity: the hand sweep divided by *runs*, the
 command divides by *measurable* runs and counts the other 14 rather than reading

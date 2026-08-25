@@ -62,7 +62,10 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
 - `bin/priest-rework` reads **Q1** — did a later change modify the lines a run added.
   Content-addressed via blame of the parent, so file overlap is never mistaken for
   rework (**R48**). The independent quality signal the process readings need.
-  Baseline **16/45 = 35%** of runs that landed, 17 of 62 not measurable.
+  Baseline **16/45 = 35%** of runs that landed, 17 of 62 not measurable. Reproduced
+  with `--repo` over the twelve clones the frozen index names — **not** from the
+  frozen corpus, which `git blame` cannot read. It is the one baseline
+  `auto-task-gc` can destroy; see `USE-CASES.md` §Q1.
 - `bin/priest-final-review` records and tallies **Q3** — the G7 negative rate. A
   **third** store (`final-review.jsonl`), not a field on either existing one: a
   verdict formed after reading the finished diff is hindsight, which is what
@@ -77,7 +80,8 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
   failed*. Its population is **closed**: `decomposable · undecomposable · clean ·
   no-entry` must sum to the runs seen, and the reading asserts it, because a rate
   over an unstated population is where a dropped run hides. Baseline **10/45
-  measurable = 22%** with a published readability rate of **45/59** (**R39**). The
+  measurable = 22%** with a published readability rate of **45/59** (**R39**),
+  reproduced with `--corpus ~/.claude/priest/corpus/state` and never with `--repo`. The
   plugin-specific half lives in `adapters/auto-task/void-floor.jq`, which carries a
   second copy of the classifier's dimension vocabulary — a deliberate copy, because
   `classify.jq` is a jq *program* and giving it an `include` would make `-L`
