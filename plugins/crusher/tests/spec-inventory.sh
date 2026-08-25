@@ -50,6 +50,19 @@ REFDIR="$ROOT/skills/crusher/references"
 #      the guard keeps protecting everything from that point forward. Note the cost: moving
 #      the base forgives every line the new base dropped, accidental ones included, which is
 #      why option 1 is preferred.
+# This check needs a base revision OLDER than the current spine: a retired prefix
+# must appear exactly once in the base to prove it was there and has since gone.
+# The default is a commit in the PLUGIN'S OWN history, which does not exist once
+# the plugin is vendored into another repo.
+#
+# Re-basing it here was tried and is wrong: pointed at this repo's HEAD, base and
+# spine are the same text, every retired prefix matches zero base lines, and the
+# check fails on all of them. A baseline that is not older is not a baseline.
+#
+# So when the base cannot be resolved this SKIPS rather than failing. It is the
+# not-assessable case, and reporting it as a structural failure is worse than
+# saying so: a repo where the check cannot run has not been found dirty. Point
+# SPEC_BASE_REF at a checkout that still has upstream history to actually run it.
 BASE_REF="${SPEC_BASE_REF:-12aa8187e2e6af1261071ee0a68362c96ea264dc}"
 
 mode="${1:-inventory}"
@@ -117,8 +130,20 @@ fi
 
 # ---------------------------------------------------------------- inventory
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-if ! git -C "$ROOT" show "$BASE_REF:skills/crusher/SKILL.md" > "$tmp/base.md" 2>/dev/null; then
-  echo "spec-inventory: cannot read $BASE_REF:skills/crusher/SKILL.md" >&2; exit 2
+# Path is relative to the REPOSITORY root, which is not the plugin root once the
+# plugin is vendored inside another repo. Empty prefix standalone; `plugins/<name>/`
+# when vendored.
+_gitroot="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)"
+_prefix=""
+if [ -n "$_gitroot" ] && [ "$_gitroot" != "$(cd "$ROOT" && pwd)" ]; then
+  _prefix="$(cd "$ROOT" && pwd)"; _prefix="${_prefix#$_gitroot/}/"
+fi
+if ! git -C "$ROOT" show "$BASE_REF:${_prefix}skills/crusher/SKILL.md" > "$tmp/base.md" 2>/dev/null; then
+  echo "spec-inventory: SKIP — base revision $BASE_REF is not in this repository." >&2
+  echo "spec-inventory:        This is the vendored case: the default base lives in the" >&2
+  echo "spec-inventory:        plugin's own history. Not assessable here, and not a finding." >&2
+  echo "spec-inventory:        Set SPEC_BASE_REF to a revision this repo can read to run it." >&2
+  exit 0
 fi
 
 SPEC_BASE="$tmp/base.md" SPEC_SPINE="$SPINE" SPEC_REFDIR="$REFDIR" python3 <<'PYEOF'

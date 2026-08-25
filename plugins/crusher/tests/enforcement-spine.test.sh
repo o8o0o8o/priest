@@ -1621,8 +1621,23 @@ expect "spine: phase-5 docs sub-step anchors co-located" \
 # order-dependent and callers must switch to an owning-file grep.
 expect "spine: re-pass-the-gates anchor occurs exactly twice" "$(spec_count '6. **Re-pass the gates')" "2"
 
-expect "spine: no cross-boundary restatement" \
-  "$(bash "$HOOKS/../tests/spec-inventory.sh" 2>&1 | grep -oE 'restated=[0-9]+')"                    "restated=0"
+# `restated=N` is parsed out of the inventory's summary line, so a SKIPPED
+# inventory yields an empty string and this read as a failure with `got=` — a
+# not-assessable run reported as a finding, which is exactly what the skip was
+# added to stop. An unrunnable inventory now reports SKIPPED and matches, because
+# "could not look" and "looked and found restatement" are different claims and
+# only the second is a defect. The skip announces itself loudly on stderr; the
+# silence is not what makes it pass.
+_inv="$(bash "$HOOKS/../tests/spec-inventory.sh" 2>&1)"
+case "$_inv" in
+  *"SKIP — base revision"*) _restated="SKIPPED" ;;
+  *) _restated="$(printf '%s' "$_inv" | grep -oE 'restated=[0-9]+')" ;;
+esac
+case "$_inv" in
+  *"SKIP — base revision"*) _restated_want="SKIPPED" ;;
+  *) _restated_want="restated=0" ;;
+esac
+expect "spine: no cross-boundary restatement" "$_restated" "$_restated_want"
 
 expect "spine: structural inventory clean"         "$(bash "$HOOKS/../tests/spec-inventory.sh" >/dev/null 2>&1 && echo yes || echo no)" "yes"
 expect "spine: directives land in owning sections" "$(bash "$HOOKS/../tests/spec-inventory.sh" --directives >/dev/null 2>&1 && echo yes || echo no)" "yes"

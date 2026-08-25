@@ -200,8 +200,20 @@ M2="$(mktemp "${TMPDIR:-/tmp}/ac-preflight-m2.XXXXXX")"
 BLOCK="$(mktemp "${TMPDIR:-/tmp}/ac-preflight-blk.XXXXXX")"
 trap 'rm -f "$M1" "$M2" "$BLOCK"; _spec_concat_cleanup' EXIT
 
-git -C "$ROOT" show "HEAD:skills/crusher/SKILL.md"                        >  "$M1" 2>/dev/null
-git -C "$ROOT" show "HEAD:skills/crusher/references/phase-1-preamble.md"  >> "$M1" 2>/dev/null
+# The spec is read out of git, so the path must be relative to the REPOSITORY
+# root, which is not the plugin root once the plugin is vendored inside another
+# repo. Derived rather than assumed: standalone the prefix is empty and this is
+# what it always was; vendored it becomes `plugins/<name>/` and the same two
+# shows resolve. Hardcoding `skills/...` made the control below report the spec
+# as unreadable, which is a FAIL rather than a vacuous pass only because that
+# control exists.
+_gitroot="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)"
+_prefix=""
+if [ -n "$_gitroot" ] && [ "$_gitroot" != "$(cd "$ROOT" && pwd)" ]; then
+  _prefix="$(cd "$ROOT" && pwd)"; _prefix="${_prefix#$_gitroot/}/"
+fi
+git -C "$ROOT" show "HEAD:${_prefix}skills/crusher/SKILL.md"                        >  "$M1" 2>/dev/null
+git -C "$ROOT" show "HEAD:${_prefix}skills/crusher/references/phase-1-preamble.md"  >> "$M1" 2>/dev/null
 # Fail closed: an empty M1 would make every absence assertion pass vacuously.
 expect "control premise: HEAD spec readable"         "$([ -s "$M1" ] && echo yes || echo no)" "yes"
 
