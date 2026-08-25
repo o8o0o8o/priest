@@ -10,7 +10,7 @@
 # the INCONCLUSIVE floor: "no hook enforces AC pass/fail").
 #
 # The contract is stated in TWO places by design — the always-loaded spine
-# (skills/auto-task/SKILL.md) indexes it, references/phase-1-preamble.md carries
+# (skills/crusher/SKILL.md) indexes it, references/phase-1-preamble.md carries
 # it. Prose has no compiler, so the specific risks pinned here are:
 #   * the two sites drifting apart on the result vocabulary (an index that lists
 #     three values while the contract lists five is worse than no index),
@@ -37,8 +37,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT/tests/lib/spec.sh"
 spec_concat_into SKILL
-SPINE="$ROOT/skills/auto-task/SKILL.md"          # spine-only: the index must stay loaded
-PRE="$ROOT/skills/auto-task/references/phase-1-preamble.md"
+SPINE="$ROOT/skills/crusher/SKILL.md"          # spine-only: the index must stay loaded
+PRE="$ROOT/skills/crusher/references/phase-1-preamble.md"
 
 PASS=0; FAIL=0
 expect(){ if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf '  PASS  %-58s (%s)\n' "$1" "$2"
@@ -200,8 +200,8 @@ M2="$(mktemp "${TMPDIR:-/tmp}/ac-preflight-m2.XXXXXX")"
 BLOCK="$(mktemp "${TMPDIR:-/tmp}/ac-preflight-blk.XXXXXX")"
 trap 'rm -f "$M1" "$M2" "$BLOCK"; _spec_concat_cleanup' EXIT
 
-git -C "$ROOT" show "HEAD:skills/auto-task/SKILL.md"                        >  "$M1" 2>/dev/null
-git -C "$ROOT" show "HEAD:skills/auto-task/references/phase-1-preamble.md"  >> "$M1" 2>/dev/null
+git -C "$ROOT" show "HEAD:skills/crusher/SKILL.md"                        >  "$M1" 2>/dev/null
+git -C "$ROOT" show "HEAD:skills/crusher/references/phase-1-preamble.md"  >> "$M1" 2>/dev/null
 # Fail closed: an empty M1 would make every absence assertion pass vacuously.
 expect "control premise: HEAD spec readable"         "$([ -s "$M1" ] && echo yes || echo no)" "yes"
 

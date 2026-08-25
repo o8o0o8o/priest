@@ -498,7 +498,7 @@
     <dd>A <strong>dedicated clone-wide ledger, written when the finding is made</strong> — not scraped from leftover run state. One JSON line per finding, anchored to code by content hash.</dd>
 
     <dt>Where</dt>
-    <dd><code>&lt;main-tree&gt;/.auto-task/findings.jsonl</code>, beside the outcome ledger the plugin already keeps there. Local, opt-in by <code>touch</code>, never transmitted.</dd>
+    <dd><code>&lt;main-tree&gt;/.crusher/findings.jsonl</code>, beside the outcome ledger the plugin already keeps there. Local, opt-in by <code>touch</code>, never transmitted.</dd>
 
     <dt>When it loads</dt>
     <dd>At the next run's planning step, scoped to the files that run is about to touch, capped at three, with the withheld count shown.</dd>
@@ -510,7 +510,7 @@
     <dd>Was each served finding acted on. Google's thresholds: over <span class="n">10%</span> ignored puts a source on probation, <span class="n">25%</span> retires it.</dd>
 
     <dt>Why now</dt>
-    <dd><code>auto-task-gc</code> deletes the findings with the worktrees — merged runs first. <strong>The 60 runs are now frozen</strong>, so the existing 423 are safe and become a one-time backfill.</dd>
+    <dd><code>crusher-gc</code> deletes the findings with the worktrees — merged runs first. <strong>The 60 runs are now frozen</strong>, so the existing 423 are safe and become a one-time backfill.</dd>
   </dl>
   <p class="tail"><strong>The one insight everything rests on:</strong> the findings were never missing. Identical analysis delivered as a nightly report gets fixed <span class="bad">~0%</span> of the time and delivered at the moment of work <span class="good">&gt;70%</span> of the time. Our 423 were filed where nobody was standing.</p>
   <p class="tail"><strong>And the storage follows the same logic.</strong> The plugin's outcome ledger already records <code>"followups": 6</code> — the count of findings a run parked — in a clone-wide file that survives worktree deletion by design. It keeps the number and discards the findings. That is the gap.</p>
@@ -567,7 +567,7 @@
         <tr><th>ID</th><th>Invariant</th><th>What it forces on this design</th></tr>
       </thead>
       <tbody>
-        <tr><td><code>I1</code></td><td><code>auto-task-plugin</code> must never depend on priest</td><td>The write side is proposed on the plugin's own merits; priest is a consumer only</td></tr>
+        <tr><td><code>I1</code></td><td><code>crusher-plugin</code> must never depend on priest</td><td>The write side is proposed on the plugin's own merits; priest is a consumer only</td></tr>
         <tr><td><code>I2</code></td><td>priest runs only when a human runs it — ships no hook</td><td>priest cannot inject anything; delivery must use the plugin's own hooks or a person</td></tr>
         <tr><td><code>I3</code></td><td><strong>R45</strong> — prior art reaches a run via the plugin's Phase 1 or a human, never priest's handover</td><td>Route C is forbidden; the 2e second opinion must stay independent</td></tr>
         <tr><td><code>I4</code></td><td>Never edit a run's source files or <code>STATE.json</code> from outside the run</td><td>The nested-<code>CLAUDE.md</code> delivery option is under objection for this reason</td></tr>
@@ -750,7 +750,7 @@
       </thead>
       <tbody>
         <tr><td>Written by</td><td><code>record-outcome.sh</code>, a <code>Stop</code> hook</td><td>the same hook, one more append</td></tr>
-        <tr><td>Path</td><td><code>&lt;main-tree&gt;/.auto-task/outcomes.jsonl</code></td><td><code>&lt;main-tree&gt;/.auto-task/findings.jsonl</code></td></tr>
+        <tr><td>Path</td><td><code>&lt;main-tree&gt;/.crusher/outcomes.jsonl</code></td><td><code>&lt;main-tree&gt;/.crusher/findings.jsonl</code></td></tr>
         <tr><td>Scope</td><td>clone-wide, via <code>lib/clone-scope.sh</code></td><td>identical — same helper</td></tr>
         <tr><td>Survives gc?</td><td><span class="good">yes</span> — gc prunes branch <em>folders</em>, not this file</td><td><span class="good">yes</span>, by the same mechanism</td></tr>
         <tr><td>Consent</td><td>opt-in by <code>touch</code>; delete to opt out</td><td>identical</td></tr>
@@ -792,7 +792,7 @@
           <text x="212" y="34" font-size="9.5" letter-spacing="1.3" fill="#8A4B33">REJECTED · READ IT BACK LATER</text>
           <rect x="212" y="44" width="164" height="58" fill="none" stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="5 3"/>
           <text x="224" y="66" font-size="11" font-weight="600" fill="#8A4B33">PER-WORKTREE</text>
-          <text x="224" y="82" font-size="10" fill="#8A4B33" opacity=".9">.auto-task/&lt;branch&gt;/</text>
+          <text x="224" y="82" font-size="10" fill="#8A4B33" opacity=".9">.crusher/&lt;branch&gt;/</text>
           <text x="224" y="95" font-size="10" fill="#8A4B33" opacity=".9">STATE.json</text>
 
           <rect x="428" y="44" width="150" height="58" fill="none" stroke="#8A4B33" stroke-width="1.5" stroke-dasharray="5 3"/>
@@ -852,12 +852,12 @@
 
     <div class="box warn">
       <span class="lbl">Rule 0 — and why this does not violate it</span>
-      <p>priest may never make <code>auto-task-plugin</code> depend on it, and a field added “for the dispatcher” is a design smell. <strong>This is not that.</strong> The proposal is that the plugin keep the findings it already counts, in the ledger it already maintains, for its own <code>auto-task-stats</code> reader. It is argued entirely on the plugin's merits and mentions priest nowhere. priest is a <em>consumer</em> of a file that would be worth writing even if priest did not exist.</p>
+      <p>priest may never make <code>crusher-plugin</code> depend on it, and a field added “for the dispatcher” is a design smell. <strong>This is not that.</strong> The proposal is that the plugin keep the findings it already counts, in the ledger it already maintains, for its own <code>crusher-stats</code> reader. It is argued entirely on the plugin's merits and mentions priest nowhere. priest is a <em>consumer</em> of a file that would be worth writing even if priest did not exist.</p>
       <p>The tell that this is the right shape: <code>lib/clone-scope.sh</code> exists <em>only</em> because a cross-run ledger resolved per-worktree “fragments into nothing”. That is our problem, already diagnosed and already fixed, by them, for a different record.</p>
     </div>
 
     <h4>The awkward measurement</h4>
-    <p>The pattern exists and is almost entirely unused: <strong><span class="n">8</span> outcome rows, in <span class="n">1</span> of <span class="n">13</span> repositories.</strong> Twelve clones never ran <code>touch .auto-task/outcomes.jsonl</code>. So a findings ledger inherits a real adoption problem alongside a correct design — and the opt-in gate that makes it privacy-respecting is the same gate that makes it empty. That trade-off is deliberate in the plugin and should stay; it just means the first honest reading of any new ledger is its opt-in rate.</p>
+    <p>The pattern exists and is almost entirely unused: <strong><span class="n">8</span> outcome rows, in <span class="n">1</span> of <span class="n">13</span> repositories.</strong> Twelve clones never ran <code>touch .crusher/outcomes.jsonl</code>. So a findings ledger inherits a real adoption problem alongside a correct design — and the opt-in gate that makes it privacy-respecting is the same gate that makes it empty. That trade-off is deliberate in the plugin and should stay; it just means the first honest reading of any new ledger is its opt-in rate.</p>
   </div>
 </section>
 
@@ -874,9 +874,9 @@
 
   <figure class="wide">
     <div class="figbox">
-<pre class="tree"><span class="c">┌─ SOURCE ── written by auto-task, deleted by gc ────────────────────────┐</span>
-&lt;repo&gt;/.claude/worktrees/&lt;slug&gt;/.auto-task/&lt;branch&gt;/STATE.json   <span class="ex">exists</span>
-&lt;repo&gt;/.auto-task-archived/&lt;branch&gt;/STATE.json                    <span class="ex">exists</span>  <span class="c">1 run</span>
+<pre class="tree"><span class="c">┌─ SOURCE ── written by crusher, deleted by gc ────────────────────────┐</span>
+&lt;repo&gt;/.claude/worktrees/&lt;slug&gt;/.crusher/&lt;branch&gt;/STATE.json   <span class="ex">exists</span>
+&lt;repo&gt;/.crusher-archived/&lt;branch&gt;/STATE.json                    <span class="ex">exists</span>  <span class="c">1 run</span>
 
 <span class="c">┌─ FROZEN CORPUS ── done today · read-only · never edited ───────────────┐</span>
 ~/.claude/priest/corpus/
@@ -890,7 +890,7 @@
                                      <span class="c">branch-tip epoch · src · sha256</span>
 
 <span class="c">┌─ THE WRITE SIDE ── clone-wide · gc never touches it ───────────────────┐</span>
-&lt;main-tree&gt;/.auto-task/
+&lt;main-tree&gt;/.crusher/
 ├── outcomes.jsonl                <span class="c">one row per finished run</span>                <span class="ex">exists</span>
 └── findings.jsonl                <span class="c">one row per finding, at Stop</span>            <span class="pr">new</span>
                                   <span class="c">same hook · same clone-scope · same opt-in</span>
@@ -1673,12 +1673,12 @@ or through you — never through priest's handover. (R45)</span></pre>
     <p class="sub">The evidence base is on a deletion timer</p>
   </div>
   <div class="body-col">
-    <p>The corpus lives <em>inside</em> the worktrees <code>auto-task-gc</code> reclaims, and gc prunes the history folder too. Merged-and-clean goes always; the rest on a per-type clock. So the runs whose findings matter most — the ones that landed — are deleted first.</p>
+    <p>The corpus lives <em>inside</em> the worktrees <code>crusher-gc</code> reclaims, and gc prunes the history folder too. Merged-and-clean goes always; the rest on a per-type clock. So the runs whose findings matter most — the ones that landed — are deleted first.</p>
   </div>
 
   <figure class="wide">
     <div class="figbox">
-      <svg viewBox="0 0 900 268" role="img" aria-label="The corpus lives inside the worktree directory that auto-task-gc deletes, along with the pruned history folder. The proposed ledger sits outside every repository, beyond gc's reach.">
+      <svg viewBox="0 0 900 268" role="img" aria-label="The corpus lives inside the worktree directory that crusher-gc deletes, along with the pruned history folder. The proposed ledger sits outside every repository, beyond gc's reach.">
         <defs>
           <marker id="a5" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="7" orient="auto">
             <polygon points="0,0 10,4 0,8" fill="#8A4B33"/>
@@ -1698,7 +1698,7 @@ or through you — never through priest's handover. (R45)</span></pre>
           <text x="56" y="128" font-size="9.5" fill="#8A4B33" opacity=".85">gc deletes this whole directory</text>
 
           <rect x="62" y="140" width="180" height="56" fill="none" stroke="#8A4B33" stroke-width="1.5"/>
-          <text x="74" y="160" font-size="10" font-weight="600" fill="#8A4B33">.auto-task/&lt;branch&gt;/</text>
+          <text x="74" y="160" font-size="10" font-weight="600" fill="#8A4B33">.crusher/&lt;branch&gt;/</text>
           <text x="74" y="176" font-size="11" font-weight="600" fill="#8A4B33">STATE.json</text>
           <text x="74" y="189" font-size="9" fill="#8A4B33" opacity=".8">← all 423 findings</text>
 
@@ -1708,7 +1708,7 @@ or through you — never through priest's handover. (R45)</span></pre>
           <text x="272" y="189" font-size="9.5" fill="#8A4B33" opacity=".85">gc exists at all</text>
 
           <!-- gc -->
-          <text x="255" y="34" font-size="11" font-weight="600" text-anchor="middle" fill="#8A4B33">auto-task-gc</text>
+          <text x="255" y="34" font-size="11" font-weight="600" text-anchor="middle" fill="#8A4B33">crusher-gc</text>
           <line x1="255" y1="42" x2="255" y2="84" stroke="#8A4B33" stroke-width="2" marker-end="url(#a5)"/>
 
           <!-- schedule -->

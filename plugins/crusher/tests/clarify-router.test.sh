@@ -11,7 +11,7 @@
 #
 # What this DOES cover: that the router's contract PROSE + markers are present and
 # the superseded phrasings are gone. What it does NOT cover: whether the model
-# actually renders the router at runtime (that needs a live `/auto-task` run with
+# actually renders the router at runtime (that needs a live `/crusher` run with
 # the human gate) — same limitation the enforcement-spine test documents.
 #
 # Usage: tests/clarify-router.test.sh   (only needs grep)
@@ -20,13 +20,13 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Spec search is union-scoped: the auto-task spec is a spine
-# (skills/auto-task/SKILL.md) plus skills/auto-task/references/*.md. $SKILL below is a
+# Spec search is union-scoped: the crusher spec is a spine
+# (skills/crusher/SKILL.md) plus skills/crusher/references/*.md. $SKILL below is a
 # regenerated temp concatenation of both, so the assertions in this file keep resolving
 # wherever their prose lives. See tests/lib/spec.sh for the semantics.
 . "$ROOT/tests/lib/spec.sh"
 spec_concat_into SKILL
-SPINE_ONLY="$ROOT/skills/auto-task/SKILL.md"   # for spine-only assertions
+SPINE_ONLY="$ROOT/skills/crusher/SKILL.md"   # for spine-only assertions
 
 docs_concat_into README   # README.md + docs/*.md (see tests/lib/spec.sh)
 CHANGELOG="$ROOT/CHANGELOG.md"

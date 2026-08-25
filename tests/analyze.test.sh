@@ -38,7 +38,7 @@ mkdir -p "$CLONE"; git -C "$CLONE" init -q
 git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
 echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 
-mk() { mkdir -p "$CLONE/.auto-task/$1"; printf '%s' "$2" > "$CLONE/.auto-task/$1/STATE.json"; }
+mk() { mkdir -p "$CLONE/.crusher/$1"; printf '%s' "$2" > "$CLONE/.crusher/$1/STATE.json"; }
 
 # --- a run with NOTHING measured: the R9 / R3 case ------------------------
 # Every metric null, no rounds, no passes, no assumptions. The report must say so
@@ -537,6 +537,13 @@ mkdir -p "$STUB/bin" "$STUB/lib/schema"
 cp "$REPO/bin/priest-analyze" "$STUB/bin/"
 cp -R "$REPO/lib/priest-lib.sh" "$STUB/lib/"
 cp -R "$REPO/adapters" "$STUB/"
+# The vendored plugin is copied too. It used to resolve out of the marketplace
+# cache by accident of that probe's name, so the fixture worked without it and
+# nobody noticed the dependency; the rename removed the accident. A fixture that
+# resolves its plugin from outside itself is testing the machine, not the code.
+mkdir -p "$STUB/plugins/crusher/hooks"
+cp "$REPO/plugins/crusher/hooks/crusher-resume-list.sh" "$STUB/plugins/crusher/hooks/" 2>/dev/null
+[ -d "$REPO/plugins/crusher/hooks/lib" ] && cp -R "$REPO/plugins/crusher/hooks/lib" "$STUB/plugins/crusher/hooks/"
 printf '%s' '{"properties":{"surface":{}}}' > "$STUB/lib/schema/decisions.schema.json"
 [ -f "$REPO/VERSION" ] && cp "$REPO/VERSION" "$STUB/VERSION"
 OUTS="$("$STUB/bin/priest-analyze" --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
@@ -570,7 +577,7 @@ rc_is() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else bad "$3 — want rc $2, go
 out="$(gout)"; rc=$?
 rc_is "$rc" "0" "guard: an intact adapter reports normally"
 
-mv "$GTMP/adapters/auto-task/observations.jq" "$GTMP/observations.jq.bak"
+mv "$GTMP/adapters/crusher/observations.jq" "$GTMP/observations.jq.bak"
 out="$(gout)"; rc=$?
 rc_is "$rc" "1" "guard: a missing module fails the report"
 case "$out" in
@@ -594,7 +601,7 @@ esac
 # same module. That makes this the one mutant only priest-analyze's own required
 # names can catch — which is exactly the thing being pinned. Verified by
 # mutation: delete the name list at bin/priest-analyze and this line fails.
-grep -v '^def gb_broken:' "$GTMP/observations.jq.bak" > "$GTMP/adapters/auto-task/observations.jq"
+grep -v '^def gb_broken:' "$GTMP/observations.jq.bak" > "$GTMP/adapters/crusher/observations.jq"
 out="$(gout)"; rc=$?
 rc_is "$rc" "1" "guard: a module missing a def this report calls fails it"
 case "$out" in

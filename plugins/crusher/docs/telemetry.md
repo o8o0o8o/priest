@@ -4,7 +4,7 @@ Two independent, separately opted-in systems, plus per-run metrics that always r
 
 | | Where it goes | Default | Opt in by |
 |---|---|---|---|
-| [Local run ledger](#local-run-ledger-opt-in) | `.auto-task/outcomes.jsonl` on your disk | Off | `touch` the file |
+| [Local run ledger](#local-run-ledger-opt-in) | `.crusher/outcomes.jsonl` on your disk | Off | `touch` the file |
 | [Remote telemetry](#remote-telemetry-opt-in-off-by-default) | An HTTPS endpoint you choose | Off | `telemetry_enabled: true` |
 | [Run metrics](#run-metrics--estimate-vs-actual) | The run's own summary and PR | Always on | — |
 
@@ -13,12 +13,12 @@ Two independent, separately opted-in systems, plus per-run metrics that always r
 Off by default. When you want to measure how the pipeline actually performs — completion rate, where runs stall, whether Gate B earns its cost — opt in **per clone** by running this **at the repo root** (the main working tree):
 
 ```sh
-touch .auto-task/outcomes.jsonl
+touch .crusher/outcomes.jsonl
 ```
 
-From then on, every `/auto-task` run that reaches `phase: done` triggers the `record-outcome.sh` Stop hook, which appends **one JSON row** derived entirely from that run's `STATE.json`: tier, fix/review iterations, review rounds run, how many of those ran independently, effort escalations, Gate B outcome, follow-up count, duration.
+From then on, every `/crusher` run that reaches `phase: done` triggers the `record-outcome.sh` Stop hook, which appends **one JSON row** derived entirely from that run's `STATE.json`: tier, fix/review iterations, review rounds run, how many of those ran independently, effort escalations, Gate B outcome, follow-up count, duration.
 
-It is **purely local** — no network, and no data beyond what `STATE.json` already stores on disk. A base-keyed sentinel (`.auto-task/<branch>/.outcome-recorded`) makes it write exactly once per run. The ledger lives under the gitignored `.auto-task/` and is never committed.
+It is **purely local** — no network, and no data beyond what `STATE.json` already stores on disk. A base-keyed sentinel (`.crusher/<branch>/.outcome-recorded`) makes it write exactly once per run. The ledger lives under the gitignored `.crusher/` and is never committed.
 
 Opt out by deleting the file. The hook never blocks a turn-end and no-ops entirely when the ledger is absent, so leaving it off costs nothing.
 
@@ -29,7 +29,7 @@ Runs are isolated in linked worktrees, but the ledger's whole purpose is history
 **This is why the `touch` belongs at the repo root.** A ledger created *inside* a worktree is not the one the hooks use. If you have a stray one from an earlier attempt, fold it in:
 
 ```sh
-cat <worktree>/.auto-task/outcomes.jsonl >> .auto-task/outcomes.jsonl
+cat <worktree>/.crusher/outcomes.jsonl >> .crusher/outcomes.jsonl
 ```
 
 then delete it.
@@ -44,22 +44,22 @@ Because the ledger is clone-wide it has multiple writers, so the append is guard
 
 Anything the reader nonetheless has to skip is **counted and named** rather than dropped in silence: both an unparseable ledger line, and a live `STATE.json` it could not read, could not derive a row from, or found somewhere other than where its own `branch` field says it lives.
 
-The mutex is fail-open and **bounded, not free.** An uncontended append costs a fraction of a second. The worst case — another writer holding the lock, or a `.auto-task/` it cannot write to — is a measured **~2 s** before it gives up and appends anyway. It never hangs and never blocks a turn-end, but "bounded" is the honest word rather than "instant".
+The mutex is fail-open and **bounded, not free.** An uncontended append costs a fraction of a second. The worst case — another writer holding the lock, or a `.crusher/` it cannot write to — is a measured **~2 s** before it gives up and appends anyway. It never hangs and never blocks a turn-end, but "bounded" is the honest word rather than "instant".
 
 ### Reading the report
 
 ```
-/auto-task:auto-task-stats            # marketplace install
-/auto-task-stats                      # install.sh fallback
-/auto-task-stats 14                   # override the stale-run threshold (days; default 7)
+/crusher:crusher-stats            # marketplace install
+/crusher-stats                      # install.sh fallback
+/crusher-stats 14                   # override the stale-run threshold (days; default 7)
 ```
 
-The reader merges the archived ledger with every live `.auto-task/*/STATE.json` **across every worktree of the clone**, de-duplicating on branch+base — so in-flight and stalled runs, which never reach the ledger, are still counted wherever they live. Run it from the main tree or any worktree; both see the same picture.
+The reader merges the archived ledger with every live `.crusher/*/STATE.json` **across every worktree of the clone**, de-duplicating on branch+base — so in-flight and stalled runs, which never reach the ledger, are still counted wherever they live. Run it from the main tree or any worktree; both see the same picture.
 
 Sample output:
 
 ```
-auto-task run stats  (stale threshold: 7d)
+crusher run stats  (stale threshold: 7d)
 ====================================================
 5 runs on record — 3 done, 1 stalled, 1 in-flight
 Completion rate    75%  (3/4 terminal; in-flight excluded)
@@ -99,7 +99,7 @@ The ledger above is **local only** — nothing leaves your machine. If you want 
 
 ### You are asked once per repo
 
-The first time you run `/auto-task` in a repo with no telemetry decision recorded, Phase 1 asks a single consent question — *"Send anonymous usage stats for this repo?"* — with **No thanks** / **Yes, send anonymous stats**.
+The first time you run `/crusher` in a repo with no telemetry decision recorded, Phase 1 asks a single consent question — *"Send anonymous usage stats for this repo?"* — with **No thanks** / **Yes, send anonymous stats**.
 
 Your answer is saved to that project's settings, so you're never asked again for that repo. Declining is remembered as a decision. It's off until you answer, and a headless run with no prompt available just stays off.
 
@@ -108,7 +108,7 @@ Your answer is saved to that project's settings, so you're never asked again for
 One key, in the [project or global settings](settings.md#telemetry):
 
 ```jsonc
-// ~/.claude/auto-task/settings.json (global) — or <project-key>/settings.json (project)
+// ~/.claude/crusher/settings.json (global) — or <project-key>/settings.json (project)
 { "telemetry_enabled": true }
 ```
 
@@ -120,7 +120,7 @@ Only the destination is bundled, **not** the consent. Collection stays OFF until
 
 **Self-hosting.** Override `telemetry_endpoint` (and `telemetry_ingest_token`) to point at your own dashboard. Because settings merge `defaults ⊔ global ⊔ project`, you can opt in globally and exclude one project with `{ "telemetry_enabled": false }` in that project's file — or opt in for just one. A non-https or emptied endpoint sends nothing.
 
-**Maintainers:** the shipped defaults live in `hooks/settings.sh` (`AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT` / `_TOKEN`). Set them to your deployed dashboard URL and its `INGEST_TOKEN` at release. `settings.sh get telemetry_endpoint` shows users exactly where data goes.
+**Maintainers:** the shipped defaults live in `hooks/settings.sh` (`CRUSHER_TELEMETRY_DEFAULT_ENDPOINT` / `_TOKEN`). Set them to your deployed dashboard URL and its `INGEST_TOKEN` at release. `settings.sh get telemetry_endpoint` shows users exactly where data goes.
 
 ### What is sent
 
@@ -174,7 +174,7 @@ The comment is the one field that isn't auto-anonymized. It is **whatever you ty
 bash hooks/settings.sh set telemetry_enabled false
 
 # Reset your install id — a new random one is generated on the next send
-rm ~/.claude/auto-task/client-id
+rm ~/.claude/crusher/client-id
 ```
 
 ### Transport
@@ -195,7 +195,7 @@ Every run measures itself and reports it in the final summary, and (if telemetry
 
 At the Phase-1 approval gate the plan carries an `## Estimate` of wall-clock time and **output** token usage, computed by `hooks/estimate.sh` from the scored tier/difficulty/risk, the Acceptance-Criteria count, and the blast-radius file count.
 
-It is a simple tier-based heuristic, now **calibrated against measured actuals** rather than guessed — n=4 runs, fit 0.71x–1.25x, median 1.01x by the mean-of-middle convention and 0.845x by the lower-median convention `auto-task-stats` uses. But with 2 standard and 2 heavy runs and **zero** light-tier runs, **the light tier is extrapolated, not fitted.** Read it as a trend input, not a promise.
+It is a simple tier-based heuristic, now **calibrated against measured actuals** rather than guessed — n=4 runs, fit 0.71x–1.25x, median 1.01x by the mean-of-middle convention and 0.845x by the lower-median convention `crusher-stats` uses. But with 2 standard and 2 heavy runs and **zero** light-tier runs, **the light tier is extrapolated, not fitted.** Read it as a trend input, not a promise.
 
 **It estimates output tokens only.** Measured `input` is ~1k per run and measured `cache_read` swings 189x–467x of output, so neither is predictable. The estimate-vs-actual comparison is therefore output-vs-output — comparing an estimate against the cache-inflated `tokens_total` is a unit error, and was one (66x–434x across the four measured runs) until this was corrected.
 
@@ -209,7 +209,7 @@ A negative or over-12h span is **rejected to `null`**. A run paused overnight �
 
 **Caveat:** token accounting is approximate for sub-agent sidechains and any concurrent unrelated work in the same session. A failed measurement is recorded as `null`, never a fabricated `0`.
 
-**These three sections are local + telemetry only — they are not in the PR body.** `## Estimate vs actual`, `## Checks performed` and `## Quality signals` (and `## Test plan` with them) render into `.auto-task/<branch>/CONTEXT.md` and into `state`, which is what the payload below reads. They are deliberately kept out of the PR because they measure *the run*, while a reviewer is deciding about *the change* — and because they are self-reported, so they are the part of a PR body a reader can least check and most reliably learns to skim. Trends across runs, not one run's figures, are where these numbers read as signal, and that is here rather than on a pull request.
+**These three sections are local + telemetry only — they are not in the PR body.** `## Estimate vs actual`, `## Checks performed` and `## Quality signals` (and `## Test plan` with them) render into `.crusher/<branch>/CONTEXT.md` and into `state`, which is what the payload below reads. They are deliberately kept out of the PR because they measure *the run*, while a reviewer is deciding about *the change* — and because they are self-reported, so they are the part of a PR body a reader can least check and most reliably learns to skim. Trends across runs, not one run's figures, are where these numbers read as signal, and that is here rather than on a pull request.
 
 ### Estimate vs actual
 

@@ -12,7 +12,7 @@ For the pipeline diagram, see the [README](../README.md#how-it-works).
 
 ## Autonomy modes & the merge gate
 
-auto-task runs in one of two modes, chosen once per project in a **first-run setup** — five questions: telemetry, autonomy, landing style, unattended-external, docs update.
+crusher runs in one of two modes, chosen once per project in a **first-run setup** — five questions: telemetry, autonomy, landing style, unattended-external, docs update.
 
 ### `supervised` (default)
 
@@ -106,7 +106,7 @@ Independent, fresh-context judgment enters at three points:
 | **Gate A** | A `task-execution-verifier` agent, spawned with only the diff, the plan, and the prior-review history — never the parent conversation |
 | **Gate B** | Same, in `adversarial` mode |
 
-Phase 4 used to be a self-review and no longer is. It is still the `auto-task-code-review` skill doing the reviewing, pinned by `enforce-gates.sh` via `gates.code_review.tool` — which is what stops a bespoke review prompt being substituted for a disciplined one. The hook reads that field and cannot see the call site, so moving the call site loosens nothing.
+Phase 4 used to be a self-review and no longer is. It is still the `crusher-code-review` skill doing the reviewing, pinned by `enforce-gates.sh` via `gates.code_review.tool` — which is what stops a bespoke review prompt being substituted for a disciplined one. The hook reads that field and cannot see the call site, so moving the call site loosens nothing.
 
 **Two caveats on Phase 4's independence,** both stated rather than glossed:
 
@@ -157,6 +157,6 @@ Once a pass has run, all three triggers are read **only on a pass that reopened 
 
 The settings file is version-stamped, and a release that adds a policy question bumps the stamp.
 
-On the first `/auto-task` after such an update, each project's settings are backed up (`settings.json.pre-<n>`) and cleared, so the one-time setup re-runs and telemetry is re-consented. Your shared **global** settings file is never touched — restore prior values by copying the backup back.
+On the first `/crusher` after such an update, each project's settings are backed up (`settings.json.pre-<n>`) and cleared, so the one-time setup re-runs and telemetry is re-consented. Your shared **global** settings file is never touched — restore prior values by copying the backup back.
 
 This has happened twice so far: at 0.22 (the autonomy / landing / unattended questions), and again when `docs_update_mode` joined the set.

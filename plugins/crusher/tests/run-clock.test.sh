@@ -417,18 +417,18 @@ expect "hook does NOT use jq empty on the state" \
 # Behavior at the hook layer for every unreadable shape (belt: the helper also gates).
 HG="$T/hookgate2"; mkdir -p "$HG"
 ( cd "$HG" && { git init -q -b feat/hg2 . 2>/dev/null || { git init -q .; git symbolic-ref HEAD refs/heads/feat/hg2; }; } )
-mkdir -p "$HG/.auto-task/feat/hg2"
+mkdir -p "$HG/.crusher/feat/hg2"
 for bad in '' '{"phase":"define","base":"X"' 'not json' '[]' '{"base":{"o":1}}'; do
-  printf '%s\n' "$bad" > "$HG/.auto-task/feat/hg2/STATE.json"
-  rm -f "$HG/.auto-task/feat/hg2/.run-clock.json"
+  printf '%s\n' "$bad" > "$HG/.crusher/feat/hg2/STATE.json"
+  rm -f "$HG/.crusher/feat/hg2/.run-clock.json"
   CLAUDE_PROJECT_DIR="$HG" bash "$HOOK" < /dev/null
   expect "hook refuses unreadable state [${bad:-<empty>}]" \
-    "$([ -f "$HG/.auto-task/feat/hg2/.run-clock.json" ] && echo yes || echo no)"                "no"
+    "$([ -f "$HG/.crusher/feat/hg2/.run-clock.json" ] && echo yes || echo no)"                "no"
 done
-printf '{"phase":"define","base":"X"}\n' > "$HG/.auto-task/feat/hg2/STATE.json"
-rm -f "$HG/.auto-task/feat/hg2/.run-clock.json"
+printf '{"phase":"define","base":"X"}\n' > "$HG/.crusher/feat/hg2/STATE.json"
+rm -f "$HG/.crusher/feat/hg2/.run-clock.json"
 CLAUDE_PROJECT_DIR="$HG" bash "$HOOK" < /dev/null
-expect "hook clocks a readable define run"     "$([ -f "$HG/.auto-task/feat/hg2/.run-clock.json" ] && echo yes || echo no)" "yes"
+expect "hook clocks a readable define run"     "$([ -f "$HG/.crusher/feat/hg2/.run-clock.json" ] && echo yes || echo no)" "yes"
 
 # THE RE-SEED HALF of the split. A sealed clock beside a `define` state must be both
 # removed AND replaced: blanking the reset that follows the removal leaves `sealed=yes`,
@@ -522,31 +522,31 @@ expect "fixture repo is on feat/clock" "$(cd "$G" && git branch --show-current)"
 # precisely what makes the `absent` verdict meaningful.
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null; hrc=$?
 expect "no STATE.json -> exit 0"       "$hrc"                                                 "0"
-expect "no STATE.json -> no clock"     "$([ -f "$G/.auto-task/feat/clock/.run-clock.json" ] && echo yes || echo no)" "no"
+expect "no STATE.json -> no clock"     "$([ -f "$G/.crusher/feat/clock/.run-clock.json" ] && echo yes || echo no)" "no"
 
-mkdir -p "$G/.auto-task/feat/clock"
-printf '{"phase":"define"}\n' > "$G/.auto-task/feat/clock/STATE.json"
+mkdir -p "$G/.crusher/feat/clock"
+printf '{"phase":"define"}\n' > "$G/.crusher/feat/clock/STATE.json"
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null; hrc=$?
 expect "with a run -> exit 0"          "$hrc"                                                 "0"
-expect "with a run -> clock created"   "$([ -f "$G/.auto-task/feat/clock/.run-clock.json" ] && echo yes || echo no)" "yes"
-expect "hook wrote valid JSON"         "$(jq empty "$G/.auto-task/feat/clock/.run-clock.json" >/dev/null 2>&1; echo $?)" "0"
+expect "with a run -> clock created"   "$([ -f "$G/.crusher/feat/clock/.run-clock.json" ] && echo yes || echo no)" "yes"
+expect "hook wrote valid JSON"         "$(jq empty "$G/.crusher/feat/clock/.run-clock.json" >/dev/null 2>&1; echo $?)" "0"
 # A PreToolUse hook's stdout is not a free-form channel — it must stay silent.
 OUT="$(CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null 2>/dev/null)"
 expect "hook prints nothing on stdout" "${OUT:-empty}"                                        "empty"
 
 # The hook never touches STATE.json — that is the whole reason the clock is a
 # sidecar (a model rewrite of STATE.json would otherwise drop created_at).
-ST_BEFORE="$(cat "$G/.auto-task/feat/clock/STATE.json")"
+ST_BEFORE="$(cat "$G/.crusher/feat/clock/STATE.json")"
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null
-expect "hook does not modify STATE.json" "$(cat "$G/.auto-task/feat/clock/STATE.json")"       "$ST_BEFORE"
+expect "hook does not modify STATE.json" "$(cat "$G/.crusher/feat/clock/STATE.json")"       "$ST_BEFORE"
 
 # Seals through the hook once the run is done.
-printf '{"phase":"done"}\n' > "$G/.auto-task/feat/clock/STATE.json"
+printf '{"phase":"done"}\n' > "$G/.crusher/feat/clock/STATE.json"
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null
-expect "hook seals a done run"         "$(jq -r '.sealed' "$G/.auto-task/feat/clock/.run-clock.json")" "true"
+expect "hook seals a done run"         "$(jq -r '.sealed' "$G/.crusher/feat/clock/.run-clock.json")" "true"
 
 echo "================ the hook finds a run in a LINKED WORKTREE ================"
-# This is the only case that matters in production: auto-task isolates every
+# This is the only case that matters in production: crusher isolates every
 # new-description run in a linked worktree, while CLAUDE_PROJECT_DIR still points at the
 # main clone. The retarget block in the hook is what makes it look in the worktree at
 # all — blanking that block makes the feature completely inert (no clock is ever seeded
@@ -556,17 +556,17 @@ WT="$T/wtmain"; mkdir -p "$WT"
 ( cd "$WT" && { git init -q -b main . 2>/dev/null || git init -q .; } && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init ) >/dev/null 2>&1
 git -C "$WT" worktree add -q "$WT/wt" -b feat/wtrun >/dev/null 2>&1
 if [ -d "$WT/wt" ] && [ "$(git -C "$WT/wt" branch --show-current 2>/dev/null)" = "feat/wtrun" ]; then
-  mkdir -p "$WT/wt/.auto-task/feat/wtrun"
-  printf '{"phase":"define","base":"WTSHA"}\n' > "$WT/wt/.auto-task/feat/wtrun/STATE.json"
+  mkdir -p "$WT/wt/.crusher/feat/wtrun"
+  printf '{"phase":"define","base":"WTSHA"}\n' > "$WT/wt/.crusher/feat/wtrun/STATE.json"
   # CLAUDE_PROJECT_DIR = the MAIN clone; the payload cwd = the worktree — exactly how
   # Claude Code invokes a hook from inside an entered worktree.
   printf '{"cwd":"%s"}' "$WT/wt" | CLAUDE_PROJECT_DIR="$WT" bash "$HOOK"
   expect "hook clocks a run in a linked worktree" \
-    "$([ -f "$WT/wt/.auto-task/feat/wtrun/.run-clock.json" ] && echo yes || echo no)"          "yes"
+    "$([ -f "$WT/wt/.crusher/feat/wtrun/.run-clock.json" ] && echo yes || echo no)"          "yes"
   expect "...and writes that run's base" \
-    "$(jq -r '.base' "$WT/wt/.auto-task/feat/wtrun/.run-clock.json" 2>/dev/null)"              "WTSHA"
+    "$(jq -r '.base' "$WT/wt/.crusher/feat/wtrun/.run-clock.json" 2>/dev/null)"              "WTSHA"
   expect "...and nothing leaks into the main clone" \
-    "$([ -f "$WT/.auto-task/main/.run-clock.json" ] && echo yes || echo no)"                   "no"
+    "$([ -f "$WT/.crusher/main/.run-clock.json" ] && echo yes || echo no)"                   "no"
 else
   echo "  SKIP  linked-worktree fixture unavailable in this environment"
 fi
@@ -630,7 +630,7 @@ expect "install.sh: stamper before send-telemetry" \
 
 echo ""
 echo "================ the three consumers all use the helper ================"
-for f in record-outcome send-telemetry auto-task-stats; do
+for f in record-outcome send-telemetry crusher-stats; do
   # Anchor on the SOURCE STATEMENT, not a bare `run-clock` substring — the latter
   # also matches the explanatory comment block above it, so the assertion would
   # still pass if the `.` line were deleted and the comment left behind.
@@ -645,7 +645,7 @@ done
 # The two ROW WRITERS must stamp before they read. An event's hooks run in
 # parallel, so relying on the Stop stamper winning that race would let a reader
 # record a row whose updated_at predates the final turn — permanently, because its
-# write-once sentinel never revisits. auto-task-stats.sh is a read-only reporter
+# write-once sentinel never revisits. crusher-stats.sh is a read-only reporter
 # and must NOT stamp.
 for f in record-outcome send-telemetry; do
   # Presence AND ORDER. A presence-only grep passes even if the rc_stamp call is
@@ -660,13 +660,13 @@ for f in record-outcome send-telemetry; do
   expect "hooks/$f.sh passes state to the reader" \
     "$(grep -c 'rc_duration_min "\$_rc_clock" "\$state"' "$REPO/hooks/$f.sh")" "1"
 done
-expect "auto-task-stats.sh passes state to the reader" \
-  "$(grep -c 'rc_duration_min "\$(rc_clock_path "\$sf")" "\$sf"' "$REPO/hooks/auto-task-stats.sh")" "1"
+expect "crusher-stats.sh passes state to the reader" \
+  "$(grep -c 'rc_duration_min "\$(rc_clock_path "\$sf")" "\$sf"' "$REPO/hooks/crusher-stats.sh")" "1"
 # The Phase-5 spec is the FOURTH consumer, and it is a documented caller rather than
 # code — it must pass the state too, or the orchestrator writes an inherited duration
 # into actuals.duration_min and it launders out through act_duration_min.
 expect "the Phase-5 spec passes state to the reader" \
-  "$([ "$(grep -c 'rc_duration_min "\$(rc_clock_path <STATE.json path>)" <STATE.json path>' "$REPO/skills/auto-task/references/phase-5-handover.md")" -ge 1 ] && echo yes || echo no)" "yes"
+  "$([ "$(grep -c 'rc_duration_min "\$(rc_clock_path <STATE.json path>)" <STATE.json path>' "$REPO/skills/crusher/references/phase-5-handover.md")" -ge 1 ] && echo yes || echo no)" "yes"
 # The PRIMARY defence against the fork-point collision is a Phase-1 branch-setup
 # instruction — a new run removes any stale clock, because the sealed-beside-live
 # inference cannot cover a folder whose previous run reached `done` and whose new run
@@ -674,9 +674,9 @@ expect "the Phase-5 spec passes state to the reader" \
 # conservation check only protects lines present in its pinned BASE_REF, so a line
 # ADDED by this commit is outside that guard entirely.
 expect "the Phase-1 spec removes a stale clock at branch setup" \
-  "$([ "$(grep -c 'rm -f .auto-task/<branch>/.run-clock.json' "$REPO/skills/auto-task/references/phase-1-preamble.md")" -ge 1 ] && echo yes || echo no)" "yes"
-expect "auto-task-stats.sh does NOT stamp (read-only reporter)" \
-  "$(grep -c 'rc_stamp' "$REPO/hooks/auto-task-stats.sh")" "0"
+  "$([ "$(grep -c 'rm -f .crusher/<branch>/.run-clock.json' "$REPO/skills/crusher/references/phase-1-preamble.md")" -ge 1 ] && echo yes || echo no)" "yes"
+expect "crusher-stats.sh does NOT stamp (read-only reporter)" \
+  "$(grep -c 'rc_stamp' "$REPO/hooks/crusher-stats.sh")" "0"
 
 # jq 1.6 rejects a trailing comma before a closing brace/bracket; the same scan the
 # other metric helpers get.

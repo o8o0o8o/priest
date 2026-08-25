@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # intent-add-untracked.sh — make run-created files visible to `git diff <base>`.
 #
-# NOT a hook. A pure, deterministic helper (invoked by the auto-task orchestrator
+# NOT a hook. A pure, deterministic helper (invoked by the crusher orchestrator
 # on entry to Phase 3 self-verify, and before any recomputation of a diff-pinned
 # gate hash) that intent-to-adds every untracked, non-ignored path in the repo.
 #
@@ -18,14 +18,14 @@
 # still finds nothing staged. Phase 5's "planned files only" staging therefore
 # remains the sole decider of what actually lands. This is the mechanism the repo
 # already chose for this problem at the two optional steps (phase-5-handover.md,
-# phase-9-release.md, auto-task-docs/SKILL.md); this applies it at the root.
+# phase-9-release.md, crusher-docs/SKILL.md); this applies it at the root.
 #
 # SCOPE: repo-wide (resolves the toplevel, so it is correct from a subdirectory).
 # `--exclude-standard` honours .gitignore AND the per-clone exclude file, so
-# `.auto-task/` and `.claude/worktrees/` are skipped without a hand-maintained list.
+# `.crusher/` and `.claude/worktrees/` are skipped without a hand-maintained list.
 #
 # BASELINE EXCLUSION — the sweep touches only files THIS RUN created.
-# `.auto-task/<branch>/untracked-baseline` (written at Phase-1 branch setup) lists
+# `.crusher/<branch>/untracked-baseline` (written at Phase-1 branch setup) lists
 # the paths that were ALREADY untracked when the run began. Every path in it is
 # skipped. On the normal path the file is EMPTY, because a run gets a fresh
 # worktree cut from the default branch and a fresh worktree is clean — so for
@@ -84,10 +84,10 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) dry_run=1 ;;
     --undo)    undo=1 ;;
-    # Content-addressed, verbatim the convention in hooks/auto-task-gc.sh. A
+    # Content-addressed, verbatim the convention in hooks/crusher-gc.sh. A
     # hardcoded line range would silently rot the moment the header changes
     # length; this cannot. (It also sweeps up the body's full-line comments —
-    # the same behaviour auto-task-gc.sh has, and preferable to diverging.)
+    # the same behaviour crusher-gc.sh has, and preferable to diverging.)
     -h|--help) grep -E '^#( |$)' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) ;;   # unknown flags ignored — fail-open, never abort a run over an argument
   esac
@@ -119,14 +119,14 @@ skipped=0
 
 # --- baseline: paths that were already untracked when the run began -----------
 # NUL-delimited so it round-trips any path git can produce. Resolved from the
-# current branch, which is how every other auto-task component finds its run
+# current branch, which is how every other crusher component finds its run
 # folder. Absent/unreadable -> empty -> the old repo-wide behaviour (fail-open).
 baseline_paths=()
 _br="$(git branch --show-current 2>/dev/null || true)"
-if [ -n "$_br" ] && [ -f ".auto-task/$_br/untracked-baseline" ]; then
+if [ -n "$_br" ] && [ -f ".crusher/$_br/untracked-baseline" ]; then
   while IFS= read -r -d '' _bp; do
     [ -n "$_bp" ] && baseline_paths[${#baseline_paths[@]}]="$_bp"
-  done < ".auto-task/$_br/untracked-baseline"
+  done < ".crusher/$_br/untracked-baseline"
 fi
 
 # Exact string comparison in-process. Deliberately NOT `grep -z -f <file>`: BSD

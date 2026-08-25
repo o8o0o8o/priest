@@ -1,16 +1,16 @@
-# auto-task-plugin
+# crusher-plugin
 
 End-to-end autonomous task workflow for Claude Code. Takes a task description from intake to pull request, with mechanical enforcement of every protocol invariant.
 
 ```
-/plugin marketplace add o8o0o8o/auto-task-plugin
-/plugin install auto-task@auto-task-plugin
+/plugin marketplace add o8o0o8o/crusher-plugin
+/plugin install crusher@crusher-plugin
 ```
 
 Then, from any branch:
 
 ```
-/auto-task:auto-task <plain-English task description>
+/crusher:crusher <plain-English task description>
 ```
 
 Phase 1 asks clarifying questions and shows you a plan. You approve it. Everything after that runs unattended until the work is ready to land — where it stops once more for your go-ahead.
@@ -24,7 +24,7 @@ Phase 1 asks clarifying questions and shows you a plan. You approve it. Everythi
 | **[Architecture](docs/architecture.md)** | The pipeline in detail, autonomy modes, the merge gate, where independent judgment lives |
 | **[Settings](docs/settings.md)** | Every configuration key, grouped by feature, with the two-scope merge model |
 | **[Optional features](docs/optional-features.md)** | Docs update, release step, bot-comment review, visual PR proof, preview verification, external changes, worktree GC |
-| **[Telemetry & metrics](docs/telemetry.md)** | Local run ledger, `/auto-task-stats`, opt-in remote telemetry, estimate-vs-actual |
+| **[Telemetry & metrics](docs/telemetry.md)** | Local run ledger, `/crusher-stats`, opt-in remote telemetry, estimate-vs-actual |
 | **[Components](docs/components.md)** | Every skill, hook, and agent the plugin ships |
 | **[Troubleshooting](docs/troubleshooting.md)** | What each hook block means and how to clear it |
 | **[Maintainers](docs/maintainers.md)** | Cutting a release, pruning history |
@@ -40,7 +40,7 @@ High-risk runs always stop at the merge gate regardless of mode. Progress is dur
 
 ```mermaid
 flowchart TD
-    Start(["/auto-task &lt;description&gt;"]) --> Setup
+    Start(["/crusher &lt;description&gt;"]) --> Setup
     Setup["SETUP · pre-flight<br/>version check · first-run setup (autonomy · landing · telemetry) · pull main · fresh worktree"] --> Recon
 
     subgraph P1["PHASE 1 · DEFINE"]
@@ -55,10 +55,10 @@ flowchart TD
     Approve -->|approved / auto-approved| Execute
 
     Execute["PHASE 2 · EXECUTE<br/>implement plan — one growing diff, no commits"] --> Verify
-    Verify["PHASE 3 · SELF-VERIFY<br/>/auto-task-verify · types·unit·lint·build"]
+    Verify["PHASE 3 · SELF-VERIFY<br/>/crusher-verify · types·unit·lint·build"]
     Verify -->|pass| GateA
     GateA{"GATE A · completeness<br/>runs on every tier"} -->|contract met| Review
-    Review["PHASE 4 · CODE REVIEW<br/>auto-task-code-review · 5-phase"] -->|clean| GateB
+    Review["PHASE 4 · CODE REVIEW<br/>crusher-code-review · 5-phase"] -->|clean| GateB
     GateB{"GATE B · adversarial<br/>STANDARD / HEAVY"} -->|clean| Handover
     GateB -.->|LIGHT tier skips| Handover
 
@@ -66,7 +66,7 @@ flowchart TD
     GateA -->|findings| Fix
     Review -->|reopening finding| Fix
     GateB -->|findings| Fix
-    Fix["auto-task-fix<br/>then re-verify + re-review"] --> Verify
+    Fix["crusher-fix<br/>then re-verify + re-review"] --> Verify
 
     Fix -.->|loop rule: no progress · out of scope · blocked · flaky · returns diminished| Surface(["STOP &amp; surface to user"])
     Execute -.->|interrupt-now: ambiguity · destructive op · test integrity · cost budget| Surface
@@ -130,7 +130,7 @@ The effort tier (LIGHT / STANDARD / HEAVY, scored in Phase 1) sets the verify sc
 
 ## What does NOT happen
 
-- **Nothing under `.auto-task/` is ever committed.** That folder is local-only, gitignored via the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude`) on branch setup.
+- **Nothing under `.crusher/` is ever committed.** That folder is local-only, gitignored via the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude`) on branch setup.
 - **Your memory store is never written.** Phase 1 reads it; Phase 5 surfaces candidate memories for you to save if you choose.
 - **Hooks are never bypassed.** A pre-commit hook block means fixing the underlying state, not `--no-verify`.
 - **No AI-attribution markers.** `Co-Authored-By: Claude` and `🤖 Generated` are refused by both the skill and a hook.
@@ -143,6 +143,6 @@ MIT — see [`LICENSE`](LICENSE).
 
 **v0.36.0.** The install path is verified in a throwaway directory, and the enforcement spine (state machine ↔ hooks) is covered by automated integration tests: `tests/enforcement-spine.test.sh` carries 584 assertions across the full STANDARD + LIGHT lifecycle, alongside 34 other suites — including `tests/enforce-gates-hygiene.test.sh` (139 assertions on the commit-time diff-hygiene gate). See [Components](docs/components.md#test-coverage) for what those suites actually cover.
 
-The *model-follows-the-prose* path is no longer untested either: Gate A/B and the orchestrator's phase-driving have driven many live `/auto-task` runs against real tasks, and the telemetry those runs record is what several releases — including the Gate B bounding in 0.29.0 — were derived from.
+The *model-follows-the-prose* path is no longer untested either: Gate A/B and the orchestrator's phase-driving have driven many live `/crusher` runs against real tasks, and the telemetry those runs record is what several releases — including the Gate B bounding in 0.29.0 — were derived from.
 
 File issues on GitHub.

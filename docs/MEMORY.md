@@ -12,7 +12,7 @@ Two constraints frame everything below and are not negotiable here:
 - **R45.** Anything this system produces reaches a run through the plugin's own Phase 1
   or through a human. Never through priest's handover. A plan priest seeded is a plan
   priest cannot then judge at `SKILL.md` 2e.
-- **Rule 0.** `auto-task-plugin` never gains a field "for the dispatcher". Everything
+- **Rule 0.** `crusher-plugin` never gains a field "for the dispatcher". Everything
   collected here is already written by the plugin today.
 
 ---
@@ -41,16 +41,16 @@ reason to skip it.
 
 `~/.claude/priest/corpus/` — 60 verbatim `STATE.json` copies plus a tab-separated index
 (seq, repo root, branch, phase, branch-tip epoch, source path, sha256). 2.2 MB. Outside every
-repository, so no `auto-task-gc` run can take it. All 60 verified against source by sha256.
+repository, so no `crusher-gc` run can take it. All 60 verified against source by sha256.
 Re-measured from the frozen copy: 407 followups, 16 deferred, 69 fail/drift/reopened —
 identical to the live read, so the snapshot is faithful.
 
 Two things the freeze itself taught, both worth keeping:
 
-- **One run's branch ref is already gone**, and it lives under `.auto-task-archived/` rather
-  than `.auto-task/`. The TTL in §2.1 is not a forecast; attrition has already started.
+- **One run's branch ref is already gone**, and it lives under `.crusher-archived/` rather
+  than `.crusher/`. The TTL in §2.1 is not a forecast; attrition has already started.
 - **The corpus is 12 repos, not 13.** The 13th was an artefact of a path-stripping rule that
-  handled `.auto-task/` and not `.auto-task-archived/`, so one run's repo root was left as a
+  handled `.crusher/` and not `.crusher-archived/`, so one run's repo root was left as a
   full file path and counted as its own repo. Every per-repo figure quoted before this
   paragraph was corrected; per-finding and per-run figures are unaffected, because the bug
   only touched the grouping key. This is `PROCESS-RULES.md`'s second rule — first-match
@@ -165,7 +165,7 @@ The plugin already contains that mechanism, built and debugged, for a different 
 | | `outcomes.jsonl` (exists) | `findings.jsonl` (proposed) |
 |---|---|---|
 | written by | `record-outcome.sh`, a `Stop` hook | the same hook, one more append |
-| path | `<main-tree>/.auto-task/outcomes.jsonl` | `<main-tree>/.auto-task/findings.jsonl` |
+| path | `<main-tree>/.crusher/outcomes.jsonl` | `<main-tree>/.crusher/findings.jsonl` |
 | scope | clone-wide, via `hooks/lib/clone-scope.sh` | identical, same helper |
 | survives gc | **yes** — gc prunes branch *folders*, not this file | yes, same mechanism |
 | consent | opt-in by `touch`; delete to opt out | identical |
@@ -182,7 +182,7 @@ fail-open policy — is already built and already correct.
 by them, for a different file.
 
 **Rule 0 is not violated.** The argument is that the plugin should keep the findings it
-already counts, in the ledger it already maintains, for its own `auto-task-stats` reader.
+already counts, in the ledger it already maintains, for its own `crusher-stats` reader.
 It mentions priest nowhere, and the file would be worth writing if priest did not exist.
 priest is a consumer.
 
@@ -196,7 +196,7 @@ it rather than inferred by us.
 frozen corpus (§0b) once, and never again.
 
 **The adoption problem, measured:** the pattern exists and is almost unused — **8 outcome
-rows, in 1 of 13 repos.** Twelve clones never ran `touch .auto-task/outcomes.jsonl`. The
+rows, in 1 of 13 repos.** Twelve clones never ran `touch .crusher/outcomes.jsonl`. The
 opt-in gate that makes it privacy-respecting is the same gate that makes it empty. That
 trade-off is correct and should stay; it means the first honest reading of any new ledger is
 its opt-in rate.
@@ -671,7 +671,7 @@ the same rule that keeps real repo names out of this file.
 
 - ~~**Route A or Route B**~~ **— largely settled by §2.1.** The write side belongs to the
   plugin regardless of which route the read side takes, because the findings are the
-  plugin's own records and its own `auto-task-stats` reader wants them. What remains open is
+  plugin's own records and its own `crusher-stats` reader wants them. What remains open is
   narrower: whether Phase 1 *also* reads `findings.jsonl` natively (Route A) or whether a
   human carries it in (Route B). Route B works against a ledger that already exists, so it
   is no longer blocked on the sibling repo — which removes the sequencing pressure that made

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# token-usage.sh — measure ACTUAL token usage of an auto-task run.
+# token-usage.sh — measure ACTUAL token usage of an crusher run.
 #
-# NOT a hook. A pure reader (invoked by the auto-task orchestrator in Phase 5,
+# NOT a hook. A pure reader (invoked by the crusher orchestrator in Phase 5,
 # and usable by record-outcome.sh which has the transcript_path in its payload)
 # that sums `message.usage` from Claude Code session transcript JSONL files and
 # prints a compact JSON breakdown. The final summary compares this against the
@@ -98,11 +98,11 @@ agg="$(jq -n --arg since "$since" '
         | .model        = (if (($l.message.model // "") == "") then .model else $l.message.model end)
         | .version      = (if (($l.version // "") == "") then .version else $l.version end)
         # output tokens bucketed by the skill that produced them (deterministic,
-        # from attributionSkill; "auto-task:" prefix stripped, unattributed -> "base").
+        # from attributionSkill; "crusher:" prefix stripped, unattributed -> "base").
         # This is the reliable "where did the cost go" split. NOTE: sub-agent
         # (Task/Agent) verifier + review-subagent tokens are NOT in the transcript
         # and are therefore NOT counted here — a documented gap, not a guess.
-        | ( ($l.attributionSkill // "base") | sub("^auto-task:"; "") ) as $sk
+        | ( ($l.attributionSkill // "base") | sub("^crusher:"; "") ) as $sk
         | .by_skill[$sk] = ((.by_skill[$sk] // 0) + ($l.message.usage.output_tokens // 0))
       else . end
     )

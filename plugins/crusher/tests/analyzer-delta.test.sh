@@ -109,7 +109,7 @@ STUB
 
 # newrepo does NOT cd — it cannot. It is called in a command substitution, which runs
 # in a SUBSHELL, so any `cd` inside it is discarded when the subshell exits. An earlier
-# version did `cd` here and the parent shell therefore stayed in the auto-task worktree:
+# version did `cd` here and the parent shell therefore stayed in the crusher worktree:
 # every `git add -A && git commit` in this file ran against the REAL repository and put
 # 51 stray commits on the run branch. The caller now cds explicitly, and commit_all()
 # below refuses to run anywhere outside $TMPROOT so the mistake cannot recur silently.
@@ -142,7 +142,7 @@ commit_all base
 BASE="$(git rev-parse HEAD)"
 # insert 20 lines ABOVE the finding: its line number moves 1 -> 21
 { for i in $(seq 20); do echo "# pad $i"; done; cat a.sh; } > a.sh.new && mv a.sh.new a.sh
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "line-shift: introduced" "$(jget "$out" introduced)" "0"
 expect "line-shift: resolved"   "$(jget "$out" resolved)"   "0"
 
@@ -182,7 +182,7 @@ commit_all base
 BASE="$(git rev-parse HEAD)"
 if git ls-files --error-unmatch "$tabname" >/dev/null 2>&1; then
   { for i in $(seq 20); do echo "# pad $i"; done; cat "$tabname"; } > pad.tmp && mv pad.tmp "$tabname"
-  out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.tabc" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.tabc" 2>/dev/null)"
   expect "tab-name: status is ok" "$(jstr "$out" status)" "ok"
   # Positive control: the stub really did find the pre-existing finding on both sides.
   expect "tab-name: base side produced a finding (not a vacuous pass)" "$(jget "$out" base)" "1"
@@ -204,7 +204,7 @@ printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo ok\necho TRIP added\n' > a.sh
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "new-finding-gcc: introduced" "$(jget "$out" introduced)" "1"
 
 # --- case: new finding, alternate positional format (AC 2) --------------------
@@ -214,7 +214,7 @@ printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo ok\necho TRIP added\n' > a.sh
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "new-finding-alt (no per-tool parser): introduced" "$(jget "$out" introduced)" "1"
 
 # --- case: resolved (AC 3) — and empty output must NOT read as unrecognized ---
@@ -224,7 +224,7 @@ printf 'echo TRIP one\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo fixed\n' > a.sh
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "resolved: status is ok (empty output != unrecognized)" "$(jstr "$out" status)" "ok"
 expect "resolved: resolved"   "$(jget "$out" resolved)"   "1"
 expect "resolved: introduced" "$(jget "$out" introduced)" "0"
@@ -236,7 +236,7 @@ printf 'echo TRIP x\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo TRIP x\necho TRIP x\necho TRIP x\n' > a.sh
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "duplicate-count: 1 at base, 3 now -> introduced" "$(jget "$out" introduced)" "2"
 
 # --- case: rename, git mv (AC 16) ---------------------------------------------
@@ -246,7 +246,7 @@ printf 'echo TRIP one\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 git mv a.sh b.sh >/dev/null 2>&1
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "rename(git mv): introduced" "$(jget "$out" introduced)" "0"
 expect "rename(git mv): resolved"   "$(jget "$out" resolved)"   "0"
 
@@ -257,7 +257,7 @@ printf 'echo TRIP one\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 mv a.sh c.sh; git rm -q --cached a.sh >/dev/null 2>&1; git add -N c.sh >/dev/null 2>&1
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "rename(mv + add -N): introduced" "$(jget "$out" introduced)" "0"
 expect "rename(mv + add -N): resolved"   "$(jget "$out" resolved)"   "0"
 
@@ -273,7 +273,7 @@ chmod +x "$d/stub"
 printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "unrecognized-shape: status" "$(jstr "$out" status)" "skip"
 expect "unrecognized-shape: detail names the shape" \
   "$(printf '%s' "$out" | grep -c 'shape not recognized')" "1"
@@ -296,7 +296,7 @@ chmod +x "$d/stub"
 printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache0" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache0" 2>/dev/null)"
 expect "unrecognized-shape-exit0: status is skip, not a zero-count ok" "$(jstr "$out" status)" "skip"
 expect "unrecognized-shape-exit0: detail names the shape" \
   "$(printf '%s' "$out" | grep -c 'shape not recognized')" "1"
@@ -334,7 +334,7 @@ printf '%s' "$out"
 exit 1
 STUB
 chmod +x "$d/banner"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/banner" bash "$AD" --base "$BASE" --cache "$d/.bn" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/banner" bash "$AD" --base "$BASE" --cache "$d/.bn" 2>/dev/null)"
 expect "clean-banner: skips honestly rather than reporting a fabricated clean" \
   "$(jstr "$out" status)" "skip"
 expect "clean-banner: detail names the shape, so the cause is actionable" \
@@ -373,7 +373,7 @@ commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo ok\necho still ok\n' > top.sh   # introduces NOTHING
 if [ -f vendor/lib.sh ]; then
-  out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/sstub" bash "$AD" --base "$BASE" --cache "$d/.sm" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/sstub" bash "$AD" --base "$BASE" --cache "$d/.sm" 2>/dev/null)"
   expect "submodule: run is not graded unrecognized" "$(jstr "$out" status)" "ok"
   expect "submodule: contents do not report as introduced" "$(jget "$out" introduced)" "0"
   expect "submodule: contents do not report as resolved"   "$(jget "$out" resolved)"   "0"
@@ -439,7 +439,7 @@ BASE="$(git rev-parse HEAD)"
 # helper), which the line-shift case at the top of this file pins directly.
 printf 'echo ok\necho TRIP top\necho still ok\n' > top.sh
 if [ -f "vendor one/lib.sh" ] && [ -f "ven  dor/lib2.sh" ]; then
-  out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/sstub" bash "$AD" --base "$BASE" --cache "$d/.sm2" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/sstub" bash "$AD" --base "$BASE" --cache "$d/.sm2" 2>/dev/null)"
   expect "two-submodules: run is graded ok (awk did not die on the -v newline)" \
     "$(jstr "$out" status)" "ok"
   # The positive control. Without these two, a stub that silently walks nothing satisfies
@@ -494,7 +494,7 @@ printf 'echo ok\necho TRIP keep\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo ok\necho TRIP keep\necho TRIP added\n' > a.sh
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$absstub" bash "$AD" --base "$BASE" --cache "$d/.bs" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$absstub" bash "$AD" --base "$BASE" --cache "$d/.bs" 2>/dev/null)"
 expect "backslash-path: status is ok" "$(jstr "$out" status)" "ok"
 # The positive control: both sides must actually have found the pre-existing TRIP. If the
 # tree-strip breaks, these still read 1 and 2 — it is the delta below that goes wrong.
@@ -520,7 +520,7 @@ printf 'echo TRIP one\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 git mv a.sh b.sh >/dev/null 2>&1
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$relstub" bash "$AD" --base "$BASE" --cache "$d/.bs2" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$relstub" bash "$AD" --base "$BASE" --cache "$d/.bs2" 2>/dev/null)"
 expect "backslash-rename: base side found the pre-existing finding" "$(jget "$out" base)" "1"
 expect "backslash-rename: rename followed, nothing introduced" "$(jget "$out" introduced)" "0"
 expect "backslash-rename: rename followed, nothing resolved"   "$(jget "$out" resolved)"   "0"
@@ -580,7 +580,7 @@ if [ -f vendor/lib.sh ]; then
   dsi=0
   for pfx in './' './/' '././' './//./'; do
     dsi=$((dsi+1))
-    out="$(DS_PREFIX="$pfx" AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/dstub" bash "$AD" --base "$BASE" --cache "$d/.ds$dsi" 2>/dev/null)"
+    out="$(DS_PREFIX="$pfx" CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/dstub" bash "$AD" --base "$BASE" --cache "$d/.ds$dsi" 2>/dev/null)"
     expect "dotslash[$pfx]: run is graded ok" "$(jstr "$out" status)" "ok"
     # Positive control: the stub really did walk the tree and emit findings.
     expect "dotslash[$pfx]: base side produced findings (not a vacuous pass)" "$(jget "$out" base)" "1"
@@ -607,7 +607,7 @@ git mv a.sh b.sh >/dev/null 2>&1
 dri=0
 for pfx in './' './/' '././'; do
   dri=$((dri+1))
-  out="$(DS_PREFIX="$pfx" AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/dstub" bash "$AD" --base "$BASE" --cache "$d/.dsr$dri" 2>/dev/null)"
+  out="$(DS_PREFIX="$pfx" CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/dstub" bash "$AD" --base "$BASE" --cache "$d/.dsr$dri" 2>/dev/null)"
   expect "dotslash-rename[$pfx]: base produced findings (not a vacuous pass)" "$(jget "$out" base)" "1"
   expect "dotslash-rename[$pfx]: rename followed, nothing introduced" "$(jget "$out" introduced)" "0"
   expect "dotslash-rename[$pfx]: rename followed, nothing resolved"   "$(jget "$out" resolved)"   "0"
@@ -623,7 +623,7 @@ done
 # prefix strip therefore succeeded on one side and failed on the other, keys went fully
 # disjoint, and EVERY pre-existing finding reported as both introduced and resolved — with
 # the slot path leaking into the payload. Reachable on the PRESCRIBED path:
-# `phase-3-gates.md` documents `--cache .auto-task/<branch>/artifacts`, which is relative.
+# `phase-3-gates.md` documents `--cache .crusher/<branch>/artifacts`, which is relative.
 #
 # Needs an ABSOLUTE-path analyzer, since the strip only matters for that shape.
 # Emits `pwd -P`, i.e. the PHYSICAL cwd — what `path.resolve` (eslint), `os.getcwd()`
@@ -690,8 +690,8 @@ for cform in abs rel dotrel symlink cdpath; do
   # it resolves to the correct directory, so the row isolates the stdout-echo defect rather
   # than conflating it with a wrong-directory redirect.
   case "$cform" in
-    cdpath) out="$(CDPATH="." AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$absstub2" bash "$AD" --base "$BASE" --cache "$carg" 2>/dev/null)" ;;
-    *)      out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$absstub2" bash "$AD" --base "$BASE" --cache "$carg" 2>/dev/null)" ;;
+    cdpath) out="$(CDPATH="." CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$absstub2" bash "$AD" --base "$BASE" --cache "$carg" 2>/dev/null)" ;;
+    *)      out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$absstub2" bash "$AD" --base "$BASE" --cache "$carg" 2>/dev/null)" ;;
   esac
   expect "cacheform[$cform]: status is ok" "$(jstr "$out" status)" "ok"
   # Positive controls — both sides must really have scanned, or the deltas below are vacuous.
@@ -732,7 +732,7 @@ printf 'echo ok\n' > a.sh
 commit_all base
 : > ONESIDED
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/estub" bash "$AD" --base "$BASE" --cache "$d/.ep" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/estub" bash "$AD" --base "$BASE" --cache "$d/.ep" 2>/dev/null)"
 expect "emptypath: status is ok" "$(jstr "$out" status)" "ok"
 # The current side emits the bogus line and the base side does not, so a surviving record
 # would show up as a NEW finding — which is what makes the assertions below falsifiable.
@@ -751,7 +751,7 @@ cd "$d" || exit 1
 printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/definitely-not-installed-xyz" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/definitely-not-installed-xyz" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 rc=$?
 expect "analyzer-absent: status" "$(jstr "$out" status)" "skip"
 expect "analyzer-absent: exit code (never blocks)" "$rc" "0"
@@ -778,15 +778,15 @@ exit 1
 STUB
 chmod +x "$d/writer"
 h_bf="$(git diff "$BASE" | git hash-object --stdin)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/writer --fix" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/writer --fix" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "autofix-refused: status" "$(jstr "$out" status)" "skip"
 expect "autofix-refused: detail names the flag" \
   "$(printf '%s' "$out" | grep -c 'auto-fixing')" "1"
 
 # --- case: flag false-positive must NOT be refused (AC 18) --------------------
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub --no-warnings" bash "$AD" --base "$BASE" --cache "$d/.adcache2" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub --no-warnings" bash "$AD" --base "$BASE" --cache "$d/.adcache2" 2>/dev/null)"
 expect "flag-false-positive (--no-warnings) runs normally" "$(jstr "$out" status)" "ok"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub -Werror" bash "$AD" --base "$BASE" --cache "$d/.adcache3" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub -Werror" bash "$AD" --base "$BASE" --cache "$d/.adcache3" 2>/dev/null)"
 expect "flag-false-positive (-Werror) runs normally" "$(jstr "$out" status)" "ok"
 # AC 18 also requires the refused case to leave the fixture byte-identical.
 h_af="$(git diff "$BASE" | git hash-object --stdin)"
@@ -806,7 +806,7 @@ chmod +x "$d/stub"
 printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 rc=$?
 expect "mutation-detected: status" "$(jstr "$out" status)" "skip"
 expect "mutation-detected: detail says MUTATED" \
@@ -820,9 +820,9 @@ printf 'echo TRIP one\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo TRIP one\necho TRIP two\n' > a.sh
-out1="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out1="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "cache-cold: base_source" "$(jstr "$out1" base_source)" "worktree"
-out2="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out2="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "cache-warm: base_source" "$(jstr "$out2" base_source)" "cache"
 expect "cache-warm: same introduced" "$(jget "$out2" introduced)" "$(jget "$out1" introduced)"
 # truncate the cache: sentinel disagrees -> must recompute, not trust
@@ -830,7 +830,7 @@ cf=""
 for c in "$d/.adcache"/analyzer-base-*.tsv; do [ -f "$c" ] && { cf="$c"; break; }; done
 if [ -n "$cf" ]; then
   head -0 "$cf" > "$cf.t" 2>/dev/null; printf '#COUNT=99\n' >> "$cf.t"; mv "$cf.t" "$cf"
-  out3="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+  out3="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
   expect "cache-truncated: recomputed" "$(jstr "$out3" base_source)" "worktree"
   expect "cache-truncated: introduced unchanged" "$(jget "$out3" introduced)" "$(jget "$out1" introduced)"
 else
@@ -849,11 +849,11 @@ printf 'echo TRIP one\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 printf 'echo TRIP one\necho TRIP two\n' > a.sh
-out1="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.kf" 2>/dev/null)"
+out1="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.kf" 2>/dev/null)"
 kf_before=0
 for c in "$d/.kf"/analyzer-base-*.tsv; do [ -f "$c" ] && kf_before=$((kf_before+1)); done
 # A different KEY_FORMAT must select a DIFFERENT cache file rather than reuse this one.
-out2="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" AUTO_TASK_ANALYZER_KEY_FORMAT=99 bash "$AD" --base "$BASE" --cache "$d/.kf" 2>/dev/null)"
+out2="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" CRUSHER_ANALYZER_KEY_FORMAT=99 bash "$AD" --base "$BASE" --cache "$d/.kf" 2>/dev/null)"
 kf_after=0
 for c in "$d/.kf"/analyzer-base-*.tsv; do [ -f "$c" ] && kf_after=$((kf_after+1)); done
 expect "key-format: first run warms one cache file" "$kf_before" "1"
@@ -891,7 +891,7 @@ exit $hit
 STUB
 chmod +x "$d/kstub"
 printf 'x\n' > .marker
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/kstub" bash "$AD" --base "$BASE" --cache "$d/.k" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/kstub" bash "$AD" --base "$BASE" --cache "$d/.k" 2>/dev/null)"
 expect "killed-base: status is skip, not ok" "$(jstr "$out" status)" "skip"
 expect "killed-base: detail names the signal" \
   "$(printf '%s' "$out" | grep -c 'killed by a signal')" "1"
@@ -913,7 +913,7 @@ exit 1
 STUB
 chmod +x "$d/kstub2"
 printf 'x\n' > .marker
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/kstub2" bash "$AD" --base "$BASE" --cache "$d/.k2" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/kstub2" bash "$AD" --base "$BASE" --cache "$d/.k2" 2>/dev/null)"
 expect "killed-current: status is skip, not ok" "$(jstr "$out" status)" "skip"
 expect "killed-current: nothing reported as resolved" \
   "$(printf '%s' "$out" | grep -c '"resolved":\[\]')" "1"
@@ -945,7 +945,7 @@ done
 exit $hit
 STUB
 chmod +x "$d/picky"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/picky" bash "$AD" --base "$BASE" --cache "$d/.nd" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/picky" bash "$AD" --base "$BASE" --cache "$d/.nd" 2>/dev/null)"
 expect "no-targets: picky Tier-1 command still runs" "$(jstr "$out" status)" "ok"
 expect "no-targets: delta correct" "$(jget "$out" introduced)" "1"
 
@@ -969,7 +969,7 @@ if command -v shellcheck >/dev/null 2>&1; then
   BASE="$(git rev-parse HEAD)"
   # shellcheck disable=SC2016  # same literal-fixture reason as above
   printf 'f=$1\ncat $f\ncat $f\n' > a.sh
-  out="$(AUTO_TASK_HOME="$TMPROOT/home" bash "$AD" --base "$BASE" --cache "$d/.d" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$TMPROOT/home" bash "$AD" --base "$BASE" --cache "$d/.d" 2>/dev/null)"
   expect "dash-filename: layer still runs (not a misreported skip)" "$(jstr "$out" status)" "ok"
   expect "dash-filename: delta still correct" "$(jget "$out" introduced)" "1"
 else
@@ -988,7 +988,7 @@ BASE="$(git rev-parse HEAD)"
 printf 'echo TRIP one\necho TRIP two\n' > a.sh
 h_before="$(git diff "$BASE" | git hash-object --stdin)"
 wt_before="$(git worktree list | grep -c .)"
-rout="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+rout="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 h_after="$(git diff "$BASE" | git hash-object --stdin)"
 wt_after="$(git worktree list | grep -c .)"
 slots=0
@@ -1021,7 +1021,7 @@ commit_all base
 BASE="$(git rev-parse HEAD)"
 mkdir -p "$d/.adcache/.analyzer-base-999999-1"   # dead pid
 mkdir -p "$d/.adcache/.analyzer-base-$$-7"       # THIS shell: alive
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "stale-slot: run still ok" "$(jstr "$out" status)" "ok"
 expect "stale-slot: dead slot removed" \
   "$([ -d "$d/.adcache/.analyzer-base-999999-1" ] && echo yes || echo no)" "no"
@@ -1040,7 +1040,7 @@ printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 t0=$(date +%s)
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" AUTO_TASK_ANALYZER_TIMEOUT=2 bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" CRUSHER_ANALYZER_TIMEOUT=2 bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 t1=$(date +%s)
 expect "timeout: status"   "$(jstr "$out" status)" "skip"
 expect "timeout: bounded"  "$([ $((t1-t0)) -lt 25 ] && echo yes || echo no)" "yes"
@@ -1084,7 +1084,7 @@ STUB
   printf 'echo ok\n' > a.sh
   commit_all base
   BASE="$(git rev-parse HEAD)"
-  out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" AUTO_TASK_ANALYZER_TIMEOUT="$tv" bash "$AD" --base "$BASE" --cache "$d/.tmo" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" CRUSHER_ANALYZER_TIMEOUT="$tv" bash "$AD" --base "$BASE" --cache "$d/.tmo" 2>/dev/null)"
   # Asserted on the PAYLOAD, not on the clock. An elapsed-time assertion here would
   # discriminate the same two states (measured 10s fixed vs 25s broken) but only by a
   # margin a loaded machine can erase, and it adds nothing: with the probe bounded at 10s
@@ -1113,7 +1113,7 @@ printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
 t0=$(date +%s)
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" AUTO_TASK_ANALYZER_TIMEOUT=002 bash "$AD" --base "$BASE" --cache "$d/.pad" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" CRUSHER_ANALYZER_TIMEOUT=002 bash "$AD" --base "$BASE" --cache "$d/.pad" 2>/dev/null)"
 t1=$(date +%s)
 expect "timeout-002: honoured as 2s, not rejected to the 120s default" \
   "$([ $((t1-t0)) -lt 25 ] && echo yes || echo no)" "yes"
@@ -1135,7 +1135,7 @@ exit 127
 STUB
 chmod +x "$d/poison/jq"
 out="$(cd "$d" && JQ_MARKER="$d/jq-was-called" PATH="$d/poison:$PATH" \
-      AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" /bin/bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
+      CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" /bin/bash "$AD" --base "$BASE" --cache "$d/.adcache" 2>/dev/null)"
 expect "no-jq: still produces a delta" "$(jget "$out" introduced)" "1"
 expect "no-jq: valid JSON (has counts)" \
   "$(printf '%s' "$out" | grep -c '"counts"')" "1"
@@ -1158,11 +1158,11 @@ cd "$d" || exit 1
 printf 'echo ok\n' > a.sh
 commit_all base
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.c1" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.c1" 2>/dev/null)"
 expect "discovery: setting wins when present" "$(jstr "$out" analyzer_source)" "setting"
 # Tier 1 removed: a repo with .sh files + shellcheck on PATH self-constructs a command.
 if command -v shellcheck >/dev/null 2>&1; then
-  out="$(AUTO_TASK_HOME="$TMPROOT/home" bash "$AD" --base "$BASE" --cache "$d/.c2" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$TMPROOT/home" bash "$AD" --base "$BASE" --cache "$d/.c2" 2>/dev/null)"
   expect "discovery: falls to self-constructed invocation" "$(jstr "$out" analyzer_source)" "discovered"
 else
   # No tautological expect here — `expect x x` would inflate the pass count while
@@ -1175,7 +1175,7 @@ cd "$e" || exit 1
 printf 'hello\n' > README.md
 commit_all base
 BASE2="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" PATH=/usr/bin:/bin bash "$AD" --base "$BASE2" --cache "$e/.c" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" PATH=/usr/bin:/bin bash "$AD" --base "$BASE2" --cache "$e/.c" 2>/dev/null)"
 expect "discovery: nothing resolvable -> none" "$(jstr "$out" analyzer_source)" "none"
 expect "discovery: nothing resolvable -> skip" "$(jstr "$out" status)" "skip"
 
@@ -1187,7 +1187,7 @@ cd "$d" || exit 1
 printf 'echo ok\n' > a.sh          # marker for shellcheck
 commit_all base
 BASE="$(git rev-parse HEAD)"
-out="$(AUTO_TASK_HOME="$TMPROOT/home" PATH=/usr/bin:/bin bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" PATH=/usr/bin:/bin bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
 expect "marker-no-tool: analyzer_source" "$(jstr "$out" analyzer_source)" "none"
 expect "marker-no-tool: status"          "$(jstr "$out" status)" "skip"
 expect "marker-no-tool: detail says no analyzer available" \
@@ -1215,7 +1215,7 @@ exit 1
 STUB
 chmod +x "$d/stub"
 printf 'x\n' > .deps-present
-out="$(AUTO_TASK_HOME="$TMPROOT/home" AUTO_TASK_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
 expect "base-broken: status" "$(jstr "$out" status)" "skip"
 # Not `introduced == 0` — emit_skip hardcodes that on every skip, so the assertion
 # could never fail. Assert the payload carries no entries instead.

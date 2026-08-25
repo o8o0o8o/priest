@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # review-highlights.sh — diff-side candidates for the PR body's "Review this first".
 #
-# NOT a hook. A pure reader (invoked by the auto-task orchestrator at Phase 5
+# NOT a hook. A pure reader (invoked by the crusher orchestrator at Phase 5
 # step 2b) that reads a run's diff and reports the small set of places a human
 # reviewer should look at BEFORE reading the rest of the diff.
 #

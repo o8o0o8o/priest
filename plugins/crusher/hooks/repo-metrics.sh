@@ -20,14 +20,14 @@
 #   dirs_touched           count of distinct top-level dirs changed this run
 #   max_depth              deepest path depth changed this run
 #
-# The local churn history lives at  <git-common-dir>/auto-task-churn.tsv  (per
+# The local churn history lives at  <git-common-dir>/crusher-churn.tsv  (per
 # clone, shared across worktrees, uncommitted, never sent). Delete it to reset.
 #
 # Failure policy: FAIL OPEN. Any field that can't be computed is null; a total
 # failure prints `{}` and exits 0. Never blocks or errors the caller.
 #
 # Usage: repo-metrics.sh --repo <dir> [--base <sha>]
-# Test hook: AUTO_TASK_CHURN_FILE=<path> overrides the churn-history location.
+# Test hook: CRUSHER_CHURN_FILE=<path> overrides the churn-history location.
 
 set -uo pipefail
 
@@ -91,7 +91,7 @@ fi
 # Numbers only; the paths are used locally for churn and then discarded.
 changed=""
 if [ -n "$base" ] && git -C "$repo" rev-parse -q --verify "$base" >/dev/null 2>&1; then
-  changed="$(git -C "$repo" diff --name-only "$base" HEAD 2>/dev/null | grep -v '^\.auto-task/' || true)"
+  changed="$(git -C "$repo" diff --name-only "$base" HEAD 2>/dev/null | grep -v '^\.crusher/' || true)"
 fi
 
 churn_ratio="null"; concentration="null"; dirs_touched="null"; max_depth="null"
@@ -103,12 +103,12 @@ if [ -n "$changed" ]; then
   [ -n "$max_depth" ] || max_depth="null"
 
   # --- churn ratio vs LOCAL history (paths never leave) ----------------------
-  churn_file="${AUTO_TASK_CHURN_FILE:-}"
+  churn_file="${CRUSHER_CHURN_FILE:-}"
   if [ -z "$churn_file" ]; then
     common="$(git -C "$repo" rev-parse --git-common-dir 2>/dev/null || true)"
     if [ -n "$common" ]; then
       case "$common" in /*) : ;; *) common="$repo/$common" ;; esac
-      churn_file="$common/auto-task-churn.tsv"
+      churn_file="$common/crusher-churn.tsv"
     fi
   fi
   if [ -n "$churn_file" ]; then
@@ -131,7 +131,7 @@ EOF
   fi
 
   # --- hotspot concentration: biggest-file share of changed lines ------------
-  numstat="$(git -C "$repo" diff --numstat "$base" HEAD 2>/dev/null | grep -v '	\.auto-task/' || true)"
+  numstat="$(git -C "$repo" diff --numstat "$base" HEAD 2>/dev/null | grep -v '	\.crusher/' || true)"
   if [ -n "$numstat" ]; then
     concentration="$(printf '%s\n' "$numstat" | awk '
       { a=$1; b=$2; if (a=="-") a=0; if (b=="-") b=0; loc=a+b; tot+=loc; if (loc>mx) mx=loc }

@@ -102,7 +102,7 @@ collect() {
   local repo runs
   for repo in "${REPOS[@]}"; do
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
-      "cannot enumerate runs in $repo — auto-task-plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+      "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
     case "$runs" in
       '') priest_die "cannot enumerate runs in $repo — enumerator returned nothing (set PRIEST_PLUGIN_ROOT)" ;;
     esac
@@ -145,7 +145,7 @@ AGG="$(printf '%s' "$ROWS" | jq -c --argjson floor "$FLOOR" '
 
   # DEDUPE, and it is content-addressed rather than keyed on (repo, branch).
   #
-  # One branch legitimately carries SEVERAL predictions: auto-task keeps earlier
+  # One branch legitimately carries SEVERAL predictions: crusher keeps earlier
   # attempts as `prev-run-<date>-<label>/STATE.json`, and each of those is a real
   # estimate that got a real outcome. Keying on (repo, branch) would throw four of
   # the five `cdc-per-channel-resubscribe-liveness` attempts away.
@@ -257,7 +257,7 @@ printf '%s' "$AGG" | jq -r '
   "  Median, not mean — the ratio is right-skewed and one long run carries a mean.",
   "",
   "  runs seen : \(.runs_seen)\(if .duplicate_copies_collapsed > 0 then " (\(.duplicate_copies_collapsed) duplicate state-file cop\(if .duplicate_copies_collapsed == 1 then "y" else "ies" end) of one run collapsed)" else "" end)",
-  "  n counts PREDICTIONS, not branches — auto-task keeps earlier attempts as",
+  "  n counts PREDICTIONS, not branches — crusher keeps earlier attempts as",
   "  prev-run-*, and each carried its own estimate. Where n exceeds the branch count,",
   "  one hard branch is contributing several readings to that cell.",
   "",

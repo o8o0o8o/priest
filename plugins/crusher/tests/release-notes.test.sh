@@ -3,7 +3,7 @@
 # and for hooks/lib/release-notes-render.sh, the bounded renderer it shares with
 # check-version.sh.
 #
-# Everything runs against a FAKE plugin root and a FAKE $AUTO_TASK_HOME under a
+# Everything runs against a FAKE plugin root and a FAKE $CRUSHER_HOME under a
 # temp dir, so no real stamp, plugin manifest, or notes file is ever touched and
 # there is no network at all (this surface makes none by design).
 #
@@ -49,11 +49,11 @@ expect_empty(){ # name got
 # --- fixture helpers ---------------------------------------------------------
 ROOT="$T/plugin"
 HOME_DIR="$T/home"
-STAMP="$HOME_DIR/auto-task/last-seen-version"
+STAMP="$HOME_DIR/crusher/last-seen-version"
 
 set_version(){ # <version>
   mkdir -p "$ROOT/.claude-plugin"
-  printf '{"name":"auto-task","version":"%s"}\n' "$1" > "$ROOT/.claude-plugin/plugin.json"; }
+  printf '{"name":"crusher","version":"%s"}\n' "$1" > "$ROOT/.claude-plugin/plugin.json"; }
 
 set_notes(){ # <json>
   mkdir -p "$ROOT/.claude-plugin"
@@ -68,7 +68,7 @@ read_stamp(){ cat "$STAMP" 2>/dev/null | tr -d ' \n'; }
 reset(){ chmod -R u+rwX "$T" 2>/dev/null; rm -rf "$ROOT" "$HOME_DIR"; }
 
 run_hook(){ # extra env assignments come from the caller's environment
-  AUTO_TASK_PLUGIN_ROOT="$ROOT" AUTO_TASK_HOME="$HOME_DIR" \
+  CRUSHER_PLUGIN_ROOT="$ROOT" CRUSHER_HOME="$HOME_DIR" \
     bash "$HOOK" --plain 2>/dev/null; }
 
 # Same invocation, but stderr is CAPTURED rather than discarded. `run_hook` masks
@@ -79,7 +79,7 @@ run_hook(){ # extra env assignments come from the caller's environment
 STDERR_FILE="$T/stderr.txt"
 run_hook_capture_stderr(){
   : > "$STDERR_FILE"
-  AUTO_TASK_PLUGIN_ROOT="$ROOT" AUTO_TASK_HOME="$HOME_DIR" \
+  CRUSHER_PLUGIN_ROOT="$ROOT" CRUSHER_HOME="$HOME_DIR" \
     bash "$HOOK" --plain 2>"$STDERR_FILE"; }
 read_stderr(){ cat "$STDERR_FILE" 2>/dev/null; }
 
@@ -168,7 +168,7 @@ STUB="$T/stub"; mkdir -p "$STUB"
 for c in bash cat tr mkdir printf dirname sed grep rm mktemp; do
   p="$(command -v "$c" 2>/dev/null)" && ln -sf "$p" "$STUB/$c" 2>/dev/null
 done
-out="$(PATH="$STUB" AUTO_TASK_PLUGIN_ROOT="$ROOT" AUTO_TASK_HOME="$HOME_DIR" \
+out="$(PATH="$STUB" CRUSHER_PLUGIN_ROOT="$ROOT" CRUSHER_HOME="$HOME_DIR" \
         bash "$HOOK" --plain 2>/dev/null)"; rc=$?
 expect_eq    "no jq: exit 0" "$rc" "0"
 expect_empty "no jq: prints nothing" "$out"
@@ -215,7 +215,7 @@ fi
 # Every exit in this hook is 0 by design; a bare $HOME expansion under `set -u`
 # would abort with an unbound-variable error and a nonzero status instead.
 reset; set_version 0.24.0; set_notes "$NOTES_FULL"
-out="$(env -u HOME -u AUTO_TASK_HOME AUTO_TASK_PLUGIN_ROOT="$ROOT" \
+out="$(env -u HOME -u CRUSHER_HOME CRUSHER_PLUGIN_ROOT="$ROOT" \
         bash "$HOOK" --plain 2>"$T/nohome.err")"; rc=$?
 expect_eq    "\$HOME unset: exits 0" "$rc" "0"
 expect_empty "\$HOME unset: prints nothing on stdout" "$out"
@@ -229,7 +229,7 @@ expect_eq    "corrupt stamp: reseeded to installed" "$(read_stamp)" "0.24.0"
 
 # --- SessionStart JSON shape (default, non-plain) ----------------------------
 reset; set_version 0.24.0; set_notes "$NOTES_FULL"; set_stamp 0.23.0
-json="$(AUTO_TASK_PLUGIN_ROOT="$ROOT" AUTO_TASK_HOME="$HOME_DIR" bash "$HOOK" 2>/dev/null)"
+json="$(CRUSHER_PLUGIN_ROOT="$ROOT" CRUSHER_HOME="$HOME_DIR" bash "$HOOK" 2>/dev/null)"
 expect_eq "JSON mode: parses as an object" \
   "$(printf '%s' "$json" | jq -r 'type' 2>/dev/null)" "object"
 expect_eq "JSON mode: declares the SessionStart event" \
@@ -243,7 +243,7 @@ out="$(run_hook)"
 expect_empty "no plugin.json: prints nothing" "$out"
 
 reset; set_notes "$NOTES_FULL"; set_stamp 0.23.0
-printf '{"name":"auto-task"}\n' > "$ROOT/.claude-plugin/plugin.json"
+printf '{"name":"crusher"}\n' > "$ROOT/.claude-plugin/plugin.json"
 out="$(run_hook)"
 expect_empty "plugin.json without a version: prints nothing" "$out"
 
@@ -257,16 +257,16 @@ reset
 for pair in "$T/cache/0.23.0 0.23.0" "$T/cache/0.24.0 0.24.0"; do
   set -- $pair
   mkdir -p "$1/.claude-plugin"
-  printf '{"name":"auto-task","version":"%s"}\n' "$2" > "$1/.claude-plugin/plugin.json"
+  printf '{"name":"crusher","version":"%s"}\n' "$2" > "$1/.claude-plugin/plugin.json"
   printf '%s\n' "$NOTES_FULL" > "$1/.claude-plugin/release-notes.json"
 done
-run_root(){ AUTO_TASK_PLUGIN_ROOT="$1" AUTO_TASK_HOME="$HOME_DIR" bash "$HOOK" --plain 2>/dev/null; }
+run_root(){ CRUSHER_PLUGIN_ROOT="$1" CRUSHER_HOME="$HOME_DIR" bash "$HOOK" --plain 2>/dev/null; }
 expect_empty "marketplace: fresh install at 0.23.0 is silent" "$(run_root "$T/cache/0.23.0")"
 upd="$(run_root "$T/cache/0.24.0")"
 expect_contains "marketplace: the UPDATE prints, despite a new root path" "$upd" "Tightens both main-sync points"
 expect_empty    "marketplace: the next session on 0.24.0 is silent" "$(run_root "$T/cache/0.24.0")"
 expect_eq "marketplace: exactly one stamp file, not one per version" \
-  "$(ls "$HOME_DIR/auto-task/" 2>/dev/null | grep -c 'last-seen-version')" "1"
+  "$(ls "$HOME_DIR/crusher/" 2>/dev/null | grep -c 'last-seen-version')" "1"
 
 # --- docs must match the stamp the hook actually writes ------------------------
 # Five findings in this run were a claim written beside correct code. The stamp is
@@ -281,7 +281,7 @@ HOOK_FILE="$HERE/../hooks/release-notes.sh"
 # Two legitimate mentions: the Release-notes section and the hook inventory. Assert
 # presence, not an exact count, so adding a doc reference cannot red the suite.
 expect_eq "README names the single global stamp path" \
-  "$([ "$(grep -c 'auto-task/last-seen-version' "$README_FILE")" -ge 1 ] && echo yes || echo no)" "yes"
+  "$([ "$(grep -c 'crusher/last-seen-version' "$README_FILE")" -ge 1 ] && echo yes || echo no)" "yes"
 expect_eq "README no longer claims per-install stamping" \
   "$(grep -c 'tracked per install' "$README_FILE")" "0"
 expect_eq "the hook writes exactly that path, unkeyed" \
@@ -335,33 +335,33 @@ echo "== a non-regular stamp must never BLOCK the session start =="
 # SessionStart hook, and strictly worse than the stderr leak two rounds spent closing.
 # write_stamp now refuses any existing non-regular file. Each case runs under an ALARM so
 # a regression fails the suite instead of hanging it (there is no `timeout` on macOS).
-bounded(){ # <label> <AUTO_TASK_HOME>
+bounded(){ # <label> <CRUSHER_HOME>
   b_o="$T/b_out"; b_e="$T/b_err"
-  perl -e 'alarm 8; exec @ARGV' env AUTO_TASK_HOME="$2" bash "$HOOK" --plain >"$b_o" 2>"$b_e"
+  perl -e 'alarm 8; exec @ARGV' env CRUSHER_HOME="$2" bash "$HOOK" --plain >"$b_o" 2>"$b_e"
   b_rc=$?
   expect_eq "$1: completes without blocking" "$([ "$b_rc" -ge 140 ] && echo HUNG || echo ok)" "ok"
   expect_eq "$1: exits 0"                    "$b_rc" "0"
   expect_eq "$1: prints nothing"             "$([ -s "$b_o" ] && echo shown || echo silent)" "silent"
   expect_eq "$1: nothing on stderr"          "$(wc -c <"$b_e" | tr -d ' ')" "0"
 }
-mkdir -p "$T/fifo/auto-task"; mkfifo "$T/fifo/auto-task/last-seen-version" 2>/dev/null
+mkdir -p "$T/fifo/crusher"; mkfifo "$T/fifo/crusher/last-seen-version" 2>/dev/null
 bounded "FIFO stamp" "$T/fifo"
-mkdir -p "$T/fifodir"; mkfifo "$T/fifodir/auto-task" 2>/dev/null
+mkdir -p "$T/fifodir"; mkfifo "$T/fifodir/crusher" 2>/dev/null
 bounded "FIFO as the stamp DIR" "$T/fifodir"
-mkdir -p "$T/tty/auto-task"; ln -s /dev/tty "$T/tty/auto-task/last-seen-version"
+mkdir -p "$T/tty/crusher"; ln -s /dev/tty "$T/tty/crusher/last-seen-version"
 bounded "symlink to /dev/tty" "$T/tty"
 # ...and a non-regular stamp must not be WRITTEN either (that is what would block).
 expect_eq "the FIFO stamp was left a FIFO, not written" \
-  "$([ -p "$T/fifo/auto-task/last-seen-version" ] && echo fifo || echo CHANGED)" "fifo"
+  "$([ -p "$T/fifo/crusher/last-seen-version" ] && echo fifo || echo CHANGED)" "fifo"
 
 # Round 26: the SAME class, two places further out. `rnr_render` guarded the notes file with
 # `[ -r ]`, and a FIFO IS readable - so jq opened it and blocked, hanging the session start
 # exactly as the FIFO stamp did. "Readable" was standing in for "a file I can read without
 # blocking" in three places across this feature; all three now require a regular file.
-mkdir -p "$T/nfifo/auto-task"; printf '0.1.2\n' > "$T/nfifo/auto-task/last-seen-version"
+mkdir -p "$T/nfifo/crusher"; printf '0.1.2\n' > "$T/nfifo/crusher/last-seen-version"
 mkfifo "$T/notes.fifo" 2>/dev/null
 nf_o="$T/nf_out"; nf_e="$T/nf_err"
-perl -e 'alarm 8; exec @ARGV' env AUTO_TASK_HOME="$T/nfifo" AUTO_TASK_NOTES_FILE="$T/notes.fifo" \
+perl -e 'alarm 8; exec @ARGV' env CRUSHER_HOME="$T/nfifo" CRUSHER_NOTES_FILE="$T/notes.fifo" \
   bash "$HOOK" --plain >"$nf_o" 2>"$nf_e"
 nf_rc=$?
 expect_eq "FIFO notes file: completes without blocking" "$([ "$nf_rc" -ge 140 ] && echo HUNG || echo ok)" "ok"
@@ -369,31 +369,31 @@ expect_eq "FIFO notes file: exits 0"                    "$nf_rc" "0"
 expect_eq "FIFO notes file: prints nothing"             "$([ -s "$nf_o" ] && echo shown || echo silent)" "silent"
 expect_eq "FIFO notes file: nothing on stderr"          "$(wc -c <"$nf_e" | tr -d ' ')" "0"
 # An unreadable notes file is CANNOT-DETERMINE, so the stamp must be preserved for retry.
-expect_eq "FIFO notes file: the stamp is PRESERVED"     "$(tr -d ' \n' < "$T/nfifo/auto-task/last-seen-version")" "0.1.2"
+expect_eq "FIFO notes file: the stamp is PRESERVED"     "$(tr -d ' \n' < "$T/nfifo/crusher/last-seen-version")" "0.1.2"
 # A symlink to a real notes file must still work (`-f` follows symlinks).
 ln -sf "$HERE/../.claude-plugin/release-notes.json" "$T/notes.link"
-printf '0.1.2\n' > "$T/nfifo/auto-task/last-seen-version"
-lk_out="$(AUTO_TASK_HOME="$T/nfifo" AUTO_TASK_NOTES_FILE="$T/notes.link" bash "$HOOK" --plain 2>/dev/null)"
+printf '0.1.2\n' > "$T/nfifo/crusher/last-seen-version"
+lk_out="$(CRUSHER_HOME="$T/nfifo" CRUSHER_NOTES_FILE="$T/notes.link" bash "$HOOK" --plain 2>/dev/null)"
 expect_eq "a symlink to a regular notes file still renders" \
   "$([ -n "$lk_out" ] && echo yes || echo no)" "yes"
 
 # Sourcing a FIFO also blocks, so the LIB guard needs the same treatment. Built as a fake
 # plugin tree because LIB is derived from the script's own location.
-mkdir -p "$T/fakeplug/hooks/lib" "$T/fakeplug/.claude-plugin" "$T/fakeplug/home/auto-task"
+mkdir -p "$T/fakeplug/hooks/lib" "$T/fakeplug/.claude-plugin" "$T/fakeplug/home/crusher"
 cp "$HOOK" "$T/fakeplug/hooks/release-notes.sh"
 cp "$HERE/../.claude-plugin/plugin.json" "$T/fakeplug/.claude-plugin/plugin.json"
 cp "$HERE/../.claude-plugin/release-notes.json" "$T/fakeplug/.claude-plugin/release-notes.json"
 mkfifo "$T/fakeplug/hooks/lib/release-notes-render.sh" 2>/dev/null
-printf '0.1.2\n' > "$T/fakeplug/home/auto-task/last-seen-version"
+printf '0.1.2\n' > "$T/fakeplug/home/crusher/last-seen-version"
 fl_o="$T/fl_out"; fl_e="$T/fl_err"
-perl -e 'alarm 8; exec @ARGV' env AUTO_TASK_HOME="$T/fakeplug/home" \
+perl -e 'alarm 8; exec @ARGV' env CRUSHER_HOME="$T/fakeplug/home" \
   bash "$T/fakeplug/hooks/release-notes.sh" --plain >"$fl_o" 2>"$fl_e"
 fl_rc=$?
 expect_eq "FIFO renderer lib: completes without blocking" "$([ "$fl_rc" -ge 140 ] && echo HUNG || echo ok)" "ok"
 expect_eq "FIFO renderer lib: exits 0"                    "$fl_rc" "0"
 expect_eq "FIFO renderer lib: nothing on stderr"          "$(wc -c <"$fl_e" | tr -d ' ')" "0"
 expect_eq "FIFO renderer lib: the stamp is PRESERVED" \
-  "$(tr -d ' \n' < "$T/fakeplug/home/auto-task/last-seen-version")" "0.1.2"
+  "$(tr -d ' \n' < "$T/fakeplug/home/crusher/last-seen-version")" "0.1.2"
 
 echo "== a stamp that cannot be READ is cannot-determine, not no-news =="
 
@@ -403,10 +403,10 @@ echo "== a stamp that cannot be READ is cannot-determine, not no-news =="
 # permanently, with nothing on either stream to reveal it. That inverts the hook's own
 # Rule 2. Openability is now tested with a builtin `:` so a failing open is distinguishable
 # from an empty file, and the stamp is left untouched.
-mkdir -p "$T/home/auto-task"
-UNREAD_STAMP="$T/home/auto-task/last-seen-version"
+mkdir -p "$T/home/crusher"
+UNREAD_STAMP="$T/home/crusher/last-seen-version"
 printf '0.1.2\n' > "$UNREAD_STAMP"; chmod 000 "$UNREAD_STAMP"
-ur_out="$(AUTO_TASK_HOME="$T/home" bash "$HOOK" --plain 2>"$T/ur_err")"; ur_rc=$?
+ur_out="$(CRUSHER_HOME="$T/home" bash "$HOOK" --plain 2>"$T/ur_err")"; ur_rc=$?
 chmod 644 "$UNREAD_STAMP"
 expect_eq "unreadable stamp: exits 0"              "$ur_rc" "0"
 expect_empty "unreadable stamp: prints nothing"    "$ur_out"
@@ -414,13 +414,13 @@ expect_eq "unreadable stamp: nothing on stderr"    "$(wc -c <"$T/ur_err" | tr -d
 expect_eq "unreadable stamp: the stamp is PRESERVED, not advanced" \
   "$(tr -d ' \n' < "$UNREAD_STAMP")" "0.1.2"
 # ...and because it was preserved, the notice is RECOVERED once the condition clears.
-rec_out="$(AUTO_TASK_HOME="$T/home" bash "$HOOK" --plain 2>/dev/null)"
+rec_out="$(CRUSHER_HOME="$T/home" bash "$HOOK" --plain 2>/dev/null)"
 expect_eq "the notice is recovered on the next healthy session" \
   "$([ -n "$rec_out" ] && echo yes || echo no)" "yes"
 
 # A broken PATH is also cannot-determine (jq is unreachable), so it must not advance either.
 printf '0.1.2\n' > "$UNREAD_STAMP"
-env -i PATH=/nonexistent HOME="$T/home" AUTO_TASK_HOME="$T/home" /bin/bash "$HOOK" --plain >/dev/null 2>&1
+env -i PATH=/nonexistent HOME="$T/home" CRUSHER_HOME="$T/home" /bin/bash "$HOOK" --plain >/dev/null 2>&1
 expect_eq "broken PATH: the stamp is PRESERVED, not advanced" \
   "$(tr -d ' \n' < "$UNREAD_STAMP")" "0.1.2"
 
@@ -432,7 +432,7 @@ expect_eq "broken PATH: the stamp is PRESERVED, not advanced" \
 mkdir -p "$T/fakebin"
 for _c in jq mkdir bash; do _p="$(command -v "$_c" 2>/dev/null)" && ln -sf "$_p" "$T/fakebin/$_c"; done
 printf '0.1.2\n' > "$UNREAD_STAMP"
-notr_out="$(env -i PATH="$T/fakebin" HOME="$T/home" AUTO_TASK_HOME="$T/home" \
+notr_out="$(env -i PATH="$T/fakebin" HOME="$T/home" CRUSHER_HOME="$T/home" \
   "$T/fakebin/bash" "$HOOK" --plain 2>"$T/notr_err")"
 expect_eq "tr unreachable: the notice is still DELIVERED" \
   "$([ -n "$notr_out" ] && echo yes || echo no)" "yes"
@@ -446,7 +446,7 @@ echo "== the stamp content matrix =="
 # stamp into something that still looked version-shaped), and whitespace/CR tolerant.
 stamp_case(){ # <label> <raw stamp bytes> <expect shown|silent> <expect stamp after>
   printf '%b' "$2" > "$UNREAD_STAMP"
-  sc_out="$(AUTO_TASK_HOME="$T/home" bash "$HOOK" --plain 2>"$T/sc_err")"
+  sc_out="$(CRUSHER_HOME="$T/home" bash "$HOOK" --plain 2>"$T/sc_err")"
   expect_eq "stamp [$1]: $3"            "$([ -n "$sc_out" ] && echo shown || echo silent)" "$3"
   expect_eq "stamp [$1]: nothing on stderr" "$(wc -c <"$T/sc_err" | tr -d ' ')" "0"
   expect_eq "stamp [$1]: ends as $4"    "$(tr -d ' \n' < "$UNREAD_STAMP")" "$4"
@@ -486,7 +486,7 @@ echo "== a broken PATH is silent on BOTH streams =="
 # three PATH shapes so the guarantee is structural rather than incidental.
 for pv in /nonexistent "" /bin; do
   po="$T/pathout"; pe="$T/patherr"
-  env -i PATH="$pv" HOME="$T/home" AUTO_TASK_HOME="$T/home" /bin/bash "$HOOK" --plain >"$po" 2>"$pe"
+  env -i PATH="$pv" HOME="$T/home" CRUSHER_HOME="$T/home" /bin/bash "$HOOK" --plain >"$po" 2>"$pe"
   prc=$?
   expect_eq "broken PATH [$pv]: exits 0"            "$prc" "0"
   expect_eq "broken PATH [$pv]: nothing on stderr"  "$(wc -c <"$pe" | tr -d ' ')" "0"
@@ -494,9 +494,9 @@ done
 
 # And the hook must still work when invoked by a relative path (no slash in $0), which is
 # the edge the `%/*` expansion has to cover.
-mkdir -p "$T/home/auto-task"; printf '0.1.2
-' > "$T/home/auto-task/last-seen-version"
-rel_out="$(cd "$HERE/../hooks" && AUTO_TASK_HOME="$T/home" bash release-notes.sh --plain 2>"$T/relerr")"
+mkdir -p "$T/home/crusher"; printf '0.1.2
+' > "$T/home/crusher/last-seen-version"
+rel_out="$(cd "$HERE/../hooks" && CRUSHER_HOME="$T/home" bash release-notes.sh --plain 2>"$T/relerr")"
 expect_eq "invoked by relative path: still renders" \
   "$([ -n "$rel_out" ] && echo yes || echo no)" "yes"
 expect_eq "invoked by relative path: nothing on stderr" \

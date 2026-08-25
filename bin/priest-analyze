@@ -60,10 +60,10 @@ priest_require jq
 # string from the array removes the second copy rather than re-syncing it.
 ADAPTER_DEFS=(gb_all gb_readable gb_broken gb_si_readable gb_si_unreadable
               cr_all cr_reopened cr_unreadable observations)
-ADAPTER_DIR="$(priest_adapter_module auto-task observations "${ADAPTER_DEFS[@]}")" || case $? in
-  1) priest_die "no adapters/auto-task/ directory — is this a complete checkout?" ;;
-  2) priest_die "adapters/auto-task/observations.jq is missing — this report cannot be assembled without it" ;;
-  3) priest_die "adapters/auto-task/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L adapters/auto-task/ 'include \"observations\"; [ $(IFS=,; printf '%s' "${ADAPTER_DEFS[*]}") ] | empty'" ;;
+ADAPTER_DIR="$(priest_adapter_module crusher observations "${ADAPTER_DEFS[@]}")" || case $? in
+  1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
+  2) priest_die "adapters/crusher/observations.jq is missing — this report cannot be assembled without it" ;;
+  3) priest_die "adapters/crusher/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L adapters/crusher/ 'include \"observations\"; [ $(IFS=,; printf '%s' "${ADAPTER_DEFS[*]}") ] | empty'" ;;
 esac
 
 RUNS="$(priest_enumerate_runs "$REPO_DIR")"
@@ -96,7 +96,7 @@ LOGROWS='[]'
 # into a row, so the two strings are equal by construction rather than by the user
 # happening to type the path the same way. `--git-common-dir` resolves to the main
 # clone's .git from inside any of its worktrees, which is the whole point: every
-# auto-task run lives in its own worktree, and --show-toplevel would make each run
+# crusher run lives in its own worktree, and --show-toplevel would make each run
 # look like a different repository.
 #
 # Run identity is (repo, branch) and never branch alone — the schema's `repo` field
@@ -116,7 +116,7 @@ report() {
     # adapter, not from here: priest-send counts the same clauses as the run
     # envelope's `flags_raised`, and a count that disagreed with this list would
     # make the dashboard false-quiet reading false. See the header of
-    # adapters/auto-task/observations.jq.
+    # adapters/crusher/observations.jq.
     jq -c -L "$ADAPTER_DIR" --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
           --arg clone "$CLONE_ID" 'include "observations";
       # --- the capture reading (H0) -------------------------------------------

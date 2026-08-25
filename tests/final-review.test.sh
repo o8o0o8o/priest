@@ -120,13 +120,13 @@ fi
 # the documented flags "MUST match those the enforce-gates.sh hook uses verbatim"
 # — so the hook is the authority and the docs are the copy.
 #
-# This assertion first looked only at `skills/auto-task/SKILL.md` and went red at
+# This assertion first looked only at `skills/crusher/SKILL.md` and went red at
 # plugin v0.30.1, when the formula RELOCATED into `references/phase-3-gates.md`
 # during the spine/references split. The flags had not moved at all. A drift check
 # keyed on which file the prose happens to live in measures the docs' filing
 # system; keyed on the hook it measures the thing that would actually make 2h
 # review different bytes than the gates covered.
-PLUGIN_HOOK="$REPO/../auto-task-plugin/hooks/enforce-gates.sh"
+PLUGIN_HOOK="$REPO/../crusher-plugin/hooks/enforce-gates.sh"
 if [ -f "$PLUGIN_HOOK" ]; then
   if grep -F -- "$FLAGS" "$PLUGIN_HOOK" >/dev/null 2>&1; then
     ok "drift: the plugin's hook still hashes reviewed_diff_sha with those same flags"
@@ -135,14 +135,14 @@ if [ -f "$PLUGIN_HOOK" ]; then
   fi
   # The documented copy must still agree with the hook somewhere in the spec, or
   # the plugin is telling its own runs to hash differently from what it enforces.
-  PLUGIN_SPEC="$REPO/../auto-task-plugin/skills/auto-task"
+  PLUGIN_SPEC="$REPO/../crusher-plugin/skills/crusher"
   if grep -rF -- "$FLAGS" "$PLUGIN_SPEC" >/dev/null 2>&1; then
     ok "drift: the plugin's spec documents the same flag set as its hook"
   else
     bad "drift: the plugin's spec no longer documents the hook's flag set"
   fi
 else
-  printf 'skip  drift: sibling auto-task-plugin not present\n'
+  printf 'skip  drift: sibling crusher-plugin not present\n'
 fi
 
 # ==========================================================================

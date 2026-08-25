@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# extract-links.sh — extract + classify links from an auto-task task description.
+# extract-links.sh — extract + classify links from an crusher task description.
 #
-# NOT a hook. A pure, deterministic helper (invoked by the auto-task orchestrator
+# NOT a hook. A pure, deterministic helper (invoked by the crusher orchestrator
 # in Phase 1 reconnaissance) that scans the task description text for URLs and
 # prints a JSON array classifying each link by KIND and the recon STRATEGY to
 # apply. The orchestrator uses it as a mechanical ASSIST to build its recon

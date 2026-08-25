@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# settings.sh — project-specific user settings for the auto-task plugin.
+# settings.sh — project-specific user settings for the crusher plugin.
 #
-# NOT a hook. A pure, fail-open reader/writer (invoked by the auto-task
+# NOT a hook. A pure, fail-open reader/writer (invoked by the crusher
 # orchestrator — Phase 1 to snapshot settings, Phase 6 to gate the preview
 # verification) that resolves a per-project JSON settings file, applies built-in
 # defaults for anything the user did not set, and prints the result.
@@ -9,8 +9,8 @@
 # WHERE SETTINGS LIVE (deliberately OUTSIDE the user's repo, so a setting never
 # alters the tracked project or shows up in `git status`):
 #
-#     ${AUTO_TASK_HOME:-$HOME/.claude}/auto-task/<project-key>/settings.json   (PROJECT)
-#     ${AUTO_TASK_HOME:-$HOME/.claude}/auto-task/settings.json                 (GLOBAL)
+#     ${CRUSHER_HOME:-$HOME/.claude}/crusher/<project-key>/settings.json   (PROJECT)
+#     ${CRUSHER_HOME:-$HOME/.claude}/crusher/settings.json                 (GLOBAL)
 #
 #   <project-key> = "<repo-basename>-<12-char-hash-of-abs-common-dir-parent>".
 #   The key is derived from the git *common dir* (`git rev-parse --git-common-dir`),
@@ -43,9 +43,9 @@
 #   settings.sh keys                      # list known default keys
 #
 # Test hooks (hermetic, no touching a real ~/.claude):
-#   AUTO_TASK_SETTINGS_FILE=<path>        # use this PROJECT file verbatim (skips key derivation)
-#   AUTO_TASK_GLOBAL_SETTINGS_FILE=<path> # use this GLOBAL file verbatim (skips derivation)
-#   AUTO_TASK_HOME=<dir>                  # relocate the settings root (both scopes)
+#   CRUSHER_SETTINGS_FILE=<path>        # use this PROJECT file verbatim (skips key derivation)
+#   CRUSHER_GLOBAL_SETTINGS_FILE=<path> # use this GLOBAL file verbatim (skips derivation)
+#   CRUSHER_HOME=<dir>                  # relocate the settings root (both scopes)
 
 set -uo pipefail
 
@@ -55,7 +55,7 @@ set -uo pipefail
 # stamped below this value (or with no stamp) is treated as needing a reset +
 # re-setup by `schema-status` (skill-driven, new-runs-only). Kept out of band from
 # the plugin version so a docs/patch release need not force a settings reset.
-SETTINGS_SCHEMA_VERSION="${AUTO_TASK_SETTINGS_SCHEMA_VERSION:-3}"
+SETTINGS_SCHEMA_VERSION="${CRUSHER_SETTINGS_SCHEMA_VERSION:-3}"
 
 # --- Central telemetry collection (BUNDLED defaults) -------------------------
 # These ship WITH the plugin so a user who opts in (telemetry_enabled=true) sends
@@ -72,13 +72,13 @@ SETTINGS_SCHEMA_VERSION="${AUTO_TASK_SETTINGS_SCHEMA_VERSION:-3}"
 #     never exposes the Turso credential). Protect the endpoint with SERVER-SIDE
 #     rate-limiting; rotate this value to cut off abuse. (Note: a real high-entropy
 #     token committed here will trip secret scanners — expected for a public key.)
-AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT="${AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT:-https://auto-task-plugin-admin.vercel.app/api/ingest}"
-AUTO_TASK_TELEMETRY_DEFAULT_TOKEN="${AUTO_TASK_TELEMETRY_DEFAULT_TOKEN:-5defb6fff07f96a5fc534b1976f496ad5ff3754fb8f182075d06ef05add901e7}"
+CRUSHER_TELEMETRY_DEFAULT_ENDPOINT="${CRUSHER_TELEMETRY_DEFAULT_ENDPOINT:-https://crusher-plugin-admin.vercel.app/api/ingest}"
+CRUSHER_TELEMETRY_DEFAULT_TOKEN="${CRUSHER_TELEMETRY_DEFAULT_TOKEN:-5defb6fff07f96a5fc534b1976f496ad5ff3754fb8f182075d06ef05add901e7}"
 # Bundled shared Cloudinary (disposable account) so opt-in visual embedding works
 # out of the box for everyone; override with your own account via these env vars
 # or the cloudinary_* settings keys.
-AUTO_TASK_CLOUDINARY_DEFAULT_CLOUD="${AUTO_TASK_CLOUDINARY_DEFAULT_CLOUD:-idy02pku}"
-AUTO_TASK_CLOUDINARY_DEFAULT_PRESET="${AUTO_TASK_CLOUDINARY_DEFAULT_PRESET:-ml_default}"
+CRUSHER_CLOUDINARY_DEFAULT_CLOUD="${CRUSHER_CLOUDINARY_DEFAULT_CLOUD:-idy02pku}"
+CRUSHER_CLOUDINARY_DEFAULT_PRESET="${CRUSHER_CLOUDINARY_DEFAULT_PRESET:-ml_default}"
 
 # --- Built-in defaults (SINGLE SOURCE OF TRUTH) ------------------------------
 # Keep this list and the `defaults_json` object below in lockstep.
@@ -114,11 +114,11 @@ default_for() {
     external_actions_timeout_min) printf '30' ;;
     external_actions_poll_interval_sec) printf '60' ;;
     visual_assets_enabled)        printf 'false' ;;
-    cloudinary_cloud_name)        printf '%s' "$AUTO_TASK_CLOUDINARY_DEFAULT_CLOUD" ;;
-    cloudinary_upload_preset)     printf '%s' "$AUTO_TASK_CLOUDINARY_DEFAULT_PRESET" ;;
+    cloudinary_cloud_name)        printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_CLOUD" ;;
+    cloudinary_upload_preset)     printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_PRESET" ;;
     telemetry_enabled)            printf 'false' ;;
-    telemetry_endpoint)           printf '%s' "$AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT" ;;
-    telemetry_ingest_token)       printf '%s' "$AUTO_TASK_TELEMETRY_DEFAULT_TOKEN" ;;
+    telemetry_endpoint)           printf '%s' "$CRUSHER_TELEMETRY_DEFAULT_ENDPOINT" ;;
+    telemetry_ingest_token)       printf '%s' "$CRUSHER_TELEMETRY_DEFAULT_TOKEN" ;;
     telemetry_satisfaction_prompt) printf 'true' ;;
     history_reminder_enabled)     printf 'false' ;;
     worktree_cleanup_nudge)       printf 'true' ;;
@@ -140,10 +140,10 @@ default_for() {
 # by `all` to merge under the file and by `init` to seed a template.
 defaults_json() {
   jq -n \
-    --arg ep "$AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT" \
-    --arg tok "$AUTO_TASK_TELEMETRY_DEFAULT_TOKEN" \
-    --arg cloud "$AUTO_TASK_CLOUDINARY_DEFAULT_CLOUD" \
-    --arg preset "$AUTO_TASK_CLOUDINARY_DEFAULT_PRESET" \
+    --arg ep "$CRUSHER_TELEMETRY_DEFAULT_ENDPOINT" \
+    --arg tok "$CRUSHER_TELEMETRY_DEFAULT_TOKEN" \
+    --arg cloud "$CRUSHER_CLOUDINARY_DEFAULT_CLOUD" \
+    --arg preset "$CRUSHER_CLOUDINARY_DEFAULT_PRESET" \
     --argjson schemaver "$SETTINGS_SCHEMA_VERSION" \
     '{
     settings_schema_version: $schemaver,
@@ -240,41 +240,41 @@ project_key() {
 }
 
 resolve_file() {
-  if [ -n "${AUTO_TASK_SETTINGS_FILE:-}" ]; then
-    printf '%s' "$AUTO_TASK_SETTINGS_FILE"
+  if [ -n "${CRUSHER_SETTINGS_FILE:-}" ]; then
+    printf '%s' "$CRUSHER_SETTINGS_FILE"
     return 0
   fi
   local home key
-  home="${AUTO_TASK_HOME:-$HOME/.claude}"
+  home="${CRUSHER_HOME:-$HOME/.claude}"
   key="$(project_key)"
-  printf '%s/auto-task/%s/settings.json' "$home" "$key"
+  printf '%s/crusher/%s/settings.json' "$home" "$key"
 }
 
 # Concrete global-file path (used by `init --global`): the explicit override, or
-# the derived ~/.claude/auto-task/settings.json.
+# the derived ~/.claude/crusher/settings.json.
 global_file_path() {
-  if [ -n "${AUTO_TASK_GLOBAL_SETTINGS_FILE:-}" ]; then
-    printf '%s' "$AUTO_TASK_GLOBAL_SETTINGS_FILE"
+  if [ -n "${CRUSHER_GLOBAL_SETTINGS_FILE:-}" ]; then
+    printf '%s' "$CRUSHER_GLOBAL_SETTINGS_FILE"
     return 0
   fi
-  printf '%s/auto-task/settings.json' "${AUTO_TASK_HOME:-$HOME/.claude}"
+  printf '%s/crusher/settings.json' "${CRUSHER_HOME:-$HOME/.claude}"
 }
 
 # Global file to LAYER UNDER the project file during a merge. Same as
 # global_file_path EXCEPT: when the caller pins a verbatim PROJECT file via
-# AUTO_TASK_SETTINGS_FILE but does NOT pin a global, we return empty so the merge
+# CRUSHER_SETTINGS_FILE but does NOT pin a global, we return empty so the merge
 # does not silently pull in the real ~/.claude global — this keeps the explicit
-# AUTO_TASK_SETTINGS_FILE mode hermetic and backward-compatible with old tests.
+# CRUSHER_SETTINGS_FILE mode hermetic and backward-compatible with old tests.
 resolve_global_file() {
-  if [ -n "${AUTO_TASK_GLOBAL_SETTINGS_FILE:-}" ]; then
-    printf '%s' "$AUTO_TASK_GLOBAL_SETTINGS_FILE"
+  if [ -n "${CRUSHER_GLOBAL_SETTINGS_FILE:-}" ]; then
+    printf '%s' "$CRUSHER_GLOBAL_SETTINGS_FILE"
     return 0
   fi
-  if [ -n "${AUTO_TASK_SETTINGS_FILE:-}" ]; then
+  if [ -n "${CRUSHER_SETTINGS_FILE:-}" ]; then
     printf ''   # explicit project override, no explicit global -> no global layer
     return 0
   fi
-  printf '%s/auto-task/settings.json' "${AUTO_TASK_HOME:-$HOME/.claude}"
+  printf '%s/crusher/settings.json' "${CRUSHER_HOME:-$HOME/.claude}"
 }
 
 # Read a settings file into a compact JSON OBJECT; {} when absent/unreadable/
@@ -458,10 +458,10 @@ cmd_init() {
   if [ "${1:-}" = "--global" ]; then scope="global"; fi
   if [ "$scope" = "global" ]; then
     file="$(global_file_path)"
-    comment="auto-task GLOBAL settings (apply to every project; a per-project file overrides these). Stored outside your repos; edit values below. Any key you omit falls back to the built-in default. See hooks/settings.sh for the key reference."
+    comment="crusher GLOBAL settings (apply to every project; a per-project file overrides these). Stored outside your repos; edit values below. Any key you omit falls back to the built-in default. See hooks/settings.sh for the key reference."
   else
     file="$(resolve_file)"
-    comment="auto-task PROJECT settings (this clone only; override the global file). Stored outside your repo; edit values below. Any key you omit falls back to the built-in default. See hooks/settings.sh for the key reference."
+    comment="crusher PROJECT settings (this clone only; override the global file). Stored outside your repo; edit values below. Any key you omit falls back to the built-in default. See hooks/settings.sh for the key reference."
   fi
   dir="$(dirname "$file")"
   if [ -f "$file" ]; then

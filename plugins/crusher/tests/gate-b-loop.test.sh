@@ -32,7 +32,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LB="$ROOT/hooks/lib/loop-budget.sh"
-GATES="$ROOT/skills/auto-task/references/phase-3-gates.md"
+GATES="$ROOT/skills/crusher/references/phase-3-gates.md"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 [ -f "$LB" ] || { echo "FAIL: $LB missing"; exit 1; }
 [ -f "$GATES" ] || { echo "FAIL: $GATES missing"; exit 1; }
@@ -99,7 +99,7 @@ expect "regate cap body is a bare constant"        "$(printf '%s' "$regate_body"
 # the reason the originally-declared check could not work. `passes.main`,
 # `passes\[` and `iteration.review` have no legitimate use in a re-gate allowance
 # clause -- reading either IS the coupling.
-REGSITES="$ROOT/skills/auto-task/references/phase-5-handover.md $ROOT/skills/auto-task/references/phase-6-8-post-pr.md $ROOT/skills/auto-task/references/phase-9-release.md"
+REGSITES="$ROOT/skills/crusher/references/phase-5-handover.md $ROOT/skills/crusher/references/phase-6-8-post-pr.md $ROOT/skills/crusher/references/phase-9-release.md"
 # shellcheck disable=SC2086
 regate_clauses="$(grep -h 'own Gate B allowance for this run' $REGSITES)"
 expect "4 re-gate allowance clauses found"  "$(printf '%s\n' "$regate_clauses" | grep -c 'own Gate B allowance for this run' | tr -d ' ')" "4"
@@ -186,7 +186,7 @@ expect "clean round after a clean round -> clean exit"   "$(clean_round_action "
 expect "clean round after a dirty round -> clean exit"   "$(clean_round_action "3 0")" "clean-exit"
 expect "a still-dirty non-decreasing round -> surface"   "$(clean_round_action "3 3")" "surface"
 expect "spec: a clean round never surfaces" \
-  "$(grep -qF "takes its loop's clean exit, never surfacing" "$ROOT/skills/auto-task/SKILL.md" && echo yes || echo no)" "yes"
+  "$(grep -qF "takes its loop's clean exit, never surfacing" "$ROOT/skills/crusher/SKILL.md" && echo yes || echo no)" "yes"
 # A zero-reopening pass is resolved BEFORE convergence, so the sequences this test
 # sees never contain 0. Guard that assumption explicitly.
 expect "a 0 in the sequence means the gate already passed upstream" \
@@ -609,7 +609,7 @@ echo "================ Phase 4: the graded round contract ================"
 # Phase-4 contract is the sibling of the Gate B ladder above, sharing its reopen test
 # by reference. Keeping both in one suite is deliberate: a separate file would let the
 # two drift apart, which is the failure the shared test exists to prevent.
-SPINE="$ROOT/skills/auto-task/SKILL.md"
+SPINE="$ROOT/skills/crusher/SKILL.md"
 [ -f "$SPINE" ] || { echo "FAIL: $SPINE missing"; exit 1; }
 P4="$(awk '/^## phase-4-round-mechanics/,/^## fix-loop-budget-mechanics/' "$GATES")"
 
@@ -629,7 +629,7 @@ expect "P4: reopen clause (c) security/data-loss" \
   "$(printf '%s' "$P4" | grep -c 'security or data-loss path' | tr -d ' ')" "1"
 # GATE A round-1 finding (residual B): the fail-closed rule keyed on a literal `ac:`
 # field copied from Gate B, where the VERIFIER PROMPT mandates it. Back then
-# auto-task-code-review emitted no such field, so read literally EVERY Phase-4 finding
+# crusher-code-review emitted no such field, so read literally EVERY Phase-4 finding
 # failed closed, reopened the loop, and the deferral path was unreachable -- the contract
 # was inert. Both halves of the correction are pinned: the orchestrator grades, and it
 # fails closed on its own uncertainty. Dropping either one restores the inert reading.
@@ -770,7 +770,7 @@ expect "P4: ...and inline covers the subagent_disabled route" \
 expect "P4: ...inline-fallback is the degradation round ITSELF" \
   "$(printf '%s' "$P4" | grep -c 'the degradation round \*itself\*' | tr -d ' ')" "1"
 expect "P4: the schema mirrors the totality claim" \
-  "$(grep -c 'The three values are \*\*total\*\*' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'The three values are \*\*total\*\*' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 # GATE-B PASS-1 FINDING (required). The justification added alongside the `via` fix
 # claimed that omitting the field "silently contaminates the review_rounds telemetry".
 # Originally this pinned "via lives in STATE.json and nowhere else" plus the limitation
@@ -835,7 +835,7 @@ expect "P4: names the append-only reason nulls must not be coalesced" \
 # nothing.
 #
 # RE-AIMED, NOT RETIRED. This control once covered all three hooks and asserted 0. Two of
-# them now read the field on purpose: `record-outcome.sh` and `auto-task-stats.sh` derive
+# them now read the field on purpose: `record-outcome.sh` and `crusher-stats.sh` derive
 # `review_rounds_independent` from it, so the old form would fail by design. The wrong fix
 # would have been to delete the control or relax it to a range -- a negative control that
 # gets flipped instead of re-aimed silently stops protecting anything. Instead it now
@@ -853,8 +853,8 @@ expect "P4: ...and that pattern does match a real field read" \
 # negative control would pass just as happily if both derivations were deleted.
 expect "P4: record-outcome.sh DOES read the via field" \
   "$([ "$(grep -cE '\.via\b|"via"|(^|[[:space:]])via:' "$ROOT/hooks/record-outcome.sh")" -ge 1 ] && echo yes || echo no)"   "yes"
-expect "P4: auto-task-stats.sh DOES read the via field" \
-  "$([ "$(grep -cE '\.via\b|"via"|(^|[[:space:]])via:' "$ROOT/hooks/auto-task-stats.sh")" -ge 1 ] && echo yes || echo no)"  "yes"
+expect "P4: crusher-stats.sh DOES read the via field" \
+  "$([ "$(grep -cE '\.via\b|"via"|(^|[[:space:]])via:' "$ROOT/hooks/crusher-stats.sh")" -ge 1 ] && echo yes || echo no)"  "yes"
 # EXPRESSION PARITY (AC 17). The two derivations run on different inputs -- an archived
 # ledger row vs a live STATE.json still on disk -- so the same run reaches the aggregator
 # through two code paths. This repo has been bitten by that divergence twice already
@@ -862,7 +862,7 @@ expect "P4: auto-task-stats.sh DOES read the via field" \
 # rather than trusting them to stay equal. Compare the normalized derivation text.
 p4_indep_expr() { sed -n '/review_rounds_independent:/,/else null end)/p' "$1" | tr -s '[:space:]' ' '; }
 expect "P4: the independence derivation is byte-identical in both hooks" \
-  "$([ "$(p4_indep_expr "$ROOT/hooks/record-outcome.sh")" = "$(p4_indep_expr "$ROOT/hooks/auto-task-stats.sh")" ] && echo same || echo DIFFERENT)" "same"
+  "$([ "$(p4_indep_expr "$ROOT/hooks/record-outcome.sh")" = "$(p4_indep_expr "$ROOT/hooks/crusher-stats.sh")" ] && echo same || echo DIFFERENT)" "same"
 # NON-EMPTY guard, without which the assertion above passes VACUOUSLY when the derivation is
 # absent from both hooks ([ "" = "" ] is `same`). Round-1 review confirmed that by deleting it
 # from both and watching this block stay green. The sibling copy in record-outcome.test.sh
@@ -871,7 +871,7 @@ expect "P4: the independence derivation is byte-identical in both hooks" \
 expect "P4: ...and the extraction is non-empty (not vacuously equal)" \
   "$([ -n "$(p4_indep_expr "$ROOT/hooks/record-outcome.sh")" ] && echo yes || echo no)"  "yes"
 expect "P4: ...in the live-reader hook too" \
-  "$([ -n "$(p4_indep_expr "$ROOT/hooks/auto-task-stats.sh")" ] && echo yes || echo no)" "yes"
+  "$([ -n "$(p4_indep_expr "$ROOT/hooks/crusher-stats.sh")" ] && echo yes || echo no)" "yes"
 # ...and that comparison must be able to fail: a control for the parity control.
 expect "P4: ...and the parity comparison detects a real difference" \
   "$([ "$(printf 'review_rounds_independent: (if a then 1 else null end)')" = "$(printf 'review_rounds_independent: (if b then 2 else null end)')" ] && echo same || echo DIFFERENT)" "DIFFERENT"
@@ -884,7 +884,7 @@ expect "P4: the sha-moved rung no longer claims to re-pin" \
   "$(printf '%s' "$P4" | grep -c 'inline re-review re-pins `reviewed_diff_sha`' | tr -d ' ')" "0"
 expect "P4: ...and credits the hook instead, naming the reopen case" \
   "$(printf '%s' "$P4" | grep -c 'if the inline re-review reopens, nothing re-pins it' | tr -d ' ')" "1"
-for f in "$ROOT/skills/auto-task/SKILL.md" "$ROOT/skills/auto-task/references/state-schema.md"; do
+for f in "$ROOT/skills/crusher/SKILL.md" "$ROOT/skills/crusher/references/state-schema.md"; do
   expect "P4: $(basename "$f") row definition includes via" \
     "$(grep -c 'batch, via, diff_sha, at' "$f" | tr -d ' ')" "1"
 done
@@ -892,11 +892,11 @@ done
 # orchestrator's head: a resumed run re-reads review_in_subagent: true and would otherwise
 # re-enable the agent that edited the tree mid-review.
 expect "P4: subagent_disabled is recorded in state" \
-  "$(grep -c 'subagent_disabled' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'subagent_disabled' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 expect "P4: ...and is in the state skeleton" \
-  "$(grep -c '"subagent_disabled": false' "$ROOT/skills/auto-task/SKILL.md" | tr -d ' ')" "1"
+  "$(grep -c '"subagent_disabled": false' "$ROOT/skills/crusher/SKILL.md" | tr -d ' ')" "1"
 expect "P4: ...absent counts as false (no migration)" \
-  "$(grep -c 'Absent counts as .false., so no existing run changes shape' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'Absent counts as .false., so no existing run changes shape' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 # GATE-A ROUND-2 FINDING. The three assertions above pin the WRITE only, and a flag that
 # is written but never consulted closes nothing: the spawn decision lived at one line that
 # named the setting and nothing else, so a RESUMED orchestrator re-read
@@ -908,13 +908,13 @@ expect "P4: the spawn decision READS subagent_disabled" \
 expect "P4: ...naming the resume as the reason it must be state" \
   "$(printf '%s' "$P4" | grep -c 'a resumed orchestrator that consulted only the setting' | tr -d ' ')" "1"
 expect "P4: ...and the schema says the flag is read, not just written" \
-  "$(grep -c "Step 0's spawn decision READS this flag" "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c "Step 0's spawn decision READS this flag" "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 # ATTRIBUTION, not merely presence. Inserting the subagent_disabled bullet mid-run of the
 # rounds[] field definitions moved five of them under a boolean's bullet -- byte-identical
 # text, so spec-inventory's conservation check reported missing=0 restated=0 while the
 # reference had stopped defining `n`, `reopened`, `blockers`, `required` and `batch` as
 # fields of the row. Words surviving is not the same as the right bullet owning them.
-RB="$(awk '/^- \*\*`rounds\[\]`\*\*/,/^- \*\*`subagent_disabled`\*\*/' "$ROOT/skills/auto-task/references/state-schema.md")"
+RB="$(awk '/^- \*\*`rounds\[\]`\*\*/,/^- \*\*`subagent_disabled`\*\*/' "$ROOT/skills/crusher/references/state-schema.md")"
 for fld in 'n` is `1 +` the prior row count' 'reopened` is the count of findings' \
            'blockers`/`required` are the raw label counts' 'deferred` is the count this round added' \
            'batch: true` marks the single round'; do
@@ -965,7 +965,7 @@ expect "  ...and that control trips on the restored sentence" \
   "$(printf '3. If any Blocker or Required: apply the fix(es), re-run x\n' | grep -c 'If any Blocker or Required: apply the fix(es)' | tr -d ' ')" "1"
 
 # --- The record must be documented, and visible to the anti-stall fingerprint ----
-SCHEMA="$ROOT/skills/auto-task/references/state-schema.md"
+SCHEMA="$ROOT/skills/crusher/references/state-schema.md"
 STALL="$ROOT/hooks/prevent-mid-protocol-stall.sh"
 expect "P4: rounds[] documented in the state schema" \
   "$(grep -c '\*\*`rounds\[\]`\*\*' "$SCHEMA" | tr -d ' ')" "1"
@@ -1021,14 +1021,14 @@ echo "======== Phase 4: CROSS-FILE agreement (the guard that was missing) ======
 # These assertions compare the sites against EACH OTHER instead. They are cheap, and one
 # of them fails on exactly the drift each Gate A round found by hand.
 SPINEONLY="$SPINE"
-ARCH="$ROOT/skills/auto-task/ARCHITECTURE.md"
+ARCH="$ROOT/skills/crusher/ARCHITECTURE.md"
 [ -f "$ARCH" ] || { echo "FAIL: $ARCH missing"; exit 1; }
 
 # All six sites must exist to be compared. A missing one silently vacuums the checks below.
 expect "xfile: all six statement sites are present" \
   "$([ -n "$P4" ] && grep -q 'Non-negotiables restated inline' "$SPINEONLY" \
      && grep -q 'Returns have not diminished' "$SPINEONLY" \
-     && grep -q 'The most recent `auto-task-code-review` round' "$SPINEONLY" \
+     && grep -q 'The most recent `crusher-code-review` round' "$SPINEONLY" \
      && grep -q 'P4Cls' "$ARCH" && grep -q '| 4 Code review |' "$ARCH" && echo yes || echo no)" "yes"
 
 # (1) ROUND-3 FINDING A, mechanised. The reference declares the park/surface rule is NOT
@@ -1101,11 +1101,11 @@ expect "xfile: the spine's batch-entry test carries the unspent guard" \
 expect "xfile: the flowchart's batch edge carries the unspent guard" \
   "$(grep -c 'deferred non-empty AND batch NOT spent' "$ARCH" | tr -d ' ')" "1"
 expect "xfile: the state schema's batch-entry mention carries it too" \
-  "$(grep -c 'zero reopening findings \*\*and the batch is still unspent\*\*' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'zero reopening findings \*\*and the batch is still unspent\*\*' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 # The set form: every site that mentions applying the batch must also mention the spent
 # condition within the same file. This is the shape that generalises beyond B3's wording --
 # a future re-statement in different words still has to carry a spent qualifier somewhere.
-for site_desc in "reference:$GATES" "spine:$SPINEONLY" "architecture:$ARCH" "schema:$ROOT/skills/auto-task/references/state-schema.md"; do
+for site_desc in "reference:$GATES" "spine:$SPINEONLY" "architecture:$ARCH" "schema:$ROOT/skills/crusher/references/state-schema.md"; do
   sdesc="${site_desc%%:*}"; sfile="${site_desc#*:}"
   expect "xfile: $sdesc pairs batch entry with a spent condition" \
     "$(grep -ciE 'unspent|NOT spent|or spent|spent once per run' "$sfile" | tr -d ' ' | awk '{print ($1>0)?1:0}')" "1"
@@ -1142,7 +1142,7 @@ echo "===== Phase 4: the PROPERTY guard (what ends the enumeration treadmill) ==
 # has thought of yet, which is precisely what the enumerations cannot do.
 # TWO checks, because they fail on different things and neither alone is enough. Round 4
 # measured the first attempt at this guard: it required a line to contain BOTH the literal
-# string `auto-task-code-review` AND one of three hard-coded label phrases, and it caught
+# string `crusher-code-review` AND one of three hard-coded label phrases, and it caught
 # 0 of 5 plausible rephrasings of the very bug it was written for. A phrase list is an
 # enumeration of WORDINGS -- the same treadmill as an enumeration of sites, one level down.
 #
@@ -1183,7 +1183,7 @@ expect "prop: every spine Phase-4 advance states BOTH halves or defers exactly" 
 # its two "must discriminate" assertions exercised p4_advance_missing, a helper with no
 # live use, so the guard that actually runs was uncontrolled.
 P4BAD="$T/p4-advance-bad.txt"
-{ printf -- '- A clean `auto-task-code-review` pass (no Blockers/Required) advances to Gate B.\n'
+{ printf -- '- A clean `crusher-code-review` pass (no Blockers/Required) advances to Gate B.\n'
   printf -- '- A round with **zero reopening findings** advances to Gate B (Phase 5 at LIGHT).\n'
   printf -- '- A round advances to Gate B once the exit conditions (no blockers) are met.\n'
 } > "$P4BAD"
@@ -1235,7 +1235,7 @@ expect "prop: the loop-rule exit bullet defers instead of restating" \
 # and src/dup.sh). Reusing $T removes the second trap entirely, which is why it cannot be
 # re-broken by the next addition the way a chained-trap helper could.
 P4CTL="$T/p4-control.txt"
-{ printf -- '- A clean `auto-task-code-review` pass (no Blockers/Required) advances to Gate B.\n'
+{ printf -- '- A clean `crusher-code-review` pass (no Blockers/Required) advances to Gate B.\n'
   printf -- '- A round with **zero reopening findings** advances to Gate B (Phase 5 at LIGHT).\n'
 } > "$P4CTL"
 expect "  ...and it trips on the round-3 shape (neither half)" \
@@ -1263,9 +1263,9 @@ expect "prop: no retired label predicate gates an advance (architecture)" \
 # attempt -- all five must now go red, including the two that never name the review skill.
 { printf -- '- A clean code-review pass (no Blockers/Required) advances to Gate B. Continue.\n'
   printf -- '- A review round with no blockers and no required fixes advances to Gate B.\n'
-  printf -- '- An `auto-task-code-review` round advances when the reviewer reports only Follow-ups.\n'
-  printf -- '- An `auto-task-code-review` pass with zero blockers and zero required fixes advances.\n'
-  printf -- '- The `auto-task-code-review` skill returning nothing but follow-ups advances the gate.\n'
+  printf -- '- An `crusher-code-review` round advances when the reviewer reports only Follow-ups.\n'
+  printf -- '- An `crusher-code-review` pass with zero blockers and zero required fixes advances.\n'
+  printf -- '- The `crusher-code-review` skill returning nothing but follow-ups advances the gate.\n'
 } > "$P4CTL"
 expect "  ...and CHECK 2 trips on all five rephrasings that defeated v1" \
   "$(grep -icE "$P4_LABEL_GATE" "$P4CTL" | tr -d ' ')" "5"
@@ -1353,9 +1353,9 @@ expect "light: ...and that past-tense record is still in the reference" \
 # would widen exactly the blind spot that let these three through. This file already
 # names every retired phrasing for that reason, so the absence check belongs with them.
 expect "light: the retired LIGHT-skip clause is gone from the spine" \
-  "$(grep -c 'on LIGHT nothing does' "$ROOT/skills/auto-task/SKILL.md" | tr -d ' ')" "0"
+  "$(grep -c 'on LIGHT nothing does' "$ROOT/skills/crusher/SKILL.md" | tr -d ' ')" "0"
 expect "light: ...and the spine states the uniform re-grade instead" \
-  "$(grep -c 'where Gate B re-grades it at every tier too' "$ROOT/skills/auto-task/SKILL.md" | tr -d ' ')" "1"
+  "$(grep -c 'where Gate B re-grades it at every tier too' "$ROOT/skills/crusher/SKILL.md" | tr -d ' ')" "1"
 # Both exclusions are load-bearing, not convenience: this file names the retired phrases in
 # order to assert their absence, and spec-inventory.sh must quote the retired base line
 # verbatim as its RETIRED_PREFIXES key. Excluding anything else would hide a real survivor.
@@ -1384,7 +1384,7 @@ expect "step0: false restores the inline call"     \
 # THE GATE IS NOT LOOSENED. This is the assertion that matters most: the whole change is
 # defensible only because the reviewer is still the skill and `tool` still records it.
 expect "step0: the agent MUST invoke the review skill" \
-  "$(printf '%s' "$S0" | grep -c 'MUST tell it to invoke the `auto-task-code-review` skill via the Skill tool' | tr -d ' ')" "1"
+  "$(printf '%s' "$S0" | grep -c 'MUST tell it to invoke the `crusher-code-review` skill via the Skill tool' | tr -d ' ')" "1"
 expect "step0: a hand-rolled prompt is still the forbidden substitution" \
   "$(printf '%s' "$S0" | grep -c 'A hand-rolled review prompt in an agent is the substitution' | tr -d ' ')" "1"
 expect "step0: ...and says why the hook is unaffected" \
@@ -1395,7 +1395,7 @@ expect "step0: ...and says why the hook is unaffected" \
 # never calls the Skill tool and returns a plausible review anyway. It has the diff, the
 # plan, TRACE.md and the prior findings -- everything needed to write one. That report is
 # not empty, not malformed, not truncated, and edits nothing, so NO rung fired and the
-# round would record `tool: "skill:auto-task-code-review"` for a review the skill never
+# round would record `tool: "skill:crusher-code-review"` for a review the skill never
 # performed -- the exact lie the section forbids two paragraphs earlier. Inline, the
 # orchestrator knows first-hand because the Skill call is in its own tool log; moving the
 # call site is precisely what destroys that evidence, so the move has to replace it.
@@ -1410,7 +1410,7 @@ expect "step0: ...the malformed rung names the no-evidence case too" \
 # CODE-REVIEW ROUND-4 FINDING (required), and the reason the marker is ONE block rather
 # than the whole five-phase shape. The first version of this clause demanded "the skill's
 # five-phase structure ... with Phase-5's per-finding quoted evidence". That is
-# unsatisfiable by a CLEAN review: `auto-task-code-review`'s own output discipline
+# unsatisfiable by a CLEAN review: `crusher-code-review`'s own output discipline
 # short-circuits after Phase 3 ("If after Phase 3 there are no significant findings ...
 # otherwise stop there"), so Prevent is skipped by instruction and Phase 5 has nothing to
 # quote. A correct clean subagent review would have been read as "the skill did not run",
@@ -1481,7 +1481,7 @@ expect "step0: edit rung physically precedes the report rung" \
 expect "step0: enforce-gates.sh still pins only the tool literal" \
   "$(grep -c 'review_in_subagent' "$ROOT/hooks/enforce-gates.sh" | tr -d ' ')"                    "0"
 expect "step0: ...and still requires the skill literal" \
-  "$([ "$(grep -c 'skill:auto-task-code-review' "$ROOT/hooks/enforce-gates.sh")" -ge 1 ] && echo yes || echo no)" "yes"
+  "$([ "$(grep -c 'skill:crusher-code-review' "$ROOT/hooks/enforce-gates.sh")" -ge 1 ] && echo yes || echo no)" "yes"
 # Spawn shape. Synchronous for the same reason every other spawn is; read-only for the
 # same reason the shadow pass is, and with the same absent mechanical backstop.
 expect "step0: ONE general-purpose Agent, synchronously" \
@@ -1542,19 +1542,19 @@ expect "step0: ...and the widened sweep trips on the retired phrasing" \
 expect "step0: ...and the diff bytes are written at SPAWN time" \
   "$(printf '%s' "$S0" | grep -c 'artifacts/review-<n>.diff` at \*\*spawn\*\* time' | tr -d ' ')"  "1"
 # The three bookkeeping clauses. Each closes a hole the edit-prohibition cannot reach,
-# because `.auto-task/` is excluded from git and therefore invisible to the sha check.
-expect "step0: reviewer writes nothing under .auto-task/" \
-  "$(printf '%s' "$S0" | grep -c 'The reviewer writes nothing under `.auto-task/`' | tr -d ' ')"   "1"
+# because `.crusher/` is excluded from git and therefore invisible to the sha check.
+expect "step0: reviewer writes nothing under .crusher/" \
+  "$(printf '%s' "$S0" | grep -c 'The reviewer writes nothing under `.crusher/`' | tr -d ' ')"   "1"
 expect "step0: ...and says the sha check cannot catch that" \
   "$(printf '%s' "$S0" | grep -c 'never moves the diff hash' | tr -d ' ')"                         "1"
-expect "step0: agent is told it runs under /auto-task orchestration" \
-  "$(printf '%s' "$S0" | grep -c 'Tell it that it is running under `/auto-task` orchestration' | tr -d ' ')" "1"
+expect "step0: agent is told it runs under /crusher orchestration" \
+  "$(printf '%s' "$S0" | grep -c 'Tell it that it is running under `/crusher` orchestration' | tr -d ' ')" "1"
 expect "step0: ...naming the double-write it prevents" \
   "$(printf '%s' "$S0" | grep -c 'double-writes the log' | tr -d ' ')"                             "1"
 # The condition Step 0 relies on must actually exist in the review skill, or clause 2 is
 # aimed at nothing. Pin the skill side too, so removing it there reds this.
-expect "step0: the review skill really suppresses its trace under /auto-task" \
-  "$(grep -c 'Suppressed under orchestration' "$ROOT/skills/auto-task-code-review/SKILL.md" | tr -d ' ')" "1"
+expect "step0: the review skill really suppresses its trace under /crusher" \
+  "$(grep -c 'Suppressed under orchestration' "$ROOT/skills/crusher-code-review/SKILL.md" | tr -d ' ')" "1"
 expect "step0: agent is told it is the reviewer, not the caller" \
   "$(printf '%s' "$S0" | grep -c 'Tell it that it is the reviewer, not the caller' | tr -d ' ')"   "1"
 expect "step0: ...and that the Caller note is addressed to the orchestrator" \
@@ -1576,11 +1576,11 @@ expect "step0: the skip record is conditional on the setting being true" \
 expect "step0: ...and off keeps the object absent as before" \
   "$(printf '%s' "$S0" | grep -c 'the object stays absent exactly as before' | tr -d ' ')"         "1"
 expect "step0: the schema states both conditions are required" \
-  "$(grep -c 'Both conditions are required' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'Both conditions are required' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 expect "step0: ...and keeps its absent-by-default guarantee intact" \
-  "$(grep -c 'keeps the first sentence of this paragraph true on a stock run' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'keeps the first sentence of this paragraph true on a stock run' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 expect "step0: the schema documents the recorded skip" \
-  "$(grep -c 'review_in_subagent is on' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'review_in_subagent is on' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 
 # ---- Step 0's degradation ladder, as an ORACLE not as prose ------------------
 # Asserting that the ladder is WRITTEN proves nothing about whether it is bounded --
@@ -1599,20 +1599,20 @@ step0_outcome(){ # $1: ok|clean-short|spawn-fail|empty|malformed|no-marker|sha-m
   if [ -n "$STEP0_MUTATE" ] && [ "$STEP0_MUTATE" = "$1" ]; then
     # The single most dangerous variant: a degraded rung that SETS the gate. It would
     # commit a diff no review ever read.
-    printf 'discarded|YES-SET|0|inline-rerun|no|skill:auto-task-code-review'; return
+    printf 'discarded|YES-SET|0|inline-rerun|no|skill:crusher-code-review'; return
   fi
   case "$1" in
-    ok)          printf 'yes|no|0|record-round|yes|skill:auto-task-code-review' ;;
+    ok)          printf 'yes|no|0|record-round|yes|skill:crusher-code-review' ;;
     # GATE-B PASS-2 CASES. `clean-short` is the SUCCESS the marker rule must not reject:
     # a clean review returns a short report that still carries the Phase-2 block, so it
     # records an ordinary round. `no-marker` is the failure: the block is absent however
     # long the report is. Brevity is never the test -- these two cases are what make that
     # discriminator executable instead of merely asserted, and their absence is why the
     # emitted-vs-returned defect was invisible to this suite.
-    clean-short) printf 'yes|no|0|record-round|yes|skill:auto-task-code-review' ;;
+    clean-short) printf 'yes|no|0|record-round|yes|skill:crusher-code-review' ;;
     no-marker)
-      if [ "$2" = "yes" ]; then printf 'no|no|1|inline-fallback|yes|skill:auto-task-code-review'
-      else                      printf 'no|no|1|respawn|yes|skill:auto-task-code-review'; fi ;;
+      if [ "$2" = "yes" ]; then printf 'no|no|1|inline-fallback|yes|skill:crusher-code-review'
+      else                      printf 'no|no|1|respawn|yes|skill:crusher-code-review'; fi ;;
     # GATE-B PASS-3 CASE. A spawn that produced no agent cannot have had its tree edited
     # BY a reviewer, so it must reach the retry rung even when the sha moved meanwhile
     # (autosave, formatter, a concurrent user edit). An "unconditional" sha check would
@@ -1623,8 +1623,8 @@ step0_outcome(){ # $1: ok|clean-short|spawn-fail|empty|malformed|no-marker|sha-m
       # then the INLINE call -- never a further retry and never a user stop, or an
       # unavailable subagent could hold a run hostage over a setting whose whole point
       # is that both call sites produce the same review.
-      if [ "$2" = "yes" ]; then printf 'no|no|1|inline-fallback|yes|skill:auto-task-code-review'
-      else                      printf 'no|no|1|respawn|yes|skill:auto-task-code-review'; fi ;;
+      if [ "$2" = "yes" ]; then printf 'no|no|1|inline-fallback|yes|skill:crusher-code-review'
+      else                      printf 'no|no|1|respawn|yes|skill:crusher-code-review'; fi ;;
     # ORDERING. The edit rung is checked before the report rung, so an agent that BOTH edited
     # the tree AND returned a marker-less report gets the sha-moved handling -- findings
     # discarded, inline re-run, subagent disabled. Under a report-first ladder this input
@@ -1637,7 +1637,7 @@ step0_outcome(){ # $1: ok|clean-short|spawn-fail|empty|malformed|no-marker|sha-m
       # NOTHING is auto-reverted. (The inline re-run does NOT re-pin reviewed_diff_sha --
       # that field is written only on a CLEAN round, and the hook keeps blocking until one
       # happens. Gate B pass 1 corrected the spec sentence that claimed otherwise.)
-      printf 'discarded|no|0|inline-rerun|no|skill:auto-task-code-review' ;;
+      printf 'discarded|no|0|inline-rerun|no|skill:crusher-code-review' ;;
     *) printf 'UNSPECIFIED' ;;
   esac; }
 f(){ printf '%s' "$1" | cut -d'|' -f"$2"; }
@@ -1648,7 +1648,7 @@ for ev in spawn-fail empty malformed; do
   expect "ladder/$ev: gate left untouched"          "$(f "$o" 2)" "no"
   expect "ladder/$ev: exactly one retry"            "$(f "$o" 3)" "1"
   expect "ladder/$ev: then falls back inline"       "$(f "$o" 4)" "inline-fallback"
-  expect "ladder/$ev: tool literal unchanged"       "$(f "$o" 6)" "skill:auto-task-code-review"
+  expect "ladder/$ev: tool literal unchanged"       "$(f "$o" 6)" "skill:crusher-code-review"
 done
 o="$(step0_outcome spawn-fail no)"
 expect "ladder: first failure respawns, not inline" "$(f "$o" 4)" "respawn"
@@ -1658,7 +1658,7 @@ expect "ladder/sha-moved: findings discarded"       "$(f "$o" 1)" "discarded"
 expect "ladder/sha-moved: gate NOT set"             "$(f "$o" 2)" "no"
 expect "ladder/sha-moved: re-runs inline"           "$(f "$o" 4)" "inline-rerun"
 expect "ladder/sha-moved: subagent disabled for the run" "$(f "$o" 5)" "no"
-expect "ladder/sha-moved: tool literal unchanged"   "$(f "$o" 6)" "skill:auto-task-code-review"
+expect "ladder/sha-moved: tool literal unchanged"   "$(f "$o" 6)" "skill:crusher-code-review"
 o="$(step0_outcome ok)"
 expect "ladder/ok: an ordinary round IS recorded"   "$(f "$o" 1)" "yes"
 expect "ladder/ok: subagent stays enabled"          "$(f "$o" 5)" "yes"
@@ -1722,7 +1722,7 @@ battery_failures(){ # $1=an outcome string; echo how many sha-moved ladder asser
   [ "$(f "$o" 2)" = "no" ]                            || n=$((n+1))
   [ "$(f "$o" 4)" = "inline-rerun" ]                  || n=$((n+1))
   [ "$(f "$o" 5)" = "no" ]                            || n=$((n+1))
-  [ "$(f "$o" 6)" = "skill:auto-task-code-review" ]   || n=$((n+1))
+  [ "$(f "$o" 6)" = "skill:crusher-code-review" ]   || n=$((n+1))
   printf '%s' "$n"; }
 expect "ladder CONTROL: a gate-setting mutant makes the battery FAIL" \
   "$([ "$(battery_failures "$(STEP0_MUTATE=sha-moved step0_outcome sha-moved)")" -gt 0 ] \
@@ -1758,9 +1758,9 @@ expect "ladder prose: subagent disabled for the rest of the run" \
 expect "ladder prose: explicitly refuses to auto-revert" \
   "$(printf '%s' "$L0" | grep -c 'Do NOT automatically revert' | tr -d ' ')"                       "1"
 expect "ladder prose: the detector's blind spot is stated, not implied" \
-  "$(printf '%s' "$L0" | grep -c 'It is blind to `.auto-task/`' | tr -d ' ')"                      "1"
+  "$(printf '%s' "$L0" | grep -c 'It is blind to `.crusher/`' | tr -d ' ')"                      "1"
 expect "ladder prose: tool literal holds on every degraded path" \
-  "$(printf '%s' "$L0" | grep -c 'still reads `skill:auto-task-code-review`' | tr -d ' ')"         "1"
+  "$(printf '%s' "$L0" | grep -c 'still reads `skill:crusher-code-review`' | tr -d ' ')"         "1"
 
 # ---- Shadow second opinion (opt-in, measurement only) ------------------------
 # The danger with this feature is not that it fails -- it is that it quietly becomes an
@@ -1791,7 +1791,7 @@ expect "shadow: it decides nothing -- stated as its own rule" \
 expect "shadow: ...sets no gate, reopens nothing, never routes" \
   "$(printf '%s' "$SR" | grep -c 'sets no gate flag, reopens no round, blocks no commit' | tr -d ' ')" "1"
 expect "shadow: it MUST invoke the review skill, not a hand-rolled prompt" \
-  "$(printf '%s' "$SR" | grep -c 'invoke the `auto-task-code-review` skill' | tr -d ' ')" "1"
+  "$(printf '%s' "$SR" | grep -c 'invoke the `crusher-code-review` skill' | tr -d ' ')" "1"
 expect "shadow: ...and the hand-rolled fallback is explicitly forbidden" \
   "$(printf '%s' "$SR" | grep -c 'Do NOT hand it a hand-rolled review prompt' | tr -d ' ')" "1"
 expect "shadow: an unavailable skill records status, never a hand review" \
@@ -1819,7 +1819,7 @@ expect "shadow: bounded to one pass with no loop" \
 expect "shadow: NO hook reads state.shadow_review" \
   "$(grep -rl 'shadow_review' "$ROOT/hooks" 2>/dev/null | grep -v 'settings.sh' | wc -l | tr -d ' ')" "0"
 expect "shadow: the schema records that no hook reads it" \
-  "$(grep -c 'read by \*\*no hook at all\*\*' "$ROOT/skills/auto-task/references/state-schema.md" | tr -d ' ')" "1"
+  "$(grep -c 'read by \*\*no hook at all\*\*' "$ROOT/skills/crusher/references/state-schema.md" | tr -d ' ')" "1"
 
 # GATE-B PASS-2 REQUIRED (finding 3), and this block is SHORTER than what it replaces.
 # Pass 1 said Step C's comparand ("the previous round") fires on every batch round, since
@@ -1882,7 +1882,7 @@ expect "yield: the Phase-4 row is not wired to auto-continue" \
 # `grep -c 'ac:'` over the whole skill cannot tell a binding output contract from a prose
 # aside, which is this repo's own verify-by-grep lesson.
 # ---------------------------------------------------------------------------
-RSKILL="$ROOT/skills/auto-task-code-review/SKILL.md"
+RSKILL="$ROOT/skills/crusher-code-review/SKILL.md"
 # The block runs from its heading to the first review DIMENSION heading that follows it.
 rfmt(){ awk '/^### Two required fields on EVERY finding/,/^\*\*Correctness\*\*/' "$RSKILL"; }
 expect "reviewer-fmt: the required-fields block exists" \
@@ -1955,7 +1955,7 @@ expect "reviewer-input: ...read-contract pattern is real" \
 # ...and the two spawn sites are the COMPLETE set that instructs an agent to invoke the
 # review skill. If a third appears, this count trips and it must be given the AC table too.
 expect "reviewer-input: exactly two spawn sites invoke the review skill" \
-  "$(grep -cF 'invoke the `auto-task-code-review` skill' "$GATES" | tr -d ' ')"                        "2"
+  "$(grep -cF 'invoke the `crusher-code-review` skill' "$GATES" | tr -d ' ')"                        "2"
 
 echo
 printf 'gate-b-loop: PASS=%s FAIL=%s\n' "$PASS" "$FAIL"

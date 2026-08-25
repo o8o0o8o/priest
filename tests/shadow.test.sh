@@ -35,8 +35,8 @@ git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
 echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 
 mk() { # mk <branch-path> <json>
-  mkdir -p "$CLONE/.auto-task/$1"
-  printf '%s' "$2" > "$CLONE/.auto-task/$1/STATE.json"
+  mkdir -p "$CLONE/.crusher/$1"
+  printf '%s' "$2" > "$CLONE/.crusher/$1/STATE.json"
 }
 
 # A run at an assembled plan-approval gate.
@@ -71,7 +71,7 @@ mk "feat/crashed" '{
   "branch":"feat/crashed","phase":"review","approved":true,
   "expected_next_action":"auto-continue","title":"crashed",
   "effort":{"tier":"standard"}}'
-touch -t 202001010000 "$CLONE/.auto-task/feat/crashed/STATE.json"
+touch -t 202001010000 "$CLONE/.crusher/feat/crashed/STATE.json"
 
 # A run at the merge gate.
 mk "feat/landing" '{
@@ -81,8 +81,8 @@ mk "feat/landing" '{
   "gates":{"merge":{"required":true,"acked":false,"reason":"risk 3"}}}'
 
 # Truncated state — must be park/unparseable, never read as terminal.
-mkdir -p "$CLONE/.auto-task/feat/broken"
-printf '{"branch":"feat/broken","pha' > "$CLONE/.auto-task/feat/broken/STATE.json"
+mkdir -p "$CLONE/.crusher/feat/broken"
+printf '{"branch":"feat/broken","pha' > "$CLONE/.crusher/feat/broken/STATE.json"
 
 SUM_BEFORE="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | sort | shasum)"
 

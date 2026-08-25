@@ -2,7 +2,7 @@
 
 `priest` is an **optional dispatcher for plugin workflows**, entered by a human typing `/priest <task>`. It hands the task to a plugin's workflow, stands at that workflow's human gates, answers the ones policy permits, escalates the ones it must not, and reports an analysis at the end.
 
-**It is not auto-task-specific.** `auto-task` is adapter #1. Core knows nothing about any particular plugin:
+**It is not crusher-specific.** `crusher` is adapter #1. Core knows nothing about any particular plugin:
 
 ```
 skills/priest/SKILL.md        the /priest protocol — plugin-neutral
@@ -10,7 +10,7 @@ skills/lurker/SKILL.md        stage 1 — read-only context gathering
 skills/ripper/SKILL.md        stage 2 — decomposition, always a human gate
 adapters/<name>/ADAPTER.md    the five obligations an adapter owes priest
 adapters/<name>/classify.jq   that plugin's stop → route policy
-plugins/crusher/              the vendored workflow plugin (auto-task, deprecated upstream)
+plugins/crusher/              the vendored workflow plugin (crusher, deprecated upstream)
 lib/, bin/                    plugin-neutral helpers and read-only diagnostics
 ```
 
@@ -40,7 +40,7 @@ Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design s
 
 ## Read before writing any code
 
-1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `auto-task-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
+1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
 3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R26 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **R29–R40 are not here** — they belong to `USE-CASES.md`, which the numbering deliberately leaves room for.
 4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — the quality constraint, and **the one doc whose definitions the code cites by section number**. §2.1 what is forbidden as a quality measure (`actuals.tokens_*` among them), §2.2 the four signals that survive and Q1's rework separator, §3 the control group, §5.5 the cohort as `type × domain × tier × risk-band`. `bin/priest-estimator`, `bin/priest-rework` and their tests quote these sections in their own output — change a definition here and you have changed what those commands claim.
@@ -68,13 +68,13 @@ Read it when a detector's silence needs to be told apart from a clean run.
 
 [`docs/COST.md`](docs/COST.md) is read on demand too, and is a **reading rather than a rule** — where a run's time and tokens went, and which of that was avoidable. Its own first section forbids using it as a quality signal: `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` for that, and cost is not value. Read it when the question is *what to spend less on*, never when the question is *whether the work was good*. Its load-bearing finding is that subagent spend (≈911k tokens over 14 spawns on the run that produced it) is larger than the main loop's own figure and appears in no `actuals` field, so counting only `actuals` reads a run as cheaper than it was.
 
-Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
+Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
 
 ## Status
 
 **Step 1 (shadow mode) is built. Read-only — nothing acts on a run.**
 
-- `adapters/auto-task/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
+- `adapters/crusher/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
 - `bin/priest-shadow` polls, logs to `decisions.jsonl`, and acts on nothing.
 - `bin/priest-decide` records a decision **at** the gate, before the run is resumed.
 - `bin/priest-label` records the human's answer as the label.
@@ -90,7 +90,7 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
   Baseline **16/45 = 35%** of runs that landed, 17 of 62 not measurable. Reproduced
   with `--repo` over the twelve clones the frozen index names — **not** from the
   frozen corpus, which `git blame` cannot read. It is the one baseline
-  `auto-task-gc` can destroy; see `USE-CASES.md` §Q1.
+  `crusher-gc` can destroy; see `USE-CASES.md` §Q1.
 - `bin/priest-final-review` records and tallies **Q3** — the G7 negative rate. A
   **third** store (`final-review.jsonl`), not a field on either existing one: a
   verdict formed after reading the finished diff is hindsight, which is what
@@ -107,7 +107,7 @@ Sibling repo: `../auto-task-plugin`. Its `skills/auto-task/SKILL.md` and `refere
   over an unstated population is where a dropped run hides. Baseline **10/45
   measurable = 22%** with a published readability rate of **45/59** (**R39**),
   reproduced with `--corpus ~/.claude/priest/corpus/state` and never with `--repo`. The
-  plugin-specific half lives in `adapters/auto-task/void-floor.jq`, which carries a
+  plugin-specific half lives in `adapters/crusher/void-floor.jq`, which carries a
   second copy of the classifier's dimension vocabulary — a deliberate copy, because
   `classify.jq` is a jq *program* and giving it an `include` would make `-L`
   mandatory at 38 call sites. `tests/void-floor.test.sh` binds the two tables, and
@@ -183,7 +183,7 @@ Step 1's exit criterion (≥20 decisions over ≥3 surface classes, with your an
 
 **Telemetry (`bin/priest-send`) is built, and is a command — never a hook.**
 It posts `decisions.jsonl` plus a per-run envelope to a dashboard route
-(`auto-task-plugin-admin`, `POST /api/priest/ingest`, tables `priest_decisions` /
+(`crusher-plugin-admin`, `POST /api/priest/ingest`, tables `priest_decisions` /
 `priest_runs`). Off unless configured; no default endpoint and no bundled token,
 because the rows are **identified** — repo paths, branch names, task titles, human
 free text. `tests/send.test.sh` covers it; `tests/no-silent-invocation.test.sh`
@@ -210,7 +210,7 @@ and `GOALS.md` is explicit that value is not measurable from run state.
 Two envelope fields exist because the alternative was a silent null:
 
 - **`flags_raised`** — how many abnormality clauses fired on the run. The clause
-  set is the adapter's (`adapters/auto-task/observations.jq`), shared with the
+  set is the adapter's (`adapters/crusher/observations.jq`), shared with the
   prose list `priest-analyze` renders, because a count that disagreed with the
   list it counts would make the dashboard's false-quiet reading false. It is
   **null rather than 0** when no clause could fire: an empty list from detectors
@@ -237,17 +237,17 @@ When adding a surface class: add it to `lib/classify.jq`, to the `surface` enum 
 - **Never flip `autonomy` to `autonomous`** to dodge a gate `priest` doesn't want to answer. Declining to answer is `park`.
 - **Never let a timeout stand in for an approval.** A timed-out escalation degrades to `park`. Silence is not consent.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
-- **`auto-task-plugin` must never be made to depend on `priest`.** A field added to the plugin "for the dispatcher" is a design smell. If something is unreadable, read something else — or propose the addition on its own independent merits.
+- **`crusher-plugin` must never be made to depend on `priest`.** A field added to the plugin "for the dispatcher" is a design smell. If something is unreadable, read something else — or propose the addition on its own independent merits.
 - **Never commit another project's identity.** Measurements come from real clones, and
   the clone's name is not the measurement. Repo names, client names, and branch names
   that carry either one are replaced with stable neutral labels (`repo-A`, `repo-B`, …)
   or with the property that actually mattered ("a clone holding one archived run").
   This is the same rule that keeps `decisions.jsonl` and `snapshots/` out of git —
   those are gitignored *because* they are identified — and a docs file quoting the same
-  names defeats it in public. Keep `priest` and `auto-task-plugin`: they are this
+  names defeats it in public. Keep `priest` and `crusher-plugin`: they are this
   project, not someone else's.
 
-- **`priest` must never run except when a human runs it.** It is invoked by typing a command, and by nothing else. It ships **no** hook, no `hooks.json`, no settings fragment, no `SessionStart`/`Stop`/`PreToolUse` registration, no cron entry, no launch agent, and no shell-profile edit. It is never invoked from inside an `/auto-task` run, and `install.sh` may only ever place executables on `PATH`.
+- **`priest` must never run except when a human runs it.** It is invoked by typing a command, and by nothing else. It ships **no** hook, no `hooks.json`, no settings fragment, no `SessionStart`/`Stop`/`PreToolUse` registration, no cron entry, no launch agent, and no shell-profile edit. It is never invoked from inside an `/crusher` run, and `install.sh` may only ever place executables on `PATH`.
 
   This is the other half of "optional", and the half that is easy to lose: a dispatcher that installs a trigger has stopped being optional no matter what its README says, because nobody chose it at the moment it acted. "Convenient" is not a reason — an automatic poll is indistinguishable from a dependency to the person whose run it touched. Enforced by `tests/no-silent-invocation.test.sh`, not by this paragraph.
 

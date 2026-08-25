@@ -132,7 +132,7 @@ row_for() {
 }
 
 # Run identity is (repo, run) and `repo` means the CLONE, never the worktree.
-# Every auto-task run lives in its own worktree, so --show-toplevel would make
+# Every crusher run lives in its own worktree, so --show-toplevel would make
 # each run look like a different repository. --git-common-dir resolves to the
 # main clone's .git from inside any of its worktrees; the same resolution
 # bin/priest-decide and bin/priest-retro use, for the same reason.

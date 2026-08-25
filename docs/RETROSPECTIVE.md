@@ -115,7 +115,7 @@ Two honest caveats, because both cut against the table:
 - **The classification is assigned from branch name and `followups[]` text, not
   from a read of the diff.** In the protocol it will be assigned by the agent
   that has just read the diff at 2h, which is strictly better evidence than this.
-- **`cli-text-pipeline` is almost entirely `priest` and `auto-task-plugin`
+- **`cli-text-pipeline` is almost entirely `priest` and `crusher-plugin`
   itself.** The tail could be intrinsic to text-munging in bash, or it could be
   that the reviewer knows those two repos best and therefore finds more. n=7 over
   2 clones cannot separate those, and the report must not pretend otherwise
@@ -130,7 +130,7 @@ Two honest caveats, because both cut against the table:
 reviewer who had just read that code, parked because it was out of scope.
 
 ```
-auto-task-plugin  7 runs   97 followups     repo-A   14 runs  84
+crusher-plugin  7 runs   97 followups     repo-A   14 runs  84
 repo-B            9 runs   71               repo-F    3 runs  26
 repo-C            3 runs   17               repo-D    5 runs  14
 repo-G            1 run    13               priest    2 runs  12
@@ -152,11 +152,11 @@ carry the candidate list instead of a confident answer. Both belong in the R4
 proposal as limits, not footnotes. The `cdc` chain in
 `USE-CASES.md` §2.2 is the same corpus seen from the quality side: three runs
 reworked `cdc/consumer.ts` in seven days, and the parked notes from each were
-sitting in `.auto-task/` when the next one planned.
+sitting in `.crusher/` when the next one planned.
 
 This is the single largest pre-run context item available, and it costs nothing
 to collect: it is a read of state files `priest` already reads, keyed by file
-path. **Rule 0 clean** — no field is asked of `auto-task`.
+path. **Rule 0 clean** — no field is asked of `crusher`.
 
 ---
 
@@ -260,7 +260,7 @@ other is `bin/priest-retro`, which records the three judgment fields below.
 bin/priest-prior-art --repo <clone> --files <path>[,<path>…]
 ```
 
-Read-only. Globs the clone's `.auto-task/*/*/STATE.json` (including archived and
+Read-only. Globs the clone's `.crusher/*/*/STATE.json` (including archived and
 worktree copies), pulls `followups[]` and `gates.code_review.deferred[]`, and
 keys each entry by the file paths named inside it. Its honest limitation is in
 that last clause: **followup notes are prose, and the paths are extracted by
@@ -308,7 +308,7 @@ C1–C5 are, mechanically, hints passed into a plan. Three routes exist and only
 two are legitimate.
 
 - **Route A — the plugin, on its own merits. This is the right home for C1.**
-  `auto-task`'s own Phase 1 reads the prior followups in *its own* `.auto-task/`
+  `crusher`'s own Phase 1 reads the prior followups in *its own* `.crusher/`
   directory for the blast radius it just computed. That is the plugin reading its
   own data about its own repo; it involves `priest` nowhere and creates no
   dependency (non-negotiable #7). What `priest` contributes is the *evidence* for
@@ -341,7 +341,7 @@ unsupported because it still reads as evidence.
 **The test.** C1 lands in the plugin behind a flag. The measure is
 `required_after_r1` per run, compared **within a `work_type` cell** and **within a
 plugin revision** — the envelope already resolves the revision, and it has to,
-because `auto-task` changes faster than this evidence accumulates and a
+because `crusher` changes faster than this evidence accumulates and a
 cross-revision comparison measures two plugins at once.
 
 **The honest cost.** I have not run a power calculation and the variance does not
@@ -397,6 +397,6 @@ R33 and R34 have landed in [`RULES.md`](RULES.md).
   rounds no equivalent attribution exists, so 2i reports the plugin's `reopened`
   count and does not compute its own.
 - **It has one repo's worth of evidence for its worst-performing class.**
-  `cli-text-pipeline` is `priest` and `auto-task-plugin`. Until a third clone
+  `cli-text-pipeline` is `priest` and `crusher-plugin`. Until a third clone
   produces a run in that class, the table's top row is a hypothesis with n=7 over
   2 repos, and is labelled as one.

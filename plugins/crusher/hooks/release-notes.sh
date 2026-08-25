@@ -14,9 +14,9 @@
 # generates from CHANGELOG.md at release time.
 #
 # SHOWN AT MOST ONCE PER VERSION, via a stamp at
-#   ${AUTO_TASK_HOME:-$HOME/.claude}/auto-task/last-seen-version
+#   ${CRUSHER_HOME:-$HOME/.claude}/crusher/last-seen-version
 # Deliberately ONE file, not keyed by plugin root. Keying by root was tried and
-# reverted: a marketplace root path contains the version (.../auto-task/0.24.0/), so
+# reverted: a marketplace root path contains the version (.../crusher/0.24.0/), so
 # every update produced a new key, no stamp, and therefore a permanent "first
 # install" -> the notice never fired at all for the primary install path. The
 # problem keying was meant to solve (two wired installs at different versions
@@ -47,10 +47,10 @@
 #      Silence is the correct degradation.
 #
 # Test seams (harmless in production):
-#   AUTO_TASK_HOME=<dir>            relocate the stamp root
-#   AUTO_TASK_PLUGIN_ROOT=<dir>     override the plugin root being reported on
-#   AUTO_TASK_NOTES_FILE=<path>     override the notes file
-#   --plain | AUTO_TASK_OUTPUT=plain  emit the bare notice instead of SessionStart JSON
+#   CRUSHER_HOME=<dir>            relocate the stamp root
+#   CRUSHER_PLUGIN_ROOT=<dir>     override the plugin root being reported on
+#   CRUSHER_NOTES_FILE=<path>     override the notes file
+#   --plain | CRUSHER_OUTPUT=plain  emit the bare notice instead of SessionStart JSON
 
 set -u
 
@@ -60,7 +60,7 @@ emit_silent() { exit 0; }
 # Parsed with safe expansion (set -u; the SessionStart invocation passes no args).
 PLAIN=0
 case "${1:-}" in --plain) PLAIN=1 ;; esac
-[ "${AUTO_TASK_OUTPUT:-}" = "plain" ] && PLAIN=1
+[ "${CRUSHER_OUTPUT:-}" = "plain" ] && PLAIN=1
 
 # --- locate the plugin root + manifest (same contract as check-version.sh) ----
 # `${x%/*}` rather than `dirname`. The two sibling SessionStart hooks spell this with
@@ -72,7 +72,7 @@ case "${1:-}" in --plain) PLAIN=1 ;; esac
 # `%/*` case where the path has no slash is handled by the `.` fallback.
 _self="${BASH_SOURCE[0]:-$0}"
 case "$_self" in */*) _selfdir="${_self%/*}" ;; *) _selfdir="." ;; esac
-ROOT="${AUTO_TASK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}}"
+ROOT="${CRUSHER_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}}"
 if [ -z "$ROOT" ]; then
   ROOT="$(cd "$_selfdir/.." 2>/dev/null && pwd)" || emit_silent
 fi
@@ -90,11 +90,11 @@ case "$INSTALLED" in *[!0-9.a-zA-Z+-]*) emit_silent ;; esac   # not version-shap
 # aborts the hook with an unbound-variable error and a NONZERO exit, which would
 # break the "every error path exits 0 with no output" contract above. A stampless
 # environment simply means we cannot remember, so we stay silent.
-_home="${AUTO_TASK_HOME:-${HOME:-}}"
+_home="${CRUSHER_HOME:-${HOME:-}}"
 [ -n "$_home" ] || emit_silent
-case "${AUTO_TASK_HOME:-}" in
-  '') STAMP_DIR="$_home/.claude/auto-task" ;;   # default root: ~/.claude
-  *)  STAMP_DIR="$_home/auto-task" ;;           # explicit override is the root
+case "${CRUSHER_HOME:-}" in
+  '') STAMP_DIR="$_home/.claude/crusher" ;;   # default root: ~/.claude
+  *)  STAMP_DIR="$_home/crusher" ;;           # explicit override is the root
 esac
 STAMP="$STAMP_DIR/last-seen-version"
 
@@ -168,7 +168,7 @@ esac
 [ "$SEEN" = "$INSTALLED" ] && emit_silent
 
 # --- render the notes for what changed ---------------------------------------
-NOTES="${AUTO_TASK_NOTES_FILE:-$ROOT/.claude-plugin/release-notes.json}"
+NOTES="${CRUSHER_NOTES_FILE:-$ROOT/.claude-plugin/release-notes.json}"
 
 LIB="$_selfdir/lib/release-notes-render.sh"
 # Regular file, not merely readable: `.` on a FIFO blocks until a writer appears, which
@@ -196,9 +196,9 @@ fi
 # not show it — otherwise it repeats every session.
 write_stamp "$INSTALLED" || emit_silent
 
-msg="auto-task is now on $INSTALLED — what's new:
+msg="crusher is now on $INSTALLED — what's new:
 $body"
-ctx="The auto-task plugin version changed to $INSTALLED (previously $SEEN). Its release notes were just shown to the user; this is informational only and requires no action."
+ctx="The crusher plugin version changed to $INSTALLED (previously $SEEN). Its release notes were just shown to the user; this is informational only and requires no action."
 
 if [ "$PLAIN" = "1" ]; then
   printf '%s\n' "$msg"

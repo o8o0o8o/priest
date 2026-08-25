@@ -151,7 +151,7 @@ than a tax:
   human, and anchoring is what **R28** exists to prevent. A hold-out escalation is
   raised *without* the recommendation, so it is the one label formed from the same
   inputs `priest` had and nothing else.
-- **Drift detection on the plugin.** A cell can degrade because `auto-task`
+- **Drift detection on the plugin.** A cell can degrade because `crusher`
   changed, not because `priest` did. The hold-out is measured under the same plugin
   version, so the comparison survives a plugin release.
 - **A demotion trigger that needs no argument.** Q(auto) worse than Q(hold-out) by
@@ -257,7 +257,7 @@ is stable while the counts are not:
 
 **H1 for this field: 47/52 → 52/52** (90.3% → 100%), denominator per §6.3 being
 runs that wrote the field. The ladder is implemented as `disclaimer_rung` in
-`adapters/auto-task/classify.jq`; the standing readings and the commands that
+`adapters/crusher/classify.jq`; the standing readings and the commands that
 reproduce them live in [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1.
 
 The third row is a measured fail-open: the rule reads `(.triggers // []) | length`,
@@ -342,7 +342,7 @@ where guessing is worst.
 > and the one that falls through is the right one. Decided by the human at the
 > plan gate rather than by the run that found it, since it changes a definition
 > this document owns. Implementation: `dimension_canonical` in
-> `adapters/auto-task/classify.jq`; standing count in
+> `adapters/crusher/classify.jq`; standing count in
 > [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §2.
 
 ### 5.3 Grade — how unproven cells are ranked
@@ -471,7 +471,7 @@ awk -F'\t' 'NR>1{print $2}' ~/.claude/priest/corpus/meta/index-20260821T053555Z.
 ```
 
 The consequence is worth stating rather than discovering: the freeze was taken
-because `auto-task-gc` reclaims the worktrees the originals live in, and it
+because `crusher-gc` reclaims the worktrees the originals live in, and it
 rescues **Q4 but not Q1**. Every reclaimed worktree removes a run from Q1's
 denominator permanently, and the rate over the survivors is not the rate over the
 corpus — pruning is not random with respect to outcome. A Q1 reading over a
@@ -499,7 +499,7 @@ question; a fixture asserting the same wrong path the reader used proves nothing
 *The mechanical-file caveat §2.2 predicted is now visible in the data, and it
 dominates.* The four most-reworked files are all bookkeeping: `release-notes.json`
 (6×), `marketplace.json` (5×), `plugin.json` (5×) and `README.md` (5×) — 21 of the
-42 file-level hits, all in `auto-task-plugin`, all rewritten near their last edit by
+42 file-level hits, all in `crusher-plugin`, all rewritten near their last edit by
 every release. Strip them and the signal is a long tail of single hits. No filename
 filter is applied, because deciding which files are mechanical is a judgment; the
 report leads with the file so the pattern stays legible instead. Two of ours are in
@@ -643,7 +643,7 @@ gate-time snapshot unscorable. That is a supply problem, not a design gap.
 - **It has no reading on `domain`**, and 2-of-33 is not a basis for one. The axis is
   specified so it can be filled in, and reported `null` until it is.
 - **It does not survive the plugin dropping a field.** Every axis except surface
-  reversibility is a value `auto-task` chooses to record, and Rule 0 forbids asking
+  reversibility is a value `crusher` chooses to record, and Rule 0 forbids asking
   for one. **H1** is the instrument that would notice — not a mitigation.
 - **It does not make Q fast.** Q1 and Q2 arrive in days to weeks. Nothing here gates
   a run on quality; it gates a *policy*, which is the only granularity the signal

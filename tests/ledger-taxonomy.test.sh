@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ledger-taxonomy.test.sh — fixture tests for adapters/auto-task/consume-at.json.
+# ledger-taxonomy.test.sh — fixture tests for adapters/crusher/consume-at.json.
 #
 # The routing table is static data, so it is testable without a plugin, a
 # worktree, or a run. Every one of the seven kinds is covered in BOTH directions:
@@ -27,7 +27,7 @@
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CANON="$HERE/../adapters/auto-task/consume-at.json"
+CANON="$HERE/../adapters/crusher/consume-at.json"
 TABLE="${LEDGER_TABLE:-$CANON}"
 pass=0; fail=0
 

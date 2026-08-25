@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # priest-contract-drift — is docs/CONTRACT.md still describing the installed plugin?
 #
-# CLAUDE.md's rule is that when priest and auto-task-plugin disagree, the plugin
+# CLAUDE.md's rule is that when priest and crusher-plugin disagree, the plugin
 # wins and CONTRACT.md is stale. That rule is only actionable if staleness is
 # detectable, and a version number alone does not detect it — the plugin's main
 # moved two commits past the v0.29.0 tag before CONTRACT.md was first written.
@@ -22,7 +22,7 @@
 # loaded into the session. Both can be installed at once, and the cache keeps
 # every version it has ever fetched. Observed 2026-08-06: this script reported
 # "version 0.30.1 matches the pin" while the session was running 0.29.0 out of
-#   ~/.claude/plugins/cache/auto-task-plugin/auto-task/0.29.0/skills/auto-task
+#   ~/.claude/plugins/cache/crusher-plugin/crusher/0.29.0/skills/crusher
 # so a genuinely drifted contract would have passed silently. A confidently-wrong
 # classification is worse than none, so an unverified loaded version now downgrades
 # the verdict instead of being ignored.
@@ -82,7 +82,7 @@ HERE="$(priest_self)"
 # priest invented it, and nothing compared the invention to a real row.
 
 priest_require jq
-PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
+PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 
 drift=0
 # Two counters, not one. `--repin` must be able to tell "the pin is behind" from "a
@@ -162,19 +162,35 @@ fi
 if [ "$VENDORED" -eq 1 ]; then
   want_tree="$(jq -r '.tree_sha // ""' "$PLUGIN/VENDORED" 2>/dev/null || printf '')"
   have_tree="$(vendor_tree_sha)"
+  # `forked` separates two things one hash cannot: whether the tree is what was
+  # RECORDED, and whether what was recorded is upstream VERBATIM. The rename made
+  # the second false while the first stayed true, and reporting only the first
+  # would have let a fork keep describing itself as upstream 4715760.
+  forked="$(jq -r '.forked // false' "$PLUGIN/VENDORED" 2>/dev/null || printf 'false')"
   if [ -z "$want_tree" ]; then
     warn "VENDORED carries no tree_sha — provenance is a claim, not a check"
   elif [ -z "$have_tree" ]; then
     warn "could not recompute the vendored tree hash (untracked copy?)"
-  elif [ "$want_tree" = "$have_tree" ]; then
-    ok "vendored tree matches VENDORED ($have_tree)"
+  elif [ "$want_tree" != "$have_tree" ]; then
+    bad "vendored tree is $have_tree, VENDORED claims $want_tree — the copy changed since it was recorded"
+  elif [ "$forked" = "true" ]; then
+    ok "fork tree matches VENDORED ($have_tree)"
+    note_fork=1
   else
-    bad "vendored tree is $have_tree, VENDORED claims $want_tree — the copy has been edited locally, so upstream $have_commit no longer describes it"
+    ok "vendored tree matches VENDORED verbatim ($have_tree)"
+  fi
+  if [ "${note_fork:-0}" = "1" ]; then
+    printf '  note  this copy is a FORK of %s %s, not a verbatim vendoring.\n' "$have_version" "$have_commit"
+    printf '  note  the pin above records ANCESTRY — what this was forked from — and\n'
+    printf '  note  upstream cannot be diffed against it. CONTRACT.md is checked against\n'
+    printf '  note  the fork by the field checks below, which is the only claim still meaningful.\n'
   fi
   # The copy's own plugin.json must agree with the marker, or one of the two is lying.
   json_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
   if [ "$json_version" = "$have_version" ]; then
     ok "VENDORED and plugin.json agree on $have_version"
+  elif [ "$forked" = "true" ]; then
+    warn "VENDORED records ancestry $have_version; the fork's own plugin.json says $json_version"
   else
     bad "VENDORED says $have_version but the copy's plugin.json says $json_version"
   fi
@@ -190,7 +206,7 @@ if [ -n "$LOADED_ROOT" ]; then
   # base dir), so a caller can pass what it already has without massaging it.
   probe="$LOADED_ROOT"
   while [ -n "$probe" ] && [ "$probe" != "/" ]; do
-    if [ -f "$probe/.claude-plugin/plugin.json" ] || [ -f "$probe/hooks/auto-task-resume-list.sh" ]; then
+    if [ -f "$probe/.claude-plugin/plugin.json" ] || [ -f "$probe/hooks/crusher-resume-list.sh" ]; then
       break
     fi
     probe="$(dirname "$probe")"
@@ -198,7 +214,7 @@ if [ -n "$LOADED_ROOT" ]; then
   if [ -f "$probe/.claude-plugin/plugin.json" ]; then
     loaded_version="$(jq -r '.version // ""' "$probe/.claude-plugin/plugin.json" 2>/dev/null || printf '')"
   fi
-  # The cache lays versions out as .../auto-task/<version>/ — fall back to that
+  # The cache lays versions out as .../crusher/<version>/ — fall back to that
   # when the manifest is absent, since it is the authoritative path segment.
   if [ -z "$loaded_version" ]; then
     loaded_version="$(printf '%s' "$LOADED_ROOT" \
@@ -210,7 +226,7 @@ if [ -z "$LOADED_ROOT" ]; then
   warn "loaded plugin version NOT verified — pass --loaded <path> (or set"
   warn "      \$PRIEST_LOADED_PLUGIN_ROOT) so this can be checked. Checks 1-2 above"
   warn "      describe $PLUGIN, which is not necessarily what this session is running."
-  cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin/auto-task" \
+  cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin/crusher" \
              -maxdepth 1 -mindepth 1 -type d -exec basename {} \; 2>/dev/null | sort -V | tr '\n' ' ')"
   [ -n "$cached" ] && warn "      versions present in the cache: $cached"
 elif [ -z "$loaded_version" ]; then
@@ -223,7 +239,7 @@ else
 fi
 
 # 3 — the enumerator's contract
-RL="$PLUGIN/hooks/auto-task-resume-list.sh"
+RL="$PLUGIN/hooks/crusher-resume-list.sh"
 if [ -f "$RL" ]; then
   if bash "$RL" --json >/dev/null 2>&1; then
     missing=""
@@ -237,7 +253,7 @@ if [ -f "$RL" ]; then
     bad "enumerator --json failed"
   fi
 else
-  bad "enumerator not found at hooks/auto-task-resume-list.sh"
+  bad "enumerator not found at hooks/crusher-resume-list.sh"
 fi
 
 # 4 — tier caps (the fallback table in priest-lib.sh must match the authority)
@@ -254,9 +270,9 @@ else
 fi
 
 # 5 — the fields classify.jq routes on
-SCHEMA="$PLUGIN/skills/auto-task/references/state-schema.md"
-SKILL="$PLUGIN/skills/auto-task/SKILL.md"
-PREAMBLE="$PLUGIN/skills/auto-task/references/phase-1-preamble.md"
+SCHEMA="$PLUGIN/skills/crusher/references/state-schema.md"
+SKILL="$PLUGIN/skills/crusher/SKILL.md"
+PREAMBLE="$PLUGIN/skills/crusher/references/phase-1-preamble.md"
 
 check_doc() { # <needle> <file> <label>
   if [ -f "$2" ] && grep -qF -- "$1" "$2"; then ok "$3"
@@ -275,7 +291,7 @@ check_doc 'lb_cap_for_tier' "$LB" "lb_cap_for_tier still the cap authority"
 check_doc 'self-verify-ac' "$SKILL" "AC verdicts still logged to history as *-ac entries"
 check_doc 'result: "info"' "$SKILL" "INCONCLUSIVE still records info in checks[] (so checks[] stays unusable as the signal)"
 check_doc 'covered_by_acs' "$SKILL" "requirements[].covered_by_acs — the descope-resolution path"
-HANDOVER="$PLUGIN/skills/auto-task/references/phase-5-handover.md"
+HANDOVER="$PLUGIN/skills/crusher/references/phase-5-handover.md"
 check_doc '"flaky": false' "$SKILL" "quality.flaky present in the state skeleton"
 # The TIMING is the load-bearing part, not the field's existence: quality is
 # assembled at Phase 5, so the field is unset while a mid-loop clause-4 surface is
@@ -397,7 +413,7 @@ if [ "$drift" -eq 0 ]; then
 fi
 # ---- --repin ---------------------------------------------------------------
 # WHY THIS EXISTS. The pin goes stale on EVERY plugin release, by construction: it
-# records a version and a commit, and both move whenever auto-task-plugin ships.
+# records a version and a commit, and both move whenever crusher-plugin ships.
 # Two releases in one afternoon is enough to make the check look like noise, and a
 # check that looks like noise gets waved through — which is precisely how a real
 # drift would get waved through with it. Re-pinning by hand across two files is the

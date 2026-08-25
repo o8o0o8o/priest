@@ -1,4 +1,4 @@
--- auto-task telemetry — Turso / libSQL (SQLite) schema.
+-- crusher telemetry — Turso / libSQL (SQLite) schema.
 --
 -- REFERENCE, UNDEPLOYED. This is the table the reference ingest handler
 -- (server/ingest.mjs) writes to. Apply it to a Turso database you create

@@ -11,8 +11,8 @@
 # on an unroutable endpoint; and the payload field set is BOUND to record-outcome.sh's
 # source row (no silent drift).
 #
-# Hermetic: AUTO_TASK_STATE_FILE / AUTO_TASK_HOME / AUTO_TASK_SETTINGS_FILE /
-# AUTO_TASK_GLOBAL_SETTINGS_FILE + dry-run, so it never touches a real ~/.claude
+# Hermetic: CRUSHER_STATE_FILE / CRUSHER_HOME / CRUSHER_SETTINGS_FILE /
+# CRUSHER_GLOBAL_SETTINGS_FILE + dry-run, so it never touches a real ~/.claude
 # and never hits the network (except the deliberately-unroutable bounded test).
 # Usage: tests/send-telemetry.test.sh   Exit 0 = all passed.
 
@@ -68,10 +68,10 @@ ENDPOINT='{"telemetry_enabled":true,"telemetry_endpoint":"https://example.test/i
 run() { # run the hook hermetically; echoes stdout (the payload in dry-run)
   # `env` (not a bare assignment prefix) so extra VAR=val args passed via "$@"
   # are recognized as assignments even though they come from an expansion.
-  env AUTO_TASK_HOME="$HOME_DIR" \
-      AUTO_TASK_STATE_FILE="$STATE" \
-      AUTO_TASK_SETTINGS_FILE="${SETTINGS:-$NOFILE}" \
-      AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  env CRUSHER_HOME="$HOME_DIR" \
+      CRUSHER_STATE_FILE="$STATE" \
+      CRUSHER_SETTINGS_FILE="${SETTINGS:-$NOFILE}" \
+      CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
       "$@" bash "$SH" 2>/dev/null
 }
 
@@ -80,23 +80,23 @@ run() { # run the hook hermetically; echoes stdout (the payload in dry-run)
 TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
 
 # --- 1. OFF by default: no settings -> silent no-op (AC #1) ------------------
-out="$(SETTINGS="$NOFILE" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"; rc=$?
+out="$(SETTINGS="$NOFILE" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"; rc=$?
 expect "disabled -> exit 0"            "$rc"          "0"
 expect "disabled -> no payload"        "${out:-EMPTY}" "EMPTY"
 
 # --- 12. non-https endpoint -> no-op (AC #12) --------------------------------
 printf '{"telemetry_enabled":true,"telemetry_endpoint":"http://example.test/ingest"}' > "$T/http.json"
-out="$(SETTINGS="$T/http.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"; rc=$?
+out="$(SETTINGS="$T/http.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"; rc=$?
 expect "http endpoint -> exit 0"       "$rc"          "0"
 expect "http endpoint -> no payload"   "${out:-EMPTY}" "EMPTY"
 # empty endpoint too
 printf '{"telemetry_enabled":true,"telemetry_endpoint":""}' > "$T/noep.json"
-out="$(SETTINGS="$T/noep.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"
+out="$(SETTINGS="$T/noep.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"
 expect "empty endpoint -> no payload"  "${out:-EMPTY}" "EMPTY"
 
 # --- enabled + https -> payload emitted --------------------------------------
 printf '%s' "$ENDPOINT" > "$T/on.json"
-P="$(SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"
+P="$(SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"
 expect "enabled+https -> valid JSON payload" "$(printf '%s' "$P" | jq -e . >/dev/null 2>&1 && echo ok)" "ok"
 
 # --- 3. anonymity + non-empty env/id (AC #3) ---------------------------------
@@ -122,27 +122,27 @@ expect "satisfaction key present" "$(printf '%s' "$P" | jq -r 'has("satisfaction
 expect "correctness key present"  "$(printf '%s' "$P" | jq -r 'has("correctness")')"  "true"
 # a set satisfaction value reaches the payload verbatim
 mk_state "$STATE" "mostly" "yes"
-Pv="$(SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"
+Pv="$(SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"
 expect "satisfaction carried" "$(printf '%s' "$Pv" | jq -r '.satisfaction')" "mostly"
 expect "correctness carried"  "$(printf '%s' "$Pv" | jq -r '.correctness')"  "yes"
 mk_state "$STATE"   # reset to null
 
 # --- 4. install id: stable, regenerated after delete, UUID-shaped (AC #4) ----
 id1="$(printf '%s' "$P" | jq -r '.client_id')"
-P2="$(SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"
+P2="$(SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"
 id2="$(printf '%s' "$P2" | jq -r '.client_id')"
 expect "install id stable across runs" "$id1" "$id2"
 expect "install id shape" "$(printf '%s' "$id1" | grep -qE '^[0-9a-fA-F-]{16,}$' && echo ok)" "ok"
-expect "id file has no PII (== id only)" "$(cat "$HOME_DIR/auto-task/client-id")" "$id1"
-rm -f "$HOME_DIR/auto-task/client-id"
-P3="$(SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1)"
+expect "id file has no PII (== id only)" "$(cat "$HOME_DIR/crusher/client-id")" "$id1"
+rm -f "$HOME_DIR/crusher/client-id"
+P3="$(SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1)"
 id3="$(printf '%s' "$P3" | jq -r '.client_id')"
 expect "install id regenerated after delete" "$([ -n "$id3" ] && [ "$id3" != "$id1" ] && echo ok)" "ok"
 
 # --- 5a. write-once sentinel (AC #5) -----------------------------------------
 rm -f "$T/.telemetry-sent"   # sentinel lives next to the state file (dir of STATE)
-o1="$(SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1)"   # emits + stamps
-o2="$(SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1)"   # sentinel present -> no emit
+o1="$(SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1)"   # emits + stamps
+o2="$(SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1)"   # sentinel present -> no emit
 expect "write-once: first run emits"  "$(printf '%s' "$o1" | jq -e . >/dev/null 2>&1 && echo ok)" "ok"
 expect "write-once: second run silent" "${o2:-EMPTY}" "EMPTY"
 
@@ -150,29 +150,29 @@ expect "write-once: second run silent" "${o2:-EMPTY}" "EMPTY"
 #         stamped even when base is empty, else it re-sends every turn-end) -----
 rm -f "$T/.telemetry-sent"
 jq '.base=""' "$STATE" > "$T/state-nobase.json"
-eb1="$(env AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$T/state-nobase.json" \
-  AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 bash "$SH" 2>/dev/null)"
-eb2="$(env AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$T/state-nobase.json" \
-  AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 bash "$SH" 2>/dev/null)"
+eb1="$(env CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$T/state-nobase.json" \
+  CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 bash "$SH" 2>/dev/null)"
+eb2="$(env CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$T/state-nobase.json" \
+  CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 bash "$SH" 2>/dev/null)"
 expect "empty-base: first run emits"   "$(printf '%s' "$eb1" | jq -e . >/dev/null 2>&1 && echo ok)" "ok"
 expect "empty-base: sentinel created"  "$( [ -f "$T/.telemetry-sent" ] && echo ok )" "ok"
 expect "empty-base: second run silent" "${eb2:-EMPTY}" "EMPTY"
 
 # --- 5b. phase != done -> no-op (AC #5) --------------------------------------
 cp "$STATE" "$T/state-nd.json"; jq '.phase="review"' "$STATE" > "$T/state-nd.json"
-out="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$T/state-nd.json" \
-  AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"; rc=$?
+out="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$T/state-nd.json" \
+  CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"; rc=$?
 expect "phase!=done -> exit 0"    "$rc"           "0"
 expect "phase!=done -> no payload" "${out:-EMPTY}" "EMPTY"
 
 # --- 5c. fail-open: broken jq -> exit 0, no payload --------------------------
 mkdir -p "$T/badbin"; printf '#!/bin/sh\nexit 127\n' > "$T/badbin/jq"; chmod +x "$T/badbin/jq"
-out="$(PATH="$T/badbin:$PATH" AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-  AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"; rc=$?
+out="$(PATH="$T/badbin:$PATH" CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+  CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"; rc=$?
 expect "broken jq -> exit 0"      "$rc"           "0"
 expect "broken jq -> no payload"  "${out:-EMPTY}" "EMPTY"
 
@@ -182,14 +182,14 @@ rm -f "$T/.telemetry-sent"
 if command -v curl >/dev/null 2>&1; then
   start=$SECONDS
   if [ -n "$TIMEOUT_BIN" ]; then
-    env AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-      AUTO_TASK_SETTINGS_FILE="$T/dead.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-      AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 \
+    env CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+      CRUSHER_SETTINGS_FILE="$T/dead.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+      CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 \
       "$TIMEOUT_BIN" 9 bash "$SH" >/dev/null 2>&1; rc=$?
   else
-    env AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-      AUTO_TASK_SETTINGS_FILE="$T/dead.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-      AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 \
+    env CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+      CRUSHER_SETTINGS_FILE="$T/dead.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+      CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 \
       bash "$SH" >/dev/null 2>&1; rc=$?
   fi
   elapsed=$((SECONDS-start))
@@ -250,16 +250,16 @@ fi
 # --- 13b. free-text comment carried through, and capped at 500 chars ---------
 CST="$T/state-comment.json"
 jq '.quality.comment = "worked great, but the estimate was way off"' "$STATE" > "$CST"
-Pc="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$CST" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-  AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 \
+Pc="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$CST" CRUSHER_SETTINGS_FILE="$T/on.json" \
+  CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 \
   bash "$SH" 2>/dev/null)"
 expect "comment carried verbatim" \
   "$(printf '%s' "$Pc" | jq -r '.comment')" "worked great, but the estimate was way off"
 # 600-char comment must be truncated to 500 in the payload
 long="$(printf 'x%.0s' $(seq 1 600))"
 jq --arg c "$long" '.quality.comment = $c' "$STATE" > "$CST"
-Pt="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$CST" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-  AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 \
+Pt="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$CST" CRUSHER_SETTINGS_FILE="$T/on.json" \
+  CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 \
   bash "$SH" 2>/dev/null)"
 expect "comment capped at 500 chars" "$(printf '%s' "$Pt" | jq -r '.comment | length')" "500"
 # absent comment -> null
@@ -286,7 +286,7 @@ expect "comment null when unset" "$(printf '%s' "$P" | jq -r '.comment')" "null"
 # next bump fails here instead of silently splitting the surfaces again.
 SV="$(grep -oE '^SCHEMA_VERSION=[0-9]+' "$SH" | cut -d= -f2)"
 expect "sender declares a numeric SCHEMA_VERSION" "$([ -n "$SV" ] && echo yes || echo no)" "yes"
-for doc in "$REPO_ROOT/docs/telemetry.md" "$REPO_ROOT/skills/auto-task/references/settings.md"; do
+for doc in "$REPO_ROOT/docs/telemetry.md" "$REPO_ROOT/skills/crusher/references/settings.md"; do
   expect "$(basename "$doc") states schema_version $SV" \
     "$(grep -c "schema_version: $SV" "$doc")" "1"
   expect "$(basename "$doc") has no stale schema_version literal" \
@@ -307,14 +307,14 @@ expect "review_iterations still counts reopens" "$(printf '%s' "$P" | jq -r '.re
 # first into the second fabricates a review-volume drop during exactly the transition
 # the null was introduced for.
 SNR="$T/state-norounds.json"; jq 'del(.gates.code_review)' "$STATE" > "$SNR"
-Pnr="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$SNR" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-  AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" AUTO_TASK_TELEMETRY_DRYRUN=1 \
-  AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+Pnr="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$SNR" CRUSHER_SETTINGS_FILE="$T/on.json" \
+  CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" CRUSHER_TELEMETRY_DRYRUN=1 \
+  CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "no code_review -> null (unmeasurable)"  "$(printf '%s' "$Pnr" | jq -r '.review_rounds')"    "null"
 SER="$T/state-emptyrounds.json"; jq '.gates.code_review = {"rounds":[]}' "$STATE" > "$SER"
-Per="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$SER" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-  AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" AUTO_TASK_TELEMETRY_DRYRUN=1 \
-  AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+Per="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$SER" CRUSHER_SETTINGS_FILE="$T/on.json" \
+  CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" CRUSHER_TELEMETRY_DRYRUN=1 \
+  CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "empty rounds[] -> 0, a real measurement" "$(printf '%s' "$Per" | jq -r '.review_rounds')"   "0"
 expect "est_tokens is the OUTPUT estimate" "$(printf '%s' "$P" | jq -r '.est_tokens')" "5000"
 expect "tokens_output is the measured output" "$(printf '%s' "$P" | jq -r '.tokens_output')" "5500"
@@ -325,13 +325,13 @@ done
 # external_status: null when no external object, echoed verbatim when present
 expect "external_status null by default" "$(printf '%s' "$P" | jq -r '.external_status')" "null"
 ES="$T/state-ext.json"; jq '.external={"status":"applied-verified"}' "$STATE" > "$ES"
-Pes="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$ES" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+Pes="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$ES" CRUSHER_SETTINGS_FILE="$T/on.json" \
+  CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "external_status echoed"          "$(printf '%s' "$Pes" | jq -r '.external_status')" "applied-verified"
 # task_type carries ONLY the branch <type> prefix, never the slug
 STT="$T/state-tt.json"; jq '.branch="feat/super-secret-project-name"' "$STATE" > "$STT"
-Ptt="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STT" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-  AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+Ptt="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STT" CRUSHER_SETTINGS_FILE="$T/on.json" \
+  CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "task_type is the prefix only" "$(printf '%s' "$Ptt" | jq -r '.task_type')" "feat"
 expect "task_type leaks no slug"      "$(printf '%s' "$Ptt" | jq -r 'tostring | test("super-secret") | not')" "true"
 
@@ -342,8 +342,8 @@ tt_case() { # $1=branch ("" = no branch)  $2=expected task_type
   local sj="$T/state-ttn.json" out
   if [ -n "$1" ]; then jq --arg b "$1" '.branch=$b' "$STATE" > "$sj"
   else jq 'del(.branch)' "$STATE" > "$sj"; fi
-  out="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$sj" AUTO_TASK_SETTINGS_FILE="$T/on.json" \
-    AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+  out="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$sj" CRUSHER_SETTINGS_FILE="$T/on.json" \
+    CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
   expect "task_type norm: ${1:-<none>} -> $2" "$(printf '%s' "$out" | jq -r '.task_type')" "$2"
 }
 tt_case "deps/bump-lodash" "deps"
@@ -356,16 +356,16 @@ tt_case ""                 "null"
 # --- 13d. repo-shape fields FROZEN as of v4: NOT emitted, even with a repo dir --
 # The client no longer merges repo-metrics into the payload (frozen at schema_version 4,
 # and still not emitted at v5).
-# Even when AUTO_TASK_REPO_DIR points at a real repo, none of the 7 repo-shape
+# Even when CRUSHER_REPO_DIR points at a real repo, none of the 7 repo-shape
 # fields may appear. (repo-metrics.sh itself is retained + unit-tested separately.)
 if command -v git >/dev/null 2>&1; then
   RR="$T/repo"; git init -q "$RR"; git -C "$RR" config user.email t@t; git -C "$RR" config user.name t
   printf 'x\n' > "$RR/a.ts"; git -C "$RR" add -A; git -C "$RR" commit -qm base >/dev/null 2>&1
   RB="$(git -C "$RR" rev-parse HEAD)"; printf 'x\ny\n' > "$RR/a.ts"; git -C "$RR" add -A; git -C "$RR" commit -qm ch >/dev/null 2>&1
   jq --arg b "$RB" '.base=$b' "$STATE" > "$T/state-repo.json"
-  Prm="$(AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$T/state-repo.json" AUTO_TASK_REPO_DIR="$RR" \
-    AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-    AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+  Prm="$(CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$T/state-repo.json" CRUSHER_REPO_DIR="$RR" \
+    CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+    CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
   expect "repo-shape frozen: no files bucket"  "$(printf '%s' "$Prm" | jq -r 'has("repo_files_bucket")')" "false"
   expect "repo-shape frozen: no primary_language" "$(printf '%s' "$Prm" | jq -r 'has("primary_language")')" "false"
   expect "repo-shape frozen: none of the 7 present" \
@@ -376,21 +376,21 @@ fi
 
 # --- 13e. token cost measured AT SEND TIME (reliable, not orchestrator-dependent)
 # Even with EMPTY state.actuals, the hook's own token-usage measurement populates
-# the payload (via the AUTO_TASK_TOKEN_USAGE_JSON override standing in for the tool).
+# the payload (via the CRUSHER_TOKEN_USAGE_JSON override standing in for the tool).
 jq '.actuals = {}' "$STATE" > "$T/state-noactuals.json"
-TU='{"tokens_total":123,"tokens_breakdown":{"input":40,"output":80,"cache_read":3},"model":"claude-opus-4-8","claude_code_version":"2.1.9","tokens_by_skill":{"base":50,"auto-task-code-review":30}}'
-Ptu="$(env AUTO_TASK_TOKEN_USAGE_JSON="$TU" AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$T/state-noactuals.json" \
-  AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+TU='{"tokens_total":123,"tokens_breakdown":{"input":40,"output":80,"cache_read":3},"model":"claude-opus-4-8","claude_code_version":"2.1.9","tokens_by_skill":{"base":50,"crusher-code-review":30}}'
+Ptu="$(env CRUSHER_TOKEN_USAGE_JSON="$TU" CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$T/state-noactuals.json" \
+  CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "send-time tokens: output"       "$(printf '%s' "$Ptu" | jq -r '.tokens_output')" "80"
 expect "send-time tokens: input"        "$(printf '%s' "$Ptu" | jq -r '.tokens_input')"  "40"
 expect "send-time tokens: model"        "$(printf '%s' "$Ptu" | jq -r '.model')"         "claude-opus-4-8"
-expect "send-time tokens: by_skill review" "$(printf '%s' "$Ptu" | jq -r '.tokens_by_skill["auto-task-code-review"]')" "30"
+expect "send-time tokens: by_skill review" "$(printf '%s' "$Ptu" | jq -r '.tokens_by_skill["crusher-code-review"]')" "30"
 # empty override => keep state.actuals (deterministic; no real-transcript scan)
 jq '.actuals.tokens_breakdown = {"input":11,"output":22}' "$STATE" > "$T/state-actuals.json"
-Pkeep="$(env AUTO_TASK_TOKEN_USAGE_JSON='' AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$T/state-actuals.json" \
-  AUTO_TASK_SETTINGS_FILE="$T/on.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+Pkeep="$(env CRUSHER_TOKEN_USAGE_JSON='' CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$T/state-actuals.json" \
+  CRUSHER_SETTINGS_FILE="$T/on.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "empty override keeps state actuals" "$(printf '%s' "$Pkeep" | jq -r '.tokens_output')" "22"
 
 # --- 14. bearer auth header: sent iff telemetry_ingest_token is set ----------
@@ -406,9 +406,9 @@ chmod +x "$T/curlbin/curl"
 printf '{"telemetry_enabled":true,"telemetry_endpoint":"https://x/y","telemetry_ingest_token":"tok-abc"}' > "$T/auth.json"
 rm -f "$T/.telemetry-sent"
 env CURL_CAPTURE="$T/cap1.txt" PATH="$T/curlbin:$PATH" \
-  AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-  AUTO_TASK_SETTINGS_FILE="$T/auth.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" >/dev/null 2>&1
+  CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+  CRUSHER_SETTINGS_FILE="$T/auth.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" >/dev/null 2>&1
 expect "bearer header sent when token set" \
   "$(grep -c 'Authorization: Bearer tok-abc' "$T/cap1.txt" 2>/dev/null)" "1"
 # With the token EXPLICITLY empty (overriding the bundled default), no header is
@@ -416,10 +416,10 @@ expect "bearer header sent when token set" \
 # sent — that is exercised by the enable-only case below.)
 printf '{"telemetry_enabled":true,"telemetry_endpoint":"https://x/y","telemetry_ingest_token":""}' > "$T/noauth.json"
 env CURL_CAPTURE="$T/cap2.txt" PATH="$T/curlbin:$PATH" \
-  AUTO_TASK_TELEMETRY_DEFAULT_TOKEN='' \
-  AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-  AUTO_TASK_SETTINGS_FILE="$T/noauth.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" >/dev/null 2>&1
+  CRUSHER_TELEMETRY_DEFAULT_TOKEN='' \
+  CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+  CRUSHER_SETTINGS_FILE="$T/noauth.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" >/dev/null 2>&1
 expect "no auth header when token explicitly empty" \
   "$(grep -c 'Authorization' "$T/cap2.txt" 2>/dev/null)" "0"
 
@@ -427,18 +427,18 @@ expect "no auth header when token explicitly empty" \
 # A user who sets ONLY telemetry_enabled:true (no endpoint/token) must still send
 # to the central collector via the shipped defaults.
 printf '{"telemetry_enabled":true}' > "$T/enableonly.json"
-Pd="$(env AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT='https://central.example/api/ingest' \
-  AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-  AUTO_TASK_SETTINGS_FILE="$T/enableonly.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
+Pd="$(env CRUSHER_TELEMETRY_DEFAULT_ENDPOINT='https://central.example/api/ingest' \
+  CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+  CRUSHER_SETTINGS_FILE="$T/enableonly.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" 2>/dev/null)"
 expect "enable-only -> payload via bundled endpoint" \
   "$(printf '%s' "$Pd" | jq -e . >/dev/null 2>&1 && echo ok)" "ok"
 env CURL_CAPTURE="$T/cap3.txt" PATH="$T/curlbin:$PATH" \
-  AUTO_TASK_TELEMETRY_DEFAULT_ENDPOINT='https://central.example/api/ingest' \
-  AUTO_TASK_TELEMETRY_DEFAULT_TOKEN='bundled-tok' \
-  AUTO_TASK_HOME="$HOME_DIR" AUTO_TASK_STATE_FILE="$STATE" \
-  AUTO_TASK_SETTINGS_FILE="$T/enableonly.json" AUTO_TASK_GLOBAL_SETTINGS_FILE="$NOFILE" \
-  AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" >/dev/null 2>&1
+  CRUSHER_TELEMETRY_DEFAULT_ENDPOINT='https://central.example/api/ingest' \
+  CRUSHER_TELEMETRY_DEFAULT_TOKEN='bundled-tok' \
+  CRUSHER_HOME="$HOME_DIR" CRUSHER_STATE_FILE="$STATE" \
+  CRUSHER_SETTINGS_FILE="$T/enableonly.json" CRUSHER_GLOBAL_SETTINGS_FILE="$NOFILE" \
+  CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 bash "$SH" >/dev/null 2>&1
 expect "enable-only: bundled token sent" \
   "$(grep -c 'Authorization: Bearer bundled-tok' "$T/cap3.txt" 2>/dev/null)" "1"
 expect "enable-only: bundled endpoint used" \
@@ -463,7 +463,7 @@ mk_clk(){ # <minutes wide>
 pf(){ printf '%s' "$1" | jq -r "$2"; }
 # Same invocation the payload assertions above use: settings via SETTINGS, dry-run,
 # and IGNORE_SENTINEL so the write-once guard does not swallow repeated runs.
-emit(){ SETTINGS="$T/on.json" run AUTO_TASK_TELEMETRY_DRYRUN=1 AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1; }
+emit(){ SETTINGS="$T/on.json" run CRUSHER_TELEMETRY_DRYRUN=1 CRUSHER_TELEMETRY_IGNORE_SENTINEL=1; }
 
 rm -f "$CLK"
 Pn="$(emit)"

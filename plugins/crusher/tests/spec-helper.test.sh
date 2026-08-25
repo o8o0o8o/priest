@@ -27,9 +27,9 @@ okrc() { # okrc <label> <expected-rc> <cmd...>
 
 # ------------------------------------------------------------------ fixture
 FIX="$(mktemp -d)"; trap 'rm -rf "$FIX"' EXIT
-mkdir -p "$FIX/skills/auto-task/references"
+mkdir -p "$FIX/skills/crusher/references"
 
-cat > "$FIX/skills/auto-task/SKILL.md" <<'EOF'
+cat > "$FIX/skills/crusher/SKILL.md" <<'EOF'
 # Spine
 SHARED_PHRASE appears once here.
 SPINE_ONLY_CONTRACT must never move.
@@ -39,7 +39,7 @@ padding two
 ANCHOR_B second anchor.
 EOF
 
-cat > "$FIX/skills/auto-task/references/ref-one.md" <<'EOF'
+cat > "$FIX/skills/crusher/references/ref-one.md" <<'EOF'
 # Reference one
 SHARED_PHRASE appears once here.
 REF_ONLY_PHRASE lives only in a reference.
@@ -47,8 +47,8 @@ ANCHOR_C anchor in another file.
 EOF
 
 export SPEC_ROOT="$FIX"
-export SPEC_SPINE="$FIX/skills/auto-task/SKILL.md"
-export SPEC_REFDIR="$FIX/skills/auto-task/references"
+export SPEC_SPINE="$FIX/skills/crusher/SKILL.md"
+export SPEC_REFDIR="$FIX/skills/crusher/references"
 # shellcheck source=tests/lib/spec.sh
 . "$ROOT/tests/lib/spec.sh"
 

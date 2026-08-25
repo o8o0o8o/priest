@@ -174,11 +174,11 @@ for c in bash jq git shasum; do
 done
 [ "$missing" -eq 0 ] || { say ""; err "install aborted — install the missing tools first"; exit 1; }
 
-# 2. the sibling plugin. priest is a caller; without auto-task-plugin it has
+# 2. the sibling plugin. priest is a caller; without crusher-plugin it has
 #    nothing to read. Not fatal — the plugin may be installed later — but a
 #    warning, because every command needs it at runtime.
 say ""
-say "auto-task-plugin"
+say "crusher-plugin"
 if plugin="$( . "$SELF/lib/priest-lib.sh"; priest_plugin_root 2>/dev/null )" && [ -n "$plugin" ]; then
   ok "found at $plugin"
 else

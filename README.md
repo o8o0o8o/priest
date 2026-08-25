@@ -2,7 +2,7 @@
 
 **An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end.
 
-`auto-task` is **adapter #1**, not the subject. `priest` core knows nothing about any specific plugin; everything plugin-specific lives in `adapters/<name>/`.
+`crusher` is **adapter #1**, not the subject. `priest` core knows nothing about any specific plugin; everything plugin-specific lives in `adapters/<name>/`.
 
 ```bash
 # install from the remote, pinned to the newest release tag
@@ -49,7 +49,7 @@ One knob worth knowing: `--stale-sec` (default 600) is how quiet an `auto-contin
 
 ## What it is
 
-`/auto-task` is a gated pipeline. Between plan-approval and the merge gate it runs unattended, but it still stops at a handful of documented **yield points** and waits for a human: approve this plan, grant another fix-loop round, this AC came back inconclusive, push or hold.
+`/crusher` is a gated pipeline. Between plan-approval and the merge gate it runs unattended, but it still stops at a handful of documented **yield points** and waits for a human: approve this plan, grant another fix-loop round, this AC came back inconclusive, push or hold.
 
 `priest` stands at those yield points. For each one it does one of three things:
 
@@ -61,7 +61,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 - **escalate** — a human is blocked-on now. Notify, keep the run warm, wait.
 - **park** — stop this run, block nobody, leave it in the resume list.
 
-It is **optional**: `/auto-task` works exactly as it does today with no dispatcher attached. `priest` is a caller, not a dependency. Nothing in `auto-task-plugin` may be made to require it.
+It is **optional**: `/crusher` works exactly as it does today with no dispatcher attached. `priest` is a caller, not a dependency. Nothing in `crusher-plugin` may be made to require it.
 
 ## What it is not
 
@@ -79,7 +79,7 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 
 | File | What's in it |
 |---|---|
-| [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `auto-task-plugin` interface: state fields, yield points, surface classes, artifacts. |
+| [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `crusher-plugin` interface: state fields, yield points, surface classes, artifacts. |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The dispatcher loop, the decision function, the escalation ladder, calibration. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Build order. Each step gated on evidence from the previous one. |
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | The prior art the design rests on, with the findings that shaped it. |
@@ -88,7 +88,7 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 
 | Path | What it is |
 |---|---|
-| `adapters/auto-task/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
+| `adapters/crusher/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
 | `bin/priest-decide` | Record a decision **at** the gate, before the run is resumed — with the verdict and a snapshot of the inputs. |
@@ -102,7 +102,7 @@ Escalations are not the failure mode — they are the training data. Every escal
 
 ## It never runs on its own
 
-`priest` executes when you type one of its commands, and at no other time. It ships no hook, no `hooks.json`, no settings fragment, no cron entry, no launch agent, and no shell-profile edit; `install.sh` only places executables on `PATH`. It is never invoked from inside an `/auto-task` run.
+`priest` executes when you type one of its commands, and at no other time. It ships no hook, no `hooks.json`, no settings fragment, no cron entry, no launch agent, and no shell-profile edit; `install.sh` only places executables on `PATH`. It is never invoked from inside an `/crusher` run.
 
 This is the other half of "optional", and the half that is easy to lose. A dispatcher that installs a trigger has stopped being optional whatever its README claims, because nobody chose it at the moment it acted — an automatic poll is indistinguishable from a dependency to the person whose run it touched.
 

@@ -4,7 +4,7 @@
 - [What Phase 1 does](#what-phase-1-does)
 - [What runs after approval](#what-runs-after-approval)
 - [Resume an interrupted run](#resume-an-interrupted-run)
-- [The run picker (`/auto-task-resume`)](#the-run-picker-auto-task-resume)
+- [The run picker (`/crusher-resume`)](#the-run-picker-crusher-resume)
 - [Running multiple runs in parallel](#running-multiple-runs-in-parallel)
 - [Surfacing protocol](#surfacing-protocol)
 - [Read-before-review contract](#read-before-review-contract)
@@ -13,10 +13,10 @@
 ## Start a new run
 
 ```
-/auto-task <plain-English task description>
+/crusher <plain-English task description>
 ```
 
-The skill creates a branch, sets up the per-branch history folder at `.auto-task/<branch>/`, runs Phase 1 reconnaissance, asks clarifying questions, builds an Acceptance Criteria table, critiques its own plan, and presents it for your approval.
+The skill creates a branch, sets up the per-branch history folder at `.crusher/<branch>/`, runs Phase 1 reconnaissance, asks clarifying questions, builds an Acceptance Criteria table, critiques its own plan, and presents it for your approval.
 
 ## What Phase 1 does
 
@@ -30,10 +30,10 @@ When more than one implementation is viable, Phase 1 generates and scores candid
 
 ### Forwarding clarifying questions to the ticket owner
 
-The person running `/auto-task` often isn't the one who owns the ticket and holds the answers. So when Phase 1 has open questions (or folds an approach choice to you), it **first asks how you want to handle them**:
+The person running `/crusher` often isn't the one who owns the ticket and holds the answers. So when Phase 1 has open questions (or folds an approach choice to you), it **first asks how you want to handle them**:
 
 - **Answer them here** — the questions appear as pickers.
-- **Get a paste-ready ticket comment to forward** — it renders the comment (short, human-like, no names, no greetings, functionality only) and **pauses**. Drop it into the ticket, then resume `/auto-task` with the owner's answers and it picks up where it left off.
+- **Get a paste-ready ticket comment to forward** — it renders the comment (short, human-like, no names, no greetings, functionality only) and **pauses**. Drop it into the ticket, then resume `/crusher` with the owner's answers and it picks up where it left off.
 
 Making the comment a first-class choice, rather than an easy-to-miss aside, is what guarantees it always shows up.
 
@@ -51,7 +51,7 @@ Voice shapes only the free prose. It never overrides hard rules: the no-AI-attri
 
 ### Every run has a title
 
-Phase 1 derives a concise **run title** from your task and surfaces it so you can tell sessions apart at a glance. It prefixes every sub-agent's status label (the running-agent line reads `<title> · Gate B adversarial verify`) and leads each phase message with a `▶ auto-task: <title> — Phase N` banner.
+Phase 1 derives a concise **run title** from your task and surfaces it so you can tell sessions apart at a glance. It prefixes every sub-agent's status label (the running-agent line reads `<title> · Gate B adversarial verify`) and leads each phase message with a `▶ crusher: <title> — Phase N` banner.
 
 It's purely cosmetic — derived locally, no tracker integration, and it changes no gate or control flow.
 
@@ -61,10 +61,10 @@ After you type `approved` / `proceed` / `yes`, the pipeline runs unattended thro
 
 | Phase | What it does |
 |---|---|
-| **Phase 2 · Execute** | Invokes `auto-task-implement`; drift-checks each checkpoint against the plan's Blast Radius |
-| **Phase 3 · Self-verify** | Invokes `auto-task-verify`; runs every Acceptance Criterion bound to the `self-verify` gate |
+| **Phase 2 · Execute** | Invokes `crusher-implement`; drift-checks each checkpoint against the plan's Blast Radius |
+| **Phase 3 · Self-verify** | Invokes `crusher-verify`; runs every Acceptance Criterion bound to the `self-verify` gate |
 | **Gate A** | Spawns `task-execution-verifier` in `completeness` mode; runs every AC bound to `gate-a` |
-| **Phase 4 · Code review** | Invokes `auto-task-code-review`, by default from a fresh-context agent |
+| **Phase 4 · Code review** | Invokes `crusher-code-review`, by default from a fresh-context agent |
 | **Gate B** | Spawns `task-execution-verifier` in `adversarial` mode, at every tier, bounded by a per-scope pass cap. Once a pass has run its surfacing triggers are read only on a pass that reopened something — a pass that finds nothing to reopen just passes, and never interrupts you; reaching the cap before a pass even runs still surfaces |
 | **Phase 5 · Handover** | Optionally refreshes stale docs, then a single commit, push, and PR with an embedded change diagram. Asks once: push & open PR / push only / hold |
 | **Phase 9 · Release** *(opt-in)* | Optionally cuts the landed work as a release. **Local only — never pushes, never publishes** |
@@ -73,33 +73,33 @@ Phases 4 and Gate B carry the most nuance — how findings are graded, when a ro
 
 ### Code comments
 
-The code the pipeline writes is meant to read without narration. `auto-task-implement` and `auto-task-fix` will not annotate their own work — no `// Step 3: validate`, no restating the line below, no "replaces the old approach" notes. A comment is written only when it carries something the code cannot: a non-obvious constraint, a workaround for an upstream bug, an invariant no name or type expresses, or a "do not simplify this back" warning. When code seems to *need* a comment to be readable, the first move is to make it readable.
+The code the pipeline writes is meant to read without narration. `crusher-implement` and `crusher-fix` will not annotate their own work — no `// Step 3: validate`, no restating the line below, no "replaces the old approach" notes. A comment is written only when it carries something the code cannot: a non-obvious constraint, a workaround for an upstream bug, an invariant no name or type expresses, or a "do not simplify this back" warning. When code seems to *need* a comment to be readable, the first move is to make it readable.
 
-`auto-task-code-review` reviews this as its own dimension, scoped to the comments the diff added or touched — so noise gets caught even when a fix introduced it. Findings there are `required` at most, never blockers — so they are deferred rather than round-triggering: normally they are fixed in the deferred batch before the commit, and once that batch is spent they park as follow-ups instead. Comments the run did not write are left alone.
+`crusher-code-review` reviews this as its own dimension, scoped to the comments the diff added or touched — so noise gets caught even when a fix introduced it. Findings there are `required` at most, never blockers — so they are deferred rather than round-triggering: normally they are fixed in the deferred batch before the commit, and once that batch is spent they park as follow-ups instead. Comments the run did not write are left alone.
 
 Project conventions win where they conflict — if your `CLAUDE.md` mandates docstrings on exported symbols, that is followed.
 
 ## Resume an interrupted run
 
 ```
-/auto-task
+/crusher
 ```
 
-With no argument, it reads `.auto-task/<current-branch>/STATE.json` and continues from where it left off.
+With no argument, it reads `.crusher/<current-branch>/STATE.json` and continues from where it left off.
 
 Resume re-enters the recorded phase **from the top**. Phases are designed to be re-entrant: re-running self-verify, a gate, or the review loop on the current working tree is idempotent, because it recomputes from disk state rather than double-applying. The component preflight re-runs on every resume, in case a skill or the verifier agent was uninstalled between sessions.
 
-## The run picker (`/auto-task-resume`)
+## The run picker (`/crusher-resume`)
 
 Each run lives in its own git worktree keyed to a branch, with `STATE.json` **inside that worktree**. Two consequences:
 
 - `claude --resume` resumes a *conversation session*, not a run — so it can drop you somewhere with no run in sight.
-- Bare `/auto-task` only knows about the run on the branch you happen to be on.
+- Bare `/crusher` only knows about the run on the branch you happen to be on.
 
-When several runs are in flight across worktrees, neither lands you where you meant to go. **`/auto-task-resume`** is the picker that fixes this. It enumerates every run on the clone — scanning each `git worktree list` path for a `STATE.json`, never listing a bare worktree with no state — prints a table, and lets you choose:
+When several runs are in flight across worktrees, neither lands you where you meant to go. **`/crusher-resume`** is the picker that fixes this. It enumerates every run on the clone — scanning each `git worktree list` path for a `STATE.json`, never listing a bare worktree with no state — prints a table, and lets you choose:
 
 ```
-  auto-task runs — my-app  (4 found)
+  crusher runs — my-app  (4 found)
   ────────────────────────────────────────────────────────────────────────
    #     STATE       TITLE                                  EFFORT  LAST
   ────────────────────────────────────────────────────────────────────────
@@ -117,11 +117,11 @@ An **orphaned** run (state survives but its worktree was pruned) is offered a on
 
 It's read-only discovery. Nothing is written or removed without your say-so.
 
-Bare **`/auto-task`** uses this engine too: it consults `--resume-mode` and shows the picker when runs exist beyond your current branch, resumes directly when the only run is your current branch's, or asks for a description when there are none.
+Bare **`/crusher`** uses this engine too: it consults `--resume-mode` and shows the picker when runs exist beyond your current branch, resumes directly when the only run is your current branch's, or asks for a description when there are none.
 
 ## Running multiple runs in parallel
 
-Each run is isolated by **branch** and keeps all state under `.auto-task/<branch>/`. Parallel runs in the same repo are **automatic** — no manual setup.
+Each run is isolated by **branch** and keeps all state under `.crusher/<branch>/`. Parallel runs in the same repo are **automatic** — no manual setup.
 
 ### Launch from any branch — it just works
 
@@ -133,9 +133,9 @@ git worktree add .claude/worktrees/<type>-<slug> -b <branch> <default-ref>
 
 It then relocates the session into it via the `EnterWorktree` tool.
 
-This is unconditional — it does not matter what branch you are on or what the shared checkout is doing. Your original checkout is left untouched and free for other work. A second `/auto-task` started elsewhere gets its own worktree too, and git forbids two worktrees on one branch (names are disambiguated before creation), so they can never collide.
+This is unconditional — it does not matter what branch you are on or what the shared checkout is doing. Your original checkout is left untouched and free for other work. A second `/crusher` started elsewhere gets its own worktree too, and git forbids two worktrees on one branch (names are disambiguated before creation), so they can never collide.
 
-The worktree is kept on disk after the run. Reclaim it with [`/auto-task-gc`](optional-features.md#worktree-space-control-auto-task-gc).
+The worktree is kept on disk after the run. Reclaim it with [`/crusher-gc`](optional-features.md#worktree-space-control-crusher-gc).
 
 ### Based on the default branch, not your current HEAD
 
@@ -144,11 +144,11 @@ Every run starts clean from a current default base, so it never inherits the cur
 To base a run on specific work, prepare a worktree for it by hand:
 
 ```sh
-git worktree add ../auto-task-feat-x -b feat/x   # one worktree per task
-cd ../auto-task-feat-x && claude                  # then run /auto-task here
+git worktree add ../crusher-feat-x -b feat/x   # one worktree per task
+cd ../crusher-feat-x && claude                  # then run /crusher here
 ```
 
-auto-task detects it is already inside a linked worktree and runs in place there, without nesting a second one.
+crusher detects it is already inside a linked worktree and runs in place there, without nesting a second one.
 
 ### The in-place fallback is guarded
 
@@ -161,7 +161,7 @@ This previously failed open, silently.
 
 ### Isolation guarantees
 
-Each worktree has its own working tree, branch, and `.auto-task/<branch>/` history. The gate and Stop hooks resolve state per-worktree via `git rev-parse --show-toplevel`, so concurrent runs never interfere — even though they share one clone's object store and common-dir exclude file. Merge or open a PR from each worktree independently.
+Each worktree has its own working tree, branch, and `.crusher/<branch>/` history. The gate and Stop hooks resolve state per-worktree via `git rev-parse --show-toplevel`, so concurrent runs never interfere — even though they share one clone's object store and common-dir exclude file. Merge or open a PR from each worktree independently.
 
 ## Surfacing protocol
 
@@ -177,21 +177,21 @@ Clause 5 has two qualifiers worth knowing. It fires **only while findings remain
 
 Park-and-advance is your grant to give. The pipeline never self-grants it, and no unfixed blocker or required finding passes a gate on this test alone.
 
-When the rule fires you get a status with **why it stopped** + **current state** + **suggested next move**. Resume with `/auto-task`, or `/auto-task-resume` to pick from all runs.
+When the rule fires you get a status with **why it stopped** + **current state** + **suggested next move**. Resume with `/crusher`, or `/crusher-resume` to pick from all runs.
 
 ## Read-before-review contract
 
-When the bundled `auto-task-code-review`, `auto-task-verify`, or `auto-task-fix` skill runs in a repo with an existing `.auto-task/<branch>/` folder, it reads `CONTEXT.md` and `TRACE.md` first — so it doesn't re-litigate settled decisions or miss real issues that earlier reviewers flagged but never followed up on.
+When the bundled `crusher-code-review`, `crusher-verify`, or `crusher-fix` skill runs in a repo with an existing `.crusher/<branch>/` folder, it reads `CONTEXT.md` and `TRACE.md` first — so it doesn't re-litigate settled decisions or miss real issues that earlier reviewers flagged but never followed up on.
 
 **For third-party tools that want to participate**, the contract is:
 
-> If `.auto-task/$(git branch --show-current)/` exists, read `CONTEXT.md` and `TRACE.md` before forming findings; append a new TRACE entry on completion (block format documented in `skills/auto-task/SKILL.md`).
+> If `.crusher/$(git branch --show-current)/` exists, read `CONTEXT.md` and `TRACE.md` before forming findings; append a new TRACE entry on completion (block format documented in `skills/crusher/SKILL.md`).
 
 Adopt this in your own tool to interoperate.
 
 ## Recommended project memories
 
-Auto-task reads `~/.claude/projects/<slug>/memory/MEMORY.md` during Phase 1 recon. Useful entries to maintain per project:
+Crusher reads `~/.claude/projects/<slug>/memory/MEMORY.md` during Phase 1 recon. Useful entries to maintain per project:
 
 | Memory | What it should say |
 |---|---|

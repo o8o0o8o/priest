@@ -2,7 +2,7 @@
 # Unit test for hooks/apply-update.sh — the non-interactive plugin updater.
 #
 # Exercises layout classification + the exact command each layout WOULD run,
-# using AUTO_TASK_UPDATE_DRYRUN=1 so NOTHING is mutated and no real update tool
+# using CRUSHER_UPDATE_DRYRUN=1 so NOTHING is mutated and no real update tool
 # is invoked. A fake `claude` shim proves the marketplace path resolves scope
 # and never calls `plugin update` during a dry-run.
 #
@@ -45,7 +45,7 @@ if [ "${1:-}" = "plugin" ] && [ "${2:-}" = "list" ]; then
   if [ "${FAKE_SCOPE:-user}" = "none" ]; then
     printf '  > other-plugin@somewhere\n    Version: 1.0.0\n    Scope: user\n'
   else
-    printf '  > auto-task@auto-task-plugin\n    Version: 0.1.12\n    Scope: %s\n    Status: enabled\n' "${FAKE_SCOPE:-user}"
+    printf '  > crusher@crusher-plugin\n    Version: 0.1.12\n    Scope: %s\n    Status: enabled\n' "${FAKE_SCOPE:-user}"
   fi
   exit 0
 fi
@@ -64,7 +64,7 @@ GITROOT="$T/gitroot"; mkdir -p "$GITROOT"
 git init -q "$GITROOT"; git -C "$GITROOT" config user.email t@t.t; git -C "$GITROOT" config user.name t
 printf 'x\n' > "$GITROOT/f"; git -C "$GITROOT" add f; git -C "$GITROOT" commit -qm init
 HEAD_BEFORE="$(git -C "$GITROOT" rev-parse HEAD)"
-outA="$(CLAUDE_PLUGIN_ROOT="$GITROOT" AUTO_TASK_UPDATE_DRYRUN=1 bash "$SCRIPT" 2>&1)"; rcA=$?
+outA="$(CLAUDE_PLUGIN_ROOT="$GITROOT" CRUSHER_UPDATE_DRYRUN=1 bash "$SCRIPT" 2>&1)"; rcA=$?
 expect_eq       "A git dry-run exit 0"              "$rcA" "0"
 expect_contains "A git dry-run reports git layout"  "$outA" "git dry-run"
 expect_contains "A git dry-run plans ff-only pull"  "$outA" "pull --ff-only"
@@ -77,24 +77,24 @@ expect_contains "A2 no-upstream clear message"      "$outA2" "no upstream"
 expect_eq       "A2 no-upstream mutates nothing"    "$(git -C "$GITROOT" rev-parse HEAD)" "$HEAD_BEFORE"
 
 # --- Case B: marketplace (cache path), scope unresolved -> default user ------
-MKT="$T/x/plugins/cache/auto-task-plugin/auto-task/0.1.13"; mkdir -p "$MKT"
+MKT="$T/x/plugins/cache/crusher-plugin/crusher/0.1.13"; mkdir -p "$MKT"
 MARK="$T/update-marker"
-outB="$(CLAUDE_PLUGIN_ROOT="$MKT" AUTO_TASK_UPDATE_DRYRUN=1 FAKE_SCOPE=none UPDATE_MARKER="$MARK" \
+outB="$(CLAUDE_PLUGIN_ROOT="$MKT" CRUSHER_UPDATE_DRYRUN=1 FAKE_SCOPE=none UPDATE_MARKER="$MARK" \
         PATH="$BIN:$PATH" bash "$SCRIPT" 2>&1)"; rcB=$?
 expect_eq       "B marketplace dry-run exit 0"          "$rcB" "0"
 expect_contains "B marketplace layout"                  "$outB" "marketplace dry-run"
-expect_contains "B default scope user"                  "$outB" "claude plugin update auto-task@auto-task-plugin --scope user"
+expect_contains "B default scope user"                  "$outB" "claude plugin update crusher@crusher-plugin --scope user"
 expect_eq       "B did NOT call real update"            "$([ -e "$MARK" ] && echo called || echo no)" "no"
 
 # --- Case B2: marketplace, scope parsed from `claude plugin list` = project --
-outB2="$(CLAUDE_PLUGIN_ROOT="$MKT" AUTO_TASK_UPDATE_DRYRUN=1 FAKE_SCOPE=project \
+outB2="$(CLAUDE_PLUGIN_ROOT="$MKT" CRUSHER_UPDATE_DRYRUN=1 FAKE_SCOPE=project \
          PATH="$BIN:$PATH" bash "$SCRIPT" 2>&1)"; rcB2=$?
 expect_eq       "B2 marketplace dry-run exit 0"         "$rcB2" "0"
 expect_contains "B2 parsed scope project"               "$outB2" "--scope project"
 
 # --- Case C: copy/unknown layout (not git, not cache path) ------------------
 PLAIN="$T/plain"; mkdir -p "$PLAIN"
-outC="$(CLAUDE_PLUGIN_ROOT="$PLAIN" AUTO_TASK_UPDATE_DRYRUN=1 PATH="$BIN:$PATH" bash "$SCRIPT" 2>&1)"; rcC=$?
+outC="$(CLAUDE_PLUGIN_ROOT="$PLAIN" CRUSHER_UPDATE_DRYRUN=1 PATH="$BIN:$PATH" bash "$SCRIPT" 2>&1)"; rcC=$?
 expect_eq          "C copy/unknown nonzero"             "$rcC" "1"
 expect_contains    "C copy/unknown reports unsupported" "$outC" "unsupported"
 expect_not_contains "C copy/unknown does NOT misroute"  "$outC" "claude plugin update"
@@ -112,7 +112,7 @@ expect_contains "D no-tool clear message"               "$outD" "claude CLI not 
 REPO="$T/repo"; mkdir -p "$REPO/hooks"; cp "$SCRIPT" "$REPO/hooks/apply-update.sh"; chmod +x "$REPO/hooks/apply-update.sh"
 git init -q "$REPO"; git -C "$REPO" config user.email t@t.t; git -C "$REPO" config user.name t
 printf 'y\n' > "$REPO/g"; git -C "$REPO" add g hooks; git -C "$REPO" commit -qm init
-outE="$(cd "$T" && env -u CLAUDE_PLUGIN_ROOT AUTO_TASK_UPDATE_DRYRUN=1 bash "$REPO/hooks/apply-update.sh" 2>&1)"; rcE=$?
+outE="$(cd "$T" && env -u CLAUDE_PLUGIN_ROOT CRUSHER_UPDATE_DRYRUN=1 bash "$REPO/hooks/apply-update.sh" 2>&1)"; rcE=$?
 expect_eq       "E self-locate exit 0"                  "$rcE" "0"
 expect_contains "E self-located to its own repo root"   "$outE" "$REPO"
 expect_contains "E self-locate detects git layout"      "$outE" "git dry-run"

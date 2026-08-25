@@ -41,7 +41,7 @@
 #     PARALLEL branches off one merge-base, none merged and none an ancestor of
 #     another. By §2.2's own separator that is not rework, and a detector that
 #     reported it as rework would be measuring file overlap wearing Q1's name.
-#   - A run whose branch ref is gone. `auto-task-gc` preserves refs, but a manually
+#   - A run whose branch ref is gone. `crusher-gc` preserves refs, but a manually
 #     deleted branch is unrecoverable and is counted as unmeasurable, not as clean.
 #   - A pure insertion. Adding lines beside someone else's does not modify them, so a
 #     hunk with no old lines is skipped rather than attributed to its neighbour.
@@ -246,7 +246,7 @@ landed_commits() { # <repo> <branch> <default> <pr> -> "<path>\t<sha8> <sha8> ..
   # ancestor itself. So the path could never resolve a landed branch, and priest'"'"'s
   # own `feat/decision-ledger-capture` reported not-landed while sitting on main.
   #
-  # One commit, per auto-task'"'"'s single-commit rule. A run that landed several
+  # One commit, per crusher'"'"'s single-commit rule. A run that landed several
   # fast-forwarded commits is under-counted here rather than guessed at: the fork
   # point is not recoverable from a linear history, and `--fork-point` reads the
   # reflog, which is local, expiring, and absent on a fresh clone.
@@ -280,7 +280,7 @@ collect() {
       continue
     }
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
-      "cannot enumerate runs in $repo — auto-task-plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+      "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
 
     # (branch, pr_url) per run, deduped. pr_url comes from state; the branch alone
     # cannot find a squashed commit.
@@ -289,7 +289,7 @@ collect() {
              | while read -r sp; do [ -f "$sp" ] && jq -r '[(.branch // ""), (.pr_url // "")] | @tsv' "$sp" 2>/dev/null; done \
              | LC_ALL=C sort -u \
              | awk -F'\t' '
-                 # One branch legitimately has several state files — auto-task keeps
+                 # One branch legitimately has several state files — crusher keeps
                  # earlier attempts as prev-run-*, and cdc-per-channel-resubscribe-
                  # liveness has five. First-wins made measurability depend on
                  # enumeration order: if the retained row carried pr_url:null the
@@ -499,7 +499,7 @@ printf '%s' "$AGG" | jq -r '
   "    which is why the report leads with the FILE: the pattern is legible there and",
   "    invisible in the rate. No filename filter is applied, because deciding which",
   "    files are mechanical is a judgment and a heuristic is what this tool refuses.",
-  "  - Whether a commit belongs to an auto-task run at all. Later commits are read as",
+  "  - Whether a commit belongs to a crusher run at all. Later commits are read as",
   "    commits; a human'"'"'s manual fix to a run'"'"'s line counts as rework, which is",
   "    correct for Q1 and means the reworking side is not always a run.",
   "  - Anything about a run that never landed, which on this corpus is most of them.",

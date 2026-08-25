@@ -11,7 +11,7 @@
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CLASSIFY="$HERE/../adapters/auto-task/classify.jq"
+CLASSIFY="$HERE/../adapters/crusher/classify.jq"
 pass=0; fail=0
 
 # assert <name> <expected-surface> <expected-outcome> <state-json> [cap] [age_sec] [stale_sec]

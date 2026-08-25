@@ -30,7 +30,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 cd "$T"
 git init -q -b main 2>/dev/null || git init -q
 git checkout -q -b feat/x 2>/dev/null
-SD=".auto-task/feat/x"; mkdir -p "$SD"; ST="$SD/STATE.json"
+SD=".crusher/feat/x"; mkdir -p "$SD"; ST="$SD/STATE.json"
 active(){ printf '{"approved":true,"phase":"execute","gates":{}}' > "$ST"; }
 payload(){ printf '{"tool_input":{"command":%s},"cwd":"%s"}' "$(jq -Rn --arg c "$1" '$c')" "$T"; }
 # run the guard with the crafted command; echo exit code
@@ -76,7 +76,7 @@ expect "unapproved run: terraform destroy -> allow" "$(g 'terraform destroy')" "
 # --- unattended_external=true: opt the run out (allow dangerous) -------------
 active
 UF="$T/unattended.json"; printf '{"unattended_external":true}' > "$UF"
-gx(){ payload "$1" | AUTO_TASK_SETTINGS_FILE="$UF" CLAUDE_PROJECT_DIR="$T" bash "$GUARD" >/dev/null 2>&1; echo $?; }
+gx(){ payload "$1" | CRUSHER_SETTINGS_FILE="$UF" CLAUDE_PROJECT_DIR="$T" bash "$GUARD" >/dev/null 2>&1; echo $?; }
 expect "unattended_external: rm -rf / -> allow" "$(gx 'rm -rf /')" "0"
 
 # --- jq ABSENT (raw mode): dangerous still caught, benign still allowed ------

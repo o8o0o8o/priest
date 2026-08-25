@@ -4,7 +4,7 @@ Most of these are hooks working as designed. The general rule: **read the block 
 
 ## Hook blocks
 
-### `Blocked by auto-task-plugin: auto-task run in progress`
+### `Blocked by crusher-plugin: crusher run in progress`
 
 **Meaning:** the gate-enforcement hook fired because gates haven't passed.
 
@@ -12,7 +12,7 @@ Most of these are hooks working as designed. The general rule: **read the block 
 
 ---
 
-### `auto-task is mid-pipeline (phase=…)`
+### `crusher is mid-pipeline (phase=…)`
 
 **Meaning:** the Stop hook fired because `expected_next_action === "auto-continue"`.
 
@@ -35,7 +35,7 @@ The count is `max(iteration.fix, iteration.review)`, so **reopening review round
 
 ---
 
-### `auto-task loop budget: loop count N … exceeds …` (at a turn-end)
+### `crusher loop budget: loop count N … exceeds …` (at a turn-end)
 
 **Meaning:** the Stop hook released one turn-end so the run could surface its budget check-in. Expected behavior.
 
@@ -55,7 +55,7 @@ The count is `max(iteration.fix, iteration.review)`, so **reopening review round
 
 **Meaning:** code was edited after the code-review gate went clean, so the staleness check fired.
 
-**Fix:** re-run the `auto-task-code-review` skill on the current diff, drive it to a clean pass, then refresh `gates.code_review.reviewed_diff_sha`. **Do not bypass.**
+**Fix:** re-run the `crusher-code-review` skill on the current diff, drive it to a clean pass, then refresh `gates.code_review.reviewed_diff_sha`. **Do not bypass.**
 
 ---
 
@@ -63,18 +63,18 @@ The count is `max(iteration.fix, iteration.review)`, so **reopening review round
 
 **Meaning:** a hook failed closed because it couldn't verify state during an active run.
 
-**Fix:** install `jq`, or repair/remove `.auto-task/<branch>/STATE.json` if no run is active.
+**Fix:** install `jq`, or repair/remove `.crusher/<branch>/STATE.json` if no run is active.
 
 ## Other symptoms
 
-### `.auto-task/` showing up in `git status` as untracked
+### `.crusher/` showing up in `git status` as untracked
 
 **Meaning:** the exclude entry didn't land.
 
-**Fix:** append `.auto-task/` to the worktree-correct exclude file:
+**Fix:** append `.crusher/` to the worktree-correct exclude file:
 
 ```sh
-echo '.auto-task/' >> "$(git rev-parse --git-common-dir)/info/exclude"
+echo '.crusher/' >> "$(git rev-parse --git-common-dir)/info/exclude"
 ```
 
 The `--git-common-dir` form matters: in a worktree, `.git` is a file, so the bare `.git/info/exclude` path fails.
@@ -97,12 +97,12 @@ See [the commit gate in detail](components.md#the-commit-gate-in-detail).
 
 **Meaning:** working as documented — `claude --resume` resumes a *conversation session*, not a run, and each run lives in its own worktree.
 
-**Fix:** use `/auto-task-resume`, the picker that lists every run across your worktrees. See [the run picker](usage.md#the-run-picker-auto-task-resume).
+**Fix:** use `/crusher-resume`, the picker that lists every run across your worktrees. See [the run picker](usage.md#the-run-picker-crusher-resume).
 
 ---
 
 ### An interrupted release
 
-auto-task never auto-resumes, auto-retries, or auto-reverts a release — deliberately. The next run *surfaces* the state it died in (the version, the step, the current `git log` / `git tag` / `git status`, and the exact undo commands) rather than trying to finish the job.
+crusher never auto-resumes, auto-retries, or auto-reverts a release — deliberately. The next run *surfaces* the state it died in (the version, the step, the current `git log` / `git tag` / `git status`, and the exact undo commands) rather than trying to finish the job.
 
 See [Release at handover](optional-features.md#release-at-handover-release_mode).

@@ -138,15 +138,15 @@ expect "idempotent: file still in the diff" \
 # =============================================================================
 mkrepo "$T/ignored"
 echo secret > ignored.log                       # matched by .gitignore
-mkdir -p .auto-task/branch; echo s > .auto-task/branch/STATE.json
+mkdir -p .crusher/branch; echo s > .crusher/branch/STATE.json
 mkdir -p .claude/worktrees/x; echo w > .claude/worktrees/x/f
-printf '.auto-task/\n.claude/worktrees/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
+printf '.crusher/\n.claude/worktrees/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
 echo real > real.txt
 OUT="$(bash "$H")"
 expect "ignored: only the non-ignored path added"    "$(printf '%s' "$OUT" | jq -r .count)" "1"
 expect "ignored: .gitignore path not added"          "$(printf '%s' "$OUT" | jq -r '.added|index("ignored.log")')" "null"
-expect "ignored: .auto-task/ not in the diff" \
-  "$(git diff --name-only "$B" | grep -c '^\.auto-task/')" "0"
+expect "ignored: .crusher/ not in the diff" \
+  "$(git diff --name-only "$B" | grep -c '^\.crusher/')" "0"
 expect "ignored: .claude/worktrees/ not in the diff" \
   "$(git diff --name-only "$B" | grep -c '^\.claude/worktrees/')" "0"
 
@@ -277,11 +277,11 @@ expect "undo: fail-open outside a repo" \
 #     where the same commands leave an untracked file untouched.
 # =============================================================================
 mkrepo "$T/baseline"
-BR_DIR=".auto-task/$(git rev-parse --abbrev-ref HEAD)"
+BR_DIR=".crusher/$(git rev-parse --abbrev-ref HEAD)"
 mkdir -p "$BR_DIR"
-# Branch setup excludes .auto-task/ per-clone before pinning the baseline; without
+# Branch setup excludes .crusher/ per-clone before pinning the baseline; without
 # this the baseline file lists ITSELF and the scenario silently tests the wrong thing.
-printf '.auto-task/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
+printf '.crusher/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
 printf 'USER PRECIOUS WIP\n' > "user wip.txt"     # pre-existing, NOT the run's
 printf 'meta\n'             > pre-existing2.txt
 # Phase-1 branch setup pins the baseline BEFORE the run touches anything.

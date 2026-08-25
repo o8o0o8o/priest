@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # priest-lib.sh — shared helpers. Sourced, never executed.
 #
-# Everything here is read-only with respect to auto-task runs: nothing in this
+# Everything here is read-only with respect to crusher runs: nothing in this
 # file writes inside a run directory.
 #
 # It touches exactly two plugin files, both named in docs/CONTRACT.md §1:
-#   - hooks/auto-task-resume-list.sh   executed (documented read-only, exit 0 always)
+#   - hooks/crusher-resume-list.sh   executed (documented read-only, exit 0 always)
 #   - hooks/lib/loop-budget.sh         SOURCED, in a subshell, for lb_cap_for_tier
 #
 # Sourcing runs the file's top level, so it is only acceptable because that lib is
@@ -45,7 +45,7 @@ priest_version() {
 # callers hand the result to `jq -L`, where a missing directory degrades into an
 # unhelpful "module not found" instead of naming the real problem.
 priest_adapter_dir() {
-  local name="${1:-auto-task}" d
+  local name="${1:-crusher}" d
   d="$(priest_repo_root)/adapters/$name"
   [ -d "$d" ] || return 1
   printf '%s' "$d"
@@ -153,15 +153,15 @@ priest_require() {
 # Locate the plugin. A candidate counts only if it carries the read-only
 # enumerator — that is the single file we depend on being executable.
 #
-# `plugins/crusher` is the vendored copy and is probed FIRST: auto-task is
+# `plugins/crusher` is the vendored copy and is probed FIRST: crusher is
 # deprecated, and crusher is the implementation this repo now owns. The sibling
 # and cache candidates stay behind it so an existing checkout keeps resolving
 # while the vendored copy is still being proven, and so a run that executed under
 # the sibling can still be read by pinning PRIEST_PLUGIN_ROOT at it.
 #
-# The wire format is NOT renamed with the plugin. `.auto-task/` as the state
-# directory, `skill:auto-task-code-review` as the value of gates.code_review.tool,
-# and the `auto-task-*` hook filenames are FROZEN IDENTIFIERS in STATE.json, not
+# The wire format is NOT renamed with the plugin. `.crusher/` as the state
+# directory, `skill:crusher-code-review` as the value of gates.code_review.tool,
+# and the `crusher-*` hook filenames are FROZEN IDENTIFIERS in STATE.json, not
 # names. Tidying them is a schema change wearing a rename's clothes, and it resets
 # every baseline in docs/ to n=0.
 #
@@ -174,27 +174,47 @@ priest_require() {
 # It also made a regression test pass by accident of geography. The "unlocatable
 # plugin fails the send" case set PRIEST_PLUGIN_ROOT to a nonexistent path and
 # expected failure — which happened only on a checkout with no
-# ../auto-task-plugin beside it. In the real repo the probe below found the
+# a sibling checkout beside it. In the real repo the probe below found the
 # sibling and the send succeeded, so the assertion held in a worktree and failed
 # at home. A test whose result depends on where the clone sits is not testing
-# what it says.
+# what it says. (That probe is now gone — see the loop — so the hazard is
+# historical, but the reason it was a hazard is not.)
 priest_plugin_root() {
   local c
   if [ -n "${PRIEST_PLUGIN_ROOT:-}" ]; then
-    if [ -f "$PRIEST_PLUGIN_ROOT/hooks/auto-task-resume-list.sh" ]; then
+    if [ -f "$PRIEST_PLUGIN_ROOT/hooks/crusher-resume-list.sh" ]; then
       ( cd "$PRIEST_PLUGIN_ROOT" && pwd )
       return 0
     fi
     return 1
   fi
+  # The vendored copy first — it is the implementation this repo owns.
+  #
+  # The named sibling and named-cache probes were removed with the rename: they
+  # resolved a directory named for the deprecated plugin, and renaming someone
+  # else's checkout from here is not this repo's business. The cache probe is
+  # replaced by a GLOB rather than dropped, because dropping it was wrong: the
+  # marketplace cache on a real machine does hold an installed plugin, and
+  # removing the probe broke a test fixture that had been resolving through it.
+  # A comment claiming the path "never existed" was written before that was
+  # checked — it existed, with six versions in it.
+  #
+  # Globbing on the ENUMERATOR rather than on a name is what makes this survive
+  # the next rename: the candidate is whatever carries the one read-only file
+  # priest depends on, whatever its directory is called.
+  #
+  # NOTE, so nobody debugs this twice: a marketplace copy of the DEPRECATED
+  # plugin will not match, because its enumerator is still under the old
+  # filename. That is a consequence of the rename, not a bug in the probe —
+  # priest reads crusher now, and an old install is reached by pinning
+  # PRIEST_PLUGIN_ROOT at it, which bypasses this loop entirely.
   for c in \
     "$(priest_repo_root)/plugins/crusher" \
-    "$(priest_repo_root)/../auto-task-plugin" \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/auto-task-plugin" \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin"
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/marketplaces/*/ \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/
   do
     [ -n "$c" ] || continue
-    [ -f "$c/hooks/auto-task-resume-list.sh" ] || continue
+    [ -f "$c/hooks/crusher-resume-list.sh" ] || continue
     ( cd "$c" && pwd )
     return 0
   done
@@ -233,16 +253,16 @@ priest_tier_cap() {
 # nothing, which reads as "no runs pending" and is the wrong kind of silence.
 priest_enumerate_runs() {
   local repo="${1:?priest_enumerate_runs needs a target repo path}" plugin
-  plugin="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
+  plugin="$(priest_plugin_root)" || priest_die "cannot locate the crusher plugin at plugins/crusher (set PRIEST_PLUGIN_ROOT)"
   [ -d "$repo" ] || { printf '[]'; return 0; }
-  ( cd "$repo" && bash "$plugin/hooks/auto-task-resume-list.sh" --json 2>/dev/null ) || printf '[]'
+  ( cd "$repo" && bash "$plugin/hooks/crusher-resume-list.sh" --json 2>/dev/null ) || printf '[]'
 }
 
 # Seconds since a run's STATE.json was last WRITTEN, or -1 if that cannot be read.
 #
 # This is the only truthful "is the run moving right now" signal, and it is
 # deliberately NOT the enumerator's last_activity_ts. That field is
-# `(($lastat | fromdateiso8601?) // $mtime)` (auto-task-resume-list.sh:130) — it
+# `(($lastat | fromdateiso8601?) // $mtime)` (crusher-resume-list.sh:130) — it
 # PREFERS a timestamp the run wrote about itself and falls back to mtime only when
 # that is unparseable. A run whose history entries are stamped at midnight reports
 # "10h ago" for a file written seconds ago, which is exactly the case observed on

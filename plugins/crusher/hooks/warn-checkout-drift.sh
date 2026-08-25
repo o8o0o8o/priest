@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Warns when the checkout moved underneath an active auto-task run.
+# Warns when the checkout moved underneath an active crusher run.
 #
-# Registered as an informational PreToolUse hook on Bash. auto-task keys all run
-# state by the CURRENT branch (.auto-task/<branch>/), and the gate + Stop hooks
+# Registered as an informational PreToolUse hook on Bash. crusher keys all run
+# state by the CURRENT branch (.crusher/<branch>/), and the gate + Stop hooks
 # resolve state via `git branch --show-current`. So if an in-place run is live on
 # branch X and the working tree is switched to Y (e.g. from another terminal),
 # those hooks would silently find no state for Y and fail OPEN — the run's own
@@ -14,12 +14,12 @@
 #
 # This hook mirrors inject-history-reminder's contract: it is purely
 # informational and NEVER blocks — it always exits 0. When it cannot determine
-# drift (not a repo, no .auto-task/ dir, jq absent, unparseable state) it stays
-# SILENT so unrelated sessions and non-auto-task repos pay ~nothing and never see
+# drift (not a repo, no .crusher/ dir, jq absent, unparseable state) it stays
+# SILENT so unrelated sessions and non-crusher repos pay ~nothing and never see
 # spurious output. Only the enforce-gates commit gate is allowed to block.
 #
-# Note on the same-working-tree scope: .auto-task/ lives in the WORKING TREE, so
-# each linked git worktree has its own .auto-task/. A scan therefore only ever
+# Note on the same-working-tree scope: .crusher/ lives in the WORKING TREE, so
+# each linked git worktree has its own .crusher/. A scan therefore only ever
 # sees runs started in the current tree — a parallel run in another worktree can
 # never trigger a false-positive here.
 #
@@ -28,9 +28,9 @@
 
 set -uo pipefail
 
-# Resolve the project root that owns .auto-task/<branch>/, identically to the
+# Resolve the project root that owns .crusher/<branch>/, identically to the
 # sibling hooks: start from CLAUDE_PROJECT_DIR (or $PWD), resolve to the git
-# worktree root so a command from a subdirectory still finds .auto-task/ at the
+# worktree root so a command from a subdirectory still finds .crusher/ at the
 # top, keeping an explicitly-set CLAUDE_PROJECT_DIR authoritative for the common
 # case — then retarget to a linked worktree of the same repo when the command
 # actually runs in one (see the sibling enforce-gates.sh for the full rationale;
@@ -66,8 +66,8 @@ fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 [ -n "$branch" ] || exit 0   # detached HEAD or not a repo — nothing to guard
 
-autotask_dir="$project_dir/.auto-task"
-[ -d "$autotask_dir" ] || exit 0            # no auto-task history here → silent, cheap
+crusher_dir="$project_dir/.crusher"
+[ -d "$crusher_dir" ] || exit 0            # no crusher history here → silent, cheap
 command -v jq >/dev/null 2>&1 || exit 0     # can't read state without jq → stay silent (never nag)
 
 # `active` reads BOTH approved+phase in ONE jq call (this runs on every Bash
@@ -77,32 +77,32 @@ active(){ [ -f "$1" ] && jq -e '(.approved==true) and (.phase!="done")' "$1" >/d
 
 # FAST PATH (the common case, kept O(1)): if the CURRENT branch owns an active
 # run there is no drift by definition — return immediately without scanning the
-# whole .auto-task/ tree. This is what keeps the every-command cost flat as run
+# whole .crusher/ tree. This is what keeps the every-command cost flat as run
 # history accumulates; only when the current branch has no active run do we pay
 # for the full scan below.
-active "$autotask_dir/$branch/STATE.json" && exit 0
+active "$crusher_dir/$branch/STATE.json" && exit 0
 
 # Current branch has no active run. Scan every per-branch STATE.json in THIS
 # working tree for an active run on ANOTHER branch. A run's branch identity is
-# its folder path under .auto-task/ (the canonical key every hook resolves by;
+# its folder path under .crusher/ (the canonical key every hook resolves by;
 # equal to .branch by the SKILL setup contract and always present, even for
 # legacy states). Drift = some other branch has an active run.
 others=""
 while IFS= read -r sf; do
   [ -n "$sf" ] || continue
   active "$sf" || continue
-  rel="${sf#"$autotask_dir"/}"; br="${rel%/STATE.json}"
+  rel="${sf#"$crusher_dir"/}"; br="${rel%/STATE.json}"
   [ "$br" != "$rel" ] || continue   # skip a stray top-level STATE.json (no <branch>/ segment)
   [ -n "$br" ] || continue
   [ "$br" = "$branch" ] && continue # current branch (already known inactive; defensive)
   case " $others " in *" $br "*) ;; *) others="$others $br" ;; esac
-done <<< "$(find "$autotask_dir" -name STATE.json 2>/dev/null)"
+done <<< "$(find "$crusher_dir" -name STATE.json 2>/dev/null)"
 
 # No drift: no active run on any other branch.
 [ -n "$others" ] || exit 0
 
 drifted="${others# }"   # strip the single leading space accumulated above
-msg="auto-task checkout-drift WARNING: an active auto-task run exists on branch(es) [$drifted], but the working tree is currently on \"$branch\" (which has no active run). auto-task keys its state and safety hooks by the checked-out branch, so continuing here risks operating on / committing to the wrong branch — and \`git commit\` is HARD-BLOCKED until this is resolved. Resolve by ONE of: (a) \`git switch $drifted\` (or work in a dedicated git worktree) to resume that run; or (b) if that run is abandoned, \`rm -rf .auto-task/$drifted/\` to clear it."
+msg="crusher checkout-drift WARNING: an active crusher run exists on branch(es) [$drifted], but the working tree is currently on \"$branch\" (which has no active run). crusher keys its state and safety hooks by the checked-out branch, so continuing here risks operating on / committing to the wrong branch — and \`git commit\` is HARD-BLOCKED until this is resolved. Resolve by ONE of: (a) \`git switch $drifted\` (or work in a dedicated git worktree) to resume that run; or (b) if that run is abandoned, \`rm -rf .crusher/$drifted/\` to clear it."
 
 # Surface to the model via PreToolUse additionalContext (hookEventName MUST be
 # "PreToolUse" here — do not copy check-version.sh's "SessionStart"), and ALSO to

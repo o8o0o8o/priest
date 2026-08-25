@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr-bot-comments.sh — collect review comments left by BOTS (Cursor, CodeRabbit,
-# Sourcery, GitHub Copilot review, …) on a PR, so the auto-task Phase-6
+# Sourcery, GitHub Copilot review, …) on a PR, so the crusher Phase-6
 # bot-comment review can triage + conservatively fix them.
 #
 # It fetches THREE comment surfaces and merges them into one normalized,

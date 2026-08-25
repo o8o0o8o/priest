@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prevents the model from yielding mid-pipeline during an auto-task run.
+# Prevents the model from yielding mid-pipeline during an crusher run.
 #
 # Registered as a Stop hook. Once the run is approved and not done, the two explicit
 # user-gates allow a stop and everything else (including a missing/null field) blocks
@@ -11,7 +11,7 @@
 #   - "user-push-prompt"  → allow (the one Phase 5 push/PR ask)
 #   - "awaiting-agent"    → allow, CAPPED (a spawned Agent's report is still in
 #     flight and yielding is the only way to receive it). Bounded at
-#     AUTO_TASK_AGENT_WAIT_LIMIT consecutive turn-ends in an unchanged state,
+#     CRUSHER_AGENT_WAIT_LIMIT consecutive turn-ends in an unchanged state,
 #     then blocks — see the in-flight release below for why it cannot be
 #     unbounded and why the primary fix is a synchronous spawn, not this.
 #   - "auto-continue"     → block the stop, re-prompt the model to continue
@@ -37,17 +37,17 @@
 # fields (phase, expected_next_action, iteration counters, reviewed diff sha).
 # While the run advances, the signature changes and the counter resets, so
 # normal operation blocks indefinitely as designed. If the run is frozen in the
-# EXACT same state for AUTO_TASK_STALL_LIMIT (default 25) consecutive turn-ends,
+# EXACT same state for CRUSHER_STALL_LIMIT (default 25) consecutive turn-ends,
 # the hook releases with a loud warning so the user can intervene rather than
 # face an unrecoverable session. This is the portable substitute for a
 # `stop_hook_active` signal, which Claude Code does not reliably surface here.
 
 set -uo pipefail
 
-# Resolve the project root that owns .auto-task/<branch>/. Start from
+# Resolve the project root that owns .crusher/<branch>/. Start from
 # CLAUDE_PROJECT_DIR (the session's project root) or $PWD, then resolve that to
 # its git worktree root, so a turn-end from a subdirectory still finds
-# .auto-task/<branch>/ at the top. Keep an explicitly-set CLAUDE_PROJECT_DIR
+# .crusher/<branch>/ at the top. Keep an explicitly-set CLAUDE_PROJECT_DIR
 # authoritative for the common case — then retarget to a linked worktree of the
 # same repo when the session actually runs in one (see enforce-gates.sh for the
 # full rationale). Without the retarget, a worktree-isolated run resolves to the
@@ -83,21 +83,21 @@ if [ -d "$op_cwd" ]; then
 fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 if [ -z "$branch" ]; then
-  exit 0  # not in a repo / detached HEAD → no auto-task state to consult
+  exit 0  # not in a repo / detached HEAD → no crusher state to consult
 fi
 
-state="$project_dir/.auto-task/$branch/STATE.json"
+state="$project_dir/.crusher/$branch/STATE.json"
 [ -f "$state" ] || exit 0
 
 # A state file exists for this branch. If we cannot read it, fail OPEN (allow
 # the stop) with a warning — blocking here would risk an unrecoverable loop
 # (see the failure-policy note above). Commits remain gate-blocked regardless.
 if ! command -v jq >/dev/null 2>&1; then
-  echo "auto-task anti-stall: jq is not installed, so STATE.json cannot be read — mid-pipeline stop-blocking is DISABLED for branch '$branch'. Commits remain gate-blocked. Install jq (a hard prerequisite) to restore the anti-stall guarantee." >&2
+  echo "crusher anti-stall: jq is not installed, so STATE.json cannot be read — mid-pipeline stop-blocking is DISABLED for branch '$branch'. Commits remain gate-blocked. Install jq (a hard prerequisite) to restore the anti-stall guarantee." >&2
   exit 0
 fi
 if ! jq empty "$state" 2>/dev/null; then
-  echo "auto-task anti-stall: .auto-task/$branch/STATE.json is not valid JSON, so the yield point cannot be determined — allowing this stop. Repair STATE.json (it must parse and carry phase/approved/expected_next_action) to restore the anti-stall guarantee, or remove .auto-task/$branch/ if no run is active." >&2
+  echo "crusher anti-stall: .crusher/$branch/STATE.json is not valid JSON, so the yield point cannot be determined — allowing this stop. Repair STATE.json (it must parse and carry phase/approved/expected_next_action) to restore the anti-stall guarantee, or remove .crusher/$branch/ if no run is active." >&2
   exit 0
 fi
 
@@ -135,9 +135,9 @@ STALL_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 . "$STALL_SCRIPT_DIR/lib/loop-budget.sh" 2>/dev/null || true
 
 # Soft-lock breaker. Track consecutive blocks in the SAME run state; if the run
-# is frozen (no progress) for AUTO_TASK_STALL_LIMIT turn-ends in a row, release
+# is frozen (no progress) for CRUSHER_STALL_LIMIT turn-ends in a row, release
 # the stop instead of blocking, so the session can't become unrecoverable.
-count_file="$project_dir/.auto-task/$branch/.stall-block-count"
+count_file="$project_dir/.crusher/$branch/.stall-block-count"
 # `.base` leads the signature so the counter is run-scoped: a fresh run on a
 # reused branch folder forks from a new base, changing the signature and
 # resetting any residual count from a prior run (the file is only removed on a
@@ -210,7 +210,7 @@ aw_note=""
 # CAPPED, because this hook cannot verify that a spawn really happened — no hook
 # can. Left uncapped, `awaiting-agent` would be an unbounded stall hatch: the model
 # could write it and yield forever, which is precisely the non-yielding contract's
-# failure mode. The cap bounds the abuse at AUTO_TASK_AGENT_WAIT_LIMIT (default 3)
+# failure mode. The cap bounds the abuse at CRUSHER_AGENT_WAIT_LIMIT (default 3)
 # consecutive turn-ends in an UNCHANGED state, then blocks again with a reason that
 # names the fix. A wait that is working never approaches the cap: the report arrives,
 # the model writes `auto-continue`, the signature changes and the counter resets.
@@ -239,8 +239,8 @@ aw_note=""
 # frozen turn-end. When the cap is exhausted, control falls through to the ordinary
 # counter-and-block path below, so the frozen-run backstop still sees the stall.
 if [ "$expected" = "awaiting-agent" ]; then
-  wait_file="$project_dir/.auto-task/$branch/.agent-wait-count"
-  wait_limit="${AUTO_TASK_AGENT_WAIT_LIMIT:-3}"
+  wait_file="$project_dir/.crusher/$branch/.agent-wait-count"
+  wait_limit="${CRUSHER_AGENT_WAIT_LIMIT:-3}"
   case "$wait_limit" in ''|*[!0-9]*) wait_limit=3 ;; esac
   w_prev_count=0; w_prev_sig=""
   if [ -f "$wait_file" ]; then
@@ -273,7 +273,7 @@ if [ "$expected" = "awaiting-agent" ]; then
     # anyway, and stderr keeps the operator copy. It carries the fix, not just the
     # refusal.
     aw_note=" IN-FLIGHT WAIT EXHAUSTED: expected_next_action=\"awaiting-agent\" for $w_count consecutive turn-ends in an unchanged state, so the wait is no longer distinguishable from a stall. Re-spawn the Agent with run_in_background: false so the report is the tool result. Do NOT poll the agent's transcript file, and do NOT record a gate or round outcome from the absence of a report."
-    echo "auto-task anti-stall:$aw_note" >&2
+    echo "crusher anti-stall:$aw_note" >&2
   fi
 fi
 
@@ -287,10 +287,10 @@ fi
 if [ "$sig" = "$prev_sig" ]; then count=$((prev_count + 1)); else count=1; fi
 printf '%s|%s\n' "$count" "$sig" > "$count_file" 2>/dev/null || true
 
-stall_limit="${AUTO_TASK_STALL_LIMIT:-25}"
+stall_limit="${CRUSHER_STALL_LIMIT:-25}"
 case "$stall_limit" in ''|*[!0-9]*) stall_limit=25 ;; esac
 if [ "$count" -ge "$stall_limit" ]; then
-  echo "auto-task anti-stall: $count consecutive turn-ends blocked in the same state (phase=$phase, expected_next_action=$expected) — the run appears genuinely frozen with no progress. Releasing this stop to avoid an unrecoverable soft-lock. Inspect/repair .auto-task/$branch/STATE.json and resume with /auto-task." >&2
+  echo "crusher anti-stall: $count consecutive turn-ends blocked in the same state (phase=$phase, expected_next_action=$expected) — the run appears genuinely frozen with no progress. Releasing this stop to avoid an unrecoverable soft-lock. Inspect/repair .crusher/$branch/STATE.json and resume with /crusher." >&2
   rm -f "$count_file" 2>/dev/null || true
   exit 0
 fi
@@ -300,7 +300,7 @@ fi
 # accumulating while a run sits over budget, because "over budget" and "genuinely
 # frozen" are different conditions and the frozen backstop must still work. This
 # release also does NOT delete the counter file — an earlier draft did, which would
-# have stopped AUTO_TASK_STALL_LIMIT ever accumulating during exactly the window a
+# have stopped CRUSHER_STALL_LIMIT ever accumulating during exactly the window a
 # freeze is most likely.
 #
 # WHY A RELEASE AT ALL. Not because surfacing would otherwise be impossible — a model
@@ -358,10 +358,10 @@ if command -v lb_cap_for_tier >/dev/null 2>&1 && command -v lb_effective_budget 
     lb_count="$lb_fix"
     [ "$lb_review" -gt "$lb_count" ] && lb_count="$lb_review"
     if [ "$lb_count" -gt "$lb_budget" ]; then
-      lb_marker="$project_dir/.auto-task/$branch/.loop-budget-released"
+      lb_marker="$project_dir/.crusher/$branch/.loop-budget-released"
       # RUN-SCOPED, keyed by `base`, exactly like record-outcome.sh's .outcome-recorded
       # sentinel and like this hook's own .base-led stall signature above. Without the
-      # base, residue from a PRIOR run in a reused .auto-task/<branch>/ folder swallows
+      # base, residue from a PRIOR run in a reused .crusher/<branch>/ folder swallows
       # the new run's release at the same iteration count — and swallows the stderr
       # warning with it, which is the only in-band notification the model gets. Keying
       # by base also removes the need to clean the file up at phase=done in the common
@@ -384,7 +384,7 @@ if command -v lb_cap_for_tier >/dev/null 2>&1 && command -v lb_effective_budget 
         # risk: the worst case is the run does not get its extra yield and must set
         # expected_next_action=user-approval to surface, which the ack ritual does anyway.
         if printf '%s\n' "$lb_key" > "$lb_marker" 2>/dev/null; then
-          lb_msg="auto-task loop budget: loop count $lb_count (max of iteration.fix=$lb_fix and iteration.review=$lb_review) exceeds the tier=$lb_tier budget of $lb_budget (cap $lb_cap). Releasing this turn-end ONCE so the run can surface a budget check-in — show the user the per-round finding severities so they can judge whether returns have diminished, then let them decide. A commit stays blocked until gates.loop_budget.acked_through is raised on their go-ahead. Further turn-ends at this same iteration count will block again."
+          lb_msg="crusher loop budget: loop count $lb_count (max of iteration.fix=$lb_fix and iteration.review=$lb_review) exceeds the tier=$lb_tier budget of $lb_budget (cap $lb_cap). Releasing this turn-end ONCE so the run can surface a budget check-in — show the user the per-round finding severities so they can judge whether returns have diminished, then let them decide. A commit stays blocked until gates.loop_budget.acked_through is raised on their go-ahead. Further turn-ends at this same iteration count will block again."
           # SURFACE ON BOTH CHANNELS. stderr alone is not enough on an ALLOW: for a Stop
           # hook, `exit 0` means "allow" and only the block path's stdout JSON is
           # model-facing, so a stderr-only notice can be written and never delivered —
@@ -407,8 +407,8 @@ fi
 # Mid-protocol stall. Block.
 jq -n --arg p "$phase" --arg e "$expected" --arg x "$aw_note" '{
   decision: "block",
-  reason: ("auto-task is mid-pipeline (phase=\($p), expected_next_action=\($e)). " +
-           "Per the NON-YIELDING CONTRACT in the auto-task skill, sub-skill and verifier reports are INPUT to the next step, not an end-of-turn. " +
+  reason: ("crusher is mid-pipeline (phase=\($p), expected_next_action=\($e)). " +
+           "Per the NON-YIELDING CONTRACT in the crusher skill, sub-skill and verifier reports are INPUT to the next step, not an end-of-turn. " +
            "Parse the most recent report and make the next tool call now (apply a fix, advance the phase, set a gate, or spawn the next verifier). " +
            "Do NOT compose a closing message. The only legitimate stops are Phase 1 plan approval, Phase 5 push prompt, or a Loop-rule surface — none of which apply here. " +
            "If you believe this block is wrong, the bug is in the skill, not the hook: STATE.json should have been updated to expected_next_action=\"user-approval\" before yielding." + $x)

@@ -71,7 +71,7 @@ rnr_render() {
   # open it - and opening a FIFO for reading BLOCKS until a writer appears, hanging the
   # session start indefinitely. Same defect as the FIFO stamp closed one round earlier;
   # this is the second of three places in the feature where "readable" was standing in for
-  # "a file I can actually read without blocking". Reachable via AUTO_TASK_NOTES_FILE or a
+  # "a file I can actually read without blocking". Reachable via CRUSHER_NOTES_FILE or a
   # FIFO placed at the bundled path.
   [ -f "$notes" ] && [ -r "$notes" ] || return 1
   [ -n "$to" ] || return 1

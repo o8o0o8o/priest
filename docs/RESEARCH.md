@@ -56,7 +56,7 @@ RLHF-trained models are systematically miscalibrated: their highest verbal confi
 
 The generator produces, the evaluator returns a **structured JSON verdict** (not prose) so the generator acts on precise feedback. Termination must be machine-checkable — tests provide it — with a hard round cap, typically 2–3, before escalating or returning best-effort. Adversarial variants add a challenger that tries to disprove the reviewer's findings, with an orchestrator arbitrating.
 
-→ Confirms the shape `auto-task-plugin` already has (Gate A completeness, Gate B adversarial, hook-enforced loop budget) and justifies `priest` treating structured state — never transcript prose — as its input.
+→ Confirms the shape `crusher-plugin` already has (Gate A completeness, Gate B adversarial, hook-enforced loop budget) and justifies `priest` treating structured state — never transcript prose — as its input.
 
 - [Evaluator reflect-refine loop patterns — AWS Prescriptive Guidance](https://docs.aws.amazon.com/prescriptive-guidance/latest/agentic-ai-patterns/evaluator-reflect-refine-loop-patterns.html)
 - [Evaluator-Optimizer Pattern — AgentPatterns.ai](https://www.agentpatterns.ai/agent-design/evaluator-optimizer/)

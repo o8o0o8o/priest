@@ -78,12 +78,12 @@ git add -A
 git commit -qm init
 BASE="$(git rev-parse HEAD)"
 
-# Exclude .auto-task/ exactly as a real run does (Phase 1 branch-setup step 2). Without
+# Exclude .crusher/ exactly as a real run does (Phase 1 branch-setup step 2). Without
 # this the fixture's own STATE.json is untracked and therefore scanned by checks.sh,
 # which is NOT how a real run looks — the fixture would diverge from production.
-printf '.auto-task/\n' >> .git/info/exclude
+printf '.crusher/\n' >> .git/info/exclude
 
-SD=".auto-task/feat/widget"; mkdir -p "$SD"; ST="$T/$SD/STATE.json"
+SD=".crusher/feat/widget"; mkdir -p "$SD"; ST="$T/$SD/STATE.json"
 
 COMMIT='{"tool_input":{"command":"git commit -m wip"}}'
 AMEND='{"tool_input":{"command":"git commit --amend --no-edit"}}'
@@ -134,7 +134,7 @@ ack(){ setstate "$(printf '.gates.hygiene.acked=[{"check":"%s","diff_sha":"%s","
 unack(){ setstate 'del(.gates.hygiene)'; }
 # Return the fixture to its known-good state: index cleared, tracked files restored from
 # HEAD, stray untracked files removed, and the one benign edit re-applied. `git clean -fd`
-# without -x leaves IGNORED paths alone, and .auto-task/ is in this fixture's
+# without -x leaves IGNORED paths alone, and .crusher/ is in this fixture's
 # .git/info/exclude, so the run state survives. Needed because several scenarios below
 # stage content or rename tracked files, and a half-cleaned tree makes the NEXT
 # scenario's assertion fail for the wrong reason.
@@ -152,7 +152,7 @@ reset_tree(){
 cat > "$ST" <<EOF
 {"approved":true,"phase":"handover","expected_next_action":"auto-continue","base":"$BASE",
  "effort":{"tier":"standard"},"iteration":{"fix":1,"review":1},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review",
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review",
    "clean_pass_after_last_fix":true,"reviewed_diff_sha":""},
   "gate_b":{"passed":true}}}
 EOF
@@ -175,7 +175,7 @@ expect "  message names the failing check"                "$(has "$E" 'secret-sc
 expect "  message says ROTATE (history is forever)"       "$(has "$E" 'ROTATE')" "yes"
 expect "  message carries the ack jq snippet"             "$(has "$E" 'gates.hygiene.acked')" "yes"
 expect "  ack snippet uses the ABSOLUTE state path"       "$(has "$E" "$T/$SD/STATE.json")" "yes"
-expect "  ack snippet is not relative-only"               "$(has "$E" ' .auto-task/feat/widget/STATE.json >')" "no"
+expect "  ack snippet is not relative-only"               "$(has "$E" ' .crusher/feat/widget/STATE.json >')" "no"
 expect "  message says no state edit clears a finding"    "$(has "$E" 'NO state edit clears a real finding')" "yes"
 
 # (b) leftover conflict marker in real source
@@ -559,16 +559,16 @@ mkdir -p "$SPT"
   cd "$SPT" || exit 1
   git init -q; git config user.email t@t.t; git config user.name t; git checkout -q -b feat/widget
   printf 'x\n' > a.js; git add -A; git commit -qm base
-  printf '.auto-task/\n' >> .git/info/exclude
-  mkdir -p .auto-task/feat/widget
+  printf '.crusher/\n' >> .git/info/exclude
+  mkdir -p .crusher/feat/widget
 )
 SPB="$(cd "$SPT" && git rev-parse HEAD)"
 printf 'const k = "%s";\n' "$SEC" > "$SPT/leak.js"
 SPSHA="$(cd "$SPT" && git diff $DIFF_FLAGS "$SPB" | git hash-object --stdin)"
-cat > "$SPT/.auto-task/feat/widget/STATE.json" <<EOF
+cat > "$SPT/.crusher/feat/widget/STATE.json" <<EOF
 {"approved":true,"phase":"handover","expected_next_action":"auto-continue","base":"$SPB",
  "effort":{"tier":"standard"},"iteration":{"fix":1,"review":1},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review",
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review",
    "clean_pass_after_last_fix":true,"reviewed_diff_sha":"$SPSHA"},"gate_b":{"passed":true}}}
 EOF
 spgate(){ printf '%s' "$COMMIT" | CLAUDE_PROJECT_DIR="$SPT" bash "$GATE" >/dev/null 2>&1; echo $?; }

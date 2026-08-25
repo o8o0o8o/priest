@@ -173,8 +173,8 @@ for p in 'CLAUDE.md' 'AGENTS.md' 'ARCHITECTURE.md' 'docs/INVARIANTS.md'; do
   has "$p" "$FLAT" "locator covers $p"
 done
 
-# A docs/-rooted locator returned NOTHING for auto-task-plugin, whose architecture
-# is at skills/auto-task/ARCHITECTURE.md. The nested forms are what fix that, so
+# A docs/-rooted locator returned NOTHING for crusher-plugin, whose architecture
+# is at skills/crusher/ARCHITECTURE.md. The nested forms are what fix that, so
 # they are asserted rather than left to survive the next tidy-up.
 for p in '*/CLAUDE.md' '*/ARCHITECTURE.md'; do
   has "$p" "$FLAT" "locator reaches nested $p"

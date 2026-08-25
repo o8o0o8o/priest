@@ -2,7 +2,7 @@
 
 A **stage**, not an adapter. It owes the four obligations in
 [`docs/PIPELINE.md`](../../docs/PIPELINE.md), not the five in
-[`adapters/auto-task/ADAPTER.md`](../auto-task/ADAPTER.md).
+[`adapters/crusher/ADAPTER.md`](../crusher/ADAPTER.md).
 
 It lives under `adapters/` anyway, because that is where plugin-specific
 knowledge goes and the alternative — a `stages/` directory — would split the

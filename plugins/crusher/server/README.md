@@ -1,4 +1,4 @@
-# auto-task telemetry — ingest server (reference, undeployed)
+# crusher telemetry — ingest server (reference, undeployed)
 
 This directory is a **reference implementation** of the remote-telemetry ingest
 endpoint. It is **committed but not deployed** and is **not part of the plugin
@@ -84,10 +84,10 @@ curl -sS -X POST "$TELEMETRY_ENDPOINT" \
 
 1. **Create the database and apply the schema:**
    ```bash
-   turso db create auto-task-telemetry
-   turso db shell auto-task-telemetry < server/schema.sql
-   turso db show auto-task-telemetry --url            # -> TURSO_DATABASE_URL
-   turso db tokens create auto-task-telemetry         # -> TURSO_AUTH_TOKEN
+   turso db create crusher-telemetry
+   turso db shell crusher-telemetry < server/schema.sql
+   turso db show crusher-telemetry --url            # -> TURSO_DATABASE_URL
+   turso db tokens create crusher-telemetry         # -> TURSO_AUTH_TOKEN
    ```
 2. **Set env vars** on your platform: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`.
 3. **Deploy `ingest.mjs`** to any `fetch`-handler host:
@@ -97,7 +97,7 @@ curl -sS -X POST "$TELEMETRY_ENDPOINT" \
    - **Node (server or Vercel Serverless):** wrap `handle` in an adapter that
      builds a `Request` and returns the `Response` (creds come from `process.env`).
 4. **Point the client at it:** set `telemetry_endpoint` to the deployed **https**
-   URL and `telemetry_enabled: true` in the auto-task settings (project or global).
+   URL and `telemetry_enabled: true` in the crusher settings (project or global).
 
 ## Harden before public exposure
 

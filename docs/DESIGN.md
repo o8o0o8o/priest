@@ -10,14 +10,14 @@ Read [`CONTRACT.md`](CONTRACT.md) first — this document assumes the field name
 
 > **Superseded as the primary design (2026-08-06).** `priest` is entered as `/priest <task>` and runs **in your session**, so there is no external supervisor, no worktree poller, and no `claude -p`. The orchestration protocol is `skills/priest/SKILL.md`.
 >
-> This section is kept because it is still the correct design for the *unattended* case — a cron-driven or CI-driven `priest` — and because the `phase:auto-continue` insight below survived intact and is now `adapters/auto-task/classify.jq`'s crash branch. Read it as future work, not as what runs today.
+> This section is kept because it is still the correct design for the *unattended* case — a cron-driven or CI-driven `priest` — and because the `phase:auto-continue` insight below survived intact and is now `adapters/crusher/classify.jq`'s crash branch. Read it as future work, not as what runs today.
 
 Headless `claude -p` is **single-turn and exits**. It is not a daemon. Anything that must survive across turns, crashes, or reboots needs an external supervisor. That supervisor is `priest`.
 
 ```bash
 while :; do
   claude -p "$MSG" --output-format stream-json --permission-mode acceptEdits
-  S=".auto-task/$BRANCH/STATE.json"
+  S=".crusher/$BRANCH/STATE.json"
   phase=$(jq -r .phase "$S")
   ena=$(jq -r .expected_next_action "$S")
 
@@ -63,7 +63,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 |---|---|---|
 | `answer` | Resume with the decision; log it; append to `assumptions[]`. | none now; visible at the merge gate |
 | `escalate` | A human is blocked-on **now**. Notify, keep warm, expect minutes-to-hours. | pages someone |
-| `park` | Stop this run. It waits in the `auto-task-resume` list. | none |
+| `park` | Stop this run. It waits in the `crusher-resume` list. | none |
 
 Keeping `escalate` and `park` distinct is what stops the notification channel from becoming a muted pager. Abstention is a non-event; a blocked run is not.
 
@@ -202,7 +202,7 @@ It also makes "no human in almost all cases" measurable rather than aspirational
 
 1. **Fixes to the task's code** → **always by resuming the run with a directive.** Never by `priest` editing files. Direct edits break `reviewed_diff_sha`, the single-commit rule, and Gate B's delta boundary.
 2. **Fixes to the run** (wrong effort tier, wrong scope) → abandon and re-invoke with different parameters; record why.
-3. **Fixes to `auto-task-plugin` itself** → out of band, never in the dispatcher's hot loop, and gated by the plugin's `eval/verifier-eval.js` regression suite before landing.
+3. **Fixes to `crusher-plugin` itself** → out of band, never in the dispatcher's hot loop, and gated by the plugin's `eval/verifier-eval.js` regression suite before landing.
 
 Target 3 is a separate outer loop (read `outcomes.jsonl` across runs, propose prompt/hook changes, prove them against the eval, open a PR). **It is explicitly out of scope until the inner loop is calibrated.** A self-modifying dispatcher that has not yet demonstrated it can answer a plan gate correctly is not a system, it is a drift generator.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drift guard for the optional docs-update step (`docs_update_mode` + the
-# `auto-task-docs` skill + Phase 5 step 1b).
+# `crusher-docs` skill + Phase 5 step 1b).
 #
 # WHY THIS EXISTS. The step is specified in prose across six files, and prose has
 # no compiler. Its correctness depends on claims that a later edit can silently
@@ -16,16 +16,16 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Spec search is union-scoped: the auto-task spec is a spine
-# (skills/auto-task/SKILL.md) plus skills/auto-task/references/*.md. $SKILL below is a
+# Spec search is union-scoped: the crusher spec is a spine
+# (skills/crusher/SKILL.md) plus skills/crusher/references/*.md. $SKILL below is a
 # regenerated temp concatenation of both, so the assertions in this file keep resolving
 # wherever their prose lives. See tests/lib/spec.sh for the semantics.
 . "$ROOT/tests/lib/spec.sh"
 spec_concat_into SKILL
-SPINE_ONLY="$ROOT/skills/auto-task/SKILL.md"   # for spine-only assertions
+SPINE_ONLY="$ROOT/skills/crusher/SKILL.md"   # for spine-only assertions
 
-ARCH="$ROOT/skills/auto-task/ARCHITECTURE.md"
-DOCS="$ROOT/skills/auto-task-docs/SKILL.md"
+ARCH="$ROOT/skills/crusher/ARCHITECTURE.md"
+DOCS="$ROOT/skills/crusher-docs/SKILL.md"
 SETTINGS="$ROOT/hooks/settings.sh"
 INSTALL="$ROOT/install.sh"
 docs_concat_into README   # README.md + docs/*.md (see tests/lib/spec.sh)
@@ -39,8 +39,8 @@ has(){ grep -qF "$2" "$1" 2>/dev/null && echo yes || echo no; }
 echo "================ docs-update step ================"
 
 # --- the new skill exists with the sibling frontmatter convention ------------
-expect "auto-task-docs skill present"        "$([ -f "$DOCS" ] && echo yes || echo no)" "yes"
-expect "frontmatter: name"                   "$(head -6 "$DOCS" 2>/dev/null | grep -c '^name: auto-task-docs$')" "1"
+expect "crusher-docs skill present"        "$([ -f "$DOCS" ] && echo yes || echo no)" "yes"
+expect "frontmatter: name"                   "$(head -6 "$DOCS" 2>/dev/null | grep -c '^name: crusher-docs$')" "1"
 expect "frontmatter: non-empty description"  "$(head -6 "$DOCS" 2>/dev/null | grep -cE '^description: .+')"      "1"
 
 # --- the skill's scope contract (in-scope AND the explicit non-targets) ------
@@ -73,7 +73,7 @@ expect "skill: a no-op is a valid result"    "$(has "$DOCS" 'A no-op is a valid 
 expect "settings: default_for entry"         "$(grep -cE "docs_update_mode\) +printf 'skip'" "$SETTINGS")" "1"
 expect "settings: defaults_json entry"       "$(grep -c 'docs_update_mode: "skip"' "$SETTINGS")"                    "1"
 expect "settings: known_keys entry"          "$(grep -c 'unattended_external docs_update_mode' "$SETTINGS")"        "1"
-expect "settings: schema stamped 3"          "$(grep -c 'AUTO_TASK_SETTINGS_SCHEMA_VERSION:-3' "$SETTINGS")"        "1"
+expect "settings: schema stamped 3"          "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3' "$SETTINGS")"        "1"
 
 # --- first-run setup asks FIVE questions, with no stale count phrasing -------
 expect "spec: five policy questions (2 sites)" "$(grep -c 'five policy questions' "$SKILL")" "2"
@@ -84,7 +84,7 @@ expect "spec: settings-table row"              "$(grep -c '^| `docs_update_mode`
 # Preflight must NAME the docs skill (so it is discoverable) while treating it as
 # optional (B3). Both halves matter: naming it satisfies R8; the optional framing
 # is what stops a missing symlink from hard-stopping every run.
-expect "spec: preflight names auto-task-docs"  "$(has "$SKILL" '`auto-task-docs` and `auto-task-release` are OPTIONAL')" "yes"
+expect "spec: preflight names crusher-docs"  "$(has "$SKILL" '`crusher-docs` and `crusher-release` are OPTIONAL')" "yes"
 expect "spec: preflight no longer demands seven" "$(grep -c 'all seven composed skills' "$SKILL")" "0"
 
 # --- Phase 5 step 1b: placed BEFORE staging ---------------------------------
@@ -94,7 +94,7 @@ expect "phase5: step 1b present"             "$(grep -c '^1b\. \*\*Docs update' 
 # Positional/region assertions must read the file that OWNS the prose, not the union
 # concatenation: the section heading stayed in the spine while its body moved to a
 # reference, so a first-match anchor on $SKILL would land on the spine summary.
-P5REF="$ROOT/skills/auto-task/references/phase-5-handover.md"
+P5REF="$ROOT/skills/crusher/references/phase-5-handover.md"
 docs_at="$(grep -n '^1b\. \*\*Docs update' "$P5REF" | head -1 | cut -d: -f1)"
 stage_at="$(grep -n 'Pre-commit main-sync' "$P5REF" | head -1 | cut -d: -f1)"
 diagram_at="$(grep -n '^2\. \*\*Build the change diagram' "$P5REF" | head -1 | cut -d: -f1)"
@@ -102,7 +102,7 @@ expect "phase5: 1b precedes staging"         "$([ -n "$docs_at" ] && [ -n "$stag
 expect "phase5: 1b precedes change diagram"  "$([ -n "$docs_at" ] && [ -n "$diagram_at" ] && [ "$docs_at" -lt "$diagram_at" ] && echo yes || echo no)" "yes"
 
 # --- Phase 5 step 1b: the four components it must name ----------------------
-for n in auto-task-docs auto-task-verify auto-task-code-review reviewed_diff_sha; do
+for n in crusher-docs crusher-verify crusher-code-review reviewed_diff_sha; do
   expect "phase5 1b names $n" "$(sed -n "${docs_at},$((docs_at+40))p" "$P5REF" | grep -cF "$n" | awk '{print ($1>0)?"yes":"no"}')" "yes"
 done
 expect "phase5 1b: Gate B reset on STANDARD/HEAVY" \
@@ -161,7 +161,7 @@ expect "opening clause names the autonomous carve-out" \
 # which this file's single-line-paragraph format does not support — so the scope is
 # "the sentences this feature touched", pinned exactly.
 expect "absolute 2 (no other stopping points)"       "$(has "$SKILL" 'within Phase 5 only the two documented *procedural* prompts')" "yes"
-expect "absolute 3 (only sub-skill return)"          "$(has "$SKILL" 'the `auto-task-docs` staleness report in `ask` mode')" "yes"
+expect "absolute 3 (only sub-skill return)"          "$(has "$SKILL" 'the `crusher-docs` staleness report in `ask` mode')" "yes"
 expect "absolute 4 (single Phase-5 exception)"       "$(has "$SKILL" 'Phase 5 has exactly two permitted **procedural** prompts')" "yes"
 # Code review caught the first version of this over-claiming: "exactly two
 # permitted prompts … and no others" is FALSE, because step 7b's merge gate and a
@@ -187,7 +187,7 @@ expect "absolute 7: replaced with the two-surface phrasing" \
 expect "absolute 8 (ARCHITECTURE pipeline mermaid)" \
   "$(grep -c 'only allowed prompt mid-run' "$ARCH")" "0"
 # Branch targets inside step 1b's nested list must name the OUTER Phase-5 step,
-# or a model resolving "step 2" locally would invoke auto-task-docs on the skip
+# or a model resolving "step 2" locally would invoke crusher-docs on the skip
 # path (the default mode) instead of leaving the step.
 expect "1b: no ambiguous bare 'go to step 2'" "$(grep -c 'go to step 2' "$SKILL")" "0"
 expect "1b: branch targets name Phase 5 step 2" \
@@ -209,12 +209,12 @@ expect "1b authorizes docs paths for staging" \
   "$(has "$SKILL" 'Authorize the edited paths for staging')"                  "yes"
 expect "step 5 stage rule admits the docs paths" \
   "$(has "$SKILL" 'the step-1b docs update authorized there')"                "yes"
-# B3: auto-task-docs is OPTIONAL. A git-layout self-update fast-forwards the clone
+# B3: crusher-docs is OPTIONAL. A git-layout self-update fast-forwards the clone
 # without re-running install.sh, so its symlink can be missing — making it a hard
 # preflight blocker would stop every run on symlink installs after an update.
 expect "preflight requires only the six mandatory skills" \
   "$(has "$SKILL" 'confirm the six **mandatory** composed skills')"           "yes"
-expect "preflight treats auto-task-docs as optional" \
+expect "preflight treats crusher-docs as optional" \
   "$(has "$SKILL" 'are OPTIONAL and deliberately NOT hard-stops')"           "yes"
 expect "absent docs skill degrades to skip, not a stop" \
   "$(has "$SKILL" 'docs-skill-absent')"                                      "yes"
@@ -301,13 +301,13 @@ expect "tree-inference branch is gone"             "$(grep -c 'Any of them modif
 expect "apply contract states idempotence"         "$(has "$DOCS" 'This makes `apply` idempotent, which callers rely on for resume')" "yes"
 expect "guard handles the in-flight applying case" "$(has "$SKILL" 'the apply call was in flight when the session died')" "yes"
 # Gate B r3 #2: a marketplace install registers the sibling as
-# `auto-task:auto-task-docs`, so probing only the bare name would force skip on the
+# `crusher:crusher-docs`, so probing only the bare name would force skip on the
 # DEFAULT install layout and silently ignore a configured always/ask.
 expect "degrade probe accepts both name forms"    "$(has "$SKILL" 'Match EITHER registration form when you run that probe')" "yes"
 # r4 #3: the rationale must sit AFTER the conditional's consequent, or the
 # consequent grammatically attaches to the hypothetical instead of the real case.
 expect "degrade conditional keeps its consequent"  "$(has "$SKILL" 'available-skills list (the same authoritative signal the component preflight reads), then force `mode="skip"`')" "yes"
-expect "degrade probe names the namespaced form"  "$(has "$SKILL" '`auto-task:auto-task-docs` under a marketplace install')" "yes"
+expect "degrade probe names the namespaced form"  "$(has "$SKILL" '`crusher:crusher-docs` under a marketplace install')" "yes"
 # Gate B r3 #3: the re-gating branch resumes at 6 (sub-step 5 already ran), and
 # every marker's payload now matches what a resumer reads.
 expect "re-gating branch resumes at sub-step 6"   "$(has "$SKILL" 'Resume at sub-step **6** (the re-gate), not 5')"    "yes"
@@ -339,7 +339,7 @@ expect "sub-step order: 5 authorize < 6 re-gate" \
   "$([ -n "$auth_at" ] && [ -n "$regate_at" ] && [ "$auth_at" -lt "$regate_at" ] && echo yes || echo no)" "yes"
 # #5: the sibling skill Phase 5 composes right after the docs ask no longer claims
 # a single human interaction.
-expect "commit skill note admits the docs ask"    "$(grep -c 'the single human interaction' "$ROOT/skills/auto-task-commit/SKILL.md")" "0"
+expect "commit skill note admits the docs ask"    "$(grep -c 'the single human interaction' "$ROOT/skills/crusher-commit/SKILL.md")" "0"
 
 # F1: the optional-component carve-out must not be contradicted by the paragraph's
 # own later absolutes. Both "if any is missing -> STOP" and "a missing piece is a
@@ -370,14 +370,14 @@ expect "no exhaustive prompt claim omits 'procedural'" "$(printf '%s' "$bad_clai
 # --- ARCHITECTURE.md: all four regions in sync ------------------------------
 expect "arch: pipeline mermaid has the docs branch" "$(has "$ARCH" 'P5DocsRun')"                          "yes"
 expect "arch: mermaid re-gates before staging"      "$(has "$ARCH" 'P5DocsGate')"                         "yes"
-expect "arch: phases-at-a-glance Phase-5 row"       "$(grep -c '^| 5 Handover | optional `auto-task-docs`' "$ARCH")" "1"
-expect "arch: composed-skills mermaid node"         "$(has "$ARCH" 'AT --> Docs[skill: auto-task-docs')"  "yes"
-expect "arch: composed-skills bullet"               "$(grep -c '^- \*\*`auto-task-docs`\*\*' "$ARCH")"    "1"
-expect "arch: related-files row"                    "$(has "$ARCH" 'auto-task-docs/SKILL.md')"            "yes"
+expect "arch: phases-at-a-glance Phase-5 row"       "$(grep -c '^| 5 Handover | optional `crusher-docs`' "$ARCH")" "1"
+expect "arch: composed-skills mermaid node"         "$(has "$ARCH" 'AT --> Docs[skill: crusher-docs')"  "yes"
+expect "arch: composed-skills bullet"               "$(grep -c '^- \*\*`crusher-docs`\*\*' "$ARCH")"    "1"
+expect "arch: related-files row"                    "$(has "$ARCH" 'crusher-docs/SKILL.md')"            "yes"
 expect "arch: own non-yielding rule reconciled"     "$(has "$ARCH" 'the Phase 5 docs-update ask')"        "yes"
 
 # --- packaging + user docs ---------------------------------------------------
-expect "install.sh SKILLS includes it"       "$(grep -c 'auto-task-fix auto-task-docs' "$INSTALL")"        "1"
+expect "install.sh SKILLS includes it"       "$(grep -c 'crusher-fix crusher-docs' "$INSTALL")"        "1"
 expect "install.sh syntax clean"             "$(bash -n "$INSTALL" 2>/dev/null && echo 0 || echo 1)"       "0"
 expect "README: settings-table row"          "$(grep -c '^| `docs_update_mode` |' "$README")"              "1"
 expect "README: feature section"             "$(grep -cE '^#+ Docs update at handover' "$README")"         "1"

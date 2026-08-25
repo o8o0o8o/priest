@@ -1,6 +1,6 @@
 ---
 name: priest
-description: Drive a plugin workflow end to end — invoke it, stand at its human gates and answer the ones policy allows, escalate the ones it must, then report an analysis. Use when the user types "/priest <task>", or asks to run a task through auto-task with priest supervising, or to dispatch/supervise a workflow run.
+description: Drive a plugin workflow end to end — invoke it, stand at its human gates and answer the ones policy allows, escalate the ones it must, then report an analysis. Use when the user types "/priest <task>", or asks to run a task through crusher with priest supervising, or to dispatch/supervise a workflow run.
 ---
 
 # priest — drive a plugin workflow end to end
@@ -50,7 +50,7 @@ Break any of these and the run is invalid, no matter how well it went.
 lives, how a yield is detected, which classifier maps a stop to a route, and where
 decisions get recorded.
 
-Default adapter: **`auto-task`**. If the user names another, use it. If the named
+Default adapter: **`crusher`**. If the user names another, use it. If the named
 adapter has no directory, say so and stop — do not improvise a plugin's interface.
 
 Then three checks, once, before starting:
@@ -110,8 +110,8 @@ themselves — their channel, their choice, no default.
 
 **`--loaded` is not optional in practice — pass the plugin root Claude Code actually
 loaded.** You know it: it is the adapter skill's own base directory, printed when the
-skill loads (for `auto-task`, something like
-`~/.claude/plugins/cache/auto-task-plugin/auto-task/<version>/skills/auto-task`). Any
+skill loads (for `crusher`, something like
+`~/.claude/plugins/cache/crusher-plugin/crusher/<version>/skills/crusher`). Any
 path inside the plugin works; the check walks up to the root itself.
 
 Without it the check reads whichever root it can find — the dev checkout, or the newest
@@ -190,8 +190,8 @@ criterion, which would then be met by arithmetic rather than by judgment.
 
 ## Phase 1 — Hand the task over
 
-Invoke the adapter's workflow with the task, verbatim. For `auto-task`: invoke the
-`auto-task` skill with the user's task description.
+Invoke the adapter's workflow with the task, verbatim. For `crusher`: invoke the
+`crusher` skill with the user's task description.
 
 Do not pre-plan the task yourself, do not rewrite the description, and do not
 pass hints about what you think the plan should be. The workflow's own Phase 1 is
@@ -303,7 +303,7 @@ formality — it is the difference between a dispatcher and a pass-through.
 | `plan-approval` | trips no exception clause. Yours to judge. Continue below. |
 | `plan-approval-exception` | **escalate.** Do not spawn a judge, do not resume. |
 
-The clauses live in the adapter (`adapters/auto-task/classify.jq`), each reading a
+The clauses live in the adapter (`adapters/crusher/classify.jq`), each reading a
 value **the run wrote** — a declared risk disclaimer, a risk score at or over the
 run's own merge-gate threshold, the heaviest tier. Never a confidence number and
 never the judge's own verdict: DESIGN §101 forbids the first from promoting an
@@ -367,7 +367,7 @@ design check at the bottom of this section is.
 as a preference:
 
 ```
-1. classify   →  adapters/auto-task/classify.jq, giving `surface` + evidence
+1. classify   →  adapters/crusher/classify.jq, giving `surface` + evidence
 2. LOG        →  bin/priest-decide  (2f) — before the judge, before the resume,
                  before the escalation message is written
 3. only then  →  judge (plan-approval)  |  escalate (plan-approval-exception)
@@ -470,8 +470,8 @@ git -C <worktree> ls-files -z \
 
 `*` crosses `/` in a git pathspec, so the starred entries reach nested files at any
 depth. That is load-bearing rather than incidental: the first version of this
-locator was rooted at `docs/` and returned **nothing** for `auto-task-plugin`,
-whose architecture lives at `skills/auto-task/ARCHITECTURE.md` — 37KB of stated
+locator was rooted at `docs/` and returned **nothing** for `crusher-plugin`,
+whose architecture lives at `skills/crusher/ARCHITECTURE.md` — 37KB of stated
 design, scored `not-assessable`. R26 would have reported it honestly and the check
 would still have been useless on the repo it matters most for.
 
@@ -516,7 +516,7 @@ Payload material for the judge, never the detector.
 
 ### 2f. Record every decision you made for the human
 
-For each decision, append to the run's own decision ledger — for `auto-task`,
+For each decision, append to the run's own decision ledger — for `crusher`,
 `state.assumptions[]` with kind `dispatcher-<surface>` — **by including it in the
 directive you resume the run with.** Never write the state file yourself
 (non-negotiable #3).
@@ -563,7 +563,7 @@ Also log it for calibration — **before you resume, never after.**
 
 ```bash
 bin/priest-decide --repo <clone> --state <state_path> \
-  --verdict approve --snapshot <worktree>/.auto-task/<branch>/PLAN.md \
+  --verdict approve --snapshot <worktree>/.crusher/<branch>/PLAN.md \
   [--cause constitutional|blind|unproven] \
   [--confidence 0.8] [--reason "..."]
 ```
@@ -803,7 +803,7 @@ and a count you narrate is a different measurement from a count you read.
 **Record it with the recorder, not by hand:**
 
 ```bash
-bin/priest-retro --repo <clone> --state <worktree>/.auto-task/<branch>/STATE.json \
+bin/priest-retro --repo <clone> --state <worktree>/.crusher/<branch>/STATE.json \
   --loop-cause <one of the six> [--work-type <one of the five>] \
   [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...]
 ```
@@ -833,7 +833,7 @@ every one of them.
 
 **Where the context goes** (**R45**). Into the plugin's own Phase 1, or into the
 human's hands, and never into your handover. C1 — prior-run followups for the
-blast radius — belongs in `auto-task` itself, reading its own `.auto-task/`
+blast radius — belongs in `crusher` itself, reading its own `.crusher/`
 directory; what you contribute is the evidence for that proposal, not the code.
 Everything else is printed as a paste-ready block the user may choose to include
 in the next task. Seeding a plan you will later judge at 2e leaves no second
@@ -974,13 +974,13 @@ Three things make this an ask, never a default:
   and human free text. That is deliberate — a reading is only reviewable if you can
   see which run it came from — but it means the user consents each time.
 - **Show what it will send** before sending it. `--dry-run` mutates nothing.
-- **Report the result honestly.** `priest-send` is *not* fail-open, unlike auto-task's
+- **Report the result honestly.** `priest-send` is *not* fail-open, unlike crusher's
   sender: a person typed it, so a failure must surface rather than be swallowed. A
   stale dashboard read as a current one is the failure this prevents.
 
 Two per-run fields in that payload are **derived rather than read**, which is worth
 knowing when you read one back off the dashboard. `flags_raised` counts the abnormality
-clauses that fired — `adapters/auto-task/observations.jq`, the same set `priest-analyze`
+clauses that fired — `adapters/crusher/observations.jq`, the same set `priest-analyze`
 prints — and is **null rather than 0** when no clause could fire, because detectors that
 never had inputs found nothing in a different sense than detectors that looked.
 `plugin_version` / `plugin_commit` fall back to the run's own decision rows, since state

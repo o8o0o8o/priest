@@ -2,8 +2,8 @@
 # loop-budget.sh — SHARED, SOURCED helper resolving the effort-tier FIX-LOOP BUDGET.
 #
 # WHY THIS FILE EXISTS. The fix-loop cap is documented in prose in two places
-# (`skills/auto-task/SKILL.md` Effort-tiers table and the duplicate table in
-# `skills/auto-task/ARCHITECTURE.md`) and is now enforced by two hooks
+# (`skills/crusher/SKILL.md` Effort-tiers table and the duplicate table in
+# `skills/crusher/ARCHITECTURE.md`) and is now enforced by two hooks
 # (`enforce-gates.sh` blocks the commit; `prevent-mid-protocol-stall.sh` releases
 # the turn-end so the run can surface). Hardcoding the numbers in both hooks would
 # put the cap table in FOUR unsynchronized places — the same duplication class that

@@ -25,8 +25,8 @@ set -uo pipefail
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 VF="$REPO/bin/priest-void-floor"
-MOD="$REPO/adapters/auto-task/void-floor.jq"
-CLASSIFY="$REPO/adapters/auto-task/classify.jq"
+MOD="$REPO/adapters/crusher/void-floor.jq"
+CLASSIFY="$REPO/adapters/crusher/classify.jq"
 pass=0; fail=0
 
 ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
@@ -41,7 +41,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 read_one() { # <state-file> -> the run-level read, compact
-  jq -c -L "$REPO/adapters/auto-task" 'include "void-floor"; void_floor_measurable' "$1"
+  jq -c -L "$REPO/adapters/crusher" 'include "void-floor"; void_floor_measurable' "$1"
 }
 
 # A state file carrying one define-disclaimer entry of a given shape.
@@ -58,7 +58,7 @@ entry_state() { # <path> <branch> <json-entry>
 # is the "stale dashboard read as a current one" failure this repo refuses to fail
 # open on. The names below are the ones the command actually calls.
 # ==========================================================================
-if jq -n -L "$REPO/adapters/auto-task" \
+if jq -n -L "$REPO/adapters/crusher" \
      'include "void-floor"; [ canonical_dimensions, dimension_canonical("x"), void_floor_measurable ] | empty' \
      >/dev/null 2>&1; then
   ok "the module loads and every def the command references resolves"
@@ -172,7 +172,7 @@ else bad "an unreadable string suppressed a POSITIVE — nothing may talk a name
 
 # The residue is the exact string USE-CASES §5.2 calls out. A substring map would
 # match it as `reversibility`; the alias table must not.
-if [ "$(jq -n -L "$REPO/adapters/auto-task" 'include "void-floor"; dimension_canonical("reversibility-residue(additive column)")' -r)" = "unknown" ]; then
+if [ "$(jq -n -L "$REPO/adapters/crusher" 'include "void-floor"; dimension_canonical("reversibility-residue(additive column)")' -r)" = "unknown" ]; then
   ok "the residue string misses the table rather than matching 'reversibility' (§5.2)"
 else bad "the residue string resolved to a dimension — this is a substring map, not an alias table"; fi
 
@@ -299,8 +299,8 @@ if command -v git >/dev/null 2>&1; then
       git -C "$c" add -A >/dev/null 2>&1
     GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.t \
       git -C "$c" commit -qm init >/dev/null 2>&1
-    mkdir -p "$c/.auto-task/$b"
-    entry_state "$c/.auto-task/$b/STATE.json" "$b" "$e"
+    mkdir -p "$c/.crusher/$b"
+    entry_state "$c/.crusher/$b/STATE.json" "$b" "$e"
   }
   # Deliberately DIFFERENT readings behind one branch name, so a collapse is not
   # merely a count error — it silently picks one run's answer for both.
@@ -308,7 +308,7 @@ if command -v git >/dev/null 2>&1; then
   mk_clone "$TMP/cloneB" fix/typo '{"phase":"define-disclaimer","result":"not-required"}'
   JT="$("$VF" --repo "$TMP/cloneA" --repo "$TMP/cloneB" --json 2>/dev/null)"
   if [ -z "$JT" ]; then
-    printf 'skip  the run enumerator is unavailable (auto-task-plugin not locatable)\n'
+    printf 'skip  the run enumerator is unavailable (the crusher plugin not locatable)\n'
   else
     if [ "$(jq -r '.runs' <<<"$JT")" = "2" ] && [ "$(jq -r '.collapsed' <<<"$JT")" = "0" ]; then
       ok "two clones sharing a branch name stay two runs — identity is (repo, run)"
@@ -328,7 +328,7 @@ if command -v git >/dev/null 2>&1; then
   # invocation — and the only reason it was missed is that D2's unparseable case
   # above tests --corpus and nothing tested --repo.
   mk_clone "$TMP/cloneC" fix/broken '{"phase":"define-disclaimer","result":"not-required"}'
-  printf '{ truncated\n' > "$TMP/cloneC/.auto-task/fix/broken/STATE.json"
+  printf '{ truncated\n' > "$TMP/cloneC/.crusher/fix/broken/STATE.json"
   JC="$("$VF" --repo "$TMP/cloneC" --json 2>/dev/null)"
   if [ -z "$JC" ]; then
     printf 'skip  the run enumerator is unavailable — the --repo unparseable case not exercised\n'
@@ -412,7 +412,7 @@ NORM_DRIFT=0
 for s in "Test coverage" "TEST-COVERAGE" "test coverage of touched code" \
          "reversibility(data)" "reversibility-residue(additive column)" \
          "  external integration  " "difficulty/breadth" "not a dimension at all"; do
-  a="$(jq -n -r -L "$REPO/adapters/auto-task" 'include "void-floor"; dimension_canonical($s)' --arg s "$s" 2>/dev/null)"
+  a="$(jq -n -r -L "$REPO/adapters/crusher" 'include "void-floor"; dimension_canonical($s)' --arg s "$s" 2>/dev/null)"
   b="$(jq -n -r --arg s "$s" "$(sed -n '/^def canonical_dimensions:/,/^  | canonical_dimensions\[\$key\] \/\/ "unknown";/p' "$CLASSIFY") dimension_canonical(\$s)" 2>/dev/null)"
   if [ -z "$a" ] || [ -z "$b" ]; then
     bad "drift: could not evaluate the normaliser on both sides for '$s'"; NORM_DRIFT=1; continue

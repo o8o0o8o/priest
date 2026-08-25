@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Focused test for the run-outcome telemetry pair:
 #   hooks/record-outcome.sh   — the archiver Stop hook
-#   hooks/auto-task-stats.sh  — the reader/aggregator
+#   hooks/crusher-stats.sh  — the reader/aggregator
 #
 # Kept SEPARATE from enforcement-spine.test.sh (that test owns the gate/Stop
 # enforcement spine; this one owns telemetry). Uses throwaway git repos with
@@ -16,7 +16,7 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 REC="$HOOKS/record-outcome.sh"
-STATS="$HOOKS/auto-task-stats.sh"
+STATS="$HOOKS/crusher-stats.sh"
 
 for tool in git jq; do
   command -v "$tool" >/dev/null 2>&1 || { echo "SKIP: $tool not installed (required by the hooks under test)"; exit 0; }
@@ -37,13 +37,13 @@ now_iso(){ date -u +%Y-%m-%dT%H:%M:%SZ; }
 rec(){ printf '{"cwd":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$1" bash "$REC"; echo $?; }
 # rec_out: capture the archiver's stdout (must stay empty — it never emits a block).
 rec_out(){ printf '{"cwd":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$1" bash "$REC" 2>/dev/null; }
-rows(){ [ -f "$1/.auto-task/outcomes.jsonl" ] && wc -l < "$1/.auto-task/outcomes.jsonl" | tr -d ' ' || echo 0; }
+rows(){ [ -f "$1/.crusher/outcomes.jsonl" ] && wc -l < "$1/.crusher/outcomes.jsonl" | tr -d ' ' || echo 0; }
 
 echo "================ Archiver: record-outcome.sh ================"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T" "$T2" "$T3"' EXIT
 ( cd "$T" && git init -q && git checkout -q -b feat/widget )
-SD="$T/.auto-task/feat/widget"; mkdir -p "$SD"
+SD="$T/.crusher/feat/widget"; mkdir -p "$SD"
 T0="$(days_ago 1)"; T0="${T0%T*}T10:00:00Z"     # a fixed start
 # done-state fixture: tier escalated light->standard, fix=3 review=2, gate_b passed,
 # a gate-b findings history entry, 2 followups, history spanning 27 minutes.
@@ -65,14 +65,14 @@ expect "opt-out: no row written"                     "$(rows "$T")"             
 expect "opt-out: no sentinel"                        "$([ -f "$SD/.outcome-recorded" ] && echo yes || echo no)" "no"
 
 # (a)(e) opt-IN: ledger exists → exactly one row, sentinel created, exit 0.
-: > "$T/.auto-task/outcomes.jsonl"
+: > "$T/.crusher/outcomes.jsonl"
 expect "opt-in done: hook exits 0 (never blocks)"    "$(rec "$T")"                  "0"
 expect "opt-in done: exactly one row"                "$(rows "$T")"                 "1"
 expect "opt-in done: sentinel == base"               "$(cat "$SD/.outcome-recorded" 2>/dev/null)" "BASE1"
 expect "opt-in done: no block emitted on stdout"     "$(rec_out "$T" | grep -c block)" "0"
 
 # (f) field correctness on the one row.
-ROW="$(head -1 "$T/.auto-task/outcomes.jsonl")"
+ROW="$(head -1 "$T/.crusher/outcomes.jsonl")"
 expect "row.terminal_state"    "$(printf '%s' "$ROW" | jq -r '.terminal_state')"   "done"
 expect "row.branch"            "$(printf '%s' "$ROW" | jq -r '.branch')"           "feat/widget"
 expect "row.base"              "$(printf '%s' "$ROW" | jq -r '.base')"             "BASE1"
@@ -112,7 +112,7 @@ expect "row.checks_run default 0"      "$(printf '%s' "$ROW" | jq -r '.checks_ru
 expect "row.defects_late default 0"    "$(printf '%s' "$ROW" | jq -r '.defects_late')"  "0"
 expect "row.flaky default false"       "$(printf '%s' "$ROW" | jq -r '.flaky')"         "false"
 # plugin_version: resolved from the manifest (never a STATE field), a non-empty
-# string on the row so auto-task-stats can group runs by version. Value depends on
+# string on the row so crusher-stats can group runs by version. Value depends on
 # the resolved manifest, so assert only that it is a present, non-empty string.
 expect "row.plugin_version is a string"  "$(printf '%s' "$ROW" | jq -r '.plugin_version | type')" "string"
 expect "row.plugin_version non-empty"    "$(printf '%s' "$ROW" | jq -r '.plugin_version | length > 0')" "true"
@@ -135,7 +135,7 @@ expect "non-done: no new row"                        "$(rows "$T")"             
 # records once, then presence-dedups (regression: previously appended a
 # duplicate row on every turn-end because the base-match guard was always false).
 TE="$(mktemp -d)"; ( cd "$TE" && git init -q && git checkout -q -b feat/nobase )
-SDE="$TE/.auto-task/feat/nobase"; mkdir -p "$SDE"; : > "$TE/.auto-task/outcomes.jsonl"
+SDE="$TE/.crusher/feat/nobase"; mkdir -p "$SDE"; : > "$TE/.crusher/outcomes.jsonl"
 cat > "$SDE/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/nobase","description":"legacy state with no base field",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
@@ -145,14 +145,14 @@ EOF
 expect "empty-base: first run records"               "$(rec "$TE"; rows "$TE")"     "$(printf '0\n1')"
 expect "empty-base: rerun does NOT duplicate"        "$(rec "$TE"; rec "$TE"; rows "$TE")" "$(printf '0\n0\n1')"
 # forward-compat: a legacy STATE without pr_url yields pr_url null (never errors).
-expect "empty-base row.pr_url defaults null"         "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.pr_url')" "null"
+expect "empty-base row.pr_url defaults null"         "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.pr_url')" "null"
 # [v7] THE DISCRIMINATOR IS THE `rounds` KEY, and this trio is the whole contract.
 #
 # CODE-REVIEW ROUND-1 FINDING. The first version keyed on `gates.code_review` and
 # asserted that its ABSENCE yields 0. That conflated the two states the column exists
 # to separate: a run that ran zero rounds (a measurement) and a state written before
 # `rounds[]` existed (unmeasurable). Every pre-0.30.0 STATE.json is the second, they are
-# still on disk, and auto-task-stats.sh derives them LIVE into the same array whose
+# still on disk, and crusher-stats.sh derives them LIVE into the same array whose
 # median carefully excludes nulls — so the hard 0 fabricated exactly the review-volume
 # drop the exclusion was built to prevent. Reproduced: a mixed ledger printed `med
 # rounds 0` with the legacy state present and `-` without it.
@@ -160,20 +160,20 @@ expect "empty-base row.pr_url defaults null"         "$(head -1 "$TE/.auto-task/
 # The state skeleton initializes `rounds: []`, so a post-0.30.0 run that never reached
 # Phase 4 still HAS the key and still reads 0. Only a state lacking it is null.
 expect "no code_review at all -> null (unmeasurable)" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds')" "null"
-expect "review_rounds key always present"            "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r 'has("review_rounds")')" "true"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
+expect "review_rounds key always present"            "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r 'has("review_rounds")')" "true"
 # gates.code_review present but WITHOUT `rounds` — the literal pre-0.30.0 shape.
-jq '.gates.code_review = {"passed":true,"tool":"skill:auto-task-code-review"} | .base="LEGACYSHAPE"' \
+jq '.gates.code_review = {"passed":true,"tool":"skill:crusher-code-review"} | .base="LEGACYSHAPE"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.auto-task/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "pre-rounds[] shape -> null, NOT a measured 0" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds')" "null"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
 # ...and the positive control: an EMPTY rounds[] is a real measured zero.
 jq '.gates.code_review.rounds = [] | .base="EMPTYROUNDS"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.auto-task/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "empty rounds[] -> 0, a real measurement" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds')" "0"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "0"
 
 # --- review_rounds_independent: two different unknowns, resolved differently ----------
 # Independence is derived from each row's `via`. The whole reason the field exists is that
@@ -186,36 +186,36 @@ expect "empty rounds[] -> 0, a real measurement" \
 # each case sets its own `rounds` explicitly rather than inheriting.
 jq '.gates.code_review.rounds = [{"n":1,"via":"subagent"},{"n":2,"via":"inline"},{"n":3,"via":"subagent"}] | .base="MIXEDVIA"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.auto-task/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: 2 subagent + 1 inline -> 2" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
 expect "indep: ...while review_rounds still counts all 3 rows" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds')" "3"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "3"
 # A row that OMITS via is not independent — the AC-10 case. Same three rows, but the
 # middle one has no via key at all rather than an explicit `inline`.
 jq '.gates.code_review.rounds = [{"n":1,"via":"subagent"},{"n":2},{"n":3,"via":"subagent"}] | .base="MISSINGVIA"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.auto-task/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: a row with NO via is not counted (2, never 3)" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
 # inline-fallback is not independent either — it is the degraded path by definition.
 jq '.gates.code_review.rounds = [{"n":1,"via":"inline-fallback"},{"n":2,"via":"inline"}] | .base="NOINDEP"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.auto-task/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: inline + inline-fallback -> 0, a real measured zero" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds_independent')" "0"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "0"
 # ...and the OTHER unknown: no `rounds` key at all is null, not 0. This is the append-only
 # hazard — a fabricated 0 here could never be repaired in a written row.
-jq '.gates.code_review = {"passed":true,"tool":"skill:auto-task-code-review"} | .base="NOROUNDSKEY"' \
+jq '.gates.code_review = {"passed":true,"tool":"skill:crusher-code-review"} | .base="NOROUNDSKEY"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.auto-task/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: no rounds key -> null, NOT a fabricated 0" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds_independent')" "null"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "null"
 expect "indep: the key is always present, even when null" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r 'has("review_rounds_independent")')" "true"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r 'has("review_rounds_independent")')" "true"
 # The two fields must not be confused for one another: same state, different answers.
 expect "indep: null while review_rounds is also null (same discriminator)" \
-  "$(head -1 "$TE/.auto-task/outcomes.jsonl" | jq -r '.review_rounds')" "null"
+  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
 rm -rf "$TE"
 
 echo ""
@@ -233,7 +233,7 @@ echo "================ Duration: MEASURED from the run clock ================"
 # verdict is actually branching on the state.
 TC="$(mktemp -d)"
 ( cd "$TC" && { git init -q -b feat/clocked . 2>/dev/null || { git init -q .; git symbolic-ref HEAD refs/heads/feat/clocked; }; } )
-CD="$TC/.auto-task/feat/clocked"; mkdir -p "$CD"
+CD="$TC/.crusher/feat/clocked"; mkdir -p "$CD"
 cat > "$CD/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/clocked","base":"CLK","description":"d",
  "effort":{"tier":"standard","history":[]},"iteration":{"fix":0,"review":1},
@@ -243,7 +243,7 @@ cat > "$CD/STATE.json" <<'EOF'
 EOF
 # Re-run the archiver from a clean ledger + sentinel and read back one field.
 clk(){ # <minutes-wide | "none"> <jq field>
-  rm -f "$CD/.outcome-recorded"; : > "$TC/.auto-task/outcomes.jsonl"
+  rm -f "$CD/.outcome-recorded"; : > "$TC/.crusher/outcomes.jsonl"
   if [ "$1" = "none" ]; then rm -f "$CD/.run-clock.json"
   elif [ "$1" = "corrupt" ]; then printf 'not json\n' > "$CD/.run-clock.json"
   else
@@ -251,9 +251,9 @@ clk(){ # <minutes-wide | "none"> <jq field>
       updated_at:("2026-03-01T00:00:00Z"|fromdateiso8601|.+($m*60)|todateiso8601),base:"CLK",sealed:true}' > "$CD/.run-clock.json"
   fi
   rec "$TC" >/dev/null
-  head -1 "$TC/.auto-task/outcomes.jsonl" | jq -r "$2"
+  head -1 "$TC/.crusher/outcomes.jsonl" | jq -r "$2"
 }
-: > "$TC/.auto-task/outcomes.jsonl"
+: > "$TC/.crusher/outcomes.jsonl"
 
 expect "no clock: duration falls back to history"  "$(clk none .duration_min)"           "5"
 expect "no clock: act falls back to actuals"       "$(clk none .act_duration_min)"       "7"
@@ -282,49 +282,49 @@ expect "corrupt clock: falls back, not rejected"   "$(clk corrupt .duration_min)
 # in parallel, so the archiver cannot depend on the Stop stamper winning the race).
 ago(){ date -u -v-"$1"M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%SZ; }
 C45="$(ago 45)"
-rm -f "$CD/.outcome-recorded"; : > "$TC/.auto-task/outcomes.jsonl"
+rm -f "$CD/.outcome-recorded"; : > "$TC/.crusher/outcomes.jsonl"
 jq -n --arg c "$C45" '{created_at:$c,updated_at:$c,base:"CLK",sealed:false}' > "$CD/.run-clock.json"
 rec "$TC" >/dev/null
-D_STAMPED="$(head -1 "$TC/.auto-task/outcomes.jsonl" | jq -r '.duration_min')"
+D_STAMPED="$(head -1 "$TC/.crusher/outcomes.jsonl" | jq -r '.duration_min')"
 expect "unsealed clock: archiver stamped before reading (~45, not 0)" \
   "$([ "$D_STAMPED" -ge 44 ] && [ "$D_STAMPED" -le 46 ] && echo yes || echo "no($D_STAMPED)")" "yes"
 expect "the self-stamp also sealed the clock"      "$(jq -r '.sealed' "$CD/.run-clock.json")" "true"
 expect "the self-stamp preserved created_at"       "$(jq -r '.created_at' "$CD/.run-clock.json")" "$C45"
 # The archiver never blocks or leaks on a rejection.
-rm -f "$CD/.outcome-recorded"; : > "$TC/.auto-task/outcomes.jsonl"
+rm -f "$CD/.outcome-recorded"; : > "$TC/.crusher/outcomes.jsonl"
 jq -n '{created_at:"2026-03-01T12:00:00Z",updated_at:"2026-03-01T00:00:00Z",base:"CLK",sealed:true}' > "$CD/.run-clock.json"
 expect "rejection: hook still exits 0"             "$(rec "$TC")"                        "0"
 expect "rejection: nothing on stdout"              "$(rec_out "$TC" | wc -c | tr -d ' ')" "0"
 rm -rf "$TC"
 
-echo "================ Reader: auto-task-stats.sh ================"
+echo "================ Reader: crusher-stats.sh ================"
 
 T2="$(mktemp -d)"
 ( cd "$T2" && git init -q && git checkout -q -b main )
-mkdir -p "$T2/.auto-task"
+mkdir -p "$T2/.crusher"
 # archived ledger: light / standard / heavy. These rows deliberately carry a
 # legacy `gate_b_bounced` field the current archiver no longer emits — a
 # forward-compat regression guard: the reader must tolerate old-schema rows
 # (it reads every field via `// default`) and ignore the removed one.
-cat > "$T2/.auto-task/outcomes.jsonl" <<'EOF'
+cat > "$T2/.crusher/outcomes.jsonl" <<'EOF'
 {"at":"2026-02-01T10:00:00Z","branch":"feat/a","base":"AAA","terminal_state":"done","tier":"light","tier_initial":"light","escalations":0,"fix_iterations":0,"review_iterations":1,"gate_b":"tier=light","gate_b_bounced":0,"followups":0,"duration_min":12,"pr_url":"https://github.com/x/y/pull/5"}
 {"at":"2026-02-02T10:00:00Z","branch":"feat/b","base":"BBB","terminal_state":"done","tier":"standard","tier_initial":"light","escalations":1,"fix_iterations":2,"review_iterations":2,"gate_b":"passed","gate_b_bounced":1,"followups":3,"duration_min":40,"pr_url":"https://github.com/x/y/pull/7"}
 {"at":"2026-02-03T10:00:00Z","branch":"feat/c","base":"CCC","terminal_state":"done","tier":"heavy","tier_initial":"heavy","escalations":0,"fix_iterations":4,"review_iterations":3,"gate_b":"passed","gate_b_bounced":0,"followups":1,"duration_min":95,"pr_url":"https://github.com/x/y/pull/8"}
 EOF
 # live in-flight (recent history) and stalled (old history)
-mkdir -p "$T2/.auto-task/feat/inflight" "$T2/.auto-task/feat/stalled"
-cat > "$T2/.auto-task/feat/inflight/STATE.json" <<EOF
+mkdir -p "$T2/.crusher/feat/inflight" "$T2/.crusher/feat/stalled"
+cat > "$T2/.crusher/feat/inflight/STATE.json" <<EOF
 {"phase":"execute","approved":true,"branch":"feat/inflight","base":"IFL","history":[{"phase":"execute","result":"ok","at":"$(now_iso)"}]}
 EOF
-cat > "$T2/.auto-task/feat/stalled/STATE.json" <<EOF
+cat > "$T2/.crusher/feat/stalled/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/stalled","base":"STL","history":[{"phase":"review","result":"no-progress","summary":"stuck on flaky test","at":"$(days_ago 30)"}]}
 EOF
 
-# AUTO_TASK_PR_RESOLVE=0 keeps the reader hermetic: the local PR-opened count is
+# CRUSHER_PR_RESOLVE=0 keeps the reader hermetic: the local PR-opened count is
 # still derived from rows, but no gh/network lookup is attempted.
-OUT="$(AUTO_TASK_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
+OUT="$(CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
 # (h) all promised sections present and correct.
-expect_has "reader: exit-0 output non-empty"        "$OUT" "auto-task run stats"
+expect_has "reader: exit-0 output non-empty"        "$OUT" "crusher run stats"
 expect_has "reader: merge-acceptance section"       "$OUT" "Merge acceptance"
 expect_has "reader: PR-opened count (local)"        "$OUT" "3 of 3 completed runs opened a PR"
 expect_has "reader: 3 done"                          "$OUT" "3 done"
@@ -339,15 +339,15 @@ expect_has "reader: stalled reason surfaced"         "$OUT" "flaky test"
 expect_has "reader: follow-up debt line"             "$OUT" "Follow-up debt"
 
 # (i) dedup on branch+base: a live done matching an archived row counts ONCE.
-mkdir -p "$T2/.auto-task/feat/b"
-cat > "$T2/.auto-task/feat/b/STATE.json" <<'EOF'
+mkdir -p "$T2/.crusher/feat/b"
+cat > "$T2/.crusher/feat/b/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/b","base":"BBB","effort":{"tier":"standard","history":[]},"iteration":{"fix":0,"review":0},"history":[{"phase":"handover","result":"done","at":"2026-02-02T10:00:00Z"}],"gates":{"gate_b":{"passed":true}},"followups":[]}
 EOF
-OUT2="$(AUTO_TASK_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
+OUT2="$(CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
 expect_has "dedup match: still 3 done (ledger wins)" "$OUT2" "3 done"
 # same branch, DIFFERENT base → counts separately (branch-reuse not collapsed).
-tmpjson="$(jq '.base="BBB2"' "$T2/.auto-task/feat/b/STATE.json")"; printf '%s' "$tmpjson" > "$T2/.auto-task/feat/b/STATE.json"
-OUT3="$(AUTO_TASK_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
+tmpjson="$(jq '.base="BBB2"' "$T2/.crusher/feat/b/STATE.json")"; printf '%s' "$tmpjson" > "$T2/.crusher/feat/b/STATE.json"
+OUT3="$(CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
 expect_has "dedup base-change: now 4 done (rerun counts)" "$OUT3" "4 done"
 
 # (l) merge-state resolution via a stubbed gh: pull/7 merged, pull/8 closed,
@@ -364,20 +364,20 @@ case "$url" in
 esac
 SH
 chmod +x "$STUB/gh"
-OUTPR="$(AUTO_TASK_PR_RESOLVE=1 PATH="$STUB:$PATH" CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
+OUTPR="$(CRUSHER_PR_RESOLVE=1 PATH="$STUB:$PATH" CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
 expect_has "reader: gh-resolved merged count"        "$OUTPR" "Merged 1"
 expect_has "reader: merge-acceptance rate 50%"       "$OUTPR" "Merge-acceptance rate  50%"
 
 # (j) empty-ledger guard: touched but empty, no live runs → friendly message, no crash.
 T3="$(mktemp -d)"
 ( cd "$T3" && git init -q && git checkout -q -b main )
-mkdir -p "$T3/.auto-task"; : > "$T3/.auto-task/outcomes.jsonl"
+mkdir -p "$T3/.crusher"; : > "$T3/.crusher/outcomes.jsonl"
 OUTE="$(CLAUDE_PROJECT_DIR="$T3" bash "$STATS"; echo "EXIT=$?")"
 expect_has "empty ledger: friendly no-runs message"  "$OUTE" "No runs recorded yet"
 expect_has "empty ledger: exit 0"                    "$OUTE" "EXIT=0"
 
 echo "================ Worktree isolation: the clone-wide ledger ================"
-# WHY THIS BLOCK EXISTS. auto-task isolates EVERY run in its own linked git
+# WHY THIS BLOCK EXISTS. crusher isolates EVERY run in its own linked git
 # worktree, yet this suite previously had zero worktree coverage — which is exactly
 # how the ledger shipped recording nothing at all. The writer retargeted to the
 # worktree and demanded a ledger a fresh worktree never has (opt-in gate failed
@@ -407,8 +407,8 @@ mkwt(){
     && git commit -q --allow-empty -m init )
   wt="$root/wt"
   ( cd "$main" && git worktree add -q "$wt" -b "$1" >/dev/null 2>&1 )
-  mkdir -p "$wt/.auto-task/$1"
-  cat > "$wt/.auto-task/$1/STATE.json" <<EOF
+  mkdir -p "$wt/.crusher/$1"
+  cat > "$wt/.crusher/$1/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$1","base":"$2","pr_url":null,
  "description":"a worktree-isolated run","effort":{"tier":"standard","history":[]},
  "iteration":{"review":1,"fix":0},
@@ -448,22 +448,22 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   use_wt feat/resolve RESOLVE1; WMAIN="$WT_MAIN"; WWT="$WT_WT"
   wt_track "$(dirname "$WMAIN")"
   expect "resolver: ledger from the worktree == main's" \
-    "$(cs_ledger_path "$WWT")" "$WMAIN/.auto-task/outcomes.jsonl"
+    "$(cs_ledger_path "$WWT")" "$WMAIN/.crusher/outcomes.jsonl"
   expect "resolver: ledger from main == the same path" \
-    "$(cs_ledger_path "$WMAIN")" "$WMAIN/.auto-task/outcomes.jsonl"
+    "$(cs_ledger_path "$WMAIN")" "$WMAIN/.crusher/outcomes.jsonl"
   expect "resolver: main worktree resolved from the worktree" \
     "$(cs_main_worktree "$WWT")" "$WMAIN"
   # Roots must be de-duplicated — callers tally runs under them, so a repeat would
-  # double-count. Two worktrees here, but only ones with an existing .auto-task/.
-  mkdir -p "$WMAIN/.auto-task"
+  # double-count. Two worktrees here, but only ones with an existing .crusher/.
+  mkdir -p "$WMAIN/.crusher"
   expect "resolver: roots de-duplicated" \
-    "$(cs_autotask_roots "$WWT" | sort | uniq -d | wc -l | tr -d ' ')" "0"
+    "$(cs_crusher_roots "$WWT" | sort | uniq -d | wc -l | tr -d ' ')" "0"
   expect "resolver: roots cover both trees" \
-    "$(cs_autotask_roots "$WWT" | wc -l | tr -d ' ')" "2"
+    "$(cs_crusher_roots "$WWT" | wc -l | tr -d ' ')" "2"
   # Fail-open: outside a repo there is no honest answer, so the answer is EMPTY —
   # never a guess. Callers detect this and keep their prior behavior.
   expect "resolver: empty outside a repo"  "$(cs_ledger_path /tmp)" ""
-  # A BARE repo has no working tree, so `.auto-task/` under it is meaningless. Note a
+  # A BARE repo has no working tree, so `.crusher/` under it is meaningless. Note a
   # bare `foo.git` IS a real directory, so an `[ -d ]` test alone wrongly accepts it —
   # this asserts the dedicated bare check, which is the documented mitigation.
   BARE="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$BARE"
@@ -476,7 +476,7 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   # --- `--separate-git-dir`: the git dir is NOT a working tree ------------------
   # `git worktree list --porcelain`'s FIRST entry here is the GIT DIR, not the
   # working tree (measured on git 2.44). Taking it positionally resolved the ledger
-  # to `<git-dir>/.auto-task/outcomes.jsonl`, so the opt-in gate tested a path inside
+  # to `<git-dir>/.crusher/outcomes.jsonl`, so the opt-in gate tested a path inside
   # the git dir and silently recorded nothing — a REGRESSION against the pre-change
   # behavior, which recorded fine here. The resolver must return the WORKING tree.
   SGD="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$SGD"
@@ -485,7 +485,7 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   expect "separate-git-dir: resolver returns the WORKING tree" \
     "$(cs_main_worktree "$SGD/work")" "$SGD/work"
   expect "separate-git-dir: ledger is under the working tree" \
-    "$(cs_ledger_path "$SGD/work")" "$SGD/work/.auto-task/outcomes.jsonl"
+    "$(cs_ledger_path "$SGD/work")" "$SGD/work/.crusher/outcomes.jsonl"
   expect "separate-git-dir: git dir is never named as a worktree" \
     "$(cs_worktree_paths "$SGD/work" | grep -c 'repo\.git')" "0"
 
@@ -506,8 +506,8 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   # --- the single-tree regression, end to end through the WRITER ----------------
   # The resolver assertions above are necessary but not sufficient: what actually
   # regressed was a recorded row. Assert the row, not just the path.
-  mkdir -p "$SGD/work/.auto-task/feat/sgd"
-  cat > "$SGD/work/.auto-task/feat/sgd/STATE.json" <<'EOF'
+  mkdir -p "$SGD/work/.crusher/feat/sgd"
+  cat > "$SGD/work/.crusher/feat/sgd/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/sgd","base":"SGD1","pr_url":null,
  "description":"separate-git-dir single tree","effort":{"tier":"light","history":[]},
  "iteration":{"review":0,"fix":0},
@@ -515,11 +515,11 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
   ( cd "$SGD/work" && git checkout -q -b feat/sgd ) >/dev/null 2>&1
-  : > "$SGD/work/.auto-task/outcomes.jsonl"
+  : > "$SGD/work/.crusher/outcomes.jsonl"
   expect "separate-git-dir: writer records the row (was a regression)" \
     "$(printf '{"cwd":"%s"}' "$SGD/work" | CLAUDE_PROJECT_DIR="$SGD/work" bash "$REC" >/dev/null; rows "$SGD/work")" "1"
   expect "separate-git-dir: sentinel stamped" \
-    "$(cat "$SGD/work/.auto-task/feat/sgd/.outcome-recorded" 2>/dev/null)" "SGD1"
+    "$(cat "$SGD/work/.crusher/feat/sgd/.outcome-recorded" 2>/dev/null)" "SGD1"
 
   # --- The main tree must be PRESENT in the roots, not merely un-corrupted ------
   # Rejecting the git-dir entry is only half the job. Once a LINKED worktree exists
@@ -550,7 +550,7 @@ EOF
 
   # --- Same shape for a git SUBMODULE, whose .git is also a gitdir: file --------
   # `worktree list` names `super/.git/modules/sub` rather than the submodule checkout,
-  # so a submodule with an auto-task run worktree hits the identical path.
+  # so a submodule with an crusher run worktree hits the identical path.
   SUB="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$SUB"
   ( cd "$SUB" && git init -q inner && cd inner && git config user.email t@t \
     && git config user.name t && git commit -q --allow-empty -m i ) >/dev/null 2>&1
@@ -581,7 +581,7 @@ fi
 
 # --- AC7: opt-out still costs nothing, in a worktree too -----------------------
 use_wt feat/optout OPTOUT1; WMAIN="$WT_MAIN"; WWT="$WT_WT"
-WSD="$WWT/.auto-task/feat/optout"
+WSD="$WWT/.crusher/feat/optout"
 expect "wt opt-out: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC"; echo $?)" "0"
 expect "wt opt-out: no row at main"      "$(rows "$WMAIN")" "0"
@@ -590,7 +590,7 @@ expect "wt opt-out: no sentinel"         "$([ -f "$WSD/.outcome-recorded" ] && e
 
 # --- AC2: opt in at MAIN, run lives in the WORKTREE → row lands at MAIN --------
 # The headline regression. Pre-fix this wrote 0 rows and no sentinel.
-mkdir -p "$WMAIN/.auto-task"; : > "$WMAIN/.auto-task/outcomes.jsonl"
+mkdir -p "$WMAIN/.crusher"; : > "$WMAIN/.crusher/outcomes.jsonl"
 expect "wt opt-in: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC"; echo $?)" "0"
 expect "wt opt-in: exactly one row in MAIN's ledger" "$(rows "$WMAIN")" "1"
@@ -598,7 +598,7 @@ expect "wt opt-in: no stray worktree ledger created" "$(rows "$WWT")"   "0"
 expect "wt opt-in: sentinel written in the WORKTREE" \
   "$(cat "$WSD/.outcome-recorded" 2>/dev/null)" "OPTOUT1"
 expect "wt opt-in: row carries the worktree run's branch" \
-  "$(head -1 "$WMAIN/.auto-task/outcomes.jsonl" | jq -r '.branch')" "feat/optout"
+  "$(head -1 "$WMAIN/.crusher/outcomes.jsonl" | jq -r '.branch')" "feat/optout"
 # AC10: still a silent, non-blocking Stop hook on the new path.
 expect "wt opt-in: nothing on stdout" \
   "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC" 2>/dev/null | wc -c | tr -d ' ')" "0"
@@ -618,13 +618,13 @@ fi
 
 # --- AC4: from MAIN, a done run living only in a worktree is counted, once -----
 use_wt feat/livewt LIVEWT1; LMAIN="$WT_MAIN"; LWT="$WT_WT"
-# MAIN has NO per-branch folder at all — the real shape of an auto-task clone.
+# MAIN has NO per-branch folder at all — the real shape of an crusher clone.
 OUTL="$(cd "$LMAIN" && CLAUDE_PROJECT_DIR="$LMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "main reader: exit 0"                          "$OUTL" "EXIT=0"
 expect_has "main reader: counts the worktree's done run"  "$OUTL" "1 runs on record — 1 done"
 # Same run reachable from BOTH roots must still count once (branch+base dedup).
-mkdir -p "$LMAIN/.auto-task/feat/livewt"
-cp "$LWT/.auto-task/feat/livewt/STATE.json" "$LMAIN/.auto-task/feat/livewt/STATE.json"
+mkdir -p "$LMAIN/.crusher/feat/livewt"
+cp "$LWT/.crusher/feat/livewt/STATE.json" "$LMAIN/.crusher/feat/livewt/STATE.json"
 OUTD="$(cd "$LMAIN" && CLAUDE_PROJECT_DIR="$LMAIN" bash "$STATS" 2>&1)"
 expect_has "main reader: no double-count across roots"   "$OUTD" "1 runs on record — 1 done"
 
@@ -632,7 +632,7 @@ expect_has "main reader: no double-count across roots"   "$OUTD" "1 runs on reco
 # These tallies had no dedup at all before, because one root guaranteed one sighting.
 use_wt feat/inflight INFL1; IMAIN="$WT_MAIN"; IWT="$WT_WT"
 NOWI="$(now_iso)"
-for d in "$IWT/.auto-task/feat/inflight" "$IMAIN/.auto-task/feat/inflight"; do
+for d in "$IWT/.crusher/feat/inflight" "$IMAIN/.crusher/feat/inflight"; do
   mkdir -p "$d"
   cat > "$d/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/inflight","base":"INFL1",
@@ -653,16 +653,16 @@ expect_has "live dedup: in-flight counted exactly once"  "$OUTI" "1 runs on reco
 # key first and no suppression is possible whatever set is used — verified by
 # mutation: with `done`-at-main, reverting to the shared `$seen` left the suite green.
 # So the non-terminal copy goes at MAIN and the `done` copy in the WORKTREE, which is
-# also the shape a real auto-task clone has (runs live in worktrees). The done run must
+# also the shape a real crusher clone has (runs live in worktrees). The done run must
 # still be counted.
-mkdir -p "$IMAIN/.auto-task/feat/mixed" "$IWT/.auto-task/feat/mixed"
-cat > "$IMAIN/.auto-task/feat/mixed/STATE.json" <<EOF
+mkdir -p "$IMAIN/.crusher/feat/mixed" "$IWT/.crusher/feat/mixed"
+cat > "$IMAIN/.crusher/feat/mixed/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/mixed","base":"MIX1",
  "effort":{"tier":"light","history":[]},"iteration":{"review":1,"fix":0},
  "history":[{"phase":"review","result":"ok","at":"$NOWI"}],
  "gates":{},"followups":[]}
 EOF
-cat > "$IWT/.auto-task/feat/mixed/STATE.json" <<EOF
+cat > "$IWT/.crusher/feat/mixed/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"feat/mixed","base":"MIX1","pr_url":null,
  "description":"done in the worktree","effort":{"tier":"light","history":[]},
  "iteration":{"review":0,"fix":0},
@@ -687,8 +687,8 @@ CMAIN="$CROOT/main"; mkdir -p "$CMAIN"
   && git commit -q --allow-empty -m init )
 for i in 1 2; do
   ( cd "$CMAIN" && git worktree add -q "$CROOT/wt$i" -b "feat/conc$i" >/dev/null 2>&1 )
-  mkdir -p "$CROOT/wt$i/.auto-task/feat/conc$i"
-  cat > "$CROOT/wt$i/.auto-task/feat/conc$i/STATE.json" <<EOF
+  mkdir -p "$CROOT/wt$i/.crusher/feat/conc$i"
+  cat > "$CROOT/wt$i/.crusher/feat/conc$i/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"feat/conc$i","base":"CONC$i","pr_url":null,
  "description":"concurrent completion $i","effort":{"tier":"standard","history":[]},
  "iteration":{"review":1,"fix":0},
@@ -696,7 +696,7 @@ for i in 1 2; do
  "gates":{"gate_b":{"passed":true}},"followups":[]}
 EOF
 done
-mkdir -p "$CMAIN/.auto-task"; : > "$CMAIN/.auto-task/outcomes.jsonl"
+mkdir -p "$CMAIN/.crusher"; : > "$CMAIN/.crusher/outcomes.jsonl"
 for i in 1 2; do
   printf '{"cwd":"%s"}' "$CROOT/wt$i" | CLAUDE_PROJECT_DIR="$CMAIN" bash "$REC" >/dev/null 2>&1 &
 done
@@ -706,12 +706,12 @@ CBAD=0
 while IFS= read -r cl || [ -n "$cl" ]; do
   [ -n "$cl" ] || continue
   printf '%s' "$cl" | jq empty 2>/dev/null || CBAD=$((CBAD+1))
-done < "$CMAIN/.auto-task/outcomes.jsonl"
+done < "$CMAIN/.crusher/outcomes.jsonl"
 expect "concurrent: every row is valid JSON (none torn)" "$CBAD" "0"
 expect "concurrent: both branches recorded" \
-  "$(jq -r '.branch' < "$CMAIN/.auto-task/outcomes.jsonl" | sort | tr '\n' ' ')" "feat/conc1 feat/conc2 "
+  "$(jq -r '.branch' < "$CMAIN/.crusher/outcomes.jsonl" | sort | tr '\n' ' ')" "feat/conc1 feat/conc2 "
 expect "concurrent: no lock dir left behind" \
-  "$([ -d "$CMAIN/.auto-task/outcomes.jsonl.lock" ] && echo yes || echo no)" "no"
+  "$([ -d "$CMAIN/.crusher/outcomes.jsonl.lock" ] && echo yes || echo no)" "no"
 
 # --- The mutex must be BOUNDED even when a stale lock cannot be removed --------
 # This is the assertion the concurrency block was missing: "no lock dir left behind"
@@ -728,9 +728,9 @@ run_bounded(){ # run_bounded <seconds> <cmd...> → echoes the exit code (142 = 
   echo $?
 }
 use_wt feat/stalelock STALE1; SMAIN="$WT_MAIN"; SWT="$WT_WT"
-SSD="$SWT/.auto-task/feat/stalelock"
-mkdir -p "$SMAIN/.auto-task"; : > "$SMAIN/.auto-task/outcomes.jsonl"
-SLOCK="$SMAIN/.auto-task/outcomes.jsonl.lock"
+SSD="$SWT/.crusher/feat/stalelock"
+mkdir -p "$SMAIN/.crusher"; : > "$SMAIN/.crusher/outcomes.jsonl"
+SLOCK="$SMAIN/.crusher/outcomes.jsonl.lock"
 mkdir -p "$SLOCK"
 touch -t 202001010000 "$SLOCK" 2>/dev/null || true   # stale…
 # …and genuinely UN-REMOVABLE: a read-only parent makes both the reclaim and a fresh
@@ -739,14 +739,14 @@ touch -t 202001010000 "$SLOCK" 2>/dev/null || true   # stale…
 # legitimately-held lock now contains its owner's token file.) Appending to the
 # already-existing ledger still works, because that needs write on the FILE, not on
 # the directory — which is what makes this a clean test of the lock path alone.
-chmod 500 "$SMAIN/.auto-task"
+chmod 500 "$SMAIN/.crusher"
 SEC="$(printf '{"cwd":"%s"}' "$SWT" > "$SWT/.payload"; \
   run_bounded 12 bash -c "cat '$SWT/.payload' | CLAUDE_PROJECT_DIR='$SMAIN' bash '$REC'")"
 expect "stale lock: writer returns (does NOT hang)" "$SEC" "0"
 # Fail-open: unable to lock is not a reason to skip the row.
 expect "stale lock: row still recorded (fail-open)"  "$(rows "$SMAIN")" "1"
 expect "stale lock: sentinel still stamped"          "$(cat "$SSD/.outcome-recorded" 2>/dev/null)" "STALE1"
-chmod 700 "$SMAIN/.auto-task"
+chmod 700 "$SMAIN/.crusher"
 rm -rf "$SLOCK"
 
 # --- Lock OWNERSHIP: never remove a lock we do not own ------------------------
@@ -759,8 +759,8 @@ rm -rf "$SLOCK"
 # only entry point — a single turn-end invocation — so what is testable is the
 # ownership rule the fix rests on, plus the no-orphan guarantees around it.)
 use_wt feat/lockown OWN1; KMAIN="$WT_MAIN"; KWT="$WT_WT"
-mkdir -p "$KMAIN/.auto-task"; : > "$KMAIN/.auto-task/outcomes.jsonl"
-KLOCK="$KMAIN/.auto-task/outcomes.jsonl.lock"
+mkdir -p "$KMAIN/.crusher"; : > "$KMAIN/.crusher/outcomes.jsonl"
+KLOCK="$KMAIN/.crusher/outcomes.jsonl.lock"
 # A FRESH lock owned by someone else: we must fail-open (still record) and must NOT
 # touch their lock or their token.
 mkdir -p "$KLOCK"; printf 'someone-else-99999' > "$KLOCK/owner"
@@ -774,8 +774,8 @@ expect "foreign fresh lock: their token is untouched" \
 # Now make that same foreign lock STALE: it must be reclaimed AND fully released,
 # leaving neither an orphan dir nor a leftover token.
 touch -t 202001010000 "$KLOCK" 2>/dev/null || true
-rm -f "$KMAIN/.auto-task/outcomes.jsonl"; : > "$KMAIN/.auto-task/outcomes.jsonl"
-rm -f "$KWT/.auto-task/feat/lockown/.outcome-recorded"
+rm -f "$KMAIN/.crusher/outcomes.jsonl"; : > "$KMAIN/.crusher/outcomes.jsonl"
+rm -f "$KWT/.crusher/feat/lockown/.outcome-recorded"
 expect "foreign stale lock: reclaimed and row recorded" \
   "$(printf '{"cwd":"%s"}' "$KWT" | CLAUDE_PROJECT_DIR="$KMAIN" bash "$REC" >/dev/null; rows "$KMAIN")" "1"
 expect "foreign stale lock: no orphan lock dir left" \
@@ -845,7 +845,7 @@ expect "protocol: refused attempt leaves no orphan"      "$(pget H)" "cleaned-up
 # where %m is not a valid directive yet the statfs SUCCEEDS printing garbage, so a
 # BSD-first order never falls through on Linux and staleness silently becomes
 # unmeasurable — turning the orphaned-lock self-healing into dead code on every Linux
-# host, invisibly to macOS reviewers. hooks/auto-task-resume-list.sh already
+# host, invisibly to macOS reviewers. hooks/crusher-resume-list.sh already
 # documents this. Assert the GNU-first order in the shipped source.
 expect "stat order: GNU-first (-c %Y before -f %m)" \
   "$(grep -c 'stat -c %Y "\$1" 2>/dev/null || stat -f %m' "$REC")" "1"
@@ -881,18 +881,18 @@ expect "staleness: mtime IS measurable on this platform" "$(mtime_is_measurable)
 # --- The sentinel write must not leak stderr or storm duplicates ---------------
 # Same redirection-order rule as the append; this instance sat two lines away.
 use_wt feat/sentfail SENT1; PMAIN="$WT_MAIN"; PWT="$WT_WT"
-mkdir -p "$PMAIN/.auto-task"; : > "$PMAIN/.auto-task/outcomes.jsonl"
-chmod 500 "$PWT/.auto-task/feat/sentfail"      # STATE.json readable, sentinel unwritable
+mkdir -p "$PMAIN/.crusher"; : > "$PMAIN/.crusher/outcomes.jsonl"
+chmod 500 "$PWT/.crusher/feat/sentfail"      # STATE.json readable, sentinel unwritable
 SOUT="$(printf '{"cwd":"%s"}' "$PWT" | CLAUDE_PROJECT_DIR="$PMAIN" bash "$REC" 2>&1; echo "EXIT=$?")"
 expect_has "unwritable sentinel: exit 0"  "$SOUT" "EXIT=0"
 expect "unwritable sentinel: emits nothing (stdout+stderr)" \
   "$(printf '%s' "$SOUT" | sed 's/EXIT=0//' | tr -d '[:space:]' | wc -c | tr -d ' ')" "0"
-chmod 700 "$PWT/.auto-task/feat/sentfail"
+chmod 700 "$PWT/.crusher/feat/sentfail"
 
 # --- A REMOVABLE stale lock is reclaimed, not merely waited out ---------------
 use_wt feat/oldlock OLD1; OMAIN="$WT_MAIN"; OWT="$WT_WT"
-mkdir -p "$OMAIN/.auto-task"; : > "$OMAIN/.auto-task/outcomes.jsonl"
-OLOCK="$OMAIN/.auto-task/outcomes.jsonl.lock"
+mkdir -p "$OMAIN/.crusher"; : > "$OMAIN/.crusher/outcomes.jsonl"
+OLOCK="$OMAIN/.crusher/outcomes.jsonl.lock"
 mkdir -p "$OLOCK"; touch -t 202001010000 "$OLOCK" 2>/dev/null || true
 expect "old lock: reclaimed and row recorded" \
   "$(printf '{"cwd":"%s"}' "$OWT" | CLAUDE_PROJECT_DIR="$OMAIN" bash "$REC" >/dev/null; rows "$OMAIN")" "1"
@@ -905,33 +905,33 @@ expect "old lock: lock released afterwards" \
 # the file, so the sentinel must NOT be stamped. Simulated by making the ledger a
 # symlink to /dev/null — writes succeed, reads never contain the row.
 use_wt feat/detect DETECT1; DMAIN="$WT_MAIN"; DWT="$WT_WT"
-DSD="$DWT/.auto-task/feat/detect"
-mkdir -p "$DMAIN/.auto-task"
-ln -sf /dev/null "$DMAIN/.auto-task/outcomes.jsonl"
+DSD="$DWT/.crusher/feat/detect"
+mkdir -p "$DMAIN/.crusher"
+ln -sf /dev/null "$DMAIN/.crusher/outcomes.jsonl"
 expect "detect guard: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$DWT" | CLAUDE_PROJECT_DIR="$DMAIN" bash "$REC"; echo $?)" "0"
 expect "detect guard: row absent → sentinel NOT stamped" \
   "$([ -f "$DSD/.outcome-recorded" ] && echo yes || echo no)" "no"
-rm -f "$DMAIN/.auto-task/outcomes.jsonl"
+rm -f "$DMAIN/.crusher/outcomes.jsonl"
 
 # --- An appendable-but-UNREADABLE ledger must not cause a duplicate storm ------
 # grep exits >1 when it cannot read the file. Treating that as "row absent" would
 # withhold the sentinel forever, appending a fresh copy every single turn-end.
 # "Cannot verify" must fall back to trusting the append, not to infinite retry.
 use_wt feat/noread NOREAD1; NMAIN="$WT_MAIN"; NWT="$WT_WT"
-NSD="$NWT/.auto-task/feat/noread"
-mkdir -p "$NMAIN/.auto-task"; : > "$NMAIN/.auto-task/outcomes.jsonl"
-chmod 200 "$NMAIN/.auto-task/outcomes.jsonl"    # write-only: appendable, unreadable
+NSD="$NWT/.crusher/feat/noread"
+mkdir -p "$NMAIN/.crusher"; : > "$NMAIN/.crusher/outcomes.jsonl"
+chmod 200 "$NMAIN/.crusher/outcomes.jsonl"    # write-only: appendable, unreadable
 printf '{"cwd":"%s"}' "$NWT" | CLAUDE_PROJECT_DIR="$NMAIN" bash "$REC" >/dev/null 2>&1
 expect "unreadable ledger: sentinel stamped (no retry storm)" \
   "$(cat "$NSD/.outcome-recorded" 2>/dev/null)" "NOREAD1"
 printf '{"cwd":"%s"}' "$NWT" | CLAUDE_PROJECT_DIR="$NMAIN" bash "$REC" >/dev/null 2>&1
-chmod 644 "$NMAIN/.auto-task/outcomes.jsonl"
+chmod 644 "$NMAIN/.crusher/outcomes.jsonl"
 expect "unreadable ledger: exactly one row after two calls" "$(rows "$NMAIN")" "1"
 
 # --- Degraded environments: no git, no jq (writer must stay silent + exit 0) ---
 use_wt feat/degraded DEG1; GMAIN="$WT_MAIN"; GWT="$WT_WT"
-mkdir -p "$GMAIN/.auto-task"; : > "$GMAIN/.auto-task/outcomes.jsonl"
+mkdir -p "$GMAIN/.crusher"; : > "$GMAIN/.crusher/outcomes.jsonl"
 STUBBIN="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$STUBBIN"
 # Everything the hook may legitimately need EXCEPT the tool under test. `bash` is
 # deliberately NOT stubbed in — it is invoked by absolute path below, so the stub
@@ -967,14 +967,14 @@ expect_has "no jq: reader explains why"       "$OUTRJ" "jq is not installed"
 # The critical honesty property: printf reports success on a torn write, so if the
 # sentinel were stamped unconditionally the run's telemetry would be lost forever.
 use_wt feat/retry RETRY1; RMAIN="$WT_MAIN"; RWT="$WT_WT"
-RSD="$RWT/.auto-task/feat/retry"
-mkdir -p "$RMAIN/.auto-task"; : > "$RMAIN/.auto-task/outcomes.jsonl"
-chmod 444 "$RMAIN/.auto-task/outcomes.jsonl"
+RSD="$RWT/.crusher/feat/retry"
+mkdir -p "$RMAIN/.crusher"; : > "$RMAIN/.crusher/outcomes.jsonl"
+chmod 444 "$RMAIN/.crusher/outcomes.jsonl"
 expect "failed append: hook still exits 0" \
   "$(printf '{"cwd":"%s"}' "$RWT" | CLAUDE_PROJECT_DIR="$RMAIN" bash "$REC"; echo $?)" "0"
 expect "failed append: sentinel NOT written (stays retryable)" \
   "$([ -f "$RSD/.outcome-recorded" ] && echo yes || echo no)" "no"
-chmod 644 "$RMAIN/.auto-task/outcomes.jsonl"
+chmod 644 "$RMAIN/.crusher/outcomes.jsonl"
 expect "failed append: retry now records the row" \
   "$(printf '{"cwd":"%s"}' "$RWT" | CLAUDE_PROJECT_DIR="$RMAIN" bash "$REC" >/dev/null; rows "$RMAIN")" "1"
 expect "failed append: retry stamps the sentinel" \
@@ -982,10 +982,10 @@ expect "failed append: retry stamps the sentinel" \
 
 # --- AC14b: the reader COUNTS and REPORTS unparseable rows ---------------------
 use_wt feat/torn TORN1; TMAIN="$WT_MAIN"; TWT="$WT_WT"
-mkdir -p "$TMAIN/.auto-task"
+mkdir -p "$TMAIN/.crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/ok","base":"OK1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":30,"fix_iterations":0,"review_iterations":1,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
-  printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n'; } > "$TMAIN/.auto-task/outcomes.jsonl"
-rm -rf "$TWT/.auto-task"   # isolate: only the ledger is in play
+  printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n'; } > "$TMAIN/.crusher/outcomes.jsonl"
+rm -rf "$TWT/.crusher"   # isolate: only the ledger is in play
 OUTT="$(cd "$TMAIN" && CLAUDE_PROJECT_DIR="$TMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "torn row: reader exits 0"                    "$OUTT" "EXIT=0"
 expect_has "torn row: skip is reported, not silent"      "$OUTT" "1 unparseable ledger row(s) skipped"
@@ -998,9 +998,9 @@ expect_has "torn row: the valid run is still counted"    "$OUTT" "1 runs on reco
 # is empty and tell the user to go complete a run — that is the silent data loss this
 # notice exists to prevent, in its most misleading form.
 use_wt feat/alltorn ALLTORN1; AMAIN="$WT_MAIN"; AWT="$WT_WT"
-rm -rf "$AWT/.auto-task"
-mkdir -p "$AMAIN/.auto-task"
-printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n' > "$AMAIN/.auto-task/outcomes.jsonl"
+rm -rf "$AWT/.crusher"
+mkdir -p "$AMAIN/.crusher"
+printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n' > "$AMAIN/.crusher/outcomes.jsonl"
 OUTA="$(cd "$AMAIN" && CLAUDE_PROJECT_DIR="$AMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "all-torn: reader exits 0"                  "$OUTA" "EXIT=0"
 expect_has "all-torn: the skip is still reported"      "$OUTA" "1 unparseable ledger row(s) skipped"
@@ -1018,19 +1018,19 @@ fi
 NR="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$NR"
 ( cd "$NR" && git init -q && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
 OUTNR="$(cd "$NR" && CLAUDE_PROJECT_DIR="$NR" bash "$STATS" 2>&1; echo "EXIT=$?")"
-expect_has "no .auto-task anywhere: nothing-to-report message" "$OUTNR" "nothing to report"
-expect_has "no .auto-task anywhere: exit 0"                    "$OUTNR" "EXIT=0"
+expect_has "no .crusher anywhere: nothing-to-report message" "$OUTNR" "nothing to report"
+expect_has "no .crusher anywhere: exit 0"                    "$OUTNR" "EXIT=0"
 
 # --- A ledger with NO trailing newline must not glue rows together -------------
 # `jq empty` accepts a STREAM, so a glued `{…}{…}` line passes per-line validation:
 # the previously-valid row is destroyed, the skipped-row counter stays 0, and the
 # headline (`wc -l`) disagrees with the `jq -s` aggregation. The documented stray-
-# ledger migration (`cat <worktree>/… >> .auto-task/outcomes.jsonl`) produces exactly
+# ledger migration (`cat <worktree>/… >> .crusher/outcomes.jsonl`) produces exactly
 # this shape whenever the source lacks a trailing newline.
 use_wt feat/nonl NONL1; NLMAIN="$WT_MAIN"; NLWT="$WT_WT"
-mkdir -p "$NLMAIN/.auto-task"
+mkdir -p "$NLMAIN/.crusher"
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/old","base":"OLD","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}' \
-  > "$NLMAIN/.auto-task/outcomes.jsonl"    # deliberately NO trailing newline
+  > "$NLMAIN/.crusher/outcomes.jsonl"    # deliberately NO trailing newline
 printf '{"cwd":"%s"}' "$NLWT" | CLAUDE_PROJECT_DIR="$NLMAIN" bash "$REC" >/dev/null 2>&1
 expect "no-trailing-newline: two separate rows, not one glued" "$(rows "$NLMAIN")" "2"
 count_multi(){ # lines that are not EXACTLY one JSON value
@@ -1043,9 +1043,9 @@ count_multi(){ # lines that are not EXACTLY one JSON value
   echo "$bad"
 }
 expect "no-trailing-newline: no glued/multi-value line exists" \
-  "$(count_multi "$NLMAIN/.auto-task/outcomes.jsonl")" "0"
+  "$(count_multi "$NLMAIN/.crusher/outcomes.jsonl")" "0"
 expect "no-trailing-newline: the pre-existing row survived" \
-  "$(jq -r '.branch' < "$NLMAIN/.auto-task/outcomes.jsonl" | grep -cxF 'feat/old')" "1"
+  "$(jq -r '.branch' < "$NLMAIN/.crusher/outcomes.jsonl" | grep -cxF 'feat/old')" "1"
 OUTNL="$(cd "$NLMAIN" && CLAUDE_PROJECT_DIR="$NLMAIN" bash "$STATS" 2>&1)"
 expect_has "no-trailing-newline: headline counts both runs" "$OUTNL" "2 runs on record — 2 done"
 expect "no-trailing-newline: no spurious skipped-row notice" \
@@ -1053,11 +1053,11 @@ expect "no-trailing-newline: no spurious skipped-row notice" \
 
 # --- A ledger that ALREADY contains a glued line must be reported, not swallowed --
 use_wt feat/glued GLUED1; GMAIN2="$WT_MAIN"; GWT2="$WT_WT"
-rm -rf "$GWT2/.auto-task"
-mkdir -p "$GMAIN2/.auto-task"
+rm -rf "$GWT2/.crusher"
+mkdir -p "$GMAIN2/.crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/a","base":"A","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}'
   printf '{"at":"2026-05-02T10:00:00Z","branch":"feat/b","base":"B","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } \
-  > "$GMAIN2/.auto-task/outcomes.jsonl"    # two values on ONE line
+  > "$GMAIN2/.crusher/outcomes.jsonl"    # two values on ONE line
 OUTG2="$(cd "$GMAIN2" && CLAUDE_PROJECT_DIR="$GMAIN2" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "glued line: reader exits 0"                   "$OUTG2" "EXIT=0"
 expect_has "glued line: reported as unparseable"          "$OUTG2" "1 unparseable ledger row(s) skipped"
@@ -1077,19 +1077,19 @@ write_live(){ # write_live <dir> <phase> <at>
  "history":[{"phase":"$2","result":"ok","at":"$3"}],"gates":{},"followups":[]}
 EOF
 }
-write_live "$FMAIN/.auto-task/feat/fresh" execute "$OLDI"        # stale at main
-write_live "$FWT/.auto-task/feat/fresh"   review  "$(now_iso)"   # live in worktree
+write_live "$FMAIN/.crusher/feat/fresh" execute "$OLDI"        # stale at main
+write_live "$FWT/.crusher/feat/fresh"   review  "$(now_iso)"   # live in worktree
 OUTF1="$(cd "$FMAIN" && CLAUDE_PROJECT_DIR="$FMAIN" bash "$STATS" 2>&1)"
 expect_has "freshness: live-in-worktree beats stale-at-main" \
   "$OUTF1" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
-write_live "$FMAIN/.auto-task/feat/fresh" review  "$(now_iso)"   # now reversed
-write_live "$FWT/.auto-task/feat/fresh"   execute "$OLDI"
+write_live "$FMAIN/.crusher/feat/fresh" review  "$(now_iso)"   # now reversed
+write_live "$FWT/.crusher/feat/fresh"   execute "$OLDI"
 OUTF2="$(cd "$FMAIN" && CLAUDE_PROJECT_DIR="$FMAIN" bash "$STATS" 2>&1)"
 expect_has "freshness: verdict is identical with the roots reversed" \
   "$OUTF2" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
 # And a genuinely stale run (every sighting old) must still report as stalled.
-write_live "$FMAIN/.auto-task/feat/fresh" execute "$OLDI"
-write_live "$FWT/.auto-task/feat/fresh"   execute "$OLDI"
+write_live "$FMAIN/.crusher/feat/fresh" execute "$OLDI"
+write_live "$FWT/.crusher/feat/fresh"   execute "$OLDI"
 OUTF3="$(cd "$FMAIN" && CLAUDE_PROJECT_DIR="$FMAIN" bash "$STATS" 2>&1)"
 expect_has "freshness: an all-stale run is still stalled" \
   "$OUTF3" "1 runs on record — 0 done, 1 stalled, 0 in-flight"
@@ -1102,11 +1102,11 @@ expect_has "freshness: an all-stale run is still stalled" \
 # model-written summary into a real newline, splitting one record into two — the
 # continuation is then counted as an extra run.
 use_wt feat/fieldint FI1; QMAIN="$WT_MAIN"; QWT="$WT_WT"
-rm -rf "$QWT/.auto-task"
+rm -rf "$QWT/.crusher"
 NOWQ="$(now_iso)"
-mkdir -p "$QMAIN/.auto-task/feat/nobase2"
+mkdir -p "$QMAIN/.crusher/feat/nobase2"
 # No `base` at all -> an empty field in the middle of the record.
-cat > "$QMAIN/.auto-task/feat/nobase2/STATE.json" <<EOF
+cat > "$QMAIN/.crusher/feat/nobase2/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/nobase2",
  "effort":{"tier":"light","history":[]},"iteration":{"review":1,"fix":0},
  "history":[{"phase":"review","result":"ok","at":"$NOWQ"}],"gates":{},"followups":[]}
@@ -1115,9 +1115,9 @@ OUTQ1="$(cd "$QMAIN" && CLAUDE_PROJECT_DIR="$QMAIN" bash "$STATS" 2>&1)"
 expect_has "field integrity: a run with no base is in-flight, not stalled" \
   "$OUTQ1" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
 # A summary containing an escaped newline and tab -> must stay ONE record.
-rm -rf "$QMAIN/.auto-task/feat/nobase2"
-mkdir -p "$QMAIN/.auto-task/feat/multiline"
-cat > "$QMAIN/.auto-task/feat/multiline/STATE.json" <<EOF
+rm -rf "$QMAIN/.crusher/feat/nobase2"
+mkdir -p "$QMAIN/.crusher/feat/multiline"
+cat > "$QMAIN/.crusher/feat/multiline/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/multiline","base":"ML1",
  "effort":{"tier":"light","history":[]},"iteration":{"review":1,"fix":0},
  "history":[{"phase":"review","result":"ok","summary":"first line\\nsecond line\\twith tab","at":"$NOWQ"}],
@@ -1127,7 +1127,7 @@ OUTQ2="$(cd "$QMAIN" && CLAUDE_PROJECT_DIR="$QMAIN" bash "$STATS" 2>&1)"
 expect_has "field integrity: a multi-line summary yields exactly one run" \
   "$OUTQ2" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
 # Same, but stale, so it reaches the stalled list where the summary is printed.
-cat > "$QMAIN/.auto-task/feat/multiline/STATE.json" <<EOF
+cat > "$QMAIN/.crusher/feat/multiline/STATE.json" <<EOF
 {"phase":"execute","approved":true,"branch":"feat/multiline","base":"ML1",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"execute","result":"ok","summary":"first line\\nsecond line","at":"$(days_ago 30)"}],
@@ -1176,8 +1176,8 @@ expect "harness: accumulator is newline-delimited, not space" \
 # rather than one metric. Measured on a real 9-run clone: all quality rates read
 # `n=0 (no data)`, the By-tier table printed empty, Gate-B coverage `0/0`.
 use_wt feat/fpac FPAC1; PMAIN2="$WT_MAIN"; PWT2="$WT_WT"
-rm -rf "$PWT2/.auto-task"
-mkdir -p "$PMAIN2/.auto-task"
+rm -rf "$PWT2/.crusher"
+mkdir -p "$PMAIN2/.crusher"
 mk_done_row(){ # mk_done_row <dir> <branch> <base> <first_pass_ac literal>
   mkdir -p "$1"
   cat > "$1/STATE.json" <<EOF
@@ -1190,9 +1190,9 @@ mk_done_row(){ # mk_done_row <dir> <branch> <base> <first_pass_ac literal>
  "followups":[]}
 EOF
 }
-mk_done_row "$PMAIN2/.auto-task/feat/num"  feat/num  N1 '0.9'
-mk_done_row "$PMAIN2/.auto-task/feat/str"  feat/str  S1 '"6/6 self-verify ACs green on the first pass"'
-mk_done_row "$PMAIN2/.auto-task/feat/bool" feat/bool B1 'false'
+mk_done_row "$PMAIN2/.crusher/feat/num"  feat/num  N1 '0.9'
+mk_done_row "$PMAIN2/.crusher/feat/str"  feat/str  S1 '"6/6 self-verify ACs green on the first pass"'
+mk_done_row "$PMAIN2/.crusher/feat/bool" feat/bool B1 'false'
 OUTFP="$(cd "$PMAIN2" && CLAUDE_PROJECT_DIR="$PMAIN2" bash "$STATS" 2>&1)"
 expect_has "mixed first_pass_ac: all three runs counted"      "$OUTFP" "3 runs on record — 3 done"
 # The load-bearing part: the aggregate sections must carry REAL numbers, not blanks.
@@ -1208,8 +1208,8 @@ expect_has "mixed first_pass_ac: mean over the numeric row only" "$OUTFP" "First
 # NOT exclude a string (jq sorts strings after numbers, so "40" > 0 is true and the
 # value flows straight into the division). One fatal error blanks the whole report, so
 # this fixture makes EVERY numeric field a string at once and demands a real report.
-mkdir -p "$PMAIN2/.auto-task/feat/allstr"
-cat > "$PMAIN2/.auto-task/feat/allstr/STATE.json" <<'EOF'
+mkdir -p "$PMAIN2/.crusher/feat/allstr"
+cat > "$PMAIN2/.crusher/feat/allstr/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/allstr","base":"AS1","pr_url":null,"description":"d",
  "effort":{"tier":"standard","history":[]},
  "iteration":{"review":"two","fix":"one"},
@@ -1234,11 +1234,11 @@ expect_has "all-string fields: Gate B coverage still real"    "$OUTAS" "ran on 4
 expect "all-string fields: no bogus duration ratio" \
   "$(printf '%s' "$OUTAS" | grep -c 'time:.*actual/est')" "0"
 # And the writer must produce a row whose numeric fields are numbers or null.
-mkdir -p "$PMAIN2/.auto-task" && : > "$PMAIN2/.auto-task/outcomes.jsonl"
+mkdir -p "$PMAIN2/.crusher" && : > "$PMAIN2/.crusher/outcomes.jsonl"
 ( cd "$PMAIN2" && git checkout -q -b feat/allstr 2>/dev/null || true )
 printf '{"cwd":"%s"}' "$PMAIN2" | CLAUDE_PROJECT_DIR="$PMAIN2" bash "$REC" >/dev/null 2>&1
 if [ "$(rows "$PMAIN2")" = "1" ]; then
-  BADT="$(head -1 "$PMAIN2/.auto-task/outcomes.jsonl" | jq -r '
+  BADT="$(head -1 "$PMAIN2/.crusher/outcomes.jsonl" | jq -r '
     [ .fix_iterations, .review_iterations, .defects_early, .defects_late, .diff_loc,
       .est_duration_min, .est_tokens, .act_tokens, .act_tokens_output, .first_pass_ac ]
     | map(select(. != null and (type != "number"))) | length')"
@@ -1252,8 +1252,8 @@ fi
 # guard layers — so a numeric effort.tier rendered the whole section as headers with no
 # rows, losing the well-formed rows too, with no skip counter touched.
 use_wt feat/tiertype TT1; YMAIN="$WT_MAIN"; YWT="$WT_WT"
-rm -rf "$YWT/.auto-task"
-mkdir -p "$YMAIN/.auto-task"
+rm -rf "$YWT/.crusher"
+mkdir -p "$YMAIN/.crusher"
 mk_tier_row(){ # mk_tier_row <dir> <branch> <base> <tier literal>
   mkdir -p "$1"
   cat > "$1/STATE.json" <<EOF
@@ -1266,9 +1266,9 @@ mk_tier_row(){ # mk_tier_row <dir> <branch> <base> <tier literal>
  "followups":[]}
 EOF
 }
-mk_tier_row "$YMAIN/.auto-task/feat/goodtier" feat/goodtier GT1 '"standard"'
-mk_tier_row "$YMAIN/.auto-task/feat/numtier"  feat/numtier  NT1 '7'
-mk_tier_row "$YMAIN/.auto-task/feat/booltier" feat/booltier BT2 'true'
+mk_tier_row "$YMAIN/.crusher/feat/goodtier" feat/goodtier GT1 '"standard"'
+mk_tier_row "$YMAIN/.crusher/feat/numtier"  feat/numtier  NT1 '7'
+mk_tier_row "$YMAIN/.crusher/feat/booltier" feat/booltier BT2 'true'
 OUTTT="$(cd "$YMAIN" && CLAUDE_PROJECT_DIR="$YMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "non-string tier: reader exits 0"                 "$OUTTT" "EXIT=0"
 expect_has "non-string tier: all three runs counted"         "$OUTTT" "3 runs on record — 3 done"
@@ -1282,9 +1282,9 @@ expect "non-string tier: By-tier table is not empty" \
 # the shape — the counter printed, then "no live runs are on disk / complete a run to
 # populate it" denied it, telling the maintainer to redo a run that had completed.
 use_wt feat/contra CT1; CMAIN2="$WT_MAIN"; CWT2="$WT_WT"
-rm -rf "$CWT2/.auto-task"
-mkdir -p "$CMAIN2/.auto-task/feat/broken"; : > "$CMAIN2/.auto-task/outcomes.jsonl"
-cat > "$CMAIN2/.auto-task/feat/broken/STATE.json" <<'EOF'
+rm -rf "$CWT2/.crusher"
+mkdir -p "$CMAIN2/.crusher/feat/broken"; : > "$CMAIN2/.crusher/outcomes.jsonl"
+cat > "$CMAIN2/.crusher/feat/broken/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/broken","base":"BRK1","pr_url":null,
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":"this should be an array","gates":{},"followups":[]}
@@ -1303,14 +1303,14 @@ fi
 # The skipped file must be NAMED — "inspect the file named by the skip count" names none.
 expect "skip contradiction: the skipped file is named" \
   "$(printf '%s' "$OUTCT" | grep -c 'feat/broken/STATE.json')" "1"
-if printf '%s' "$OUTCT" | grep -qE 'no live runs are on disk|Complete an /auto-task run to populate it'; then
+if printf '%s' "$OUTCT" | grep -qE 'no live runs are on disk|Complete an /crusher run to populate it'; then
   FAIL=$((FAIL+1)); printf '  FAIL  %-56s (denies the skip it just reported)\n' "skip contradiction: no denial"
 else
   PASS=$((PASS+1)); printf '  PASS  %-56s (found)\n' "skip contradiction: no denial"
 fi
 # An UNPARSEABLE state file must be counted too, not dropped in silence.
 printf '{"phase":"done","approved":true,"branch":"feat/trunc","base":"TR1","effort":{"tier":"lig' \
-  > "$CMAIN2/.auto-task/feat/broken/STATE.json"
+  > "$CMAIN2/.crusher/feat/broken/STATE.json"
 OUTTR="$(cd "$CMAIN2" && CLAUDE_PROJECT_DIR="$CMAIN2" bash "$STATS" 2>&1)"
 expect_has "truncated state file: counted, not silently dropped" "$OUTTR" "live STATE.json file(s) skipped"
 
@@ -1318,20 +1318,20 @@ expect_has "truncated state file: counted, not silently dropped" "$OUTTR" "live 
 # The two things are independent: the opt-in state is worth reporting regardless of any
 # skip. An if/elif chain let a non-zero skip count hide the only actionable line in this
 # whole path — `touch <canonical path>` — from a clone that had never opted in.
-rm -f "$CMAIN2/.auto-task/outcomes.jsonl"
+rm -f "$CMAIN2/.crusher/outcomes.jsonl"
 OUTSH="$(cd "$CMAIN2" && CLAUDE_PROJECT_DIR="$CMAIN2" bash "$STATS" 2>&1)"
 expect_has "skip + no ledger: the skip is still reported" "$OUTSH" "live STATE.json file(s) skipped"
 expect_has "skip + no ledger: the opt-in hint is NOT shadowed" "$OUTSH" "Opt in with:  touch"
 expect "skip + no ledger: the hint names the canonical path" \
-  "$(printf '%s' "$OUTSH" | grep -c "$CMAIN2/.auto-task/outcomes.jsonl")" "1"
+  "$(printf '%s' "$OUTSH" | grep -c "$CMAIN2/.crusher/outcomes.jsonl")" "1"
 
 # --- The NORMAL report path must also name its skipped files ----------------------
 # There are two copies of the naming block: the total==0 one and the normal-report one.
 # Only the first was pinned, because every skip fixture so far had total==0. This one has
 # a real counted run ALONGSIDE a broken file, so the normal report is what renders.
 use_wt feat/namenorm NN1; NN_MAIN="$WT_MAIN"; NN_WT="$WT_WT"
-mkdir -p "$NN_MAIN/.auto-task/feat/alsobroken"
-cat > "$NN_MAIN/.auto-task/feat/alsobroken/STATE.json" <<'EOF'
+mkdir -p "$NN_MAIN/.crusher/feat/alsobroken"
+cat > "$NN_MAIN/.crusher/feat/alsobroken/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/alsobroken","base":"AB1","pr_url":null,
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":"this should be an array","gates":{},"followups":[]}
@@ -1347,10 +1347,10 @@ expect "normal report: the skipped file is NAMED here too" \
 # grep parses the key as an option, is left with no file operand, and reads the ENCLOSING
 # LOOP's stdin — swallowing every remaining ledger row with no counter touched.
 use_wt feat/dashkey DK1; DK_MAIN="$WT_MAIN"; DK_WT="$WT_WT"
-rm -rf "$DK_WT/.auto-task"
-mkdir -p "$DK_MAIN/.auto-task"
+rm -rf "$DK_WT/.crusher"
+mkdir -p "$DK_MAIN/.crusher"
 emit_dash(){ printf '{"at":"2026-05-0%sT10:00:00Z","branch":"%s","base":"D%s","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$1" "$2" "$1"; }
-{ emit_dash 1 '-x'; emit_dash 2 'feat/second'; emit_dash 3 'feat/third'; } > "$DK_MAIN/.auto-task/outcomes.jsonl"
+{ emit_dash 1 '-x'; emit_dash 2 'feat/second'; emit_dash 3 'feat/third'; } > "$DK_MAIN/.crusher/outcomes.jsonl"
 OUTDK="$(cd "$DK_MAIN" && CLAUDE_PROJECT_DIR="$DK_MAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "dash branch: reader exits 0"                        "$OUTDK" "EXIT=0"
 expect_has "dash branch: all three rows survive the dedup scan" "$OUTDK" "3 runs on record — 3 done"
@@ -1359,7 +1359,7 @@ expect_has "dash branch: all three rows survive the dedup scan" "$OUTDK" "3 runs
 # duplicated row is counted twice. (On a grep that parses the options and then finds no
 # file operand, the same missing `--` makes it read the enclosing loop's stdin instead —
 # same root cause, worse symptom. `--` is correct on both.)
-{ emit_dash 1 '-x'; emit_dash 1 '-x'; } > "$DK_MAIN/.auto-task/outcomes.jsonl"
+{ emit_dash 1 '-x'; emit_dash 1 '-x'; } > "$DK_MAIN/.crusher/outcomes.jsonl"
 OUTDK2="$(cd "$DK_MAIN" && CLAUDE_PROJECT_DIR="$DK_MAIN" bash "$STATS" 2>&1)"
 expect_has "dash branch: a duplicated '-'-leading key still dedups to one run" \
   "$OUTDK2" "1 runs on record — 1 done"
@@ -1368,10 +1368,10 @@ expect_has "dash branch: a duplicated '-'-leading key still dedups to one run" \
 # unpinned even though the code change landed at both. Same run sighted under two roots:
 # without `--` the cross-root dedup is dead and it counts twice.
 use_wt chore/dashlive DL1; DL_MAIN="$WT_MAIN"; DL_WT="$WT_WT"
-rm -rf "$DL_WT/.auto-task"
+rm -rf "$DL_WT/.crusher"
 for _r in "$DL_MAIN" "$DL_WT"; do
-  mkdir -p "$_r/.auto-task/-x"
-  cat > "$_r/.auto-task/-x/STATE.json" <<'EOF'
+  mkdir -p "$_r/.crusher/-x"
+  cat > "$_r/.crusher/-x/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"-x","base":"DX1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1389,11 +1389,11 @@ expect_has "dash branch: a '-'-leading LIVE run at two roots dedups to one" \
 # This seeds such a row directly (every arithmetic field a string) and demands a real
 # report; without the agg guards the whole thing blanks.
 use_wt feat/legacyrow LR1; LMAIN2="$WT_MAIN"; LWT2="$WT_WT"
-rm -rf "$LWT2/.auto-task"
-mkdir -p "$LMAIN2/.auto-task"
+rm -rf "$LWT2/.crusher"
+mkdir -p "$LMAIN2/.crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/good","base":"G1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":2,"defects_late":0,"defects_early":3,"flaky":false,"tests_added":true,"duration_min":30,"est_duration_min":40,"act_duration_min":52,"est_tokens":900000,"act_tokens_output":1000000,"est_tokens_scale":"output","first_pass_ac":0.9,"diff_loc":12,"fix_iterations":1,"review_iterations":2,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
   printf '{"at":"2026-05-02T10:00:00Z","branch":"feat/legacy","base":"L1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":"two","defects_late":"none","defects_early":"several","flaky":false,"tests_added":true,"duration_min":"30","est_duration_min":"40","act_duration_min":"52","est_tokens":"900000","act_tokens_output":"1000000","est_tokens_scale":"output","first_pass_ac":"most","diff_loc":"12","fix_iterations":"one","review_iterations":"two","escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } \
-  > "$LMAIN2/.auto-task/outcomes.jsonl"
+  > "$LMAIN2/.crusher/outcomes.jsonl"
 OUTLR="$(cd "$LMAIN2" && CLAUDE_PROJECT_DIR="$LMAIN2" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "legacy ledger row: reader exits 0"                 "$OUTLR" "EXIT=0"
 expect_has "legacy ledger row: both rows counted"              "$OUTLR" "2 runs on record — 2 done"
@@ -1424,8 +1424,8 @@ expect "legacy ledger row: the token ratio is a real multiplier" \
 # R11 was written to close. Driven here by PATH-shadowing `grep` so `-qxF` reports
 # not-found while the real append succeeds.
 use_wt feat/g2absent G2A; QA_MAIN="$WT_MAIN"; QA_WT="$WT_WT"
-QA_SD="$QA_WT/.auto-task/feat/g2absent"
-mkdir -p "$QA_MAIN/.auto-task"; : > "$QA_MAIN/.auto-task/outcomes.jsonl"
+QA_SD="$QA_WT/.crusher/feat/g2absent"
+mkdir -p "$QA_MAIN/.crusher"; : > "$QA_MAIN/.crusher/outcomes.jsonl"
 QA_BIN="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$QA_BIN"
 REAL_GREP="$(command -v grep)"
 cat > "$QA_BIN/grep" <<EOS
@@ -1447,7 +1447,7 @@ expect "guard 2 absent: retry stamps the sentinel"        "$(cat "$QA_SD/.outcom
 # The live-state fixtures cannot pin these: the READER's DERIVE coercion neutralises a
 # bad type before the report is reached, so only the written row proves the writer half.
 use_wt feat/wstr WS1; WS_MAIN="$WT_MAIN"; WS_WT="$WT_WT"
-WS_SD="$WS_WT/.auto-task/feat/wstr"
+WS_SD="$WS_WT/.crusher/feat/wstr"
 cat > "$WS_SD/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/wstr","base":"WS1","pr_url":null,
  "description":{"not":"a string"},
@@ -1455,10 +1455,10 @@ cat > "$WS_SD/STATE.json" <<'EOF'
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
  "gates":{"gate_b":{"passed":false,"skipped_reason":["not","a","string"]}},"followups":[]}
 EOF
-mkdir -p "$WS_MAIN/.auto-task"; : > "$WS_MAIN/.auto-task/outcomes.jsonl"
+mkdir -p "$WS_MAIN/.crusher"; : > "$WS_MAIN/.crusher/outcomes.jsonl"
 printf '{"cwd":"%s"}' "$WS_WT" | CLAUDE_PROJECT_DIR="$WS_MAIN" bash "$REC" >/dev/null 2>&1
 expect "writer str0: a row was written despite non-string fields" "$(rows "$WS_MAIN")" "1"
-WSROW="$(head -1 "$WS_MAIN/.auto-task/outcomes.jsonl" 2>/dev/null || echo '{}')"
+WSROW="$(head -1 "$WS_MAIN/.crusher/outcomes.jsonl" 2>/dev/null || echo '{}')"
 expect "writer str0: task is a string"    "$(printf '%s' "$WSROW" | jq -r '.task | type')"    "string"
 expect "writer str0: tier is a string"    "$(printf '%s' "$WSROW" | jq -r '.tier | type')"    "string"
 expect "writer str0: tier_initial is a string" "$(printf '%s' "$WSROW" | jq -r '.tier_initial | type')" "string"
@@ -1469,9 +1469,9 @@ expect "writer str0: gate_b is a string"  "$(printf '%s' "$WSROW" | jq -r '.gate
 # DERIVE first), so it needs a seeded row — and a whitespace-bearing one, because the
 # column read must not split on it.
 use_wt feat/rdstr RS1; RS_MAIN="$WT_MAIN"; RS_WT="$WT_WT"
-rm -rf "$RS_WT/.auto-task"
-mkdir -p "$RS_MAIN/.auto-task/feat/rdgate"
-cat > "$RS_MAIN/.auto-task/feat/rdgate/STATE.json" <<'EOF'
+rm -rf "$RS_WT/.crusher"
+mkdir -p "$RS_MAIN/.crusher/feat/rdgate"
+cat > "$RS_MAIN/.crusher/feat/rdgate/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/rdgate","base":"RG1","pr_url":null,"description":"d",
  "effort":{"tier":"standard","history":[]},"iteration":{"review":1,"fix":1},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1492,17 +1492,17 @@ expect_has "reader str0: reader exits 0"                                      "$
 # load-bearing for a tier containing WHITESPACE. And the oracle must be anchored to the
 # FRONT of the row: a whitespace split shifts fields in from the left, so a window measured
 # from NF is identical either way and cannot fail.
-rm -rf "$RS_MAIN/.auto-task/feat/rdgate"
+rm -rf "$RS_MAIN/.crusher/feat/rdgate"
 # (i) a NUMBER tier — pins the type guard (without it the whole table renders empty).
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/nt","base":"NT9","plugin_version":"0.28.0","terminal_state":"done","tier":5,"gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":3,"review_iterations":4,"checks_run":1,"checks_failed":0,"pr_url":null}\n' \
-  > "$RS_MAIN/.auto-task/outcomes.jsonl"
+  > "$RS_MAIN/.crusher/outcomes.jsonl"
 OUTNT="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 expect_has "report tier guard: a numeric tier still counts as a run" "$OUTNT" "1 runs on record — 1 done"
 expect "report tier guard: a numeric tier still renders a By-tier ROW" \
   "$(printf '%s' "$OUTNT" | awk '/^By tier/{f=1;next} /^$/{f=0} f&&!/^  tier/{c++} END{print c+0}')" "1"
 # (ii) a WHITESPACE-bearing tier — pins the \037 read. Oracle anchored to the FRONT.
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/lt","base":"LT1","plugin_version":"0.28.0","terminal_state":"done","tier":"std heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":3,"review_iterations":4,"checks_run":1,"checks_failed":0,"pr_url":null}\n' \
-  > "$RS_MAIN/.auto-task/outcomes.jsonl"
+  > "$RS_MAIN/.crusher/outcomes.jsonl"
 OUTLT="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 expect_has "report tier guard: the By-tier row renders at all" "$OUTLT" "1 runs on record — 1 done"
 LTROW="$(printf '%s' "$OUTLT" | awk '/^By tier/{f=1;next} /^$/{f=0} f&&!/^  tier/{print; exit}')"
@@ -1513,7 +1513,7 @@ expect "column read: #done is #done, not a fragment of the tier" \
 
 # --- median must not be poisoned by a string iteration count ---------------------
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/mn","base":"MN1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":"three","review_iterations":"four","checks_run":1,"checks_failed":0,"pr_url":null}\n' \
-  > "$RS_MAIN/.auto-task/outcomes.jsonl"
+  > "$RS_MAIN/.crusher/outcomes.jsonl"
 OUTMN="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 MNROW="$(printf '%s' "$OUTMN" | awk '/^By tier/{f=1;next} /^$/{f=0} f&&!/^  tier/{print; exit}')"
 expect "median n0: a string iteration count reads as 0, not as the string" \
@@ -1525,7 +1525,7 @@ expect "median n0: a string iteration count reads as 0, not as the string" \
 # notice than a blank.
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/p1","base":"P1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":1,"review_iterations":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
   printf '{"at":"2026-05-02T10:00:00Z","branch":"feat/p2","base":"P2","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":"none","defects_early":1,"flaky":false,"tests_added":true,"escalations":"none","fix_iterations":1,"review_iterations":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } \
-  > "$RS_MAIN/.auto-task/outcomes.jsonl"
+  > "$RS_MAIN/.crusher/outcomes.jsonl"
 OUTPOS="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 expect_has "pos predicate: both rows counted"                    "$OUTPOS" "2 runs on record — 2 done"
 expect_has "pos predicate: a string defect count is NOT a defect" "$OUTPOS" "Late-defect rate       0%"
@@ -1534,7 +1534,7 @@ expect_has "pos predicate: a string escalation is NOT an escalation" "$OUTPOS" "
 # two are the PER-VERSION late rate (which feeds regression.flags, so a malformed row there
 # fabricates a regression alarm — worse than a wrong headline) and the By-tier `escalated`
 # column. Both need ≥2 versions × ≥10 rows to become visible, so build that population.
-POSV="$RS_MAIN/.auto-task/outcomes.jsonl"; : > "$POSV"
+POSV="$RS_MAIN/.crusher/outcomes.jsonl"; : > "$POSV"
 emit_pos(){ # emit_pos <version> <n> <defects_late literal> <escalations literal>
   local v="$1" n="$2" dl="$3" es="$4" i=1
   while [ "$i" -le "$n" ]; do
@@ -1566,16 +1566,16 @@ expect "pos per-version: the By-tier escalated column is 0%" \
 # real runs on multi-segment branches; a `! -path` exclusion dropped every run in a clone
 # living under a dir named artifacts/recon/fixes).
 use_wt feat/depth DP1; DP_MAIN="$WT_MAIN"; DP_WT="$WT_WT"
-mkdir -p "$DP_WT/.auto-task/feat/depth/artifacts/snapshot"
+mkdir -p "$DP_WT/.crusher/feat/depth/artifacts/snapshot"
 sed 's/"base":"DP1"/"base":"DP2"/; s|"branch":"feat/depth"|"branch":"feat/snap"|' \
-  "$DP_WT/.auto-task/feat/depth/STATE.json" > "$DP_WT/.auto-task/feat/depth/artifacts/snapshot/STATE.json"
+  "$DP_WT/.crusher/feat/depth/STATE.json" > "$DP_WT/.crusher/feat/depth/artifacts/snapshot/STATE.json"
 OUTDP="$(cd "$DP_MAIN" && CLAUDE_PROJECT_DIR="$DP_MAIN" bash "$STATS" 2>&1)"
 expect_has "sub-folder filter: the artifact snapshot is not a phantom run" "$OUTDP" "1 runs on record — 1 done"
 # recon/ and fixes/ are NOT special-cased anywhere — they are excluded for exactly the same
 # reason as any other sub-folder: their path is below the branch's own folder.
-mkdir -p "$DP_WT/.auto-task/feat/depth/recon" "$DP_WT/.auto-task/feat/depth/fixes"
-sed 's/"base":"DP1"/"base":"DP3"/' "$DP_WT/.auto-task/feat/depth/STATE.json" > "$DP_WT/.auto-task/feat/depth/recon/STATE.json"
-sed 's/"base":"DP1"/"base":"DP4"/' "$DP_WT/.auto-task/feat/depth/STATE.json" > "$DP_WT/.auto-task/feat/depth/fixes/STATE.json"
+mkdir -p "$DP_WT/.crusher/feat/depth/recon" "$DP_WT/.crusher/feat/depth/fixes"
+sed 's/"base":"DP1"/"base":"DP3"/' "$DP_WT/.crusher/feat/depth/STATE.json" > "$DP_WT/.crusher/feat/depth/recon/STATE.json"
+sed 's/"base":"DP1"/"base":"DP4"/' "$DP_WT/.crusher/feat/depth/STATE.json" > "$DP_WT/.crusher/feat/depth/fixes/STATE.json"
 OUTDP2="$(cd "$DP_MAIN" && CLAUDE_PROJECT_DIR="$DP_MAIN" bash "$STATS" 2>&1)"
 expect_has "sub-folder filter: recon/ and fixes/ snapshots excluded too" "$OUTDP2" "1 runs on record — 1 done"
 # THE OTHER HALF, and the reason the discriminator is branch-vs-path rather than anything
@@ -1583,10 +1583,10 @@ expect_has "sub-folder filter: recon/ and fixes/ snapshots excluded too" "$OUTDP
 # deeper than a two-segment one. Any depth cap tight enough to exclude <branch>/artifacts/
 # also drops these real runs.
 use_wt feat/deep DEEP1; DE_MAIN="$WT_MAIN"; DE_WT="$WT_WT"
-rm -rf "$DE_WT/.auto-task/feat/deep"
+rm -rf "$DE_WT/.crusher/feat/deep"
 for b in "feature/JIRA-123/foo" "a/b/c/d"; do
-  mkdir -p "$DE_WT/.auto-task/$b"
-  cat > "$DE_WT/.auto-task/$b/STATE.json" <<EOF
+  mkdir -p "$DE_WT/.crusher/$b"
+  cat > "$DE_WT/.crusher/$b/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$b","base":"$(printf '%s' "$b" | tr -d '/-')","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1604,9 +1604,9 @@ expect_has "deep branch names: 3- and 4-segment branches are still counted" \
 # every run in any clone that merely LIVES under a directory called artifacts/recon/fixes.
 for _b in fixes/typo feat/artifacts recon/notes; do
   use_wt "chore/seg-$(printf '%s' "$_b" | tr '/' '-')" "SEG1"; SG_MAIN="$WT_MAIN"; SG_WT="$WT_WT"
-  rm -rf "$SG_WT/.auto-task"
-  mkdir -p "$SG_MAIN/.auto-task/$_b"
-  cat > "$SG_MAIN/.auto-task/$_b/STATE.json" <<EOF
+  rm -rf "$SG_WT/.crusher"
+  mkdir -p "$SG_MAIN/.crusher/$_b"
+  cat > "$SG_MAIN/.crusher/$_b/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$_b","base":"SEGB","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1617,9 +1617,9 @@ EOF
 done
 # And the severe shape: a CLONE whose own path contains such a segment.
 CLOC="$(cd "$(mktemp -d)" && pwd -P)/fixes"; wt_track "$(dirname "$CLOC")"
-mkdir -p "$CLOC/repo/.auto-task/feat/widget"
+mkdir -p "$CLOC/repo/.crusher/feat/widget"
 ( cd "$CLOC/repo" && git init -q && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
-cat > "$CLOC/repo/.auto-task/feat/widget/STATE.json" <<'EOF'
+cat > "$CLOC/repo/.crusher/feat/widget/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/widget","base":"CLW1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1636,24 +1636,24 @@ expect_has "a clone living under a dir named 'fixes' still sees its runs" \
 # .branch) may well be a real completed run, so it must be counted and named rather than
 # vanishing — the same promise skipped_live makes for unreadable and underivable files.
 use_wt chore/mismatch MM1; MM_MAIN="$WT_MAIN"; MM_WT="$WT_WT"
-rm -rf "$MM_WT/.auto-task"
-mkdir -p "$MM_MAIN/.auto-task/feat/real/artifacts/snap"
-cat > "$MM_MAIN/.auto-task/feat/real/STATE.json" <<'EOF'
+rm -rf "$MM_WT/.crusher"
+mkdir -p "$MM_MAIN/.crusher/feat/real/artifacts/snap"
+cat > "$MM_MAIN/.crusher/feat/real/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/real","base":"MMR1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
-sed 's/"base":"MMR1"/"base":"MMR2"/' "$MM_MAIN/.auto-task/feat/real/STATE.json" \
-  > "$MM_MAIN/.auto-task/feat/real/artifacts/snap/STATE.json"
+sed 's/"base":"MMR1"/"base":"MMR2"/' "$MM_MAIN/.crusher/feat/real/STATE.json" \
+  > "$MM_MAIN/.crusher/feat/real/artifacts/snap/STATE.json"
 OUTMM1="$(cd "$MM_MAIN" && CLAUDE_PROJECT_DIR="$MM_MAIN" bash "$STATS" 2>&1)"
 expect_has "snapshot: the real run is counted once"  "$OUTMM1" "1 runs on record — 1 done"
 expect "snapshot: skipped QUIETLY (no skip notice)" \
   "$(printf '%s' "$OUTMM1" | grep -c 'live STATE.json file(s) skipped')" "0"
 # Now a genuine mismatch: the folder says old/name, the file declares new/name.
-rm -rf "$MM_MAIN/.auto-task/feat/real"
-mkdir -p "$MM_MAIN/.auto-task/old/name"
-cat > "$MM_MAIN/.auto-task/old/name/STATE.json" <<'EOF'
+rm -rf "$MM_MAIN/.crusher/feat/real"
+mkdir -p "$MM_MAIN/.crusher/old/name"
+cat > "$MM_MAIN/.crusher/old/name/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"new/name","base":"MMX1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1677,9 +1677,9 @@ expect_has "mismatch: the notice admits the location cause" "$OUTMM2" "not where
 CIP="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$CIP"
 : > "$CIP/casetest"
 if [ -e "$CIP/CASETEST" ]; then
-  mkdir -p "$CIP/repo/.auto-task/feat/a"
+  mkdir -p "$CIP/repo/.crusher/feat/a"
   ( cd "$CIP/repo" && git init -q && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
-  mk_case(){ mkdir -p "$CIP/repo/.auto-task/$1"; cat > "$CIP/repo/.auto-task/$1/STATE.json" <<EOF
+  mk_case(){ mkdir -p "$CIP/repo/.crusher/$1"; cat > "$CIP/repo/.crusher/$1/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$2","base":"$3","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1701,10 +1701,10 @@ fi
 # `jq -s length == 1` alone admits `123`/`null`/`[]`, which would then be counted as a
 # done run and kill the aggregation on the first `.plugin_version` lookup.
 use_wt feat/scalar SCAL1; SMAIN2="$WT_MAIN"; SWT2="$WT_WT"
-rm -rf "$SWT2/.auto-task"
-mkdir -p "$SMAIN2/.auto-task"
+rm -rf "$SWT2/.crusher"
+mkdir -p "$SMAIN2/.crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/ok2","base":"OK2","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
-  printf '123\n'; } > "$SMAIN2/.auto-task/outcomes.jsonl"
+  printf '123\n'; } > "$SMAIN2/.crusher/outcomes.jsonl"
 OUTSC="$(cd "$SMAIN2" && CLAUDE_PROJECT_DIR="$SMAIN2" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "scalar ledger line: exits 0"                  "$OUTSC" "EXIT=0"
 expect_has "scalar ledger line: reported as unparseable"  "$OUTSC" "1 unparseable ledger row(s) skipped"
@@ -1719,15 +1719,15 @@ expect_has "scalar ledger line: only the real run counted" "$OUTSC" "1 runs on r
 use_wt feat/badtype BT1; TMAIN2="$WT_MAIN"; TWT2="$WT_WT"
 # Drop mkwt's own run so the tally isolates exactly the identity under test: one run
 # (feat/bad / BAD1) sighted twice — broken at main, well-formed in the worktree.
-rm -rf "$TWT2/.auto-task/feat/badtype"
-mkdir -p "$TMAIN2/.auto-task/feat/bad" "$TWT2/.auto-task/feat/bad"
-cat > "$TMAIN2/.auto-task/feat/bad/STATE.json" <<'EOF'
+rm -rf "$TWT2/.crusher/feat/badtype"
+mkdir -p "$TMAIN2/.crusher/feat/bad" "$TWT2/.crusher/feat/bad"
+cat > "$TMAIN2/.crusher/feat/bad/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/bad","base":"BAD1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":"this should be an array",
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
-mk_done_row "$TWT2/.auto-task/feat/bad" feat/bad BAD1 '1'   # well-formed copy, same identity
+mk_done_row "$TWT2/.crusher/feat/bad" feat/bad BAD1 '1'   # well-formed copy, same identity
 OUTBT="$(cd "$TMAIN2" && CLAUDE_PROJECT_DIR="$TMAIN2" bash "$STATS" 2>&1)"
 expect_has "bad-typed live row: the good copy is still counted" "$OUTBT" "1 runs on record — 1 done"
 expect_has "bad-typed live row: the failure is reported"        "$OUTBT" "live STATE.json file(s) skipped"
@@ -1740,28 +1740,28 @@ rm -f "$NOLIB/hooks/lib/clone-scope.sh"
 NLP="$NOLIB/proj"; mkdir -p "$NLP"
 ( cd "$NLP" && git init -q && git config user.email t@t && git config user.name t \
   && git commit -q --allow-empty -m init && git checkout -q -b feat/nolib )
-mkdir -p "$NLP/.auto-task/feat/nolib"
-cat > "$NLP/.auto-task/feat/nolib/STATE.json" <<'EOF'
+mkdir -p "$NLP/.crusher/feat/nolib"
+cat > "$NLP/.crusher/feat/nolib/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/nolib","base":"NOLIB1","pr_url":null,
  "description":"lib-absent fallback","effort":{"tier":"light","history":[]},
  "iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
-mkdir -p "$NLP/.auto-task"; : > "$NLP/.auto-task/outcomes.jsonl"
+mkdir -p "$NLP/.crusher"; : > "$NLP/.crusher/outcomes.jsonl"
 expect "no-lib: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$NLP" | CLAUDE_PROJECT_DIR="$NLP" bash "$NOLIB/hooks/record-outcome.sh"; echo $?)" "0"
 expect "no-lib: same-tree row still recorded"  "$(rows "$NLP")" "1"
 expect "no-lib: nothing on stdout" \
   "$(printf '{"cwd":"%s"}' "$NLP" | CLAUDE_PROJECT_DIR="$NLP" bash "$NOLIB/hooks/record-outcome.sh" 2>/dev/null | wc -c | tr -d ' ')" "0"
 expect "no-lib: reader still reports" \
-  "$(cd "$NLP" && CLAUDE_PROJECT_DIR="$NLP" bash "$NOLIB/hooks/auto-task-stats.sh" 2>&1 | grep -c '1 runs on record')" "1"
+  "$(cd "$NLP" && CLAUDE_PROJECT_DIR="$NLP" bash "$NOLIB/hooks/crusher-stats.sh" 2>&1 | grep -c '1 runs on record')" "1"
 
 echo "================ Lockstep: metric fields present in BOTH DERIVE blocks ================"
-# record-outcome.sh (archiver) and auto-task-stats.sh (reader) must derive the
+# record-outcome.sh (archiver) and crusher-stats.sh (reader) must derive the
 # SAME metric fields, or archived rows and live-done rows disagree. Assert every
 # metric field name appears in both scripts' derivations.
-REC_SH="$HOOKS/record-outcome.sh"; STATS_SH="$HOOKS/auto-task-stats.sh"
+REC_SH="$HOOKS/record-outcome.sh"; STATS_SH="$HOOKS/crusher-stats.sh"
 for k in duration_min est_duration_min est_tokens est_tokens_scale act_duration_min act_tokens act_tokens_output \
          defects_early defects_late flaky tests_added diff_loc first_pass_ac \
          checks_run checks_failed plugin_version review_rounds_independent; do

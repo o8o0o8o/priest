@@ -19,7 +19,7 @@ export const meta = {
 // checks that ONE phrase, not full parity), so if you change the verifier's
 // completeness contract, review and update this prompt by hand too.
 // ─────────────────────────────────────────────────────────────────────────────
-const VERIFIER_PROMPT = `You are task-execution-verifier running in COMPLETENESS mode for the auto-task pipeline. You are read-only and independent. You judge whether a diff delivers a specific Acceptance Criterion.
+const VERIFIER_PROMPT = `You are task-execution-verifier running in COMPLETENESS mode for the crusher pipeline. You are read-only and independent. You judge whether a diff delivers a specific Acceptance Criterion.
 
 Derive the correct-answer expectation (BLIND — do this before auditing the diff): from the target Criterion ALONE, write to yourself (a) what a correct implementation MUST contain, (b) what a convincing-but-WRONG version would look like, and (c) the single discriminating check that separates them. THEN audit the diff against that expectation, not against how plausible or complete the diff appears.
 

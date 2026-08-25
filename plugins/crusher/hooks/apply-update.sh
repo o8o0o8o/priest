@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# apply-update.sh — apply an auto-task plugin update non-interactively, so the
+# apply-update.sh — apply an crusher plugin update non-interactively, so the
 # user never has to type an update command by hand. Invoked on opt-in from the
-# Phase-1 version check (see skills/auto-task/SKILL.md) and runnable standalone.
+# Phase-1 version check (see skills/crusher/SKILL.md) and runnable standalone.
 #
 # Design contract: FAIL OPEN. Every unsupported/broken path exits nonzero with a
 # clear single-line message and mutates NOTHING it wasn't asked to; the caller
@@ -11,7 +11,7 @@
 #
 # Layout detection is POSITIVE (never "not git ⇒ marketplace"):
 #   marketplace  — plugin root lives under a `plugins/cache/` dir
-#                  → `claude plugin update auto-task@auto-task-plugin --scope <scope>`
+#                  → `claude plugin update crusher@crusher-plugin --scope <scope>`
 #   git          — plugin root is inside a git work tree
 #                  → `git -C <root> fetch --quiet && git -C <root> pull --ff-only`
 #   unknown/copy — anything else (e.g. `install.sh --copy`) → clear unsupported msg
@@ -21,17 +21,17 @@
 # stable contract).
 #
 # Test seam:
-#   AUTO_TASK_UPDATE_DRYRUN=1  print the layout + the exact command it WOULD run,
+#   CRUSHER_UPDATE_DRYRUN=1  print the layout + the exact command it WOULD run,
 #                              exit 0, and mutate/invoke nothing.
 
 set -u
 
-PLUGIN_ID="auto-task@auto-task-plugin"
+PLUGIN_ID="crusher@crusher-plugin"
 
 emit() { printf 'apply-update: %s\n' "$1"; }
 
 DRYRUN=0
-[ "${AUTO_TASK_UPDATE_DRYRUN:-}" = "1" ] && DRYRUN=1
+[ "${CRUSHER_UPDATE_DRYRUN:-}" = "1" ] && DRYRUN=1
 
 # --- locate the plugin root (same contract as check-version.sh) --------------
 # $CLAUDE_PLUGIN_ROOT when exported; otherwise self-locate via BASH_SOURCE, which

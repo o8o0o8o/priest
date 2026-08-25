@@ -1,12 +1,12 @@
 {
-  "name": "auto-task-plugin",
-  "description": "Marketplace for the auto-task plugin: end-to-end autonomous task workflow for Claude Code.",
+  "name": "crusher-plugin",
+  "description": "Marketplace for the crusher plugin: end-to-end autonomous task workflow for Claude Code.",
   "owner": {
     "name": "Sergey Labut"
   },
   "plugins": [
     {
-      "name": "auto-task",
+      "name": "crusher",
       "source": "./",
       "description": "End-to-end autonomous task workflow: define -> execute -> verify -> review -> handover, with one human gate at plan approval.",
       "version": "0.41.0",

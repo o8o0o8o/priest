@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # priest-shadow — ROADMAP Step 1. Read-only.
 #
-# Enumerates every auto-task run on the clone, classifies each one that is
+# Enumerates every crusher run on the clone, classifies each one that is
 # sitting at a human surface, computes what priest WOULD decide, appends that to
 # decisions.jsonl — and then does nothing.
 #
 # THE READ-ONLY GUARANTEE, stated so it can be checked rather than trusted:
 #   - the only file this script writes is its own log (--log, default
 #     ./decisions.jsonl in the priest repo)
-#   - it never writes inside .auto-task/<branch>/, never invokes `claude`,
+#   - it never writes inside .crusher/<branch>/, never invokes `claude`,
 #     never runs git write commands, never resumes a run
-#   - the one plugin script it executes is hooks/auto-task-resume-list.sh, which
+#   - the one plugin script it executes is hooks/crusher-resume-list.sh, which
 #     is documented read-only and exits 0 always (CONTRACT §1)
 #
 # Step 1 cannot affect a run even when its decisions are wrong. That is the whole
@@ -19,7 +19,7 @@
 #
 # Usage:
 #   priest-shadow --repo <path>   clone to poll; repeatable; defaults to $PWD
-#   priest-shadow --adapter <n>   which plugin adapter to classify with (default auto-task)
+#   priest-shadow --adapter <n>   which plugin adapter to classify with (default crusher)
 #   priest-shadow --dry-run       classify and print; write nothing
 #   priest-shadow --json          emit the classification rows to stdout too
 #   priest-shadow --log <path>    override the log location
@@ -52,12 +52,12 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 
 REPO="$(priest_repo_root)"
-ADAPTER="${PRIEST_ADAPTER:-auto-task}"
+ADAPTER="${PRIEST_ADAPTER:-crusher}"
 CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
 LOG="$REPO/decisions.jsonl"
 DRY=0; EMIT=0; STATS=0
 # How quiet an `auto-continue` run must be before it reads as crashed rather than
-# in flight. 10 minutes: auto-task phases legitimately run long between state
+# in flight. 10 minutes: crusher phases legitimately run long between state
 # writes, so a shorter window would call working runs dead — and a crash row is
 # worse than a missed one here, because the corpus is the deliverable.
 STALE_SEC="${PRIEST_CRASH_STALE_SEC:-600}"
@@ -184,7 +184,7 @@ fi
 # ---------------------------------------------------------------------------
 # Poll.
 # ---------------------------------------------------------------------------
-PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate auto-task-plugin (set PRIEST_PLUGIN_ROOT)"
+PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 PRIEST_VERSION="$(priest_version)"
 PLUGIN_VERSION="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
 PLUGIN_COMMIT="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"

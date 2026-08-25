@@ -40,9 +40,9 @@ an output figure only.
 | Bucket | Output tokens |
 |---|---|
 | `base` — the orchestrator's own context | 250,193 |
-| `auto-task-implement` | 180,958 |
-| `auto-task` | 109,402 |
-| `auto-task-docs` | 24,212 |
+| `crusher-implement` | 180,958 |
+| `crusher` | 109,402 |
+| `crusher-docs` | 24,212 |
 | `priest` | 22,590 |
 
 **Subagents were the larger half and were not in that table at all: ≈911,000 tokens
@@ -101,7 +101,7 @@ printing a mean:
 Snapshot of `bin/priest-estimator --repo <clone>`, taken 2026-08-25 over 8 runs.
 **Re-run it rather than trusting this block** — the population moves every time a run
 lands, so a pasted reading goes stale by design. Full capture:
-`.auto-task/fix/cost-md-ranked-followups/artifacts/estimator-snapshot.txt`.
+`.crusher/fix/cost-md-ranked-followups/artifacts/estimator-snapshot.txt`.
 
 ```
 ── output tokens — 3 of 8 runs carry both an estimate and an actual
@@ -192,8 +192,8 @@ corpus has the same shape at n=2.
   It claimed `priest-contract-drift`'s sibling-plugin assertion "silently skips in a
   git worktree", leaving the claim unverified for every run. Run from inside a
   worktree, it does not skip: `priest_plugin_root` (`lib/priest-lib.sh:178-187`)
-  falls through three candidates, and when `../auto-task-plugin` misses it resolves
-  `~/.claude/plugins/marketplaces/auto-task-plugin` — a real clone, at the pinned
+  falls through three candidates, and when `../<sibling>` misses it resolves
+  `~/.claude/plugins/marketplaces/crusher-plugin` — a real clone, at the pinned
   commit `4715760`. Every field assertion ran and the command exited 0. This entry
   is the §2 lesson happening to this page: *a fix written for a cause that was never
   reproduced*. It was caught only because the fix attempt began with a reproduction.

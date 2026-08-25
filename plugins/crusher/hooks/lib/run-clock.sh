@@ -10,13 +10,13 @@
 # every consumer derives the duration from those two stamps instead.
 #
 # Three consumers read it — `record-outcome.sh` (local ledger row),
-# `send-telemetry.sh` (remote payload) and `auto-task-stats.sh` (aggregator
+# `send-telemetry.sh` (remote payload) and `crusher-stats.sh` (aggregator
 # DERIVE). Hardcoding the derivation and the sanity bounds in all three would put
 # the same rule in three unsynchronized places, and two of them are already under
 # an asserted VERBATIM lockstep. So the executable definition lives here, once,
 # exactly like `hooks/lib/loop-budget.sh` does for the fix-loop cap.
 #
-# THE CLOCK FILE: .auto-task/<branch>/.run-clock.json, a hook-owned sidecar.
+# THE CLOCK FILE: .crusher/<branch>/.run-clock.json, a hook-owned sidecar.
 #   { "created_at": "<ISO-8601 Z>", "updated_at": "<ISO-8601 Z>",
 #     "base": "<state.base — which RUN this clock describes>", "sealed": <bool> }
 #
@@ -128,10 +128,10 @@ RC_SEED_PHASE="define"
 
 # rc_clock_path <state_path>
 #   Prints the clock that describes the run owning <state_path> — i.e. the sibling
-#   `.run-clock.json` in the same .auto-task/<branch>/ folder.
+#   `.run-clock.json` in the same .crusher/<branch>/ folder.
 #
 #   Deriving it from the STATE.json path rather than from (project_dir, branch) is
-#   deliberate: `send-telemetry.sh` accepts an `AUTO_TASK_STATE_FILE` override and
+#   deliberate: `send-telemetry.sh` accepts an `CRUSHER_STATE_FILE` override and
 #   in that mode never resolves a project dir or branch at all, so a
 #   project+branch signature would be unusable there — and silently reporting
 #   `absent` for an overridden state is exactly the kind of gap a test would miss.

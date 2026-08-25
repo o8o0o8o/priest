@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-version.sh — SessionStart hook. Best-effort notice when a newer
-# auto-task plugin version exists upstream on GitHub.
+# crusher plugin version exists upstream on GitHub.
 #
 # Design contract: a notification hook must NEVER break or noticeably slow a
 # session. Every error path (no jq, no curl, offline, malformed JSON, bad
@@ -13,11 +13,11 @@
 # which persists across plugin updates.
 #
 # Test seams (harmless in production; used by the acceptance-criteria checks):
-#   AUTO_TASK_REMOTE_VERSION  inject the upstream version, skipping the network
-#   AUTO_TASK_VERSION_URL     override the fetch URL (point at an unreachable
+#   CRUSHER_REMOTE_VERSION  inject the upstream version, skipping the network
+#   CRUSHER_VERSION_URL     override the fetch URL (point at an unreachable
 #                             host to exercise the real curl-failure branch)
-#   AUTO_TASK_SKIP_THROTTLE=1 bypass the 24h cache
-#   --plain | AUTO_TASK_OUTPUT=plain  emit the bare one-line notice instead of the
+#   CRUSHER_SKIP_THROTTLE=1 bypass the 24h cache
+#   --plain | CRUSHER_OUTPUT=plain  emit the bare one-line notice instead of the
 #                             SessionStart JSON (used by the per-run Phase-1 check)
 
 set -u
@@ -29,7 +29,7 @@ emit_silent() { exit 0; }
 # invocation passes zero positional args, so a bare $1 would fault).
 PLAIN=0
 case "${1:-}" in --plain) PLAIN=1 ;; esac
-[ "${AUTO_TASK_OUTPUT:-}" = "plain" ] && PLAIN=1
+[ "${CRUSHER_OUTPUT:-}" = "plain" ] && PLAIN=1
 
 # --- version compare (pure bash; no dependency on `sort -V`) -----------------
 # _ver_parse "X.Y.Z[-pre][+build]" -> echoes "MAJOR MINOR PATCH PREFLAG"
@@ -84,10 +84,10 @@ LOCAL_V="$(jq -r '.version // empty' "$MANIFEST" 2>/dev/null)"
 # the network check would re-fire on EVERY session start, which violates the
 # "never noticeably slow a session" contract.
 DATA_DIR="${CLAUDE_PLUGIN_DATA:-}"
-[ -n "$DATA_DIR" ] || DATA_DIR="${TMPDIR:-/tmp}/auto-task-plugin"
+[ -n "$DATA_DIR" ] || DATA_DIR="${TMPDIR:-/tmp}/crusher-plugin"
 STAMP="$DATA_DIR/.last-version-check"
 now="$(date +%s 2>/dev/null || echo 0)"
-if [ "${AUTO_TASK_SKIP_THROTTLE:-}" != "1" ] && [ -n "$STAMP" ] && [ -f "$STAMP" ]; then
+if [ "${CRUSHER_SKIP_THROTTLE:-}" != "1" ] && [ -n "$STAMP" ] && [ -f "$STAMP" ]; then
   last="$(cat "$STAMP" 2>/dev/null || echo 0)"
   case "$last" in *[!0-9]*|'') last=0 ;; esac   # corrupt/empty stamp -> stale
   if [ "$now" -gt 0 ] && [ "$last" -gt 0 ] && [ $((now - last)) -lt 86400 ]; then
@@ -96,10 +96,10 @@ if [ "${AUTO_TASK_SKIP_THROTTLE:-}" != "1" ] && [ -n "$STAMP" ] && [ -f "$STAMP"
 fi
 
 # --- upstream version -------------------------------------------------------
-REMOTE_V="${AUTO_TASK_REMOTE_VERSION:-}"
+REMOTE_V="${CRUSHER_REMOTE_VERSION:-}"
 if [ -z "$REMOTE_V" ]; then
   command -v curl >/dev/null 2>&1 || emit_silent
-  URL="${AUTO_TASK_VERSION_URL:-https://raw.githubusercontent.com/o8o0o8o/auto-task-plugin/main/.claude-plugin/plugin.json}"
+  URL="${CRUSHER_VERSION_URL:-https://raw.githubusercontent.com/o8o0o8o/crusher-plugin/main/.claude-plugin/plugin.json}"
   # --connect-timeout bounds the worst case on a black-holed host (a bare -m 5
   # can still cost the full 5s every session if the throttle stamp can't persist);
   # -m caps the whole transfer.
@@ -109,9 +109,9 @@ fi
 
 # record the attempt (success OR failure) so we don't re-hit the network for 24h.
 # Skip the stamp write when the throttle is bypassed: the per-run Phase-1 check runs
-# with AUTO_TASK_SKIP_THROTTLE=1, and it must NOT overwrite the SessionStart throttle
+# with CRUSHER_SKIP_THROTTLE=1, and it must NOT overwrite the SessionStart throttle
 # stamp — doing so would suppress the next SessionStart notice for up to 24h.
-if [ "${AUTO_TASK_SKIP_THROTTLE:-}" != "1" ] && [ -n "$STAMP" ] && [ "$now" -gt 0 ]; then
+if [ "${CRUSHER_SKIP_THROTTLE:-}" != "1" ] && [ -n "$STAMP" ] && [ "$now" -gt 0 ]; then
   mkdir -p "$DATA_DIR" 2>/dev/null && printf '%s\n' "$now" > "$STAMP" 2>/dev/null || true
 fi
 
@@ -122,13 +122,13 @@ case "$REMOTE_V" in *[!0-9.a-zA-Z+-]*) emit_silent ;; esac   # not version-shape
 # --- compare; notify ONLY when remote is strictly newer ---------------------
 _ver_newer "$REMOTE_V" "$LOCAL_V" || emit_silent
 
-msg="auto-task $REMOTE_V is available (you have $LOCAL_V). Your next /auto-task run can auto-apply it (choose \"Update it for me\") — or update manually with: /plugin update auto-task@auto-task-plugin"
+msg="crusher $REMOTE_V is available (you have $LOCAL_V). Your next /crusher run can auto-apply it (choose \"Update it for me\") — or update manually with: /plugin update crusher@crusher-plugin"
 # Plain mode (the per-run Phase-1 check): emit just the one-line notice, no JSON.
 if [ "$PLAIN" = "1" ]; then
   printf '%s\n' "$msg"
   exit 0
 fi
-ctx="A newer version of the auto-task plugin is available upstream: $REMOTE_V (installed: $LOCAL_V). The next /auto-task run can auto-apply the update on opt-in; otherwise suggest the user run /plugin update auto-task@auto-task-plugin manually."
+ctx="A newer version of the crusher plugin is available upstream: $REMOTE_V (installed: $LOCAL_V). The next /crusher run can auto-apply the update on opt-in; otherwise suggest the user run /plugin update crusher@crusher-plugin manually."
 jq -cn --arg m "$msg" --arg c "$ctx" \
   '{systemMessage:$m, hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$c}}' 2>/dev/null \
   || printf '%s\n' "$msg"

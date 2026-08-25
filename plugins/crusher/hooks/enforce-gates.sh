@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Enforces auto-task's gate-passage contract on `git commit`.
+# Enforces crusher's gate-passage contract on `git commit`.
 #
 # Registered as a PreToolUse hook on Bash. When the command being run is
-# `git commit` AND an auto-task run is active (STATE.json present + approved),
+# `git commit` AND an crusher run is active (STATE.json present + approved),
 # blocks the commit until all required gates have passed.
 #
 # Path: resolves the per-branch STATE.json via `git branch --show-current`,
@@ -141,13 +141,13 @@ if LC_ALL=C grep -qE "$land_re" <<< "$cmd"; then
     cand=""
     [ -f "$RRS_STATE" ] && cand="$RRS_STATE"
     for br in $RRS_ACTIVE_OTHERS; do
-      f="$RRS_PROJECT_DIR/.auto-task/$br/STATE.json"
+      f="$RRS_PROJECT_DIR/.crusher/$br/STATE.json"
       [ -f "$f" ] && cand="$cand
 $f"
     done
     if [ -n "$cand" ]; then
       if ! command -v jq >/dev/null 2>&1; then
-        printf 'Blocked by auto-task-plugin: a run state exists but `jq` is not installed, so the merge gate cannot be verified before this push/merge.\nInstall jq (a plugin prerequisite) and retry.\n' >&2
+        printf 'Blocked by crusher-plugin: a run state exists but `jq` is not installed, so the merge gate cannot be verified before this push/merge.\nInstall jq (a plugin prerequisite) and retry.\n' >&2
         exit 2
       fi
       # risk_gate_threshold, read the same way guard-dangerous-ops.sh reads its
@@ -187,11 +187,11 @@ $f"
         if [ "$req" != "true" ] && [ "$ack" != "true" ] \
            && printf '%s' "$risk" | LC_ALL=C grep -qE '^[0-9]+$' \
            && [ "$risk" -ge "$risk_threshold" ]; then
-          printf 'Blocked by auto-task-plugin: this run is high-risk, so the merge gate is mandatory — but it was never armed.\n  state: %s\n  effort.risk = %s  >=  risk_gate_threshold = %s\n  gates.merge.required = %s   (expected true)\nPhase 5 step 7b should have set gates.merge.required = true for this run and did not, so the land was about to proceed with no human stop. Do step 7b now: surface the red risk disclaimer + the assumptions ledger, get the user'"'"'s explicit go-ahead, then set gates.merge.required = true and gates.merge.acked = true before landing.\n' "$sf" "$risk" "$risk_threshold" "$req" >&2
+          printf 'Blocked by crusher-plugin: this run is high-risk, so the merge gate is mandatory — but it was never armed.\n  state: %s\n  effort.risk = %s  >=  risk_gate_threshold = %s\n  gates.merge.required = %s   (expected true)\nPhase 5 step 7b should have set gates.merge.required = true for this run and did not, so the land was about to proceed with no human stop. Do step 7b now: surface the red risk disclaimer + the assumptions ledger, get the user'"'"'s explicit go-ahead, then set gates.merge.required = true and gates.merge.acked = true before landing.\n' "$sf" "$risk" "$risk_threshold" "$req" >&2
           exit 2
         fi
         if [ "$req" = "true" ] && [ "$ack" != "true" ]; then
-          printf 'Blocked by auto-task-plugin: the merge gate is not acknowledged for this run.\n  state: %s\n  gates.merge.required = true, gates.merge.acked != true\nThis is the run'"'"'s single mandatory human gate. Surface the red risk disclaimer + assumptions ledger, get the user'"'"'s explicit go-ahead, then set gates.merge.acked = true before landing.\n' "$sf" >&2
+          printf 'Blocked by crusher-plugin: the merge gate is not acknowledged for this run.\n  state: %s\n  gates.merge.required = true, gates.merge.acked != true\nThis is the run'"'"'s single mandatory human gate. Surface the red risk disclaimer + assumptions ledger, get the user'"'"'s explicit go-ahead, then set gates.merge.acked = true before landing.\n' "$sf" >&2
           exit 2
         fi
       done <<EOF
@@ -213,21 +213,21 @@ if ! LC_ALL=C grep -qE "$commit_re" <<< "$cmd"; then
   exit 0
 fi
 
-# Resolve the project root that owns .auto-task/<branch>/. Start from
+# Resolve the project root that owns .crusher/<branch>/. Start from
 # CLAUDE_PROJECT_DIR (the session's project root) or $PWD, then resolve that to
 # its git worktree root, so a commit from a subdirectory still finds
-# .auto-task/<branch>/ at the top. Resolving the toplevel OF the base keeps an
+# .crusher/<branch>/ at the top. Resolving the toplevel OF the base keeps an
 # explicitly-set CLAUDE_PROJECT_DIR authoritative for the common case. Fall back
 # to base when it is not inside a working tree (no repo / bare / inside .git/).
 project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
 project_dir="$(cd "$project_dir_base" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)"
 [ -n "$project_dir" ] || project_dir="$project_dir_base"
 
-# Worktree retarget. auto-task isolates every run in a linked git worktree, but
+# Worktree retarget. crusher isolates every run in a linked git worktree, but
 # the harness keeps CLAUDE_PROJECT_DIR pinned to the MAIN checkout. A `git commit`
 # actually runs in the worktree (the session's cwd), so it lands on the worktree's
 # branch — yet the base resolution above points at the main checkout. Left
-# uncorrected, this hook then inspects main's branch + .auto-task/ instead of the
+# uncorrected, this hook then inspects main's branch + .crusher/ instead of the
 # worktree's, and (when main has no active run but other branches do) fires a
 # bogus checkout-drift block. Fix: when the operation's real cwd is a linked
 # worktree OF THE SAME REPO, retarget project_dir to it. Same-repo worktree vs
@@ -257,9 +257,9 @@ branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 if [ -z "$branch" ]; then
   exit 0  # detached HEAD or not a repo — let git handle it
 fi
-state="$project_dir/.auto-task/$branch/STATE.json"
+state="$project_dir/.crusher/$branch/STATE.json"
 if [ ! -f "$state" ]; then
-  # No state for the CURRENT branch. Normally this means no auto-task run is
+  # No state for the CURRENT branch. Normally this means no crusher run is
   # active here, so the commit is none of our business — allow it. BUT guard the
   # checkout-drift case: if the working tree moved off an in-place run's branch
   # (an active run exists for ANOTHER branch, not this one), committing here
@@ -267,10 +267,10 @@ if [ ! -f "$state" ]; then
   # what was previously a silent fail-open (the old `[ -f "$state" ] || exit 0`).
   # Requires jq to read states; without jq we cannot PROVE drift, so we do NOT
   # manufacture a block (the current-branch fail-closed rules below are
-  # unaffected). Scope is the current working tree only — .auto-task/ is
+  # unaffected). Scope is the current working tree only — .crusher/ is
   # per-worktree, so a parallel run in another worktree can never trigger this.
-  autotask_dir="$project_dir/.auto-task"
-  if [ "$has_jq" -eq 1 ] && [ -d "$autotask_dir" ]; then
+  crusher_dir="$project_dir/.crusher"
+  if [ "$has_jq" -eq 1 ] && [ -d "$crusher_dir" ]; then
     cur_active=0; others=""
     while IFS= read -r sf; do
       [ -n "$sf" ] || continue
@@ -278,29 +278,29 @@ if [ ! -f "$state" ]; then
       jq empty "$sf" 2>/dev/null || continue
       [ "$(jq -r '.approved // false' "$sf" 2>/dev/null || echo false)" = "true" ] || continue
       [ "$(jq -r '.phase // ""' "$sf" 2>/dev/null || echo "")" = "done" ] && continue
-      rel="${sf#"$autotask_dir"/}"; br="${rel%/STATE.json}"
+      rel="${sf#"$crusher_dir"/}"; br="${rel%/STATE.json}"
       [ "$br" != "$rel" ] || continue   # stray top-level STATE.json (no <branch>/ segment)
       [ -n "$br" ] || continue
       if [ "$br" = "$branch" ]; then cur_active=1; continue; fi
       case " $others " in *" $br "*) ;; *) others="$others $br" ;; esac
-    done <<< "$(find "$autotask_dir" -name STATE.json 2>/dev/null)"
+    done <<< "$(find "$crusher_dir" -name STATE.json 2>/dev/null)"
     if [ "$cur_active" -eq 0 ] && [ -n "$others" ]; then
       drifted="${others# }"
-      printf 'Blocked by auto-task-plugin: the checkout moved underneath an active auto-task run.\nAn active run exists on branch(es) [%s], but the working tree is on "%s" (no run state here).\nCommitting now would land on the wrong branch and bypass the gates of that run.\nSwitch back (git switch %s) and resume, OR remove .auto-task/%s/ if that run is abandoned — then retry the commit.\n' "$drifted" "$branch" "$drifted" "$drifted" >&2
+      printf 'Blocked by crusher-plugin: the checkout moved underneath an active crusher run.\nAn active run exists on branch(es) [%s], but the working tree is on "%s" (no run state here).\nCommitting now would land on the wrong branch and bypass the gates of that run.\nSwitch back (git switch %s) and resume, OR remove .crusher/%s/ if that run is abandoned — then retry the commit.\n' "$drifted" "$branch" "$drifted" "$drifted" >&2
       exit 2
     fi
   fi
   exit 0
 fi
 
-# From here: a commit is being attempted AND an auto-task state file exists for
+# From here: a commit is being attempted AND an crusher state file exists for
 # this branch. We MUST be able to read it to decide. Fail closed otherwise.
 if [ "$has_jq" -eq 0 ]; then
-  printf 'Blocked by auto-task-plugin: an auto-task run state file exists for branch "%s" but `jq` is not installed, so the gate contract cannot be verified before this commit.\nInstall jq (a hard prerequisite of this plugin) and retry. If no run is active, remove .auto-task/%s/.\n' "$branch" "$branch" >&2
+  printf 'Blocked by crusher-plugin: an crusher run state file exists for branch "%s" but `jq` is not installed, so the gate contract cannot be verified before this commit.\nInstall jq (a hard prerequisite of this plugin) and retry. If no run is active, remove .crusher/%s/.\n' "$branch" "$branch" >&2
   exit 2
 fi
 if ! jq empty "$state" 2>/dev/null; then
-  printf 'Blocked by auto-task-plugin: .auto-task/%s/STATE.json is not valid JSON, so the gate contract cannot be verified.\nRepair the state file (it must parse and contain the gates object) and retry, or remove .auto-task/%s/ if no run is active.\n' "$branch" "$branch" >&2
+  printf 'Blocked by crusher-plugin: .crusher/%s/STATE.json is not valid JSON, so the gate contract cannot be verified.\nRepair the state file (it must parse and contain the gates object) and retry, or remove .crusher/%s/ if no run is active.\n' "$branch" "$branch" >&2
   exit 2
 fi
 
@@ -322,17 +322,17 @@ gate_b_passed="$(jq -r '.gates.gate_b.passed // false' "$state" 2>/dev/null || e
 gate_b_skipped="$(jq -r '.gates.gate_b.skipped_reason // ""' "$state" 2>/dev/null || echo "")"
 
 if [ "$review_passed" != "true" ]; then
-  printf 'Blocked by auto-task-plugin: auto-task run in progress (state: %s).\nA git commit is NOT permitted until the code-review loop has passed.\nRequired before commit:\n  gates.code_review.passed = true   (currently: %s)\nRun the code-review skill, fix all blockers/required findings, re-run the skill until it returns only follow-ups, then set the flags.\n' "$state" "$review_passed" >&2
+  printf 'Blocked by crusher-plugin: crusher run in progress (state: %s).\nA git commit is NOT permitted until the code-review loop has passed.\nRequired before commit:\n  gates.code_review.passed = true   (currently: %s)\nRun the code-review skill, fix all blockers/required findings, re-run the skill until it returns only follow-ups, then set the flags.\n' "$state" "$review_passed" >&2
   exit 2
 fi
 
-if [ "$review_tool" != "skill:auto-task-code-review" ]; then
-  printf 'Blocked by auto-task-plugin: code-review must be invoked via the `auto-task-code-review` SKILL, not an agent or hand-rolled prompt.\nRequired:\n  gates.code_review.tool = "skill:auto-task-code-review"   (currently: %s)\nRe-run the review via the Skill tool with skill="auto-task-code-review" and update the flag with real evidence.\n' "$review_tool" >&2
+if [ "$review_tool" != "skill:crusher-code-review" ]; then
+  printf 'Blocked by crusher-plugin: code-review must be invoked via the `crusher-code-review` SKILL, not an agent or hand-rolled prompt.\nRequired:\n  gates.code_review.tool = "skill:crusher-code-review"   (currently: %s)\nRe-run the review via the Skill tool with skill="crusher-code-review" and update the flag with real evidence.\n' "$review_tool" >&2
   exit 2
 fi
 
 if [ "$review_clean" != "true" ]; then
-  printf 'Blocked by auto-task-plugin: latest code-review pass is not clean after the most recent fix.\nRequired:\n  gates.code_review.clean_pass_after_last_fix = true   (currently: %s)\nAfter applying any fix, you MUST re-invoke the code-review skill; only set this flag when its latest output contains zero blockers and zero required findings.\n' "$review_clean" >&2
+  printf 'Blocked by crusher-plugin: latest code-review pass is not clean after the most recent fix.\nRequired:\n  gates.code_review.clean_pass_after_last_fix = true   (currently: %s)\nAfter applying any fix, you MUST re-invoke the code-review skill; only set this flag when its latest output contains zero blockers and zero required findings.\n' "$review_clean" >&2
   exit 2
 fi
 
@@ -383,16 +383,16 @@ if [ -n "$base" ] && [ -n "$reviewed_sha" ]; then
   current_sha="$(cd "$project_dir" && git diff $DIFF_FLAGS "$base" 2>/dev/null | git hash-object --stdin 2>/dev/null || true)"
   if [ -n "$current_sha" ] && [ "$current_sha" != "$reviewed_sha" ]; then
     if [ "$merge_in_progress" -eq 1 ]; then
-      printf 'Blocked by auto-task-plugin: a merge is in progress and the working-tree diff does not match the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nThe merged / conflict-resolved tree has not been re-reviewed. BEFORE finalizing the merge commit: re-run the auto-task-code-review skill on the post-merge diff, drive it to a clean pass, refresh gates.code_review.reviewed_diff_sha to the resolved tree (and on STANDARD/HEAVY reset gates.gate_b.passed=false and re-run Gate B).\n' "$reviewed_sha" "$current_sha" "$base" >&2
+      printf 'Blocked by crusher-plugin: a merge is in progress and the working-tree diff does not match the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nThe merged / conflict-resolved tree has not been re-reviewed. BEFORE finalizing the merge commit: re-run the crusher-code-review skill on the post-merge diff, drive it to a clean pass, refresh gates.code_review.reviewed_diff_sha to the resolved tree (and on STANDARD/HEAVY reset gates.gate_b.passed=false and re-run Gate B).\n' "$reviewed_sha" "$current_sha" "$base" >&2
     else
-      printf 'Blocked by auto-task-plugin: the working-tree diff changed since the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nCode was modified after gates.code_review went clean, so the review no longer covers what you are about to commit.\nRe-run the auto-task-code-review skill on the current diff, drive it to a clean pass, then refresh gates.code_review.reviewed_diff_sha before committing.\n' "$reviewed_sha" "$current_sha" "$base" >&2
+      printf 'Blocked by crusher-plugin: the working-tree diff changed since the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nCode was modified after gates.code_review went clean, so the review no longer covers what you are about to commit.\nRe-run the crusher-code-review skill on the current diff, drive it to a clean pass, then refresh gates.code_review.reviewed_diff_sha before committing.\n' "$reviewed_sha" "$current_sha" "$base" >&2
     fi
     exit 2
   fi
 fi
 
 if [ "$tier" != "light" ] && [ "$gate_b_passed" != "true" ] && [ -z "$gate_b_skipped" ]; then
-  printf 'Blocked by auto-task-plugin: tier=%s requires Gate B before commit.\nRequired:\n  gates.gate_b.passed = true   OR   gates.gate_b.skipped_reason set\n' "$tier" >&2
+  printf 'Blocked by crusher-plugin: tier=%s requires Gate B before commit.\nRequired:\n  gates.gate_b.passed = true   OR   gates.gate_b.skipped_reason set\n' "$tier" >&2
   exit 2
 fi
 
@@ -538,7 +538,7 @@ if [ -n "$base" ]; then
     [ "$n" -gt 0 ]
   }
   # The ack snippet a user PASTES. Absolute $state path, per the loop-budget ack fix:
-  # a relative .auto-task/<branch>/ path pasted from a different checkout that shares
+  # a relative .crusher/<branch>/ path pasted from a different checkout that shares
   # the branch name records the ack against the wrong run's state.
   #
   # The `if type == "array"` mirrors hyg_acked's own semantics, and it is what makes the
@@ -563,7 +563,7 @@ if [ -n "$base" ]; then
 
   if [ ! -f "$checks_sh" ] || [ ! -r "$checks_sh" ]; then
     if ! hyg_acked "scanner-unavailable"; then
-      printf 'Blocked by auto-task-plugin: the diff-hygiene scanner is missing, so the commit content cannot be checked for secrets, conflict markers or weakened tests.\n  expected at: %s\nThis hook fails closed — a scanner that could not look is not a clean bill of health.\nRestore hooks/checks.sh (it ships with the plugin) and retry. If it genuinely cannot be restored, record a diff-pinned override:\n' "$checks_sh" >&2
+      printf 'Blocked by crusher-plugin: the diff-hygiene scanner is missing, so the commit content cannot be checked for secrets, conflict markers or weakened tests.\n  expected at: %s\nThis hook fails closed — a scanner that could not look is not a clean bill of health.\nRestore hooks/checks.sh (it ships with the plugin) and retry. If it genuinely cannot be restored, record a diff-pinned override:\n' "$checks_sh" >&2
       hyg_ack_cmd "scanner-unavailable" >&2
       exit 2
     fi
@@ -583,7 +583,7 @@ if [ -n "$base" ]; then
     case "$hyg_rows" in ''|*[!0-9]*) hyg_rows="bad" ;; esac
     if [ "$hyg_rows" = "bad" ]; then
       if ! hyg_acked "scanner-unavailable"; then
-        printf 'Blocked by auto-task-plugin: the diff-hygiene scanner did not return a usable result, so the commit content cannot be checked.\n  scanner: %s --base %s\nThis hook fails closed. Run that command by hand to see what it reports (it should print a JSON array of check rows), fix the cause, and retry. If the scanner cannot be made to run here, record a diff-pinned override:\n' "$checks_sh" "$base" >&2
+        printf 'Blocked by crusher-plugin: the diff-hygiene scanner did not return a usable result, so the commit content cannot be checked.\n  scanner: %s --base %s\nThis hook fails closed. Run that command by hand to see what it reports (it should print a JSON array of check rows), fix the cause, and retry. If the scanner cannot be made to run here, record a diff-pinned override:\n' "$checks_sh" "$base" >&2
         hyg_ack_cmd "scanner-unavailable" >&2
         exit 2
       fi
@@ -600,7 +600,7 @@ if [ -n "$base" ]; then
         if ! hyg_acked "scanner-unavailable"; then
           hyg_why="$(printf '%s' "$hyg_out" | jq -r '[ .[] | select(.result == "skip") | .detail? // "" ] | map(select(. != "")) | unique | join("; ")' 2>/dev/null || true)"
           [ -n "$hyg_why" ] || hyg_why="(the scanner reported no reason)"
-          printf 'Blocked by auto-task-plugin: the diff-hygiene scanner could not inspect this diff, so the commit content is unchecked.\n  scanner said: %s\n  state.base:   %s\nThis hook fails closed — "could not look" is not "nothing to find".\nFix the cause the scanner named above. For "base not a commit" that means state.base no longer resolves in this repo (a rebased or pruned ref): fetch the missing commit, or repair .base in the state file to the real fork point. Only if the base commit is genuinely unrecoverable, record a diff-pinned override:\n' "$hyg_why" "$base" >&2
+          printf 'Blocked by crusher-plugin: the diff-hygiene scanner could not inspect this diff, so the commit content is unchecked.\n  scanner said: %s\n  state.base:   %s\nThis hook fails closed — "could not look" is not "nothing to find".\nFix the cause the scanner named above. For "base not a commit" that means state.base no longer resolves in this repo (a rebased or pruned ref): fetch the missing commit, or repair .base in the state file to the real fork point. Only if the base commit is genuinely unrecoverable, record a diff-pinned override:\n' "$hyg_why" "$base" >&2
           hyg_ack_cmd "scanner-unavailable" >&2
           exit 2
         fi
@@ -657,7 +657,7 @@ if [ -n "$base" ]; then
           # Fail CLOSED, exactly as for an unusable worktree scan: half of what the commit
           # carries went unexamined, and "could not look" is not "nothing to find".
           if ! hyg_acked "scanner-unavailable"; then
-            printf 'Blocked by auto-task-plugin: the diff-hygiene scanner could not inspect the STAGED index, so half of what this commit carries is unchecked.\n  scanner: %s --base %s --cached\nThe worktree scan succeeded, so this is specific to the --cached invocation. `git commit` commits the INDEX, so the index scan is not optional. This hook fails closed.\nRun that command by hand to see what it reports (it should print a JSON array of check rows), fix the cause, and retry. If it cannot be made to run here, record a diff-pinned override:\n' "$checks_sh" "$base" >&2
+            printf 'Blocked by crusher-plugin: the diff-hygiene scanner could not inspect the STAGED index, so half of what this commit carries is unchecked.\n  scanner: %s --base %s --cached\nThe worktree scan succeeded, so this is specific to the --cached invocation. `git commit` commits the INDEX, so the index scan is not optional. This hook fails closed.\nRun that command by hand to see what it reports (it should print a JSON array of check rows), fix the cause, and retry. If it cannot be made to run here, record a diff-pinned override:\n' "$checks_sh" "$base" >&2
             hyg_ack_cmd "scanner-unavailable" >&2
             exit 2
           fi
@@ -715,7 +715,7 @@ EOF
         # validation only requires `has("name")`, not a non-empty string, so without this
         # a nameless fail row would `continue` past the one loop that decides blocking.
         if [ -n "$hyg_blocked" ]; then
-          printf 'Blocked by auto-task-plugin: the diff you are about to commit fails a hygiene check.\n' >&2
+          printf 'Blocked by crusher-plugin: the diff you are about to commit fails a hygiene check.\n' >&2
           for hyg_name in $hyg_blocked; do
             hyg_detail="$(printf '%s' "$hyg_merged" | jq -r --arg n "$hyg_name" '[ .[] | select((.name == $n) and (.result == "fail")) | .detail? // "" ] | map(select(. != "")) | unique | join("\n      ")' 2>/dev/null || true)"
             # `(unnamed-check)` matches no real row, so its detail lookup is empty by
@@ -796,22 +796,22 @@ has_effort="$(jq -r 'if (.effort? // null) == null then "no" else (if (.effort.t
 has_iter="$(jq -r 'if (.iteration? // null) == null then "no" else (if ((.iteration.fix? // null) == null and (.iteration.review? // null) == null) then "no" else "yes" end) end' "$state" 2>/dev/null || echo "no")"
 if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
   if ! command -v lb_cap_for_tier >/dev/null 2>&1 || ! command -v lb_effective_budget >/dev/null 2>&1; then
-    printf 'Blocked by auto-task-plugin: hooks/lib/loop-budget.sh could not be sourced, so the fix-loop budget cannot be verified before this commit.\nThis hook fails closed. Restore hooks/lib/loop-budget.sh (it ships with the plugin) and retry.\n' >&2
+    printf 'Blocked by crusher-plugin: hooks/lib/loop-budget.sh could not be sourced, so the fix-loop budget cannot be verified before this commit.\nThis hook fails closed. Restore hooks/lib/loop-budget.sh (it ships with the plugin) and retry.\n' >&2
     exit 2
   fi
   fix_count="$(jq -r '.iteration.fix // 0' "$state" 2>/dev/null || echo 0)"
   review_count="$(jq -r '.iteration.review // 0' "$state" 2>/dev/null || echo 0)"
   acked_through="$(jq -r '.gates.loop_budget.acked_through // 0' "$state" 2>/dev/null || echo 0)"
   if ! lb_is_number "$fix_count"; then
-    printf 'Blocked by auto-task-plugin: .iteration.fix in .auto-task/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$fix_count" >&2
+    printf 'Blocked by crusher-plugin: .iteration.fix in .crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$fix_count" >&2
     exit 2
   fi
   if ! lb_is_number "$review_count"; then
-    printf 'Blocked by auto-task-plugin: .iteration.review in .auto-task/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$review_count" >&2
+    printf 'Blocked by crusher-plugin: .iteration.review in .crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$review_count" >&2
     exit 2
   fi
   if ! lb_is_number "$acked_through"; then
-    printf 'Blocked by auto-task-plugin: .gates.loop_budget.acked_through in .auto-task/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$branch" "$acked_through" >&2
+    printf 'Blocked by crusher-plugin: .gates.loop_budget.acked_through in .crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$branch" "$acked_through" >&2
     exit 2
   fi
   cap="$(lb_cap_for_tier "$tier")"
@@ -822,7 +822,7 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
   if [ "$loop_count" -gt "$budget" ]; then
     next_budget="$(lb_next_budget "$cap" "$acked_through" "$loop_count")"
     # The ack snippet is a command the model PASTES, so it targets the absolute $state
-    # path rather than a relative .auto-task/<branch>/ one. Relative was a two-runs-one-
+    # path rather than a relative .crusher/<branch>/ one. Relative was a two-runs-one-
     # path hazard of the same class as the /tmp/s temp file already fixed on this line:
     # pasted from a subdirectory the jq leg merely fails, but pasted from a DIFFERENT
     # checkout that happens to share the branch name it records the ack against the
@@ -836,10 +836,10 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
     # it ever happens the counter itself is the corruption, so say that instead of
     # printing an unusable ack.
     if ! lb_is_number "$next_budget"; then
-      printf 'Blocked by auto-task-plugin: the fix-loop counter in .auto-task/%s/STATE.json is implausibly large (loop count: %s), so no ack value within the supported range can clear it.\nThis hook fails closed. Repair .iteration.fix / .iteration.review to the run\x27s real round counts and retry.\n' "$branch" "$loop_count" >&2
+      printf 'Blocked by crusher-plugin: the fix-loop counter in .crusher/%s/STATE.json is implausibly large (loop count: %s), so no ack value within the supported range can clear it.\nThis hook fails closed. Repair .iteration.fix / .iteration.review to the run\x27s real round counts and retry.\n' "$branch" "$loop_count" >&2
       exit 2
     fi
-    printf 'Blocked by auto-task-plugin: this run is over its fix-loop budget.\n  loop count:      %s   (max of iteration.fix=%s and iteration.review=%s)\n  tier=%s cap:     %s\n  budget in force: %s   (max of the cap and any previous ack)\nThe effort tier documents a fix-loop cap; exceeding it means the run has iterated more than its budget allows, which is the signal to check in with the user rather than keep churning.\nSurface to the user: show the per-round finding severities so they can see whether returns have diminished, then let THEM decide to continue or stop. On their go-ahead, record the ack (raises the budget to the next cap rung that clears the current count, so ONE ack suffices and the next check-in is at %s):\n  t="$(mktemp)" && jq \x27.gates.loop_budget = {acked_through: %s, acked_at: "\x27"$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)"\x27", reason: "<why continuing is right>"}\x27 %s > "$t" && mv "$t" %s\nDo NOT set this yourself without asking — it is the user\x27s call, exactly like every other gate flag.\n' \
+    printf 'Blocked by crusher-plugin: this run is over its fix-loop budget.\n  loop count:      %s   (max of iteration.fix=%s and iteration.review=%s)\n  tier=%s cap:     %s\n  budget in force: %s   (max of the cap and any previous ack)\nThe effort tier documents a fix-loop cap; exceeding it means the run has iterated more than its budget allows, which is the signal to check in with the user rather than keep churning.\nSurface to the user: show the per-round finding severities so they can see whether returns have diminished, then let THEM decide to continue or stop. On their go-ahead, record the ack (raises the budget to the next cap rung that clears the current count, so ONE ack suffices and the next check-in is at %s):\n  t="$(mktemp)" && jq \x27.gates.loop_budget = {acked_through: %s, acked_at: "\x27"$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)"\x27", reason: "<why continuing is right>"}\x27 %s > "$t" && mv "$t" %s\nDo NOT set this yourself without asking — it is the user\x27s call, exactly like every other gate flag.\n' \
       "$loop_count" "$fix_count" "$review_count" "$tier" "$cap" "$budget" "$(( next_budget + 1 ))" "$next_budget" "$state" "$state" >&2
     exit 2
   fi

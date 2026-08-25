@@ -1,5 +1,5 @@
-# Auto-task local history (never committed; per the skill's own contract).
-.auto-task/
+# Crusher local history (never committed; per the skill's own contract).
+.crusher/
 
 # Editor / OS noise
 .DS_Store

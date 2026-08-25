@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — symlink auto-task skills + agent + hooks into ~/.claude/,
+# install.sh — symlink crusher skills + agent + hooks into ~/.claude/,
 # and print the settings JSON to merge into ~/.claude/settings.json.
 #
 # Usage:
@@ -17,7 +17,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SKILLS_DIR="$CLAUDE_DIR/skills"
 AGENTS_DIR="$CLAUDE_DIR/agents"
 
-SKILLS=(auto-task auto-task-plan auto-task-implement auto-task-verify auto-task-code-review auto-task-commit auto-task-fix auto-task-docs auto-task-release auto-task-stats auto-task-gc auto-task-resume)
+SKILLS=(crusher crusher-plan crusher-implement crusher-verify crusher-code-review crusher-commit crusher-fix crusher-docs crusher-release crusher-stats crusher-gc crusher-resume)
 AGENTS=(task-execution-verifier.md)
 
 MODE="link"
@@ -82,8 +82,8 @@ install() {
 NOTE: The recommended install is now the plugin marketplace, which
 auto-wires the skills, agent, AND all hooks (no settings.json editing):
 
-    /plugin marketplace add o8o0o8o/auto-task-plugin
-    /plugin install auto-task@auto-task-plugin
+    /plugin marketplace add o8o0o8o/crusher-plugin
+    /plugin install crusher@crusher-plugin
 
 This install.sh is the offline / development fallback (symlinks + a
 hooks snippet you merge by hand). Continuing with that now.

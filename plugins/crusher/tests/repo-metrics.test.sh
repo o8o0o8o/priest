@@ -6,7 +6,7 @@
 # concentration + dirs_touched + max_depth; and — critically — the output carries
 # NO path/file names (anonymity). Fail-open: non-repo / no base -> valid JSON, no crash.
 #
-# Hermetic: builds throwaway git repos in a temp dir; AUTO_TASK_CHURN_FILE keeps
+# Hermetic: builds throwaway git repos in a temp dir; CRUSHER_CHURN_FILE keeps
 # the churn history out of any real location. Usage: tests/repo-metrics.test.sh
 
 set -uo pipefail
@@ -34,7 +34,7 @@ CF="$T/churn.tsv"
 # change main.ts heavily + add new.ts
 printf 'a\nb\nc\nd\ne\n' > "$R/src/app/main.ts"; printf 'n\n' > "$R/src/app/new.ts"
 git -C "$R" add -A; git -C "$R" commit -qm c1 >/dev/null 2>&1
-J1="$(AUTO_TASK_CHURN_FILE="$CF" bash "$SH" --repo "$R" --base "$BASE")"
+J1="$(CRUSHER_CHURN_FILE="$CF" bash "$SH" --repo "$R" --base "$BASE")"
 expect "valid JSON"                "$(printf '%s' "$J1" | jq -e . >/dev/null 2>&1 && echo ok)" "ok"
 expect "files bucket <100"         "$(printf '%s' "$J1" | jq -r .repo_files_bucket)" "<100"
 expect "primary language ts"       "$(printf '%s' "$J1" | jq -r .primary_language)" "ts"
@@ -49,7 +49,7 @@ expect "no path leaked (main.ts)"  "$(printf '%s' "$J1" | jq -r 'tostring | test
 
 # second run re-touches main.ts -> churn > 0 (it's in local history now)
 printf 'a\n' > "$R/src/app/main.ts"; git -C "$R" add -A; git -C "$R" commit -qm c2 >/dev/null 2>&1
-J2="$(AUTO_TASK_CHURN_FILE="$CF" bash "$SH" --repo "$R" --base "$(git -C "$R" rev-parse HEAD~1)")"
+J2="$(CRUSHER_CHURN_FILE="$CF" bash "$SH" --repo "$R" --base "$(git -C "$R" rev-parse HEAD~1)")"
 expect "churn 1.0 on re-touch"     "$(printf '%s' "$J2" | jq -r .churn_ratio)" "1.000"
 
 # fail-open: not a repo dir -> {} , exit 0
@@ -57,7 +57,7 @@ J3="$(bash "$SH" --repo "$T/not-a-repo" --base x)"; rc=$?
 expect "non-repo -> exit 0"        "$rc" "0"
 expect "non-repo -> {}"            "$(printf '%s' "$J3" | jq -c .)" "{}"
 # fail-open: repo but no base -> valid JSON, churn/dirs null
-J4="$(AUTO_TASK_CHURN_FILE="$CF" bash "$SH" --repo "$R")"
+J4="$(CRUSHER_CHURN_FILE="$CF" bash "$SH" --repo "$R")"
 expect "no base -> valid JSON"     "$(printf '%s' "$J4" | jq -e . >/dev/null 2>&1 && echo ok)" "ok"
 expect "no base -> churn null"     "$(printf '%s' "$J4" | jq -r .churn_ratio)" "null"
 

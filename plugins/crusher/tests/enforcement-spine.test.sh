@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Integration test for the auto-task ENFORCEMENT SPINE.
+# Integration test for the crusher ENFORCEMENT SPINE.
 #
 # Drives a real STATE.json through the full documented phase/gate lifecycle in a
 # throwaway git repo and asserts the real hooks (enforce-gates.sh + the Stop
@@ -9,7 +9,7 @@
 # hooks — commit blocked until gates pass, tier-specific Gate B requirement,
 # review-staleness, the wrong-review-tool block, and every Stop-hook yield/block
 # decision. What it does NOT cover: whether the model correctly follows the skill
-# prose (that requires a live `/auto-task` run with the human gate).
+# prose (that requires a live `/crusher` run with the human gate).
 #
 # Usage: tests/enforcement-spine.test.sh   (requires git + jq, like the hooks)
 # Exit 0 = all assertions passed.
@@ -31,7 +31,7 @@ cd "$T"
 git init -q; git config user.email t@t.t; git config user.name t; git checkout -q -b feat/widget
 printf 'export const n = 1;\n' > app.js; git add app.js; git commit -qm init
 BASE="$(git rev-parse HEAD)"
-SD=".auto-task/feat/widget"; mkdir -p "$SD"; ST="$SD/STATE.json"
+SD=".crusher/feat/widget"; mkdir -p "$SD"; ST="$SD/STATE.json"
 COMMIT='{"tool_input":{"command":"git commit -m wip"}}'
 
 gate(){ printf '%s' "$COMMIT" | CLAUDE_PROJECT_DIR="$T" bash "$GATE" >/dev/null 2>&1; echo $?; }
@@ -72,7 +72,7 @@ expect "P3 self-verify: stop still BLOCKED"               "$(stop)" "block"
 setstate '.phase="gate-a"|.gates.gate_a={"passed":true}'
 expect "Gate A pass: commit still BLOCKED (no review)"    "$(gate)" "2"
 RSHA="$(sha)"
-setstate "$(printf '.phase="review"|.gates.code_review={"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"%s"}' "$RSHA")"
+setstate "$(printf '.phase="review"|.gates.code_review={"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"%s"}' "$RSHA")"
 expect "P4 review clean: commit BLOCKED (STANDARD->Gate B)" "$(gate)" "2"
 setstate '.phase="gate-b"|.gates.gate_b={"passed":true}'
 expect "Gate B pass: commit ALLOWED"                      "$(gate)" "0"
@@ -111,12 +111,12 @@ expect "Done: stop ALLOWED"                               "$(stop)" "allow"
 expect "Done: commit ALLOWED (phase=done)"                "$(gate)" "0"
 
 echo "================ LIGHT-tier run (Gate B skipped) ================"
-git checkout -q -b fix/typo; SD2=".auto-task/fix/typo"; mkdir -p "$SD2"; ST2="$SD2/STATE.json"
+git checkout -q -b fix/typo; SD2=".crusher/fix/typo"; mkdir -p "$SD2"; ST2="$SD2/STATE.json"
 B2="$(git rev-parse HEAD)"; RSHA2="$(git diff $DIFF_FLAGS "$B2" | git hash-object --stdin)"
 gateL(){ printf '%s' "$COMMIT" | CLAUDE_PROJECT_DIR="$T" bash "$GATE" >/dev/null 2>&1; echo $?; }
 cat > "$ST2" <<EOF
 {"approved":true,"phase":"review","expected_next_action":"auto-continue","base":"$B2","effort":{"tier":"light"},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RSHA2"},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RSHA2"},
           "gate_b":{"passed":false,"skipped_reason":"tier=light"}}}
 EOF
 expect "LIGHT: commit ALLOWED (Gate B skipped)"           "$(gateL)" "0"
@@ -174,7 +174,7 @@ expect "Bypass: decoded mid-sentence 'command' NOT blocked" "$(grun '{"tool_inpu
 expect "Bypass: raw prose NOT blocked"                    "$(grun '{"x":"read the git commit docs first"}')" "0"
 
 echo "================ Stall-breaker (Stop hook soft-lock release) ================"
-# A valid mid-pipeline state blocks every turn-end. With AUTO_TASK_STALL_LIMIT
+# A valid mid-pipeline state blocks every turn-end. With CRUSHER_STALL_LIMIT
 # low, repeated stops in the SAME state must eventually RELEASE to avoid a
 # soft-lock; a state change must reset the counter so blocking resumes.
 cat > "$ST" <<EOF
@@ -183,7 +183,7 @@ cat > "$ST" <<EOF
  "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
 EOF
 rm -f "$SD/.stall-block-count"
-stopS(){ local o; o="$(CLAUDE_PROJECT_DIR="$T" AUTO_TASK_STALL_LIMIT=3 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
+stopS(){ local o; o="$(CLAUDE_PROJECT_DIR="$T" CRUSHER_STALL_LIMIT=3 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
 expect "Stall: block #1 (count<limit)"                    "$(stopS)" "block"
 expect "Stall: block #2 (count<limit)"                    "$(stopS)" "block"
 expect "Stall: release #3 (count>=limit)"                 "$(stopS)" "allow"
@@ -194,7 +194,7 @@ echo "== Phase-6 preview poll: preview.polls advances the signature (no false so
 # A `poll` wait holds phase/expected_next_action/iterations CONSTANT across many
 # turn-ends, but bumps preview.polls each cycle. Each bump changes the signature,
 # resetting the stall counter — so a PROGRESSING poll never force-releases as
-# "frozen", even past AUTO_TASK_STALL_LIMIT.
+# "frozen", even past CRUSHER_STALL_LIMIT.
 rm -f "$SD/.stall-block-count"
 cat > "$ST" <<EOF
 {"approved":true,"phase":"preview","expected_next_action":"auto-continue","base":"$BASE","effort":{"tier":"standard"},
@@ -227,7 +227,7 @@ cat > "$ST" <<EOF
 EOF
 # Raw stdout, so the JSON-object COUNT can be asserted (a Stop hook must emit exactly
 # one object; an early draft emitted a systemMessage in front of the block's decision).
-awRaw(){ CLAUDE_PROJECT_DIR="$T" AUTO_TASK_STALL_LIMIT=99 bash "$STOP" </dev/null 2>/dev/null; }
+awRaw(){ CLAUDE_PROJECT_DIR="$T" CRUSHER_STALL_LIMIT=99 bash "$STOP" </dev/null 2>/dev/null; }
 awD(){ local o; o="$(awRaw)"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
 expect "Wait: release #1 (report in flight)"              "$(awD)" "allow"
 expect "Wait: release #2"                                 "$(awD)" "allow"
@@ -256,14 +256,14 @@ expect "Wait: fresh allowance after the state advances"   "$(awD)" "allow"
 # unreachable: a bounded thrash traded for an unrecoverable session.
 rm -f "$SD/.stall-block-count" "$SD/.agent-wait-count"
 setstate '.phase="gate-a"|.expected_next_action="awaiting-agent"'
-awS(){ local o; o="$(CLAUDE_PROJECT_DIR="$T" AUTO_TASK_STALL_LIMIT=2 AUTO_TASK_AGENT_WAIT_LIMIT=1 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
+awS(){ local o; o="$(CLAUDE_PROJECT_DIR="$T" CRUSHER_STALL_LIMIT=2 CRUSHER_AGENT_WAIT_LIMIT=1 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
 expect "Wait+backstop: release #1 (wait cap 1)"           "$(awS)" "allow"
 expect "Wait+backstop: block #1 (wait exhausted)"         "$(awS)" "block"
 expect "Wait+backstop: soft-lock RELEASE still reachable" "$(awS)" "allow"
 # Cap is env-overridable in the tightening direction too.
 rm -f "$SD/.stall-block-count" "$SD/.agent-wait-count"
-expect "Wait: AUTO_TASK_AGENT_WAIT_LIMIT=0 blocks immediately" \
-  "$(o="$(CLAUDE_PROJECT_DIR="$T" AUTO_TASK_AGENT_WAIT_LIMIT=0 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && echo allow || printf '%s' "$o" | jq -r '.decision // "allow"')" "block"
+expect "Wait: CRUSHER_AGENT_WAIT_LIMIT=0 blocks immediately" \
+  "$(o="$(CLAUDE_PROJECT_DIR="$T" CRUSHER_AGENT_WAIT_LIMIT=0 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && echo allow || printf '%s' "$o" | jq -r '.decision // "allow"')" "block"
 # NEAR-MISSES — the assertions that matter. Only the exact value releases; anything
 # that merely LOOKS like a wait must still block, or the release becomes the hatch.
 rm -f "$SD/.stall-block-count" "$SD/.agent-wait-count"
@@ -325,7 +325,7 @@ EOF
 # Linked worktree on its own branch, with a nested subdirectory.
 WT="$T/wt"; git worktree add -q "$WT" -b wt-feature >/dev/null 2>&1
 SUB="$WT/pkg/sub"; mkdir -p "$SUB"
-SDW="$WT/.auto-task/wt-feature"; mkdir -p "$SDW"
+SDW="$WT/.crusher/wt-feature"; mkdir -p "$SDW"
 # Helpers: run a hook from an explicit CWD ($1) with CLAUDE_PROJECT_DIR UNSET.
 gateAt(){ printf '%s' "$COMMIT" | ( cd "$1" && unset CLAUDE_PROJECT_DIR && bash "$GATE" ) >/dev/null 2>&1; echo $?; }
 stopAt(){ local o; o="$( cd "$1" && unset CLAUDE_PROJECT_DIR && bash "$STOP" </dev/null 2>/dev/null )"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
@@ -343,7 +343,7 @@ expect "WT-subdir-stall: mid-pipeline turn-end BLOCKED from worktree subdir" "$(
 #     staleness check is skipped); CWD = worktree subdir; CPD unset -> ALLOWED.
 cat > "$SDW/STATE.json" <<EOF
 {"approved":true,"phase":"review","expected_next_action":"auto-continue","effort":{"tier":"light"},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true},
           "gate_b":{"passed":false,"skipped_reason":"tier=light"}}}
 EOF
 expect "WT-subdir-allow: gates-met commit ALLOWED from worktree subdir (CPD unset)" "$(gateAt "$SUB")" "0"
@@ -358,7 +358,7 @@ expect "WT-nested-gate: commit from nested repo honors CLAUDE_PROJECT_DIR, BLOCK
 git worktree remove --force "$WT" >/dev/null 2>&1 || true
 
 echo "================ Worktree-isolated run, CLAUDE_PROJECT_DIR pinned to MAIN (the reported false positive) ================"
-# auto-task isolates every run in a linked worktree, but the harness keeps
+# crusher isolates every run in a linked worktree, but the harness keeps
 # CLAUDE_PROJECT_DIR pinned to the MAIN checkout. MAIN sits on a branch with no
 # active run while ANOTHER branch has an active run (leftover state) — so the old
 # resolution inspected MAIN and fired a bogus checkout-drift block. The fix
@@ -372,15 +372,15 @@ WI="$(mktemp -d)"
   cd "$WI"
   git init -q; git config user.email t@t.t; git config user.name t; git checkout -q -b main
   printf 'x\n' > a.js; git add a.js; git commit -qm init
-  # An ACTIVE run on ANOTHER branch recorded in MAIN's .auto-task/ — the drift trigger.
-  mkdir -p .auto-task/feat/sibling
-  cat > .auto-task/feat/sibling/STATE.json <<JSON
+  # An ACTIVE run on ANOTHER branch recorded in MAIN's .crusher/ — the drift trigger.
+  mkdir -p .crusher/feat/sibling
+  cat > .crusher/feat/sibling/STATE.json <<JSON
 {"approved":true,"phase":"execute","expected_next_action":"auto-continue","branch":"feat/sibling","effort":{"tier":"standard"},
  "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
 JSON
   git worktree add -q wt -b feat/iso >/dev/null 2>&1
 ) >/dev/null 2>&1
-WIWT="$WI/wt"; WISD="$WIWT/.auto-task/feat/iso"; mkdir -p "$WISD"
+WIWT="$WI/wt"; WISD="$WIWT/.crusher/feat/iso"; mkdir -p "$WISD"
 WIB="$(git -C "$WIWT" rev-parse HEAD)"
 RWISHA="$(git -C "$WIWT" diff $DIFF_FLAGS "$WIB" | git hash-object --stdin)"
 # gate from the worktree; CPD pinned to MAIN; payload carries NO .cwd → op_cwd
@@ -389,7 +389,7 @@ wigate(){ printf '%s' "$COMMIT" | ( cd "$WIWT" && CLAUDE_PROJECT_DIR="$WI" bash 
 # (A) gates-met worktree run → ALLOWED. Pre-fix: BLOCKED (2) by the bogus drift guard.
 cat > "$WISD/STATE.json" <<JSON
 {"approved":true,"phase":"gate-b","expected_next_action":"auto-continue","branch":"feat/iso","base":"$WIB","effort":{"tier":"standard"},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RWISHA"},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RWISHA"},
           "gate_b":{"passed":true}}}
 JSON
 expect "WT-iso-allow: gates-met commit ALLOWED (CPD=main, active sibling run)"  "$(wigate)" "0"
@@ -407,7 +407,7 @@ CWDPAY="$(jq -nc --arg c "$WIWT" '{tool_input:{command:"git commit -m wip"}, cwd
 wigateCwd(){ printf '%s' "$CWDPAY" | ( cd "$NEUTRAL" && CLAUDE_PROJECT_DIR="$WI" bash "$GATE" ) >/dev/null 2>&1; echo $?; }
 cat > "$WISD/STATE.json" <<JSON
 {"approved":true,"phase":"gate-b","expected_next_action":"auto-continue","branch":"feat/iso","base":"$WIB","effort":{"tier":"standard"},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RWISHA"},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RWISHA"},
           "gate_b":{"passed":true}}}
 JSON
 expect "WT-iso-cwd-allow: .cwd retarget ALLOWS gates-met (hook \$PWD neutral)"   "$(wigateCwd)" "0"
@@ -420,12 +420,12 @@ expect "WT-iso-cwd-gate: .cwd retarget BLOCKS ungated (hook \$PWD neutral)"     
 wiwarn(){ local o; o="$( cd "$WIWT" && CLAUDE_PROJECT_DIR="$WI" bash "$WARN" </dev/null 2>&1 )"; [ -n "$o" ] && echo warn || echo silent; }
 wistop(){ local o; o="$( cd "$WIWT" && CLAUDE_PROJECT_DIR="$WI" bash "$STOP" </dev/null 2>/dev/null )"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
 # History reminder is opt-in (P1 fix): wired but gated by `history_reminder_enabled`
-# (default false). Enabled → emits; disabled → silent. AUTO_TASK_HOME/…_SETTINGS_FILE
+# (default false). Enabled → emits; disabled → silent. CRUSHER_HOME/…_SETTINGS_FILE
 # make the settings lookup hermetic (never touches the real ~/.claude).
 HR_ON="$WI/hr-on.json";  printf '{"history_reminder_enabled":true}\n'  > "$HR_ON"
 HR_OFF="$WI/hr-off.json"; printf '{"history_reminder_enabled":false}\n' > "$HR_OFF"
-wiinject(){    ( cd "$WIWT" && AUTO_TASK_HOME="$WI" AUTO_TASK_SETTINGS_FILE="$HR_ON"  CLAUDE_PROJECT_DIR="$WI" bash "$INJECT" </dev/null 2>/dev/null ); }
-wiinjectOff(){ ( cd "$WIWT" && AUTO_TASK_HOME="$WI" AUTO_TASK_SETTINGS_FILE="$HR_OFF" CLAUDE_PROJECT_DIR="$WI" bash "$INJECT" </dev/null 2>/dev/null ); }
+wiinject(){    ( cd "$WIWT" && CRUSHER_HOME="$WI" CRUSHER_SETTINGS_FILE="$HR_ON"  CLAUDE_PROJECT_DIR="$WI" bash "$INJECT" </dev/null 2>/dev/null ); }
+wiinjectOff(){ ( cd "$WIWT" && CRUSHER_HOME="$WI" CRUSHER_SETTINGS_FILE="$HR_OFF" CLAUDE_PROJECT_DIR="$WI" bash "$INJECT" </dev/null 2>/dev/null ); }
 # AC#5: no bogus drift warning — the worktree branch owns the active run.
 expect "WT-iso-warn: SILENT (no false drift warning)"                           "$(wiwarn)" "silent"
 # AC#6: anti-stall restored — a mid-pipeline turn-end BLOCKS.
@@ -440,8 +440,8 @@ expect "WT-iso-inject-off: SILENT when history_reminder_enabled=false"          
 NEST2="$WI/vendor/embedded"; mkdir -p "$NEST2"
 ( cd "$NEST2" && git init -q && git config user.email t@t.t && git config user.name t && printf 'z\n'>g && git add g && git commit -qm n ) >/dev/null 2>&1
 # MAIN itself carries an ungated active run so honoring CPD (no retarget) BLOCKS.
-mkdir -p "$WI/.auto-task/main"
-cat > "$WI/.auto-task/main/STATE.json" <<JSON
+mkdir -p "$WI/.crusher/main"
+cat > "$WI/.crusher/main/STATE.json" <<JSON
 {"approved":true,"phase":"execute","expected_next_action":"auto-continue","branch":"main","effort":{"tier":"standard"},
  "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
 JSON
@@ -451,7 +451,7 @@ git -C "$WI" worktree remove --force "$WIWT" >/dev/null 2>&1 || true
 rm -rf "$WI"
 
 echo "================ Checkout-drift guard (enforce-gates block + warn hook) ================"
-# Runs in its OWN isolated checkout ($DT) — NOT the shared $T, whose .auto-task/
+# Runs in its OWN isolated checkout ($DT) — NOT the shared $T, whose .crusher/
 # holds sibling active STATE dirs (feat/widget etc.) that would otherwise register
 # as spurious drift for the silent-case assertions.
 WARN="$HOOKS/warn-checkout-drift.sh"
@@ -463,13 +463,13 @@ DT="$(mktemp -d)"
   printf 'x\n' > a.js; git add a.js; git commit -qm init
   git checkout -q -b chore/unrelated   # the "drifted" branch: no state of its own
   git checkout -q feat/active
-  mkdir -p .auto-task/feat/active
+  mkdir -p .crusher/feat/active
   # feat/active carries an ACTIVE, gates-MET (LIGHT, no base/sha → staleness skipped)
   # run: "active" so it triggers drift from another branch, "gates-met" so the
   # no-drift control asserts an ALLOW (0), not a normal-gate block.
-  cat > .auto-task/feat/active/STATE.json <<EOF
+  cat > .crusher/feat/active/STATE.json <<EOF
 {"approved":true,"phase":"review","expected_next_action":"auto-continue","branch":"feat/active","effort":{"tier":"light"},
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true},
           "gate_b":{"passed":false,"skipped_reason":"tier=light"}}}
 EOF
 ) >/dev/null 2>&1
@@ -487,14 +487,14 @@ git -C "$DT" checkout -q feat/active        # current branch owns the active (ga
 expect "No-drift: gates-met commit ALLOWED (not drift-blocked)" "$(dgate)" "0"
 expect "No-drift: warn SILENT on the active branch"       "$(dwarn)"      "silent:0"
 # Malformed sibling state must not crash the warn hook (it is skipped → silent).
-echo '{bad json' > "$DT/.auto-task/feat/active/STATE.json"
+echo '{bad json' > "$DT/.crusher/feat/active/STATE.json"
 git -C "$DT" checkout -q chore/unrelated
 expect "Malformed sibling state: warn exits 0 (no crash)" "$(dwarn)"      "silent:0"
-# A repo with no .auto-task/ at all → warn stays silent (non-auto-task session).
+# A repo with no .crusher/ at all → warn stays silent (non-crusher session).
 DT2="$(mktemp -d)"
 ( cd "$DT2" && git init -q && git config user.email t@t.t && git config user.name t && git checkout -q -b solo && printf 'y\n' > f && git add f && git commit -qm i ) >/dev/null 2>&1
 dwarn2(){ local o ec; o="$( cd "$DT2" && CLAUDE_PROJECT_DIR="$DT2" bash "$WARN" 2>&1 )"; ec=$?; if [ -n "$o" ]; then printf 'warn:%s\n' "$ec"; else printf 'silent:%s\n' "$ec"; fi; }
-expect "No .auto-task/: warn SILENT (non-auto-task repo)"  "$(dwarn2)"     "silent:0"
+expect "No .crusher/: warn SILENT (non-crusher repo)"  "$(dwarn2)"     "silent:0"
 rm -rf "$DT" "$DT2" "$JQLESS"
 
 echo "================ check-version.sh --plain (per-run version check) ================"
@@ -503,12 +503,12 @@ PR="$(mktemp -d)"; mkdir -p "$PR/.claude-plugin" "$PR/data"; printf '{"version":
 # cvr <remote-version> [plain]: run check-version.sh against a known local 0.1.6, throttle bypassed.
 # Env is set INSIDE the function body (not as a prefix to the function) so it reliably reaches the
 # child bash; the optional second arg selects plain mode without clobbering the no-arg default path.
-cvr(){ CLAUDE_PLUGIN_ROOT="$PR" CLAUDE_PLUGIN_DATA="$PR/data" AUTO_TASK_SKIP_THROTTLE=1 AUTO_TASK_REMOTE_VERSION="$1" bash "$CV" ${2:+--plain}; }
+cvr(){ CLAUDE_PLUGIN_ROOT="$PR" CLAUDE_PLUGIN_DATA="$PR/data" CRUSHER_SKIP_THROTTLE=1 CRUSHER_REMOTE_VERSION="$1" bash "$CV" ${2:+--plain}; }
 o="$(cvr 9.9.9 plain)"; m=other; case "$o" in *'is available'*) m=plain ;; esac; case "$o" in *hookSpecificOutput*|*'{'*) m=json ;; esac
 expect "CV-plain-behind: bare line, not JSON"               "$m" "plain"
 expect "CV-plain-current: silent"                           "$(cvr 0.1.6 plain)" ""
 expect "CV-plain-ahead: silent"                             "$(cvr 0.0.1 plain)" ""
-ou="$(CLAUDE_PLUGIN_ROOT="$PR" CLAUDE_PLUGIN_DATA="$PR/data" AUTO_TASK_SKIP_THROTTLE=1 AUTO_TASK_VERSION_URL=http://127.0.0.1:9/x bash "$CV" --plain)"; eu=$?
+ou="$(CLAUDE_PLUGIN_ROOT="$PR" CLAUDE_PLUGIN_DATA="$PR/data" CRUSHER_SKIP_THROTTLE=1 CRUSHER_VERSION_URL=http://127.0.0.1:9/x bash "$CV" --plain)"; eu=$?
 expect "CV-plain-unreachable: silent + exit 0"              "$ou:$eu" ":0"
 od="$(cvr 9.9.9)"; d=other; case "$od" in *hookSpecificOutput*) d=json ;; esac
 expect "CV-default-json: SessionStart JSON intact"          "$d" "json"
@@ -571,7 +571,7 @@ expect "MG hi-risk: non-numeric risk -> allow(0)"            "$(grun "$PUSH")" "
 # The threshold is a setting, not a constant. A project that raises it must not be
 # blocked at the old default — otherwise the backstop silently overrides config.
 SFILE="$T/risk-settings.json"
-grun_thr(){ printf '%s' "$PUSH" | CLAUDE_PROJECT_DIR="$T" AUTO_TASK_SETTINGS_FILE="$SFILE" bash "$GATE" >/dev/null 2>&1; echo $?; }
+grun_thr(){ printf '%s' "$PUSH" | CLAUDE_PROJECT_DIR="$T" CRUSHER_SETTINGS_FILE="$SFILE" bash "$GATE" >/dev/null 2>&1; echo $?; }
 printf '%s' '{"settings_schema_version":3,"risk_gate_threshold":8}' > "$SFILE"
 hr 6 handover false false
 expect "MG hi-risk: project raised thr to 8, risk 6 -> allow(0)" "$(grun_thr)" "0"
@@ -602,7 +602,7 @@ CP='{"tool_input":{"command":"git commit -m x && git push origin HEAD"}}'
 printf '%s' '{"approved":true,"phase":"handover","gates":{"code_review":{"passed":false},"merge":{"required":false,"acked":false}}}' > "$ST"
 expect "B1 commit&&push, review not passed -> block(2)" "$(grun "$CP")" "2"
 # same chain with gates passed -> allowed
-printf '%s' '{"approved":true,"phase":"handover","gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true},"gate_b":{"passed":true},"merge":{"required":false,"acked":false}}}' > "$ST"
+printf '%s' '{"approved":true,"phase":"handover","gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true},"gate_b":{"passed":true},"merge":{"required":false,"acked":false}}}' > "$ST"
 expect "B1 commit&&push, gates passed -> allow(0)"      "$(grun "$CP")" "0"
 
 # Gate B: `gh pr merge` (the landing_model=pr land action) is gated by the merge gate
@@ -621,7 +621,7 @@ echo "================ Fix-loop budget (anti-churn) ================"
 # magnitude. The plugin had a rigorous anti-stall guard and no anti-churn guard at all.
 # Caps live in hooks/lib/loop-budget.sh so the two enforcing hooks cannot drift.
 
-LB_GATES='"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true},"gate_b":{"passed":true}'
+LB_GATES='"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true},"gate_b":{"passed":true}'
 # lbstate <tier> <fix> <acked|empty for no loop_budget object>
 lbstate(){ local lb=""; [ -n "$3" ] && lb="\"loop_budget\":{\"acked_through\":$3},"
   printf '{"phase":"review","approved":true,"expected_next_action":"auto-continue","effort":{"tier":"%s"},"iteration":{"fix":%s,"review":1},"gates":{%s%s}}' \
@@ -720,7 +720,7 @@ printf '{"phase":"review","approved":true,"effort":{"tier":"heavy"},"iteration":
 expect "LB huge acked_through -> block(2)"               "$(gate)" "2"
 # ...and the block is not raw shell noise: it names the field, like every other block.
 LBE2b="$(lberr)"
-expect "LB  ...huge value block names the field"         "$(printf '%s' "$LBE2b" | grep -qF 'acked_through in .auto-task' && echo y || echo n)" "y"
+expect "LB  ...huge value block names the field"         "$(printf '%s' "$LBE2b" | grep -qF 'acked_through in .crusher' && echo y || echo n)" "y"
 # A zero-padded counter is accepted by the character-class check and compares fine in
 # `[ ]`, but `$(( 09 ))` is octal and fatal - so the ack snippet the block prints must
 # still be VALID jq with a real number, and stderr must carry no arithmetic error.
@@ -750,7 +750,7 @@ expect "LB  ...and that ack is itself valid input"       "$(bash -c ". '$HOOKS/l
 # The printed recovery must not funnel two parallel runs through one global temp path:
 # both pasting `> /tmp/s && mv /tmp/s <state>` can move run B's STATE.json onto run A's.
 expect "LB ack snippet uses mktemp, not a fixed path"    "$(printf '%s' "$LBE2e" | grep -c '> /tmp/s')" "0"
-# ...and its TARGET is absolute too (FU-LB13). A relative .auto-task/<branch>/ path is
+# ...and its TARGET is absolute too (FU-LB13). A relative .crusher/<branch>/ path is
 # the same two-runs-one-path hazard as the temp file: pasted from a subdirectory the jq
 # leg just fails, but pasted from a different checkout sharing the branch name it writes
 # the ack to the wrong run's state. The hook already holds the absolute path in $state.
@@ -760,7 +760,7 @@ expect "LB ack snippet uses mktemp, not a fixed path"    "$(printf '%s' "$LBE2e"
 # reason unrelated to what is being pinned.
 expect "LB ack snippet targets an absolute state path"   "$(printf '%s' "$LBE2e" | grep -qE "' /[^ ]*/STATE\.json > " && echo y || echo n)" "y"
 expect "LB  ...and mv restores it to that same path"     "$(printf '%s' "$LBE2e" | grep -qE "mv \"\\\$t\" /[^ ]*/STATE\.json" && echo y || echo n)" "y"
-expect "LB  ...with no relative .auto-task target left"  "$(printf '%s' "$LBE2e" | grep -c 'mv "\$t" \.auto-task/')" "0"
+expect "LB  ...with no relative .crusher target left"  "$(printf '%s' "$LBE2e" | grep -c 'mv "\$t" \.crusher/')" "0"
 expect "LB  ...and routes through \$t"                   "$(printf '%s' "$LBE2e" | grep -qF 'mktemp' && echo y || echo n)" "y"
 
 # --- precedence: the primary gate contract reports before the budget ------
@@ -810,7 +810,7 @@ expect "LBS  ...then blocks again at that count"         "$(stop)" "block"
 lbclean; sstate heavy 8 12
 expect "LBS acked (budget 12), fix=8 -> block"           "$(stop)" "block"
 # the soft-lock counter must KEEP accumulating across releases - an earlier draft
-# deleted it, which would have stopped AUTO_TASK_STALL_LIMIT ever firing.
+# deleted it, which would have stopped CRUSHER_STALL_LIMIT ever firing.
 # Assert on the RELEASE turn itself. An earlier version of this test only checked the
 # count after three turn-ends, which a deleting release masks: it removes turn 1's
 # count, and turns 2-3 (which do not release) rebuild it past the threshold. Mutation
@@ -839,7 +839,7 @@ expect "LBS review == cap -> no release, block"          "$(stop)" "block"
 # signature for one narrow reason: a turn whose ONLY action is recording the user's
 # over-budget ack leaves every other signature field constant, so without it that turn
 # is counted as another frozen turn-end and pushes the run toward a spurious
-# AUTO_TASK_STALL_LIMIT force-release. Asserted behaviorally (counter resets), because
+# CRUSHER_STALL_LIMIT force-release. Asserted behaviorally (counter resets), because
 # a grep on the jq line would pass on a sig that never reads the value. Mutation-tested:
 # deleting the field from the sig reds this assertion and nothing else in the suite.
 lbclean; sstate2 heavy 3 1 ""
@@ -938,7 +938,7 @@ expect "R3 control:  ...then blocks"                      "$(stop)" "block"
 # --- R4: the marker must be run-scoped by base ------------------------------
 # .stall-block-count is run-scoped (.base leads its signature) and record-outcome.sh
 # keys its sentinel by base for the same reason. The marker was the only per-run file
-# that was not, so residue from a prior run in a reused .auto-task/<branch>/ folder
+# that was not, so residue from a prior run in a reused .crusher/<branch>/ folder
 # swallowed a new run's release AND its stderr warning - the only in-band notice.
 lbclean; printf 'B_OLD|7\n' > "$LBMARK"
 sstate heavy 7 ""
@@ -1002,15 +1002,15 @@ expect "lib does not leak cap/budget to the caller" \
 
 # Doc contracts: greps for claims this change FALSIFIED. A stale one means a
 # maintainer reads a guarantee the code no longer provides.
-# Spec search is union-scoped: the auto-task spec is a spine
-# (skills/auto-task/SKILL.md) plus skills/auto-task/references/*.md. $SKILL below is a
+# Spec search is union-scoped: the crusher spec is a spine
+# (skills/crusher/SKILL.md) plus skills/crusher/references/*.md. $SKILL below is a
 # regenerated temp concatenation of both, so the assertions in this file keep resolving
 # wherever their prose lives. See tests/lib/spec.sh for the semantics.
 . "$HOOKS/../tests/lib/spec.sh"
 spec_concat_into LBSKILL
-SPINE_ONLY="$HOOKS/../skills/auto-task/SKILL.md"   # for spine-only assertions
+SPINE_ONLY="$HOOKS/../skills/crusher/SKILL.md"   # for spine-only assertions
 
-LBARCH="$HOOKS/../skills/auto-task/ARCHITECTURE.md"
+LBARCH="$HOOKS/../skills/crusher/ARCHITECTURE.md"
 docs_concat_into LBRDME   # README.md + docs/*.md (see tests/lib/spec.sh)
 # Clause 5's test changed from "two consecutive rounds with zero blockers and zero
 # required" to a single NON-DECREASE, because the old form could not fire where the
@@ -1103,8 +1103,8 @@ expect "spine: Surfacing protocol heading"         "$(spine_has "$SPINE_ONLY" '#
 # moved the whole 11-line body (all four steps) into a reference and the suite stayed
 # 329/0. Assert the steps, which ARE the contract.
 expect "spine: surfacing step 1 (state write)" \
-  "$(spine_has "$SPINE_ONLY" 'Save current state to `.auto-task/<branch>/STATE.json`, setting `expected_next_action:')" "yes"
-expect "spine: surfacing step 2 (trace entry)"  "$(spine_has "$SPINE_ONLY" '`operation: auto-task:surfaced`')"                "yes"
+  "$(spine_has "$SPINE_ONLY" 'Save current state to `.crusher/<branch>/STATE.json`, setting `expected_next_action:')" "yes"
+expect "spine: surfacing step 2 (trace entry)"  "$(spine_has "$SPINE_ONLY" '`operation: crusher:surfaced`')"                "yes"
 expect "spine: surfacing step 3 (why stopped)"  "$(spine_has "$SPINE_ONLY" '**Why stopped** — which loop-rule clause triggered')" "yes"
 expect "spine: surfacing step 4 (no auto-resume)" "$(spine_has "$SPINE_ONLY" 'Do not auto-resume. Wait for the user.')"       "yes"
 
@@ -1149,7 +1149,7 @@ expect "spine: awaiting-agent row names the synchronous spawn as the reason it n
 expect "spine: the hook rule states the bounded exception" \
   "$(spine_has "$SPINE_ONLY" '**One bounded exception:** `"awaiting-agent"` releases the turn-end')"                   "yes"
 expect "spine: the exception names its cap variable" \
-  "$(spine_has "$SPINE_ONLY" 'AUTO_TASK_AGENT_WAIT_LIMIT` (default 3) consecutive turn-ends in an unchanged state, then blocks again')" "yes"
+  "$(spine_has "$SPINE_ONLY" 'CRUSHER_AGENT_WAIT_LIMIT` (default 3) consecutive turn-ends in an unchanged state, then blocks again')" "yes"
 expect "spine: the exception refuses to be read as a resting place" \
   "$(spine_has "$SPINE_ONLY" 'never a way to rest')"                                                                   "yes"
 expect "spine: every Agent spawn is synchronous, critique included" \
@@ -1168,7 +1168,7 @@ expect "spine: the retired second enumeration is GONE" \
 # contradicting the value table four lines away and telling the model the fallback value
 # is illegal. Pin BOTH copies, and pin them by the full value list so a future value has
 # to update them or redden here.
-AW_ARCH="$HOOKS/../skills/auto-task/ARCHITECTURE.md"
+AW_ARCH="$HOOKS/../skills/crusher/ARCHITECTURE.md"
 expect "spine: JSON skeleton enum carries every legal value" \
   "$(spine_has "$SPINE_ONLY" '"expected_next_action": "auto-continue|user-approval|user-push-prompt|awaiting-agent|null",')" "yes"
 expect "spine: ARCHITECTURE skeleton enum matches the spine's" \
@@ -1180,8 +1180,8 @@ expect "spine: no skeleton still carries the retired four-value enum" \
 # is pinned separately and deliberately — it lives in a different reference file, it
 # was the site the observed PLAN run thrashed on, and it is the one spawn the Gate A
 # rule cannot reach by proximity.
-AW_GATES="$HOOKS/../skills/auto-task/references/phase-3-gates.md"
-AW_PRE="$HOOKS/../skills/auto-task/references/phase-1-preamble.md"
+AW_GATES="$HOOKS/../skills/crusher/references/phase-3-gates.md"
+AW_PRE="$HOOKS/../skills/crusher/references/phase-1-preamble.md"
 expect "spine: Gate A spawn passes run_in_background false" \
   "$(spine_has "$AW_GATES" 'pass `run_in_background: false` per the synchronous-spawn rule above')"                    "yes"
 expect "spine: Gate B spawn passes run_in_background false" \
@@ -1261,7 +1261,7 @@ expect "spine: GateA non-negotiable — never passes while inconclusive" \
 expect "spine: GateB non-negotiable — diff the working tree" \
   "$(spine_has "$SPINE_ONLY" '**Diff the working tree, not HEAD.**')"                                                        "yes"
 expect "spine: Phase 4 heading"                    "$(spine_has "$SPINE_ONLY" '### Phase 4 — Code review + fix loop')"  "yes"
-expect "spine: Phase 4 mandates the review skill"  "$(spine_has "$SPINE_ONLY" 'skill:auto-task-code-review')"           "yes"
+expect "spine: Phase 4 mandates the review skill"  "$(spine_has "$SPINE_ONLY" 'skill:crusher-code-review')"           "yes"
 expect "spine: Phase 4 trip-wire retained inline"  "$(spine_has "$SPINE_ONLY" 'Trip-wire test before ending the turn here.')" "yes"
 # Phase 4's graded round contract: the ladder is in the reference, so these four inline
 # bullets are the whole mitigation against the reference never being read. Assert their
@@ -1273,7 +1273,7 @@ expect "spine: P4 non-negotiable — reachability test" \
   "$(spine_has "$SPINE_ONLY" '**A finding costs a round only if it (a) breaks an approved AC')"                       "yes"
 # GATE A FINDING (weakly-satisfied AC 13, residual B). The fail-closed rule originally
 # keyed on a literal `ac:` field, copied from Gate B — where the VERIFIER PROMPT mandates
-# that field. `auto-task-code-review` emits `file:line` + a severity label and no `ac:`
+# that field. `crusher-code-review` emits `file:line` + a severity label and no `ac:`
 # at all, so read literally every Phase-4 finding failed closed, reopened the loop, and
 # the deferral path was unreachable: the contract was inert. It now says the orchestrator
 # grades from PLAN.md's AC table and the diff, and fails closed on ITS OWN uncertainty.
@@ -1285,7 +1285,7 @@ expect "spine: P4 non-negotiable — reachability test" \
 # rule waiting for an absent field → a rule obeying a present one), so the assertion
 # follows it rather than the old wording.
 expect "spine: P4 non-negotiable — the orchestrator grades" \
-  "$(spine_has "$SPINE_ONLY" '**YOU grade it** — `auto-task-code-review` now states `ac:`/`reachable:` per finding, but those are INPUTS')" "yes"
+  "$(spine_has "$SPINE_ONLY" '**YOU grade it** — `crusher-code-review` now states `ac:`/`reachable:` per finding, but those are INPUTS')" "yes"
 expect "spine: P4 non-negotiable — a supplied field never decides" \
   "$(spine_has "$SPINE_ONLY" 'neither does a reviewer-supplied field')"                                                 "yes"
 expect "spine: P4 non-negotiable — the retired 'emits no' claim is gone" \
@@ -1336,8 +1336,8 @@ expect "spine: P4 exit names the convergence test" \
   "$(spine_has "$SPINE_ONLY" 'a fired convergence test** (`reopened` did not decrease)')"                             "yes"
 
 # The trace contract stays inline for a load-bearing reason, not by accident:
-# three sibling skills cite it by section path (auto-task-fix, auto-task-verify,
-# auto-task-code-review all say "orchestrator SKILL.md -> Persistent history &
+# three sibling skills cite it by section path (crusher-fix, crusher-verify,
+# crusher-code-review all say "orchestrator SKILL.md -> Persistent history &
 # trace contract -> TRACE.md format"). Moving it would dangle those citations.
 expect "spine: trace contract heading"             "$(spine_has "$SPINE_ONLY" '## Persistent history & trace contract')" "yes"
 expect "spine: TRACE.md format subheading"         "$(spine_has "$SPINE_ONLY" '### TRACE.md format')"                    "yes"
@@ -1376,7 +1376,7 @@ expect "spine: read-before-review step 3"      "$(spine_has "$SPINE_ONLY" '3. **
 # Rules: the commit-hygiene rules are the last line of defence before a bad commit.
 expect "spine: rule AC mandatory"              "$(spine_has "$SPINE_ONLY" '- **Acceptance Criteria are mandatory and load-bearing.**')"        "yes"
 expect "spine: rule expected_next_action"      "$(spine_has "$SPINE_ONLY" '- **`expected_next_action` is mandatory and mechanically enforced.**')" "yes"
-expect "spine: rule never commit .auto-task"   "$(spine_has "$SPINE_ONLY" '- **Never commit anything under `.auto-task/`.**')"                 "yes"
+expect "spine: rule never commit .crusher"   "$(spine_has "$SPINE_ONLY" '- **Never commit anything under `.crusher/`.**')"                 "yes"
 expect "spine: rule never commit others work"  "$(spine_has "$SPINE_ONLY" "- **Never commit other people's pre-staged work.**")"            "yes"
 
 # GATE-B ROUND-2 FINDING: every guard above is a hand-curated instance, so a contract
@@ -1514,7 +1514,7 @@ while IFS='|' read -r _floor _sec; do
 done < <(spine_body_floors)
 expect "spine: every section retains its body (no heading-kept relocation)" "$thin_sections" "0"
 
-expect "spine: references/ dir exists"             "$([ -d "$HOOKS/../skills/auto-task/references" ] && echo yes || echo no)" "yes"
+expect "spine: references/ dir exists"             "$([ -d "$HOOKS/../skills/crusher/references" ] && echo yes || echo no)" "yes"
 # What matters is that EVERY reference file is cited, not the raw directive count
 # (several phases carry more than one directive, which is fine and not brittle).
 expect "spine: every reference is cited by a directive" \
@@ -1641,8 +1641,8 @@ expect "spine: directives land in owning sections" "$(bash "$HOOKS/../tests/spec
 # rules are actually stated in the shipped spec, since the spec IS the behavior.
 # Each assertion keys on text unique to the rule it guards -- never on a word the
 # rest of the spec also uses -- per the yield-table finding above.
-GATESREF="$HOOKS/../skills/auto-task/references/phase-3-gates.md"
-SCHEMAREF="$HOOKS/../skills/auto-task/references/state-schema.md"
+GATESREF="$HOOKS/../skills/crusher/references/phase-3-gates.md"
+SCHEMAREF="$HOOKS/../skills/crusher/references/state-schema.md"
 
 # (1) AC-GATED RESOLUTION. The three reopen conditions must be stated as the ONLY
 # grounds for reopening, and the park-otherwise rule must say it overrides the label.
@@ -2020,10 +2020,10 @@ expect "spine: loop_budget schema has park_non_blocking" \
 # loop can never re-earn gates.gate_b.passed and the handover commit deadlocks.
 expect "gate-b: re-gate allowance stated at all four sites" \
   "$(spec_count 'own Gate B allowance for this run')"                                                "4"
-expect "gate-b: docs re-gate scope named"     "$(spine_has "$HOOKS/../skills/auto-task/references/phase-5-handover.md" 'scope: "regate:docs"')"      "yes"
-expect "gate-b: merge re-gate scope named"    "$(spine_has "$HOOKS/../skills/auto-task/references/phase-5-handover.md" 'scope: "regate:merge"')"     "yes"
-expect "gate-b: bot-fix re-gate scope named"  "$(spine_has "$HOOKS/../skills/auto-task/references/phase-6-8-post-pr.md" 'scope: "regate:bot-fix"')"  "yes"
-expect "gate-b: release re-gate scope named"  "$(spine_has "$HOOKS/../skills/auto-task/references/phase-9-release.md" 'scope: "regate:release"')"    "yes"
+expect "gate-b: docs re-gate scope named"     "$(spine_has "$HOOKS/../skills/crusher/references/phase-5-handover.md" 'scope: "regate:docs"')"      "yes"
+expect "gate-b: merge re-gate scope named"    "$(spine_has "$HOOKS/../skills/crusher/references/phase-5-handover.md" 'scope: "regate:merge"')"     "yes"
+expect "gate-b: bot-fix re-gate scope named"  "$(spine_has "$HOOKS/../skills/crusher/references/phase-6-8-post-pr.md" 'scope: "regate:bot-fix"')"  "yes"
+expect "gate-b: release re-gate scope named"  "$(spine_has "$HOOKS/../skills/crusher/references/phase-9-release.md" 'scope: "regate:release"')"    "yes"
 # The helpers themselves must exist and be sourceable, since every rule above
 # defers its numbers to them.
 expect "gate-b: lb_gate_b_cap is defined"        "$(bash -c '. "'"$HOOKS"'/lib/loop-budget.sh"; type lb_gate_b_cap >/dev/null 2>&1 && echo yes || echo no')"        "yes"
@@ -2035,7 +2035,7 @@ expect "gate-b: the dedicated suite passes" \
 # above it in the SAME file — and the spine now points into that file for Gate B
 # rationale, so a model following the pointer met both readings. ARCHITECTURE.md is
 # outside spec-inventory's file set, so nothing else guards it. Pin both cells.
-ARCHREF="$HOOKS/../skills/auto-task/ARCHITECTURE.md"
+ARCHREF="$HOOKS/../skills/crusher/ARCHITECTURE.md"
 expect "arch: glance-table Gate B exit is the AC-impact test" \
   "$(spine_has "$ARCHREF" 'no finding meets the Step-2 AC-impact test')"                             "yes"
 expect "arch: glance-table Gate B names the surface route" \

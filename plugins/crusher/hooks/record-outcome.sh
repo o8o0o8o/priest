@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Records a one-line run-outcome row when an auto-task run reaches phase=="done".
+# Records a one-line run-outcome row when an crusher run reaches phase=="done".
 #
 # Registered as a Stop hook (alongside prevent-mid-protocol-stall.sh). This is
 # PURE TELEMETRY — it never blocks a turn-end and never influences the pipeline.
 # It exists so maintainers can measure completion rate and find where runs stall
-# (via the auto-task-stats reader), preserving a record even after a per-branch
-# .auto-task/<branch>/ folder is pruned.
+# (via the crusher-stats reader), preserving a record even after a per-branch
+# .crusher/<branch>/ folder is pruned.
 #
 # OPT-IN: the hook is a no-op unless the append-only ledger already exists. Opt in
-# with `touch .auto-task/outcomes.jsonl` at the repo root; opt out by deleting it.
+# with `touch .crusher/outcomes.jsonl` at the repo root; opt out by deleting it.
 # No network, no data leaves the machine — the row is derived from fields already
 # present locally in STATE.json.
 #
@@ -16,9 +16,9 @@
 # hooks/lib/clone-scope.sh to the MAIN working tree, NOT to `$project_dir` — which
 # is retargeted below to whichever linked worktree the turn-end ran in. Those are
 # deliberately different roots, and conflating them was a real bug: because
-# auto-task isolates every run in its own worktree, `$project_dir/.auto-task/
+# crusher isolates every run in its own worktree, `$project_dir/.crusher/
 # outcomes.jsonl` named a file a fresh worktree never has, so the opt-in gate
-# failed closed and NOTHING was ever recorded — while the `auto-task-stats` reader
+# failed closed and NOTHING was ever recorded — while the `crusher-stats` reader
 # looked at the main tree. Per-run state (STATE.json, the run clock, the sentinel
 # below) stays per-worktree; only the cross-run ledger is clone-wide, because
 # surviving individual branch folders is its entire purpose.
@@ -28,7 +28,7 @@
 # silently skip. `set -e` is intentionally omitted so a stray non-zero can't
 # abort the script before its final `exit 0`.
 #
-# Write-once per RUN (not per branch): the sentinel .auto-task/<branch>/.outcome-recorded
+# Write-once per RUN (not per branch): the sentinel .crusher/<branch>/.outcome-recorded
 # stores the run's base SHA. A completion is skipped only when the sentinel's
 # content equals the current state.base — so a fresh run that reuses a branch
 # folder (new base) is still recorded, mirroring prevent-mid-protocol-stall.sh's
@@ -38,7 +38,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
-# --- Resolve the project root that owns .auto-task/<branch>/ ------------------
+# --- Resolve the project root that owns .crusher/<branch>/ ------------------
 # Mirror prevent-mid-protocol-stall.sh: start from CLAUDE_PROJECT_DIR (or $PWD),
 # resolve to the git toplevel, then retarget to a same-repo linked worktree when
 # the turn-end actually ran in one (shared git-common-dir, different toplevel;
@@ -69,7 +69,7 @@ fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 [ -n "$branch" ] || exit 0   # not a repo / detached HEAD → nothing to record
 
-state="$project_dir/.auto-task/$branch/STATE.json"
+state="$project_dir/.crusher/$branch/STATE.json"
 [ -f "$state" ] || exit 0    # no run for this branch
 
 # --- OPT-IN gate: the ledger must already exist -------------------------------
@@ -84,7 +84,7 @@ if [ -f "$SCRIPT_DIR/lib/clone-scope.sh" ]; then
     ledger="$(cs_ledger_path "$project_dir" 2>/dev/null || true)"
   fi
 fi
-[ -n "$ledger" ] || ledger="$project_dir/.auto-task/outcomes.jsonl"
+[ -n "$ledger" ] || ledger="$project_dir/.crusher/outcomes.jsonl"
 [ -f "$ledger" ] || exit 0   # not opted in → silent no-op
 
 # --- jq required (fail open) --------------------------------------------------
@@ -97,7 +97,7 @@ phase="$(jq -r '.phase // ""' "$state" 2>/dev/null || echo "")"
 
 # --- Run-scoped write-once via base-keyed sentinel ----------------------------
 base="$(jq -r '.base // ""' "$state" 2>/dev/null || echo "")"
-sentinel="$project_dir/.auto-task/$branch/.outcome-recorded"
+sentinel="$project_dir/.crusher/$branch/.outcome-recorded"
 if [ -f "$sentinel" ]; then
   prev="$(cat "$sentinel" 2>/dev/null || echo "")"
   if [ -n "$base" ]; then
@@ -116,7 +116,7 @@ fi
 # --- Resolve plugin version (never empty) -------------------------------------
 # plugin_version is NOT a STATE field — it lives in the plugin manifest. Resolved
 # via CLAUDE_PLUGIN_ROOT (exported into hooks) or relative to this script, else
-# "unknown". Recorded on the local row so auto-task-stats can group runs by plugin
+# "unknown". Recorded on the local row so crusher-stats can group runs by plugin
 # version (the version-over-version regression guard). Mirrors the same probe in
 # send-telemetry.sh. Historical rows written before this field simply lack it and
 # the reader buckets them as "unknown" (excluded from version-pair comparisons).
@@ -137,7 +137,7 @@ fi
 # The duration used to come from the first and last `state.history[].at` strings,
 # which the model writes without access to a clock — a narrated number, not a
 # measured one. It now comes from the hook-stamped run clock
-# (.auto-task/<branch>/.run-clock.json, written by stamp-run-clock.sh from
+# (.crusher/<branch>/.run-clock.json, written by stamp-run-clock.sh from
 # `date -u`), with the history formula kept ONLY as the fallback for a run that
 # has no clock (a legacy or in-flight run).
 #
@@ -188,7 +188,7 @@ fi
 # working tree"; that held only while the ledger was per-worktree. Two runs in two
 # worktrees of one clone can now finish at the same instant and append to the SAME
 # file. The append below is therefore guarded three ways (see the append section).
-# The metric fields mirror auto-task-stats.sh's DERIVE VERBATIM (lockstep — a
+# The metric fields mirror crusher-stats.sh's DERIVE VERBATIM (lockstep — a
 # regression test asserts the two field sets match). est_*/act_* are `null` when
 # unmeasured so the reader's ratio can exclude them (no divide-by-zero / poison).
 #
@@ -267,7 +267,7 @@ row="$(jq -c \
       # so the aggregator can EXCLUDE the second rather than average it in.
       # A `// [] | length` would collapse the two: every STATE.json written before
       # `rounds[]` existed (0.30.0) reports a hard 0, and those states are still on
-      # disk and still get derived live by auto-task-stats.sh. That fabricates a
+      # disk and still get derived live by crusher-stats.sh. That fabricates a
       # review-volume drop precisely during the transition the null-exclusion exists
       # for. The state skeleton initializes `rounds: []`, so a post-0.30.0 run that
       # never reached Phase 4 still HAS the key and correctly reads 0; only a state
@@ -300,7 +300,7 @@ row="$(jq -c \
       # never coalesce them.
       #
       # The discriminator and guards below are byte-identical to the copy in
-      # auto-task-stats.sh, which derives rows LIVE from STATE.json files still on
+      # crusher-stats.sh, which derives rows LIVE from STATE.json files still on
       # disk. That parity is the point: an in-flight run and its archived row must
       # classify identically, or the two paths disagree about the same run. This repo
       # has been bitten by exactly that divergence twice (est_tokens_scale, then
@@ -379,7 +379,7 @@ printf '%s' "$row" | jq empty 2>/dev/null || exit 0
 #      reader would discard the fragment without a word.
 #
 # Biased toward retrying when unsure, because the two failure modes are NOT
-# symmetric: the reader de-duplicates on branch+base (auto-task-stats.sh), so a
+# symmetric: the reader de-duplicates on branch+base (crusher-stats.sh), so a
 # duplicate row is collapsed and harmless, whereas a dropped row is unrecoverable
 # data loss. The reader also now COUNTS and REPORTS unparseable lines, so the
 # residual garbage a torn write can leave behind is visible rather than silent.
@@ -399,7 +399,7 @@ _ro_lock_is_stale() {
   #
   # `stat` is GNU-FIRST (`-c %Y`), then BSD (`-f %m`), and the order is load-bearing
   # — this repo already measured and documented the trap at
-  # hooks/auto-task-resume-list.sh:167-175: on GNU/Linux `stat -f %m` selects
+  # hooks/crusher-resume-list.sh:167-175: on GNU/Linux `stat -f %m` selects
   # *filesystem* mode, where `%m` is not a valid directive yet the statfs SUCCEEDS
   # (exit 0) printing garbage. A BSD-first order therefore never falls through on
   # Linux, the numeric guard below rejects the garbage, and this function returns
@@ -488,7 +488,7 @@ done
 # ugly: it destroys the previously-valid row, and it slips past the reader's per-line
 # validation because `jq empty` accepts a STREAM of values, so the glued line counts
 # as parseable and neither row is reported as skipped. The shape is reachable — the
-# documented stray-ledger migration (`cat <worktree>/… >> .auto-task/outcomes.jsonl`)
+# documented stray-ledger migration (`cat <worktree>/… >> .crusher/outcomes.jsonl`)
 # produces it whenever the source file lacks a trailing newline, as does a torn write
 # truncated before its newline, or any hand-edit. `tail -c 1` is the cheap check; if it
 # cannot be read we simply skip the repair rather than guessing.
@@ -531,7 +531,7 @@ fi
 # Same redirection-order rule as the append above, and for the same two reasons —
 # this instance sat two lines away and was missed when the rule was introduced. With
 # `> "$sentinel" 2>/dev/null` a failure to OPEN the sentinel (an unwritable
-# `.auto-task/<branch>/` — read-only mount, full disk, `chmod 500`) is reported on
+# `.crusher/<branch>/` — read-only mount, full disk, `chmod 500`) is reported on
 # the still-attached stderr, breaking the silence contract on EVERY turn-end. And
 # because the sentinel then never gets stamped while the run stays `done`, guard 3
 # re-appends a fresh row every turn-end — the same unbounded duplicate storm the

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # checks.sh — universal, language-agnostic hygiene/defect checks over a run's diff.
 #
-# NOT a hook. A pure, deterministic helper (invoked by the auto-task orchestrator
+# NOT a hook. A pure, deterministic helper (invoked by the crusher orchestrator
 # in Phase 3 self-verify) that inspects the change vs <base> and prints a JSON
 # array of check rows. The orchestrator appends the rows to STATE.json `checks[]`
 # (the comprehensive checks manifest surfaced in the final summary) and treats

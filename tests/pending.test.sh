@@ -36,7 +36,7 @@ mkdir -p "$CLONE"; git -C "$CLONE" init -q
 git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
 echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 
-mk() { mkdir -p "$CLONE/.auto-task/$1"; printf '%s' "$2" > "$CLONE/.auto-task/$1/STATE.json"; }
+mk() { mkdir -p "$CLONE/.crusher/$1"; printf '%s' "$2" > "$CLONE/.crusher/$1/STATE.json"; }
 
 # Blocked: the merge gate, an always-escalate class.
 mk "feat/blocked" '{

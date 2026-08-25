@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # requirements-coverage.sh — verify every dissected requirement is covered + done.
 #
-# NOT a hook. A pure reader (invoked by the auto-task orchestrator at Phase 1 to
+# NOT a hook. A pure reader (invoked by the crusher orchestrator at Phase 1 to
 # assert AC coverage, and at Phase 5 / the gates to assert completion) that reads
 # STATE.json `requirements[]` and reports which requirements are (a) covered by at
 # least one Acceptance Criterion and (b) satisfied at the end.

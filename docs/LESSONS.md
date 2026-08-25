@@ -16,7 +16,7 @@ versioned and reviewable in the repo rather than in a personal config file.
 
 ## How this file earns its place
 
-Harvested from **61 auto-task runs across 11 clones** (largest four: 17, 9, 8 and
+Harvested from **61 crusher runs across 11 clones** (largest four: 17, 9, 8 and
 7 runs; the rest 5 or fewer). Of 70 unique `history[]` entries with `result` ∈ fail/drift/reopened,
 plus 16 `gates.code_review.deferred[]`:
 
@@ -51,9 +51,9 @@ produced it. **No evidence, no entry** — same discipline as R25.
 
 ---
 
-## auto-task-plugin
+## crusher-plugin
 
-**TRIGGER — editing `skills/auto-task/**/*.md`**
+**TRIGGER — editing `skills/crusher/**/*.md`**
 `tests/spec-inventory.sh` is a **line-level conservation guard**: every non-blank
 line of the pre-split spec must still exist somewhere, so the first legitimate
 deletion or reword reports `MISSING` and reddens the suite. Fix it by adding the
@@ -70,7 +70,7 @@ CHANGELOG edit is therefore never "docs-only", and a spec edit that moves the
 spine forces a CHANGELOG edit that was not in the blast radius.
 *Evidence: `execute-checkpoint` drift, "CHANGELOG.md was not in the plan's blast radius but had to change".*
 
-**TRIGGER — editing `skills/auto-task/SKILL.md`**
+**TRIGGER — editing `skills/crusher/SKILL.md`**
 The spine has a hard byte ceiling (122,880 B; currently 122,842 with 38 B of
 headroom). A section with no slack forces edits into lines the plan explicitly
 said not to touch. Check `wc -c` before planning where the text goes.
@@ -106,7 +106,7 @@ wrong mechanism. The discipline that catches this is the one
 the claim, and if it does not reproduce, the claim does not ship.
 *Evidence: `tests/void-floor.test.sh`'s drift block shipped `LC_ALL=C` on `comm` with the comment "Measured: mutating one alias produced exactly that empty diagnostic". Both halves were false. The empty output came from the inspection command — the suite was piped through `grep -E 'FAIL drift|only in'`, which matches the two header lines and not the indented table rows under them. Re-running the mutation with and without `LC_ALL=C` gives identical, correct output. The flag was kept as collation hygiene and the comment rewritten to say so; the general trap is now a `PITFALLS.md` entry.*
 
-**TRIGGER — writing an `at` timestamp into `.auto-task/<branch>/STATE.json` by hand**
+**TRIGGER — writing an `at` timestamp into `.crusher/<branch>/STATE.json` by hand**
 Read it from `date -u` per write, or leave the field to the hook-stamped clock.
 Hand-written ISO strings drift, and they drift *forward* — a plausible-looking
 value that no longer measures anything. `lib/priest-lib.sh` already states the
@@ -184,8 +184,8 @@ feature depends on.
 - **A trigger that fires on everything is not a rule.** If you find yourself
   reading an entry on runs it does not apply to, narrow the trigger or drop it.
 - Re-run the harvest before adding by hand — the same scan that produced this
-  file is a `jq` pass over `.auto-task/*/STATE.json` across clones, filtering
+  file is a `jq` pass over `.crusher/*/STATE.json` across clones, filtering
   `history[]` on `result` ∈ fail/drift/reopened.
 - **Not every rule comes from a run.** Three of the sharpest entries here came
   from an ordinary session with no `STATE.json` at all, so a capture path wired
-  only into auto-task's phases would have missed them.
+  only into crusher's phases would have missed them.

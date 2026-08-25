@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # suggest-cleanup.sh — SessionStart hook. Best-effort, NON-DESTRUCTIVE nudge when
-# this clone has auto-task worktrees that look reclaimable (merged, or clean and
+# this clone has crusher worktrees that look reclaimable (merged, or clean and
 # stale past their per-type retention threshold). It NEVER deletes anything — it
-# only suggests running `/auto-task-gc`, which does the sizing and the (confirmed)
+# only suggests running `/crusher-gc`, which does the sizing and the (confirmed)
 # removal.
 #
 # Design contract (same as check-version.sh): a SessionStart hook must NEVER
@@ -17,10 +17,10 @@
 # comes from `worktree_stale_days_<type>` (fallback `worktree_stale_days_default`).
 #
 # Test seams (harmless in production):
-#   AUTO_TASK_SKIP_THROTTLE=1        bypass the throttle
-#   AUTO_TASK_OUTPUT=plain | --plain emit the bare one-line notice, not SessionStart JSON
-#   AUTO_TASK_NOW=<epoch>            override "now" (deterministic age math)
-#   AUTO_TASK_SETTINGS_FILE / AUTO_TASK_GLOBAL_SETTINGS_FILE / AUTO_TASK_HOME
+#   CRUSHER_SKIP_THROTTLE=1        bypass the throttle
+#   CRUSHER_OUTPUT=plain | --plain emit the bare one-line notice, not SessionStart JSON
+#   CRUSHER_NOW=<epoch>            override "now" (deterministic age math)
+#   CRUSHER_SETTINGS_FILE / CRUSHER_GLOBAL_SETTINGS_FILE / CRUSHER_HOME
 #                                    forwarded to settings.sh (hermetic settings)
 
 set -u
@@ -29,7 +29,7 @@ emit_silent() { exit 0; }
 
 PLAIN=0
 case "${1:-}" in --plain) PLAIN=1 ;; esac
-[ "${AUTO_TASK_OUTPUT:-}" = "plain" ] && PLAIN=1
+[ "${CRUSHER_OUTPUT:-}" = "plain" ] && PLAIN=1
 
 # --- locate settings.sh (fail-open to built-in defaults if absent) -----------
 ROOT="${CLAUDE_PLUGIN_ROOT:-}"
@@ -56,14 +56,14 @@ COMMON="$(cd "$COMMON" 2>/dev/null && pwd -P)" || emit_silent
 # --- master switch -----------------------------------------------------------
 [ "$(setting worktree_cleanup_nudge true)" = "true" ] || emit_silent
 
-now="${AUTO_TASK_NOW:-$(date +%s 2>/dev/null || echo 0)}"
+now="${CRUSHER_NOW:-$(date +%s 2>/dev/null || echo 0)}"
 case "$now" in ''|*[!0-9]*) now=0 ;; esac
 
 # --- throttle (per clone) ----------------------------------------------------
-STAMP="$COMMON/auto-task-cleanup-nudge-stamp"
+STAMP="$COMMON/crusher-cleanup-nudge-stamp"
 throttle_h="$(setting worktree_cleanup_throttle_hours 24)"
 case "$throttle_h" in ''|*[!0-9]*) throttle_h=24 ;; esac
-if [ "${AUTO_TASK_SKIP_THROTTLE:-}" != "1" ] && [ -f "$STAMP" ] && [ "$now" -gt 0 ]; then
+if [ "${CRUSHER_SKIP_THROTTLE:-}" != "1" ] && [ -f "$STAMP" ] && [ "$now" -gt 0 ]; then
   last="$(cat "$STAMP" 2>/dev/null || echo 0)"
   case "$last" in ''|*[!0-9]*) last=0 ;; esac
   if [ "$last" -gt 0 ] && [ $((now - last)) -lt $((throttle_h * 3600)) ]; then
@@ -129,20 +129,20 @@ flush
 [ "$reclaimable" -ge 1 ] || emit_silent
 
 # --- record the nudge (throttle) + emit --------------------------------------
-if [ "${AUTO_TASK_SKIP_THROTTLE:-}" != "1" ] && [ "$now" -gt 0 ]; then
+if [ "${CRUSHER_SKIP_THROTTLE:-}" != "1" ] && [ "$now" -gt 0 ]; then
   printf '%s\n' "$now" > "$STAMP" 2>/dev/null || true
 fi
 
 parts=""
 [ "$merged_n" -gt 0 ] && parts="$merged_n merged"
 [ "$stale_n" -gt 0 ] && parts="${parts:+$parts, }$stale_n stale"
-msg="auto-task: $reclaimable worktree(s) look reclaimable (${parts}) — run /auto-task-gc to review sizes and reclaim disk (nothing is deleted without your confirmation). Silence this with worktree_cleanup_nudge=false."
+msg="crusher: $reclaimable worktree(s) look reclaimable (${parts}) — run /crusher-gc to review sizes and reclaim disk (nothing is deleted without your confirmation). Silence this with worktree_cleanup_nudge=false."
 
 if [ "$PLAIN" = "1" ]; then
   printf '%s\n' "$msg"
   exit 0
 fi
-ctx="This clone has $reclaimable auto-task worktree(s) that look reclaimable ($parts). Suggest the user run /auto-task-gc to see per-worktree disk sizes and safely reclaim them (branch refs preserved). Do not delete anything without the user asking."
+ctx="This clone has $reclaimable crusher worktree(s) that look reclaimable ($parts). Suggest the user run /crusher-gc to see per-worktree disk sizes and safely reclaim them (branch refs preserved). Do not delete anything without the user asking."
 if command -v jq >/dev/null 2>&1; then
   jq -cn --arg m "$msg" --arg c "$ctx" \
     '{systemMessage:$m, hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$c}}' 2>/dev/null \

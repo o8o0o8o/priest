@@ -46,7 +46,7 @@ rrs_decode_command() {
 }
 
 # rrs_resolve_state <input>
-#   RRS_PROJECT_DIR    the git worktree root that owns .auto-task/<branch>/
+#   RRS_PROJECT_DIR    the git worktree root that owns .crusher/<branch>/
 #   RRS_BRANCH         `git branch --show-current` in RRS_PROJECT_DIR ("" if detached/none)
 #   RRS_STATE          path to the current-branch STATE.json (may not exist)
 #   RRS_ACTIVE_OTHERS  space-separated branch names (git-path form) of APPROVED,
@@ -58,7 +58,7 @@ rrs_resolve_state() {
   local has_jq=0
   command -v jq >/dev/null 2>&1 && has_jq=1
 
-  # Resolve the project root that owns .auto-task/<branch>/. Start from
+  # Resolve the project root that owns .crusher/<branch>/. Start from
   # CLAUDE_PROJECT_DIR or $PWD, resolve to the git worktree root so a command from
   # a subdirectory still finds the top. Fall back to base when not in a worktree.
   local project_dir_base project_dir
@@ -89,13 +89,13 @@ rrs_resolve_state() {
 
   RRS_PROJECT_DIR="$project_dir"
   RRS_BRANCH="$(cd "$project_dir" 2>/dev/null && git branch --show-current 2>/dev/null || true)"
-  RRS_STATE="$project_dir/.auto-task/$RRS_BRANCH/STATE.json"
+  RRS_STATE="$project_dir/.crusher/$RRS_BRANCH/STATE.json"
 
   # Cross-branch active-run scan: approved, non-done runs on OTHER branches. Used
   # to guard a land performed while the checkout is on main / another branch.
   RRS_ACTIVE_OTHERS=""
-  local autotask_dir="$project_dir/.auto-task"
-  if [ "$has_jq" -eq 1 ] && [ -d "$autotask_dir" ]; then
+  local crusher_dir="$project_dir/.crusher"
+  if [ "$has_jq" -eq 1 ] && [ -d "$crusher_dir" ]; then
     local sf rel br
     while IFS= read -r sf; do
       [ -n "$sf" ] || continue
@@ -103,12 +103,12 @@ rrs_resolve_state() {
       jq empty "$sf" 2>/dev/null || continue
       [ "$(jq -r '.approved // false' "$sf" 2>/dev/null || echo false)" = "true" ] || continue
       [ "$(jq -r '.phase // ""' "$sf" 2>/dev/null || echo "")" = "done" ] && continue
-      rel="${sf#"$autotask_dir"/}"; br="${rel%/STATE.json}"
+      rel="${sf#"$crusher_dir"/}"; br="${rel%/STATE.json}"
       [ "$br" != "$rel" ] || continue
       [ -n "$br" ] || continue
       [ "$br" = "$RRS_BRANCH" ] && continue
       case " $RRS_ACTIVE_OTHERS " in *" $br "*) ;; *) RRS_ACTIVE_OTHERS="$RRS_ACTIVE_OTHERS $br" ;; esac
-    done <<< "$(find "$autotask_dir" -name STATE.json 2>/dev/null)"
+    done <<< "$(find "$crusher_dir" -name STATE.json 2>/dev/null)"
     RRS_ACTIVE_OTHERS="${RRS_ACTIVE_OTHERS# }"
   fi
 }

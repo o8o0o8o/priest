@@ -10,13 +10,13 @@ Everything here is off by default or conditional. A run that opts into none of i
 | [Visual PR proof](#visual-pr-proof-opt-in) | `visual_assets_enabled` | Phase 5, on UI-scoped runs |
 | [Preview verification](#preview-verification-opt-in--auto-learn) | `has_preview_deployment`, or auto-learned | Phase 7, after the PR |
 | [External change application](#external-change-application-phase-8) | Declared in the plan | Phase 8 |
-| [Worktree space control](#worktree-space-control-auto-task-gc) | On by default (nudge only) | On demand |
+| [Worktree space control](#worktree-space-control-crusher-gc) | On by default (nudge only) | On demand |
 
 Configuration keys for all of these live in [Settings](settings.md).
 
 ## Docs update at handover (`docs_update_mode`)
 
-A run changes behavior; the docs that describe that behavior go stale. `docs_update_mode` decides what auto-task does about it. It's one of the five questions asked once per repo at first-run setup.
+A run changes behavior; the docs that describe that behavior go stale. `docs_update_mode` decides what crusher does about it. It's one of the five questions asked once per repo at first-run setup.
 
 | Value | Behavior |
 |---|---|
@@ -24,9 +24,9 @@ A run changes behavior; the docs that describe that behavior go stale. `docs_upd
 | `always` | Refresh the docs on every run, no prompt. |
 | `ask` | Ask once per run — **but only when there is actually something to update.** |
 
-The step runs in **Phase 5, before staging**, which is the design decision that keeps it cheap: the docs edits join the run's **single handover commit** rather than needing a second one, and they re-pass the same gates as the code — re-verify → re-`auto-task-code-review` → refreshed review hash, plus a Gate B re-run on STANDARD/HEAVY.
+The step runs in **Phase 5, before staging**, which is the design decision that keeps it cheap: the docs edits join the run's **single handover commit** rather than needing a second one, and they re-pass the same gates as the code — re-verify → re-`crusher-code-review` → refreshed review hash, plus a Gate B re-run on STANDARD/HEAVY.
 
-It composes the bundled **`auto-task-docs`** skill, which you can also run on its own (`/auto-task-docs`) whenever docs have drifted.
+It composes the bundled **`crusher-docs`** skill, which you can also run on its own (`/crusher-docs`) whenever docs have drifted.
 
 Three properties stop an "optional step" from becoming an annoyance:
 
@@ -54,7 +54,7 @@ Deliberately *not* a first-run-setup question — most projects do not want a ta
 | `always` | Cut the release every run, applying the derived version bump with no prompt. |
 | `ask` | Ask once per run — **but only when there is actually something to release.** |
 
-It runs as **Phase 9, the last phase** — after the work has genuinely landed and after any external change has been applied, which is the point at which a version number means something. It composes the bundled **`auto-task-release`** skill, which you can also run on its own (`/auto-task-release`).
+It runs as **Phase 9, the last phase** — after the work has genuinely landed and after any external change has been applied, which is the point at which a version number means something. It composes the bundled **`crusher-release`** skill, which you can also run on its own (`/crusher-release`).
 
 ### It never pushes and never publishes
 
@@ -78,17 +78,17 @@ Five properties worth knowing, because they are what stop an automated release f
 
 - **The version bump is delegated, never guessed.** Only your project knows where its version lives — this plugin's spans `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and a generated notes artifact. So the step runs your `release_command` and never hand-edits a manifest. With no command configured it emits a paste-ready runbook and changes nothing, which is an honest fallback rather than a half-bumped repo. It also verifies the bump actually happened before tagging, so a command that silently no-ops cannot leave a changelog entry for a version that does not exist.
 - **The bump level is derived *with its evidence*, then confirmed.** A `PLAN.md` breaking-change note or a `feat!:` marker gives major; a `feat` or new capability gives minor; everything else patch. The prompt shows you the level *and the signal that produced it*, so you can override it. In `always` mode — or when the run is autonomous or headless — the derived level is applied unattended and recorded in the assumptions ledger.
-- **The release commit is gate-reviewed like any other.** The bump and changelog are new authored bytes, so the step re-runs verification, re-runs `auto-task-code-review` to a clean pass, refreshes the review hash, and re-runs Gate B on STANDARD/HEAVY before committing. No hook was weakened to let a release through — which is also why Phase 9 runs *before* the run is marked done, not after.
+- **The release commit is gate-reviewed like any other.** The bump and changelog are new authored bytes, so the step re-runs verification, re-runs `crusher-code-review` to a clean pass, refreshes the review hash, and re-runs Gate B on STANDARD/HEAVY before committing. No hook was weakened to let a release through — which is also why Phase 9 runs *before* the run is marked done, not after.
 - **Anything but an explicit `direct` landing defers instead of releasing.** A `chore(release):` commit belongs on the default branch, not inside a PR awaiting review, so the step records `deferred-pr` and hands you the runbook to run after the merge. The check is deliberately written to fail *safe*: it tests the run's recorded landing for an explicit `direct`, so `landing_model: pr` defers — and so does a run whose landing was never recorded (anything started before that field existed) or holds an unexpected value. If you see `deferred-pr` on a project you think is `direct`, that is why. And a partial failure — a commit whose tag did not land, the state most easily mistaken for success — is reported as a partial failure with both the continuation and the unwind, never as done.
-- **An interrupted release is handed to you, not auto-resumed.** This is a deliberate limit rather than a gap. Cutting a release rewrites git history, and an automated recovery that guesses wrong can re-cut a release you just unwound, or re-apply a bump you reverted. So if a session dies mid-release, the step records what it was doing and the next run *surfaces* that state — the version, the step it died at, the current `git log` / `git tag` / `git status`, and the exact undo commands — instead of trying to finish the job itself. Same for a partial failure or a failed re-gate: auto-task never auto-resumes, auto-retries, or auto-reverts a release. What it guarantees mechanically is the part that matters — **an interrupted release never silently re-cuts and never reports success.** The judgement call is yours.
+- **An interrupted release is handed to you, not auto-resumed.** This is a deliberate limit rather than a gap. Cutting a release rewrites git history, and an automated recovery that guesses wrong can re-cut a release you just unwound, or re-apply a bump you reverted. So if a session dies mid-release, the step records what it was doing and the next run *surfaces* that state — the version, the step it died at, the current `git log` / `git tag` / `git status`, and the exact undo commands — instead of trying to finish the job itself. Same for a partial failure or a failed re-gate: crusher never auto-resumes, auto-retries, or auto-reverts a release. What it guarantees mechanically is the part that matters — **an interrupted release never silently re-cuts and never reports success.** The judgement call is yours.
 
 ## Post-PR bot-comment review (opt-in)
 
-Set `bot_review_autofix: true` and `/auto-task` adds **Phase 6** after the PR opens.
+Set `bot_review_autofix: true` and `/crusher` adds **Phase 6** after the PR opens.
 
 It polls — bounded, default 10 minutes — for comments left by review bots: Cursor, CodeRabbit, Sourcery, GitHub Copilot review, and any `[bot]`-suffix or GitHub `type:Bot` account (extend via `bot_review_bots`). `hooks/pr-bot-comments.sh` merges the PR's issue comments, inline review threads, and review summaries into one de-duplicated set.
 
-Triage is **conservative**: only high-confidence, in-scope findings that don't contradict a decision you already made are auto-applied. Each is routed through the same verify → `auto-task-code-review` → gate → commit → push loop as any other change, so every bot-fix commit is fully re-reviewed before it can land — the pre-commit gate is unchanged. Everything else is parked as a follow-up and reported.
+Triage is **conservative**: only high-confidence, in-scope findings that don't contradict a decision you already made are auto-applied. Each is routed through the same verify → `crusher-code-review` → gate → commit → push loop as any other change, so every bot-fix commit is fully re-reviewed before it can land — the pre-commit gate is unchanged. Everything else is parked as a follow-up and reported.
 
 It runs exactly one collection round, so it does not chase comments its own fix-push re-triggers. A fork-PR or protected-branch push failure is fail-open: parked, never a hard stop.
 
@@ -98,15 +98,15 @@ Off by default, because enabling it lets the pipeline push bot-derived fixes to 
 
 ### Verification (always on for UI changes)
 
-For UI and visual changes, `/auto-task` verifies on **local dev first** — reusing a running dev server, or improvising a bounded, disposable render (Storybook, a test harness, a static build, a mock server) and mocking or seeding only what's needed to reach the *real* UI. It then re-checks on the preview when one exists.
+For UI and visual changes, `/crusher` verifies on **local dev first** — reusing a running dev server, or improvising a bounded, disposable render (Storybook, a test harness, a static build, a mock server) and mocking or seeding only what's needed to reach the *real* UI. It then re-checks on the preview when one exists.
 
 A UI it can't reach even after improvising is recorded **INCONCLUSIVE**, never a proxied pass, and never a hard stop. Playwright sessions and any disposable render are closed when done.
 
 ### Embedded screenshots (opt-in)
 
-Set `visual_assets_enabled: true` — off by default; `/auto-task` asks once per repo, only on UI-scoped runs — and the run also embeds a **before/after screenshot pair** in the PR.
+Set `visual_assets_enabled: true` — off by default; `/crusher` asks once per repo, only on UI-scoped runs — and the run also embeds a **before/after screenshot pair** in the PR.
 
-Images are uploaded to **Cloudinary** via an **unsigned** upload preset, and it works **out of the box** using a bundled shared disposable account, so no setup is needed to try it. Point `cloudinary_cloud_name` and `cloudinary_upload_preset` at your own account (or the `AUTO_TASK_CLOUDINARY_DEFAULT_*` env vars) for real or heavy use — the shared cloud is a common free-tier pool.
+Images are uploaded to **Cloudinary** via an **unsigned** upload preset, and it works **out of the box** using a bundled shared disposable account, so no setup is needed to try it. Point `cloudinary_cloud_name` and `cloudinary_upload_preset` at your own account (or the `CRUSHER_CLOUDINARY_DEFAULT_*` env vars) for real or heavy use — the shared cloud is a common free-tier pool.
 
 The delivery URL renders **inline for public and private projects alike**, because GitHub proxies external images through its Camo cache. It needs no `gh`, no repo, and no API secret, so it works from any checkout including a fork PR.
 
@@ -119,7 +119,7 @@ Embedding is best-effort presentation. If the upload returns no `secure_url` —
 
 ## Preview verification (opt-in + auto-learn)
 
-When a push happened and a preview is expected, `/auto-task` adds a final **Phase 7** after the PR, and after any Phase-6 bot fixes.
+When a push happened and a preview is expected, `/crusher` adds a final **Phase 7** after the PR, and after any Phase-6 bot fixes.
 
 It waits for the preview deployment (bounded, configurable, default 30 minutes), resolves the preview URL, re-runs the URL-checkable Acceptance Criteria against the live preview plus a smoke check (loads, no console errors), and records a **final verdict** — `PASS` / `FAIL` / `INCONCLUSIVE` — in `STATE.json`, `CONTEXT.md`, and optionally a PR comment.
 
@@ -147,7 +147,7 @@ The tradeoff is a bounded re-check each post-PR run on a genuine no-preview repo
 
 Some tasks aren't finished when the code ships — they also need a change in an **external system**: a CMS edit, a feature-flag toggle, a data migration run against live, a third-party API config. Shipping the script that *would* make that change is not the task being done.
 
-So `/auto-task` treats these as first-class **external actions**.
+So `/crusher` treats these as first-class **external actions**.
 
 **Declared up front.** In Phase 1 the plan names each external action and adds an Acceptance-Criteria row for it (`Gate = external`) — the target system, how to apply it, and how to verify it took. Detecting external side effects and marking the task not-done are **always-on**, like the honesty floor, never gated by a setting.
 
@@ -165,9 +165,9 @@ Partial multi-action failures stop and surface with per-action rollback steps. R
 
 **Backward-compatible.** A code-only task declares no external actions, Phase 8 is a no-op, and the run completes exactly as before.
 
-## Worktree space control (`/auto-task-gc`)
+## Worktree space control (`/crusher-gc`)
 
-Each `/auto-task` run creates a git worktree under `.claude/worktrees/<type>-<slug>` and **keeps it**, so its branch and `.auto-task/<branch>/` history stay available. Because every worktree carries a full working tree — often a multi-GB `node_modules` — they accumulate. A busy repo can reach tens of GB.
+Each `/crusher` run creates a git worktree under `.claude/worktrees/<type>-<slug>` and **keeps it**, so its branch and `.crusher/<branch>/` history stay available. Because every worktree carries a full working tree — often a multi-GB `node_modules` — they accumulate. A busy repo can reach tens of GB.
 
 Two pieces keep that in check, and **nothing deletes without you asking**.
 
@@ -175,22 +175,22 @@ Two pieces keep that in check, and **nothing deletes without you asking**.
 
 `hooks/suggest-cleanup.sh`, on by default. Cheap and local-only — no `du`, no network — and throttled once per `worktree_cleanup_throttle_hours`, **per clone**.
 
-When at least one worktree looks reclaimable — **merged**, or **clean and stale** past its per-type threshold — it prints a one-line suggestion to run `/auto-task-gc`. It never deletes and never blocks. Silence it with `worktree_cleanup_nudge: false`.
+When at least one worktree looks reclaimable — **merged**, or **clean and stale** past its per-type threshold — it prints a one-line suggestion to run `/crusher-gc`. It never deletes and never blocks. Silence it with `worktree_cleanup_nudge: false`.
 
-### `/auto-task-gc`
+### `/crusher-gc`
 
 The on-demand tool:
 
 ```sh
-/auto-task-gc                 # report only, read-only
-/auto-task-gc --prune         # preview the removal plan
-/auto-task-gc --prune --yes   # perform it, after you confirm
-/auto-task-gc --all           # widen to every clean worktree, regardless of merge/age
+/crusher-gc                 # report only, read-only
+/crusher-gc --prune         # preview the removal plan
+/crusher-gc --prune --yes   # perform it, after you confirm
+/crusher-gc --all           # widen to every clean worktree, regardless of merge/age
 ```
 
 The report lists each worktree's size (`du`), age, type, and merge status — using local ancestry **and** `gh`, so squash-merged PRs are detected.
 
-**Removal preserves the branch ref.** Committed work is recoverable with `git worktree add <path> <branch>`. The matching `.auto-task/<branch>/` is pruned alongside.
+**Removal preserves the branch ref.** Committed work is recoverable with `git worktree add <path> <branch>`. The matching `.crusher/<branch>/` is pruned alongside.
 
 Dirty worktrees are kept unless `worktree_cleanup_prune_dirty: true`, in which case their work is WIP-committed first. The current and main worktrees are never removed.
 
@@ -206,12 +206,12 @@ See [Settings → Worktree retention](settings.md#worktree-retention) for the fu
 
 ### Pruning history without the worktree
 
-Per-branch folders under `.auto-task/` never auto-prune during a run. `/auto-task-gc` removes reclaimable worktrees and prunes their matching `.auto-task/<branch>/` in one pass.
+Per-branch folders under `.crusher/` never auto-prune during a run. `/crusher-gc` removes reclaimable worktrees and prunes their matching `.crusher/<branch>/` in one pass.
 
-For a `.auto-task/<branch>/` folder that has no worktree, remove it by hand:
+For a `.crusher/<branch>/` folder that has no worktree, remove it by hand:
 
 ```sh
-rm -rf .auto-task/<old-branch>/
+rm -rf .crusher/<old-branch>/
 ```
 
 Nothing in the plugin depends on stale folders being present.

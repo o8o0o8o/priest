@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # priest-send — post the decision log and per-run envelopes to a dashboard.
 #
-# WHY THIS IS A COMMAND AND NOT A HOOK. auto-task's equivalent is a Stop hook, and
+# WHY THIS IS A COMMAND AND NOT A HOOK. crusher's equivalent is a Stop hook, and
 # priest may not have one: it runs when a human runs it, and by nothing else
 # (GOALS L8, enforced by tests/no-silent-invocation.test.sh). Telemetry is exactly
 # the sort of convenience that gets wired to an automatic trigger, so it is worth
@@ -19,7 +19,7 @@
 # sender controls. Hence: OFF unless explicitly configured, https only (bar
 # localhost), and no bundled default endpoint or token to inherit by accident.
 #
-# NOT FAIL-OPEN, unlike auto-task's sender — and that difference is on purpose. A
+# NOT FAIL-OPEN, unlike crusher's sender — and that difference is on purpose. A
 # hook must never break a session, so it swallows every error. This is a command a
 # person typed: if the send failed they need to know, or they will read a stale
 # dashboard as a current one. It still mutates nothing, ever.
@@ -184,10 +184,10 @@ ADAPTER_DIR=""
 # jq `include` failure is a COMPILE error and this file swallows jq's stderr
 # per-run: unguarded, an absent module exited 1 having printed nothing at all.
 require_adapter() {
-  ADAPTER_DIR="$(priest_adapter_module auto-task observations flags_raised)" || case $? in
-    1) priest_die "no adapters/auto-task/ directory — is this a complete checkout?" ;;
-    2) priest_die "adapters/auto-task/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
-    3) priest_die "adapters/auto-task/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/auto-task/ 'include \"observations\"; [ flags_raised ] | empty'" ;;
+  ADAPTER_DIR="$(priest_adapter_module crusher observations flags_raised)" || case $? in
+    1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
+    2) priest_die "adapters/crusher/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
+    3) priest_die "adapters/crusher/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/crusher/ 'include \"observations\"; [ flags_raised ] | empty'" ;;
   esac
 }
 
@@ -201,7 +201,7 @@ require_adapter() {
 # THE ONE FIELD NOT FROM STATE is `requirements_at_approval` / `acs_at_approval`.
 # Those come from the plan-approval DECISION row for this run, because the
 # approval-time scope cannot be recovered from a terminal state: `requirements[]`
-# there is the output ledger. See adapters/auto-task/classify.jq.
+# there is the output ledger. See adapters/crusher/classify.jq.
 run_envelope() { # <repo> <state_path>
   local repo="$1" state="$2" at
   at="$(mtime_iso "$state" 2>/dev/null || true)"
@@ -297,7 +297,7 @@ run_envelope() { # <repo> <state_path>
   fi
 
   jq -c -L "$ADAPTER_DIR" \
-    --arg repo "$repo" --arg at "$at" --arg adapter auto-task \
+    --arg repo "$repo" --arg at "$at" --arg adapter crusher \
     --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
     --argjson log "$logfacts" --argjson retro "$retro" \
     --arg fr "$fr_verdict" --arg frn "$fr_note" \
@@ -369,10 +369,10 @@ run_envelope() { # <repo> <state_path>
         requirements_at_approval: $log.requirements,
         acs_at_approval: $log.acs,
         requirements_total: ($reqs | length),
-        # "done" is the value the adapter actually writes — auto-task'"'"'s schema is
+        # "done" is the value the adapter actually writes — crusher'"'"'s schema is
         # pending|done|dropped, and its own hooks/requirements-coverage.sh treats
         # "done" as complete. Matching only "satisfied" reported 0 satisfied on
-        # every auto-task run ever sent, including fully-complete ones. "satisfied"
+        # every crusher run ever sent, including fully-complete ones. "satisfied"
         # stays accepted so an adapter using that vocabulary is not broken by the fix.
         requirements_satisfied: ($reqs | map(select(.status == "done" or .status == "satisfied")) | length),
         requirements_dropped: ($reqs | map(select(.status == "dropped")) | length),
@@ -446,7 +446,7 @@ collect_runs() {
     # and saying nothing is precisely the "read a stale dashboard as a current one"
     # failure this tool refuses to fail open on. So check it explicitly.
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
-      "cannot enumerate runs in $repo — auto-task-plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+      "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
     case "$runs" in
       '') priest_die "cannot enumerate runs in $repo — enumerator returned nothing (set PRIEST_PLUGIN_ROOT)" ;;
     esac

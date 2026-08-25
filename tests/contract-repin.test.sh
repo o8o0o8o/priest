@@ -25,9 +25,9 @@ expect() { # name want got
   else printf 'FAIL %s\n  want %s\n  got  %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
 }
 
-SRC="${PRIEST_TEST_PLUGIN:-$ROOT/../auto-task-plugin}"
+SRC="${PRIEST_TEST_PLUGIN:-$ROOT/plugins/crusher}"
 if [ ! -d "$SRC/.claude-plugin" ]; then
-  printf 'SKIP contract-repin: no auto-task-plugin checkout at %s\n' "$SRC"
+  printf 'SKIP contract-repin: no plugin checkout at %s\n' "$SRC"
   printf '\n0 passed, 0 failed (skipped)\n'; exit 0
 fi
 
@@ -57,7 +57,24 @@ set_pin() { # version commit
 }
 run() { PRIEST_PLUGIN_ROOT="$1" bash "$WORK/priest/bin/priest-contract-drift" "${@:2}" >"$WORK/out" 2>&1; printf '%s' "$?"; }
 
+# The EXTERNAL fixture is synthesised rather than borrowed. It used to be a copy
+# of a sibling checkout, which gave it a real git history for free — and made the
+# suite depend on a directory beside the repo. After the plugin was vendored and
+# renamed, no such checkout exists under any name this file may write, so `cp -R`
+# started copying the VENDORED fork instead: `rev-parse HEAD` then returned
+# priest's own commit and nine assertions failed against a fixture that was no
+# longer external at all.
+#
+# So: copy the plugin's FILES, then give the copy a git history of its own. That
+# is what "external" means to the code under test — a root whose HEAD is its own
+# — and it is now true by construction instead of by geography.
 PLUG="$WORK/plugin"; cp -R "$SRC" "$PLUG"
+rm -f "$PLUG/VENDORED"          # an external checkout carries no vendoring marker
+rm -rf "$PLUG/.git"
+git -C "$PLUG" init -q
+git -C "$PLUG" config user.email t@t; git -C "$PLUG" config user.name t
+git -C "$PLUG" add -A >/dev/null 2>&1
+git -C "$PLUG" commit -qm "synthetic external plugin" >/dev/null 2>&1
 REAL_V="$(jq -r '.version' "$PLUG/.claude-plugin/plugin.json")"
 REAL_C="$(git -C "$PLUG" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
 
@@ -76,7 +93,7 @@ echo "== a MOVED FIELD: repin must refuse, and must change nothing =="
 # this test made exactly that mistake and reported a passing refusal that never ran.
 copy_priest; set_pin "0.0.1" "deadbee"
 BEFORE_LIB="$(pins)"; BEFORE_CON="$(con_pins)"
-perl -0pi -e 's/expected_next_action/ENA_RENAMED/g' "$PLUG/skills/auto-task/SKILL.md"
+perl -0pi -e 's/expected_next_action/ENA_RENAMED/g' "$PLUG/skills/crusher/SKILL.md"
 expect "repin REFUSES when a read field moved"   "3" "$(run "$PLUG" --repin)"
 expect "  ...and says so"                        "1" "$(grep -c 'REFUSING TO REPIN' "$WORK/out")"
 expect "  ...naming the drifted field"           "1" "$(grep -c 'DRIFT expected_next_action' "$WORK/out")"
@@ -120,9 +137,9 @@ echo "== --scan: a malformed row gates a LIVE run, and only reports a finished o
 # on run state while the REPORT stays complete either way.
 copy_priest; set_pin "$REAL_V" "$REAL_C"
 mkscan() { # $1 = phase
-  rm -rf "$WORK/scan"; mkdir -p "$WORK/scan/.auto-task/feat/x"
+  rm -rf "$WORK/scan"; mkdir -p "$WORK/scan/.crusher/feat/x"
   printf '{"phase":"%s","approved":true,"gates":{"gate_b":{"passes":[{"scope":"full","self_inflicted":false,"findings":{"required":1}}]}}}' \
-    "$1" > "$WORK/scan/.auto-task/feat/x/STATE.json"
+    "$1" > "$WORK/scan/.crusher/feat/x/STATE.json"
 }
 mkscan gate-b
 expect "a malformed row in an UNFINISHED run drifts"  "3" "$(run "$PLUG" --scan "$WORK/scan")"
@@ -132,9 +149,9 @@ expect "the SAME row in a finished run does not gate" "0" "$(run "$PLUG" --scan 
 expect "  ...but is still reported in full"           "1" "$(grep -c 'only in runs at phase=done' "$WORK/out")"
 expect "  ...and is not silently downgraded to ok"    "0" "$(grep -c 'entries all carry the CONTRACT' "$WORK/out")"
 # A well-formed row must still read ok, or the check has stopped distinguishing anything.
-rm -rf "$WORK/scan"; mkdir -p "$WORK/scan/.auto-task/feat/x"
+rm -rf "$WORK/scan"; mkdir -p "$WORK/scan/.crusher/feat/x"
 printf '{"phase":"done","approved":true,"gates":{"gate_b":{"passes":[{"n":1,"reopened":0,"scope":"full","self_inflicted":false}]}}}' \
-  > "$WORK/scan/.auto-task/feat/x/STATE.json"
+  > "$WORK/scan/.crusher/feat/x/STATE.json"
 wf_rc="$(run "$PLUG" --scan "$WORK/scan")"   # `run` prints the exit code; capture it first
 expect "a well-formed row does not drift"             "0" "$wf_rc"
 expect "  ...and reads ok"                            "1" "$(grep -c 'entries all carry the CONTRACT' "$WORK/out")"
@@ -184,17 +201,25 @@ else
   expect "vendored: the upstream commit is NOT this repo's HEAD" \
     "0" "$(grep -c "commit is $(git -C "$VREPO" rev-parse --short HEAD)" "$WORK/vout")"
   expect "vendored: a clean copy reports the tree as matching" \
-    "1" "$(grep -c 'vendored tree matches VENDORED' "$WORK/vout")"
+    "1" "$(grep -cE 'tree matches VENDORED' "$WORK/vout")"
+  # `forked` separates "the tree is what was recorded" from "what was recorded is
+  # upstream verbatim". One hash cannot carry both, and after the wholesale rename
+  # the second went false while the first stayed true — so a fork must SAY it is a
+  # fork rather than keep describing itself by an upstream revision it no longer is.
+  expect "vendored: a fork says so instead of claiming to be upstream" \
+    "1" "$(grep -c 'is a FORK of' "$WORK/vout")"
+  expect "vendored: ...and calls its pin ancestry, not identity" \
+    "1" "$(grep -c 'records ANCESTRY' "$WORK/vout")"
 
   # 1. an edited copy invalidates its own provenance, and is FIELD drift — so it
   #    cannot be repinned away. An edited vendored tree is a local fork, not a
   #    stale pin, and those need opposite responses.
   mkvendored; retree
-  printf '\n# local tweak\n' >> "$VREPO/plugins/crusher/hooks/auto-task-resume-list.sh"
+  printf '\n# local tweak\n' >> "$VREPO/plugins/crusher/hooks/crusher-resume-list.sh"
   git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm edit >/dev/null 2>&1
   vrun >/dev/null
   expect "vendored: a locally edited copy drifts" \
-    "1" "$(grep -c 'the copy has been edited locally' "$WORK/vout")"
+    "1" "$(grep -c 'the copy changed since it was recorded' "$WORK/vout")"
   vrun --repin >/dev/null
   expect "vendored: an edited copy REFUSES the repin (field, not pin)" \
     "1" "$(grep -c 'a field the classifier reads has drifted' "$WORK/vout")"
@@ -213,8 +238,12 @@ else
   vrun --repin >/dev/null
   expect "vendored: a marker naming a commit of this repo REFUSES the repin" \
     "1" "$(grep -c "REFUSING TO REPIN — $head is a commit of THIS repo" "$WORK/vout")"
+  # The pin compared against is the one THIS repo ships, not the synthetic
+  # fixture's: VREPO is built from $ROOT, so a refusal leaving it untouched means
+  # it still reads what lib/priest-lib.sh records.
   expect "vendored: ...and the pin is left untouched" \
-    "$REAL_C" "$(sed -n 's/^PRIEST_PINNED_PLUGIN_COMMIT="\(.*\)"/\1/p' "$VREPO/lib/priest-lib.sh")"
+    "$(sed -n 's/^PRIEST_PINNED_PLUGIN_COMMIT="\(.*\)"/\1/p' "$ROOT/lib/priest-lib.sh")" \
+    "$(sed -n 's/^PRIEST_PINNED_PLUGIN_COMMIT="\(.*\)"/\1/p' "$VREPO/lib/priest-lib.sh")"
 
   # 3. a marker disagreeing with the copy's own plugin.json — one of the two is
   #    wrong and neither is authoritative over the other, so it drifts rather than
@@ -224,18 +253,28 @@ else
   mv "$VREPO/v.tmp" "$VREPO/plugins/crusher/VENDORED"
   git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm mismatch >/dev/null 2>&1
   retree; vrun >/dev/null
-  expect "vendored: VENDORED disagreeing with plugin.json drifts" \
+  # A FORK may legitimately carry its own version, so the mismatch is a warning
+  # there and a drift on a verbatim vendoring. Both branches are asserted: a check
+  # that only ever ran on one of them would go quietly dead the day the other
+  # became the common case, which is exactly what the rename did here.
+  expect "vendored: a FORK's own version mismatch is a warning, not drift" \
+    "1" "$(grep -c 'VENDORED records ancestry' "$WORK/vout")"
+  jq '.forked=false' "$VREPO/plugins/crusher/VENDORED" > "$VREPO/v.tmp"
+  mv "$VREPO/v.tmp" "$VREPO/plugins/crusher/VENDORED"
+  git -C "$VREPO" add -A >/dev/null 2>&1; git -C "$VREPO" commit -qm unfork >/dev/null 2>&1
+  retree; vrun >/dev/null
+  expect "vendored: the SAME mismatch on a verbatim vendoring drifts" \
     "1" "$(grep -c "VENDORED says 0.0.1-not-real but the copy's plugin.json says" "$WORK/vout")"
 
   # 4. THE NON-REGRESSION. An external checkout must still read git HEAD — the
   #    vendored path is an addition, not a replacement, and a sibling checkout is
   #    still how a run that executed under the old plugin gets read.
-  if [ -d "$SRC/.git" ]; then
-    PRIEST_PLUGIN_ROOT="$SRC" vrun >/dev/null
+  if [ -d "$PLUG/.git" ]; then
+    PRIEST_PLUGIN_ROOT="$PLUG" vrun >/dev/null
     expect "external: still reads git HEAD, no vendored note" \
       "0" "$(grep -c 'provenance read from VENDORED' "$WORK/vout")"
     expect "external: reports the sibling's own commit" \
-      "1" "$(grep -c "$(git -C "$SRC" rev-parse --short HEAD)" "$WORK/vout")"
+      "1" "$(grep -c "$(git -C "$PLUG" rev-parse --short HEAD)" "$WORK/vout")"
   fi
 fi
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # analyzer-delta.sh — hand the code review only the analyzer findings a run INTRODUCED.
 #
-# NOT a hook. A pure, deterministic helper (invoked by the auto-task orchestrator at
+# NOT a hook. A pure, deterministic helper (invoked by the crusher orchestrator at
 # Phase 4, before spawning the reviewer) that runs a static analyzer TWICE — once
 # against the tree at <base>, once against the current tree — and reports the delta.
 # Everything already broken in the repo appears on both sides and cancels.
@@ -104,7 +104,7 @@ git rev-parse --verify --quiet "${base}^{commit}" >/dev/null 2>&1 || emit_skip "
 # each token earns its place:
 #   `CDPATH=''` — a bare `cd` consults $CDPATH for any operand not starting with `/`, `./` or
 #                `../`, and ECHOES the resolved directory to stdout when it matches. The
-#                prescribed `--cache .auto-task/<branch>/artifacts` is exactly that operand
+#                prescribed `--cache .crusher/<branch>/artifacts` is exactly that operand
 #                shape. Measured: `CDPATH=.` — an ordinary convenience setting — made this
 #                function return a TWO-LINE value, and a decoy entry made it return the
 #                WRONG directory. Both then became the slot path, i.e. awk's `root`.
@@ -133,10 +133,10 @@ repo_root="$(canon_dir "$repo_root")" || emit_skip "cannot resolve repo root"
 # Default the cache beside the run's own state when the caller did not name one.
 if [ -z "$cache" ]; then
   branch="$(git branch --show-current 2>/dev/null || true)"
-  if [ -n "$branch" ] && [ -d "$repo_root/.auto-task/$branch" ]; then
-    cache="$repo_root/.auto-task/$branch/artifacts"
+  if [ -n "$branch" ] && [ -d "$repo_root/.crusher/$branch" ]; then
+    cache="$repo_root/.crusher/$branch/artifacts"
   else
-    cache="$repo_root/.auto-task/.analyzer-cache"
+    cache="$repo_root/.crusher/.analyzer-cache"
   fi
 fi
 mkdir -p "$cache" 2>/dev/null || emit_skip "cannot create cache dir: $cache"
@@ -150,7 +150,7 @@ mkdir -p "$cache" 2>/dev/null || emit_skip "cannot create cache dir: $cache"
 #   relative vs absolute  — absolute 0 introduced / 0 resolved, relative 1 / 1
 #   logical vs physical   — plain 1 / 0, same dir via a symlink 2 / 1
 # The first was reachable on the PRESCRIBED path (`phase-3-gates.md` documents
-# `--cache .auto-task/<branch>/artifacts`, relative) while the built-in default above is
+# `--cache .crusher/<branch>/artifacts`, relative) while the built-in default above is
 # absolute, which is why the default never showed it. The second is reachable wherever a
 # path component is a symlink — on macOS that is `/tmp`, `/var` and `$TMPDIR`, so the test
 # suite runs inside the hazard and still could not see it.
@@ -166,7 +166,7 @@ find_settings_sh(){
   fi
   d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   [ -f "$d/settings.sh" ] && { printf '%s' "$d/settings.sh"; return 0; }
-  c="$HOME/.claude/plugins/cache/auto-task-plugin/auto-task"
+  c="$HOME/.claude/plugins/cache/crusher-plugin/crusher"
   if [ -d "$c" ]; then
     # shellcheck disable=SC2010  # this is the plugin's own prescribed three-probe
     # pattern, copied verbatim from check-version.sh and the Phase-1 preamble; the
@@ -187,10 +187,10 @@ setting_get(){
 }
 
 # Env overrides follow the convention settings.sh already uses for
-# AUTO_TASK_SETTINGS_SCHEMA_VERSION: an explicit env value wins over the settings
+# CRUSHER_SETTINGS_SCHEMA_VERSION: an explicit env value wins over the settings
 # file. They exist so the tests can drive a stub analyzer without writing a settings
 # file into the developer's repo.
-timeout_sec="${AUTO_TASK_ANALYZER_TIMEOUT:-$(setting_get analyzer_timeout_sec 120)}"
+timeout_sec="${CRUSHER_ANALYZER_TIMEOUT:-$(setting_get analyzer_timeout_sec 120)}"
 # `0` is digits-only, so the obvious validator accepted it — and `alarm 0` in perl
 # CANCELS the alarm rather than firing immediately, which disarmed the only bound the
 # helper has. Measured: a 60s stub ran the full 60s under `analyzer_timeout_sec: 0`,
@@ -276,7 +276,7 @@ run_bounded(){
 #
 # Deliberately NOT parsed: `npm run lint` / `make lint` script indirection (the --fix
 # hides inside package.json where a surface check cannot see it), and CLAUDE.md prose
-# (auto-task-verify reads that with an LLM; a grep here would routinely disagree).
+# (crusher-verify reads that with an LLM; a grep here would routinely disagree).
 # Both are reachable via Tier 1, where the user named them.
 #
 # Deliberately NOT in the table: `go vet` — it writes diagnostics to STDERR and exits
@@ -284,7 +284,7 @@ run_bounded(){
 # positional findings" and skip forever. Piping 2>&1 for one row would reopen the
 # diagnostics-vs-findings ambiguity the stdout rule exists to close. Go is a Tier-1 case.
 discover_analyzer(){
-  explicit="${AUTO_TASK_ANALYZER_COMMAND:-$(setting_get analyzer_command '')}"
+  explicit="${CRUSHER_ANALYZER_COMMAND:-$(setting_get analyzer_command '')}"
   if [ -n "$explicit" ]; then
     ANALYZER_CMD="$explicit"; ANALYZER_SOURCE="setting"; return 0
   fi
@@ -644,7 +644,7 @@ git -C "$repo_root" diff -M --name-status "$base" 2>/dev/null | LC_ALL=C awk -F'
 # preceding sentence: the 2 -> 3 bump was reasoned out at length and the very next change
 # to the same algorithm still missed it. Reproduced: a cache warmed by a pre-fix build and
 # reused by the fixed one reports `1 introduced + 1 resolved` on the literal AC-1 shape.
-KEY_FORMAT="${AUTO_TASK_ANALYZER_KEY_FORMAT:-4}"
+KEY_FORMAT="${CRUSHER_ANALYZER_KEY_FORMAT:-4}"
 cache_key="$(printf '%s|%s|%s|%s' "$base" "$ANALYZER_CMD" "$analyzer_version" "$KEY_FORMAT" \
              | LC_ALL=C cksum | tr -d ' ' | cut -c1-24)"
 cache_file="$cache/analyzer-base-${cache_key}.tsv"
@@ -730,7 +730,7 @@ else
     # age leg is the backstop for a RECYCLED pid, where `kill -0` succeeds for an
     # unrelated live process and the slot would otherwise leak forever.
     # (`kill -0` also fails with EPERM for another user's live process, which reads as
-    # dead. Not reachable here: the slot lives under this run own `.auto-task/` cache
+    # dead. Not reachable here: the slot lives under this run own `.crusher/` cache
     # dir, so another user does not own one.)
     if kill -0 "$opid" 2>/dev/null; then
       [ -n "$(find "$old" -maxdepth 0 -mmin +60 2>/dev/null)" ] || continue   # alive and fresh

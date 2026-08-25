@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # priest-check-version — best-effort notice when a newer priest release exists.
 #
-# DESIGN CONTRACT, borrowed from auto-task's check-version.sh: a notification must
+# DESIGN CONTRACT, borrowed from crusher's check-version.sh: a notification must
 # NEVER break, and never noticeably slow, whatever invoked it. Every error path —
 # no git, offline, no remote, malformed tag, unreadable VERSION, corrupt cache —
 # exits 0 silently. It prints ONLY when certain the installed version is strictly
 # behind the newest release.
 #
-# TWO DELIBERATE DIFFERENCES FROM AUTO-TASK, both forced by priest's own rules:
+# TWO DELIBERATE DIFFERENCES FROM CRUSHER, both forced by priest's own rules:
 #
-#   1. NOT a SessionStart hook. auto-task checks from one; priest ships no hooks at
+#   1. NOT a SessionStart hook. crusher checks from one; priest ships no hooks at
 #      all (GOALS L8, enforced by tests/no-silent-invocation.test.sh). A tool whose
 #      whole claim is "runs only when you invoke it" cannot install a trigger to
 #      tell you it needs updating. So the check runs when priest runs — /priest

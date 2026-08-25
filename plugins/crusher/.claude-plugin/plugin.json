@@ -1,13 +1,13 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
-  "name": "auto-task",
+  "name": "crusher",
   "version": "0.41.0",
   "description": "End-to-end autonomous task workflow for Claude Code. One human gate at plan approval; everything after runs unattended until success, a hard blocker, or test flakiness.",
   "author": {
     "name": "Sergey Labut"
   },
-  "homepage": "https://github.com/o8o0o8o/auto-task-plugin",
-  "repository": "https://github.com/o8o0o8o/auto-task-plugin",
+  "homepage": "https://github.com/o8o0o8o/crusher-plugin",
+  "repository": "https://github.com/o8o0o8o/crusher-plugin",
   "license": "MIT",
   "keywords": [
     "workflow",

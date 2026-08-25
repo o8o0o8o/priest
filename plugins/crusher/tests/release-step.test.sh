@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drift guard for the optional release step (`release_mode` + `release_command` +
-# the `auto-task-release` skill + Phase 9).
+# the `crusher-release` skill + Phase 9).
 #
 # WHY THIS EXISTS. The step is specified in prose across six files, and prose has
 # no compiler. Its correctness depends on claims that a later edit can silently
@@ -21,16 +21,16 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Spec search is union-scoped: the auto-task spec is a spine
-# (skills/auto-task/SKILL.md) plus skills/auto-task/references/*.md. $SKILL below is a
+# Spec search is union-scoped: the crusher spec is a spine
+# (skills/crusher/SKILL.md) plus skills/crusher/references/*.md. $SKILL below is a
 # regenerated temp concatenation of both, so the assertions in this file keep resolving
 # wherever their prose lives. See tests/lib/spec.sh for the semantics.
 . "$ROOT/tests/lib/spec.sh"
 spec_concat_into SKILL
-SPINE_ONLY="$ROOT/skills/auto-task/SKILL.md"   # for spine-only assertions
+SPINE_ONLY="$ROOT/skills/crusher/SKILL.md"   # for spine-only assertions
 
-ARCH="$ROOT/skills/auto-task/ARCHITECTURE.md"
-REL="$ROOT/skills/auto-task-release/SKILL.md"
+ARCH="$ROOT/skills/crusher/ARCHITECTURE.md"
+REL="$ROOT/skills/crusher-release/SKILL.md"
 SETTINGS="$ROOT/hooks/settings.sh"
 INSTALL="$ROOT/install.sh"
 docs_concat_into README   # README.md + docs/*.md (see tests/lib/spec.sh)
@@ -50,14 +50,14 @@ has(){ grep -qF "$2" "$1" 2>/dev/null && echo yes || echo no; }
 # Positional/region assertions must read the file that OWNS the prose, not the union
 # concatenation: the section heading stayed in the spine while its body moved to a
 # reference, so a first-match anchor on $SKILL would land on the spine summary.
-P9REF="$ROOT/skills/auto-task/references/phase-9-release.md"
+P9REF="$ROOT/skills/crusher/references/phase-9-release.md"
 p9_region="$(cat "$P9REF")"
 
 echo "================ release step ===================="
 
 # --- the new skill exists with the sibling frontmatter convention ------------
-expect "auto-task-release skill present"     "$([ -f "$REL" ] && echo yes || echo no)" "yes"
-expect "frontmatter: name"                   "$(head -6 "$REL" 2>/dev/null | grep -c '^name: auto-task-release$')" "1"
+expect "crusher-release skill present"     "$([ -f "$REL" ] && echo yes || echo no)" "yes"
+expect "frontmatter: name"                   "$(head -6 "$REL" 2>/dev/null | grep -c '^name: crusher-release$')" "1"
 expect "frontmatter: non-empty description"  "$(head -6 "$REL" 2>/dev/null | grep -cE '^description: .+')"         "1"
 expect "caller note present (do not strip)"  "$(has "$REL" 'Caller note (do not strip)')"                          "yes"
 expect "read-before-review contract"         "$(has "$REL" 'Read-before-review contract')"                          "yes"
@@ -90,7 +90,7 @@ expect "orchestrator surfaces bump + signal" "$(has "$SKILL" 'the derived bump A
 expect "boundary: skill states never pushes" "$(has "$REL" 'never pushes')"                                         "yes"
 expect "boundary: skill states never publishes" "$(has "$REL" 'never publishes')"                                   "yes"
 expect "boundary: phase 9 states never push" "$(has "$SKILL" '**Never push and never publish**')"                   "yes"
-expect "boundary: scoped to own actions"     "$(has "$REL" "binds auto-task's own actions")"                        "yes"
+expect "boundary: scoped to own actions"     "$(has "$REL" "binds crusher's own actions")"                        "yes"
 expect "boundary: report surfaces command"   "$(has "$REL" 'surface what that command will do')"                    "yes"
 expect "boundary: orchestrator repeats it"   "$(has "$SKILL" 'surface what that command will do')"                   "yes"
 expect "boundary: push cmd handed over"      "$(has "$REL" 'git push origin HEAD')"                                 "yes"
@@ -188,7 +188,7 @@ expect "absolutes: readme names phase 9 as last"  "$(has "$README" 'Phase 9, the
 
 # --- the re-gate mandate (this is what makes the commit legal) --------------
 expect "re-gate: single-commit Exception 3"    "$(has "$SKILL" 'Exception 3 — the Phase 9 release commit')"           "yes"
-expect "re-gate: re-runs auto-task-verify"     "$(has "$SKILL" 'Re-run `/auto-task-verify` (current tier scope), re-invoke the **`auto-task-code-review`** skill on the new diff')" "yes"
+expect "re-gate: re-runs crusher-verify"     "$(has "$SKILL" 'Re-run `/crusher-verify` (current tier scope), re-invoke the **`crusher-code-review`** skill on the new diff')" "yes"
 expect "re-gate: refreshes reviewed_diff_sha"  "$(grep -cF "refresh \`gates.code_review.reviewed_diff_sha\` (Phase 4's pinned-flags formula) and \`clean_pass_after_last_fix\`" "$SKILL")"  "2"
 expect "re-gate: gate B reset on STD/HEAVY"    "$(has "$SKILL" 'On **STANDARD/HEAVY** also set `gates.gate_b.passed = false`')" "yes"
 expect "re-gate: interrupt marker before flags" "$(has "$SKILL" 'result: "in-progress", step: "re-gate", version, plan, files: [...], at }` BEFORE clearing any gate flag')" "yes"
@@ -234,7 +234,7 @@ expect "commit: orchestrator states apply does not commit" \
   "$(has "$SKILL" 'What `apply` does here — it does NOT commit')"                                                       "yes"
 expect "commit: orchestrator owns commit at step 8" \
   "$(has "$SKILL" 'THIS phase does both, now that the gates are refreshed')"                                            "yes"
-expect "commit: goes through auto-task-commit"  "$(has "$SKILL" 'commit via the **`auto-task-commit`** skill with the message exactly `chore(release): vX.Y.Z`')" "yes"
+expect "commit: goes through crusher-commit"  "$(has "$SKILL" 'commit via the **`crusher-commit`** skill with the message exactly `chore(release): vX.Y.Z`')" "yes"
 # Ordering, structurally: the re-gate step must precede the commit step in the file.
 p9_regate_ln="$(printf '%s' "$p9_region" | grep -n '^6\. \*\*Re-pass the gates' | cut -d: -f1)"
 p9_commit_ln="$(printf '%s' "$p9_region" | grep -n '^8\. \*\*Commit, tag, and verify' | cut -d: -f1)"
@@ -254,7 +254,7 @@ expect "resume: names the preserved invariant" \
   "$(has "$SKILL" 'an interrupted release never silently re-cuts and never reports success')"                            "yes"
 expect "resume: in-progress branch surfaces"   "$(has "$SKILL" 'STOP and hand it over')"                                "yes"
 expect "resume: refuses to guess from the tree" \
-  "$(has "$SKILL" 'Do not infer which from the tree, and do not re-invoke `auto-task-release`')"                         "yes"
+  "$(has "$SKILL" 'Do not infer which from the tree, and do not re-invoke `crusher-release`')"                         "yes"
 expect "resume: does not continue in the same turn" \
   "$(has "$SKILL" 'Do not continue to step 2 in the same turn')"                                                        "yes"
 expect "resume: surfaces the recorded plan, not a re-derivation" \
@@ -274,14 +274,14 @@ expect "resume: no auto-resume/retry/revert (yield table)" \
 expect "resume: no auto-resume/retry/revert (state prose)" \
   "$(has "$SKILL" '**None of the three is auto-resumed, auto-retried, or auto-reverted**')"                              "yes"
 expect "resume: unwind is handed over, never run" \
-  "$(has "$SKILL" '**Auto-task never runs these itself**')"                                                             "yes"
+  "$(has "$SKILL" '**Crusher never runs these itself**')"                                                             "yes"
 expect "resume: interrupted unwind needs no recovery" \
   "$(has "$SKILL" 'an interrupted unwind is not a state this phase has to recover from')"                                "yes"
 
 # --- GATE B (descoped design): every surfaced state can return to terminal ----
 # GB#1 (blocker): `in-progress` had no route to any terminal status, so a resolved
 # release stayed surfaced forever — permanently non-terminal, invisible to
-# record-outcome.sh, stalled in auto-task-stats. All three surfaced states now share
+# record-outcome.sh, stalled in crusher-stats. All three surfaced states now share
 # ONE resolution rule.
 expect "resolve: one rule shared by all surfaced states" \
   "$(has "$SKILL" 'All three surfaced states share ONE resolution rule')"                                               "yes"
@@ -310,14 +310,14 @@ expect "resolve: never records an unverified terminal" \
   "$(has "$SKILL" 'Never record a terminal status you did not verify')"                                                  "yes"
 
 # GB#2 (required): the resolution path could record `applied` with the gates left
-# cleared by a step-6 failure, implying gate coverage for a commit auto-task never
+# cleared by a step-6 failure, implying gate coverage for a commit crusher never
 # gated. It must record the honesty note and must NOT flip a flag it did not earn.
 expect "resolve: user commit is outside gate coverage" \
-  "$(has "$SKILL" 'outside auto-task and is therefore outside its gate coverage')"                                       "yes"
+  "$(has "$SKILL" 'outside crusher and is therefore outside its gate coverage')"                                       "yes"
 expect "resolve: does not restore unearned gate flags" \
   "$(has "$SKILL" 'Do NOT restore or set any gate flag you did not earn')"                                              "yes"
 expect "resolve: invariant restated precisely" \
-  "$(has "$SKILL" 'every authored commit **auto-task makes** is individually gate-reviewed')"                            "yes"
+  "$(has "$SKILL" 'every authored commit **crusher makes** is individually gate-reviewed')"                            "yes"
 
 # GB#3 (required): step 1 had no else-branch, so an out-of-enum result fell through
 # to step 2 and re-cut the release. Now it fails safe by surfacing.
@@ -520,7 +520,7 @@ expect "flowchart: P9Gate has a surfaced edge" \
 # GB5: a substep-4.2 command failure belongs to the APPLY call, not to the
 # report-only node — the same misattribution R3 removed from the prose.
 expect "flowchart: apply is its own node" \
-  "$(grep -cE 'P9Apply\[skill: auto-task-release' "$ARCH")"                                                              "1"
+  "$(grep -cE 'P9Apply\[skill: crusher-release' "$ARCH")"                                                              "1"
 expect "flowchart: substep 4.2 hangs off apply, not report-only" \
   "$(grep -cE '^\s*P9Apply -\.' "$ARCH")"                                                                              "1"
 expect "flowchart: report-only edge no longer claims substep 4.2" \
@@ -804,7 +804,7 @@ expect "edge: absent CHANGELOG"                "$(has "$REL" 'absent, or has no 
 expect "edge: commit-without-tag partial failure" "$(has "$REL" 'Commit landed but the tag failed')"                      "yes"
 expect "edge: partial failure not called done" "$(has "$SKILL" 'never describe it as done')"                             "yes"
 expect "edge: partial failure surfaces"        "$(has "$SKILL" 'status: "partial-failure"')"                             "yes"
-expect "edge: failed is never auto-retried"    "$(has "$SKILL" 'Auto-task does not finish or undo it for you')"        "yes"
+expect "edge: failed is never auto-retried"    "$(has "$SKILL" 'Crusher does not finish or undo it for you')"        "yes"
 expect "edge: verifies bump before tagging"    "$(has "$REL" 'Verify the bump actually happened')"                       "yes"
 expect "edge: annotated not lightweight"       "$(has "$SKILL" 'is `tag` (annotated, not lightweight)')"                 "yes"
 
@@ -815,12 +815,12 @@ expect "settings: release_mode in defaults_json" "$(bash "$SETTINGS" all 2>/dev/
 expect "settings: release_command in defaults_json" "$(bash "$SETTINGS" all 2>/dev/null | jq -r '.release_command')"       ""
 expect "settings: both in known_keys"          "$(grep -c 'release_mode release_command' "$SETTINGS")"                    "1"
 # The keys are additive and must NOT force a settings reset on existing users.
-expect "settings: schema version NOT bumped"   "$(grep -c 'AUTO_TASK_SETTINGS_SCHEMA_VERSION:-3}' "$SETTINGS")"           "1"
+expect "settings: schema version NOT bumped"   "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3}' "$SETTINGS")"           "1"
 expect "settings: not a first-run question"    "$(has "$SKILL" 'Not a First-run-setup question')"                         "yes"
 
 # --- install + docs surfaces --------------------------------------------
-expect "install: SKILLS array has the skill"   "$(grep -c '^SKILLS=(.*auto-task-release' "$INSTALL")"                    "1"
-at_least "readme: documents the step"          "$(grep -c 'auto-task-release' "$README")"                               1
+expect "install: SKILLS array has the skill"   "$(grep -c '^SKILLS=(.*crusher-release' "$INSTALL")"                    "1"
+at_least "readme: documents the step"          "$(grep -c 'crusher-release' "$README")"                               1
 expect "readme: Release at handover section"   "$(grep -cE '^#+ Release at handover' "$README")"                          "1"
 # GB5#4: the count the diff itself authored must match its bullets. R10's guard only
 # covered counts the new phase FALSIFIED, so a newly-written wrong count was unpinned.
@@ -837,7 +837,7 @@ expect "readme: states the preserved invariant" \
 expect "arch: flowchart node says surfaced-for-manual-resolution" \
   "$(has "$ARCH" 'SURFACED for manual resolution')"                                                                     "yes"
 expect "readme: skill count is eight"          "$(grep -c 'Eight namespaced' "$README")"                                  "1"
-at_least "arch: documents the step"            "$(grep -c 'auto-task-release' "$ARCH")"                                  3
+at_least "arch: documents the step"            "$(grep -c 'crusher-release' "$ARCH")"                                  3
 expect "arch: phase table row"                 "$(grep -c '^| 9 Release (gated, opt-in)' "$ARCH")"                        "1"
 expect "arch: flowchart has the phase-9 gate"  "$(has "$ARCH" 'P9{release_mode?')"                                        "yes"
 expect "state: release object documented"      "$(has "$SKILL" '**`release` object (Phase 9 — release step).**')"          "yes"
@@ -854,38 +854,38 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"; _spec_concat_cleanup' EXIT
   cd "$tmp" || exit 1
   git init -q . 2>/dev/null
   git config user.email t@t; git config user.name t
-  mkdir -p .auto-task/feat/x
+  mkdir -p .crusher/feat/x
   echo hi > f.txt; git add f.txt; git commit -qm init 2>/dev/null
   base="$(git rev-parse HEAD)"
   git switch -qc feat/x 2>/dev/null
-  cat > .auto-task/feat/x/STATE.json <<JSON
+  cat > .crusher/feat/x/STATE.json <<JSON
 {"phase":"release","expected_next_action":"user-approval","approved":true,
  "title":"t","description":"d","branch":"feat/x","base":"$base",
  "effort":{"tier":"standard","difficulty":3,"risk":1,"history":[]},
  "iteration":{"review":1,"fix":1},
  "history":[{"phase":"release","result":"partial-failure","summary":"tag missing","at":"2026-01-01T00:00:00Z"}],
- "gates":{"code_review":{"passed":true,"tool":"skill:auto-task-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":null},"gate_b":{"passed":true}},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":null},"gate_b":{"passed":true}},
  "release":{"status":"partial-failure","version":"1.2.0","bump":"minor"}}
 JSON
 ) >/dev/null 2>&1
 
-rl="$(cd "$tmp" && bash "$ROOT/hooks/auto-task-resume-list.sh" --json 2>/dev/null || echo '[]')"
+rl="$(cd "$tmp" && bash "$ROOT/hooks/crusher-resume-list.sh" --json 2>/dev/null || echo '[]')"
 expect "hook: release-phase run is resumable" \
   "$(printf '%s' "$rl" | jq -r '[.[]|select(.phase=="release")]|first|.resumable // "missing"' 2>/dev/null)" "true"
 expect "hook: resume-mode sees it as direct" \
-  "$(cd "$tmp" && bash "$ROOT/hooks/auto-task-resume-list.sh" --resume-mode 2>/dev/null)" "direct"
+  "$(cd "$tmp" && bash "$ROOT/hooks/crusher-resume-list.sh" --resume-mode 2>/dev/null)" "direct"
 # The Stop hook must treat phase=release exactly like every other mid-pipeline
 # phase: block on auto-continue, allow on a user gate. This is what gives Phase 9's
 # non-yielding contract mechanical backing, and it is the assertion that proves the
 # new phase string needed no hook change. NOTE it decides via a JSON payload on
 # STDOUT, not an exit code — an exit-code test reads every case as "allowed" and so
 # would pass even if the hook ignored the release phase entirely.
-dec(){ (cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" AUTO_TASK_HOME="$tmp/$1" \
+dec(){ (cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" CRUSHER_HOME="$tmp/$1" \
   bash "$ROOT/hooks/prevent-mid-protocol-stall.sh" <<<'{}' 2>/dev/null) \
   | jq -r '.decision // "allow"' 2>/dev/null || echo allow; }
 d_ua="$(dec sh_ua)"; [ -n "$d_ua" ] || d_ua=allow
 expect "hook: stall hook allows release+user-approval" "$d_ua" "allow"
-python3 - "$tmp/.auto-task/feat/x/STATE.json" <<'PYX'
+python3 - "$tmp/.crusher/feat/x/STATE.json" <<'PYX'
 import json,sys,io
 p=sys.argv[1]; d=json.load(io.open(p)); d["expected_next_action"]="auto-continue"
 io.open(p,'w').write(json.dumps(d))
@@ -894,14 +894,14 @@ d_ac="$(dec sh_ac)"; [ -n "$d_ac" ] || d_ac=allow
 expect "hook: stall hook blocks release+auto-continue" "$d_ac" "block"
 
 # record-outcome must NOT record a non-done run.
-ro="$(cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" AUTO_TASK_HOME="$tmp/home" bash "$ROOT/hooks/record-outcome.sh" <<<'{}' 2>&1; echo "exit=$?")"
+ro="$(cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" CRUSHER_HOME="$tmp/home" bash "$ROOT/hooks/record-outcome.sh" <<<'{}' 2>&1; echo "exit=$?")"
 expect "hook: record-outcome skips phase=release" \
-  "$([ -f "$tmp/home/auto-task/outcomes.jsonl" ] && echo recorded || echo skipped)" "skipped"
-# Gate A: PLAN.md's AC #17 names auto-task-stats.sh and expects a release-phase run
+  "$([ -f "$tmp/home/crusher/outcomes.jsonl" ] && echo recorded || echo skipped)" "skipped"
+# Gate A: PLAN.md's AC #17 names crusher-stats.sh and expects a release-phase run
 # to bucket as stalled/in-flight, NOT done. record-outcome's "did not record" is a
 # weaker proxy, so assert the declared expectation directly.
-stats="$( (cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" AUTO_TASK_HOME="$tmp/home" \
-  bash "$ROOT/hooks/auto-task-stats.sh" 2>/dev/null) || true)"
+stats="$( (cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" CRUSHER_HOME="$tmp/home" \
+  bash "$ROOT/hooks/crusher-stats.sh" 2>/dev/null) || true)"
 expect "hook: stats does not count release as done" \
   "$(printf '%s' "$stats" | grep -cE '1 runs? on record — 0 done')"                                                    "1"
 # stalled vs in-flight depends only on the history timestamp's age, and BOTH are the

@@ -1,7 +1,8 @@
 {
   "upstream_version": "0.41.0",
   "upstream_commit": "4715760",
-  "vendored_from": "../auto-task-plugin",
-  "tree_sha": "46ebb0aa665e9005",
-  "note": "Provenance for a VENDORED plugin. git HEAD inside this tree is priests own commit, never the plugins — read these fields instead. tree_sha is git ls-files -s over plugins/crusher minus this file; it goes stale the moment the vendored tree is edited locally, which is the point."
+  "forked": true,
+  "vendored_from": "a sibling checkout, since renamed away",
+  "tree_sha": "ae69586cacb808f2",
+  "note": "FORK, not a verbatim vendoring. Renamed wholesale from the deprecated plugins name to crusher, so upstream no longer describes these bytes. upstream_version/upstream_commit record ANCESTRY only: what this was forked from, never what it currently is. tree_sha covers plugins/crusher minus this file and goes stale on any further edit, which is the point."
 }

@@ -140,7 +140,7 @@ hold-out. Spending the first as evidence for the second is the failure.
 R45 resolves a collision rather than adding a preference. Phase 1 forbids priest
 passing hints into the workflow, and the context items R42 produces are hints by
 any reading. The resolution is that they are not priest's to deliver: C1 belongs
-in `auto-task`'s own Phase 1, reading its own `.auto-task/` followups for the
+in `crusher`'s own Phase 1, reading its own `.crusher/` followups for the
 blast radius it just computed — Rule 0 clean, no dependency on priest, proposed
 on its own merits — and everything else reaches a run because a human chose to
 include it. The route R45 closes is the convenient one, and it fails invisibly:
@@ -228,7 +228,7 @@ Two arithmetic consequences, both already rules and both load-bearing here:
 - **Median, never mean** (**R8**'s spirit). The ratio is right-skewed — observed 0.19
   to 8.52 — and one long run carries a mean. No statistic at all below n=5, and the
   floor is a floor rather than a caveat printed beside an under-powered number.
-- **n counts predictions, not branches.** `auto-task` keeps earlier attempts as
+- **n counts predictions, not branches.** `crusher` keeps earlier attempts as
   `prev-run-<date>/STATE.json`, and each carried its own estimate, so one hard branch
   can contribute several readings to a cell. Deduping on `(repo, branch)` would throw
   four of the five live `cdc-per-channel-resubscribe-liveness` attempts away; the key
@@ -236,7 +236,7 @@ Two arithmetic consequences, both already rules and both load-bearing here:
   that differ. Where n exceeds the branch count the report says so.
 
 One thing R47 does **not** license: comparing a cell before and after a plugin
-release. Every reading pools runs across plugin versions, and `auto-task` changes
+release. Every reading pools runs across plugin versions, and `crusher` changes
 faster than this evidence accumulates — a cross-revision comparison measures two
 plugins at once. `RETROSPECTIVE.md` §7.4 makes the same point about
 `required_after_r1`, and the reader reports the limitation rather than working around
@@ -247,7 +247,7 @@ it.
 | # | Rule | Checked |
 |---|---|---|
 | **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` |
-| **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/auto-task/classify.jq`; `tests/classify.test.sh` |
+| **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/crusher/classify.jq`; `tests/classify.test.sh` |
 | **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` |
 
 R33 is the rule the whole calibration argument rests on, and it was **specified

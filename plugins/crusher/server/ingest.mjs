@@ -1,4 +1,4 @@
-// auto-task telemetry — reference ingest handler (Turso / libSQL).
+// crusher telemetry — reference ingest handler (Turso / libSQL).
 //
 // REFERENCE, UNDEPLOYED. A minimal, portable, web-standard `fetch` handler that
 // accepts the anonymized telemetry payload POSTed by hooks/send-telemetry.sh and

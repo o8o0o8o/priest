@@ -77,7 +77,7 @@ printf '%s' "$cmd" | LC_ALL=C grep -qE "$target_re" || exit 0
 
 # --- The command writes a commit message / PR body: enforce the marker ban ----
 if printf '%s' "$cmd" | LC_ALL=C grep -qE 'Co-Authored-By:[[:space:]]*Claude|Generated with \[Claude Code\]|🤖 Generated'; then
-  printf 'Blocked by auto-task-plugin: commit messages and PR bodies must NOT contain "Co-Authored-By: Claude", "🤖 Generated with [Claude Code]", or any other AI-attribution marker. Rewrite the command without those lines and try again.\n' >&2
+  printf 'Blocked by crusher-plugin: commit messages and PR bodies must NOT contain "Co-Authored-By: Claude", "🤖 Generated with [Claude Code]", or any other AI-attribution marker. Rewrite the command without those lines and try again.\n' >&2
   exit 2
 fi
 

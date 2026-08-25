@@ -3,10 +3,10 @@
 #
 # The invariant: priest is invoked by someone typing a command, and by nothing
 # else. No hook, no cron, no launch agent, no shell-profile edit, no registration
-# inside an /auto-task run.
+# inside an /crusher run.
 #
 # WHY THIS IS A TEST AND NOT A COMMENT. "Optional" has two halves. The documented
-# half — auto-task-plugin never depends on priest — is easy to remember because it
+# half — crusher-plugin never depends on priest — is easy to remember because it
 # points at someone else's repo. This half points at ours, and it is the one that
 # erodes: adding a SessionStart hook so the poll "just happens" is a small, helpful-
 # looking commit that silently converts an optional tool into an ambient one. At
@@ -120,15 +120,19 @@ else
   bad "install.sh missing"
 fi
 
-# --- 4. nothing invokes an auto-task run ----------------------------------
+# --- 4. nothing invokes a crusher run ----------------------------------
 # priest reads state and shells out to the read-only enumerator. It must never
 # start or resume a run, which is also the Step-1 read-only guarantee.
-hits="$(grep_code '(^|[^-])claude[[:space:]]+(-p|--print)|/auto-task[[:space:]]|auto-task:auto-task')"
-if [ -z "$hits" ]; then ok "nothing invokes claude -p or /auto-task"
+# `/crusher` must be matched as a SLASH COMMAND, not as a path component. After
+# the plugin was renamed, `plugins/crusher ` in a perfectly ordinary ls-files call
+# matched the old pattern and the guard failed on a test fixture — a false
+# positive that reads exactly like a real one, which is the worst kind.
+hits="$(grep_code '(^|[^-])claude[[:space:]]+(-p|--print)|(^|[[:space:]])/crusher([[:space:]]|$)|crusher:crusher')"
+if [ -z "$hits" ]; then ok "nothing invokes claude -p or /crusher"
 else bad "run invocation in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 
 # --- 4b. the version check must not become a trigger ----------------------
-# auto-task checks for updates from a SessionStart hook. priest cannot: a tool whose
+# crusher checks for updates from a SessionStart hook. priest cannot: a tool whose
 # whole claim is "runs only when you invoke it" must not install something that fires
 # on its own just to announce an update. The check belongs in /priest Phase 0 and in
 # an explicit command, and this asserts nobody wires it up later.
@@ -148,7 +152,7 @@ fi
 
 # --- 5. the one plugin script it may execute ------------------------------
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
-expected='bash "$plugin/hooks/auto-task-resume-list.sh"'
+expected='bash "$plugin/hooks/crusher-resume-list.sh"'
 if [ "$execs" = "$expected" ]; then ok "executes exactly one plugin script, the read-only enumerator"
 else bad "plugin scripts executed changed: ${execs:-none}"; fi
 
@@ -208,7 +212,7 @@ else bad "vendored hook path referenced by priest's own code:$hits"; fi
 # TWO vendored paths may be reached, both read-only, both named explicitly so a
 # third has to argue with a test rather than slip in:
 #
-#   hooks/auto-task-resume-list.sh   the run enumerator — executed, scans and prints
+#   hooks/crusher-resume-list.sh   the run enumerator — executed, scans and prints
 #   hooks/lib/loop-budget.sh         the tier-cap table — SOURCED for a constant,
 #                                    so the numbers cannot drift from the authority
 #                                    that enforces them (priest_tier_cap)
@@ -221,7 +225,7 @@ for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
   [ -f "$REPO/$f" ] || continue
   while IFS= read -r h; do
     case "$h" in
-      *auto-task-resume-list.sh*) ;;
+      *crusher-resume-list.sh*) ;;
       */hooks/lib) ;;   # loop-budget.sh, sourced for lb_cap_for_tier
       *) hits="$hits $f:$h" ;;
     esac

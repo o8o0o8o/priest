@@ -3,13 +3,13 @@
 #
 # Asserts: bash -n clean; the executable body uses NO `du` and NO `gh` (cheap
 # contract, AC#6); silent outside a git repo; silent when worktree_cleanup_nudge
-# is false (gated off, AC#4); fires (mentions /auto-task-gc) for a merged+clean
+# is false (gated off, AC#4); fires (mentions /crusher-gc) for a merged+clean
 # worktree and for a clean+unmerged worktree past its per-type stale threshold;
 # stays silent when the only worktree is clean+unmerged+recent (AC#5); never
 # alters the worktree set; and the throttle is PER CLONE — nudging clone A does
 # not suppress clone B, and re-running clone A inside the window is silent (AC#14).
 #
-# Hermetic: temp git repos + AUTO_TASK_SETTINGS_FILE/AUTO_TASK_HOME + AUTO_TASK_NOW,
+# Hermetic: temp git repos + CRUSHER_SETTINGS_FILE/CRUSHER_HOME + CRUSHER_NOW,
 # so it never touches a real ~/.claude and never hits the network. Exit 0 = passed.
 
 set -uo pipefail
@@ -32,8 +32,8 @@ sed 's/#.*$//' "$SH" | grep -qE '\b(du|gh)\b' && body="FOUND" || body="CLEAN"
 ok "no du/gh in body (cheap)" "$body" "CLEAN"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-export AUTO_TASK_HOME="$T/home"; mkdir -p "$AUTO_TASK_HOME"
-SETTINGS_FILE="$T/settings.json"; export AUTO_TASK_SETTINGS_FILE="$SETTINGS_FILE"
+export CRUSHER_HOME="$T/home"; mkdir -p "$CRUSHER_HOME"
+SETTINGS_FILE="$T/settings.json"; export CRUSHER_SETTINGS_FILE="$SETTINGS_FILE"
 put(){ printf '%s\n' "$1" > "$SETTINGS_FILE"; }
 
 # --- fixture: a clone with a merged+clean worktree and one unmerged worktree ---
@@ -52,18 +52,18 @@ R1="$T/r1"; mkrepo "$R1"
 before_ct="$(git -C "$R1" worktree list | wc -l | tr -d ' ')"
 
 # 1) not a git repo -> silent
-out="$(cd "$T" && AUTO_TASK_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"; rc=$?
+out="$(cd "$T" && CRUSHER_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"; rc=$?
 ok "non-git: exit 0" "$rc" "0"; ok "non-git: empty" "${out:-EMPTY}" "EMPTY"
 
 # 2) gated off -> silent
 put '{"worktree_cleanup_nudge": false}'
-out="$(cd "$R1" && AUTO_TASK_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"
+out="$(cd "$R1" && CRUSHER_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"
 ok "gated off: empty" "${out:-EMPTY}" "EMPTY"
 
-# 3) merged+clean worktree -> nudge mentions /auto-task-gc, count unchanged
+# 3) merged+clean worktree -> nudge mentions /crusher-gc, count unchanged
 put '{"worktree_cleanup_nudge": true, "worktree_stale_days_default": 999, "worktree_stale_days_feat": 999}'
-out="$(cd "$R1" && AUTO_TASK_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"
-contains "merged: nudge fires" "$out" "/auto-task-gc"
+out="$(cd "$R1" && CRUSHER_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"
+contains "merged: nudge fires" "$out" "/crusher-gc"
 contains "merged: counts merged" "$out" "merged"
 after_ct="$(git -C "$R1" worktree list | wc -l | tr -d ' ')"
 ok "nudge never deletes (count)" "$after_ct" "$before_ct"
@@ -71,14 +71,14 @@ ok "nudge never deletes (count)" "$after_ct" "$before_ct"
 # 4) only unmerged+recent (feat threshold huge) -> silent.
 #    Remove the merged worktree from the picture by pruning it, leaving feat/open.
 git -C "$R1" worktree remove .claude/worktrees/chore-done >/dev/null 2>&1
-out="$(cd "$R1" && AUTO_TASK_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"
+out="$(cd "$R1" && CRUSHER_SKIP_THROTTLE=1 bash "$SH" --plain 2>/dev/null)"
 ok "unmerged+recent: silent" "${out:-EMPTY}" "EMPTY"
 
 # 5) same unmerged worktree, now STALE (low threshold + now advanced) -> fires
 put '{"worktree_cleanup_nudge": true, "worktree_stale_days_feat": 1, "worktree_stale_days_default": 1}'
 future="$(( $(date +%s) + 3*86400 ))"
-out="$(cd "$R1" && AUTO_TASK_SKIP_THROTTLE=1 AUTO_TASK_NOW="$future" bash "$SH" --plain 2>/dev/null)"
-contains "stale unmerged: nudge fires" "$out" "/auto-task-gc"
+out="$(cd "$R1" && CRUSHER_SKIP_THROTTLE=1 CRUSHER_NOW="$future" bash "$SH" --plain 2>/dev/null)"
+contains "stale unmerged: nudge fires" "$out" "/crusher-gc"
 contains "stale unmerged: counts stale" "$out" "stale"
 
 # 6) AC#14 — per-clone throttle. Fresh clone R2 (merged worktree). Nudge R1 (writes
@@ -87,18 +87,18 @@ contains "stale unmerged: counts stale" "$out" "stale"
 put '{"worktree_cleanup_nudge": true, "worktree_stale_days_default": 999, "worktree_stale_days_feat": 999}'
 R2="$T/r2"; mkrepo "$R2"
 now="$(date +%s)"
-o1="$(cd "$R1" && AUTO_TASK_NOW="$now" bash "$SH" --plain 2>/dev/null)"   # writes R1 stamp (feat/open is not merged; but chore-done gone)
+o1="$(cd "$R1" && CRUSHER_NOW="$now" bash "$SH" --plain 2>/dev/null)"   # writes R1 stamp (feat/open is not merged; but chore-done gone)
 # R1 now only has unmerged feat/open with huge threshold -> may be empty; force a merged one back for a deterministic stamp write:
 git -C "$R1" worktree add -q .claude/worktrees/chore-two -b chore/two main >/dev/null 2>&1
-o1="$(cd "$R1" && AUTO_TASK_NOW="$now" bash "$SH" --plain 2>/dev/null)"   # fires + writes R1 stamp
-contains "clone A: fires (stamp written)" "$o1" "/auto-task-gc"
-o2="$(cd "$R2" && AUTO_TASK_NOW="$now" bash "$SH" --plain 2>/dev/null)"   # different clone -> NOT throttled
-contains "clone B: not suppressed by A" "$o2" "/auto-task-gc"
-o1b="$(cd "$R1" && AUTO_TASK_NOW="$(( now + 60 ))" bash "$SH" --plain 2>/dev/null)"  # within window
+o1="$(cd "$R1" && CRUSHER_NOW="$now" bash "$SH" --plain 2>/dev/null)"   # fires + writes R1 stamp
+contains "clone A: fires (stamp written)" "$o1" "/crusher-gc"
+o2="$(cd "$R2" && CRUSHER_NOW="$now" bash "$SH" --plain 2>/dev/null)"   # different clone -> NOT throttled
+contains "clone B: not suppressed by A" "$o2" "/crusher-gc"
+o1b="$(cd "$R1" && CRUSHER_NOW="$(( now + 60 ))" bash "$SH" --plain 2>/dev/null)"  # within window
 ok "clone A: throttled within window" "${o1b:-EMPTY}" "EMPTY"
 # distinct stamp files exist per clone (absolutize the common dir like the hook does)
-sA="$(cd "$R1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/auto-task-cleanup-nudge-stamp"
-sB="$(cd "$R2" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/auto-task-cleanup-nudge-stamp"
+sA="$(cd "$R1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/crusher-cleanup-nudge-stamp"
+sB="$(cd "$R2" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/crusher-cleanup-nudge-stamp"
 [ -f "$sA" ] && [ -f "$sB" ] && [ "$sA" != "$sB" ] && ok "per-clone stamps distinct" yes yes || ok "per-clone stamps distinct" no yes
 
 echo "suggest-cleanup.sh: $PASS passed, $FAIL failed"

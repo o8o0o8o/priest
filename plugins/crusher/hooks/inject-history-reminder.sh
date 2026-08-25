@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Informs the session when an auto-task history folder exists for the current
+# Informs the session when an crusher history folder exists for the current
 # branch, so any reviewer (including non-bundled tools) honours the
 # "Read-before-review contract" and reads CONTEXT.md / TRACE.md before issuing
 # findings.
@@ -16,14 +16,14 @@
 #
 # Stdout from a UserPromptSubmit hook is injected into the model's context. This
 # hook is purely informational: it never blocks, and even when enabled it stays
-# silent when no auto-task history exists for the branch, so prompts pay no token
-# cost outside auto-task branches.
+# silent when no crusher history exists for the branch, so prompts pay no token
+# cost outside crusher branches.
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
-# Resolve the project root that owns .auto-task/<branch>/. Start from
+# Resolve the project root that owns .crusher/<branch>/. Start from
 # CLAUDE_PROJECT_DIR (the session's project root) or $PWD, then resolve that to
 # its git worktree root, so the reminder fires from a subdirectory too. Keep an
 # explicitly-set CLAUDE_PROJECT_DIR authoritative for the common case — then
@@ -61,7 +61,7 @@ fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 [ -n "$branch" ] || exit 0
 
-dir="$project_dir/.auto-task/$branch"
+dir="$project_dir/.crusher/$branch"
 [ -d "$dir" ] || exit 0
 
 have_context=false; [ -f "$dir/CONTEXT.md" ] && have_context=true
@@ -74,7 +74,7 @@ if [ "$have_context" = false ] && [ "$have_trace" = false ] && [ "$have_state" =
 fi
 
 # Opt-in gate (checked last, only when we would otherwise emit, so disabled or
-# non-auto-task prompts pay only cheap git + filesystem checks, never a settings
+# non-crusher prompts pay only cheap git + filesystem checks, never a settings
 # read). Silent unless `history_reminder_enabled` is true. Fail-safe: if
 # settings.sh is unreachable or errs, treat as disabled (matches the default-off)
 # and stay silent.
@@ -83,7 +83,7 @@ if [ ! -f "$SCRIPT_DIR/settings.sh" ] \
   exit 0
 fi
 
-printf 'auto-task history exists for branch "%s" at .auto-task/%s/.' "$branch" "$branch"
+printf 'crusher history exists for branch "%s" at .crusher/%s/.' "$branch" "$branch"
 [ "$have_context" = true ] && printf ' CONTEXT.md (run summary + human choices) present.'
 [ "$have_trace" = true ]   && printf ' TRACE.md (append-only operation log) present.'
 [ "$have_state" = true ]   && printf ' STATE.json (run state machine) present.'

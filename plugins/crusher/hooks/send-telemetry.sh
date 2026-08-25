@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# send-telemetry.sh — OPT-IN anonymous REMOTE telemetry for auto-task.
+# send-telemetry.sh — OPT-IN anonymous REMOTE telemetry for crusher.
 #
-# Registered as a Stop hook (alongside record-outcome.sh). When an auto-task run
+# Registered as a Stop hook (alongside record-outcome.sh). When an crusher run
 # reaches phase=="done" AND the user has explicitly opted in, this derives an
 # ANONYMIZED quality/performance row from STATE.json and POSTs it to a configured
 # HTTPS ingest endpoint. This is the ONLY code in the plugin that sends data off
 # the machine — everything about it is off-by-default and fail-open.
 #
 # RELATIONSHIP TO record-outcome.sh: that hook writes the SAME class of metrics to
-# a LOCAL, no-network ledger (.auto-task/outcomes.jsonl). This hook is the remote
+# a LOCAL, no-network ledger (.crusher/outcomes.jsonl). This hook is the remote
 # counterpart. They are INDEPENDENT opt-ins: local = touch the ledger file; remote
 # = set telemetry_enabled + telemetry_endpoint in settings. The remote payload is
 # derived independently here (not read from the local ledger) so the anonymization
@@ -26,7 +26,7 @@
 # `at` (a per-run wall-clock paired with the stable client_id is a correlation
 # vector, and the server stamps its own received_at).
 #
-# INSTALL ID: ${AUTO_TASK_HOME:-$HOME/.claude}/auto-task/client-id — a random UUID
+# INSTALL ID: ${CRUSHER_HOME:-$HOME/.claude}/crusher/client-id — a random UUID
 # generated once per machine, no PII, resettable by deleting the file.
 #
 # Failure policy: FAIL OPEN, ALWAYS. Every path exits 0. Telemetry must never
@@ -35,16 +35,16 @@
 # -m 5) so a dead endpoint can never hang a turn-end. `set -e` is intentionally
 # omitted. Best-effort, fire-and-forget: no retries.
 #
-# Write-once per RUN via a base-keyed sentinel .auto-task/<branch>/.telemetry-sent
+# Write-once per RUN via a base-keyed sentinel .crusher/<branch>/.telemetry-sent
 # (mirrors record-outcome.sh), so a completed run sends at most one row.
 #
 # Test/automation hooks (hermetic):
-#   AUTO_TASK_TELEMETRY_DRYRUN=1          # build + print payload to stdout, no curl
-#   AUTO_TASK_TELEMETRY_IGNORE_SENTINEL=1 # ignore + do not write the write-once sentinel
-#   AUTO_TASK_STATE_FILE=<path>           # use this STATE.json verbatim (skip git resolution)
-#   AUTO_TASK_HOME=<dir>                  # relocate the install-id / settings root
-#   AUTO_TASK_SETTINGS_FILE / AUTO_TASK_GLOBAL_SETTINGS_FILE  # forwarded to settings.sh
-#   AUTO_TASK_TOKEN_USAGE_JSON=<path>   # use this token-usage JSON verbatim (skip token-usage.sh)
+#   CRUSHER_TELEMETRY_DRYRUN=1          # build + print payload to stdout, no curl
+#   CRUSHER_TELEMETRY_IGNORE_SENTINEL=1 # ignore + do not write the write-once sentinel
+#   CRUSHER_STATE_FILE=<path>           # use this STATE.json verbatim (skip git resolution)
+#   CRUSHER_HOME=<dir>                  # relocate the install-id / settings root
+#   CRUSHER_SETTINGS_FILE / CRUSHER_GLOBAL_SETTINGS_FILE  # forwarded to settings.sh
+#   CRUSHER_TOKEN_USAGE_JSON=<path>   # use this token-usage JSON verbatim (skip token-usage.sh)
 
 set -uo pipefail
 
@@ -97,8 +97,8 @@ command -v jq >/dev/null 2>&1 || exit 0
 # --- Resolve the STATE.json ---------------------------------------------------
 # Test/explicit override first; otherwise mirror record-outcome.sh's project-root
 # resolution (CLAUDE_PROJECT_DIR/$PWD -> git toplevel -> same-repo linked worktree
-# retarget), then compose .auto-task/<branch>/STATE.json.
-state="${AUTO_TASK_STATE_FILE:-}"
+# retarget), then compose .crusher/<branch>/STATE.json.
+state="${CRUSHER_STATE_FILE:-}"
 if [ -z "$state" ]; then
   project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
   project_dir="$(cd "$project_dir_base" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)"
@@ -124,7 +124,7 @@ if [ -z "$state" ]; then
 
   branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
   [ -n "$branch" ] || exit 0
-  state="$project_dir/.auto-task/$branch/STATE.json"
+  state="$project_dir/.crusher/$branch/STATE.json"
 fi
 
 [ -f "$state" ] || exit 0
@@ -151,7 +151,7 @@ ingest_token="$(bash "$settings_sh" get telemetry_ingest_token 2>/dev/null || ec
 # --- Write-once per run (base-keyed sentinel next to the state file) -----------
 base="$(jq -r '.base // ""' "$state" 2>/dev/null || echo "")"
 sentinel="$(dirname "$state")/.telemetry-sent"
-ignore_sentinel="${AUTO_TASK_TELEMETRY_IGNORE_SENTINEL:-}"
+ignore_sentinel="${CRUSHER_TELEMETRY_IGNORE_SENTINEL:-}"
 if [ -z "$ignore_sentinel" ] && [ -f "$sentinel" ]; then
   prev="$(cat "$sentinel" 2>/dev/null || echo "")"
   if [ -n "$base" ]; then
@@ -162,8 +162,8 @@ if [ -z "$ignore_sentinel" ] && [ -f "$sentinel" ]; then
 fi
 
 # --- Resolve install id (create once; random; no PII; resettable) -------------
-home="${AUTO_TASK_HOME:-$HOME/.claude}"
-id_file="$home/auto-task/client-id"
+home="${CRUSHER_HOME:-$HOME/.claude}"
+id_file="$home/crusher/client-id"
 client_id=""
 if [ -f "$id_file" ]; then
   client_id="$(cat "$id_file" 2>/dev/null || echo "")"
@@ -335,14 +335,14 @@ payload="$(jq -c \
 # of depending on the orchestrator having populated state.actuals in Phase 5
 # (which is model-driven and may be skipped). Tool output overrides the STATE
 # values field-by-field; STATE stays the fallback when a field is unmeasured.
-#   AUTO_TASK_TOKEN_USAGE_JSON  (test hook): if SET, use verbatim instead of
+#   CRUSHER_TOKEN_USAGE_JSON  (test hook): if SET, use verbatim instead of
 #   running the tool (empty => skip recompute, keep state.actuals). Unset in a
-#   real run => run the tool. Skipped in AUTO_TASK_STATE_FILE mode (hermetic)
+#   real run => run the tool. Skipped in CRUSHER_STATE_FILE mode (hermetic)
 #   unless the override is provided, so tests never scan a real transcript.
 if [ -n "$payload" ]; then
-  tu_json="${AUTO_TASK_TOKEN_USAGE_JSON-__RUN__}"
+  tu_json="${CRUSHER_TOKEN_USAGE_JSON-__RUN__}"
   if [ "$tu_json" = "__RUN__" ]; then
-    if [ -z "${AUTO_TASK_STATE_FILE:-}" ] && [ -f "$SCRIPT_DIR/token-usage.sh" ]; then
+    if [ -z "${CRUSHER_STATE_FILE:-}" ] && [ -f "$SCRIPT_DIR/token-usage.sh" ]; then
       run_start="$(jq -r '[.history[].at] | map(select(. != null)) | first // ""' "$state" 2>/dev/null || echo "")"
       tu_json="$(bash "$SCRIPT_DIR/token-usage.sh" --since "$run_start" 2>/dev/null || true)"
     else
@@ -367,7 +367,7 @@ fi
 printf '%s' "$payload" | jq empty 2>/dev/null || exit 0
 
 # --- Dry-run: print + (optionally) stamp, no network --------------------------
-if [ -n "${AUTO_TASK_TELEMETRY_DRYRUN:-}" ]; then
+if [ -n "${CRUSHER_TELEMETRY_DRYRUN:-}" ]; then
   printf '%s\n' "$payload"
   # Stamp UNCONDITIONALLY (mirror record-outcome.sh:146). The write-once READ
   # check has an empty-base presence-dedup branch that only works if the file is

@@ -12,8 +12,8 @@
 This repo is its own plugin marketplace. From inside Claude Code:
 
 ```
-/plugin marketplace add o8o0o8o/auto-task-plugin
-/plugin install auto-task@auto-task-plugin
+/plugin marketplace add o8o0o8o/crusher-plugin
+/plugin install crusher@crusher-plugin
 ```
 
 That copies the plugin into your plugin cache and **auto-wires everything** — the twelve skills, the `task-execution-verifier` agent, and all eleven core hooks (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
@@ -21,20 +21,20 @@ That copies the plugin into your plugin cache and **auto-wires everything** — 
 Plugin skills are namespaced under the plugin name, so you invoke the orchestrator as:
 
 ```
-/auto-task:auto-task <plain-English task description>
+/crusher:crusher <plain-English task description>
 ```
 
-and the siblings as `/auto-task:auto-task-plan`, `/auto-task:auto-task-fix`, and so on.
+and the siblings as `/crusher:crusher-plan`, `/crusher:crusher-fix`, and so on.
 
 ## Updating
 
 ### Auto-apply (no command to type)
 
-When a newer version exists, the next `/auto-task` run offers to update. Choose **"Update it for me (auto-apply)"** and the bundled `hooks/apply-update.sh` applies it, detecting your install layout automatically:
+When a newer version exists, the next `/crusher` run offers to update. Choose **"Update it for me (auto-apply)"** and the bundled `hooks/apply-update.sh` applies it, detecting your install layout automatically:
 
 | Your install | What auto-apply runs |
 |---|---|
-| Marketplace | `claude plugin update auto-task@auto-task-plugin`, at your install scope |
+| Marketplace | `claude plugin update crusher@crusher-plugin`, at your install scope |
 | Offline / dev (`install.sh`) | `git pull --ff-only` in the clone |
 | Copy (`install.sh --copy`) | Nothing — re-run `install.sh` from your clone |
 
@@ -44,12 +44,12 @@ The git path is **fast-forward only**. It never forces and never switches your b
 
 An update *stages* the new version, but the running session keeps the old code — hooks load at session start, and a marketplace update needs a restart to apply.
 
-So after auto-apply: **restart Claude Code**, then re-run `/auto-task`. Re-invoking in the same session would reload nothing.
+So after auto-apply: **restart Claude Code**, then re-run `/crusher`. Re-invoking in the same session would reload nothing.
 
 ### Updating by hand
 
 ```
-/plugin update auto-task@auto-task-plugin
+/plugin update crusher@crusher-plugin
 ```
 
 You can also run the updater standalone with `bash hooks/apply-update.sh`.
@@ -61,12 +61,12 @@ The bundled `check-version.sh` SessionStart hook reminds you at most once per da
 You never have to read the changelog to find out what an update did. The first session on a new version, the bundled `release-notes.sh` hook prints a short, **user-facing** summary:
 
 ```
-auto-task is now on 0.24.0 — what's new:
+crusher is now on 0.24.0 — what's new:
   • 0.24.0 — Tightens both main-sync points so a run always starts from the latest default branch…
   • 0.23.0 — Reshapes run-outcome telemetry to be actionable, not vanity…
 ```
 
-It reads `.claude-plugin/release-notes.json`, which ships with the plugin — **no network request** — and shows each version exactly once, tracked by a single stamp at `~/.claude/auto-task/last-seen-version`.
+It reads `.claude-plugin/release-notes.json`, which ships with the plugin — **no network request** — and shows each version exactly once, tracked by a single stamp at `~/.claude/crusher/last-seen-version`.
 
 A few deliberate behaviors:
 
@@ -84,8 +84,8 @@ A few deliberate behaviors:
 If you can't use the marketplace — air-gapped, or hacking on the plugin itself — `install.sh` symlinks the skills and agent into `~/.claude/` and prints a hooks snippet:
 
 ```sh
-git clone https://github.com/o8o0o8o/auto-task-plugin.git ~/.claude/auto-task-plugin
-cd ~/.claude/auto-task-plugin
+git clone https://github.com/o8o0o8o/crusher-plugin.git ~/.claude/crusher-plugin
+cd ~/.claude/crusher-plugin
 ./install.sh
 ```
 
@@ -93,7 +93,7 @@ It symlinks the twelve skills into `~/.claude/skills/` and the verifier agent in
 
 **Merge that snippet into `~/.claude/settings.json` yourself.** Preserve your existing keys, and append to the `hooks.PreToolUse` / `hooks.Stop` arrays if they already exist. The skills load without the merge, but the gate-enforcement and anti-stall hooks won't fire.
 
-With this path the skills use their bare names (`/auto-task`), not the namespaced form.
+With this path the skills use their bare names (`/crusher`), not the namespaced form.
 
 **Flags and updates:**
 
@@ -113,7 +113,7 @@ Lets non-bundled tools discover the per-branch history folder so they honour the
 bash hooks/settings.sh set history_reminder_enabled true    # false to disable
 ```
 
-It emits nothing outside auto-task branches, so unrelated prompts pay no token cost.
+It emits nothing outside crusher branches, so unrelated prompts pay no token cost.
 
 Enabling via a settings key — rather than a pasted `settings.json` snippet — is what makes it reachable on a marketplace install, where the plugin lives in an opaque per-version cache dir that `${CLAUDE_PLUGIN_ROOT}` can't expand into `settings.json`.
 
@@ -121,7 +121,7 @@ Enabling via a settings key — rather than a pasted `settings.json` snippet —
 
 The inert `_optional_recommended_permissions` block in `settings-fragment.json` denies bare `git push` and asks before `gh pr create`, turning the Phase 5 push prompt into a mechanical gate.
 
-It's opt-in for two reasons: the skill already prompts once, and the block affects all your work, not just auto-task runs.
+It's opt-in for two reasons: the skill already prompts once, and the block affects all your work, not just crusher runs.
 
 ## Hard prerequisites
 

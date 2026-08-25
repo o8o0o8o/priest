@@ -21,8 +21,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SPINE="$ROOT/skills/auto-task/SKILL.md"
-REFDIR="$ROOT/skills/auto-task/references"
+SPINE="$ROOT/skills/crusher/SKILL.md"
+REFDIR="$ROOT/skills/crusher/references"
 # BASE_REF is the pre-split commit this conservation check diffs against.
 #
 # MAINTENANCE (read before "fixing" a MISSING report): this check asserts that every
@@ -117,8 +117,8 @@ fi
 
 # ---------------------------------------------------------------- inventory
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-if ! git -C "$ROOT" show "$BASE_REF:skills/auto-task/SKILL.md" > "$tmp/base.md" 2>/dev/null; then
-  echo "spec-inventory: cannot read $BASE_REF:skills/auto-task/SKILL.md" >&2; exit 2
+if ! git -C "$ROOT" show "$BASE_REF:skills/crusher/SKILL.md" > "$tmp/base.md" 2>/dev/null; then
+  echo "spec-inventory: cannot read $BASE_REF:skills/crusher/SKILL.md" >&2; exit 2
 fi
 
 SPEC_BASE="$tmp/base.md" SPEC_SPINE="$SPINE" SPEC_REFDIR="$REFDIR" python3 <<'PYEOF'
@@ -198,7 +198,7 @@ RETIRED_PREFIXES = {
   # The three-step resolution list — now grades, records, and routes the batch.
   '1. Parse the findings into Blockers / Required / Follow-ups.': 1,
   '2. If only Follow-ups: park them in `state.followups`, set the gate,': 1,
-  '3. If any Blocker or Required: apply the fix(es), re-run `/auto-task-verify`': 1,
+  '3. If any Blocker or Required: apply the fix(es), re-run `/crusher-verify`': 1,
   # The "Categorize findings" block: three label definitions that the reachability
   # test supersedes as the control-flow basis. The labels still exist (the review
   # skill assigns them); they simply no longer decide whether a round is spent.
@@ -208,7 +208,7 @@ RETIRED_PREFIXES = {
   '- **Follow-ups** — nice-to-haves, future improvements, out-of-scope ideas.': 1,
   # The unconditional per-finding fix instruction, replaced by the graded ladder
   # (reopening -> fix now and bump the counter; deferred -> batch).
-  'For each blocker and required fix: invoke `/auto-task-fix`': 1,
+  'For each blocker and required fix: invoke `/crusher-fix`': 1,
   # Both exit conditions: the first keyed on "only follow-ups" (a label reading),
   # now keyed on zero REOPENING findings plus a spent/empty `deferred[]`; the
   # second now also names the fired convergence test as a surfacing trigger.
@@ -221,7 +221,7 @@ RETIRED_PREFIXES = {
   # found it contradicting the Phase-4 bullet in the same file. Replaced by the graded
   # form ("zero reopening findings and an empty or spent `deferred[]`"), which states the
   # exit at least as strongly and now agrees with clause 5 and the Phase-4 section.
-  '- The most recent `auto-task-code-review` produces only follow-ups': 1,
+  '- The most recent `crusher-code-review` produces only follow-ups': 1,
   # CODE-REVIEW ROUND-3 BLOCKER (B1). The SEVENTH site stating the Phase-4 exit, and the
   # most-read one: the always-loaded top-of-file NON-YIELDING CONTRACT. It stated the exit
   # in LABEL terms ("no Blockers/Required"), which is STRICTER than the graded exit in the
@@ -233,7 +233,7 @@ RETIRED_PREFIXES = {
   # as strongly; the new property guard in tests/gate-b-loop.test.sh now fails on ANY
   # spine line that gates a Phase-4 advance on label counts, so an eighth site cannot
   # reappear silently.
-  '- A clean `auto-task-code-review` pass (no Blockers/Required) advances to Gate B': 1,
+  '- A clean `crusher-code-review` pass (no Blockers/Required) advances to Gate B': 1,
   # The `reviewed_diff_sha` formula: relocated to `references/state-schema.md`
   # (`gates.code_review` notes) so the spine, Gate B's `verified_diff_sha` and the
   # staleness hook all cite ONE copy instead of three. Reworded there, not dropped
@@ -486,7 +486,7 @@ RETIRED_PREFIXES = {
   #
   # --- Phase 4 reviews in a fresh-context subagent by default ----------------
   # `review_in_subagent` (default true) moves the Phase-4 review out of the main loop
-  # into a `general-purpose` Agent that INVOKES the same `auto-task-code-review` skill.
+  # into a `general-purpose` Agent that INVOKES the same `crusher-code-review` skill.
   # Both lines below named the call site as inline-only, so each was made incomplete by
   # that change, and each is replaced in this same commit by wording that states the
   # contract at least as strongly.
@@ -497,7 +497,7 @@ RETIRED_PREFIXES = {
   # points at the Step-0 spawn contract, and DEFERS the ban to the Rules rather than
   # restating it -- the same state-once-defer-by-phrase discipline the Phase-4 exit
   # predicate uses, and part of what funded Step 0's bytes.
-  '**MANDATORY tool:** invoke the `auto-task-code-review` **skill** via the Skill tool, on the **working-tree diff**': 1,
+  '**MANDATORY tool:** invoke the `crusher-code-review` **skill** via the Skill tool, on the **working-tree diff**': 1,
   # The Rules bullet: its "never spawn a `general-purpose` agent with a hand-rolled
   # review prompt" was the operative ban, and under the new default a `general-purpose`
   # agent IS spawned -- one that invokes the skill. Left as written, the bullet reads as
@@ -505,7 +505,7 @@ RETIRED_PREFIXES = {
   # banned (a hand-rolled prompt, and the `code-reviewer` agent), states explicitly that
   # it holds at BOTH call sites, absorbs the 5-phase rationale from the retired paragraph
   # above, and adds the no-edits requirement -- strictly more contract, not less.
-  '- Phase 4 code review is invoked via the **`auto-task-code-review` skill** through the Skill tool.': 1,
+  '- Phase 4 code review is invoked via the **`crusher-code-review` skill** through the Skill tool.': 1,
   # FUNDING (not a retirement — recorded here because it is the same edit). The spine's
   # Phase-4 `**Re-score hooks.**` block moved BYTE-EXACT into `references/phase-3-gates.md`
   # ("phase-4-re-score-hooks"), beside the round mechanics both hooks fire inside.

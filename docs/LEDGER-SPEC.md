@@ -14,10 +14,10 @@ re-argued. Where it does not, it says so.
 Self-contained on purpose: everything below is enough to build from without reading the
 design page.
 
-**The problem.** 60 finished auto-task runs across 12 repos wrote **423 defect findings**
+**The problem.** 60 finished crusher runs across 12 repos wrote **423 defect findings**
 (407 `followups[]` + 16 `gates.code_review.deferred[]`) and parked them as out of scope.
 **No run has ever read one.** Three runs reworked the same file in seven days with each
-one's notes sitting unread in `.auto-task/`.
+one's notes sitting unread in `.crusher/`.
 
 **Why they went unread — the load-bearing finding.** Not storage, not search. The findings
 were on disk, structured, keyed by branch. The failure is *timing*. Meta deployed Infer with
@@ -33,7 +33,7 @@ obsolete TODOs *with the fix already written* got 9 merged of 18 PRs, so **~50% 
 the ceiling** even done well.
 
 **Why storage is dedicated rather than harvested.** The corpus lives inside the worktrees
-`auto-task-gc` reclaims — merged-and-clean always, 7 days for chore/docs, 14 for fix, 30 for
+`crusher-gc` reclaims — merged-and-clean always, 7 days for chore/docs, 14 for fix, 30 for
 feat. One run's branch ref is already gone. But the plugin already solved this for a
 different record: `hooks/record-outcome.sh` is a `Stop` hook writing a **clone-wide**
 append-only ledger resolved through `hooks/lib/clone-scope.sh` to the *main* working tree,
@@ -83,8 +83,8 @@ ledger is advisory by construction.
 
 | Path | Owner | Lifetime | In git |
 |---|---|---|---|
-| `<main-tree>/.auto-task/findings.jsonl` | **plugin** (proposed) | clone-lifetime; `gc` does not touch it | no |
-| `<main-tree>/.auto-task/outcomes.jsonl` | plugin (exists) | clone-lifetime | no |
+| `<main-tree>/.crusher/findings.jsonl` | **plugin** (proposed) | clone-lifetime; `gc` does not touch it | no |
+| `<main-tree>/.crusher/outcomes.jsonl` | plugin (exists) | clone-lifetime | no |
 | `~/.claude/priest/corpus/` | priest | permanent; the frozen backfill source | no |
 | `~/.claude/priest/ledger/entries.jsonl` | priest | derived, rebuildable | no |
 | `~/.claude/priest/ledger/raw.jsonl` | priest | derived, rebuildable | no |
@@ -93,7 +93,7 @@ ledger is advisory by construction.
 | `~/.claude/priest/ledger/schema.json` | priest | versioned with the code | — |
 
 Honour `CLAUDE_CONFIG_DIR` if set, falling back to `$HOME/.claude`, matching
-`bin/priest-policy`. The plugin's own equivalent is `AUTO_TASK_HOME`.
+`bin/priest-policy`. The plugin's own equivalent is `CRUSHER_HOME`.
 
 `feedback.jsonl` is the one file that cannot be regenerated: entries and raw records can
 be rebuilt from the corpus and from `findings.jsonl`, but a human's judgement that an item
@@ -275,7 +275,7 @@ other kind's, and a reader that looks for it in followups will find none and con
 
 ### 3.2 The routing table
 
-Committed as data (`adapters/auto-task/consume-at.json`), read by both the tagger and the
+Committed as data (`adapters/crusher/consume-at.json`), read by both the tagger and the
 server so they cannot drift — the lesson `lib/clone-scope.sh` records.
 
 `table_version` increments on any change, and a change re-derives `consume_at` on every row.
@@ -471,7 +471,7 @@ answerable — the audit trail every measurement in §6 rests on.
 **Precondition — `files[]` must be supplied; priest cannot derive it.**
 
 The blast-radius file list lives in **`PLAN.md`**, as prose ("Diff the remaining list
-against PLAN.md's Blast Radius file list", `auto-task/SKILL.md:553`). It is **not** in
+against PLAN.md's Blast Radius file list", `crusher/SKILL.md:553`). It is **not** in
 `STATE.json`: across all 60 frozen runs the only arrays present are `followups`,
 `history`, `checks`, `requirements`, `assumptions` and `human_choices` — there is no
 pre-work file list field at all.
@@ -749,7 +749,7 @@ Argued on the plugin's own merits; priest is not mentioned.
 > text is lost from `raw.jsonl` as well as from the entry. Test length explicitly.
 
 **Claim:** `outcomes.jsonl` records `"followups": 6` — how many findings a run parked — and
-discards which. `auto-task-stats` can report a count it cannot explain.
+discards which. `crusher-stats` can report a count it cannot explain.
 
 **Change surface:**
 

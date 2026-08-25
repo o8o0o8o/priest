@@ -18,7 +18,7 @@ Read the two rules that set the order before the steps:
 | # | Step | Blocked on | Exit criterion |
 |---|---|---|---|
 | **0** | **Freeze the corpus** | — | ✅ **done** — 60 runs, sha256-verified, outside every repo |
-| **1** | **Freeze the taxonomy and routing table** | 0 | ✅ **done, shipped in v0.7.0** — `adapters/auto-task/consume-at.json` + `tests/ledger-taxonomy.test.sh`, 7 kinds, near-miss per kind, mutation-verified 7/7 by three independent parties |
+| **1** | **Freeze the taxonomy and routing table** | 0 | ✅ **done, shipped in v0.7.0** — `adapters/crusher/consume-at.json` + `tests/ledger-taxonomy.test.sh`, 7 kinds, near-miss per kind, mutation-verified 7/7 by three independent parties |
 | **2** | Backfill from the frozen corpus | 1 | `entries.jsonl` + `raw.jsonl` built from 423 findings; funnel counts published |
 | **3** | Health readings | 2 | `--health` reports anchor resolution, duplicates, age; baseline recorded |
 | **4** | Serving + feedback in one step | 1, 2, 3 | a serving prints ≤3 tagged, scoped entries and the withheld count; every serving is recordable as acted / not-useful / already-fixed. **Caller supplies the file list** — see spec §4.3 |
@@ -32,17 +32,17 @@ Read the two rules that set the order before the steps:
 
 Done. `~/.claude/priest/corpus/` holds 60 verbatim `STATE.json` copies and an index
 (seq, repo, branch, phase, branch-tip epoch, source path, sha256), outside every
-repository so no `auto-task-gc` run can reach it.
+repository so no `crusher-gc` run can reach it.
 
 Two findings from doing it: one run's branch ref is already gone, and the corpus is 12
-repos rather than 13 — a path-stripping rule that handled `.auto-task/` and not
-`.auto-task-archived/`.
+repos rather than 13 — a path-stripping rule that handled `.crusher/` and not
+`.crusher-archived/`.
 
 ## Step 1 — Freeze the taxonomy and routing table ✅
 
 **Done. Shipped in `v0.7.0` (`4f76270`), dispatched through `/priest`.**
 
-`adapters/auto-task/consume-at.json` holds the seven kinds, their `consume_at` phase
+`adapters/crusher/consume-at.json` holds the seven kinds, their `consume_at` phase
 sets, `table_version: 1`, and a declared `phase_vocabulary`.
 `tests/ledger-taxonomy.test.sh` asserts it in both directions — 22 assertions.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # guard-dangerous-ops.sh — the "destructive / out-of-envelope" interrupt gate.
 #
-# Registered as a PreToolUse hook on Bash. During an ACTIVE auto-task run, a
+# Registered as a PreToolUse hook on Bash. During an ACTIVE crusher run, a
 # command that falls OUTSIDE the safe action envelope (edit files, run
 # tests/build/lint, git within the run's own worktree, read-only external calls)
 # is BLOCKED (exit 2) so the model must surface it to the human instead of running
@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 rrs_decode_command "$input"     # -> RRS_CMD, RRS_CMD_IS_RAW, RRS_HAS_JQ
 cmd="$RRS_CMD"
 
-# --- Is an auto-task run active on the current branch? ------------------------
+# --- Is an crusher run active on the current branch? ------------------------
 # The guard only engages during a run; otherwise it is a no-op so normal shell use
 # is never policed. A destructive command runs in the worktree where the run lives,
 # so the CURRENT-branch STATE is the right signal (the cross-branch scan is for
@@ -53,7 +53,7 @@ fi
 
 # --- Run-level opt-out -------------------------------------------------------
 # `unattended_external: true` grants the run authority to run side-effecting
-# commands without stopping. Resolve via settings.sh (honors AUTO_TASK_* test env).
+# commands without stopping. Resolve via settings.sh (honors CRUSHER_* test env).
 settings_sh="$SCRIPT_DIR/settings.sh"
 if [ -f "$settings_sh" ]; then
   if [ "$(bash "$settings_sh" get unattended_external 2>/dev/null || echo false)" = "true" ]; then
@@ -163,7 +163,7 @@ if [ -z "$danger" ] \
 fi
 
 if [ -n "$danger" ]; then
-  printf 'Blocked by auto-task-plugin (dangerous-ops guard): this command is OUTSIDE the safe action envelope for an unattended run.\n  Detected: %s\n  Command: %s\n\nAn autonomous auto-task run should not run destructive / irreversible / external-side-effect commands without a human eye. Options:\n  1. Surface this to the user and get explicit approval before running it out of band; OR\n  2. If this whole run is trusted to act externally, set unattended_external=true for the project (bash hooks/settings.sh set unattended_external true) and retry.\n' "$danger" "$cmd" >&2
+  printf 'Blocked by crusher-plugin (dangerous-ops guard): this command is OUTSIDE the safe action envelope for an unattended run.\n  Detected: %s\n  Command: %s\n\nAn autonomous crusher run should not run destructive / irreversible / external-side-effect commands without a human eye. Options:\n  1. Surface this to the user and get explicit approval before running it out of band; OR\n  2. If this whole run is trusted to act externally, set unattended_external=true for the project (bash hooks/settings.sh set unattended_external true) and retry.\n' "$danger" "$cmd" >&2
   exit 2
 fi
 

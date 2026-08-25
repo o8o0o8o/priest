@@ -10,7 +10,7 @@
 # upload (cloud_name + upload_preset) instead of user-attachments or an assets repo.
 #
 # This pins the load-bearing literals so the rework can't silently regress.
-# What it does NOT cover: runtime behavior (needs a live `/auto-task` run).
+# What it does NOT cover: runtime behavior (needs a live `/crusher` run).
 #
 # Usage: tests/local-dev-verify.test.sh   (needs grep + the settings.sh helper)
 # Exit 0 = all assertions passed.
@@ -18,13 +18,13 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Spec search is union-scoped: the auto-task spec is a spine
-# (skills/auto-task/SKILL.md) plus skills/auto-task/references/*.md. $SKILL below is a
+# Spec search is union-scoped: the crusher spec is a spine
+# (skills/crusher/SKILL.md) plus skills/crusher/references/*.md. $SKILL below is a
 # regenerated temp concatenation of both, so the assertions in this file keep resolving
 # wherever their prose lives. See tests/lib/spec.sh for the semantics.
 . "$ROOT/tests/lib/spec.sh"
 spec_concat_into SKILL
-SPINE_ONLY="$ROOT/skills/auto-task/SKILL.md"   # for spine-only assertions
+SPINE_ONLY="$ROOT/skills/crusher/SKILL.md"   # for spine-only assertions
 
 SETTINGS="$ROOT/hooks/settings.sh"
 docs_concat_into README   # README.md + docs/*.md (see tests/lib/spec.sh)

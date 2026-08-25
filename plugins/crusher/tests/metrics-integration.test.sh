@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Behavioral integration test for the run-metrics DATA PATH.
 #
-# The auto-task orchestrator PROSE (Phase-1 estimate render, Phase-5 CONTEXT.md
+# The crusher orchestrator PROSE (Phase-1 estimate render, Phase-5 CONTEXT.md
 # sections) is inert during a self-modifying run, so it cannot be exercised
 # end-to-end here. This test instead proves the executable spine: a STATE.json
 # carrying estimate/actuals/quality/checks flows through record-outcome.sh into
-# the ledger with the metric fields, and auto-task-stats.sh renders the
+# the ledger with the metric fields, and crusher-stats.sh renders the
 # estimate-accuracy + quality-trend lines with correct numbers — including the
 # divide-by-zero guard that EXCLUDES a null/0 estimate from the ratio.
 #
@@ -16,7 +16,7 @@
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
-REC="$HOOKS/record-outcome.sh"; STATS="$HOOKS/auto-task-stats.sh"
+REC="$HOOKS/record-outcome.sh"; STATS="$HOOKS/crusher-stats.sh"
 for t in git jq; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t not installed"; exit 0; }; done
 
 PASS=0; FAIL=0
@@ -32,7 +32,7 @@ echo "================ metrics data path: record-outcome ================"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 ( cd "$T" && git init -q && git checkout -q -b feat/metrics )
-SD="$T/.auto-task/feat/metrics"; mkdir -p "$SD"
+SD="$T/.crusher/feat/metrics"; mkdir -p "$SD"
 # Full-metrics done fixture. OUTPUT tokens actual/est = 2.0 (2,000,000 / 1,000,000) ;
 # duration actual/est = 1.2. actuals.tokens_total is set to a realistic
 # cache_read-dominated 400M so that a ratio computed against the TOTAL instead of
@@ -55,11 +55,11 @@ cat > "$SD/STATE.json" <<'EOF'
  "gates":{"gate_b":{"passed":true},
           "code_review":{"rounds":[{"n":1,"via":"subagent"},{"n":2,"via":"subagent"},{"n":3,"via":"inline"},{"n":4,"via":"inline-fallback"},{"n":5},{"n":6,"via":"subagent"}]}},"followups":[]}
 EOF
-: > "$T/.auto-task/outcomes.jsonl"   # opt in
+: > "$T/.crusher/outcomes.jsonl"   # opt in
 
 printf '{"cwd":"%s"}' "$T" | CLAUDE_PROJECT_DIR="$T" bash "$REC"
-ROW="$(head -1 "$T/.auto-task/outcomes.jsonl")"
-expect "ledger has exactly one row"   "$(wc -l < "$T/.auto-task/outcomes.jsonl" | tr -d ' ')" "1"
+ROW="$(head -1 "$T/.crusher/outcomes.jsonl")"
+expect "ledger has exactly one row"   "$(wc -l < "$T/.crusher/outcomes.jsonl" | tr -d ' ')" "1"
 expect "row.est_tokens"        "$(printf '%s' "$ROW" | jq -r '.est_tokens')"        "1000000"
 expect "row.act_tokens (total)" "$(printf '%s' "$ROW" | jq -r '.act_tokens')"       "400000000"
 expect "row.act_tokens_output"  "$(printf '%s' "$ROW" | jq -r '.act_tokens_output')" "2000000"
@@ -86,7 +86,7 @@ expect "row.first_pass_ac"     "$(printf '%s' "$ROW" | jq -r '.first_pass_ac')" 
 expect "row.checks_run"        "$(printf '%s' "$ROW" | jq -r '.checks_run')"         "6"
 expect "row.checks_failed"     "$(printf '%s' "$ROW" | jq -r '.checks_failed')"      "1"
 
-echo "================ metrics data path: auto-task-stats ================"
+echo "================ metrics data path: crusher-stats ================"
 OUT="$(CLAUDE_PROJECT_DIR="$T" bash "$STATS" 2>/dev/null)"
 # Reshaped output (v0.23.0): test-verified quality is the headline block; the
 # estimate/actual ratio lives under "Estimate accuracy (calibration input)"; the
@@ -103,7 +103,7 @@ expect_has "stats: completion demoted to liveness" "$OUT" "NOT a quality signal"
 
 echo "================ divide-by-zero guard: null estimate excluded ================"
 # Append a second done row whose estimate FAILED (null) — must NOT poison/divide.
-cat >> "$T/.auto-task/outcomes.jsonl" <<'EOF'
+cat >> "$T/.crusher/outcomes.jsonl" <<'EOF'
 {"at":"2026-03-02T10:00:00Z","branch":"feat/other","base":"BASEO","terminal_state":"done","tier":"standard","est_tokens":null,"act_tokens":100000000,"act_tokens_output":500000,"est_duration_min":null,"act_duration_min":30,"defects_late":0,"flaky":false,"tests_added":false,"gate_b":"passed","followups":0}
 EOF
 OUT2="$(CLAUDE_PROJECT_DIR="$T" bash "$STATS" 2>/dev/null)"
@@ -118,13 +118,13 @@ echo "================ duration is MEASURED end-to-end (clock -> ledger -> repor
 # number neither fallback can produce.
 TK="$(mktemp -d)"
 ( cd "$TK" && { git init -q -b feat/metrics . 2>/dev/null || { git init -q .; git symbolic-ref HEAD refs/heads/feat/metrics; }; } )
-KD="$TK/.auto-task/feat/metrics"; mkdir -p "$KD"
+KD="$TK/.crusher/feat/metrics"; mkdir -p "$KD"
 cp "$SD/STATE.json" "$KD/STATE.json"
 mk_k(){ jq -n --argjson m "$1" '{created_at:"2026-03-01T00:00:00Z",
   updated_at:("2026-03-01T00:00:00Z"|fromdateiso8601|.+($m*60)|todateiso8601),base:"BASEM",sealed:true}' > "$KD/.run-clock.json"; }
-arch(){ rm -f "$KD/.outcome-recorded"; : > "$TK/.auto-task/outcomes.jsonl"
+arch(){ rm -f "$KD/.outcome-recorded"; : > "$TK/.crusher/outcomes.jsonl"
         printf '{"cwd":"%s"}' "$TK" | CLAUDE_PROJECT_DIR="$TK" bash "$REC" >/dev/null 2>&1
-        head -1 "$TK/.auto-task/outcomes.jsonl"; }
+        head -1 "$TK/.crusher/outcomes.jsonl"; }
 
 mk_k 300
 RK="$(arch)"

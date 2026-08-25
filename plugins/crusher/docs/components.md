@@ -13,25 +13,25 @@ Everything the plugin ships, and what each piece is responsible for.
 
 ### The orchestrator
 
-**`auto-task`** composes the eight bundled sibling skills and the verifier agent across the pipeline — Define → Execute → Self-verify → Review → Handover, plus the optional post-push phases. It ships as a **spine plus reference files**; see [below](#the-specs-two-halves).
+**`crusher`** composes the eight bundled sibling skills and the verifier agent across the pipeline — Define → Execute → Self-verify → Review → Handover, plus the optional post-push phases. It ships as a **spine plus reference files**; see [below](#the-specs-two-halves).
 
 ### Eight namespaced sibling skills
 
-`auto-task-plan` · `auto-task-implement` · `auto-task-verify` · `auto-task-code-review` · `auto-task-commit` · `auto-task-fix` · `auto-task-docs` · `auto-task-release`
+`crusher-plan` · `crusher-implement` · `crusher-verify` · `crusher-code-review` · `crusher-commit` · `crusher-fix` · `crusher-docs` · `crusher-release`
 
-The first six are forked from the upstream skills and patched to participate in the [read-before-review contract](usage.md#read-before-review-contract). `auto-task-docs` and `auto-task-release` are new to this plugin — the two [optional steps](optional-features.md).
+The first six are forked from the upstream skills and patched to participate in the [read-before-review contract](usage.md#read-before-review-contract). `crusher-docs` and `crusher-release` are new to this plugin — the two [optional steps](optional-features.md).
 
-The `auto-task-` prefix keeps them distinct from your existing `/plan`, `/verify`, and so on. Under a marketplace install they are further namespaced (`auto-task:auto-task-plan`); under the `install.sh` fallback they keep the bare form.
+The `crusher-` prefix keeps them distinct from your existing `/plan`, `/verify`, and so on. Under a marketplace install they are further namespaced (`crusher:crusher-plan`); under the `install.sh` fallback they keep the bare form.
 
 ### Standalone tools (NOT part of the pipeline)
 
 | Skill | What it does |
 |---|---|
-| **`auto-task-stats`** | Read-only maintainer tool. Reports local run-outcome telemetry — completion rate, where runs stall, per-tier fix/review effort, Gate B coverage. See [Telemetry](telemetry.md). |
-| **`auto-task-gc`** | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.auto-task/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-auto-task-gc). |
-| **`auto-task-resume`** | Run picker. Lists every run across your worktrees in a clean table and continues the one you choose. Fixes the `claude --resume` gap — that resumes a *conversation*, not a *run*. Backed by the read-only `hooks/auto-task-resume-list.sh` engine. See [the run picker](usage.md#the-run-picker-auto-task-resume). |
+| **`crusher-stats`** | Read-only maintainer tool. Reports local run-outcome telemetry — completion rate, where runs stall, per-tier fix/review effort, Gate B coverage. See [Telemetry](telemetry.md). |
+| **`crusher-gc`** | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.crusher/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc). |
+| **`crusher-resume`** | Run picker. Lists every run across your worktrees in a clean table and continues the one you choose. Fixes the `claude --resume` gap — that resumes a *conversation*, not a *run*. Backed by the read-only `hooks/crusher-resume-list.sh` engine. See [the run picker](usage.md#the-run-picker-crusher-resume). |
 
-Invoke each as `/auto-task:auto-task-<name>` (marketplace) or `/auto-task-<name>` (`install.sh` fallback).
+Invoke each as `/crusher:crusher-<name>` (marketplace) or `/crusher-<name>` (`install.sh` fallback).
 
 ## The spec's two halves
 
@@ -39,7 +39,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 **`SKILL.md` is the always-loaded spine** — the pipeline, the loop rule, the effort tiers, the yield-point/anti-stall contract, the Acceptance-Criteria contract and INCONCLUSIVE floor, the trace contract, and each phase's gate condition plus non-negotiables.
 
-**`skills/auto-task/references/` is the on-demand half.** The bulky step-by-step contracts live in seven files that the spine points at with a `**MANDATORY READ:**` directive at the point of use:
+**`skills/crusher/references/` is the on-demand half.** The bulky step-by-step contracts live in seven files that the spine points at with a `**MANDATORY READ:**` directive at the point of use:
 
 | Reference | Carries |
 |---|---|
@@ -89,14 +89,14 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 
 | Hook | Event | What it does |
 |---|---|---|
-| `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-auto-task repos. |
+| `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-crusher repos. |
 | `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
 | `send-telemetry.sh` | Stop | **Opt-in, off by default.** The remote counterpart — POSTs an anonymized row to your HTTPS endpoint. See [Remote telemetry](telemetry.md#remote-telemetry-opt-in-off-by-default). |
 | `release-notes.sh` | SessionStart | Best-effort "what's new" notice, read from the bundled `.claude-plugin/release-notes.json`. No network, no changelog parsing. See [Release notes](install.md#release-notes--what-you-just-got). |
 | `check-version.sh` | SessionStart | Best-effort update notice, at most once per 24h. See [Updating](install.md#updating). |
-| `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-auto-task-gc). |
-| `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.auto-task/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
+| `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc). |
+| `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
 Every non-blocking hook fails open and silent on every error path.
 
@@ -134,11 +134,11 @@ Findings reach Phase 4 as **advisory context**: severity comes from the tool, an
 
 ### The run clock
 
-`stamp-run-clock.sh` writes into a hook-owned sidecar, `.auto-task/<branch>/.run-clock.json`, so a run's duration is **observed rather than narrated**. It previously came from the first and last `state.history[].at` strings, which the model writes without access to a clock.
+`stamp-run-clock.sh` writes into a hook-owned sidecar, `.crusher/<branch>/.run-clock.json`, so a run's duration is **observed rather than narrated**. It previously came from the first and last `state.history[].at` strings, which the model writes without access to a clock.
 
 - The clock **seals** at `phase: done`, so a later ad-hoc command in the worktree cannot inflate an already-recorded run.
 - A negative or over-12h span is **rejected to `null`** rather than reported as a number — a run paused overnight is not a meaningful "how long did this take" figure. That rejection is deliberately distinguishable from "no clock", which still falls back to the old history formula for runs that predate this.
-- Derivation and bounds live once in `hooks/lib/run-clock.sh`, read by all three duration consumers (`record-outcome.sh`, `send-telemetry.sh`, `auto-task-stats.sh`).
+- Derivation and bounds live once in `hooks/lib/run-clock.sh`, read by all three duration consumers (`record-outcome.sh`, `send-telemetry.sh`, `crusher-stats.sh`).
 - The two row writers stamp the clock themselves immediately before reading it, so the recorded row includes the final turn regardless of hook execution order. An event's hooks run in parallel, so registration order is not a contract.
 
 It never writes `STATE.json`, and fails open and silent (`tests/run-clock.test.sh`).
@@ -155,11 +155,11 @@ Fallback only. The marketplace install wires the hooks for you; this snippet is 
 
 ## The commit gate in detail
 
-`enforce-gates.sh` blocks `git commit` during an auto-task run unless every one of these holds. It **fails closed**: with `jq` missing or `STATE.json` unparseable during an active run, it blocks rather than letting the commit through.
+`enforce-gates.sh` blocks `git commit` during an crusher run unless every one of these holds. It **fails closed**: with `jq` missing or `STATE.json` unparseable during an active run, it blocks rather than letting the commit through.
 
 ### 1. Review gates passed
 
-All of `gates.code_review.passed`, `gates.code_review.tool === "skill:auto-task-code-review"`, `gates.code_review.clean_pass_after_last_fix`, and Gate B's gate (or its skip reason).
+All of `gates.code_review.passed`, `gates.code_review.tool === "skill:crusher-code-review"`, `gates.code_review.clean_pass_after_last_fix`, and Gate B's gate (or its skip reason).
 
 ### 2. Review freshness
 

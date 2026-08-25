@@ -38,7 +38,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
-# --- Resolve the project root that owns .auto-task/<branch>/ ------------------
+# --- Resolve the project root that owns .crusher/<branch>/ ------------------
 # Mirrors record-outcome.sh: start from CLAUDE_PROJECT_DIR (or $PWD), resolve to
 # the git toplevel, then retarget to a same-repo linked worktree when the event
 # actually fired in one (shared git-common-dir, different toplevel; common-dirs
@@ -69,9 +69,9 @@ fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 [ -n "$branch" ] || exit 0   # not a repo / detached HEAD → nothing to stamp
 
-state="$project_dir/.auto-task/$branch/STATE.json"
+state="$project_dir/.crusher/$branch/STATE.json"
 # No run for this branch → do NOT create a clock. The clock describes a run; a
-# stray file in a repo that never invoked auto-task would be noise, and its
+# stray file in a repo that never invoked crusher would be noise, and its
 # absence is exactly what makes the `absent` verdict meaningful.
 [ -f "$state" ] || exit 0
 # An unparseable state is not an in-flight run — refuse rather than guess. Reading

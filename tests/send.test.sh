@@ -40,7 +40,7 @@ CLONE="$TMP/target"; LOG="$TMP/decisions.jsonl"; CFG="$TMP/config"
 # Resolve the plugin BEFORE isolating the config root, and pin it explicitly.
 #
 # CLAUDE_CONFIG_DIR is not only where telemetry.json lives — priest_plugin_root()
-# probes `$CLAUDE_CONFIG_DIR/plugins/{marketplaces,cache}/auto-task-plugin` too.
+# probes `$CLAUDE_CONFIG_DIR/plugins/{marketplaces,cache}/crusher-plugin` too.
 # Repointing it at a temp dir therefore hid the enumerator as a side effect, so
 # priest_enumerate_runs died, every run envelope came back empty, and 37 of this
 # suite's assertions failed for a reason that had nothing to do with what they
@@ -51,14 +51,14 @@ CLONE="$TMP/target"; LOG="$TMP/decisions.jsonl"; CFG="$TMP/config"
 # partly to catch a path that moved (see note 2 in the header), and a hand-written
 # fake would validate priest against the fake instead of against the plugin (R21).
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  for c in "$REPO/../auto-task-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/auto-task-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-task-plugin"; do
-    [ -f "$c/hooks/auto-task-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
+  for c in "$REPO/../crusher-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/crusher-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin"; do
+    [ -f "$c/hooks/crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
   done
 fi
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  echo "SKIP: auto-task-plugin not installed — the run-envelope cases need its enumerator"
+  echo "SKIP: crusher-plugin not installed — the run-envelope cases need its enumerator"
   exit 0
 fi
 export PRIEST_PLUGIN_ROOT
@@ -86,8 +86,8 @@ echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 # unmeasured: `estimate.duration_min` is null, and `actuals.tokens_output` is
 # null while `actuals.tokens_breakdown.output` holds the real number — exactly
 # the shape a live run has.
-mkdir -p "$CLONE/.auto-task/feat/full"
-cat > "$CLONE/.auto-task/feat/full/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/feat/full"
+cat > "$CLONE/.crusher/feat/full/STATE.json" <<'JSON'
 {
   "branch": "feat/full", "phase": "done", "title": "a full run",
   "autonomy": "supervised", "plugin_version": "0.30.1",
@@ -146,8 +146,8 @@ JSON
 # the pairing the drift measurement depends on: 2 requirements approved, 4 in the
 # terminal ledger.
 cat > "$LOG" <<JSON
-{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"define","state_path":"$CLONE/.auto-task/feat/full/STATE.json","state_sig":"aaaa000000000001","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{"requirements":2,"acs":3,"effort":"standard","autonomy":"supervised"},"confidence":0.8,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
-{"schema":1,"at":"2026-08-01T11:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.auto-task/feat/full/STATE.json","state_sig":"aaaa000000000002","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"define","state_path":"$CLONE/.crusher/feat/full/STATE.json","state_sig":"aaaa000000000001","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{"requirements":2,"acs":3,"effort":"standard","autonomy":"supervised"},"confidence":0.8,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T11:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.crusher/feat/full/STATE.json","state_sig":"aaaa000000000002","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
 JSON
 
 # --- 1. off by default -----------------------------------------------------
@@ -272,7 +272,7 @@ check "no retro row means retro null, not absent" "$(g '.retro')" 'null'
 # The quote carries a sentinel so its absence downstream is provable rather than
 # assumed.
 retro_out="$(PRIEST_RETRO_LOG="$RETRO" bash "$REPO/bin/priest-retro" \
-  --state "$CLONE/.auto-task/feat/full/STATE.json" --repo "$CLONE" --log "$RETRO" \
+  --state "$CLONE/.crusher/feat/full/STATE.json" --repo "$CLONE" --log "$RETRO" \
   --loop-cause fix-induced --work-type policy-guard-routing \
   --context-gaps C1,C4 \
   --gap-evidence 'C1=blocker: SENTINEL-QUOTE-DO-NOT-SEND stale sha shipped' \
@@ -314,8 +314,8 @@ esac
   || bad "  while the local row keeps both quotes (R42)"
 
 # --- 5. a gate that never ran is null, never false ------------------------
-mkdir -p "$CLONE/.auto-task/fix/nogates"
-cat > "$CLONE/.auto-task/fix/nogates/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/fix/nogates"
+cat > "$CLONE/.crusher/fix/nogates/STATE.json" <<'JSON'
 { "branch": "fix/nogates", "phase": "done", "title": "no gates ran",
   "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
 JSON
@@ -345,15 +345,15 @@ check "nor a plugin_version"                              "$(h .plugin_version)"
 # exists — and it is the run whose spec drift matters most. A lookup keyed on the
 # literal string "plan-approval" silently reports "not measurable" for every one
 # of them, which reads identically to having no drift.
-mkdir -p "$CLONE/.auto-task/fix/escalated"
-cat > "$CLONE/.auto-task/fix/escalated/STATE.json" <<JSON
+mkdir -p "$CLONE/.crusher/fix/escalated"
+cat > "$CLONE/.crusher/fix/escalated/STATE.json" <<JSON
 { "branch": "fix/escalated", "title": "escalated at the plan gate", "phase": "done",
   "requirements": [{"id":"R1","status":"done"},{"id":"R2","status":"done"},
                    {"id":"R3","status":"done"},{"id":"R4","status":"done"}],
   "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
 JSON
 cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T09:00:00Z","run":"fix/escalated","repo":"$CLONE","title":"escalated at the plan gate","phase":"define","state_path":"$CLONE/.auto-task/fix/escalated/STATE.json","state_sig":"aaaa000000000009","surface":"plan-approval-exception","outcome":"escalate","reason":"r","evidence":{"requirements":2,"acs":5,"exception_clauses":["tier-heavy"]},"confidence":null,"verdict":null,"snapshot":null,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.4.0","mode":"act"}
+{"schema":1,"at":"2026-08-01T09:00:00Z","run":"fix/escalated","repo":"$CLONE","title":"escalated at the plan gate","phase":"define","state_path":"$CLONE/.crusher/fix/escalated/STATE.json","state_sig":"aaaa000000000009","surface":"plan-approval-exception","outcome":"escalate","reason":"r","evidence":{"requirements":2,"acs":5,"exception_clauses":["tier-heavy"]},"confidence":null,"verdict":null,"snapshot":null,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.4.0","mode":"act"}
 ROW
 esc="$(send --repo "$CLONE" --run fix/escalated --dry-run 2>/dev/null | jq -c '.runs[0]')"
 e() { printf '%s' "$esc" | jq -c "$1"; }
@@ -375,7 +375,7 @@ check "a run with none in state recovers it from the log" "$(e .plugin_version)"
 # is the same absence wearing a value's clothes.
 for bad in unknown ""; do
   cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T12:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.auto-task/feat/full/STATE.json","state_sig":"aaaa00000000001$RANDOM","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"$bad","plugin_commit":"$bad","priest_version":"0.5.1","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T12:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.crusher/feat/full/STATE.json","state_sig":"aaaa00000000001$RANDOM","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"$bad","plugin_commit":"$bad","priest_version":"0.5.1","mode":"shadow"}
 ROW
   unk="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
   label="${bad:-empty string}"
@@ -387,7 +387,7 @@ done
 # then tests, so " unknown " is the same absence as "unknown" — before the trim
 # moved, it survived and would have shipped to the dashboard as a version.
 cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T13:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.auto-task/feat/full/STATE.json","state_sig":"aaaa000000000021","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"  unknown  ","plugin_commit":"  unknown  ","priest_version":"0.5.1","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T13:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.crusher/feat/full/STATE.json","state_sig":"aaaa000000000021","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"  unknown  ","plugin_commit":"  unknown  ","priest_version":"0.5.1","mode":"shadow"}
 ROW
 ws="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
 check "a padded '  unknown  ' is an absence too" \
@@ -400,14 +400,14 @@ check "a padded '  unknown  ' is an absence too" \
 # source wins — they prove the field is populated, not that state is preferred.
 # This run disagrees on purpose: state says 9.9.9, the log says 0.30.1. Only a
 # state-first read reports 9.9.9.
-mkdir -p "$CLONE/.auto-task/fix/precedence"
-cat > "$CLONE/.auto-task/fix/precedence/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/fix/precedence"
+cat > "$CLONE/.crusher/fix/precedence/STATE.json" <<'JSON'
 { "branch": "fix/precedence", "title": "state and log disagree", "phase": "done",
   "plugin_version": "9.9.9",
   "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
 JSON
 cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T14:00:00Z","run":"fix/precedence","repo":"$CLONE","title":"state and log disagree","phase":"handover","state_path":"$CLONE/.auto-task/fix/precedence/STATE.json","state_sig":"aaaa000000000022","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T14:00:00Z","run":"fix/precedence","repo":"$CLONE","title":"state and log disagree","phase":"handover","state_path":"$CLONE/.crusher/fix/precedence/STATE.json","state_sig":"aaaa000000000022","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"shadow"}
 ROW
 prec="$(send --repo "$CLONE" --run fix/precedence --dry-run 2>/dev/null | jq -c '.runs[0]')"
 p() { printf '%s' "$prec" | jq -c "$1"; }
@@ -425,7 +425,7 @@ check "plugin_commit still comes from the log"               "$(p .plugin_commit
 # definition. `record-outcome.sh` in the plugin writes exactly the literal
 # "unknown" as its own absence marker, so this is the shape to expect.
 for empty_state in unknown "" "  unknown  "; do
-  cat > "$CLONE/.auto-task/fix/precedence/STATE.json" <<JSON
+  cat > "$CLONE/.crusher/fix/precedence/STATE.json" <<JSON
 { "branch": "fix/precedence", "title": "state and log disagree", "phase": "done",
   "plugin_version": "$empty_state",
   "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
@@ -442,8 +442,8 @@ done
 # the live corpus report `0` — so it is the common case, not a corner. Without
 # this assertion, tightening `observations_evaluable` could turn every `0` into a
 # `null` and no test would notice.
-mkdir -p "$CLONE/.auto-task/fix/clean"
-cat > "$CLONE/.auto-task/fix/clean/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/fix/clean"
+cat > "$CLONE/.crusher/fix/clean/STATE.json" <<'JSON'
 { "branch": "fix/clean", "title": "detectors ran and found nothing", "phase": "done",
   "requirements": [],
   "gates": { "code_review": { "rounds": [ {"n":1,"reopened":2} ], "deferred": [] },
@@ -466,8 +466,8 @@ check "flags_raised is 0 — not null — when the detectors ran and found nothi
 # counted as having inputs — a confident number computed with one detector
 # blind. Here Gate B is the ONLY family with entries, so the honest answer is
 # null: not measured, rather than looked-and-found-nothing.
-mkdir -p "$CLONE/.auto-task/fix/no-self-inflicted"
-cat > "$CLONE/.auto-task/fix/no-self-inflicted/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/fix/no-self-inflicted"
+cat > "$CLONE/.crusher/fix/no-self-inflicted/STATE.json" <<'JSON'
 { "branch": "fix/no-self-inflicted", "title": "gate-b passes with no self_inflicted", "phase": "done",
   "requirements": [],
   "gates": { "gate_b": { "passes": [ {"n":1,"reopened":0,"scope":"main"},
@@ -487,8 +487,8 @@ check "a blind self-inflicted detector reports null, not a confident 0" "$nsi" '
 # field rests on. It must read 0 here: the OTHER families had inputs (there are
 # rounds), so the detectors did run; this one could not be evaluated, and
 # priest-analyze says so on its own `not_checked` line.
-mkdir -p "$CLONE/.auto-task/fix/unreadable-rounds"
-cat > "$CLONE/.auto-task/fix/unreadable-rounds/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/fix/unreadable-rounds"
+cat > "$CLONE/.crusher/fix/unreadable-rounds/STATE.json" <<'JSON'
 { "branch": "fix/unreadable-rounds", "title": "rounds with no reopened", "phase": "done",
   "requirements": [],
   "gates": { "code_review": { "rounds": [ {"n":1}, {"n":2}, {"n":3} ], "deferred": [] } },
@@ -504,8 +504,8 @@ check "an unreadable round family reports 0, not a fired clause" "$ur" '0'
 # file swallows per-run, so the send exited 1 having printed NOTHING, where the
 # version before this change returned the envelope with `est_duration_min: null`.
 # A ratio clause is a suggestion; it does not get to delete the payload.
-mkdir -p "$CLONE/.auto-task/fix/mistyped"
-cat > "$CLONE/.auto-task/fix/mistyped/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.crusher/fix/mistyped"
+cat > "$CLONE/.crusher/fix/mistyped/STATE.json" <<'JSON'
 { "branch": "fix/mistyped", "title": "state with an off-type duration", "phase": "done",
   "requirements": [], "gates": {},
   "estimate": { "duration_min": {"min": 60}, "tokens_output": "50000" },
@@ -600,7 +600,7 @@ check "guard: an intact adapter builds envelopes" "$rc" "0"
 
 # (b) the module is gone. Absent, not "directory absent" — the message has to
 #     name the file, which is the whole complaint the directory-only guard drew.
-mv "$GUARD/adapters/auto-task/observations.jq" "$GUARD/observations.jq.bak"
+mv "$GUARD/adapters/crusher/observations.jq" "$GUARD/observations.jq.bak"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a missing module fails the send" "$rc" "1"
 case "$out" in
@@ -626,7 +626,7 @@ check "guard: and still carries the decisions" \
   "$(jq -s 'length' "$LOG")"
 
 # (d) the module is present but does not compile.
-printf 'def observations: [ ;\n' > "$GUARD/adapters/auto-task/observations.jq"
+printf 'def observations: [ ;\n' > "$GUARD/adapters/crusher/observations.jq"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a module that does not compile fails the send" "$rc" "1"
 case "$out" in
@@ -639,7 +639,7 @@ esac
 #     pass the probe and then die inside a per-run jq whose stderr is swallowed,
 #     dropping one envelope out of the payload with nothing said.
 grep -v '^def flags_raised:' "$GUARD/observations.jq.bak" \
-  | grep -v '^  if observations_evaluable then' > "$GUARD/adapters/auto-task/observations.jq"
+  | grep -v '^  if observations_evaluable then' > "$GUARD/adapters/crusher/observations.jq"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a module missing a required def fails the send" "$rc" "1"
 #     THE MESSAGE IS THE ASSERTION HERE, not the exit code. rc=1 also arrives
@@ -653,8 +653,8 @@ case "$out" in
 esac
 
 # (f) the adapter directory itself is gone.
-cp "$GUARD/observations.jq.bak" "$GUARD/adapters/auto-task/observations.jq"
-mv "$GUARD/adapters/auto-task" "$GUARD/auto-task.bak"
+cp "$GUARD/observations.jq.bak" "$GUARD/adapters/crusher/observations.jq"
+mv "$GUARD/adapters/crusher" "$GUARD/crusher.bak"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a missing adapter directory fails the send" "$rc" "1"
 case "$out" in

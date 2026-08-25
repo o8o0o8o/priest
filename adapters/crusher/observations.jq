@@ -1,0 +1,162 @@
+# observations.jq — crusher's abnormality detectors, defined once.
+#
+# WHY THIS IS A FILE AND NOT INLINE. Two commands need the same answer and they
+# need it to be the SAME answer: `priest-analyze` renders these findings for a
+# human, and `priest-send` reports how many of them fired as the run envelope's
+# `flags_raised`. A count that disagreed with the list it counts would be worse
+# than no count at all — the dashboard's false-quiet reading is "this run went
+# wrong and priest flagged nothing", and that is only true if "nothing" means the
+# same thing in both places. priest-analyze already carries a note about how a
+# drifting copy of `gb_readable` produced a dead detector; this is that lesson
+# applied before the second copy exists rather than after.
+#
+# WHY IN adapters/ AND NOT lib/. Every clause below reads plugin-shaped state —
+# `gates.code_review.rounds`, `gates.gate_b.passes`, `estimate.tokens_output`.
+# That is crusher knowledge, and CLAUDE.md names putting it in `lib/` or `bin/`
+# as the design smell to watch for. Another adapter answers the same question
+# with its own clauses, or answers `observations_evaluable == false` and reports
+# nothing.
+#
+# SUGGEST ONLY, like everything else priest renders. A fired clause is a reason
+# to open the run, never a verdict on it (GOALS §F, R10).
+
+# A Gate-B pass entry is readable only if it carries the fields CONTRACT §226
+# names. Defined once, at the top, because three separate places need the same
+# answer and a copy that drifts is how the original fail-open survived: the
+# mapper read the fields, the guard counted the array, and nothing compared the
+# two.
+def gb_all:      (.gates.gate_b.passes // []);
+def gb_readable: [ gb_all[] | select(has("n") and has("reopened")) ];
+def gb_broken:   [ gb_all[] | select((has("n") and has("reopened")) | not) ];
+
+# READABLE FOR THE CLAUSE, which is a different question from readable for the
+# report — and conflating the two put a blind detector behind a confident number.
+#
+# `gb_readable` tests `n` and `reopened`: the CONTRACT §226 shape, which is the
+# right question for the Gate-B panel priest-analyze renders and the wrong one
+# for the only clause that consumes it. That clause reads `.self_inflicted`,
+# which the predicate never checks. So a pass carrying `n` and `reopened` but no
+# `self_inflicted` counted as readable, the clause read it as "not
+# self-inflicted", `gb_broken` stayed 0 so no `not_checked` line appeared, and
+# `observations_evaluable` counted the family as having inputs. The result was
+# `flags_raised: 0` — "looked and found nothing" — with one detector inert and
+# nothing saying so. Measured on 2 of 14 real runs, whose passes carry
+# `{at, blockers, n, reopened, required, scope, verdict}` and no `self_inflicted`
+# at all. The dashboard reads that 0 literally: its false-quiet rate is
+# `verdict wrong/mixed AND flags_raised == 0`, so a run that went wrong with a
+# blind detector scores as a quiet that never happened.
+#
+# The rule this encodes, which the rounds family already follows: a readability
+# predicate must test the field its clause actually reads.
+def gb_si_readable:   [ gb_all[] | select(has("self_inflicted")) ];
+def gb_si_unreadable: (gb_all | length) > (gb_si_readable | length);
+
+# The Phase-4 round family, with the same readable/unreadable split — because it
+# turned out to need one. `[ rounds[] | .reopened ]` on entries that never
+# recorded one yields nulls, jq total-orders types, and `null >= null` is true,
+# so the convergence clause below FIRED on a run whose input was never written.
+# Filtering to numbers fixes that, but a filter alone would make the unreadable
+# case silent, which R11 forbids just as much: `priest-analyze` renders
+# `cr_unreadable` as its own `not_checked` line, so "logged nothing" and "logged
+# something this cannot read" stay distinguishable here exactly as they are for
+# Gate B.
+def cr_all:      (.gates.code_review.rounds // []);
+def cr_reopened: [ cr_all[] | .reopened | select(type == "number") ];
+# Present, but carrying an entry this cannot read — the SAME test `gb_broken`
+# applies, `all > readable`, and for the same reason.
+#
+# It was first written as "fewer than two readable values", which conflated two
+# different facts and could only describe one of them. A single well-formed round
+# tripped it, so the report alleged contract drift about a run whose one entry
+# was perfectly readable — a false claim in the section whose entire job is
+# honesty about what was not measured, and a regression against the base, which
+# printed nothing there. Meanwhile the shape the split exists for — three rounds,
+# one off-contract — has two readable values, so it said NOTHING while the clause
+# silently compared round 3 against round 1 across the gap.
+#
+# "Too few rounds to compare" is deliberately NOT reported. One round is not a
+# drifted contract, it is a short run, and the base said nothing about it.
+def cr_unreadable: (cr_all | length) > (cr_reopened | length);
+
+# Signals worth naming at the plugin level, each with the evidence inline so a
+# reader can dispute it rather than take it on faith.
+def observations: [
+  # Counted over entries that CARRY the field, not over contract-shaped ones —
+  # see gb_si_readable. An entry without it is not a "no", it is unmeasured.
+  (if ([ gb_si_readable[] | select(.self_inflicted == true) ] | length) >= 2
+   then "Two or more Gate-B passes found defects inside a fix from an earlier pass — the fixes became the defect source. Suggests the task was too broad, not that the guard needs hardening."
+   else empty end),
+  (if ((.gates.code_review.rounds // []) | length) >= 6
+   then "\((.gates.code_review.rounds // []) | length) review rounds. A loop this long usually means the acceptance criteria were doing less work than they looked like."
+   else empty end),
+  # READABLE rounds only — see `cr_reopened` above for why, and note that
+  # filtering also changes which PAIR is compared, correctly: on [3, null, 1] the
+  # unfiltered form compared (null, 1) and fired; the filtered one compares the
+  # two readable values (3, 1) and does not.
+  (if (cr_reopened | length) >= 2 and (cr_reopened | .[-1]) >= (cr_reopened | .[-2])
+   then "Reopened count did not decrease on the last round — converged without a clean pass."
+   else empty end),
+  (if ((.gates.code_review.deferred // []) | length) >= 3
+   then "\((.gates.code_review.deferred // []) | length) findings deferred as non-reopening. Worth a look as a batch: individually defensible, collectively a pattern."
+   else empty end),
+  # TYPE-guarded, not merely null-guarded — the one deliberate departure from the
+  # verbatim move, and it is a bug fix rather than a semantic change. `!= null`
+  # admits every non-null type, and these two clauses hold the module's only
+  # arithmetic. An object or array where a minute count belongs made `* 3` a hard
+  # jq error, which on priest-send's path is swallowed per-run and surfaces as a
+  # bare `exit 1` with nothing printed — the base version, where these clauses fed
+  # only prose, returned the envelope with `est_duration_min: null` instead. A
+  # string was quieter and worse: jq sorts strings above all numbers, so "52" > 120
+  # fired the clause, and `"60" * 3` is string repetition rather than an error, so
+  # a string estimate silently DISABLED it. Prose a reader discounts is one thing;
+  # a number on a rate is another.
+  (if ((.estimate.duration_min | type) == "number"
+       and (.actuals.duration_min | type) == "number"
+       and .actuals.duration_min > (.estimate.duration_min * 3))
+   then "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)."
+   else empty end),
+  (if ((.estimate.tokens_output | type) == "number"
+       and (.actuals.tokens_breakdown.output | type) == "number"
+       and .actuals.tokens_breakdown.output > (.estimate.tokens_output * 3))
+   then "Spent more than 3x its own output-token estimate (\(.actuals.tokens_breakdown.output) vs \(.estimate.tokens_output) estimated). Cost, not value (R10)."
+   else empty end)
+];
+
+# Did the detectors have anything to read on this run?
+#
+# THIS IS WHAT KEEPS `flags_raised: 0` HONEST. Every clause above is guarded, so
+# a run that recorded no rounds, no readable Gate-B passes, no deferrals and no
+# actuals produces an empty list — and an empty list from detectors that never
+# had inputs is "not measured", not "looked and found nothing". Those are
+# different claims (R9, R11), and the dashboard's false-quiet rate is built on
+# the second one: it counts runs that went wrong with nothing flagged, so an
+# inert detector reported as a clean one manufactures a false quiet the run never
+# had.
+#
+# ANY family, not EVERY family — and the cost of that choice is stated rather
+# than hidden. Most real runs carry some of the four inputs and not others, so
+# requiring all four would report null on nearly every run and destroy the one
+# reading the count exists to enable (zero versus non-zero). The price is that a
+# run whose Gate-B entries are unreadable can report `flags_raised: 0` while the
+# self-inflicted-fix clause never got to run. That per-family gap is already
+# reported where a human reads it: `priest-analyze`'s `not_checked` names each
+# unreadable family individually — `gb_si_unreadable` for the Gate-B detector,
+# `cr_unreadable` for the rounds, and `gb_broken` for the pass table, which is a
+# question about rendering rather than about a clause — and counts
+# "logged nothing" separately from
+# "logged something this cannot read".
+def observations_evaluable:
+  (((.gates.code_review.rounds // []) | length) > 0)
+  # gb_si_readable, not gb_readable: this term asks whether the Gate-B CLAUSE
+  # could fire, and the clause reads `self_inflicted`. Using the contract-shape
+  # predicate here counted a family with no readable input as having one, which
+  # is how a blind detector produced a confident 0.
+  or ((gb_si_readable | length) > 0)
+  or (((.gates.code_review.deferred // []) | length) > 0)
+  or ((.estimate.duration_min | type) == "number" and (.actuals.duration_min | type) == "number")
+  or ((.estimate.tokens_output | type) == "number" and (.actuals.tokens_breakdown.output | type) == "number");
+
+# The run envelope's `flags_raised`: a count when the detectors ran, null when
+# they had nothing to read. Never 0 for the second case.
+def flags_raised:
+  if observations_evaluable then (observations | length) else null end;

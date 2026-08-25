@@ -81,7 +81,7 @@
 #   work-type:  cli-text-pipeline | concurrency-lifecycle | policy-guard-routing |
 #               removal-or-config-sweep | other      (default: other)
 #
-# It writes ONE file: retro.jsonl (or --log). It never writes inside .auto-task/,
+# It writes ONE file: retro.jsonl (or --log). It never writes inside .crusher/,
 # never resumes a run, never invokes `claude`, and runs only when a human's
 # /priest session calls it. It ships no hook and is registered nowhere —
 # tests/no-silent-invocation.test.sh is what holds that, not this comment.
@@ -176,7 +176,7 @@ row_for() { # <repo> <run>
 
 # --- resolve the clone -------------------------------------------------------
 # Run identity is (repo, run) and `repo` means the CLONE, never the worktree.
-# Every auto-task run lives in its own worktree, so --show-toplevel would make
+# Every crusher run lives in its own worktree, so --show-toplevel would make
 # each run look like a different repository and the cohort grouping would
 # fragment. --git-common-dir resolves to the main clone's .git from inside any of
 # its worktrees. Same resolution bin/priest-decide uses, for the same reason.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# estimate.sh — pre-execution estimate of an auto-task run's cost.
+# estimate.sh — pre-execution estimate of an crusher run's cost.
 #
-# NOT a hook. A pure, deterministic helper (invoked by the auto-task
+# NOT a hook. A pure, deterministic helper (invoked by the crusher
 # orchestrator in Phase 1, after Difficulty/Risk scoring) that prints a compact
 # JSON estimate of wall-clock time and OUTPUT token usage for the run about to
 # start. The orchestrator writes the result to STATE.json `estimate` and PLAN.md,
@@ -28,13 +28,13 @@
 #     script estimated a ~1M-token "total" which downstream compared against a
 #     measured `actuals.tokens_total` of 107M-486M, i.e. a 66x-434x UNIT error
 #     across the four runs that have actuals (76.9x/434.1x/173.6x/65.6x),
-#     on the strength of which `auto-task-stats --recalibrate` would have
+#     on the strength of which `crusher-stats --recalibrate` would have
 #     suggested scaling these constants by ~100x.
 #
 # `actuals` still records tokens_total plus the full input/output/cache_read/
 # cache_creation breakdown — that is a real measurement worth keeping. It is
 # simply never COMPARED against an estimate. The estimate/actual ratio is
-# output-vs-output (see auto-task-stats.sh).
+# output-vs-output (see crusher-stats.sh).
 #
 # CALIBRATION (n=4 — read this before trusting a single number)
 # ------------------------------------------------------------
@@ -50,14 +50,14 @@
 # Per-tier base = mean residual after subtracting the acs/files terms. Fit
 # quality on those four runs: actual/est 0.71x-1.25x. Median depends on the
 # convention: 1.01x as the mean of the two middle ratios, 0.845x under the
-# lower-median rule auto-task-stats itself uses -- artifacts/fit-check.sh prints
+# lower-median rule crusher-stats itself uses -- artifacts/fit-check.sh prints
 # the latter, on purpose, so the fit check and the reporting tool agree.
 #
 # Three honesty caveats a future reader needs:
 #
 #   1. n=4, with 2 standard, 2 heavy and ZERO light runs. The project's own floor
 #      for an AUTOMATED recalibration suggestion is 10 (see
-#      AUTO_TASK_STATS_RECAL_MIN_SAMPLE). These constants come from a directed
+#      CRUSHER_STATS_RECAL_MIN_SAMPLE). These constants come from a directed
 #      hand calibration that corrected a unit error, not from a well-powered fit.
 #   2. Both light constants are EXTRAPOLATED, not fitted — no light-tier run has
 #      ever completed with actuals. They are extrapolated by DIFFERENT rules, and
@@ -106,7 +106,7 @@ set -uo pipefail
 # under-predicted measured wall-clock by 1.17x-1.85x on the three usable runs.
 # Per-acs/per-file minutes are unchanged at 2 — with these bases, measured comes in
 # at 0.93x/0.97x/0.61x OF THE ESTIMATE on those same three (measured/estimate, the
-# same act/est direction auto-task-stats reports).
+# same act/est direction crusher-stats reports).
 #
 # Only THREE of the four runs are usable for duration. Run 1 is excluded because its
 # history timestamps are mutually inconsistent, so no defensible span can be derived
@@ -122,7 +122,7 @@ set -uo pipefail
 # attempts to explain it in this comment were each refuted by deeper inspection, and
 # the exclusion does not depend on the answer. What the exclusion needs is only that
 # no figure can be trusted. The full evidence trail (including the three retractions)
-# is in .auto-task/<branch>/recon/calibration-derivation.md — that is LOCAL to the
+# is in .crusher/<branch>/recon/calibration-derivation.md — that is LOCAL to the
 # machine that ran the calibration and is gitignored, so an installed copy of this
 # plugin will not have it; every fact the exclusion rests on is restated above so this
 # comment stands alone.

@@ -60,12 +60,12 @@ printf '{"type":"assistant","version":"2.1.205","timestamp":"2026-07-07T05:00:00
 MVOUT="$(bash "$TU" --transcript "$MV")"
 expect "model extracted"            "$(field "$MVOUT" .model)"               "claude-opus-4-8"
 expect "claude_code_version extracted" "$(field "$MVOUT" .claude_code_version)" "2.1.205"
-# tokens_by_skill: attribution buckets output tokens per skill (auto-task: prefix
+# tokens_by_skill: attribution buckets output tokens per skill (crusher: prefix
 # stripped; unattributed -> "base").
 BS="$T/byskill.jsonl"
-printf '{"type":"assistant","attributionSkill":"auto-task:auto-task-code-review","message":{"usage":{"output_tokens":40}}}\n{"type":"assistant","message":{"usage":{"output_tokens":10}}}\n' > "$BS"
+printf '{"type":"assistant","attributionSkill":"crusher:crusher-code-review","message":{"usage":{"output_tokens":40}}}\n{"type":"assistant","message":{"usage":{"output_tokens":10}}}\n' > "$BS"
 BSOUT="$(bash "$TU" --transcript "$BS")"
-expect "by_skill review bucket"     "$(field "$BSOUT" '.tokens_by_skill["auto-task-code-review"]')" "40"
+expect "by_skill review bucket"     "$(field "$BSOUT" '.tokens_by_skill["crusher-code-review"]')" "40"
 expect "by_skill base bucket"       "$(field "$BSOUT" '.tokens_by_skill.base')"                       "10"
 # absent model/version -> null (the original fixture has neither)
 expect "model null when absent"     "$(field "$ALL" .model)"                 "null"

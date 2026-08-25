@@ -1,7 +1,7 @@
 # tests/lib/spec.sh — spec-search helpers for the SKILL.md / references/ split.
 #
-# The auto-task spec used to be one file, so tests grepped `skills/auto-task/SKILL.md`
-# directly. It is now a spine plus `skills/auto-task/references/*.md`. These helpers
+# The crusher spec used to be one file, so tests grepped `skills/crusher/SKILL.md`
+# directly. It is now a spine plus `skills/crusher/references/*.md`. These helpers
 # search the spine AND the references so an assertion keeps resolving wherever its
 # prose ended up — and so a future boundary adjustment costs no test churn.
 #
@@ -32,8 +32,8 @@
 if [ -z "${SPEC_ROOT:-}" ]; then
   SPEC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fi
-SPEC_SPINE="${SPEC_SPINE:-$SPEC_ROOT/skills/auto-task/SKILL.md}"
-SPEC_REFDIR="${SPEC_REFDIR:-$SPEC_ROOT/skills/auto-task/references}"
+SPEC_SPINE="${SPEC_SPINE:-$SPEC_ROOT/skills/crusher/SKILL.md}"
+SPEC_REFDIR="${SPEC_REFDIR:-$SPEC_ROOT/skills/crusher/references}"
 
 # spec_concat — write spine + references/*.md into one temp file and echo its path.
 #

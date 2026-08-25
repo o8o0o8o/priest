@@ -11,8 +11,8 @@ Per-project, per-user configuration for the pipeline. **Optional and fully defau
 ```mermaid
 flowchart LR
     D["BUILT-IN DEFAULTS<br/>the default_for table<br/>in hooks/settings.sh"] --> G
-    G["GLOBAL<br/>~/.claude/auto-task/settings.json<br/>applies to every project"] --> P
-    P["PROJECT<br/>~/.claude/auto-task/&lt;project-key&gt;/settings.json<br/>one per clone"] --> E["EFFECTIVE VALUE"]
+    G["GLOBAL<br/>~/.claude/crusher/settings.json<br/>applies to every project"] --> P
+    P["PROJECT<br/>~/.claude/crusher/&lt;project-key&gt;/settings.json<br/>one per clone"] --> E["EFFECTIVE VALUE"]
 
     classDef base fill:#eaeef3,stroke:#5a6675,stroke-width:1.5px,color:#28313c;
     classDef mid fill:#e9edfd,stroke:#3550d6,stroke-width:1.5px,color:#0f1a52;
@@ -28,7 +28,7 @@ That ordering is what lets you set a policy globally and override it *in either 
 
 ### Kept OUTSIDE your repo
 
-Settings live at `${AUTO_TASK_HOME:-$HOME/.claude}/auto-task/<project-key>/settings.json`.
+Settings live at `${CRUSHER_HOME:-$HOME/.claude}/crusher/<project-key>/settings.json`.
 
 The `<project-key>` is derived from the repo's git **common dir** (`git rev-parse --git-common-dir`), which every worktree of one clone shares. So settings are **project-specific and per-clone** — all worktrees resolve to the same file — and a setting **never alters your repo**. Nothing is written in the working tree, and it never appears in `git status`.
 
@@ -64,7 +64,7 @@ Full behavior: [Optional features → Preview verification](optional-features.md
 | `has_preview_deployment` | `false` (unset) | Whether the project has a preview deployment. **Auto-learned when unset** — see the note below. |
 | `preview_autodetect` | `true` | Gates auto-learn. Set `false` to disable it entirely. |
 | `preview_url` | `""` | Preview URL template, used as a fallback when `gh` finds no deployment. `{branch}` is substituted. |
-| `preview_wait_mode` | `"poll"` | `poll` = bounded in-session wait for the deploy. `handoff` = defer the check to a later `/auto-task` resume. |
+| `preview_wait_mode` | `"poll"` | `poll` = bounded in-session wait for the deploy. `handoff` = defer the check to a later `/crusher` resume. |
 | `preview_timeout_min` | `30` | Max minutes to wait for the preview before recording `pending`. |
 | `preview_poll_interval_sec` | `60` | Seconds between readiness polls. |
 | `preview_bypass_header` | `""` | A `Name: value` header for deployment-protection bypass tokens. |
@@ -109,7 +109,7 @@ Full behavior: [Optional features → External change application](optional-feat
 
 This key gates only *how* a change is applied. **Detection and the "not done until applied" marking are always-on**, never gated by a setting.
 
-The timeout applies only to an `auto`-run apply whose effect is asynchronous. A `runbook` or `awaiting-external` human handoff does not poll — it yields and waits for a `/auto-task` resume.
+The timeout applies only to an `auto`-run apply whose effect is asynchronous. A `runbook` or `awaiting-external` human handoff does not poll — it yields and waits for a `/crusher` resume.
 
 ## Docs & release steps
 
@@ -135,7 +135,7 @@ Any unrecognized value reads as `skip`.
 
 `release_mode` is deliberately **not** a first-run-setup question. Like `bot_review_autofix`, it's a quiet default-off opt-in you edit in the settings file, because most projects do not want a task runner touching their version numbers, and it shouldn't spend one of the setup prompts or force a settings reset.
 
-**On `release_command`.** It must only **write files** — `scripts/release.sh`, or `npm version minor --no-git-tag-version`. A command that commits and tags by itself (bare `npm version`, `standard-version`, `semantic-release`) breaks the hand-off, because auto-task commits after its own re-gate; the step detects that in its dry-run report and refuses rather than running it.
+**On `release_command`.** It must only **write files** — `scripts/release.sh`, or `npm version minor --no-git-tag-version`. A command that commits and tags by itself (bare `npm version`, `standard-version`, `semantic-release`) breaks the hand-off, because crusher commits after its own re-gate; the step detects that in its dry-run report and refuses rather than running it.
 
 It's delegated on purpose — only your project knows its full version-file set. **Unset (the default) means the step emits a paste-ready runbook and runs nothing**, rather than guessing a multi-file bump. A delegated command runs under **your** authority and may itself push or publish, so the step tells you what it will do before running it.
 
@@ -148,15 +148,15 @@ It's delegated on purpose — only your project knows its full version-file set.
 | `analyzer_command` | `""` | The static analyzer the Phase-4 delta layer runs. Unset falls back to a self-constructed invocation, then to a skip. |
 | `analyzer_timeout_sec` | `120` | Per-side bound on the analyzer. A non-positive value falls back to the default. |
 
-**On `review_in_subagent`.** `true` spawns ONE fresh-context `general-purpose` agent that **invokes the `auto-task-code-review` skill** via the Skill tool, so the model that wrote the diff is not the model that reviews it. `false` invokes the same skill inline in the main loop, restoring the earlier behaviour.
+**On `review_in_subagent`.** `true` spawns ONE fresh-context `general-purpose` agent that **invokes the `crusher-code-review` skill** via the Skill tool, so the model that wrote the diff is not the model that reviews it. `false` invokes the same skill inline in the main loop, restoring the earlier behaviour.
 
 Both modes run the same skill on the same diff and record the same `gates.code_review.tool`, so the commit gate is byte-identical either way — only the reading context changes.
 
 **On the `true` path only**, round 1 reviews the full working-tree diff and every later round only the **delta** since the previous round's recorded boundary (`rounds[n-1].diff_sha`). That is what keeps the cost near half of a full re-review rather than doubling it. `false` reviews the full diff every round.
 
-The agent's prompt forbids edits and forbids writing anything under `.auto-task/` — it reports, the orchestrator fixes. A failed spawn or a malformed report falls back to the inline call after one retry, so the setting can never deadlock a run.
+The agent's prompt forbids edits and forbids writing anything under `.crusher/` — it reports, the orchestrator fixes. A failed spawn or a malformed report falls back to the inline call after one retry, so the setting can never deadlock a run.
 
-**On `shadow_review`.** When `true`, one fresh-context agent re-reviews the diff once per run, right after Phase 4 goes clean, by invoking the `auto-task-code-review` skill — never a hand-rolled prompt. It sets no gate, reopens no round, and blocks nothing. It records what the self-review missed into `state.shadow_review.missed[]`, each entry graded by Phase 4's own Step-A test, so you can tell a missed AC breach from a missed README nit.
+**On `shadow_review`.** When `true`, one fresh-context agent re-reviews the diff once per run, right after Phase 4 goes clean, by invoking the `crusher-code-review` skill — never a hand-rolled prompt. It sets no gate, reopens no round, and blocks nothing. It records what the self-review missed into `state.shadow_review.missed[]`, each entry graded by Phase 4's own Step-A test, so you can tell a missed AC breach from a missed README nit.
 
 It is **skipped while `review_in_subagent` is on**, which is the default — with the review already independent there's no self-review left to measure. The skip is recorded as a status rather than omitted. It exists for the `review_in_subagent: false` configuration, where Phases 2–4 all run in the main loop.
 
@@ -172,13 +172,13 @@ Full behavior: [Optional features → Visual PR proof](optional-features.md#visu
 
 | Key | Default | Meaning |
 |---|---|---|
-| `visual_assets_enabled` | `false` | Embed before/after screenshots in PRs for visual changes. `/auto-task` asks once per repo, on UI-scoped runs. |
+| `visual_assets_enabled` | `false` | Embed before/after screenshots in PRs for visual changes. `/crusher` asks once per repo, on UI-scoped runs. |
 | `cloudinary_cloud_name` | *(bundled)* | Cloudinary cloud that uploads go to. Not a secret — it's in every delivery URL. |
 | `cloudinary_upload_preset` | *(bundled)* | The **unsigned** upload preset. Not a secret. |
 
 With `visual_assets_enabled: false`, verification still runs locally; the PR just gets a local-artifact and preview note instead of embedded images.
 
-Both Cloudinary keys default to a **bundled shared** disposable account, so opt-in embedding works out of the box. Override with your own values, or via `AUTO_TASK_CLOUDINARY_DEFAULT_CLOUD` / `AUTO_TASK_CLOUDINARY_DEFAULT_PRESET`.
+Both Cloudinary keys default to a **bundled shared** disposable account, so opt-in embedding works out of the box. Override with your own values, or via `CRUSHER_CLOUDINARY_DEFAULT_CLOUD` / `CRUSHER_CLOUDINARY_DEFAULT_PRESET`.
 
 If you self-host: an unsigned preset is **world-writable**, so restrict your own — allowed formats and size, a fixed folder, moderation.
 
@@ -199,13 +199,13 @@ The bundled ingest token is a **PUBLIC, write-only key — not a secret.** It is
 
 ## Worktree retention
 
-Full behavior: [Optional features → Worktree space control](optional-features.md#worktree-space-control-auto-task-gc).
+Full behavior: [Optional features → Worktree space control](optional-features.md#worktree-space-control-crusher-gc).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `worktree_cleanup_nudge` | `true` | Whether the SessionStart hook nudges you when reclaimable worktrees accumulate. Non-destructive. |
 | `worktree_cleanup_throttle_hours` | `24` | Minimum hours between cleanup nudges, **per clone**. |
-| `worktree_cleanup_prune_dirty` | `false` | Whether `/auto-task-gc --prune --yes` may reclaim a **dirty** worktree, by WIP-committing its uncommitted work first. Off by default: dirty worktrees are kept. |
+| `worktree_cleanup_prune_dirty` | `false` | Whether `/crusher-gc --prune --yes` may reclaim a **dirty** worktree, by WIP-committing its uncommitted work first. Off by default: dirty worktrees are kept. |
 
 **Stale thresholds** — days a *clean, unmerged* worktree must be untouched (by last-commit date) before it counts as reclaimable. Retention is per branch type, so short-lived work is reclaimed sooner:
 
@@ -220,4 +220,4 @@ Full behavior: [Optional features → Worktree space control](optional-features.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `history_reminder_enabled` | `false` | Opt-in `UserPromptSubmit` hook that tells non-bundled tools an `.auto-task/<branch>/` history folder exists for the current branch. Wired in every install but OFF by default. Emits nothing outside auto-task branches. |
+| `history_reminder_enabled` | `false` | Opt-in `UserPromptSubmit` hook that tells non-bundled tools an `.crusher/<branch>/` history folder exists for the current branch. Wired in every install but OFF by default. Emits nothing outside crusher branches. |

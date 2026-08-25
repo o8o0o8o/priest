@@ -8,7 +8,7 @@ exists to prevent.
 
 |  | **Adapter** | **Stage** |
 |---|---|---|
-| Example | `crusher` (`adapters/auto-task/`) | `lurker`, `ripper` |
+| Example | `crusher` (`adapters/crusher/`) | `lurker`, `ripper` |
 | Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** |
 | priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward |
 | Contract | the five obligations in `adapters/<name>/ADAPTER.md` | the four in *Stage obligations* below |

@@ -4,7 +4,7 @@ Each step is gated on **evidence** from the previous one, not on the previous on
 
 Ship as a script plus a rubric prompt in this repo. **Do not package it as a Claude Code plugin** until the policy stops changing — a plugin buys distribution, and there is nothing to distribute yet. (A locally-linked `/priest` skill is not distribution; `install.sh` links one, and the line still holds.)
 
-> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It is also **plugin-neutral**, with `auto-task` as adapter #1.
+> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It is also **plugin-neutral**, with `crusher` as adapter #1.
 >
 > What that changed:
 > - `DESIGN.md` §1's external `claude -p` supervisor loop is **no longer the primary design**. In-session means no headless supervisor, no worktree polling, no resume loop.
@@ -16,7 +16,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 
 ## Step 1 — Shadow mode (read-only) — **BUILT**
 
-**Built:** a poller over `.auto-task/<branch>/STATE.json` across a target clone (shells out to `auto-task-plugin/hooks/auto-task-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
+**Built:** a poller over `.crusher/<branch>/STATE.json` across a target clone (shells out to `crusher-plugin/hooks/crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
 
 ```
 lib/classify.jq       the classifier — pure, fails closed to escalate
@@ -89,7 +89,7 @@ entries with 0 reads.
 | **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **BUILT** — `bin/priest-retro` records one row per run to `retro.jsonl` in *this* repo, gitignored; `priest-send`'s envelope reads it as a nullable `retro`, ids only |
 | **R2** — `bin/priest-prior-art` | **BUILT**, exit criterion met |
 | **R3** — the cell table becomes computable | **open** · dependency on R1 now satisfied; blocked on rows accumulating, not on code |
-| **R4** — the proposal to `auto-task-plugin` | **open** · depends on R2 only |
+| **R4** — the proposal to `crusher-plugin` | **open** · depends on R2 only |
 | **R5** — the falsification | **open** · entry-gated on time |
 
 **R3 — the cell table.** `RETROSPECTIVE.md` §3 was computed by hand from a
@@ -99,7 +99,7 @@ mean below n=5** (**R8**). *Exit:* the table reproduces from `retro` rows, and
 cells that are currently one-repo hypotheses print as hypotheses (**R12**).
 
 **R4 — the proposal, and none of it is `priest` code.** C1 belongs in the
-plugin's own Phase 1: `auto-task` reading its own `.auto-task/` followups for the
+plugin's own Phase 1: `crusher` reading its own `.crusher/` followups for the
 blast radius it just computed. Rule 0 clean, no dependency on `priest`, delivered
 by **Route A** (**R45**) and never by a handover hint. What `priest` contributes
 is the evidence — 354 parked entries across 50 runs, 0 reads, the `cdc` chain,
@@ -204,7 +204,7 @@ the instrument, not the corpus — but A4 waits on runs actually being driven, a
 
 All deterministic, all reversible, no LLM in the path. Plus `flock`, `timeout`, resume cap, cost cap.
 
-**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `auto-task:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
+**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
 
 Reviving it as an acting class needs a structured mid-loop signal that does not exist today, and Rule 0 forbids asking the plugin for one.
 
@@ -253,7 +253,7 @@ Only classes where the calibration log shows sustained agreement. One at a time.
 
 ## Out of scope until the inner loop is calibrated
 
-The **outer loop** — reading `outcomes.jsonl` across runs, diagnosing pipeline-level failure patterns, proposing changes to `auto-task-plugin` itself, proving them against `eval/verifier-eval.js`, opening a PR.
+The **outer loop** — reading `outcomes.jsonl` across runs, diagnosing pipeline-level failure patterns, proposing changes to `crusher-plugin` itself, proving them against `eval/verifier-eval.js`, opening a PR.
 
 It is a genuinely good idea and it is *not* next. A dispatcher that has not yet demonstrated it can answer a plan gate correctly has no business rewriting the pipeline's prompts. When it does start: patches must pass the eval before landing, and prompt memory must be pruned as well as appended, or SKILL.md accretes into scar tissue that degrades the thing it was meant to improve.
 
@@ -261,7 +261,7 @@ It is a genuinely good idea and it is *not* next. A dispatcher that has not yet 
 
 ## Open questions
 
-- **Task intake — and one blocker inside it.** `priest` currently assumes runs exist; it resumes, it does not spawn. Where runs come from is still open, but the option this document used to name is gone: **`auto-task-plugin` has no `AUTONOMOUS-MODE.md`**, in `main` or in deleted history, so there is no board adapter to reuse. Intake is unbuilt on both sides.
+- **Task intake — and one blocker inside it.** `priest` currently assumes runs exist; it resumes, it does not spawn. Where runs come from is still open, but the option this document used to name is gone: **`crusher-plugin` has no `AUTONOMOUS-MODE.md`**, in `main` or in deleted history, so there is no board adapter to reuse. Intake is unbuilt on both sides.
 
   The blocker to solve first is not the adapter, it is Phase 1. The plugin fails open on every headless prompt — first-run setup, telemetry, visual assets, the Phase-5 docs ask, the Phase-9 release ask — **except** the clarify router (`phase-1-preamble.md:241`, "ALWAYS FIRST, MANDATORY"). Both of its branches are the only writers of `clarify_forward_pending`, so a headless run that reaches it produces neither the router nor the marker, and the questions survive only in the model's context. CONTRACT §3.1's fail-closed inference detects *that a stop happened*; it cannot recover *what was asked*. Per Rule 0 this may not be fixed by adding a plugin field.
 
