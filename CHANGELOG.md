@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.23.0] — 2026-08-27
+
+### Added
+
+- **`operations.jsonl` — a fourth store, for operator actions rather than decisions (R49).** Three commands had been appending to `decisions.jsonl` under `surface` values that are not in `lib/schema/decisions.schema.json`'s enum: `state-amendment`, `withhold-directive`, `reconciliation`. None was in `classify.jq` or `tests/classify.test.sh` either, so all three steps of the procedure for adding a surface class were skipped three times. The cost is not tidiness — `priest-shadow --stats` counts distinct surfaces, and Step 1's exit criterion is ≥20 decisions across ≥3 surface classes, so operator actions could open the gate that decides whether priest may act at all. Demonstrated: a single `state-amendment` row counted toward `surface classes: 3` with no warning. An operator action has no absent human and no counterfactual answer to label against, so it is unscoreable and does not belong in that corpus
+- `lib/schema/operations.schema.json` with a **closed `op` vocabulary** (`amend-directive`, `withhold`), refused at the writer the way `priest-final-review` refuses an out-of-vocabulary verdict. Gitignored under `repo_store`, and **never sent** — `priest-send` reads the decisions log, the run envelopes and the issue feed, and a test asserts it never learns to read this one
+- `priest_record_operation` in `lib/priest-lib.sh` — one writer replacing two hand-rolled `jq -n` blocks that had each drifted from the schema in their own direction (a string in `evidence` where every other row carries an object, `confidence: 1.0` on an action nobody judged, `plugin_version: "unknown"`)
+
+### Changed
+
+- **`priest-amend` no longer writes a run's `STATE.json`.** It used to `cp` an operator's file over it behind a yes/no prompt, after printing a warning naming the three things that breaks — `reviewed_diff_sha`, `verified_diff_sha`, the single-commit rule — and then causing all three. A confirmation prompt is not a mechanism for doing forbidden things; it only moves the blame. It now validates the amended file, names the fields it would change, and emits the directive for the run to apply to itself, which is the only permitted mechanism
+- **`priest-withhold` no longer writes a run's `STATE.json`, and says what it actually does.** The `.withhold` field it wrote is read by nothing — not the plugin (there is no `state.withhold` in its schema), not priest, not `priest-sustain` — so the old header's promise that a run "stays paused until explicitly resumed" was never kept by anything. The write bought a claim, not a pause. It now records the hold in `operations.jsonl` and states plainly that priest cannot enforce a pause on a run it does not control
+- **`priest-reconcile` refuses instead of reporting work it did not do.** Its body said "For now, this is a skeleton demonstrating the structure" and then wrote a `decisions.jsonl` row carrying `outcome: park`, `confidence: 1.0`, `evidence: "Corrupted state reverted"` for a revert with no implementation behind it. A command that does nothing is harmless; one that does nothing and files a report is worse than absent. `--list` still works; everything else exits 1 having written nothing, `--dry-run` included, because a preview of an unimplemented operation is the same claim in a quieter voice. It is unimplement**able** as designed rather than merely unwritten: there are no per-gate `STATE.json` snapshots to revert to — `priest-decide` writes `snapshots/<state_sig>` at the plan gate only, and those hold the decision's inputs, not run state
+
+### Fixed
+
+- `priest-withhold --list` never worked. Its filter read `select(.surface == null or .surface | contains("withhold"))`, and `|` binds tighter than `or`, so jq parsed it as `select((.surface == null or .surface) | contains(...))` and called `contains` on a boolean — a hard error on every row with no surface. The listing looked empty for a reason unrelated to whether any hold existed
+- `priest-reconcile:95` had `local phase` at top-level scope, which bash rejects (SC2168). The assignment on the next line worked anyway, so the only symptom was a stderr line indistinguishable from a real failure
+
+### Notes
+
+- **What made all three invisible is the part worth keeping.** `tests/lifecycle-skills.test.sh` covered every one of these commands and asserted two things each: the file is executable, and `--help` exits 0. Both passed throughout. It now carries 33 tests, including static sweeps over `bin/` **and** `lib/*.sh` — the lib is sourced by all 31 commands and was previously scanned by nothing, which is the highest-leverage place to hide a violation
+- Each sweep **self-checks its own extraction first**, the rule `tests/void-floor.test.sh` states outright: a drift test whose pattern has stopped matching compares empty against empty and reports agreement it never checked. Every guard was then mutation-tested — the violation reintroduced and the guard confirmed to fail — including a renamed-variable evasion of the `STATE.json` sweep and a run from a checkout path containing a space, which caught one guard passing vacuously on an empty extraction
+- The `STATE.json` invariant in `CLAUDE.md` now names its enforcer. It was stated under "these are not preferences" and enforced by nothing
+
 ## [0.22.0] — 2026-08-27
 
 ### Added

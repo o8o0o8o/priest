@@ -142,11 +142,13 @@ each entry, and drops entries that stop matching:
 | `bin/priest-send` | Telemetry. A command, never a hook. Anonymous by default: repo and branch leave as salted-HMAC pseudonyms, titles and state paths are dropped, human free text is kept. Off unless configured — no default endpoint, no bundled token. `--identified` opts out. |
 | `bin/priest-decompose` | Validates a `ripper` decomposition. Ships no `--approve` flag on purpose. |
 | `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
-| `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` · `bin/priest-reconcile` · `bin/priest-withhold` · `bin/priest-amend` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which nothing writes yet — see `docs/HANDOFF.md`. |
+| `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which nothing writes yet — see `docs/HANDOFF.md`. |
+| `bin/priest-amend` · `bin/priest-withhold` | Operator actions against a run, and **neither writes the run's `STATE.json`** — that invariant is the point of both. `amend` validates an amended state, names the fields it would change, and emits the directive for the run to apply itself; `withhold` records an operator's hold and states plainly that priest cannot enforce a pause on a run it does not control. Both log to `operations.jsonl`, never to `decisions.jsonl` (**R49**). |
+| `bin/priest-reconcile` | **Not implemented — refuses.** Only `--list` works. Reverting a run to an earlier gate has no snapshot source to revert to: `priest-decide` writes `snapshots/<state_sig>` at the plan gate only, and those hold the decision's inputs, not run state. The previous version printed a plan that read as progress and filed a `decisions.jsonl` row claiming a revert at confidence 1.0. |
 | `bin/priest-config` | Every setting, resolved, with the level each value came from. One registry, one precedence chain, and a working default for all of them — see [`docs/SETTINGS.md`](docs/SETTINGS.md). |
 | `bin/priest-policy` · `bin/priest-plan-summary` | The routing policy as data, and the plan-gate summary priest judges. |
 | `bin/priest-update` · `bin/priest-check-version` · `bin/priest-release` | Install-side version management. |
-| `lib/schema/*.json` | The row shapes, pinned and versioned — `decisions`, `retro`, `final-review`, `handoff`, `context-bundle`, `decomposition`. |
+| `lib/schema/*.json` | The row shapes, pinned and versioned — `decisions`, `retro`, `final-review`, `operations`, `handoff`, `context-bundle`, `decomposition`. |
 
 ## The one-line summary
 

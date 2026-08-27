@@ -798,3 +798,58 @@ priest_state_signature() {
     clarify_pending: .clarify_forward_pending.pending
   }' "$state" 2>/dev/null | shasum -a 256 2>/dev/null | cut -c1-16
 }
+
+# --- the operator log -------------------------------------------------------
+#
+# WHY THIS EXISTS AS A HELPER AND NOT AS TWO INLINE jq CALLS. The two callers
+# (priest-amend, priest-withhold) are the two commands that used to write
+# operator rows into `decisions.jsonl` under surface values that were never in
+# `lib/schema/decisions.schema.json`'s enum. Both were hand-rolled `jq -n`
+# blocks, and both had drifted from the schema in their own direction — one put a
+# string in `evidence` where every other row has an object, both stamped
+# `confidence: 1.0` on an action nobody had judged, and both wrote
+# `plugin_version: "unknown"`, which priest-send already has a guard calling an
+# absence wearing a value's clothes. Two copies is how that happened. One copy is
+# the fix, and `lib/schema/operations.schema.json` is what it is a copy OF.
+#
+# AN OPERATOR ACTION IS NOT A DECISION. Nobody was absent and nothing was
+# answered in a human's place, so there is no counterfactual answer to label the
+# row against — which means it cannot enter the corpus every published agreement
+# rate is computed over, nor count toward Step 1's exit criterion. That is the
+# whole reason for the separate store; the schema's description carries the
+# argument in full.
+#
+# Usage: priest_record_operation <run> <op> <reason> [note]
+# Writes one row to "$(priest_setting repo_store .priest)/operations.jsonl".
+# Returns 0 on success, non-zero if the row could not be written. The CALLER
+# decides whether that is fatal — for both current callers it is not, because
+# the operator action itself has already happened and failing the command after
+# the fact would report a rollback that did not occur.
+priest_record_operation() {
+  local run="$1" op="$2" reason="$3" note="${4:-}" store row
+  case "$op" in
+    amend-directive|withhold) ;;
+    # Refused rather than written, and refused HERE rather than at the call site:
+    # the same closed-vocabulary rule bin/priest-final-review applies to its
+    # verdicts, for the same reason. An out-of-vocabulary op that got stored is
+    # how `decisions.schema.json`'s enum came to be missing three values that
+    # were being written to it.
+    *) priest_die "priest_record_operation: unknown op '$op' — add it to lib/schema/operations.schema.json, here, and to tests/lifecycle-skills.test.sh in one commit" ;;
+  esac
+
+  store="$(priest_setting repo_store .priest)"
+  [ -d "$store" ] || mkdir -p "$store" 2>/dev/null || return 1
+
+  # `operator` is $USER or null — never the "unknown" string. An empty or unset
+  # environment is an absence, and the string form is the one shape that reads as
+  # a value downstream.
+  row="$(jq -c -n \
+    --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    --arg run "$run" --arg op "$op" --arg reason "$reason" --arg note "$note" \
+    --arg operator "${USER:-}" \
+    '{schema: 1, at: $at, run: $run, op: $op, reason: $reason,
+      operator: (if ($operator | length) > 0 then $operator else null end),
+      note: (if ($note | length) > 0 then $note else null end)}')" || return 1
+
+  printf '%s\n' "$row" >> "$store/operations.jsonl"
+}

@@ -12,6 +12,11 @@ retro.jsonl
 # about a specific diff — same reason as the three above.
 final-review.jsonl
 *.log
+# the repo-local store (`repo_store`). Holds operations.jsonl — one row per
+# OPERATOR action against a run, carrying branch names and the acting account
+# name. Same reason as the four above, and the reason there is no telemetry path
+# for it: an audit trail of who edited what on one machine is not calibration
+# data.
 .priest/
 .env
 .env.*

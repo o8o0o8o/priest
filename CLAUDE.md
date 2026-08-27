@@ -185,6 +185,16 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
   decides nothing in a human's place, and rows that were never decisions inflate
   every agreement rate priest publishes.
 
+- `operations.jsonl` (under `repo_store`, default `.priest/`) holds **operator
+  actions**, not decisions — an amendment directive emitted, a hold recorded. A
+  fourth store for the reason the other three each state for themselves: an
+  operator action has no absent human and no counterfactual answer to label it
+  against, so it is unscoreable, and a row that was never a decision inflates
+  every published agreement rate and the count that opens Step 1's exit gate
+  (**R49**). Closed `op` vocabulary in `lib/schema/operations.schema.json`;
+  gitignored; **never sent** — `bin/priest-send` reads the decisions log, the run
+  envelopes and the issue feed, and a test asserts it never learns to read this
+  one.
 - `bash tests/run-all.sh` — every suite, plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
@@ -368,11 +378,15 @@ defensible because those did not move.
 
 When adding a surface class: add it to the adapter's classifier (`adapters/<name>/classify.jq` — `adapters/crusher/classify.jq` for adapter #1; it is **not** in `lib/`, and putting it there is the design smell above), to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
 
+**And check the writers, not only the classifier.** `tests/lifecycle-skills.test.sh` asserts that every `surface` value any `bin/` command writes is in that enum, and that only `priest-decide` and `priest-shadow` append to a decisions log at all. Three commands had skipped all three steps above and were writing `state-amendment`, `withhold-directive` and `reconciliation` into `decisions.jsonl` — where they counted toward `--stats`' `surface classes` and so toward Step 1's own exit criterion (**R49**). Operator actions go to `operations.jsonl` instead; a decision is a thing decided in a human's place, and nothing else belongs in that file.
+
 ## Invariants — these are not preferences
 
 - **Never ack the merge gate** (`gates.merge`). Irreversibility stays human. Not a later step; never.
 - **Never auto-answer** a non-empty clarify **Asked bucket** or an **unresolved INCONCLUSIVE AC**. Those two hard stops survive even the plugin's own `autonomous` mode; they are what makes optional plan-approval defensible.
 - **Never edit a run's source files or `STATE.json` from outside the run.** It breaks `gates.code_review.reviewed_diff_sha`, the single-commit rule, and Gate B's `verified_diff_sha` boundary. Fixes are applied by *resuming the run with a directive* — that is the only mechanism.
+
+  **Enforced by `tests/lifecycle-skills.test.sh`, and it had to be.** `bin/priest-amend` used to `cp` an operator's file over a run's `STATE.json` behind a yes/no prompt, and `bin/priest-withhold` used to write `.withhold` into it — a field nothing in the plugin or priest ever read, so the write bought a claim rather than a pause. A confirmation prompt is not a mechanism for doing forbidden things; it only moves the blame. `priest-amend` now validates the amended file, names the fields it would change, and emits the directive for the run to apply to itself; `priest-withhold` records the hold and says plainly that priest cannot pause a run it does not control. The guard is a static sweep over `bin/` keyed to a literal `STATE.json` target as well as to the variable names, because a sweep keyed to one variable name is evadable by renaming it.
 - **Never flip `autonomy` to `autonomous`** to dodge a gate `priest` doesn't want to answer. Declining to answer is `park`.
 - **Never let a timeout stand in for an approval.** A timed-out escalation degrades to `park`. Silence is not consent.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.

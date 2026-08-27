@@ -1,19 +1,43 @@
 #!/usr/bin/env bash
-# priest-reconcile — revert run to an earlier gate (recovery from corruption)
+# priest-reconcile — revert a run to an earlier gate.  NOT IMPLEMENTED; refuses.
 #
-# Restores a run to a known-good gate by reverting STATE.json from a snapshot,
-# removing artifacts created after that gate, and recording the reconciliation
-# in the decision log.
+# WHY THIS REFUSES INSTEAD OF DOING SOMETHING.
+#
+# The reverting half of this command was never written. Its own body said so —
+# "For now, this is a skeleton demonstrating the structure" — and then it:
+#
+#   - copied STATE.json to a .reconcile.<epoch> backup,
+#   - printed four numbered steps under "Reconciliation would proceed as
+#     follows", which reads as a progress log rather than as a plan,
+#   - and appended a row to decisions.jsonl carrying
+#         outcome: "park", confidence: 1.0,
+#         evidence: "Corrupted state reverted"
+#     for a revert that did not happen.
+#
+# That last one is why this is a refusal and not a TODO. decisions.jsonl is the
+# corpus every agreement rate priest publishes is computed over, and the store
+# whose row count opens Step 1's exit gate. A row asserting a reverted state at
+# confidence 1.0, for an operation with no implementation behind it, is not a
+# missing feature — it is fabricated evidence in the one file that must not carry
+# any. A command that does nothing is harmless. A command that does nothing and
+# files a report is worse than absent.
+#
+# So: --list still works, because it is read-only and tells the truth. Everything
+# else exits non-zero having written nothing at all.
+#
+# WHEN IMPLEMENTING THIS, the invariant to design around is that priest may not
+# write a run's STATE.json from outside the run — the same one bin/priest-amend
+# and bin/priest-withhold were rewritten to respect. A reconcile that restores a
+# snapshot by writing the file is the forbidden mechanism wearing a recovery
+# label; the permitted shape is a directive the run applies to itself, which is
+# what priest-amend now emits.
 #
 # Usage:
-#   priest-reconcile <run-id> <target-gate>   revert to a previous gate
-#   priest-reconcile --list <run-id>           show available snapshots
-#   priest-reconcile --dry-run <run-id> <gate> preview what will be reverted
+#   priest-reconcile --list <run-id>             show the gates and current phase
+#   priest-reconcile <run-id> <target-gate>      refuses (not implemented)
 #
-# Valid gates: plan-approval, decompose, execute, gate-a, gate-b
+# Exit: 0 for --list, 1 otherwise. Never writes.
 #
-# Exit: 0 on success, 1 if run or gate not found, 2 if verification fails.
-
 set -uo pipefail
 
 priest_self() {
@@ -35,7 +59,6 @@ priest_require jq
 # Defaults
 RUN_ID=""
 TARGET_GATE=""
-DRY_RUN=0
 LIST_MODE=0
 
 # Parse arguments
@@ -48,7 +71,9 @@ while [ $# -gt 0 ]; do
       [ -n "$RUN_ID" ] || priest_die "--list requires run-id"
       ;;
     --dry-run)
-      DRY_RUN=1
+      # Accepted and ignored: --dry-run must not read as "Unknown option" for a
+      # caller that used to pass it, but there is nothing to preview. It falls
+      # through to the refusal below like every other invocation.
       shift
       RUN_ID="${1:-}"
       [ -n "$RUN_ID" ] || priest_die "--dry-run requires run-id"
@@ -57,11 +82,11 @@ while [ $# -gt 0 ]; do
       [ -n "$TARGET_GATE" ] || priest_die "--dry-run requires target-gate"
       ;;
     --help)
-      echo "Usage: priest-reconcile <run-id> <target-gate>"
-      echo "       priest-reconcile --list <run-id>"
-      echo "       priest-reconcile --dry-run <run-id> <target-gate>"
+      echo "Usage: priest-reconcile --list <run-id>       show gates and current phase"
+      echo "       priest-reconcile <run-id> <target-gate>  REFUSES (not implemented)"
       echo ""
-      echo "Revert run to an earlier gate (recovery from corruption)."
+      echo "Reverting a run to an earlier gate is NOT IMPLEMENTED. Only --list"
+      echo "works; every other invocation exits 1 having written nothing."
       exit 0
       ;;
     -*)
@@ -93,7 +118,6 @@ if [ "$LIST_MODE" -eq 1 ]; then
   echo "Available snapshots for run: $RUN_ID"
   echo ""
 
-  local phase
   phase=$(jq -r '.phase' "$STATE_FILE")
   echo "Current phase: $phase"
   echo ""
@@ -104,8 +128,13 @@ if [ "$LIST_MODE" -eq 1 ]; then
   echo "  gate-a             - After completeness verification"
   echo "  gate-b             - After final verification"
   echo ""
-  echo "Note: Snapshots are stored at each gate decision point."
-  echo "To reconcile, use: priest-reconcile $RUN_ID <target-gate>"
+  echo "Note: there are no per-gate STATE.json snapshots to revert TO. bin/priest-decide"
+  echo "      writes snapshots/<state_sig> at the plan gate only, and those hold the"
+  echo "      decision's inputs (PLAN.md), not run state. This is why reverting is"
+  echo "      unimplemented rather than merely unwritten — the source does not exist."
+  echo ""
+  echo "To recover a run by hand: priest-inquest $RUN_ID, then resume it with a"
+  echo "directive naming the state you want (priest-sustain $RUN_ID)."
   exit 0
 fi
 
@@ -121,72 +150,40 @@ esac
 TITLE=$(jq -r '.title // "(untitled)"' "$STATE_FILE")
 CURRENT_PHASE=$(jq -r '.phase' "$STATE_FILE")
 
-echo "Reconciling run: $RUN_ID"
+echo "priest-reconcile requested for: $RUN_ID"
 echo "  Title:              $TITLE"
 echo "  Current phase:      $CURRENT_PHASE"
 echo "  Target gate:        $TARGET_GATE"
 echo ""
 
-if [ "$DRY_RUN" -eq 1 ]; then
-  echo "DRY RUN: Would reconcile to $TARGET_GATE"
-  echo "  - Revert STATE.json to this gate's snapshot"
-  echo "  - Remove artifacts created after this gate"
-  echo "  - Record reconciliation in decision log"
-  echo ""
-  echo "To actually reconcile, run without --dry-run"
-  exit 0
-fi
-
-echo "WARNING: This will revert the run, losing work after $TARGET_GATE."
-read -p "Continue? (yes/no) " -r CONFIRM
-if [ "$CONFIRM" != "yes" ]; then
-  echo "Cancelled."
-  exit 0
-fi
-
-# Backup STATE.json
-BACKUP_FILE="$STATE_FILE.reconcile.$(date +%s)"
-cp "$STATE_FILE" "$BACKUP_FILE" || priest_die "Failed to backup STATE.json"
-echo "Backup created: $BACKUP_FILE"
-echo ""
-
-# In a real implementation, we would:
-# 1. Restore STATE.json from a snapshot taken at the target gate
-# 2. Remove artifacts created after that gate
-# 3. Update the decision log
+# --- the refusal ------------------------------------------------------------
 #
-# For now, this is a skeleton demonstrating the structure.
+# Nothing above this line has written anything, and nothing below it will. The
+# backup the old version took here is gone too: a backup is the first step of an
+# operation that follows, and taking one before refusing leaves .reconcile.<epoch>
+# files behind as evidence of work that never started.
+cat >&2 <<MSG
+priest-reconcile: NOT IMPLEMENTED — nothing was changed and nothing was recorded.
 
-echo "Reconciliation would proceed as follows:"
-echo "  1. Revert STATE.json to known-good snapshot from $TARGET_GATE"
-echo "  2. Remove artifacts/ entries created after $TARGET_GATE"
-echo "  3. Record reconciliation in decisions.jsonl"
-echo "  4. Run is now paused at $TARGET_GATE, ready to be resumed"
-echo ""
-echo "To resume after reconciliation: priest-sustain $RUN_ID"
+  run:          $RUN_ID
+  target gate:  $TARGET_GATE
+  state:        $STATE_FILE  (untouched)
 
-# Record the reconciliation
-REPO_STORE="$(priest_setting repo_store .priest)"
-if [ -d "$REPO_STORE" ]; then
-  jq -n \
-    --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-    --arg run "$RUN_ID" \
-    --arg gate "$TARGET_GATE" \
-    '{
-      schema: 1,
-      at: $at,
-      run: $run,
-      surface: "reconciliation",
-      outcome: "park",
-      reason: "Run reconciled to gate: \($gate)",
-      evidence: "Corrupted state reverted",
-      confidence: 1.0,
-      human: $ENV.USER // "unknown",
-      human_reason: "Operator-initiated recovery",
-      plugin_version: "unknown",
-      plugin_commit: "unknown",
-      mode: "dispatcher"
-    }' >> "$REPO_STORE/decisions.jsonl"
-fi
+--dry-run is refused too: it used to print the three steps it "would" take and
+say "To actually reconcile, run without --dry-run", which describes a capability
+that does not exist. A dry run of nothing is not a preview.
 
-exit 0
+Reverting a run to an earlier gate has no implementation behind it. The previous
+version of this command printed a plan that read as progress and then wrote a
+decisions.jsonl row claiming "Corrupted state reverted" at confidence 1.0. That
+row would have entered the corpus priest computes every published agreement rate
+from, so the command now refuses rather than reporting work it did not do.
+
+To recover a run by hand, the permitted mechanism is the run's own:
+  1. inspect      priest-inquest $RUN_ID
+  2. hold it      priest-withhold $RUN_ID "reverting to $TARGET_GATE by hand"
+  3. hand the run a directive naming the state you want and resume it:
+                  priest-sustain $RUN_ID
+priest must not write the run's STATE.json from outside the run.
+MSG
+exit 1

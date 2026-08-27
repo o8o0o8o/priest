@@ -1,22 +1,41 @@
 #!/usr/bin/env bash
-# priest-withhold — explicitly pause a run (distinct from timeout)
+# priest-withhold — record an operator's intent to hold a run
 #
-# Pauses a run by writing pause metadata to STATE.json. The run does not
-# auto-resume after timeout; it stays paused until explicitly resumed with
-# priest-sustain or a human action.
+# IT RECORDS THE HOLD. IT DOES NOT ENFORCE ONE, AND SAYING SO IS THE FIX.
+#
+# This command used to write `.withhold = {reason, at, by}` into the run's own
+# STATE.json and report "Run withhold successful." Two things were wrong with
+# that, and the second is why the first could be removed with nothing lost:
+#
+#  1. It edited a run's STATE.json from outside the run, which priest's
+#     invariants name as never permitted — the mechanism for changing a run is
+#     resuming it with a directive, and nothing else.
+#  2. NOTHING READS THE FIELD. Not the crusher plugin (`withhold` appears in its
+#     tree only as an English verb; there is no `state.withhold` in its schema),
+#     not priest, not priest-sustain. So the promise in the old header — "the run
+#     does not auto-resume after timeout; it stays paused until explicitly
+#     resumed" — was never kept by anything. The write bought a claim, not a
+#     pause.
+#
+# So the honest command records the operator's intent where an audit trail
+# belongs and states plainly that priest cannot pause a run it does not control.
+# A hold that is announced and not enforced is still useful — it is how the next
+# person to look knows the silence was deliberate. A hold that is announced,
+# unenforced, and REPORTED as enforced is the failure mode this repo exists to
+# catch.
 #
 # Usage:
-#   priest-withhold <run-id> <reason>        pause with a human-readable reason
+#   priest-withhold <run-id> <reason>        record a hold, with a reason
 #   priest-withhold --worktree <path> <reason>
-#   priest-withhold --list                   show all withhold runs
+#   priest-withhold --list                   show recorded holds
 #
-# Reason should be brief (one line, < 100 chars). Examples:
+# Reason should be brief (one line, < 150 chars). Examples:
 #   "Waiting for external service"
 #   "User requested hold during review"
 #   "Requires manual decision on risk escalation"
 #
-# Exit: 0 on success, 1 if run not found, 2 if already terminal.
-
+# Exit: 0 on success, 1 if the run is not found, 2 if already terminal.
+#
 set -uo pipefail
 
 priest_self() {
@@ -56,7 +75,10 @@ while [ $# -gt 0 ]; do
       echo "Usage: priest-withhold <run-id> <reason> [--worktree <path>]"
       echo "       priest-withhold --list"
       echo ""
-      echo "Explicitly pause a run (distinct from timeout)."
+      echo "Record an operator's intent to hold a run."
+      echo ""
+      echo "This RECORDS a hold; it does not enforce one. priest never writes a"
+      echo "run's STATE.json, and nothing in the plugin reads a hold flag."
       exit 0
       ;;
     -*)
@@ -74,18 +96,33 @@ while [ $# -gt 0 ]; do
 done
 
 # Handle --list mode
+#
+# Reads the OPERATOR log, not decisions.jsonl — that is where holds are recorded
+# now. The old implementation read decisions.jsonl with
+#
+#   select(.outcome == "park") | select(.surface == null or .surface | contains("withhold"))
+#
+# which never worked: `|` binds tighter than `or`, so jq parsed the second filter
+# as `select((.surface == null or .surface) | contains("withhold"))` and called
+# `contains` on a boolean, which is a hard error on every row with no surface.
+# The listing appeared empty for a reason unrelated to whether any hold existed.
 if [ "$LIST_MODE" -eq 1 ]; then
-  echo "Withhold runs (paused by priest-withhold):"
-  echo ""
-
   LIST_STORE="$(priest_setting repo_store .priest)"
-  if [ -f "$LIST_STORE/decisions.jsonl" ]; then
-    jq -r 'select(.outcome == "park") | select(.surface == null or .surface | contains("withhold")) | "\(.run): \(.reason // "")"' "$LIST_STORE/decisions.jsonl" | sort -u
-  elif [ -f "decisions.jsonl" ]; then
-    jq -r 'select(.outcome == "park") | "\(.run): \(.reason // "")"' decisions.jsonl | sort -u
+  OPS_FILE="$LIST_STORE/operations.jsonl"
+  echo "Holds recorded by priest-withhold:"
+  echo ""
+  if [ -f "$OPS_FILE" ]; then
+    HELD="$(jq -r 'select(.op == "withhold") | "  \(.run)\t\(.at)\t\(.reason)"' "$OPS_FILE" 2>/dev/null)"
+    if [ -n "$HELD" ]; then
+      printf '%s\n' "$HELD"
+    else
+      echo "  (none recorded)"
+    fi
   else
-    echo "  (no decisions.jsonl found)"
+    echo "  (no operator log at $OPS_FILE)"
   fi
+  echo ""
+  echo "A hold is a record, not an enforced pause — priest does not control the run."
   exit 0
 fi
 
@@ -133,50 +170,27 @@ echo "  Current action:     $CURRENT_ACTION"
 echo "  Reason:             $REASON"
 echo ""
 
-# Update STATE.json with pause metadata
+# --- record the hold --------------------------------------------------------
+#
+# No backup, no .tmp, no mv. priest does not write the run's STATE.json, and the
+# field it used to write was read by nothing — see the header. What is left is the
+# record, which goes to the operator log rather than decisions.jsonl: an operator
+# holding a run is not a decision priest made in a human's place, so it must not
+# enter the corpus every published agreement rate is computed over, nor count
+# toward Step 1's exit criterion. See lib/schema/operations.schema.json.
 WITHHOLD_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 
-# Backup original STATE.json
-cp "$STATE_FILE" "$STATE_FILE.backup.$(date +%s)" || priest_die "Failed to backup STATE.json"
-
-# Write the withhold metadata to STATE.json
-jq \
-  --arg reason "$REASON" \
-  --arg at "$WITHHOLD_AT" \
-  '.withhold = {reason: $reason, at: $at, by: "priest-withhold"}' \
-  "$STATE_FILE" > "$STATE_FILE.tmp" || priest_die "Failed to update STATE.json"
-
-mv "$STATE_FILE.tmp" "$STATE_FILE" || priest_die "Failed to replace STATE.json"
-
-# Record in decision log (if available)
-REPO_STORE="$(priest_setting repo_store .priest)"
-DECISIONS_FILE="$REPO_STORE/decisions.jsonl"
-
-if [ -d "$REPO_STORE" ]; then
-  jq -n \
-    --arg at "$WITHHOLD_AT" \
-    --arg run "$RUN_ID" \
-    --arg reason "$REASON" \
-    --arg phase "$PHASE" \
-    '{
-      schema: 1,
-      at: $at,
-      run: $run,
-      phase: $phase,
-      state_path: $ENV.STATE_FILE,
-      surface: "withhold-directive",
-      outcome: "park",
-      reason: $reason,
-      evidence: "withhold directive via priest-withhold",
-      confidence: 1.0,
-      human: $ENV.USER // "unknown",
-      human_reason: "Explicitly withheld by user",
-      plugin_version: "unknown",
-      plugin_commit: "unknown",
-      mode: "dispatcher"
-    }' >> "$DECISIONS_FILE"
+if priest_record_operation "$RUN_ID" "withhold" "$REASON" "resume with priest-sustain $RUN_ID"; then
+  echo "Hold recorded at $WITHHOLD_AT."
+else
+  priest_die "could not write the operator log — the hold was NOT recorded"
 fi
 
-echo "Run withhold successful."
-echo "Resume with: priest-sustain $RUN_ID"
+echo ""
+echo "This is a RECORD, not an enforced pause. priest does not control the run:"
+echo "  - STATE.json is untouched ($STATE_FILE)"
+echo "  - nothing stops the run resuming on its own"
+echo ""
+echo "See recorded holds with: priest-withhold --list"
+echo "Resume with:             priest-sustain $RUN_ID"
 exit 0

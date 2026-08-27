@@ -2,11 +2,33 @@
 
 # Test suite for priest lifecycle skills:
 # - priest-sustain (resume runs)
-# - priest-withhold (explicit pause)
+# - priest-withhold (record a hold)
 # - priest-inquest (verify integrity)
-# - priest-reconcile (revert to gate)
-# - priest-amend (fix state)
+# - priest-reconcile (refuses — not implemented)
+# - priest-amend (emit an amendment directive)
 # - priest-purge (cleanup)
+#
+# ── WHY THIS FILE NOW GUARDS INVARIANTS AND NOT JUST EXISTENCE ───────────────
+#
+# It used to assert two things per command: the file is executable, and --help
+# exits 0. Every one of those passed while all three of the following were true
+# of the commands it covers:
+#
+#   1. bin/priest-amend and bin/priest-withhold wrote a run's STATE.json from
+#      outside the run — named in CLAUDE.md as never permitted.
+#   2. All three wrote rows into decisions.jsonl under `surface` values
+#      (state-amendment, withhold-directive, reconciliation) that are not in
+#      lib/schema/decisions.schema.json's enum, so operator actions counted
+#      toward Step 1's exit criterion and every published agreement rate.
+#   3. bin/priest-reconcile, whose own body said "this is a skeleton", wrote a
+#      row claiming `evidence: "Corrupted state reverted"` at confidence 1.0.
+#
+# A suite that checks a command starts cannot see any of that. The guards below
+# are the checkable form of the invariants the commands were violating, and each
+# SELF-CHECKS ITS OWN EXTRACTION FIRST — the lesson tests/void-floor.test.sh
+# states outright: a drift test whose pattern has stopped matching compares empty
+# against empty and reports agreement it never checked. That failure mode is why
+# these three went unnoticed, so a guard that could suffer it is not a guard.
 
 set -euo pipefail
 
@@ -34,6 +56,23 @@ INQUEST_BIN="$REPO_ROOT/bin/priest-inquest"
 RECONCILE_BIN="$REPO_ROOT/bin/priest-reconcile"
 AMEND_BIN="$REPO_ROOT/bin/priest-amend"
 PURGE_BIN="$REPO_ROOT/bin/priest-purge"
+
+BIN_DIR="$REPO_ROOT/bin"
+
+# EVERY SWEEP BELOW READS THIS LIST, and lib/ is in it deliberately. The first
+# version of these guards iterated bin/ alone. lib/priest-lib.sh is sourced by
+# all 31 commands, so a STATE.json write, an off-enum surface, or a
+# decisions.jsonl append placed there would execute in every one of them and be
+# caught by none of the sweeps — a blind spot of exactly the kind the guards were
+# written to close, in the file with the widest reach in the repo.
+scanned_files() {
+  local f
+  for f in "$BIN_DIR"/priest-* "$REPO_ROOT"/lib/*.sh; do
+    [ -f "$f" ] && printf '%s\n' "$f"
+  done
+}
+DECISIONS_SCHEMA="$REPO_ROOT/lib/schema/decisions.schema.json"
+OPERATIONS_SCHEMA="$REPO_ROOT/lib/schema/operations.schema.json"
 
 test_count=0
 pass_count=0
@@ -89,6 +128,306 @@ test_purge_dryrun() {
   "$PURGE_BIN" --dry-run --corpus "$REPO_ROOT" >/dev/null 2>&1
 }
 
+# ── invariant guards ────────────────────────────────────────────────────────
+
+# No bin may write a run's STATE.json. The extraction looks for a redirect, cp,
+# mv or tee whose TARGET is a STATE.json path, in any bin. Self-check first: the
+# pattern must find the writes in a known-bad sample, or it is not looking.
+test_extraction_finds_state_writes() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    'cp "$AMENDED_FILE" "$STATE_FILE" || die' \
+    'mv "$STATE_FILE.tmp" "$STATE_FILE" || die' \
+    'jq . x > "$STATE_FILE"' \
+    'cp new .crusher/fix/x/STATE.json' \
+    'jq . x > "$SOME_OTHER_NAME/STATE.json"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  [ "$n" -eq 5 ]
+}
+
+# A comment mentioning STATE.json must NOT count. Without this the guard fires on
+# three existing bins, and a guard that cries wolf gets deleted.
+test_extraction_ignores_comments() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    '# priest-report --state <path>   report one STATE.json directly' \
+    '#   `<clone>/.crusher/<branch>/STATE.json`, possibly under a worktree' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  [ "$n" -eq 0 ]
+}
+
+state_writes_in() {
+  # Comments stripped FIRST, then matched. Three bins mention STATE.json in
+  # prose, and a guard that counted those would fire on every run and be
+  # switched off — which is how a real hit would then be missed.
+  #
+  # The target is matched two ways on purpose: by the variable the current bins
+  # use ($STATE_FILE / $state_file), AND by any literal path ending in
+  # STATE.json. The variable form alone was the first version of this guard, and
+  # it is evadable by renaming one variable — which is precisely the class of
+  # near-miss this repo asks every drift test to hold out.
+  sed 's/#.*//' "$1" \
+    | grep -nE '(cp|mv|tee)[[:space:]][^|&]*("\$(STATE_FILE|state_file)"|[^[:space:]"]*STATE\.json)|>[[:space:]]*("\$(STATE_FILE|state_file)"|"?[^[:space:]"]*STATE\.json)' \
+    || true
+}
+
+test_no_bin_writes_state() {
+  local f hits=""
+  while read -r f; do
+    if [ -n "$(state_writes_in "$f")" ]; then
+      hits="$hits $(basename "$f")"
+    fi
+  done <<< "$(scanned_files)"
+  [ -z "$hits" ] || { echo "files writing STATE.json:$hits" >&2; return 1; }
+}
+
+# Every `surface` value any bin writes must be in the decisions schema enum.
+# Self-check: the enum must be non-empty and the writer scan must find the one
+# legitimate hardcoded surface (priest-shadow's "unparseable").
+surfaces_written() {
+  # `while read`, not `grep ... $(scanned_files)`. The unquoted form word-splits on
+  # $IFS, so a checkout at a path containing a space fed grep filenames that do
+  # not exist: the extraction came back empty and the enum comparison below then
+  # PASSED, having compared nothing — reporting agreement it never checked, which
+  # is the one thing tests/void-floor.test.sh says a drift test must never do.
+  # The self-check catches the empty extraction, so it failed loudly rather than
+  # silently; it should not have needed to. The other two sweeps already read the
+  # list this way.
+  local f
+  while read -r f; do
+    grep -hoE 'surface: *"[a-z-]+"|"surface" *: *"[a-z-]+"' "$f" 2>/dev/null || true
+  done <<< "$(scanned_files)" \
+    | grep -oE '"[a-z-]+"$' | tr -d '"' | sort -u
+}
+
+test_extraction_finds_enum_and_surfaces() {
+  local n_enum n_surf
+  n_enum="$(jq -r '.properties.surface.enum[]' "$DECISIONS_SCHEMA" | wc -l | tr -d ' ')"
+  n_surf="$(surfaces_written | wc -l | tr -d ' ')"
+  [ "$n_enum" -gt 10 ] && [ "$n_surf" -ge 1 ]
+}
+
+test_written_surfaces_are_in_enum() {
+  local enum s bad=""
+  enum="$(jq -r '.properties.surface.enum[]' "$DECISIONS_SCHEMA")"
+  while read -r s; do
+    [ -n "$s" ] || continue
+    printf '%s\n' "$enum" | grep -qxF "$s" || bad="$bad $s"
+  done <<< "$(surfaces_written)"
+  [ -z "$bad" ] || { echo "surfaces written but not in the enum:$bad" >&2; return 1; }
+}
+
+# Only priest-decide and priest-shadow may append to a decisions log. An
+# operator action is not a decision made in a human's place: it has no absent
+# human and no counterfactual answer to label against, so it cannot enter the
+# corpus every published agreement rate is computed over.
+test_only_decide_and_shadow_append_decisions() {
+  local f bad=""
+  while read -r f; do
+    case "$(basename "$f")" in priest-decide|priest-shadow) continue ;; esac
+    if grep -qE '>>[[:space:]]*"?[^"]*decisions\.jsonl' "$f"; then
+      bad="$bad $(basename "$f")"
+    fi
+  done <<< "$(scanned_files)"
+  [ -z "$bad" ] || { echo "files appending to decisions.jsonl:$bad" >&2; return 1; }
+}
+
+# The scan list must actually include lib/, or extending it was cosmetic. Asserted
+# rather than assumed: this is the guard on the guard.
+test_scan_covers_lib() {
+  # Both halves named rather than a count: a bare "> 25" drifts every time a
+  # command is added or removed, and passes at 26 files even if every one of them
+  # is in bin/.
+  local n_lib n_bin
+  n_lib="$(scanned_files | grep -c '/lib/[^/]*\.sh$')"
+  n_bin="$(scanned_files | grep -c '/bin/priest-')"
+  scanned_files | grep -q '/lib/priest-lib\.sh$' \
+    && [ "$n_lib" -ge 1 ] && [ "$n_bin" -ge 20 ]
+}
+
+# ── behavioural guards, against a real run fixture ──────────────────────────
+
+FIXTURE=""
+mkfixture() {
+  FIXTURE="$(mktemp -d)"
+  mkdir -p "$FIXTURE/.crusher/fix/demo"
+  cat > "$FIXTURE/.crusher/fix/demo/STATE.json" <<'JSON'
+{"branch":"fix/demo","title":"a demo run","phase":"execute",
+ "expected_next_action":"continue","iteration":{"fix":1,"review":0},
+ "gates":{"code_review":{"reviewed_diff_sha":"abc123","passed":false}}}
+JSON
+  jq '.phase="review" | .iteration.fix=2' \
+    "$FIXTURE/.crusher/fix/demo/STATE.json" > "$FIXTURE/amended.json"
+}
+rmfixture() { [ -n "$FIXTURE" ] && rm -rf "$FIXTURE"; FIXTURE=""; }
+
+sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+
+# priest-amend must leave STATE.json byte-identical. This is the assertion whose
+# absence let a `cp "$AMENDED_FILE" "$STATE_FILE"` sit in a passing suite.
+test_amend_does_not_write_state() {
+  mkfixture
+  local st before after rc
+  st="$FIXTURE/.crusher/fix/demo/STATE.json"
+  before="$(sha_of "$st")"
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$AMEND_BIN" fix/demo "$FIXTURE/amended.json" ) >/dev/null 2>&1
+  rc=$?
+  after="$(sha_of "$st")"
+  local ops_has_row=1
+  [ -f "$FIXTURE/.priest/operations.jsonl" ] && \
+    grep -q '"op":"amend-directive"' "$FIXTURE/.priest/operations.jsonl" && ops_has_row=0
+  local no_decisions=0
+  [ -f "$FIXTURE/.priest/decisions.jsonl" ] && no_decisions=1
+  rmfixture
+  [ "$before" = "$after" ] && [ "$rc" -eq 0 ] && [ "$ops_has_row" -eq 0 ] && [ "$no_decisions" -eq 0 ]
+}
+
+# It must also report the fields that changed. A directive that named no fields
+# would be useless, and the first version of this diff silently reported none on
+# every input because `getpath(.)` rebinds `.` to the object being indexed.
+test_amend_names_changed_fields() {
+  mkfixture
+  local out
+  out="$( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$AMEND_BIN" fix/demo "$FIXTURE/amended.json" 2>&1 )"
+  rmfixture
+  printf '%s' "$out" | grep -q 'iteration\.fix' && printf '%s' "$out" | grep -q '^  phase$'
+}
+
+# A key with a SPACE and a key with a GLOB CHARACTER. The version of this suite
+# that shipped alongside the bug asserted only on `phase` and `iteration.fix`,
+# neither of which contains either — so it passed while `printf '%s\n' $CHANGED`
+# split "my field" into two field names that do not exist and replaced "star*key"
+# with a filename from the working directory. The touched file in the fixture is
+# what makes the glob case bite.
+test_amend_field_names_survive_spaces_and_globs() {
+  local dir out
+  dir="$(mktemp -d)"
+  mkdir -p "$dir/.crusher/fix/k"
+  printf '%s\n' '{"phase":"execute","expected_next_action":"go","my field":1,"star*key":1}' \
+    > "$dir/.crusher/fix/k/STATE.json"
+  jq '.["my field"]=2 | .["star*key"]=2' "$dir/.crusher/fix/k/STATE.json" > "$dir/am.json"
+  # A file the glob would match if expansion were live.
+  touch "$dir/starXkey"
+  out="$( cd "$dir" && PRIEST_CONFIG=/dev/null "$AMEND_BIN" fix/k "$dir/am.json" 2>&1 )"
+  rm -rf "$dir"
+  printf '%s' "$out" | grep -qF 'my field' \
+    && printf '%s' "$out" | grep -qF 'star*key' \
+    && ! printf '%s' "$out" | grep -qF 'starXkey'
+}
+
+test_withhold_does_not_write_state() {
+  mkfixture
+  local st before after rc
+  st="$FIXTURE/.crusher/fix/demo/STATE.json"
+  before="$(sha_of "$st")"
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$WITHHOLD_BIN" fix/demo "holding for a test" ) >/dev/null 2>&1
+  rc=$?
+  after="$(sha_of "$st")"
+  local ops=1
+  [ -f "$FIXTURE/.priest/operations.jsonl" ] && \
+    grep -q '"op":"withhold"' "$FIXTURE/.priest/operations.jsonl" && ops=0
+  local no_decisions=0
+  [ -f "$FIXTURE/.priest/decisions.jsonl" ] && no_decisions=1
+  rmfixture
+  [ "$before" = "$after" ] && [ "$rc" -eq 0 ] && [ "$ops" -eq 0 ] && [ "$no_decisions" -eq 0 ]
+}
+
+# The old write put `.withhold` into the run's state. Nothing reads that field —
+# not the plugin, not priest — so its absence costs nothing and its presence
+# would be the forbidden write returning.
+test_withhold_adds_no_state_field() {
+  mkfixture
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$WITHHOLD_BIN" fix/demo "holding" ) >/dev/null 2>&1
+  local has
+  has="$(jq -r 'has("withhold")' "$FIXTURE/.crusher/fix/demo/STATE.json")"
+  rmfixture
+  [ "$has" = "false" ]
+}
+
+# priest-reconcile has no implementation. It must exit non-zero and write
+# NOTHING — not a decisions row, not an operations row, not a backup file.
+test_reconcile_refuses_and_writes_nothing() {
+  mkfixture
+  local rc st before after
+  st="$FIXTURE/.crusher/fix/demo/STATE.json"
+  before="$(sha_of "$st")"
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$RECONCILE_BIN" fix/demo gate-a </dev/null ) >/dev/null 2>&1
+  rc=$?
+  after="$(sha_of "$st")"
+  local clean=0
+  [ -f "$FIXTURE/.priest/decisions.jsonl" ] && clean=1
+  [ -f "$FIXTURE/.priest/operations.jsonl" ] && clean=1
+  [ "$(find "$FIXTURE/.crusher/fix/demo" -name 'STATE.json.*' | wc -l | tr -d ' ')" -eq 0 ] || clean=1
+  rmfixture
+  [ "$rc" -ne 0 ] && [ "$before" = "$after" ] && [ "$clean" -eq 0 ]
+}
+
+# --dry-run used to exit 0 after printing the steps it "would" take. A preview of
+# an unimplemented operation is the same claim in a quieter voice.
+test_reconcile_dry_run_also_refuses() {
+  mkfixture
+  local rc
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$RECONCILE_BIN" --dry-run fix/demo gate-a </dev/null ) >/dev/null 2>&1
+  rc=$?
+  rmfixture
+  [ "$rc" -ne 0 ]
+}
+
+# ── the operator log ────────────────────────────────────────────────────────
+
+test_operations_rows_match_schema() {
+  mkfixture
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$WITHHOLD_BIN" fix/demo "schema check" ) >/dev/null 2>&1
+  local ok
+  # Required fields present, op inside the closed vocabulary, no key the schema
+  # does not declare (additionalProperties: false).
+  ok="$(jq -s --slurpfile schema "$OPERATIONS_SCHEMA" '
+    ($schema[0].properties | keys) as $allowed
+    | ($schema[0].required) as $req
+    | ($schema[0].properties.op.enum) as $ops
+    | all(.[];
+        (($req - (to_entries | map(select(.value != null) | .key))) | length == 0)
+        and ((keys - $allowed) | length == 0)
+        and (.op | IN($ops[]))
+        and (.schema == 1))' "$FIXTURE/.priest/operations.jsonl")"
+  rmfixture
+  [ "$ok" = "true" ]
+}
+
+# The op vocabulary is closed at the helper, not at the call site — the same rule
+# bin/priest-final-review applies to its verdicts. An out-of-vocabulary op that
+# got stored is how the surface enum came to be missing three of its values.
+test_unknown_op_is_refused() {
+  local out rc
+  out="$( cd "$REPO_ROOT" && PRIEST_CONFIG=/dev/null bash -c '
+    . lib/priest-lib.sh
+    priest_record_operation "fix/x" "not-a-real-op" "because" ' 2>&1 )"
+  rc=$?
+  [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "unknown op"
+}
+
+# `operator` is $USER or null, never the string "unknown" — an absence wearing a
+# value's clothes is the shape bin/priest-send already carries a guard against.
+test_operator_absence_is_null() {
+  mkfixture
+  ( cd "$FIXTURE" && env -u USER PRIEST_CONFIG=/dev/null "$WITHHOLD_BIN" fix/demo "no user" ) >/dev/null 2>&1
+  local v
+  v="$(jq -r '.operator | if . == null then "null" else . end' "$FIXTURE/.priest/operations.jsonl" | tail -1)"
+  rmfixture
+  [ "$v" = "null" ]
+}
+
+# The operator log must never reach the wire. priest-send reads the decisions
+# log, the run envelopes and the issue feed; a fourth store appearing in its
+# payload would ship an audit trail of who edited what, keyed to an account name.
+test_send_does_not_read_operations() {
+  ! grep -q "operations.jsonl" "$BIN_DIR/priest-send"
+}
+
 echo "Running lifecycle skills tests..."
 echo ""
 
@@ -108,6 +447,36 @@ run_test "priest-inquest --help" test_inquest_help
 run_test "priest-reconcile --help" test_reconcile_help
 run_test "priest-amend --help" test_amend_help
 run_test "priest-purge --help" test_purge_help
+
+echo ""
+echo "Invariant guards — STATE.json is never written from outside a run:"
+run_test "extraction self-check: the pattern finds known-bad writes" test_extraction_finds_state_writes
+run_test "extraction self-check: a comment mentioning STATE.json is not a write" test_extraction_ignores_comments
+run_test "no bin writes a run's STATE.json" test_no_bin_writes_state
+run_test "priest-amend leaves STATE.json byte-identical" test_amend_does_not_write_state
+run_test "priest-amend names the fields that changed" test_amend_names_changed_fields
+run_test "field names survive spaces and glob characters" test_amend_field_names_survive_spaces_and_globs
+run_test "priest-withhold leaves STATE.json byte-identical" test_withhold_does_not_write_state
+run_test "priest-withhold adds no .withhold field" test_withhold_adds_no_state_field
+
+echo ""
+echo "Invariant guards — decisions.jsonl holds only decisions:"
+run_test "extraction self-check: enum and writers both non-empty" test_extraction_finds_enum_and_surfaces
+run_test "every surface a bin writes is in the schema enum" test_written_surfaces_are_in_enum
+run_test "only priest-decide and priest-shadow append decisions" test_only_decide_and_shadow_append_decisions
+run_test "the sweeps scan lib/ too, not only bin/" test_scan_covers_lib
+
+echo ""
+echo "Invariant guards — an unimplemented command reports nothing:"
+run_test "priest-reconcile refuses and writes nothing" test_reconcile_refuses_and_writes_nothing
+run_test "priest-reconcile --dry-run also refuses" test_reconcile_dry_run_also_refuses
+
+echo ""
+echo "The operator log:"
+run_test "operations.jsonl rows match the schema" test_operations_rows_match_schema
+run_test "an unknown op is refused, not stored" test_unknown_op_is_refused
+run_test "absent \$USER records null, not \"unknown\"" test_operator_absence_is_null
+run_test "priest-send never reads the operator log" test_send_does_not_read_operations
 
 echo ""
 echo "Corpus operations:"

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/operations.schema.json",
+  "title": "priest operations.jsonl row",
+  "description": "One row per OPERATOR ACTION taken against a run from outside it — an amendment directive emitted, a hold recorded. A FOURTH store, and the reason is the same one decisions.jsonl, retro.jsonl and final-review.jsonl each state for their own separation, applied to the case that had been getting it wrong. An operator action is not a decision priest made in a human's place: nobody was absent, nothing was answered on anyone's behalf, and there is no counterfactual human answer to label it against. Rows that were never decisions inflate the denominator of every agreement rate priest publishes and count toward Step 1's own exit criterion (>=20 decisions across >=3 surface classes), so three commands writing operator rows into decisions.jsonl could advance the gate that decides whether priest may act at all. That is the whole reason this file exists. Lives under the repo-local store (`repo_store`, default `.priest/`), which is gitignored — the rows name branches and carry the operator's account name. NEVER SENT: bin/priest-send reads the decisions log, the run envelopes and the issue feed, and this store is not among them; there is deliberately no telemetry path for it, because an audit trail of who edited what on one machine is not calibration data and pooling it with either would dissolve both.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "at", "run", "op", "reason"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Row schema version. Bump on any breaking shape change and never reshape rows in place — the rule decisions.schema.json, retro.schema.json and final-review.schema.json all carry, for the reason they all state: a reading over a store whose shape drifted mid-collection finds patterns that are artifacts of the drift."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC, ISO 8601. When the operator acted."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run the action was taken against, by branch. Identity here is (run) alone rather than (repo, run) as it is on a decision row, because this store is repo-local by construction: it sits inside the repo whose runs it describes, so the repo half would be a constant."
+    },
+    "op": {
+      "enum": ["amend-directive", "withhold"],
+      "description": "CLOSED, and closed for the same reason the G7 final review's verdict vocabulary is: an out-of-vocabulary value is refused rather than stored, because a free-text op field is exactly how the surface enum came to have three values written into it that were never declared. Add a value here, to the writer, and to tests/lifecycle-skills.test.sh in the same commit. `amend-directive` — an amended STATE.json was validated and the directive to apply it was emitted for the run to consume on resume; priest wrote nothing to the run. `withhold` — an operator's intent to hold a run was recorded. Neither op describes a change priest made to a run, and that is the invariant this vocabulary exists to keep visible."
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The operator's own words for why. Free text and kept verbatim, the same as `reason`/`human_reason` on a decision row (R28): it is the only record of intent, and a normalised category would be priest's paraphrase of a human standing right there. Never leaves this machine — see the store note above."
+    },
+    "operator": {
+      "type": ["string", "null"],
+      "description": "The account that acted, from $USER, or null when the environment carried nothing. Null rather than \"unknown\": the string is an absence wearing a value's clothes, which is the shape bin/priest-send already had to write a guard against on plugin_version. Kept because an audit trail whose entries have no author answers a different and much weaker question — but see the store note: this is precisely why the file is gitignored and unsendable."
+    },
+    "note": {
+      "type": ["string", "null"],
+      "description": "What the operator must still do, stamped by the command rather than typed by the human — the re-review a state amendment obliges, the resume a hold expects. Advisory; nothing branches on it."
+    }
+  }
+}

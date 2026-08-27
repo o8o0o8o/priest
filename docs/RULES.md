@@ -249,6 +249,57 @@ it.
 | **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` |
 | **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/crusher/classify.jq`; `tests/classify.test.sh` |
 | **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` |
+| **R49** | **Only a decision made in a human's place may enter `decisions.jsonl`, and only under a surface the schema declares.** An operator action has no absent human and no counterfactual answer to label against, so it is not scoreable and must not sit in the corpus every published rate is computed over. A command that changed nothing records nothing. | `tests/lifecycle-skills.test.sh` |
+
+### R49 was the missing half of R33, and three commands were in the gap
+
+R33 says every decision must record what priest decided. Nothing said the
+converse — that everything *else* must stay out — and three commands filled the
+silence. `bin/priest-amend`, `bin/priest-withhold` and `bin/priest-reconcile`
+each appended to `decisions.jsonl` under a `surface` value that is not in
+`lib/schema/decisions.schema.json`'s enum: `state-amendment`,
+`withhold-directive`, `reconciliation`. None was in `classify.jq`, none in
+`tests/classify.test.sh`, so all three steps of the procedure CLAUDE.md states
+for adding a surface class were skipped three times.
+
+The cost is not tidiness. `bin/priest-shadow --stats` counts distinct surfaces,
+and Step 1's exit criterion is **≥20 decisions across ≥3 surface classes** —
+the gate that decides whether priest may progress beyond shadow mode at all.
+Demonstrated on a scratch log: a single `state-amendment` row was counted toward
+`surface classes: 3` with no warning. Operator actions could open the gate that
+their own existence gives no evidence for.
+
+`bin/priest-reconcile` was the sharp case. Its body said *"For now, this is a
+skeleton demonstrating the structure"*, and it wrote `outcome: "park"`,
+`confidence: 1.0`, `evidence: "Corrupted state reverted"` for a revert with no
+implementation behind it. A command that does nothing is harmless; one that does
+nothing and files a report is worse than absent, because the report is
+indistinguishable from a real one. It now refuses and writes nothing — including
+under `--dry-run`, which used to print the three steps it *would* take and say
+"To actually reconcile, run without --dry-run", advertising a capability that
+does not exist. There are no per-gate `STATE.json` snapshots to revert to:
+`bin/priest-decide` writes `snapshots/<state_sig>` at the plan gate only, and
+those hold the decision's inputs, not run state. So the operation is
+unimplementable as designed, not merely unwritten.
+
+Operator actions now go to a fourth store, `operations.jsonl` under `repo_store`,
+with a closed `op` vocabulary (`lib/schema/operations.schema.json`). It is
+gitignored and there is deliberately no telemetry path for it — `bin/priest-send`
+reads the decisions log, the run envelopes and the issue feed, and a guard
+asserts it never learns to read this one. The separation argument is the one
+`final-review.jsonl` and `retro.jsonl` each already make for themselves; this is
+the case that had been getting it wrong.
+
+**What made all three invisible is worth more than the fix.**
+`tests/lifecycle-skills.test.sh` covered every one of these commands and asserted
+two things each: the file is executable, and `--help` exits 0. Both passed
+throughout. The guards that replaced them are static sweeps over `bin/`, and each
+**self-checks its own extraction first** — the rule `tests/void-floor.test.sh`
+states outright, that a drift test whose pattern has stopped matching compares
+empty against empty and reports agreement it never checked. Every guard was then
+mutation-tested: the violation was reintroduced and the guard confirmed to fail,
+including a renamed-variable evasion of the `STATE.json` sweep, because a guard
+keyed to one variable name is evadable by renaming it.
 
 R33 is the rule the whole calibration argument rests on, and it was **specified
 and unimplemented**. DESIGN §5 has said "before escalating, log what priest
