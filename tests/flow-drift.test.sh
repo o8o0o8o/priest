@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# flow-drift.test.sh — docs/FLOW.md's surface → route table must equal the
+# classifier's, and its surface vocabulary must equal the schema's enum.
+#
+# FLOW.md is a map of a flow that already lives in four places, and the previous
+# standalone flow doc was removed from this repo precisely because it copied
+# tables nothing held up. This test is the condition under which the copy is
+# allowed to exist: a copy with a test on it is a cache, a copy without one is
+# drift waiting to happen.
+#
+# SELF-CHECK FIRST. Every extraction is asserted non-empty before it is compared,
+# following tests/void-floor.test.sh and tests/settings-drift.test.sh: a drift
+# test whose extraction has stopped matching compares empty against empty and
+# reports agreement it never checked.
+#
+# Usage: bash tests/flow-drift.test.sh
+
+set -uo pipefail
+
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+DOC="$REPO/docs/FLOW.md"
+CLS="$REPO/adapters/crusher/classify.jq"
+SCHEMA="$REPO/lib/schema/decisions.schema.json"
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+
+pass=0; fail=0
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+
+for f in "$DOC" "$CLS" "$SCHEMA"; do
+  [ -f "$f" ] || { bad "missing file: $f"; printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1; }
+done
+
+# --- extraction 1: the classifier (source of truth for the routes) ---------
+# Every out("<surface>"; "<outcome>"; …) call, as one "surface route" line.
+grep -oE 'out\("[a-z0-9-]+"; *"[a-z]+"' "$CLS" \
+  | sed 's/out("//; s/"; *"/ /; s/"$//' | sort -u > "$TMP/cls.routes"
+
+# --- extraction 2: FLOW.md's surface → route table ------------------------
+# Rows of the "## Surface → route" table only: | `surface` | `route` | why |
+sed -n '/^## Surface → route/,/^---$/p' "$DOC" \
+  | grep -oE '^\| `[a-z0-9-]+` \| `[a-z]+` \|' \
+  | tr -d '|`' | awk '{print $1, $2}' | sort -u > "$TMP/doc.routes"
+
+# --- extraction 3: the shared surface vocabulary --------------------------
+jq -r '.properties.surface.enum[]' "$SCHEMA" | sort -u > "$TMP/enum.surfaces"
+
+# --- self-check: nothing empty -------------------------------------------
+for e in cls.routes doc.routes enum.surfaces; do
+  if [ -s "$TMP/$e" ]; then
+    ok "extraction non-empty: $e ($(wc -l < "$TMP/$e" | tr -d ' ') lines)"
+  else
+    bad "extraction EMPTY: $e — the pattern has stopped matching; fix the test, not the doc"
+  fi
+done
+if [ ! -s "$TMP/cls.routes" ] || [ ! -s "$TMP/doc.routes" ] || [ ! -s "$TMP/enum.surfaces" ]; then
+  printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+
+# --- check 1: the doc's table equals the classifier's routes --------------
+if diff -u "$TMP/cls.routes" "$TMP/doc.routes" > "$TMP/routes.diff"; then
+  ok "docs/FLOW.md surface → route table matches adapters/crusher/classify.jq"
+else
+  bad "surface → route table has drifted from the classifier:"
+  sed 's/^/       /' "$TMP/routes.diff"
+  printf '       (- classifier, + FLOW.md. The classifier wins.)\n'
+fi
+
+# --- check 2: every surface the doc names is in the shared vocabulary -----
+awk '{print $1}' "$TMP/doc.routes" | sort -u > "$TMP/doc.surfaces"
+if unknown="$(comm -23 "$TMP/doc.surfaces" "$TMP/enum.surfaces")" && [ -z "$unknown" ]; then
+  ok "every surface named in FLOW.md is in decisions.schema.json's enum"
+else
+  bad "FLOW.md names surfaces outside the schema enum: $(echo "$unknown" | tr '\n' ' ')"
+fi
+
+# --- check 3: every enum surface is accounted for -------------------------
+# The table carries the classifier's verdicts; `unparseable` is written by
+# priest-shadow instead, and FLOW.md must say so in prose rather than drop it.
+missing="$(comm -13 "$TMP/doc.surfaces" "$TMP/enum.surfaces")"
+undocumented=""
+for s in $missing; do
+  grep -q "\`$s\`" "$DOC" || undocumented="$undocumented $s"
+done
+if [ -z "$undocumented" ]; then
+  ok "every enum surface is either in the table or named in FLOW.md's prose"
+else
+  bad "enum surfaces absent from FLOW.md entirely:$undocumented"
+fi
+
+# --- check 4: FLOW.md publishes no rate, baseline or n --------------------
+# The constraint that makes a fifth rendering of the flow safe. A bare `n=`, a
+# percentage, or an `x/y` fraction means a published number has been copied here
+# out of the doc that owns it, where no test can hold it.
+if nums="$(grep -nE '[0-9]+ ?% |[0-9]+/[0-9]+ (of|runs|measurable)|\bn=[0-9]+' "$DOC")"; then
+  bad "FLOW.md appears to publish a rate or baseline — those belong in their owner doc:"
+  printf '%s\n' "$nums" | sed 's/^/       /'
+else
+  ok "FLOW.md publishes no rate, baseline or n"
+fi
+
+# --- check 5: it names its authorities ------------------------------------
+missing_auth=""
+for a in DESIGN.md RULES.md USE-CASES.md classify.jq SKILL.md; do
+  grep -q "$a" "$DOC" || missing_auth="$missing_auth $a"
+done
+if [ -z "$missing_auth" ]; then
+  ok "FLOW.md points at every authority it defers to"
+else
+  bad "FLOW.md does not name:$missing_auth"
+fi
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1

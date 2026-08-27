@@ -69,10 +69,15 @@ Read it when a detector's silence needs to be told apart from a clean run.
 
 [`docs/COST.md`](docs/COST.md) is read on demand too, and is a **reading rather than a rule** — where a run's time and tokens went, and which of that was avoidable. Its own first section forbids using it as a quality signal: `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` for that, and cost is not value. Read it when the question is *what to spend less on*, never when the question is *whether the work was good*. Its load-bearing finding is that subagent spend (≈911k tokens over 14 spawns on the run that produced it) is larger than the main loop's own figure and appears in no `actuals` field, so counting only `actuals` reads a run as cheaper than it was.
 
-Six documents are **not** in any list above and are reachable only from here.
+Seven documents are **not** in any list above and are reachable only from here.
 They are excluded from session-start loading on purpose, but the exclusion was
 turning into invisibility:
 
+- [`docs/FLOW.md`](docs/FLOW.md) — the whole flow in one place: every phase,
+  branch, store and human yield, from `/priest <task>` to the report. It is the
+  orientation doc, and it defers to the four authorities named below on every
+  point of conflict. Read it first if you have never driven a run; read the
+  authority instead if you are changing one.
 - [`docs/PIPELINE.md`](docs/PIPELINE.md) — the stage-vs-adapter split. Read it
   before adding anything to `adapters/`, because which of the two contracts a
   thing owes is the decision that is expensive to get wrong.
@@ -93,11 +98,21 @@ turning into invisibility:
   `bin/priest-config` is the *only* place a default may be declared and
   `tests/settings-drift.test.sh` binds it to the doc and to the call sites.
 
-There is no fourth rendering of the phase flow, and there should not be. The
-phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
-rules in `RULES.md`, the baselines in `USE-CASES.md`. A standalone workflow
-diagram was tried and removed: it restated all four, which put a second copy of
-every published rate somewhere no test could hold it.
+The phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
+rules in `RULES.md`, the baselines in `USE-CASES.md`. **Those four are the
+authorities and a rendering of the flow is never one of them.** A standalone
+workflow diagram was tried and removed once already: it restated all four, which
+put a second copy of every published rate somewhere no test could hold it.
+
+`docs/FLOW.md` is the second attempt, and it exists under the three constraints
+that killed the first: it publishes **no** rate, baseline, threshold or n — it
+names the command that prints each instead; it restates **no** rule, only
+references one; and the single table it does copy out of code, surface → route, is
+bound to `classify.jq` and to `decisions.schema.json`'s enum by
+`tests/flow-drift.test.sh`, which asserts its own extractions non-empty first and
+fails on a drift in either direction. Adding a number or a paraphrased rule to
+that file is the design smell here — the test fails on the number, and nothing but
+review catches the paraphrase.
 
 Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
 
