@@ -3,6 +3,6 @@
   "upstream_commit": "4715760",
   "forked": true,
   "vendored_from": "a sibling checkout, since renamed away",
-  "tree_sha": "2ba6239fb762bf86",
+  "tree_sha": "172deabfbcf984ff",
   "note": "FORK, not a verbatim vendoring. Renamed wholesale from the deprecated plugins name to crusher, so upstream no longer describes these bytes. upstream_version/upstream_commit record ANCESTRY only: what this was forked from, never what it currently is. tree_sha covers plugins/crusher minus this file and goes stale on any further edit, which is the point."
 }
