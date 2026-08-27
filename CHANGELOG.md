@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.18.0] — 2026-08-27
+
+### Added
+- `bin/priest-send` is **anonymous by default**, at the send boundary only. `repo` and `run` leave as salted-HMAC pseudonyms (`repo-<12 hex>` / `run-<12 hex>`, salt at `~/.claude/priest/telemetry-salt`, 0600, generated once, never sent); `title` and `state_path` are dropped; `evidence.pr_url` is redacted in place. `decisions.jsonl` on disk stays identified, because a human reviewing a label needs to know which run a reading came from
+- No published reading changes, and that is the property under test rather than under discussion: the pseudonyms are deterministic, so `(project, repo, run, state_sig)` still upserts and a label posted days later still lands on its own row. `tests/send.test.sh` asserts collision-freedom against the identified payload and stability across two sends — an anonymisation that broke identity would not drop a column, it would send every future label to the wrong row
+- `--identified` opts out, for a dashboard on localhost. A flag rather than a setting: the anonymous path is the one you get by not thinking about it
+
+### Changed
+- Human free text is **kept** on purpose — `reason`, `human_reason`, the G7 summary, the retrospective's cause. It is the only record of *why* a human disagreed, which is the calibration signal itself (**R28**). Pseudonymised is not publishable, so there is still no default endpoint and no bundled token
+- `CLAUDE.md` now states that priest's telemetry shares no route, table or page with the plugin's own run telemetry, and that the two rows for one supervised run **cannot** be joined: the plugin's payload carries no branch, and adding a field to the plugin "for the dispatcher" is the design smell this repo is built to avoid
+
+### Fixed
+- `priest_plugin_root` globbed one level too shallow for the layout a real machine has. An installed plugin lives at `<marketplaces|cache>/<marketplace>/<plugin>/<version>/`, so every candidate failed the probe while the enumerator sat at `cache/crusher-plugin/crusher/0.41.0/hooks/`, and every command needing the enumerator died on a machine with a working install. The shallow probes are kept — a flat layout is still legal and is what the existing fixtures resolve through. `PRIEST_PLUGIN_ROOT` stays a pin and not a hint, so a wrong pin is reported rather than silently overruled. Held by `tests/plugin-root.test.sh`
+
 ## [0.17.3] — 2026-08-27
 
 ### Removed
