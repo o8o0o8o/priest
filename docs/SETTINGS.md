@@ -67,6 +67,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `n_floor` | _free-form_ | `5` | Minimum sample size before priest-estimator reports a rate. |
 | `rework_max_files` | _free-form_ | `60` | Cap on files inspected per run by priest-rework. |
 | `version_cache` | _free-form_ | `(claude)/priest/version-check` | The 24h version-check throttle cache. |
+| `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
 | `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
 | `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
@@ -120,19 +121,55 @@ absence is a design commitment (Non-negotiables #1 and #2), and
 
 ## When priest asks you something
 
-Four keys control *when* a question reaches you, with one shared vocabulary:
+Five keys control *when* a question reaches you, with one shared vocabulary:
 
 | Value | Behaviour |
 |---|---|
 | `ask` | asked once, up front, before implementation begins |
 | `per-run` | asked at its natural point during or after the run |
-| a standing answer (`on`/`off`/`always`/`never`/…) | never asked |
+| a standing answer (`on`/`off`/`always`/`never`/`background`/…) | never asked |
 
-Those keys are `lurker`, `ripper`, `send` and `apply_suggestions`.
+Those keys are `lurker`, `ripper`, `send`, `apply_suggestions` and `auto_update`.
 
 `apply_suggestions` deliberately has **no** `always`: without an explicit yes,
 priest applies nothing (GOALS L5), and a standing "always apply" is that yes
 pre-given.
+
+### `auto_update`, and why a default of `background` is not a trigger
+
+`auto_update` is the one key in that list whose default is *act*, not *ask*. It
+answers a question that reaches you today and that nobody has ever answered
+differently: an update exists, apply it.
+
+| Value | Behaviour |
+|---|---|
+| `background` (default) | apply it, say so in one line, ask nothing |
+| `ask` | put it in the Phase 0b prompt with everything else |
+| `never` | do nothing; `priest-update` by hand is still there |
+
+**It does not change when priest looks, and it cannot.** priest ships no hook, no
+cron entry and no launch agent (`CLAUDE.md`, enforced by
+`tests/no-silent-invocation.test.sh`), so the only moment an update can be found
+is `/priest` Phase 0 — a moment a human created by typing the command. `background`
+therefore means *the next time you run me*, and never *on its own*. There is still
+no background check; what is now in the background is the **answer**, not the look.
+
+That distinction is the whole safety argument, so it is worth stating the shape of
+what `background` may do: it fast-forwards a **managed** clone to a release **tag**,
+refuses a dirty tree, and is silent when there is nothing to do or the network is
+unreachable. In a dev checkout it does nothing at all — a working tree is updated
+with `git` by the person who owns it.
+
+`priest-update --auto` is where this is implemented, and its exit codes are part of
+the contract: `0` handled, `3` "an update exists and the setting says ask".
+
+**It shares `version_cache` with `priest-check-version` rather than keeping a
+second one.** A default of `background` would otherwise put a network fetch in
+front of every run, including every run made offline. When that 24h cache names
+nothing newer than the installed version there is no fetch at all; when it is
+missing or stale, `--auto` does the bounded fetch itself and writes what it
+learned back, so the two commands cannot end up disagreeing about which release
+is newest.
 
 ## Install-time variables
 

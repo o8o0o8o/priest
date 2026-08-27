@@ -9,10 +9,36 @@
 # Updates to the newest release TAG, not to the tip of the default branch. A tag is
 # a thing somebody decided to ship; `main` is whatever was pushed last.
 #
+# --auto IS NOT A TRIGGER, AND THIS IS THE WHOLE OF IT. priest still has nothing
+# that fires on its own: `--auto` runs from /priest Phase 0 — which a human typed —
+# and from nowhere else. It registers no hook, no cron entry and no launch agent.
+# What the `auto_update` setting changes is whether you are ASKED before an
+# already-found update is applied; it does not and cannot change WHEN priest looks.
+# That is the same argument bin/priest-check-version makes, and
+# tests/no-silent-invocation.test.sh holds both to it.
+#
+# In --auto, NOTHING may disturb the run that called us. Every condition that dies
+# on the interactive path — no git, a dev checkout, an unreachable remote, no tags —
+# becomes exit 0 and silence. Three exceptions get one line each, because they are
+# standing states someone has to clear and silence would hide them forever: a dirty
+# managed clone, a failed checkout, and a failed re-link.
+#
 # Usage:
 #   priest-update              update to the newest release
 #   priest-update --check      report what would happen; change nothing
 #   priest-update --to <ver>   pin to a specific release (e.g. 0.1.0)
+#   priest-update --auto       apply / ask / do nothing, per the `auto_update` setting
+#   priest-update --auto --repo <dir>   …resolving that setting for one clone
+#
+# --repo scopes the SETTING LOOKUP, not the effect: the install it updates is the
+# single global one either way. It is also not validated — a path that is not a
+# directory falls through to the global value rather than failing, because --auto
+# runs at Phase 0 and a command that died there would gate the run it must never
+# gate. That is the one place this diverges from priest-config, which does refuse.
+#
+# --auto exit codes: 0 = handled (applied, or nothing to do); 3 = an update exists
+# and `auto_update` is `ask`, so the caller should put it to the human. 3 is not a
+# failure and must never gate a run.
 
 set -uo pipefail
 
@@ -29,24 +55,68 @@ HERE="$(priest_self)"
 ROOT="$(cd -P "$HERE/.." && pwd)"
 MANAGED="${PRIEST_SRC_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src}"
 
+# Sourced defensively. If the lib will not load, --auto does NOTHING: the fallback
+# is deliberately `never` rather than the built-in `background`, because an install
+# too broken to read its own settings is the last one that should be rewriting
+# itself unattended.
+# shellcheck source=../lib/priest-lib.sh
+. "$ROOT/lib/priest-lib.sh" 2>/dev/null || true
+
+command -v priest_setting >/dev/null 2>&1 || priest_setting() {
+  case "${1:-}" in auto_update) printf 'never' ;; *) printf '%s' "${2:-}" ;; esac
+}
+
 die() { printf 'priest-update: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 
-CHECK=0; TARGET=""
+CHECK=0; TARGET=""; AUTO=0; REPO=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK=1 ;;
+    --auto)  AUTO=1 ;;
+    --repo)  shift; REPO="${1:-}"; [ -n "$REPO" ] || die "--repo needs a directory" ;;
     --to) shift; TARGET="${1:-}"; [ -n "$TARGET" ] || die "--to needs a version" ;;
-    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
   shift
 done
 
-command -v git >/dev/null 2>&1 || die "git is required"
+# A caller bug, not a runtime condition, so these DO exit non-zero: --auto decides
+# for itself what to do and to which release, and combining it with either flag
+# means the caller believes something that is not true.
+if [ "$AUTO" -eq 1 ] && [ "$CHECK" -eq 1 ]; then die "--auto and --check are mutually exclusive"; fi
+if [ "$AUTO" -eq 1 ] && [ -n "$TARGET" ]; then die "--auto updates to the newest release; it takes no --to"; fi
+if [ "$AUTO" -eq 0 ] && [ -n "$REPO" ]; then die "--repo only means anything with --auto (it scopes the auto_update lookup)"; fi
+
+# --- --auto: resolve the setting before touching anything -------------------
+MODE=""
+if [ "$AUTO" -eq 1 ]; then
+  MODE="$(priest_setting auto_update background "$REPO")"
+  case "$MODE" in
+    never)          exit 0 ;;
+    background|ask) ;;
+    # Fail closed. priest-config validates on write, but an env var or a
+    # hand-edited config file can carry anything, and an unreadable value is not
+    # a licence to act. Said out loud rather than swallowed — a silent no-op on a
+    # typo is indistinguishable from the feature not working.
+    *) say "priest-update: unrecognised auto_update value '$MODE' — doing nothing (allowed: background, ask, never)."
+       exit 0 ;;
+  esac
+fi
+
+if ! command -v git >/dev/null 2>&1; then
+  [ "$AUTO" -eq 1 ] && exit 0
+  die "git is required"
+fi
 
 # Refuse to touch anything that is not the managed clone.
 if [ "$ROOT" != "$MANAGED" ]; then
+  # A dev checkout is updated with git by the person who owns it. Under --auto
+  # that is not a problem to report, it is simply not our business — and saying
+  # so every run would put a notice in front of the one user guaranteed not to
+  # want it.
+  [ "$AUTO" -eq 1 ] && exit 0
   say "This is a dev checkout, not the managed clone:"
   say "  running from : $ROOT"
   say "  managed clone: $MANAGED"
@@ -56,24 +126,156 @@ if [ "$ROOT" != "$MANAGED" ]; then
   exit 1
 fi
 
-[ -d "$ROOT/.git" ] || die "$ROOT is not a git clone — reinstall with install.sh --from-remote"
+if [ ! -d "$ROOT/.git" ]; then
+  [ "$AUTO" -eq 1 ] && exit 0
+  die "$ROOT is not a git clone — reinstall with install.sh --from-remote"
+fi
 
 LOCAL="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || echo unknown)"
 
 # Dirty clone: something edited the install in place. Stop rather than clobber it.
-if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+# The --auto path has its own copy of this guard, sited differently — see below.
+if [ "$AUTO" -eq 0 ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
   say "The managed clone has local modifications:"
   git -C "$ROOT" status --short | sed 's/^/  /'
   say ""
   die "refusing to update over them — revert, or reinstall with install.sh --from-remote"
 fi
 
+newest_tag() { git -C "$ROOT" tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1; }
+
+# Is $1 newer than the installed version? Version-sorted, so 0.10.0 beats 0.9.0.
+is_newer() { [ "$(printf '%s\n%s\n' "$LOCAL" "$1" | sort -V | tail -1)" != "$LOCAL" ]; }
+
+# checkout + re-link. Shared, because the two callers differ only in what they
+# print, and a second copy of "how a release is applied" is the kind of drift this
+# repo keeps tests for. Returns 1 on a failed checkout, 2 on a failed re-link.
+apply_release() { # <version>
+  git -C "$ROOT" -c advice.detachedHead=false checkout --quiet "refs/tags/v$1" 2>/dev/null || return 1
+  # A new release may add commands, and a command with no symlink is a feature
+  # that silently does not exist. install.sh also re-runs the classifier and poller
+  # suites, so a release that cannot be trusted on this machine says so here rather
+  # than at the first classification. Idempotent.
+  if [ -x "$ROOT/install.sh" ]; then bash "$ROOT/install.sh" >/dev/null 2>&1 || return 2; fi
+  return 0
+}
+
+# Under --auto the fetch is bounded by hand: macOS ships no `timeout`, and a hung
+# network call at Phase 0 would delay the run this setting exists to keep quiet.
+# Same watchdog bin/priest-check-version uses, for the same reason.
+#
+# BOTH BACKGROUND JOBS REDIRECT THEIR OWN STDOUT, and that is not tidiness. A
+# caller capturing this command in `$( )` reads the pipe until every process
+# holding its write end has exited — and killing the watchdog SUBSHELL orphans its
+# `sleep`, which goes on holding that pipe. The capture then blocks for the full
+# timeout on a fetch that finished in milliseconds. Caught by
+# tests/auto-update.test.sh taking 120s to report 45 passes.
+auto_fetch() {
+  local f d rc
+  (
+    GIT_TERMINAL_PROMPT=0 \
+    GIT_SSH_COMMAND="ssh -o ConnectTimeout=3 -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
+    git -C "$ROOT" fetch --tags --quiet origin
+  ) >/dev/null 2>&1 </dev/null & f=$!
+  ( sleep 20; kill -TERM "$f" 2>/dev/null ) >/dev/null 2>&1 </dev/null & d=$!
+  wait "$f" 2>/dev/null; rc=$?
+  kill -TERM "$d" 2>/dev/null; wait "$d" 2>/dev/null
+  return "$rc"
+}
+
+NOW="$(date +%s 2>/dev/null || echo 0)"
+
+# ==========================================================================
+# --auto: self-contained, and it ends in an exit. Below this block is the
+# interactive path, unchanged.
+# ==========================================================================
+if [ "$AUTO" -eq 1 ]; then
+  # THE THROTTLE, AND WHY IT IS THE SHARED CACHE RATHER THAN A NEW ONE.
+  # `priest-check-version` runs one line earlier in /priest Phase 0 and caches the
+  # newest remote release for 24h. Reading that same file is what lets --auto answer
+  # from knowledge it already has instead of putting a fetch in front of every run.
+  #
+  # Resolved WITHOUT $REPO, deliberately, because check-version resolves it without
+  # one. A repo-scoped `version_cache` would otherwise hand the two commands
+  # different files, and the shared-cache claim would be false in exactly the setup
+  # that took the trouble to configure it.
+  CACHE="$(priest_setting version_cache "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/version-check")"
+  cached=""; stamp=0
+  if [ -z "${PRIEST_SKIP_THROTTLE:-}" ] && [ -f "$CACHE" ]; then
+    stamp="$(sed -n '1p' "$CACHE" 2>/dev/null)"
+    cached="$(sed -n '2p' "$CACHE" 2>/dev/null)"
+    case "$stamp" in ''|*[!0-9]*) stamp=0 ;; esac
+  fi
+
+  # THE NETWORK IS TOUCHED ONLY WHEN WE ARE ABOUT TO APPLY. That is the whole
+  # ordering, and getting it wrong is not a performance detail. The earlier version
+  # fetched whenever the cache said a release existed — so `ask`, and a dirty clone,
+  # which by definition never apply, went to the network on every single run and
+  # then, when the fetch failed, SILENTLY DROPPED an update they already knew about.
+  # A user on `ask` got no prompt at all while offline. Both paths below answer from
+  # the cache and never fetch.
+  FETCHED=0
+  if [ -n "$cached" ] && [ "$NOW" -gt 0 ] && [ $((NOW - stamp)) -lt 86400 ]; then
+    REMOTE="$cached"
+  else
+    auto_fetch || exit 0
+    FETCHED=1
+    REMOTE="$(newest_tag)"
+    [ -n "$REMOTE" ] || exit 0
+    [ "$NOW" -gt 0 ] && { mkdir -p "$(dirname "$CACHE")" 2>/dev/null \
+      && printf '%s\n%s\n' "$NOW" "$REMOTE" > "$CACHE" 2>/dev/null || true; }
+  fi
+  is_newer "$REMOTE" || exit 0
+
+  # `ask` hands the decision back. Exit 3, not 1: the caller is meant to put this to
+  # a human, and a code that means "failed" would make a healthy state look broken.
+  # Answered from the cache, so being offline costs the user nothing here.
+  if [ "$MODE" = "ask" ]; then
+    say "priest $LOCAL → $REMOTE available (auto_update=ask)."
+    exit 3
+  fi
+
+  # The --auto half of the dirty-clone guard, sited HERE rather than up top. Checked
+  # before the throttle it fired on every run whether or not a release existed — two
+  # lines at every Phase 0, forever, announcing an update had been "skipped" when
+  # there was none to skip. Noise that was also false.
+  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+    say "priest $LOCAL → $REMOTE available, but the managed clone has local modifications — not applied."
+    say "  clear them, or reinstall with install.sh --from-remote."
+    exit 0
+  fi
+
+  # Now, and only now, the tag objects are genuinely needed locally.
+  if [ "$FETCHED" -eq 0 ]; then
+    auto_fetch || exit 0
+    REMOTE="$(newest_tag)"
+    [ -n "$REMOTE" ] || exit 0
+    [ "$NOW" -gt 0 ] && { mkdir -p "$(dirname "$CACHE")" 2>/dev/null \
+      && printf '%s\n%s\n' "$NOW" "$REMOTE" > "$CACHE" 2>/dev/null || true; }
+    # Re-checked against what the remote actually has: the cache is up to 24h old,
+    # and applying a release on its say-so alone would act on a stale claim.
+    is_newer "$REMOTE" || exit 0
+  fi
+  git -C "$ROOT" rev-parse -q --verify "refs/tags/v$REMOTE" >/dev/null 2>&1 || exit 0
+
+  apply_release "$REMOTE"
+  case $? in
+    1) say "priest-update: checkout of v$REMOTE failed — auto-update skipped, the install is unchanged." ;;
+    2) say "priest updated $LOCAL → $(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null), but re-linking FAILED — run install.sh and read its output." ;;
+    *) say "priest updated $LOCAL → $(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null) (auto_update=background)." ;;
+  esac
+  exit 0
+fi
+
+# ==========================================================================
+# The interactive path.
+# ==========================================================================
 GIT_TERMINAL_PROMPT=0 git -C "$ROOT" fetch --tags --quiet origin 2>/dev/null \
   || die "could not fetch from origin (offline, or no access)"
 
 if [ -n "$TARGET" ]; then WANT="$TARGET"
 else
-  WANT="$(git -C "$ROOT" tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
+  WANT="$(newest_tag)"
   [ -n "$WANT" ] || die "no release tags on origin yet — nothing to update to"
 fi
 git -C "$ROOT" rev-parse -q --verify "refs/tags/v$WANT" >/dev/null 2>&1 \
@@ -101,7 +303,9 @@ NEW="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || echo unknown)"
 say "  now at $NEW"
 
 # The commands are symlinks into this clone, so they are already updated. A NEW
-# command, though, has no symlink yet — so re-link, which is idempotent.
+# command, though, has no symlink yet — so re-link, which is idempotent. Shown in
+# full here rather than through apply_release(): interactively the installer's own
+# ok/warn/ERROR lines are the useful output, and --auto has nowhere to put them.
 if [ -x "$ROOT/install.sh" ]; then
   say ""
   say "Re-linking (a new release may add commands):"

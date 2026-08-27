@@ -64,6 +64,7 @@ ROOT="$(cd -P "$HERE/.." 2>/dev/null && pwd)" || exit 0
 # unreadable lib must therefore cost the config lookup, not the exit code.
 # shellcheck source=../lib/priest-lib.sh
 . "$ROOT/lib/priest-lib.sh" 2>/dev/null || true
+
 command -v priest_setting >/dev/null 2>&1 || priest_setting() { printf '%s' "${2:-}"; }
 
 LOCAL="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || true)"
@@ -88,8 +89,12 @@ remote_version() {
     GIT_TERMINAL_PROMPT=0 \
     GIT_SSH_COMMAND="ssh -o ConnectTimeout=3 -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
     git -C "$ROOT" ls-remote --tags --refs origin > "$out" 2>/dev/null
-  ) & local fetch=$!
-  ( sleep 6; kill -TERM "$fetch" 2>/dev/null ) & local dog=$!
+  ) >/dev/null 2>&1 </dev/null & local fetch=$!
+  # Redirected, and not for tidiness: a caller capturing this command in `$( )`
+  # reads until every holder of the pipe's write end exits, and killing the
+  # watchdog subshell orphans its `sleep`, which keeps holding it. The capture
+  # would then block the full 6s on a fetch that already returned.
+  ( sleep 6; kill -TERM "$fetch" 2>/dev/null ) >/dev/null 2>&1 </dev/null & local dog=$!
   wait "$fetch" 2>/dev/null
   kill -TERM "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
 

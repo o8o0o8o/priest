@@ -164,6 +164,39 @@ if [ -f "$REPO/bin/priest-check-version" ]; then
   else bad "priest-check-version exited non-zero — it can abort a caller"; fi
 fi
 
+# --- 4c. auto-update must not become a trigger either ---------------------
+# `auto_update` defaults to `background`, which is the closest thing in this repo
+# to a tool acting on its own — so it is the thing most worth pinning down. The
+# setting governs whether the user is ASKED about an update already found at
+# /priest Phase 0. It must not, and does not, govern WHEN priest looks: there is
+# no poller to schedule, and this asserts nobody adds one to carry it.
+if [ -f "$REPO/bin/priest-update" ]; then
+  hits="$(grep -vE '^[[:space:]]*#' "$REPO/bin/priest-update" \
+          | grep -nE 'SessionStart|crontab|launchctl|LaunchAgents|hooks\.json' || true)"
+  if [ -z "$hits" ]; then ok "priest-update registers no trigger, --auto included"
+  else bad "priest-update references an auto-run surface: $hits"; fi
+
+  # --auto is invoked from Phase 0 of a run it must never break. Unreachable
+  # remote, no git clone, nothing configured: still exit 0.
+  ( PRIEST_AUTO_UPDATE=background PRIEST_SRC_DIR="$(mktemp -d)" \
+    bash "$REPO/bin/priest-update" --auto >/dev/null 2>&1 )
+  if [ $? -eq 0 ]; then ok "priest-update --auto exits 0 when there is nothing it may touch"
+  else bad "priest-update --auto exited non-zero — it can abort a run at Phase 0"; fi
+
+  # And the fail-closed direction: `never` must be a real off switch, not a slower
+  # default. PRIEST_SRC_DIR is pointed AT this checkout so the dev-checkout branch
+  # cannot be what produces the 0 — without it this passes whether `never` works or
+  # not, which is the vacuous-assertion trap the rest of this file is built around.
+  ( PRIEST_AUTO_UPDATE=never PRIEST_SRC_DIR="$REPO" \
+    bash "$REPO/bin/priest-update" --auto >/dev/null 2>&1 )
+  if [ $? -eq 0 ]; then ok "priest-update --auto honours 'never' on a clone it COULD have touched"
+  else bad "auto_update=never exited non-zero"; fi
+  # …and proves it by not having moved this checkout off its own HEAD.
+  if [ "$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)" != "HEAD" ]; then
+    ok "auto_update=never left the checkout on its branch, not on a detached tag"
+  else bad "the checkout is detached — something walked it to a release tag"; fi
+fi
+
 # --- 5. the one plugin script it may execute ------------------------------
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
 expected='bash "$plugin/hooks/crusher-resume-list.sh"'

@@ -72,11 +72,12 @@ Default adapter: **`crusher`**. If the user names another, use it. If the named
 adapter has no directory *under `$PRIEST_HOME`*, say so and stop — do not improvise
 a plugin's interface.
 
-Then three checks, once, before starting:
+Then four checks, once, before starting:
 
 ```bash
 priest-pending --repo <clone>             # is anything already blocked on the user?
 priest-check-version                      # is a newer priest release out?
+priest-update --auto --repo <clone>       # …and what the user standing-answered about it
 priest-contract-drift --loaded "<dir>"    # is the adapter's contract still accurate?
 ```
 
@@ -155,6 +156,38 @@ here rather than from a background hook because it ships no hooks at all (GOALS 
 a tool whose claim is "runs only when you invoke it" must not install a trigger just
 to announce its own updates.
 
+**What happens to a found update is the `auto_update` setting, and it defaults to
+applying it without asking.** `priest-update --auto` reads that key and acts:
+
+| `auto_update` | Phase 0 does |
+|---|---|
+| `background` (default) | applies it, prints one line, asks nothing. Exit 0. |
+| `ask` | prints the two versions and exits **3** — carry it into Phase 0b. |
+| `never` | nothing, silently. Exit 0. |
+
+**Exit 3 here is not a failure and never gates the run** — it is the one `--auto`
+path that hands a decision back, and the only one that reaches the user. Every
+other condition — a dev checkout, an unreachable remote, no new release, a dirty
+managed clone — is exit 0, and all but the dirty clone are silent. Report whatever
+line it printed; do not turn any of them into a question.
+
+This is the same argument the version check makes, one step further along: the
+setting changes whether you are **asked**, never **when priest looks**. There is
+still no poller, so `background` means *the next time a human runs `/priest`* and
+cannot mean anything else. Do not describe it to the user as an automatic or
+background update in the ambient sense — it is a standing answer to a question
+that only ever arises here.
+
+`--auto` costs nothing on an ordinary day: it reads the same 24h cache
+`priest-check-version` just wrote, and touches the network only when that cache
+already names a newer release. Run it *after* the version check, as above.
+
+**After a `background` update that changed the minor or major version, re-read
+`$PRIEST_HOME/skills/priest/SKILL.md` before Phase 1.** The prose you are running
+on was loaded from the old checkout while `bin/` is now the new one, and a release
+that moved the protocol would have you driving new commands from old instructions.
+A patch-level bump needs no re-read.
+
 Exit 3 means the contract has drifted from the plugin — either the resolved install or,
 with `--loaded`, the one actually running. A drifted contract means the classifier may
 be reading a field that moved, and a confidently-wrong classification is worse than
@@ -189,6 +222,7 @@ Include an item **only** if it is unresolved. Resolve each against
 |---|---|---|
 | Deal with the blocked run first? | `priest-pending` reported one | — (state, not a setting) |
 | Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
+| Apply the priest update? | `priest-update --auto` exited 3 (`auto_update` = `ask`) | `priest-config set auto_update background\|never` |
 | Run `lurker`? | `lurker` = `ask` and the user did not say | `priest-config set lurker on\|off` |
 | Which profile? | `lurker` is running and more than one profile exists | — |
 | Run `ripper`? | `ripper` = `ask` and the user did not say | `priest-config set ripper on\|off` |
@@ -218,8 +252,12 @@ priest-config set send always
 ```
 
 Then **wait**. A timeout is not consent (non-negotiable #5), and an unanswered
-prompt degrades to the conservative option: do not proceed on a drift, do not run
-a stage, do not push, do not send, apply nothing.
+prompt degrades to the conservative option: do not proceed on a drift, do not
+update, do not run a stage, do not push, do not send, apply nothing.
+
+A **yes** to the update item is applied with `priest-update` right there, before
+Phase 1 — the point of asking at Phase 0b is that nothing is in flight yet, and an
+install swapped mid-run is the hazard the re-read rule above exists for.
 
 ### What may never enter it
 

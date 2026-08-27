@@ -74,6 +74,7 @@ crash_stale_sec|*|600|Seconds of silence before an auto-continue run reads as cr
 n_floor|*|5|Minimum sample size before priest-estimator reports a rate.
 rework_max_files|*|60|Cap on files inspected per run by priest-rework.
 version_cache|*|(claude)/priest/version-check|The 24h version-check throttle cache.
+auto_update|background,ask,never|background|What /priest Phase 0 does with an update it has already found. It does NOT change when priest looks — priest still has no poller, so `background` means "the next time you run me", never "on its own".
 notify_cmd|*||Command that priest-pending --notify pipes its summary into.
 telemetry_endpoint|*||Telemetry ingest URL. https only, except http://localhost.
 telemetry_token|*||Telemetry bearer token.

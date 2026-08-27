@@ -333,9 +333,14 @@ bucket, an unresolved INCONCLUSIVE AC or a destructive-op confirmation, and
 `tests/one-prompt.test.sh` asserts each absence by name.
 
 **`/priest` asks its answerable questions once, in Phase 0b, and asks nothing when
-they are all configured.** The four ask-timing keys (`lurker`, `ripper`, `send`,
-`apply_suggestions`) share one vocabulary: `ask` puts an item in that prompt,
-`per-run` restores the old per-point timing, a standing answer removes it. What may
+they are all configured.** The five ask-timing keys (`lurker`, `ripper`, `send`,
+`apply_suggestions`, `auto_update`) share one vocabulary: `ask` puts an item in that
+prompt, `per-run` restores the old per-point timing, a standing answer removes it.
+`auto_update` is the only one whose standing answer is the DEFAULT and whose default
+acts (`background`) — it answers "a newer release exists, apply it", a question that
+has never been answered differently. It changes whether you are asked, never when
+priest looks: there is still no poller, so `background` means the next time a human
+runs `/priest`. What may
 *not* enter the prompt is the list of things that do not exist before the run does —
 the split, the clarify bucket, any escalation, the merge gate. Consolidation was only
 defensible because those did not move.

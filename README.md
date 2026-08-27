@@ -38,8 +38,13 @@ bash tests/run-all.sh           # every suite + the contract drift check
 **It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 **Updates.** `priest-check-version` prints one line when a newer release exists and
-nothing otherwise; `priest-update` applies it. There is no background check — `priest`
-ships no hooks, so `/priest` checks once at Phase 0 and otherwise only when asked.
+nothing otherwise; `priest-update` applies it. **There is still no background
+check** — `priest` ships no hooks, so `/priest` looks once at Phase 0 and otherwise
+only when asked. What *is* answered in the background is the update itself:
+`auto_update` defaults to `background`, so a release found at Phase 0 is applied
+without a prompt. Set it to `ask` to be asked each time, or `never` to be left
+alone (`priest-config set auto_update never`). The setting changes whether you are
+asked, never when priest looks — `background` means *the next time you run it*.
 A release is an annotated `vX.Y.Z` tag, cut by `priest-release patch|minor|major`,
 which refuses to tag a tree whose suite fails.
 

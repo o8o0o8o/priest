@@ -284,8 +284,10 @@ say "The log lands in $SELF/decisions.jsonl (uncommitted, per DESIGN §5)."
 if [ -f "$SELF/VERSION" ]; then
   say ""
   say "Version $(tr -d ' \t\n\r' < "$SELF/VERSION") - check for updates with priest-check-version,"
-  say "apply them with priest-update. There is no background check: priest ships no"
-  say "hooks, so /priest checks once at Phase 0 and otherwise only when you ask."
+  say "apply them with priest-update. There is still no background check: priest ships"
+  say "no hooks, so /priest looks once at Phase 0 and otherwise only when you ask."
+  say "What it does with what it finds is auto_update, which defaults to applying it"
+  say "without asking. priest-config set auto_update ask|never changes that."
 fi
 [ -n "$drift_note" ] && say "NOTE: $drift_note"
 exit 0
