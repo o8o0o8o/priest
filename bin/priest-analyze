@@ -34,6 +34,7 @@ priest_trap_errors "$@"
 
 REPO_DIR=""; RUN=""; JSON=0
 LOG="$(priest_repo_root)/decisions.jsonl"
+ADAPTER="$(priest_setting adapter crusher)"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -61,10 +62,10 @@ priest_require jq
 # string from the array removes the second copy rather than re-syncing it.
 ADAPTER_DEFS=(gb_all gb_readable gb_broken gb_si_readable gb_si_unreadable
               cr_all cr_reopened cr_unreadable observations)
-ADAPTER_DIR="$(priest_adapter_module crusher observations "${ADAPTER_DEFS[@]}")" || case $? in
-  1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
-  2) priest_die "adapters/crusher/observations.jq is missing — this report cannot be assembled without it" ;;
-  3) priest_die "adapters/crusher/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L adapters/crusher/ 'include \"observations\"; [ $(IFS=,; printf '%s' "${ADAPTER_DEFS[*]}") ] | empty'" ;;
+ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" observations "${ADAPTER_DEFS[@]}")" || case $? in
+  1) priest_die "no adapter '$ADAPTER' — the directory adapters/$ADAPTER/ is missing (is this a complete checkout?)" ;;
+  2) priest_die "adapters/$ADAPTER/observations.jq is missing — this report cannot be assembled without it" ;;
+  3) priest_die "adapters/$ADAPTER/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L adapters/$ADAPTER/ 'include \"observations\"; [ $(IFS=,; printf '%s' "${ADAPTER_DEFS[*]}") ] | empty'" ;;
 esac
 
 RUNS="$(priest_enumerate_runs "$REPO_DIR")"
