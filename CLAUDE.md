@@ -8,6 +8,7 @@
 skills/priest/SKILL.md        the /priest protocol — plugin-neutral
 skills/lurker/SKILL.md        stage 1 — read-only context gathering
 skills/ripper/SKILL.md        stage 2 — decomposition, always a human gate
+skills/gleaner/SKILL.md       stage 3 — the issue report over a finished run
 adapters/<name>/ADAPTER.md    the five obligations an adapter owes priest
 adapters/<name>/classify.jq   that plugin's stop → route policy
 plugins/crusher/              the vendored workflow plugin (crusher, deprecated upstream)
@@ -17,13 +18,13 @@ lib/, bin/                    plugin-neutral helpers and read-only diagnostics
 **Adapters and stages are different contracts.** An adapter is a gated workflow
 priest supervises (five obligations, `ADAPTER.md`); a stage is a bounded producer
 that runs to completion and hands on a validated artifact (four obligations,
-[`docs/PIPELINE.md`](docs/PIPELINE.md)). `crusher` is the first, `lurker` and
-`ripper` the second. Giving a stage gates would manufacture yield points that
+[`docs/PIPELINE.md`](docs/PIPELINE.md)). `crusher` is the first, `lurker`,
+`ripper` and `gleaner` the second. Giving a stage gates would manufacture yield points that
 exist only so priest has somewhere to stand — and **no stage writes a
 `decisions.jsonl` row**, because a stage decides nothing in a human's place and
 rows that were never decisions inflate every agreement rate priest publishes.
 
-**Both stages are off by default.** `/priest <task>` with nothing requested goes
+**All three stages are off by default.** `/priest <task>` with nothing requested goes
 straight to the adapter. **Ripper's output is always a human gate, with no
 exception rule** — a bad split fails *green*, since each child then verifies
 itself against its own criteria while the whole is unfinished. `bin/priest-decompose`
@@ -154,6 +155,36 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
   because a narrated count is a different measurement (`RETROSPECTIVE.md` §7.1). Refuses a
   row with no cause (**R41**) and a context gap with no quoted finding (**R42**); the quote
   stays local and only the gap ids reach `priest-send`'s envelope.
+- `bin/priest-report` reads **every issue and insight one run recorded, as one row
+  per item** — and it exists because the envelope carried only tallies. `followups:
+  12`, `deferred_findings: 3`, `reopened_total: 5`, `assumptions: 8`, `flags_raised:
+  n` are five scalars, so a reader could learn how many issues a run produced and
+  nothing about what they said, while 423 parked followups sat in the corpus with 0
+  reads. The extraction is the adapter's (`adapters/crusher/findings.jq`), the
+  artifact is pinned by `lib/schema/report.schema.json`, and `skills/gleaner/` is
+  the stage that wraps and sends it. Measured: **641 rows over the 60-run corpus**,
+  all 60 artifacts valid.
+
+  Two properties are load-bearing rather than decorative. **`extracted` beside
+  `seen`, per source** — a feed that published only its rows would read as complete
+  coverage, and for `history[].result` it is 69 of 2675 by construction, because
+  that field is an OPEN vocabulary (260+ distinct values, three of which name a
+  finding). Enumerating it is the partial-enumeration defect `COST.md` §5 records,
+  so the rate is published instead (**R39**). And **`kind` is closed while
+  `subkind` is open** — the corpus refuted the open version: 14 producer strings
+  including `dispatcher-judgment-call-1/-2/-3` turned a 6-value axis into 24 with
+  12 singletons, so grouping produced a bucket per judgment call.
+
+  **The detector clauses now carry stable ids** (`observations_ided`), with the
+  prose list derived from them so the two cannot drift. That retires the
+  dashboard's claim that detection precision is *structurally* unmeasurable — a
+  prose string cannot hold a label, an id can — and leaves a collection gap, which
+  is a different thing and one more runs will close.
+
+  **It writes no `decisions.jsonl` row and nothing may route on it.** A stage
+  decides nothing in a human's place, and rows that were never decisions inflate
+  every agreement rate priest publishes.
+
 - `bash tests/run-all.sh` — every suite, plus the contract drift check.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**

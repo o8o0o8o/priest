@@ -28,6 +28,7 @@ priest-final-review --tally     # how often a final review found the diff missed
 priest-void-floor --repo <clone>  # runs whose own gates could not have failed (Q4)
 priest-prior-art --repo <clone> --files <p>   # what earlier runs already parked about those files
 priest-retro --repo <c> --run <br> --show   # why the loop ran as long as it did (2i)
+priest-report --repo <clone> --out <dir>  # every issue a run recorded, one row per item
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
 priest-label --next             # label one decision blind, from the inputs priest had
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
@@ -126,6 +127,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-void-floor` | **Q4** — the runs whose gates could not have failed. Asserts its own population sums. |
 | `bin/priest-prior-art` | What earlier runs already parked about the files you are about to touch. Reaches a run through Phase 1 or through you, never through handover (R45). |
 | `bin/priest-retro` | The 2i retrospective — one row per run in `retro.jsonl`. Refuses a row with no cause (R41). |
+| `bin/priest-report` | Every issue and insight a run recorded, as one row per item rather than the five tallies the envelope carried. Publishes `extracted` beside `seen` per source, so a partial extraction cannot read as complete coverage. Validates on write; decides nothing. |
 | `bin/priest-harvest` | The findings-ledger harvest (LEDGER-PLAN Step 2). |
 | `bin/priest-send` | Telemetry. A command, never a hook. Anonymous by default: repo and branch leave as salted-HMAC pseudonyms, titles and state paths are dropped, human free text is kept. Off unless configured — no default endpoint, no bundled token. `--identified` opts out. |
 | `bin/priest-decompose` | Validates a `ripper` decomposition. Ships no `--approve` flag on purpose. |

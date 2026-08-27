@@ -252,11 +252,18 @@ build_pseudonym_map() { # <prefix> ; values on stdin, one per line
 # succeeds or dies — there is no degraded mode and no `|| true`.
 anonymize_payload() { # <payload-json> -> anonymized payload on stdout
   local payload="$1" repos runs rmap nmap out
-  repos="$(printf '%s' "$payload" | jq -r '[ (.decisions[]?, .runs[]?) | .repo? // empty
+  # `.findings[]?` IS IN BOTH LISTS, and leaving it out is the failure this
+  # anonymiser cannot afford. A row whose repo was never collected into the map is
+  # a row whose repo goes out verbatim — and because `px` deliberately leaves an
+  # unmapped value alone rather than nulling it, the leak would be silent in
+  # exactly the direction that flatters the sender. Adding an array to the payload
+  # therefore means adding it here in the same commit; nothing enforces that but
+  # tests/send.test.sh asserts the result.
+  repos="$(printf '%s' "$payload" | jq -r '[ (.decisions[]?, .runs[]?, .findings[]?) | .repo? // empty
                                              | select(type == "string" and . != "") ]
                                            | unique | .[]')" \
     || priest_die "cannot read repo names out of the payload"
-  runs="$(printf '%s' "$payload" | jq -r '[ (.decisions[]?, .runs[]?) | .run? // empty
+  runs="$(printf '%s' "$payload" | jq -r '[ (.decisions[]?, .runs[]?, .findings[]?) | .run? // empty
                                            | select(type == "string" and . != "") ]
                                          | unique | .[]')" \
     || priest_die "cannot read run names out of the payload"
@@ -278,8 +285,37 @@ anonymize_payload() { # <payload-json> -> anonymized payload on stdout
         | (if has("state_path") then .state_path = null else . end)
         | (if (.evidence | type) == "object" and (.evidence.pr_url // null) != null
            then .evidence.pr_url = "[redacted]" else . end);
+      # ── the scrub an issue row gets ──────────────────────────────────────
+      #
+      # WHAT GOES: an ABSOLUTE path, wherever it appears — in `anchor` or inside
+      # the text its author wrote. `/Users/<someone>/project/<clone>` names the
+      # machine, the account and the clone in one token, and it undoes the repo
+      # pseudonym by itself. Replaced in place with `<abs-path>` rather than
+      # deleted, so a reader can still see that a path was there.
+      #
+      # WHAT STAYS, and this is a stated limit rather than an oversight: a
+      # REPO-RELATIVE path stays, in the anchor and in the text. Two reasons.
+      # First, it does not resolve to a project without the repo name, and the
+      # repo name is pseudonymised. Second and decisively — pseudonymising the
+      # `anchor` while the same row quotes that path in its own text would be
+      # theatre: it would read as a protection with the mapping sitting in the
+      # next field, and a protection that is not one is worse than a stated
+      # limit, because only the first gets relied upon. The same reasoning
+      # already governs `reason` and `human_reason`, which ship verbatim and
+      # routinely name files (R28).
+      #
+      # So the honest statement is: an issue row is repo-relative-path
+      # identified, and `--identified` is what you pass to get the rest.
+      def deabs: if type == "string"
+                 then gsub("/(Users|home)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*"; "<abs-path>")
+                 else . end;
+      def scrub_issue:
+        scrub
+        | (if has("anchor") then .anchor |= deabs else . end)
+        | (if has("text") then .text |= deabs else . end);
       .decisions |= map(scrub)
       | .runs |= map(scrub | if (.retro | type) == "object" then .retro |= scrub else . end)
+      | (if has("findings") then .findings |= map(scrub_issue) else . end)
       | .anonymized = true')" \
     || priest_die "the anonymization transform failed — nothing was sent"
   [ -n "$out" ] || priest_die "the anonymization transform produced nothing — nothing was sent"
@@ -302,11 +338,30 @@ ADAPTER_DIR=""
 # It is still checked before the first envelope rather than left to jq, because a
 # jq `include` failure is a COMPILE error and this file swallows jq's stderr
 # per-run: unguarded, an absent module exited 1 having printed nothing at all.
+#
+# TWO MODULES NOW, and the second is required for the same reason as the first: an
+# absent `findings.jq` must be a named failure rather than an envelope that quietly
+# reports no issues. `flags_raised: null` and `findings_extracted: null` both mean
+# NOT MEASURED, and a missing module that produced them silently would be
+# indistinguishable from a run whose detectors had nothing to read.
+#
+# The def lists are declared ONCE each and reused in the repro string. Writing them
+# twice — as argv and again inside the error message — is the two-copy drift a
+# followup on this exact function already recorded: add a name to argv and the
+# operator is handed a repro command that exits 0 while the tool keeps dying.
+OBS_DEFS=(flags_raised observations_ided)
+FIND_DEFS=(findings findings_sources findings_evaluable findings_extracted)
+FINDINGS_DIR=""
 require_adapter() {
-  ADAPTER_DIR="$(priest_adapter_module crusher observations flags_raised)" || case $? in
+  ADAPTER_DIR="$(priest_adapter_module crusher observations "${OBS_DEFS[@]}")" || case $? in
     1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
     2) priest_die "adapters/crusher/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
-    3) priest_die "adapters/crusher/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/crusher/ 'include \"observations\"; [ flags_raised ] | empty'" ;;
+    3) priest_die "adapters/crusher/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/crusher/ 'include \"observations\"; [ $(printf '%s, ' "${OBS_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+  esac
+  FINDINGS_DIR="$(priest_adapter_module crusher findings "${FIND_DEFS[@]}")" || case $? in
+    1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
+    2) priest_die "adapters/crusher/findings.jq is missing — the issue feed cannot be built without it (--decisions-only does not need it)" ;;
+    3) priest_die "adapters/crusher/findings.jq does not load, or is missing a definition the sender calls — run: jq -n -L adapters/crusher/ 'include \"findings\"; [ $(printf '%s, ' "${FIND_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
   esac
 }
 
@@ -422,6 +477,7 @@ run_envelope() { # <repo> <state_path>
     --arg fr "$fr_verdict" --arg frn "$fr_note" \
     --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
     include "observations";
+    include "findings";
     '"$PRIEST_KNOWN_JQ"'
     # numN keeps null as null. There is deliberately no num0 in this file.
     def numN: if type == "number" then . else null end;
@@ -522,6 +578,20 @@ run_envelope() { # <repo> <state_path>
         # the zero-versus-nonzero one becomes available here.
         flags_raised: flags_raised,
 
+        # ── the denominators for the issue feed ───────────────────────────────
+        # The ROWS travel as a top-level `findings[]` array, keyed by (repo, run)
+        # like the decisions are — one row per item is a different grain from one
+        # row per run, and folding them into this envelope would put a list inside
+        # a row whose every other field is a scalar.
+        #
+        # What belongs HERE is what the rows cannot carry: how many the extractor
+        # produced, and out of how many elements. A feed that shipped only its rows
+        # would read as complete coverage, and for `history[]` it is 69 of 2675 by
+        # construction. Null when no source array carried anything — NOT 0, for the
+        # same reason `flags_raised` above is null in that case.
+        findings_extracted: findings_extracted,
+        findings_sources: (if findings_evaluable then findings_sources else null end),
+
         # 2i — why the loop ran as long as it did. Null on a run with no recorded
         # retrospective, and null rather than `{}`: an absent reading is not an
         # empty one, which is the same R9/R11 distinction `flags_raised` turns on.
@@ -580,6 +650,50 @@ collect_runs() {
   done
 }
 
+# --- the issue feed ----------------------------------------------------------
+#
+# ONE ROW PER ITEM, top-level beside `decisions[]` rather than nested in a run
+# envelope. Three reasons and the first alone would settle it:
+#
+#  1. GRAIN. The envelope is one row per run and every field on it is a scalar. A
+#     list of thirty issues inside one of those rows is a second grain hiding in
+#     the first, which is precisely the argument the dashboard's own schema makes
+#     for keeping `priest_decisions` out of `runs`.
+#  2. IDENTITY. A row needs `(repo, run, key)` to be upsertable, because a resend
+#     after a later pass parked two more followups must update rather than
+#     duplicate. Nested rows have no identity of their own.
+#  3. ANONYMISATION. `scrub` is applied per-object to anything carrying `repo` or
+#     `run`. Rows that carry their own pair go through the same one transform as
+#     everything else, with no special case — and a special case in an
+#     anonymiser is where the identified half of a payload survives.
+#
+# The extraction is the ADAPTER's, read through the same module `priest-report`
+# and the envelope use. Never restated here: a second copy of the extraction is
+# how the count and the list it counts come to disagree, and the count is what
+# the false-quiet reading is computed from.
+collect_findings() {
+  local repo runs state
+  for repo in "${REPOS[@]}"; do
+    runs="$(priest_enumerate_runs "$repo")" || priest_die \
+      "cannot enumerate runs in $repo — the crusher plugin is not locatable (set PRIEST_PLUGIN_ROOT)"
+    case "$runs" in
+      '') priest_die "cannot enumerate runs in $repo — the enumerator returned nothing (set PRIEST_PLUGIN_ROOT)" ;;
+    esac
+    [ -n "$RUN" ] && runs="$(printf '%s' "$runs" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
+    printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | "\(.branch)\t\(.state_path)"' \
+    | while IFS=$'\t' read -r branch state; do
+        [ -f "$state" ] || continue
+        # `-L "$FINDINGS_DIR"` and not ADAPTER_DIR: they are the same directory
+        # today, and naming the one this call actually needs is what keeps them
+        # separable when an adapter ships one module and not the other.
+        jq -c -L "$FINDINGS_DIR" --arg repo "$repo" --arg run "$branch" '
+          include "findings";
+          findings[]
+          | { schema: 1, repo: $repo, run: $run } + .' "$state" 2>/dev/null || true
+      done
+  done
+}
+
 DECISIONS="$(jq -s '.' "$LOG" 2>/dev/null)" || priest_die "cannot parse $LOG"
 RUNS_JSON='[]'
 if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
@@ -593,11 +707,22 @@ if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
   [ -n "$RUNS_JSON" ] || RUNS_JSON='[]'
 fi
 
+FINDINGS_JSON='[]'
+if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
+  # Same fail-loud contract as the envelopes above: collect_findings dies with a
+  # reason, and swallowing that into an empty array would ship a payload claiming
+  # a run recorded no issues when the truth is that nothing looked.
+  find_raw="$(collect_findings)" || exit 1
+  FINDINGS_JSON="$(printf '%s' "$find_raw" | jq -s '.' 2>/dev/null)" \
+    || priest_die "cannot assemble the issue feed"
+  [ -n "$FINDINGS_JSON" ] || FINDINGS_JSON='[]'
+fi
+
 PAYLOAD="$(jq -n \
   --arg cid "$CLIENT_ID" --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg proj "$PROJECT" \
-  --argjson decisions "$DECISIONS" --argjson runs "$RUNS_JSON" \
+  --argjson decisions "$DECISIONS" --argjson runs "$RUNS_JSON" --argjson findings "$FINDINGS_JSON" \
   '{client_id: $cid, priest_version: $pv, os: $os, project: $proj,
-    decisions: $decisions, runs: $runs}')" \
+    decisions: $decisions, runs: $runs, findings: $findings}')" \
   || priest_die "failed to build the payload"
 
 # Applied BEFORE the dry-run print, so what a person inspects is byte-for-byte what
@@ -611,10 +736,11 @@ fi
 
 n_dec="$(printf '%s' "$PAYLOAD" | jq '.decisions | length')"
 n_run="$(printf '%s' "$PAYLOAD" | jq '.runs | length')"
+n_find="$(printf '%s' "$PAYLOAD" | jq '(.findings // []) | length')"
 
 if [ "$DRY" -eq 1 ]; then
   printf '%s\n' "$PAYLOAD" | jq '.'
-  printf '\n-- dry run: %s decisions, %s runs, nothing sent --\n' "$n_dec" "$n_run" >&2
+  printf '\n-- dry run: %s decisions, %s runs, %s issues, nothing sent --\n' "$n_dec" "$n_run" "$n_find" >&2
   exit 0
 fi
 

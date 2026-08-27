@@ -1,0 +1,380 @@
+#!/usr/bin/env bash
+# priest-report — every issue and insight a run recorded, as one row per item.
+#
+# READ-ONLY over run state. It reports; it changes nothing, touches no run, writes
+# nothing except the artifact path it is given, and is registered nowhere — no
+# hook, no cron, no launch agent. `tests/no-silent-invocation.test.sh` holds that,
+# not this comment.
+#
+# THE DETERMINISTIC HALF OF THE `gleaner` STAGE. Same split as `lurker`:
+# `bin/priest-context` owns everything that must not be left to a model's
+# discretion and `skills/lurker/SKILL.md` owns the reading. Here the split is
+# sharper still, because there is nothing to read — extraction, tallying, gap
+# derivation and validation are all mechanical, so the skill's whole job is to
+# invoke this, judge what came back, and hand it on. A summary a model retyped is
+# a different measurement from the one this computed.
+#
+# WHY IT EXISTS. The run envelope `bin/priest-send` builds already carries
+# `followups: 12`, `deferred_findings: 3`, `reopened_total: 5`, `assumptions: 8`.
+# Every one is a scalar. So a reader can learn how many issues a run produced and
+# nothing whatever about what they were — 423 followups sit in the frozen corpus
+# with 0 reads, each one a defect or a hazard written by a reviewer who had just
+# read that code. This turns those same arrays into rows.
+#
+# IT DECIDES NOTHING, AND NOTHING MAY ROUTE ON IT. A row records that a pass wrote
+# something down, never a verdict on the run (GOALS §F, R10). It writes no
+# `decisions.jsonl` row either, because a stage decides nothing in a human's place
+# and rows that were never decisions inflate the denominator of every agreement
+# rate priest publishes (docs/PIPELINE.md).
+#
+# Usage:
+#   priest-report --repo <clone> [--run <branch>]   report the runs in that clone
+#   priest-report --state <path>                    report one STATE.json directly
+#   priest-report --validate <file>                 check an artifact against the schema
+#   priest-report --json                            emit the artifact (default: render)
+#   priest-report --out <path>                      write it (a directory when >1 run)
+#   priest-report --adapter <name>                  which adapters/<name>/findings.jq
+#
+# Exit: 0 on success, 1 on a usage or environment failure, 2 when an artifact is
+# invalid. A malformed artifact and a missing tool are different problems and a
+# caller scripting this needs to tell them apart.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+MODE=emit
+REPOS=()
+RUN=""
+STATE=""
+OUT=""
+ARTIFACT=""
+AS_JSON=0
+ADAPTER="$(priest_setting adapter crusher)"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --repo)     REPOS+=("${2:?--repo needs a path}"); shift 2 ;;
+    --run)      RUN="${2:?--run needs a branch}"; shift 2 ;;
+    --state)    STATE="${2:?--state needs a path}"; shift 2 ;;
+    --validate) MODE=validate; ARTIFACT="${2:-}"; shift 2 ;;
+    --out)      OUT="${2:?--out needs a path}"; shift 2 ;;
+    --adapter)  ADAPTER="${2:?--adapter needs a name}"; shift 2 ;;
+    --json)     AS_JSON=1; shift ;;
+    -h|--help)  sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)          priest_die "unknown argument: $1" ;;
+  esac
+done
+
+priest_require jq
+
+# ── validate ─────────────────────────────────────────────────────────────────
+# Structural checks in jq rather than a JSON-schema validator: the repo depends on
+# jq already, and adding a node toolchain to the critical path of a bash dispatcher
+# for one schema is not a trade worth making. The schema file stays the
+# documentation of record and tests/report.test.sh binds the two.
+if [ "$MODE" = validate ]; then
+  [ -n "$ARTIFACT" ] || priest_die "--validate needs an artifact path"
+  [ -f "$ARTIFACT" ] || priest_die "no such artifact: $ARTIFACT"
+  jq -e . "$ARTIFACT" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$ARTIFACT"; exit 2; }
+
+  fail=0
+  say_bad() { printf '  INVALID %s\n' "$*"; fail=1; }
+
+  for req in schema at repo run adapter sensitivity detector issues gaps; do
+    jq -e "has(\"$req\")" "$ARTIFACT" >/dev/null 2>&1 || say_bad "missing required field: $req"
+  done
+  [ "$(jq -r '.schema' "$ARTIFACT")" = "1" ] || say_bad "schema must be 1"
+  jq -e '.sensitivity | IN("identified","local-only")' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "sensitivity must be identified|local-only"
+
+  # THE ARITHMETIC THAT CANNOT BE TRUE. `extracted > seen` is what a fan-out bug
+  # looks like from outside the extractor, and one has already happened here: jq's
+  # `match(re; "g")` emits one output per match, and binding it with `as $m` ran
+  # the whole row expression once per path mentioned in a note — 9 followups
+  # produced 29 rows, every one with `ordinal: 0`. A validator that did not check
+  # this would have passed that artifact.
+  over="$(jq -r '[ (.detector.sources // {}) | to_entries[] | select(.value.extracted > .value.seen)
+                   | "\(.key)(\(.value.extracted)>\(.value.seen))" ] | join(", ")' "$ARTIFACT" 2>/dev/null)"
+  [ -z "$over" ] || say_bad "extracted exceeds seen — the extractor is fanning out: $over"
+
+  # The row count must equal the extraction it claims to summarise.
+  claimed="$(jq -r '[ (.detector.sources // {})[] | .extracted ] | add // 0' "$ARTIFACT" 2>/dev/null)"
+  actual="$(jq -r '(.issues // []) | length' "$ARTIFACT" 2>/dev/null)"
+  # `>=` and not `==`: the emitter adds priest's OWN rows (detector clauses,
+  # context gaps, the G7 shortfall) after the adapter's extraction, and those have
+  # no entry in `detector.sources` because they did not come from run state.
+  [ "$actual" -ge "$claimed" ] 2>/dev/null \
+    || say_bad "issues ($actual) fewer than the extraction claims ($claimed)"
+
+  # Every marker must be in vocabulary. An out-of-vocabulary value is refused
+  # rather than stored — the same closed-vocabulary rule bin/priest-final-review
+  # enforces on its verdicts, and for the same reason: the free-text flag it
+  # replaces is exactly why the thing could not be counted before.
+  badorigin="$(jq -r '[ (.issues // [])[] | .origin
+                        | select(IN("followup","code-review","assumption","check","gate-b","history","detector","context-gap","final-review") | not) ]
+                      | unique | join(", ")' "$ARTIFACT" 2>/dev/null)"
+  [ -z "$badorigin" ] || say_bad "origins outside the vocabulary: $badorigin"
+  badkind="$(jq -r '[ (.issues // [])[] | .kind
+                      | select(IN("defect","test-gap","drift","regression","check-failure","assumption","abnormality","context-gap","shortfall") | not) ]
+                    | unique | join(", ")' "$ARTIFACT" 2>/dev/null)"
+  [ -z "$badkind" ] || say_bad "kinds outside the vocabulary: $badkind"
+  baddisp="$(jq -r '[ (.issues // [])[] | .disposition
+                      | select(IN("parked","deferred","resolved","reopened","failed","open","unknown") | not) ]
+                    | unique | join(", ")' "$ARTIFACT" 2>/dev/null)"
+  [ -z "$baddisp" ] || say_bad "dispositions outside the vocabulary: $baddisp"
+
+  # Identity must be unique, or a resend silently overwrites one row with another.
+  dupes="$(jq -r '[ (.issues // [])[] | .key ] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' "$ARTIFACT" 2>/dev/null)"
+  [ -z "$dupes" ] || say_bad "duplicate issue keys: $dupes"
+
+  # Every row must carry text. A row with none is a count wearing a row's clothes,
+  # and it would be indistinguishable on the page from a real finding nobody wrote
+  # down.
+  notext="$(jq -r '[ (.issues // []) | to_entries[] | select((.value.text // "") == "") | .value.key ] | join(", ")' "$ARTIFACT" 2>/dev/null)"
+  [ -z "$notext" ] || say_bad "issues with no text: $notext"
+
+  # THE COMPLETENESS TRAP, borrowed from priest-context's bundle validator because
+  # it catches the same failure. No issues AND no gaps claims a complete read that
+  # found nothing at all — which for `history` alone is false by construction, and
+  # in general is an unreported extraction failure. `evaluable: false` is the
+  # legitimate way to report "nothing to read", and it is exempt.
+  if [ "$(jq -r '((.issues|length) + (.gaps|length))' "$ARTIFACT")" = "0" ] \
+     && [ "$(jq -r '.detector.evaluable' "$ARTIFACT")" != "false" ]; then
+    say_bad "no issues AND no gaps, with an evaluable detector — that claims a complete read that learned nothing; name the gap"
+  fi
+
+  if [ "$fail" -eq 0 ]; then
+    printf '  ok    report is valid (%s issues, %s gaps, adapter %s)\n' \
+      "$(jq -r '.issues|length' "$ARTIFACT")" "$(jq -r '.gaps|length' "$ARTIFACT")" \
+      "$(jq -r '.adapter' "$ARTIFACT")"
+    exit 0
+  fi
+  printf '\nINVALID — %s\n' "$ARTIFACT"
+  exit 2
+fi
+
+# ── emit ─────────────────────────────────────────────────────────────────────
+# The adapter owns the extraction, and the required defs are named so a partial
+# module is refused rather than half-read. Same argv-plus-repro shape priest-send
+# uses, with the list declared ONCE — writing it twice, as argv and again inside
+# the error message's repro command, is the two-copy drift a followup on this
+# exact pattern already recorded.
+ADAPTER_DEFS=(findings findings_sources findings_evaluable findings_extracted)
+ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" findings "${ADAPTER_DEFS[@]}")" || case $? in
+  1) priest_die "no adapter '$ADAPTER' — expected adapters/$ADAPTER/" ;;
+  2) priest_die "adapters/$ADAPTER/findings.jq is missing — this adapter has no issue detector" ;;
+  3) priest_die "adapters/$ADAPTER/findings.jq does not load, or is missing a definition this command calls — run: jq -n -L adapters/$ADAPTER/ 'include \"findings\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+esac
+
+# The abnormality clauses are the SAME ones priest-analyze renders and priest-send
+# counts as `flags_raised`, read through the same module — never re-stated here. A
+# second copy of a clause list is how the count and the list it counts come to
+# disagree, and the dashboard's false-quiet reading is computed from that count.
+OBS_DIR="$(priest_adapter_module "$ADAPTER" observations observations_ided flags_raised)" || OBS_DIR=""
+
+RETRO_LOG="$(priest_setting retro_log "$(priest_repo_root)/retro.jsonl")"
+FR_LOG="$(priest_setting final_review_log "$(priest_repo_root)/final-review.jsonl")"
+
+# One report for one STATE.json.
+build_report() { # <repo> <state-path>
+  local repo="$1" state="$2" run title obs='[]' retro='null' fr='null'
+  run="$(jq -r '.branch // .run // ""' "$state" 2>/dev/null)"
+  [ -n "$run" ] || run="$(basename "$(dirname "$state")")"
+  title="$(jq -r '.title // ""' "$state" 2>/dev/null)"
+
+  # priest's own detector clauses, as rows. `origin: detector` and the clause id as
+  # the ordinal, so a label collected against one survives a rewording of its
+  # prose — which is the whole reason the ids exist (R17).
+  if [ -n "$OBS_DIR" ]; then
+    obs="$(jq -c -L "$OBS_DIR" 'include "observations";
+             [ observations_ided[] | { key: "detector:\(.id)", origin: "detector", ordinal: .id,
+                                       kind: "abnormality", subkind: null, disposition: "open",
+                                       label: null, dispatcher: false, phase: null, round: null,
+                                       source: "observations", anchor: null, self_inflicted: null,
+                                       text: .text, at: null } ]' "$state" 2>/dev/null)" || obs='[]'
+    [ -n "$obs" ] || obs='[]'
+  fi
+
+  # priest's OWN readings, from priest's own stores — not from run state, which is
+  # why the adapter does not produce them. The 2i context gaps say what the run was
+  # never given; the G7 verdict says whether the finished diff delivered the ask.
+  # Both are read by (repo, run), the identity every store here is keyed on.
+  if [ -f "$RETRO_LOG" ]; then
+    retro="$(jq -c -s --arg r "$repo" --arg b "$run" \
+      '[ .[] | select(.repo == $r and .run == $b) ] | if length > 0 then .[-1] else null end' \
+      "$RETRO_LOG" 2>/dev/null)" || retro='null'
+    [ -n "$retro" ] || retro='null'
+  fi
+  if [ -f "$FR_LOG" ]; then
+    fr="$(jq -c -s --arg r "$repo" --arg b "$run" \
+      '[ .[] | select(.repo == $r and .run == $b) ] | if length > 0 then .[-1] else null end' \
+      "$FR_LOG" 2>/dev/null)" || fr='null'
+    [ -n "$fr" ] || fr='null'
+  fi
+
+  jq -n -L "$ADAPTER_DIR" 'include "findings";
+      $state as $s
+      | ($s | findings) as $rows
+      | ($s | findings_sources) as $srcs
+      | ($s | findings_evaluable) as $ev
+
+      # 2i context gaps as rows. A gap is an issue in exactly the sense this
+      # report means: something the run paid for that nobody knew at the start.
+      # The QUOTED EVIDENCE IS NOT COPIED — retro.jsonl keeps it local and only
+      # the gap ids travel (R42), and a report is a sendable artifact.
+      | ([ ($retro.context_gaps // []) | to_entries[]
+           | { key: "context-gap:\(.key)", origin: "context-gap", ordinal: .key,
+               kind: "context-gap", subkind: null, disposition: "open", label: null,
+               dispatcher: false, phase: null, round: null, source: "retro",
+               anchor: null, self_inflicted: null,
+               text: (if (.value | type) == "string" then .value else (.value.id // .value.gap // "" | tostring) end),
+               at: ($retro.at // null) } ]
+         | map(select(.text != ""))) as $gaps
+
+      # The G7 verdict, and ONLY when it is a shortfall. `delivers` is not an
+      # issue, and `unsure` is not one either — putting either in an issue list
+      # would make the list a run summary, which is a different artifact. The
+      # vocabulary is closed upstream (bin/priest-final-review refuses anything
+      # else), so this tests the one value it means.
+      | ([ $fr | select(. != null and .verdict == "shortfall")
+           | { key: "final-review:0", origin: "final-review", ordinal: 0,
+               kind: "shortfall", subkind: .verdict, disposition: "open", label: null,
+               dispatcher: false, phase: "handover", round: null, source: "final-review",
+               anchor: null, self_inflicted: null,
+               text: (.summary // .note // "The final review judged the diff a shortfall against the ask."),
+               at: (.at // null) } ]) as $g7
+
+      | ($rows + $obs + $gaps + $g7) as $issues
+
+      # GAPS ARE DERIVED, NEVER AUTHORED. A report listing only what it found
+      # reads as complete coverage, and for `history` that is false by
+      # construction — so the emitter computes this list from the extraction
+      # itself and no caller can drop an inconvenient line (R39).
+      | ([ $srcs | to_entries[] | select(.value.seen > .value.extracted)
+           | "\(.key): \(.value.extracted) of \(.value.seen) elements decomposed into rows"
+             + (if .key == "history"
+                then " — `history[].result` is an OPEN vocabulary (260+ distinct values across the corpus, including free text); three values name a finding outright and the rest are not decomposable. Enumerating it is the partial-enumeration defect COST.md §5 records, so the rate is published instead."
+                elif .key == "gate-b"
+                then " — a pass is counted only where it CARRIES `self_inflicted`; an entry without it is unmeasured, not a no."
+                else " — the remainder carried no text this could read." end) ]
+         + (if $ev then [] else ["the detector had no inputs on this run: every source array was empty or unreadable, so an empty issue list here is NOT MEASURED rather than NOTHING FOUND (R9/R11)"] end)
+         + (if $retro == null then ["no 2i retrospective recorded for this run, so nothing is known about what context it lacked"] else [] end)
+         + (if $fr == null then ["no G7 final review recorded for this run, so nothing here read the finished diff"] else [] end)) as $gapnotes
+
+      | { schema: 1,
+          at: $now,
+          repo: $repo,
+          run: $run,
+          title: (if ($title | length) > 0 then $title else null end),
+          adapter: $adapter,
+          # Identified BY CONSTRUCTION — an issue is a reviewer'"'"'s own words about
+          # this run'"'"'s own code and routinely quotes a repo-relative path. There is
+          # no `anonymous` value to choose: anonymisation is bin/priest-send'"'"'s job,
+          # at that one boundary, and duplicating it here would be a second place
+          # for it to drift.
+          sensitivity: "identified",
+          detector: { module: "findings", evaluable: $ev, sources: $srcs },
+          issues: $issues,
+          gaps: $gapnotes,
+          summary: {
+            total: ($issues | length),
+            by_origin:      ($issues | group_by(.origin)      | map({ key: .[0].origin,      value: length }) | from_entries),
+            by_disposition: ($issues | group_by(.disposition) | map({ key: .[0].disposition, value: length }) | from_entries),
+            by_kind:        ($issues | group_by(.kind)        | map({ key: .[0].kind,        value: length }) | from_entries),
+            dispatcher_assumptions: ([ $issues[] | select(.dispatcher) ] | length)
+          } }' \
+    --argjson state "$(cat "$state")" \
+    --argjson obs "$obs" --argjson retro "$retro" --argjson fr "$fr" \
+    --arg repo "$repo" --arg run "$run" --arg title "$title" \
+    --arg adapter "$ADAPTER" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null
+}
+
+# Human rendering. Deliberately NOT a second tally: every number below is read out
+# of the artifact this just built, so the page, the file and the terminal cannot
+# disagree about how many issues a run had.
+render() { # <artifact-json>
+  printf '%s' "$1" | jq -r '
+    "── \(.run)  ·  \(.repo)",
+    (if .title then "   \(.title)" else empty end),
+    "",
+    "   \(.summary.total) issue(s) · adapter \(.adapter) · detector \(if .detector.evaluable then "had inputs" else "HAD NO INPUTS — an empty list here is not measured, not clean" end)",
+    "",
+    (if (.issues | length) > 0 then
+       ( "   by origin:      " + ([ .summary.by_origin      | to_entries[] | "\(.key) \(.value)" ] | join("  ")) ),
+       ( "   by disposition: " + ([ .summary.by_disposition | to_entries[] | "\(.key) \(.value)" ] | join("  ")) ),
+       ""
+     else empty end),
+    ( .issues
+      | group_by(.origin)[]
+      | ("   ── \(.[0].origin) (\(length))"),
+        ( .[] | "      [\(.disposition)]\(if .label then "[\(.label)]" else "" end)\(if .round then "[r\(.round)]" else "" end) \(if .anchor then .anchor + " — " else "" end)\((.text | gsub("\\s+"; " ") | if length > 200 then .[0:197] + "..." else . end))" ),
+        ""
+    ),
+    (if (.gaps | length) > 0 then
+       "   ── what this could not read",
+       ( .gaps[] | "      · \(. | gsub("\\s+"; " "))" ),
+       ""
+     else empty end)'
+}
+
+emit_one() { # <repo> <state>
+  local art
+  art="$(build_report "$1" "$2")" || { printf 'priest-report: extraction failed for %s\n' "$2" >&2; return 1; }
+  [ -n "$art" ] || { printf 'priest-report: extraction produced nothing for %s\n' "$2" >&2; return 1; }
+  if [ -n "$OUT" ]; then
+    local dest="$OUT"
+    if [ -d "$OUT" ]; then
+      dest="$OUT/$(printf '%s' "$art" | jq -r '.run' | tr '/' '-').report.json"
+    fi
+    mkdir -p "$(dirname "$dest")" 2>/dev/null || true
+    printf '%s\n' "$art" | jq '.' > "$dest" || { printf 'priest-report: cannot write %s\n' "$dest" >&2; return 1; }
+    printf 'wrote %s\n' "$dest"
+    # VALIDATED ON THE WAY OUT, always. An artifact nobody checked is prose, and
+    # prose is what CLAUDE.md forbids routing on. This is also the one place the
+    # arithmetic invariant can catch a fan-out before a reader believes it.
+    "$0" --validate "$dest" || return 2
+  elif [ "$AS_JSON" -eq 1 ]; then
+    printf '%s\n' "$art" | jq '.'
+  else
+    render "$art"
+  fi
+}
+
+rc=0
+if [ -n "$STATE" ]; then
+  [ -f "$STATE" ] || priest_die "no such state file: $STATE"
+  # DERIVED FROM THE PATH, because STATE.json does not carry the clone it lives in
+  # — `jq .repo` returns empty on every real run, and an empty `repo` breaks the
+  # (repo, run) identity every store here is keyed on. A run's state lives at
+  # `<clone>/.crusher/<branch>/STATE.json`, possibly under a worktree, so the clone
+  # is everything left of `/.crusher/`. A path with no such segment (a bare fixture)
+  # reports the file's own directory rather than an empty string: wrong-but-visible
+  # beats absent-and-silent for an identity field.
+  state_repo="${STATE%%/.crusher/*}"
+  [ "$state_repo" != "$STATE" ] || state_repo="$(cd "$(dirname "$STATE")" && pwd)"
+  emit_one "$state_repo" "$STATE" || rc=$?
+elif [ "${#REPOS[@]}" -gt 0 ]; then
+  for repo in "${REPOS[@]}"; do
+    runs="$(priest_enumerate_runs "$repo")" || priest_die \
+      "cannot enumerate runs in $repo — the crusher plugin is not locatable (set PRIEST_PLUGIN_ROOT)"
+    [ -n "$runs" ] || priest_die "cannot enumerate runs in $repo — the enumerator returned nothing"
+    [ -n "$RUN" ] && runs="$(printf '%s' "$runs" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
+    if [ -n "$RUN" ] && [ "$(printf '%s' "$runs" | jq 'length')" -eq 0 ]; then
+      priest_die "no run '$RUN' in $repo"
+    fi
+    n=0
+    while read -r state; do
+      [ -f "$state" ] || continue
+      n=$((n + 1))
+      emit_one "$repo" "$state" || rc=$?
+    done < <(printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path')
+    # Counted and reported rather than passed over in silence: a clone whose runs
+    # all failed to parse is a real condition, and reporting nothing about it is
+    # how "no issues" and "no readable runs" become the same output.
+    [ "$n" -gt 0 ] || printf 'priest-report: no parseable runs in %s\n' "$repo" >&2
+  done
+else
+  priest_die "nothing to report on — pass --repo <clone>, --state <path>, or --validate <file>"
+fi
+exit "$rc"

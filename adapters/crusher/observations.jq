@@ -25,7 +25,24 @@
 # answer and a copy that drifts is how the original fail-open survived: the
 # mapper read the fields, the guard counted the array, and nothing compared the
 # two.
-def gb_all:      (.gates.gate_b.passes // []);
+# `// []` GUARDS null AND false, AND NOTHING ELSE — a number sails straight
+# through it into `[]`-iteration and dies. Measured on the frozen corpus: 1 of 60
+# runs writes `gates.code_review.rounds: 6`, a COUNT where the schema says array,
+# and on that run `flags_raised` is not null and not a number — it is a hard jq
+# error. On priest-send's path that error is swallowed per-run and surfaces as a
+# bare `exit 1` with nothing printed, which is the failure mode this module's
+# arithmetic clauses already carry a comment about; this is the same fail-open one
+# level up, in the container read rather than in the value read.
+#
+# `_arr` is therefore applied to every container this module iterates. A non-array
+# becomes an empty array, so the family reports "nothing to read" — which is what
+# `observations_evaluable` then propagates as null rather than as a confident 0.
+# Note `length` would NOT have caught it either: jq's `length` on a number is its
+# absolute value, so `(6 // []) | length` is 6 and the evaluable test read that run
+# as having six rounds to compare.
+def _arr: if type == "array" then . else [] end;
+
+def gb_all:      (.gates.gate_b.passes | _arr);
 def gb_readable: [ gb_all[] | select(has("n") and has("reopened")) ];
 def gb_broken:   [ gb_all[] | select((has("n") and has("reopened")) | not) ];
 
@@ -60,7 +77,7 @@ def gb_si_unreadable: (gb_all | length) > (gb_si_readable | length);
 # `cr_unreadable` as its own `not_checked` line, so "logged nothing" and "logged
 # something this cannot read" stay distinguishable here exactly as they are for
 # Gate B.
-def cr_all:      (.gates.code_review.rounds // []);
+def cr_all:      (.gates.code_review.rounds | _arr);
 def cr_reopened: [ cr_all[] | .reopened | select(type == "number") ];
 # Present, but carrying an entry this cannot read — the SAME test `gb_broken`
 # applies, `all > readable`, and for the same reason.
@@ -80,24 +97,45 @@ def cr_unreadable: (cr_all | length) > (cr_reopened | length);
 
 # Signals worth naming at the plugin level, each with the evidence inline so a
 # reader can dispute it rather than take it on faith.
-def observations: [
+#
+# ── WHY EACH CLAUSE NOW CARRIES AN ID ────────────────────────────────────────
+#
+# The dashboard's "Not measured here" panel has said, correctly, that detection
+# PRECISION — the share of raised flags a human agreed was real — is structurally
+# unmeasurable because "priest's detectors emit prose" (R17). A prose string is not
+# a thing a label can be attached to: reword it and every label collected against
+# it is orphaned, so no corpus can accumulate.
+#
+# An `id` is the whole fix. It is stable across rewordings, it is what a label is
+# keyed to, and it costs nothing at the point of raising. What it does NOT do is
+# make precision measured — that still needs a human to judge raised flags one by
+# one. It removes the STRUCTURAL blocker and leaves a collection gap, and those
+# are different claims that the page must keep apart.
+#
+# THE PROSE LIST IS DERIVED FROM THIS ONE, never maintained beside it. Two
+# hand-kept copies is exactly the drift this module was extracted to prevent —
+# `priest-analyze` renders the prose and `priest-send` counts the flags, and a
+# count that disagreed with the list it counts would make the false-quiet reading
+# false. Same argument, one level down: an id that disagreed with the text it
+# labels would make every precision reading false in the same way.
+def observations_ided: [
   # Counted over entries that CARRY the field, not over contract-shaped ones —
   # see gb_si_readable. An entry without it is not a "no", it is unmeasured.
   (if ([ gb_si_readable[] | select(.self_inflicted == true) ] | length) >= 2
-   then "Two or more Gate-B passes found defects inside a fix from an earlier pass — the fixes became the defect source. Suggests the task was too broad, not that the guard needs hardening."
+   then { id: "gb-self-inflicted-fixes", text: "Two or more Gate-B passes found defects inside a fix from an earlier pass — the fixes became the defect source. Suggests the task was too broad, not that the guard needs hardening." }
    else empty end),
-  (if ((.gates.code_review.rounds // []) | length) >= 6
-   then "\((.gates.code_review.rounds // []) | length) review rounds. A loop this long usually means the acceptance criteria were doing less work than they looked like."
+  (if ((.gates.code_review.rounds | _arr) | length) >= 6
+   then { id: "cr-long-loop", text: "\((.gates.code_review.rounds | _arr) | length) review rounds. A loop this long usually means the acceptance criteria were doing less work than they looked like." }
    else empty end),
   # READABLE rounds only — see `cr_reopened` above for why, and note that
   # filtering also changes which PAIR is compared, correctly: on [3, null, 1] the
   # unfiltered form compared (null, 1) and fired; the filtered one compares the
   # two readable values (3, 1) and does not.
   (if (cr_reopened | length) >= 2 and (cr_reopened | .[-1]) >= (cr_reopened | .[-2])
-   then "Reopened count did not decrease on the last round — converged without a clean pass."
+   then { id: "cr-no-clean-pass", text: "Reopened count did not decrease on the last round — converged without a clean pass." }
    else empty end),
-  (if ((.gates.code_review.deferred // []) | length) >= 3
-   then "\((.gates.code_review.deferred // []) | length) findings deferred as non-reopening. Worth a look as a batch: individually defensible, collectively a pattern."
+  (if ((.gates.code_review.deferred | _arr) | length) >= 3
+   then { id: "cr-deferred-batch", text: "\((.gates.code_review.deferred | _arr) | length) findings deferred as non-reopening. Worth a look as a batch: individually defensible, collectively a pattern." }
    else empty end),
   # TYPE-guarded, not merely null-guarded — the one deliberate departure from the
   # verbatim move, and it is a bug fix rather than a semantic change. `!= null`
@@ -113,14 +151,19 @@ def observations: [
   (if ((.estimate.duration_min | type) == "number"
        and (.actuals.duration_min | type) == "number"
        and .actuals.duration_min > (.estimate.duration_min * 3))
-   then "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)."
+   then { id: "est-duration-3x", text: "Ran more than 3x its own duration estimate (\(.actuals.duration_min)min vs \(.estimate.duration_min)min estimated)." }
    else empty end),
   (if ((.estimate.tokens_output | type) == "number"
        and (.actuals.tokens_breakdown.output | type) == "number"
        and .actuals.tokens_breakdown.output > (.estimate.tokens_output * 3))
-   then "Spent more than 3x its own output-token estimate (\(.actuals.tokens_breakdown.output) vs \(.estimate.tokens_output) estimated). Cost, not value (R10)."
+   then { id: "est-tokens-3x", text: "Spent more than 3x its own output-token estimate (\(.actuals.tokens_breakdown.output) vs \(.estimate.tokens_output) estimated). Cost, not value (R10)." }
    else empty end)
 ];
+
+# The prose view every existing reader already consumes, byte-for-byte unchanged.
+# `priest-analyze` renders these and `flags_raised` counts them, so both keep
+# working with no change at either call site.
+def observations: [ observations_ided[] | .text ];
 
 # Did the detectors have anything to read on this run?
 #
@@ -146,13 +189,13 @@ def observations: [
 # "logged nothing" separately from
 # "logged something this cannot read".
 def observations_evaluable:
-  (((.gates.code_review.rounds // []) | length) > 0)
+  (((.gates.code_review.rounds | _arr) | length) > 0)
   # gb_si_readable, not gb_readable: this term asks whether the Gate-B CLAUSE
   # could fire, and the clause reads `self_inflicted`. Using the contract-shape
   # predicate here counted a family with no readable input as having one, which
   # is how a blind detector produced a confident 0.
   or ((gb_si_readable | length) > 0)
-  or (((.gates.code_review.deferred // []) | length) > 0)
+  or (((.gates.code_review.deferred | _arr) | length) > 0)
   or ((.estimate.duration_min | type) == "number" and (.actuals.duration_min | type) == "number")
   or ((.estimate.tokens_output | type) == "number" and (.actuals.tokens_breakdown.output | type) == "number");
 

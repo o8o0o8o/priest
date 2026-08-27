@@ -80,6 +80,7 @@ telemetry_token|*||Telemetry bearer token.
 telemetry_project|*|priest|The X-Project header on a send.
 lurker|off,ask,on|off|Stage 1, read-only context gathering. `ask` puts it in the one prompt; `on` runs it every time.
 ripper|off,ask,on|off|Stage 2, decomposition. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it.
+gleaner|off,ask,on|off|Stage 3, the issue report over a finished run. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this.
 send|never,ask,per-run,always|ask|When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be.
 apply_suggestions|never,ask,per-run|ask|Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing.'
 

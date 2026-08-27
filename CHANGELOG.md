@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.21.0] — 2026-08-27
+
+### Added
+
+- **The issue feed — every issue and insight a run recorded, as one row per item.** The run envelope carried five scalars (`followups`, `deferred_findings`, `reopened_total`, `assumptions`, `flags_raised`), so a reader could learn how many issues a run produced and nothing about what they said, while 423 parked followups sat in the corpus with 0 reads. Six sources now become rows, each marked by **origin** (which pass found it) and **disposition** (what happened to it): parked followups, deferred review findings, standing assumptions, failed checks, self-inflicted Gate-B regressions, and history entries — plus priest's own detector clauses, the 2i context gaps and a G7 shortfall. Measured: 641 rows over the 60-run corpus, all 60 artifacts valid
+- `adapters/crusher/findings.jq` — the extraction, adapter-owned because every path it reads is plugin-shaped. `bin/priest-report` emits and validates the artifact; `lib/schema/report.schema.json` pins it; `skills/gleaner/` is the stage that wraps and sends it, `off` by default and writing no `decisions.jsonl` row
+- **`extracted` published beside `seen`, per source.** A feed that shipped only its rows would read as complete coverage, and for `history[].result` it is 69 of 2675 by construction: that field is an OPEN vocabulary — 260+ distinct values across the corpus including free text like `110min/458000tok` — of which three name a finding outright. Enumerating it is the partial-enumeration defect `COST.md` §5 records, so the readability rate is published instead (**R39**)
+- **Stable ids on the abnormality clauses** (`observations_ided`), with the prose list derived from them so the two cannot drift. This retires the dashboard's claim that detection precision is *structurally* unmeasurable — a prose string cannot hold a label, an id can — and leaves a collection gap, which is a different claim and one more runs will close
+- `priest_findings` on the dashboard: its own table (own grain, upsert on `(project, repo, run, key)`), and a dedicated `/priest` section grouping by origin, marking by disposition, showing the `extracted/seen` denominators and the files carrying findings from more than one run
+
+### Fixed
+
+- **`flags_raised` was a hard `jq` error on 1 of 60 corpus runs, and `priest-send` swallowed it into a bare `exit 1`.** That run writes `gates.code_review.rounds: 6` — a count where the schema says array — and `// []` guards `null` and `false` and nothing else, so a number reached `[]`-iteration and died. `length` would not have caught it either: on a number, jq's `length` is its absolute value, so `(6 // []) | length` is 6 and the evaluable test read that run as having six rounds to compare. Every container both adapter modules iterate now goes through an `_arr` guard
+
+### Notes
+
+- `kind` is a **closed** axis with the producer's own string in `subkind`, because the corpus refuted the open version: 14 producer strings including `dispatcher-judgment-call-1`/`-2`/`-3` turned a 6-value axis into 24 with 12 singletons, so grouping produced a bucket per judgment call
+- An issue row ships with **repo-relative paths intact**; absolute paths become `<abs-path>`, and repo and branch remain salted-HMAC pseudonyms. Pseudonymising `anchor` while the same row quotes that path in its own `text` would read as a protection with the mapping in the next field, so this is a stated limit with a test holding it rather than a transform that looks like one
+
 ## [0.20.0] — 2026-08-27
 
 ### Added

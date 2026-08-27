@@ -8,7 +8,7 @@ exists to prevent.
 
 |  | **Adapter** | **Stage** |
 |---|---|---|
-| Example | `crusher` (`adapters/crusher/`) | `lurker`, `ripper` |
+| Example | `crusher` (`adapters/crusher/`) | `lurker`, `ripper`, `gleaner` |
 | Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** |
 | priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward |
 | Contract | the five obligations in `adapters/<name>/ADAPTER.md` | the four in *Stage obligations* below |
@@ -49,10 +49,17 @@ corpus does not.
 ## The order, and the one gate that is not optional
 
 ```
-lurker  ──►  ripper  ──►  crusher (×N)
-context      decomposition    the gated workflow
-bundle       + HUMAN GATE
+lurker  ──►  ripper  ──►  crusher (×N)  ──►  gleaner
+context      decomposition    the gated workflow    issue report
+bundle       + HUMAN GATE                           + send
 ```
+
+`gleaner` is the only stage that runs **after** the adapter, and that placement is
+the whole reason it can exist without gates: it reads a finished run, so there is
+nothing left to hold. It is also the only stage whose input is priest's own stores
+as well as run state — the 2i context gaps and the G7 verdict are priest's
+readings, not the plugin's, which is why the emitter adds those rows and the
+adapter does not.
 
 Every stage is **optional and off by default**. `/priest <task>` with no pipeline
 configured behaves exactly as it does today — straight to the adapter. This is
@@ -86,3 +93,22 @@ user. It therefore:
 
 `ripper`'s artifact inherits the sensitivity of whatever lurker fed it, which is
 why it carries the field rather than recomputing it.
+
+`gleaner`'s artifact is `identified` with **no second value available**, and the
+reason is worth stating because it looks like an oversight: an issue's text is a
+reviewer's own prose about the run's own code and it routinely quotes a
+repo-relative path. There is no redaction that leaves it useful. So the artifact is
+written outside git, and exactly one thing may transform it — `bin/priest-send`,
+which pseudonymises `repo` and `run` and strips ABSOLUTE paths.
+
+It deliberately does **not** pseudonymise a repo-relative path, in the anchor or in
+the text, and that limit is stated rather than quietly taken: pseudonymising
+`anchor` while the same row quotes that path in `text` would read as a protection
+while the mapping sat in the next field. A protection that is not one is worse than
+a limit written down, because only the first gets relied upon. This is the same
+position `reason` and `human_reason` already occupy — they ship verbatim and name
+files (**R28**).
+
+Unlike lurker's bundle, gleaner's artifact therefore **may** reach `priest-send`.
+The distinction is whose words they are: lurker carries other people's messages and
+no consent covers that, while a gleaner row carries the sender's own run.
