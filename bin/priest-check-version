@@ -59,12 +59,19 @@ priest_self() {
 HERE="$(priest_self)" || exit 0
 ROOT="$(cd -P "$HERE/.." 2>/dev/null && pwd)" || exit 0
 
+# Sourced defensively, and the fallback is not decoration. This command's whole
+# contract is that it exits 0 on every path and never gates a run; a missing or
+# unreadable lib must therefore cost the config lookup, not the exit code.
+# shellcheck source=../lib/priest-lib.sh
+. "$ROOT/lib/priest-lib.sh" 2>/dev/null || true
+command -v priest_setting >/dev/null 2>&1 || priest_setting() { printf '%s' "${2:-}"; }
+
 LOCAL="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || true)"
 [ -n "$LOCAL" ] || exit 0
 
 for a in "$@"; do [ "$a" = "--local" ] && { printf '%s\n' "$LOCAL"; exit 0; }; done
 
-CACHE="${PRIEST_VERSION_CACHE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/version-check}"
+CACHE="$(priest_setting version_cache "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/version-check")"
 
 # --- resolve the newest remote release ------------------------------------
 remote_version() {

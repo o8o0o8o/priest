@@ -35,8 +35,12 @@ sources in the selected profile, never from a stale cache.
 
 **1. Resolve the profile.** `bin/priest-context --profiles`. If none is
 configured and the task needs external sources, say so and stop — there is no
-default profile, deliberately. Local-only gathering needs no profile; use
-`local` as the profile name and `sensitivity: "local-only"`.
+default profile, deliberately, and `priest-config` exposes no key to invent one:
+a stage that reads external sources with no scope named is the cross-contamination
+failure with extra steps. When priest is driving, the profile was chosen in the
+Phase 0b prompt; when exactly one profile exists there was nothing to choose.
+Local-only gathering needs no profile; use `local` as the profile name and
+`sensitivity: "local-only"`.
 
 **2. See what is actually reachable.** `bin/priest-context --sources --repo
 <clone> [--profile <name>]`. `declared` means the profile names a source, **not**

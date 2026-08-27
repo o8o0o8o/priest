@@ -36,7 +36,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 
-PROFILE_DIR="${PRIEST_PROFILE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/profiles}"
+PROFILE_DIR="$(priest_setting profile_dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/profiles")"
 SCHEMA="$HERE/../lib/schema/context-bundle.schema.json"
 
 usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }

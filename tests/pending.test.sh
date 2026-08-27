@@ -18,6 +18,20 @@
 # Usage: bash tests/pending.test.sh
 
 set -uo pipefail
+
+# --- settings isolation ---------------------------------------------------
+# priest now resolves settings from a config file when an env var is unset. A
+# suite that let that file be the real one would pass or fail on whatever the
+# developer happens to have configured — and the cases that assert an ABSENCE
+# (`env -u PRIEST_NOTIFY_CMD`, an unset telemetry endpoint) are exactly the ones
+# a stray config would quietly satisfy.
+#
+# /dev/null, not a temp file. The resolver skips any path that is not a regular
+# file, so this reads as "nothing configured" — and it needs no cleanup, which
+# matters because most suites install their own EXIT trap further down and a trap
+# added here would simply be overwritten by it.
+export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 PENDING="$REPO/bin/priest-pending"
@@ -110,7 +124,7 @@ QUIET="$("$PENDING" --repo "$CLONE2" --quiet 2>&1)"
 
 # --- --notify with nothing configured must not claim success --------------
 NOTE="$(env -u PRIEST_NOTIFY_CMD "$PENDING" --repo "$CLONE" --notify 2>&1)"
-case "$NOTE" in *"PRIEST_NOTIFY_CMD is unset"*) ok "--notify without a channel says nothing was pushed" ;;
+case "$NOTE" in *"no notify_cmd is set"*) ok "--notify without a channel says nothing was pushed" ;;
                 *) bad "--notify silently did nothing: $NOTE" ;; esac
 case "$NOTE" in *"ships no default channel"*) ok "and says priest will not pick one for you" ;;
                 *) bad "no explanation of why there is no default" ;; esac

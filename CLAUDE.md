@@ -68,7 +68,7 @@ Read it when a detector's silence needs to be told apart from a clean run.
 
 [`docs/COST.md`](docs/COST.md) is read on demand too, and is a **reading rather than a rule** — where a run's time and tokens went, and which of that was avoidable. Its own first section forbids using it as a quality signal: `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` for that, and cost is not value. Read it when the question is *what to spend less on*, never when the question is *whether the work was good*. Its load-bearing finding is that subagent spend (≈911k tokens over 14 spawns on the run that produced it) is larger than the main loop's own figure and appears in no `actuals` field, so counting only `actuals` reads a run as cheaper than it was.
 
-Five documents are **not** in any list above and are reachable only from here.
+Six documents are **not** in any list above and are reachable only from here.
 They are excluded from session-start loading on purpose, but the exclusion was
 turning into invisibility:
 
@@ -87,6 +87,10 @@ turning into invisibility:
   not yet produced**: three readers, no writer. Its own Status section says so.
 - [`docs/RESEARCH.md`](docs/RESEARCH.md) — the prior art, each finding named with
   the doc it shaped.
+- [`docs/SETTINGS.md`](docs/SETTINGS.md) — every key, its default, and the one
+  precedence chain. Read it before adding a setting, because the registry in
+  `bin/priest-config` is the *only* place a default may be declared and
+  `tests/settings-drift.test.sh` binds it to the doc and to the call sites.
 
 There is no fourth rendering of the phase flow, and there should not be. The
 phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
@@ -281,6 +285,29 @@ Two envelope fields exist because the alternative was a silent null:
   HEAD at send time would stamp a run sent days later with a revision it never
   ran, so that is deliberately not done — and `"unknown"` or an empty string in a
   row is an absence, never a value to ship.
+
+**Configuration is one registry, one chain, and a working default for everything.**
+`priest_setting` (`lib/priest-lib.sh`) resolves `$PRIEST_<KEY>` → `<repo>/.priest.json`
+→ `~/.claude/priest/config.json` → the built-in, and it is the only implementation of
+that order — there used to be two, and three inline defaults for one corpus path is
+what the disagreement looked like. Environment stays on top, so anything already
+configured by an export keeps working.
+
+`bin/priest-config` owns the registry and every non-gate key. `bin/priest-policy` keeps
+the three gate keys, their vocabulary, and the argument for why each defaults to `ask`
+— it delegates resolution but not ownership, because a second copy of a routing
+vocabulary is the drift this repo is built to avoid. **Adding a key that pre-answers a
+gate is the design smell here**: there is none for the merge gate, a clarify Asked
+bucket, an unresolved INCONCLUSIVE AC or a destructive-op confirmation, and
+`tests/one-prompt.test.sh` asserts each absence by name.
+
+**`/priest` asks its answerable questions once, in Phase 0b, and asks nothing when
+they are all configured.** The four ask-timing keys (`lurker`, `ripper`, `send`,
+`apply_suggestions`) share one vocabulary: `ask` puts an item in that prompt,
+`per-run` restores the old per-point timing, a standing answer removes it. What may
+*not* enter the prompt is the list of things that do not exist before the run does —
+the split, the clarify bucket, any escalation, the merge gate. Consolidation was only
+defensible because those did not move.
 
 When adding a surface class: add it to the adapter's classifier (`adapters/<name>/classify.jq` — `adapters/crusher/classify.jq` for adapter #1; it is **not** in `lib/`, and putting it there is the design smell above), to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
 

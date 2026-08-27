@@ -52,7 +52,7 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 
 REPO="$(priest_repo_root)"
-ADAPTER="${PRIEST_ADAPTER:-crusher}"
+ADAPTER="$(priest_setting adapter crusher)"
 CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
 LOG="$REPO/decisions.jsonl"
 DRY=0; EMIT=0; STATS=0
@@ -60,7 +60,7 @@ DRY=0; EMIT=0; STATS=0
 # in flight. 10 minutes: crusher phases legitimately run long between state
 # writes, so a shorter window would call working runs dead — and a crash row is
 # worse than a missed one here, because the corpus is the deliverable.
-STALE_SEC="${PRIEST_CRASH_STALE_SEC:-600}"
+STALE_SEC="$(priest_setting crash_stale_sec 600)"
 TARGETS=()
 
 while [ $# -gt 0 ]; do

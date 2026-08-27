@@ -15,8 +15,12 @@
 # Precedence, first match wins:
 #   1. $PRIEST_POLICY_<KEY>            environment, for one invocation
 #   2. <repo>/.priest.json             per-repo, next to the code it governs
-#   3. ~/.claude/priest/policy.json    your default across repos
+#   3. ~/.claude/priest/config.json    your default across repos
 #   4. the built-in default            always `ask` — never act without being told
+#
+# `policy.json` is still READ, after config.json, so a policy file written before
+# the two commands shared a file keeps resolving. New writes go to config.json —
+# writing to the file that is read second would let a `set` be silently shadowed.
 #
 # Usage:
 #   priest-policy show [--repo <dir>]          effective values and where each came from
@@ -40,7 +44,7 @@ HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 
-GLOBAL="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/policy.json"
+GLOBAL="$(priest_config_file)"
 
 # key|allowed|default|what it answers
 POLICY_KEYS='push|ask,hold,push,push-and-pr|ask|Phase-5 push / PR / hold
@@ -53,24 +57,29 @@ policy_default() { policy_meta "$1" | cut -d'|' -f3; }
 
 env_var_for() { printf 'PRIEST_POLICY_%s' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
 
-# resolve <key> <repo> -> "<value>|<source>"
+# resolve <key> <repo> -> "<value>", with the source in $PRIEST_SETTING_SOURCE
+#
+# Delegated to the shared resolver in lib/priest-lib.sh rather than implemented
+# here. There used to be two copies of this precedence chain — this one and the
+# inline `${PRIEST_X:-default}` at forty-odd call sites — and a precedence order
+# that is written down twice is one that can disagree with itself. The lib is now
+# the only implementation; this command keeps only what is genuinely its own: the
+# three gate keys, their vocabulary, and the argument for why the default is `ask`.
+#
+# The env var name is unchanged: $PRIEST_POLICY_PUSH still resolves `push`, passed
+# through as an alias. The file key stays the bare `push`, so every policy.json
+# and .priest.json already on disk keeps working.
 resolve() {
-  local key="$1" repo="${2:-}" v ev
-  ev="$(env_var_for "$key")"
-  v="$(eval "printf '%s' \"\${$ev:-}\"")"
-  [ -n "$v" ] && { printf '%s|environment $%s' "$v" "$ev"; return; }
-  if [ -n "$repo" ] && [ -f "$repo/.priest.json" ]; then
-    v="$(jq -r --arg k "$key" '.[$k] // empty' "$repo/.priest.json" 2>/dev/null)"
-    [ -n "$v" ] && { printf '%s|%s/.priest.json' "$v" "$repo"; return; }
-  fi
-  if [ -f "$GLOBAL" ]; then
-    v="$(jq -r --arg k "$key" '.[$k] // empty' "$GLOBAL" 2>/dev/null)"
-    [ -n "$v" ] && { printf '%s|%s' "$v" "$GLOBAL"; return; }
-  fi
-  printf '%s|built-in default' "$(policy_default "$key")"
+  local key="$1" repo="${2:-}"
+  priest_setting_resolve "$key" "$(policy_default "$key")" "$repo" "$(env_var_for "$key")"
 }
 
 priest_require jq
+# -h/--help is consumed here, not in the flag loop below. The first argument
+# becomes CMD and is shifted away before that loop runs, so `--help` used to
+# fall through to the unknown-command branch and exit non-zero — the one
+# argument every command is expected to understand.
+case "${1:-}" in -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 CMD="${1:-show}"; shift 2>/dev/null || true
 REPO=""
 ARGS=()
@@ -97,8 +106,9 @@ case "$CMD" in
   show)
     printf 'priest policy%s\n\n' "${REPO:+ (repo: $REPO)}"
     printf '%s\n' "$POLICY_KEYS" | cut -d'|' -f1 | while read -r k; do
-      r="$(resolve "$k" "$REPO")"
-      printf '  %-12s %-12s  from %s\n' "$k" "${r%%|*}" "${r#*|}"
+      # No `$( )` — see the note in bin/priest-config's show branch.
+      resolve "$k" "$REPO" >/dev/null
+      printf '  %-12s %-12s  from %s\n' "$k" "$PRIEST_SETTING_VALUE" "$PRIEST_SETTING_SOURCE"
     done
     printf '\n  merge gate / Asked bucket / INCONCLUSIVE AC / destructive op\n'
     printf '               always escalate — no policy, by design\n'
@@ -107,7 +117,7 @@ case "$CMD" in
   get)
     k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "get needs a key (see: priest-policy keys)"
     [ -n "$(policy_meta "$k")" ] || priest_die "unknown key: $k"
-    r="$(resolve "$k" "$REPO")"; printf '%s\n' "${r%%|*}"
+    printf '%s\n' "$(resolve "$k" "$REPO")"
     ;;
 
   set)
@@ -124,8 +134,14 @@ case "$CMD" in
     jq --arg k "$k" --arg v "$v" '.[$k] = $v' "$target" > "$tmp" || priest_die "failed to write $target"
     cat "$tmp" > "$target"
     printf 'set %s = %s in %s\n' "$k" "$v" "$target"
-    [ "$k" = "push" ] && [ "$v" = "push-and-pr" ] && \
+    # `if`, not `[ … ] && [ … ] && printf`. As a bare trailing conditional this
+    # was the last command in the branch, so its exit status became the command's:
+    # every successful `set` other than push-and-pr exited 1 while reporting
+    # success. A caller chaining on `&&` saw a write that had actually happened
+    # as a failure.
+    if [ "$k" = "push" ] && [ "$v" = "push-and-pr" ]; then
       printf '\nNote: priest will now push and open a PR without asking. The merge gate is\nstill never acked — opening a PR is reversible, merging is not.\n'
+    fi
     ;;
 
   *) priest_die "unknown command: $CMD (show | get | set | keys)" ;;

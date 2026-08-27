@@ -89,7 +89,8 @@
 #   --dry-run   print the funnel, write nothing
 #   --json      the funnel as one JSON object
 #
-# Test overrides, not the interface: PRIEST_CORPUS, PRIEST_LEDGER.
+# Both paths are settings now, not test overrides: `corpus` and `ledger`. See
+# `priest-config keys`, or docs/SETTINGS.md.
 #
 # Exit: 0 on every reporting path. It is a report and a writer, never a gate. It
 # exits 1 only on a refusal to act at all — an unusable argument, a missing corpus,
@@ -109,6 +110,8 @@ priest_self() {
 }
 HERE="$(priest_self)"
 ROOT="$(cd -P "$HERE/.." && pwd)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
 
 die() { printf 'priest-harvest: %s\n' "$*" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || die "jq is required"
@@ -120,8 +123,8 @@ command -v jq >/dev/null 2>&1 || die "jq is required"
 # five signals the test hashes.
 gitro() { GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -c gc.auto=0 "$@"; }
 
-CORPUS="${PRIEST_CORPUS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/corpus}"
-LEDGER="${PRIEST_LEDGER:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger}"
+CORPUS="$(priest_setting corpus "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/corpus")"
+LEDGER="$(priest_setting ledger "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger")"
 TABLE="$ROOT/adapters/crusher/consume-at.json"
 
 FROM_CORPUS=0; DRY=0; JSON=0

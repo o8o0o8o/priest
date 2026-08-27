@@ -60,7 +60,7 @@ HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 
-REPOS=(); JSON=0; FLOOR="${PRIEST_N_FLOOR:-5}"
+REPOS=(); JSON=0; FLOOR="$(priest_setting n_floor 5)"
 
 usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 

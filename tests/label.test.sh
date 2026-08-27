@@ -20,6 +20,20 @@
 
 set -uo pipefail
 
+# --- settings isolation ---------------------------------------------------
+# priest now resolves settings from a config file when an env var is unset. A
+# suite that let that file be the real one would pass or fail on whatever the
+# developer happens to have configured — and the cases that assert an ABSENCE
+# (`env -u PRIEST_NOTIFY_CMD`, an unset telemetry endpoint) are exactly the ones
+# a stray config would quietly satisfy.
+#
+# /dev/null, not a temp file. The resolver skips any path that is not a regular
+# file, so this reads as "nothing configured" — and it needs no cleanup, which
+# matters because most suites install their own EXIT trap further down and a trap
+# added here would simply be overwritten by it.
+export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+
+
 # `printf ... | grep -q` is a SIGPIPE race under `set -o pipefail`, and it made
 # this suite intermittently red on a PASSING assertion. grep -q exits the moment
 # it matches; printf then dies of SIGPIPE (141); pipefail promotes that to the

@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# priest-config — every setting, its resolved value, and where that value came from.
+#
+# WHY THIS EXISTS. priest's configuration had spread across 33 environment
+# variables read at 40-odd sites, each carrying its own inline default, and
+# documented nowhere: `grep -rn PRIEST_ docs/ README.md` returned nothing. Three
+# of those defaults disagreed about the same corpus path and two different names
+# meant the same staleness window — which is what happens when a default is
+# written next to its reader instead of in one table.
+#
+# This is that table. It is also the only place a default is declared, so the
+# disagreement cannot come back: a site that wants a setting asks for it by key.
+#
+# Precedence, first match wins (implemented once, in lib/priest-lib.sh):
+#   1. $PRIEST_<KEY>                    environment, for one invocation
+#   2. <repo>/.priest.json              per-repo, next to the code it governs
+#   3. ~/.claude/priest/config.json     your default across repos
+#   4. the built-in default             always works — this is the zero-config path
+#
+# Environment stays on top so every existing caller and every test that drives
+# behaviour by exporting a PRIEST_* var keeps working unchanged.
+#
+# THE GATE KEYS ARE NOT HERE. `push`, `docs_update` and `release` belong to
+# `priest-policy`, which owns their vocabulary and the argument for why their
+# default is `ask`. `show` reads them back from that command rather than keeping
+# a second copy — a duplicated vocabulary that drifts is how a fail-open survives.
+#
+# Usage:
+#   priest-config show [--repo <dir>]          every setting, resolved, with its source
+#   priest-config get <key> [--repo <dir>]     one value, bare, for scripting
+#   priest-config set <key> <value>            write the global default
+#   priest-config set <key> <value> --repo <d> write the per-repo value
+#   priest-config unset <key> [--repo <dir>]   drop it, falling back to the next level
+#   priest-config keys                         valid keys, allowed values, defaults
+#   priest-config path                         the global config file this resolves to
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+# key|allowed|default|what it controls|env aliases (comma-separated, optional)
+#
+# `allowed` of `*` means free-form (a path, a number, a command).
+#
+# A `default` carries one of three placeholders. `(claude)` and `(root)` are
+# expanded on display — this command knows both. `(repo)` is not: it means the
+# root of the clone being dispatched for, which is derived at the call site.
+#
+# An empty `default` means the feature is off until configured, and that is
+# deliberate for the two telemetry credentials: there is no default endpoint and
+# no bundled token, because a pseudonymised payload is still not a publishable one.
+PRIEST_CONFIG_KEYS='plugin_root|*||Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled.
+adapter|*|crusher|Which adapters/<name>/classify.jq routes surfaces.
+log|*|(repo)/decisions.jsonl|The decisions ledger.
+retro_log|*|(repo)/retro.jsonl|The 2i retrospective store.
+final_review_log|*|(repo)/final-review.jsonl|The G7 final-review verdict store.
+corpus|*|(claude)/priest/corpus|The frozen run corpus the readings are computed over.
+repo_store|*|.priest|The repo-local store the lifecycle commands write to. NOT the corpus — a separate concept that used to share its name.
+ledger|*|(claude)/priest/ledger|The findings ledger backfilled by priest-harvest.
+profile_dir|*|(claude)/priest/profiles|Where lurker source profiles live. No default profile exists, deliberately.
+sources_manifest|*|(root)/.claude/sources-manifest.json|The source-routing manifest.
+crash_stale_sec|*|600|Seconds of silence before an auto-continue run reads as crashed rather than in flight.|PRIEST_STALE_SEC
+n_floor|*|5|Minimum sample size before priest-estimator reports a rate.
+rework_max_files|*|60|Cap on files inspected per run by priest-rework.
+version_cache|*|(claude)/priest/version-check|The 24h version-check throttle cache.
+notify_cmd|*||Command that priest-pending --notify pipes its summary into.
+telemetry_endpoint|*||Telemetry ingest URL. https only, except http://localhost.
+telemetry_token|*||Telemetry bearer token.
+telemetry_project|*|priest|The X-Project header on a send.
+lurker|off,ask,on|off|Stage 1, read-only context gathering. `ask` puts it in the one prompt; `on` runs it every time.
+ripper|off,ask,on|off|Stage 2, decomposition. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it.
+send|never,ask,per-run,always|ask|When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be.
+apply_suggestions|never,ask,per-run|ask|Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing.'
+
+cfg_meta()    { printf '%s\n' "$PRIEST_CONFIG_KEYS" | awk -F'|' -v k="$1" '$1==k{print;exit}'; }
+cfg_allowed() { cfg_meta "$1" | cut -d'|' -f2; }
+cfg_default() { cfg_meta "$1" | cut -d'|' -f3; }
+cfg_desc()    { cfg_meta "$1" | cut -d'|' -f4; }
+# Extra env var names that resolve this same key. See the alias note in
+# lib/priest-lib.sh: a rename that silently reverts someone to the default is
+# worse than the duplication it replaced.
+cfg_aliases() { cfg_meta "$1" | cut -d'|' -f5 | tr ',' ' '; }
+
+# Two of the three placeholders ARE knowable here, so they are expanded rather
+# than printed raw — a `show` that prints "(claude)/priest/corpus" has told you
+# the shape of the path and not the path, which is the wrong half.
+#
+# `(repo)` is the exception: it means the root of the clone being dispatched
+# for, which this command is not standing in. Expanding it would invent one.
+cfg_expand() {
+  local d="$1"
+  d="${d//(claude)/${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
+  d="${d//(root)/$(cd "$HERE/.." && pwd)}"
+  printf '%s' "$d"
+}
+
+# True only for a default this command genuinely cannot resolve.
+cfg_is_derived() { case "$(cfg_default "$1")" in "(repo)"*) return 0 ;; *) return 1 ;; esac; }
+
+priest_require jq
+
+# -h/--help is consumed here, not in the flag loop below. The first argument
+# becomes CMD and is shifted away before that loop runs, so `--help` used to
+# fall through to the unknown-command branch and exit non-zero — the one
+# argument every command is expected to understand.
+case "${1:-}" in -h|--help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+CMD="${1:-show}"; shift 2>/dev/null || true
+REPO=""
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; REPO="${1:-}"; [ -d "$REPO" ] || priest_die "--repo is not a directory: ${1:-}"
+            REPO="$(cd "$REPO" && pwd)" ;;
+    -h|--help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) ARGS+=( "$1" ) ;;
+  esac
+  shift
+done
+
+GLOBAL="$(priest_config_file)"
+
+case "$CMD" in
+  path)
+    printf '%s\n' "$GLOBAL"
+    [ -f "$GLOBAL" ] || printf '(does not exist yet — every setting is at its built-in default)\n'
+    ;;
+
+  keys)
+    printf '%-20s %-28s %-32s %s\n' KEY ALLOWED DEFAULT CONTROLS
+    printf '%s\n' "$PRIEST_CONFIG_KEYS" | while IFS='|' read -r k a d w x; do
+      printf '%-20s %-28s %-32s %s\n' "$k" "$a" "$(cfg_expand "${d:-(unset)}")" "$w"
+      [ -n "$x" ] && printf '%-20s %s\n' "" "also reads: $(printf '%s' "$x" | tr ',' ' ')"
+    done
+    printf '\nThe gate keys push / docs_update / release belong to priest-policy:\n'
+    printf '  priest-policy keys\n'
+    ;;
+
+  show)
+    printf 'priest settings%s\n\n' "${REPO:+ (repo: $REPO)}"
+    printf '%s\n' "$PRIEST_CONFIG_KEYS" | cut -d'|' -f1 | while read -r k; do
+      # The resolver is called WITHOUT `$( )` and its stdout discarded, then both
+      # globals are read. A command substitution runs in a subshell, so the source
+      # assignment would be thrown away — and a value containing a `|`, `$` or a
+      # newline is carried intact by a variable in a way no delimited string is.
+      if cfg_is_derived "$k"; then
+        priest_setting_resolve "$k" "" "$REPO" $(cfg_aliases "$k") >/dev/null
+        val="$PRIEST_SETTING_VALUE"; src="$PRIEST_SETTING_SOURCE"
+        [ -z "$val" ] && { val="$(cfg_default "$k")"; src="derived at use"; }
+      else
+        priest_setting_resolve "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k") >/dev/null
+        val="$PRIEST_SETTING_VALUE"; src="$PRIEST_SETTING_SOURCE"
+      fi
+      # `show` is the command someone runs while someone else is watching, so a
+      # bearer token is reported as present-and-where rather than printed. `get`
+      # still returns it whole — that path is for scripts, not for screens.
+      case "$k" in
+        telemetry_token) [ -n "$val" ] && val="(set, ${#val} chars — hidden)" ;;
+      esac
+      printf '  %-20s %-34s  from %s\n' "$k" "${val:-(unset)}" "$src"
+    done
+
+    # Read back rather than restate. priest-policy owns these three, including
+    # the argument for why their default is `ask`; a second copy here would be a
+    # vocabulary that can drift from the one that routes.
+    printf '\n  gate policy (priest-policy):\n'
+    if command -v priest-policy >/dev/null 2>&1; then
+      priest-policy show ${REPO:+--repo "$REPO"} 2>/dev/null | sed -n '3,$p' | sed 's/^  /    /'
+    else
+      "$HERE/priest-policy" show ${REPO:+--repo "$REPO"} 2>/dev/null | sed -n '3,$p' | sed 's/^  /    /'
+    fi
+
+    if [ -f "$GLOBAL" ] && ! jq empty "$GLOBAL" 2>/dev/null; then
+      printf '\n  WARNING: %s is not valid JSON and was skipped entirely.\n' "$GLOBAL"
+      printf '  Every value above fell through to the next level. Fix or remove it.\n'
+    fi
+    ;;
+
+  get)
+    k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "get needs a key (see: priest-config keys)"
+    [ -n "$(cfg_meta "$k")" ] || priest_die "unknown key: $k (see: priest-config keys)"
+    if cfg_is_derived "$k"; then
+      printf '%s\n' "$(priest_setting "$k" "" "$REPO" $(cfg_aliases "$k"))"
+    else
+      printf '%s\n' "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
+    fi
+    ;;
+
+  set)
+    k="${ARGS[0]:-}"; v="${ARGS[1]:-}"
+    [ -n "$k" ] && [ -n "$v" ] || priest_die "set needs a key and a value"
+    [ -n "$(cfg_meta "$k")" ] || priest_die "unknown key: $k (see: priest-config keys)"
+    allowed="$(cfg_allowed "$k")"
+    if [ "$allowed" != "*" ]; then
+      case ",$allowed," in
+        *",$v,"*) ;;
+        *) priest_die "invalid value '$v' for $k — allowed: $allowed" ;;
+      esac
+    fi
+    if [ -n "$REPO" ]; then target="$REPO/.priest.json"; else target="$GLOBAL"; mkdir -p "$(dirname "$GLOBAL")"; fi
+    [ -f "$target" ] || printf '{}\n' > "$target"
+    jq empty "$target" 2>/dev/null || priest_die "$target is not valid JSON — fix or remove it before writing"
+    tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+    jq --arg k "$k" --arg v "$v" '.[$k] = $v' "$target" > "$tmp" || priest_die "failed to write $target"
+    cat "$tmp" > "$target"
+    printf 'set %s = %s in %s\n' "$k" "$v" "$target"
+
+    # An environment override outranks what was just written. Saying so here is
+    # cheaper than the alternative: someone setting a value, seeing no change,
+    # and concluding the config file does not work.
+    ev="PRIEST_$(printf '%s' "$k" | tr '[:lower:]' '[:upper:]')"
+    if [ -n "${!ev:-}" ]; then
+      printf '\nNote: $%s is set in this environment and takes precedence.\n' "$ev"
+      printf 'The value above will not take effect until it is unset.\n'
+    fi
+    ;;
+
+  unset)
+    k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "unset needs a key"
+    [ -n "$(cfg_meta "$k")" ] || priest_die "unknown key: $k (see: priest-config keys)"
+    if [ -n "$REPO" ]; then target="$REPO/.priest.json"; else target="$GLOBAL"; fi
+    [ -f "$target" ] || { printf 'nothing to unset — %s does not exist\n' "$target"; exit 0; }
+    jq empty "$target" 2>/dev/null || priest_die "$target is not valid JSON — fix or remove it before writing"
+    tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+    jq --arg k "$k" 'del(.[$k])' "$target" > "$tmp" || priest_die "failed to write $target"
+    cat "$tmp" > "$target"
+    printf 'unset %s in %s (now: %s)\n' "$k" "$target" \
+      "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
+    ;;
+
+  *) priest_die "unknown command: $CMD (show | get | set | unset | keys | path)" ;;
+esac

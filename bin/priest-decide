@@ -57,10 +57,10 @@ HERE="$(priest_self)"
 priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
-LOG="${PRIEST_LOG:-$REPO_ROOT/decisions.jsonl}"
+LOG="$(priest_setting log "$REPO_ROOT/decisions.jsonl")"
 ADAPTER="crusher"
 STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"
-REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="${PRIEST_STALE_SEC:-600}"
+REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
 CAUSE=""
 
 usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }

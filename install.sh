@@ -182,8 +182,13 @@ say "crusher-plugin"
 if plugin="$( . "$SELF/lib/priest-lib.sh"; priest_plugin_root 2>/dev/null )" && [ -n "$plugin" ]; then
   ok "found at $plugin"
 else
-  warn "not found — set PRIEST_PLUGIN_ROOT, or clone it beside this repo"
-  warn "every priest command needs it; the install will still complete"
+  # Not fatal — the plugin may be installed later — but the old wording stopped
+  # here, and "the install will still complete" was true in a way that misled:
+  # eight commands hard-die on this, so the install completed and first use did
+  # not. Name the one command that fixes it instead of the variable to export.
+  warn "not found — every priest command needs it, and will fail until it resolves"
+  warn "clone crusher-plugin beside this repo, or point priest at an existing one:"
+  warn "  priest-config set plugin_root /path/to/crusher-plugin"
 fi
 
 # 3. link

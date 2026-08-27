@@ -4,6 +4,34 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.19.0] — 2026-08-27
+
+### Added
+- **One settings mechanism, with defaults that work.** `priest_setting` (`lib/priest-lib.sh`) resolves `$PRIEST_<KEY>` → `<repo>/.priest.json` → `~/.claude/priest/config.json` → the built-in, and is now the only implementation of that order. Environment stays on top, so anything already configured by an export behaves exactly as before — the file layer only gives an unset variable somewhere better to look than a hardcoded literal
+- `bin/priest-config` — `show` / `get` / `set` / `unset` / `keys` / `path` over one registry that is the single place a default may be declared. `show` reports **where each value came from**, which is what someone reads when a setting "isn't taking effect", and warns when an environment variable will shadow a value being written
+- `docs/SETTINGS.md` — every key, its default, its precedence. There was previously no documentation at all: `grep -rn PRIEST_ docs/ README.md CLAUDE.md` returned nothing for 33 variables
+- **Phase 0b — the one prompt** (`skills/priest/SKILL.md`). Everything answerable before implementation is asked once, or not at all. It was six interruptions for one task, none of which needed anything the run produced. **If every item resolves from settings, there is no prompt** — that silence is the feature
+- Four ask-timing keys (`lurker`, `ripper`, `send`, `apply_suggestions`) share one vocabulary: `ask` puts an item in that prompt, `per-run` restores the old per-point timing, a standing answer removes it. `apply_suggestions` deliberately has no `always` — without an explicit yes, apply nothing (**L5**)
+- `tests/config.test.sh`, `tests/policy.test.sh`, `tests/settings-drift.test.sh`, `tests/one-prompt.test.sh`. `bin/priest-policy` had no suite at all, which was a strange gap for the command deciding whether priest answers a gate in a human's place
+
+### Changed
+- The Non-negotiables did not move, and that is what makes the consolidation defensible. No key exists for the merge gate, a clarify Asked bucket, an unresolved INCONCLUSIVE AC or a destructive-op confirmation; ripper's split, the plugin's own clarify questions and every plan-gate escalation stay where they were. `tests/one-prompt.test.sh` asserts each absence **by name** — a single "unknown key is refused" case would pass against a build that had added exactly one of them
+- Gate-policy built-in defaults stay `ask`. Only *when* the ask surfaces changed
+- The telemetry consent rationale in `SKILL.md` claimed "the payload is not anonymous… the user consents each time". That stopped being true at 0.18.0, and a consent argument resting on a fact that has lapsed is not a safeguard. Rewritten to rest on what still holds: human free text is kept deliberately, because it is the calibration signal (**R28**)
+- `priest-config show` prints `telemetry_token` as `(set, N chars — hidden)`. `get` still returns it whole — that path is for scripts, not for screens
+- `install.sh` no longer says "the install will still complete" about a missing plugin root. It was true in a way that misled: eight commands hard-die on it, so the install completed and first use did not. It now names the command that fixes it
+
+### Fixed
+- **A setting value containing `|` was silently truncated.** Value and source were packed into one delimited string and split on the first pipe. `notify_cmd` is the case that makes this dangerous rather than merely wrong — a notification channel is typically a pipeline, and `priest-pending` hands the result to `sh -c`, so a configured `tr a-z A-Z | tee log` resolved to `tr a-z A-Z ` and ran as that. There is no delimiter a free-form value cannot contain, so the two now travel as two variables
+- `PRIEST_CORPUS` meant two different things — the frozen corpus and the repo-local `.priest` store — with three defaults that disagreed. The repo-local use is now its own `repo_store` key
+- `PRIEST_STALE_SEC` and `PRIEST_CRASH_STALE_SEC` were two names for one window, so `priest-decide` and `priest-shadow` could disagree about when a run reads as crashed. Unified on `crash_stale_sec`, with the old name kept as a resolving alias
+- `bin/priest-send` compared `PROJECT` against the literal `"priest"`, making an explicit `--project priest` indistinguishable from the default and silently overriding it from `telemetry.json`
+- `priest-config get telemetry_project` answered `priest` on a machine where the send actually used `acme`: `telemetry.json` was a file the resolver could not see. It is now part of the chain, below `config.json`, matching `priest-send`'s own order — while staying a separate file, because merging a bearer token into the file `priest-config set` writes to puts it one careless `cat` from a screen share
+- `priest-policy set` **exited 1 on success** for every value except `push-and-pr`: the notice was a bare trailing conditional, so its false test became the command's exit status. A caller chaining on `&&` saw a write that had happened as a write that had not
+- `--help` was consumed as the command name in `priest-policy` and exited non-zero
+- `bin/priest-release` expired the version-check cache by a path resolved differently from the one `priest-check-version` reads, so a configured `version_cache` left the stale cache in place — the "reports the install as current while it is behind" failure that block exists to prevent
+- `tests/send.test.sh` **silently skipped 126 assertions.** Its plugin probe checked the sibling and cache paths but not the vendored `plugins/crusher`, so on the now-normal checkout shape it printed SKIP and exited 0. The anonymisation, salt and null-survival cases were dark while the suite reported green
+
 ## [0.18.0] — 2026-08-27
 
 ### Added

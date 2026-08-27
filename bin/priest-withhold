@@ -77,8 +77,9 @@ if [ "$LIST_MODE" -eq 1 ]; then
   echo "Withhold runs (paused by priest-withhold):"
   echo ""
 
-  if [ -f ".priest/decisions.jsonl" ]; then
-    jq -r 'select(.outcome == "park") | select(.surface == null or .surface | contains("withhold")) | "\(.run): \(.reason // "")"' .priest/decisions.jsonl | sort -u
+  LIST_STORE="$(priest_setting repo_store .priest)"
+  if [ -f "$LIST_STORE/decisions.jsonl" ]; then
+    jq -r 'select(.outcome == "park") | select(.surface == null or .surface | contains("withhold")) | "\(.run): \(.reason // "")"' "$LIST_STORE/decisions.jsonl" | sort -u
   elif [ -f "decisions.jsonl" ]; then
     jq -r 'select(.outcome == "park") | "\(.run): \(.reason // "")"' decisions.jsonl | sort -u
   else
@@ -147,10 +148,10 @@ jq \
 mv "$STATE_FILE.tmp" "$STATE_FILE" || priest_die "Failed to replace STATE.json"
 
 # Record in decision log (if available)
-PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
-DECISIONS_FILE="$PRIEST_CORPUS/decisions.jsonl"
+REPO_STORE="$(priest_setting repo_store .priest)"
+DECISIONS_FILE="$REPO_STORE/decisions.jsonl"
 
-if [ -d "$PRIEST_CORPUS" ]; then
+if [ -d "$REPO_STORE" ]; then
   jq -n \
     --arg at "$WITHHOLD_AT" \
     --arg run "$RUN_ID" \

@@ -107,7 +107,7 @@ HERE="$(priest_self)"
 priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
-LOG="${PRIEST_RETRO_LOG:-$REPO_ROOT/retro.jsonl}"
+LOG="$(priest_setting retro_log "$REPO_ROOT/retro.jsonl")"
 
 STATE=""; TARGET_REPO=""; RUN=""
 LOOP_CAUSE=""; WORK_TYPE="other"; GAPS=""

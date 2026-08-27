@@ -114,18 +114,20 @@ printf '%s\n' "$SUMMARY"
 # here. Conflating the two produces the pager everyone mutes (DESIGN §3).
 
 if [ "$NOTIFY" -eq 1 ]; then
-  if [ -n "${PRIEST_NOTIFY_CMD:-}" ]; then
-    if printf '%s\n' "$SUMMARY" | sh -c "$PRIEST_NOTIFY_CMD"; then
-      printf '\nnotified via $PRIEST_NOTIFY_CMD\n'
+  NOTIFY_CMD="$(priest_setting notify_cmd "")"
+  if [ -n "$NOTIFY_CMD" ]; then
+    if printf '%s\n' "$SUMMARY" | sh -c "$NOTIFY_CMD"; then
+      printf '\nnotified via the notify_cmd setting\n'
     else
       # A failed notification must not read as "nothing was blocked". The
       # summary is already on stdout above, so the information is not lost —
       # only the push is, and saying so is the whole point.
-      printf '\nPRIEST_NOTIFY_CMD failed — the summary above did NOT get pushed.\n' >&2
+      printf '\nnotify_cmd failed — the summary above did NOT get pushed.\n' >&2
     fi
   else
-    printf '\n--notify was passed but PRIEST_NOTIFY_CMD is unset, so nothing was pushed.\n' >&2
-    printf 'Set it to a command of your own; priest ships no default channel.\n' >&2
+    printf '\n--notify was passed but no notify_cmd is set, so nothing was pushed.\n' >&2
+    printf 'priest ships no default channel. Set a command of your own:\n' >&2
+    printf '  priest-config set notify_cmd '"'"'<your command>'"'"'\n' >&2
   fi
 fi
 

@@ -19,6 +19,7 @@ you are standing in, which is what you want for development.
 Then, out of band:
 
 ```bash
+priest-config show              # every setting, resolved, and where each value came from
 priest-pending --repo <clone>   # what is blocked on you right now
 priest-analyze --repo <clone>   # what happened, and what was decided without you
 priest-estimator --repo <clone> # how well each run's own cost estimate predicted itself
@@ -42,6 +43,12 @@ A release is an annotated `vX.Y.Z` tag, cut by `priest-release patch|minor|major
 which refuses to tag a tree whose suite fails.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
+
+**Settings need no setting up.** Every knob resolves a working default with nothing
+configured; `priest-config show` lists them all and says where each value came from,
+and `docs/SETTINGS.md` is the reference. The two telemetry credentials are the
+deliberate exception — no default endpoint, no bundled token. Precedence is
+`$PRIEST_<KEY>` → `<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in.
 
 One knob worth knowing: `--stale-sec` (default 600) is how quiet an `auto-continue` run must be before `priest` reads it as crashed rather than in flight. A poller cannot see whether a turn is still alive, so this window is the only thing separating the two — and every row records the age it judged on, so a call can be disputed after the fact.
 
@@ -124,6 +131,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-decompose` | Validates a `ripper` decomposition. Ships no `--approve` flag on purpose. |
 | `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
 | `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` · `bin/priest-reconcile` · `bin/priest-withhold` · `bin/priest-amend` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which nothing writes yet — see `docs/HANDOFF.md`. |
+| `bin/priest-config` | Every setting, resolved, with the level each value came from. One registry, one precedence chain, and a working default for all of them — see [`docs/SETTINGS.md`](docs/SETTINGS.md). |
 | `bin/priest-policy` · `bin/priest-plan-summary` | The routing policy as data, and the plan-gate summary priest judges. |
 | `bin/priest-update` · `bin/priest-check-version` · `bin/priest-release` | Install-side version management. |
 | `lib/schema/*.json` | The row shapes, pinned and versioned — `decisions`, `retro`, `final-review`, `handoff`, `context-bundle`, `decomposition`. |

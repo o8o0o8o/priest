@@ -69,7 +69,7 @@ HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 
-REPOS=(); RUN=""; JSON=0; ONE_COMMIT=""; MAX_FILES="${PRIEST_REWORK_MAX_FILES:-60}"
+REPOS=(); RUN=""; JSON=0; ONE_COMMIT=""; MAX_FILES="$(priest_setting rework_max_files 60)"
 
 usage() { sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 

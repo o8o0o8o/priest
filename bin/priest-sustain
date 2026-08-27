@@ -141,7 +141,7 @@ fi
 
 # Record the resume in a decision row (optional, for audit trail)
 RESUME_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
-PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
+REPO_STORE="$(priest_setting repo_store .priest)"
 
 # Report resumption directive if provided
 if [ -n "$DIRECTIVE" ]; then

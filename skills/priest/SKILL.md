@@ -117,14 +117,16 @@ final report is for.
 **Report blocked runs before starting a new one, every time.** An `escalate` means
 a human is blocked *now*, but `priest` ships no hook and no poller, so an
 escalation raised after the user walked away reaches nobody until they next
-engage — and this is that moment. Say what is blocked and how long it has been,
-then ask whether to deal with it before taking the new task. Do not silently
-start a second run on top of a first one that is waiting on an answer.
+engage — and this is that moment. Say what is blocked and how long it has been.
+**Do not ask about it here** — carry it into the single prompt in Phase 0b, so the
+user answers this and everything else in one place. Do not silently start a second
+run on top of a first one that is waiting on an answer.
 
 This is deliberately the weakest possible notification, and it is weak on
 purpose: the alternative that would actually page someone is a background poll,
 and a dispatcher that installs a trigger has stopped being optional. If the user
-wants a real push they set `PRIEST_NOTIFY_CMD` and run `priest-pending --notify`
+wants a real push they set a `notify_cmd` (`priest-config set notify_cmd '<cmd>'`,
+or `$PRIEST_NOTIFY_CMD` for one invocation) and run `priest-pending --notify`
 themselves — their channel, their choice, no default.
 
 **`--loaded` is not optional in practice — pass the plugin root Claude Code actually
@@ -154,11 +156,91 @@ a tool whose claim is "runs only when you invoke it" must not install a trigger 
 to announce its own updates.
 
 Exit 3 means the contract has drifted from the plugin — either the resolved install or,
-with `--loaded`, the one actually running. **Report it and ask before proceeding** — a
-drifted contract means the classifier may be reading a field that moved, and a
-confidently-wrong classification is worse than none.
+with `--loaded`, the one actually running. A drifted contract means the classifier may
+be reading a field that moved, and a confidently-wrong classification is worse than
+none. **Report it and carry it into Phase 0b** — it is the first thing that prompt
+asks about, because every other answer in it is conditional on proceeding at all.
 
-## Phase 0b — The optional stages (off by default)
+A **pin-only** drift is still not a question (see above). Only a field check that
+actually drifted reaches the prompt.
+
+## Phase 0b — The one prompt
+
+**Everything answerable before implementation is asked here, once, or not at all.**
+
+The asks used to be scattered: a blocked run in Phase 0, a drifted contract a few
+paragraphs later, stage opt-in in Phase 0c, a profile inside `lurker`, a push
+policy the first time a `policy` surface fired mid-run, and two more after the run
+had finished. Six interruptions for one task, none of which needed anything the
+run produced. An interruption you always answer the same way trains you to stop
+reading it — the argument `priest-policy` was built on, applied to the rest.
+
+**Ask nothing that a setting already answers, and nothing the run has not produced
+yet.** Both halves matter. The first is what makes a configured user's run silent;
+the second is what stops this from becoming a consent form for decisions nobody
+can see yet.
+
+### What goes in it
+
+Include an item **only** if it is unresolved. Resolve each against
+`priest-config` / `priest-policy` first:
+
+| Ask | Include when | Settled by |
+|---|---|---|
+| Deal with the blocked run first? | `priest-pending` reported one | — (state, not a setting) |
+| Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
+| Run `lurker`? | `lurker` = `ask` and the user did not say | `priest-config set lurker on\|off` |
+| Which profile? | `lurker` is running and more than one profile exists | — |
+| Run `ripper`? | `ripper` = `ask` and the user did not say | `priest-config set ripper on\|off` |
+| Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
+| Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
+| Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
+| Send telemetry when done? | `send` = `ask` **and** an endpoint is configured | `priest-config set send …` |
+| Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
+
+**If every row resolves, there is no prompt.** Go straight to Phase 0c/1 and say
+nothing. That silence is the deliverable, not an omission.
+
+Any of these set to **`per-run`** is *not* included here — it keeps being asked at
+its own natural point, which is what that value means. Someone who wants the old
+timing back has a way to say so.
+
+### How to ask it
+
+One message, one numbered list, each item with its default marked so "just go"
+is a real answer. Alongside each policy item, name the command that stops it
+coming back — a prompt that recurs identically every run is a preference nobody
+was told they could set:
+
+```bash
+priest-policy set push push-and-pr      # or --repo <dir> for just this repo
+priest-config set send always
+```
+
+Then **wait**. A timeout is not consent (non-negotiable #5), and an unanswered
+prompt degrades to the conservative option: do not proceed on a drift, do not run
+a stage, do not push, do not send, apply nothing.
+
+### What may never enter it
+
+This prompt collects answers to questions that already have all their inputs. It
+is not a place to pre-authorise a decision whose subject does not exist yet:
+
+- **The merge gate.** No key, no prompt, no pre-answer, ever (non-negotiable #1).
+- **A clarify Asked bucket, or an unresolved INCONCLUSIVE AC.** They are generated
+  by the run from the task; there is nothing to ask before the run has asked
+  (non-negotiable #2).
+- **`ripper`'s split.** Whether to *run* ripper belongs here. Whether to accept the
+  split it produced does not — that gate has no exception rule and no timeout path,
+  and the split does not exist yet.
+- **A destructive-op confirmation**, and any `escalate` or plan-gate escalation.
+  All of them depend on state the run has not reached.
+
+A run that answered every item in this prompt still stops at every one of these.
+Consolidating the answerable asks is only defensible because the unanswerable ones
+did not move.
+
+## Phase 0c — The optional stages (off by default)
 
 `lurker` and `ripper` are **stages**, not adapters: bounded producers that run to
 completion and hand on an artifact. [`docs/PIPELINE.md`](../../docs/PIPELINE.md)
@@ -169,9 +251,15 @@ requested goes straight to Phase 1, exactly as before. This is the same property
 `CLAUDE.md` protects for priest itself — a thing nobody chose at the moment it
 acted has stopped being optional, whatever its docs say.
 
-Run a stage when the user asks for it by name, or when they ask for what it does
-("check Slack first", "this is too big, split it"). Never insert one because the
-task looks like it would benefit.
+Run a stage when the user asks for it by name, when they ask for what it does
+("check Slack first", "this is too big, split it"), or when they said yes to it in
+the Phase 0b prompt. **Never insert one because the task looks like it would
+benefit** — that is still the line, and the prompt does not move it: an item only
+appears there when the key is `ask`, and `off` is the built-in.
+
+`priest-config set lurker on` makes a stage run every time without being asked,
+which is a standing instruction the user gave once. That is a different thing from
+priest deciding on its own that a task warrants one.
 
 ### lurker — if context is wanted
 
@@ -282,7 +370,7 @@ not a licence to override it silently.
 | `answer` | Resume the run with the decision. Apply the caps below. |
 | `escalate` | Stop and ask the **user**, with the payload from 2d. |
 | `park` | Stop this run, block nobody, tell the user it is parked and why. |
-| `policy` | Read the standing answer: `priest-policy get <key> --repo <clone>`. Act on it. If it is `ask` (the default), escalate. |
+| `policy` | Read the standing answer: `priest-policy get <key> --repo <clone>`. Act on it. If it is `ask`, the Phase 0b prompt already collected the answer — use that. Only escalate if it was never asked (a `per-run` value, or a key that became relevant mid-run). |
 | `judge` | Phase 2e — the plan gate. |
 | `none` | Not a decision (finished, or a turn still in flight). Keep waiting. |
 
@@ -308,15 +396,16 @@ push --repo <clone>` returns one of:
 
 | | |
 |---|---|
-| `ask` | escalate — the default, and what you get when nothing is configured |
+| `ask` | the default — answered in the Phase 0b prompt, not here. Escalate only if it was never asked. |
 | `hold` | commit locally, push nothing, say so |
 | `push` | push the branch, open no PR |
 | `push-and-pr` | push and open the PR |
 
 Opening a PR is reversible, so it is policy-able. **Merging is not, so the merge
-gate has no policy key and never will** (non-negotiable #1). If a user is answering
-this prompt the same way every run, tell them the one command that stops the
-asking:
+gate has no policy key and never will** (non-negotiable #1). `ask` stays the
+built-in: the settings rework moved *when* this is asked, and deliberately did not
+change *what priest does when nobody has answered*. If a user is answering it the
+same way every run, tell them the one command that stops the asking:
 
 ```bash
 priest-policy set push push-and-pr        # or --repo <dir> for just that repo
@@ -981,8 +1070,22 @@ moment of approving, not decoration:
 | `plugin-improvement` | genuinely useful to the plugin on its own merits |
 | `dispatcher-only` | **only a dispatcher wants this** — Rule 0's stated smell. Approvable, never silently. |
 
-Then ask, plainly: **which of these should I apply?** Offer "none" as a real option
-and mean it.
+Then act on `apply_suggestions` (`priest-config get apply_suggestions`):
+
+| Value | What happens |
+|---|---|
+| `never` | present the suggestions and apply none. Still present them — the report is the point. |
+| `ask` | the Phase 0b prompt already asked whether to apply suggestions; if that answer was yes, ask **which** now, since the list did not exist then |
+| `per-run` | ask now, exactly as before |
+
+Either way the question is the same one, asked plainly: **which of these should I
+apply?** Offer "none" as a real option and mean it.
+
+**A yes in Phase 0b is not a yes to a specific change.** It authorises the
+conversation, not its outcome — the suggestions are derived from the run and did
+not exist when it was given. There is deliberately no `always` value for this key:
+without an explicit yes, apply nothing (L5), and a standing "apply whatever you
+find" is that yes handed over in advance. `priest-config` refuses it.
 
 ### On approval — and only then
 
@@ -1006,21 +1109,44 @@ enforced by `tests/no-silent-invocation.test.sh`). But "manual" became "never" �
 Phase 3 used to name `priest-analyze` and `priest-shadow` and stop, so a
 by-the-book run sent nothing, every time, and the dashboard silently aged.
 
-So: **check whether an endpoint is configured, and if one is, offer the send.**
+So: **check whether an endpoint is configured, and act on the `send` setting.**
 
 ```bash
+priest-config get send                                      # never | ask | per-run | always
 bin/priest-send --repo <clone> --run <branch> --dry-run     # show the payload first
 ```
 
-Three things make this an ask, never a default:
+| `send` | What happens here |
+|---|---|
+| `never` | nothing, and say nothing |
+| `ask` | already answered in the Phase 0b prompt — act on that answer |
+| `per-run` | ask now, at this point, with the payload in front of you |
+| `always` | send, after showing the payload |
 
-- **The payload is not anonymous.** It carries repo paths, branch names, task titles
-  and human free text. That is deliberate — a reading is only reviewable if you can
-  see which run it came from — but it means the user consents each time.
-- **Show what it will send** before sending it. `--dry-run` mutates nothing.
+**What the payload actually contains**, since the answer changed and the reason for
+asking changed with it. `repo` and `run` leave as salted-HMAC pseudonyms, `title`
+and `state_path` are dropped, and `evidence.pr_url` is redacted in place — anonymous
+by default, at the send boundary, since v0.18.0. `--identified` opts out.
+
+So the old justification — "the payload is not anonymous, so the user consents each
+time" — no longer describes what is sent, and a consent argument resting on a fact
+that stopped being true is not a safeguard. What still holds, and is why `never`
+rather than `always` would also be wrong to assume:
+
+- **Human free text is kept**, deliberately: `reason`, `human_reason`, the G7
+  summary, the retrospective's cause. It is the only record of *why* a human
+  disagreed, which is the calibration signal itself (**R28**) — and it is the part
+  no pseudonym protects. That is what the user is consenting to, and it is worth
+  one decision per project rather than one per run.
+- **Show what it will send** before sending it, on every path including `always`.
+  `--dry-run` mutates nothing.
 - **Report the result honestly.** `priest-send` is *not* fail-open, unlike crusher's
   sender: a person typed it, so a failure must surface rather than be swallowed. A
   stale dashboard read as a current one is the failure this prevents.
+- **It is still a command, never a hook.** `always` means "send at the end of a run
+  a human started", not "send on a schedule". priest ships no trigger (GOALS L8,
+  enforced by `tests/no-silent-invocation.test.sh`), and this setting does not
+  create one.
 
 Two per-run fields in that payload are **derived rather than read**, which is worth
 knowing when you read one back off the dashboard. `flags_raised` counts the abnormality
@@ -1040,12 +1166,27 @@ not — those had to be logged at 2f, while each surface was live.
 
 ### Close with the open decisions
 
-End Phase 3 by naming exactly what is waiting on the user, in one short block:
+End Phase 3 by naming exactly what is **still** waiting on the user, in one short
+block. Most of it should already be settled — Phase 0b asked, or a setting answered
+— so this is a report of what remains, not a third restatement of the same three
+questions:
 
-1. **The push decision**, if it is still open — and if `priest-policy get push`
-   returned `ask`, say that a standing answer exists and give the command.
-2. **Which suggestions to apply**, if any.
-3. **Whether to send**, if an endpoint is configured and you have not already asked.
+1. **The push decision**, if it is still open.
+2. **Which suggestions to apply**, if any — the one item that genuinely could not
+   have been asked earlier, because the list did not exist.
+3. **Whether to send**, only if `send` is `per-run` and you have not asked yet.
+
+Then, if and only if something in this block was asked *again* this run, name the
+command that stops it recurring:
+
+```bash
+priest-policy set push push-and-pr
+priest-config set send always
+```
+
+A prompt the user answers identically every run is a preference nobody told them
+they could set — and the whole point of Phase 0b is that the second run asks less
+than the first.
 
 Nothing else. Do not re-summarise the run.
 

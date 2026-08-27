@@ -156,8 +156,8 @@ echo "Amendment applied."
 echo ""
 
 # Record the amendment
-PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
-if [ -d "$PRIEST_CORPUS" ]; then
+REPO_STORE="$(priest_setting repo_store .priest)"
+if [ -d "$REPO_STORE" ]; then
   jq -n \
     --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
     --arg run "$RUN_ID" \
@@ -175,7 +175,7 @@ if [ -d "$PRIEST_CORPUS" ]; then
       plugin_version: "unknown",
       plugin_commit: "unknown",
       mode: "dispatcher"
-    }' >> "$PRIEST_CORPUS/decisions.jsonl"
+    }' >> "$REPO_STORE/decisions.jsonl"
 fi
 
 echo "⚠️  Next steps:"

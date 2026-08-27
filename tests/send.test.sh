@@ -29,6 +29,20 @@
 # Usage: bash tests/send.test.sh
 
 set -uo pipefail
+
+# --- settings isolation ---------------------------------------------------
+# priest now resolves settings from a config file when an env var is unset. A
+# suite that let that file be the real one would pass or fail on whatever the
+# developer happens to have configured — and the cases that assert an ABSENCE
+# (`env -u PRIEST_NOTIFY_CMD`, an unset telemetry endpoint) are exactly the ones
+# a stray config would quietly satisfy.
+#
+# /dev/null, not a temp file. The resolver skips any path that is not a regular
+# file, so this reads as "nothing configured" — and it needs no cleanup, which
+# matters because most suites install their own EXIT trap further down and a trap
+# added here would simply be overwritten by it.
+export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 pass=0; fail=0
@@ -58,7 +72,14 @@ CLONE="$TMP/target"; LOG="$TMP/decisions.jsonl"; CFG="$TMP/config"
 # partly to catch a path that moved (see note 2 in the header), and a hand-written
 # fake would validate priest against the fake instead of against the plugin (R21).
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  for c in "$REPO/../crusher-plugin" \
+  # `plugins/crusher` FIRST, matching priest_plugin_root()'s own probe order.
+  # It was missing here, so on a checkout with no sibling crusher-plugin — which
+  # is now the normal shape, the plugin having been vendored — this suite printed
+  # SKIP and exited 0. Thirty-seven assertions about the sender did not run, and
+  # a green suite said nothing about them. A skip that depends on the absence of
+  # a directory nobody clones any more is a silent hole, not a graceful degrade.
+  for c in "$REPO/plugins/crusher" \
+           "$REPO/../crusher-plugin" \
            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/crusher-plugin" \
            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin"; do
     [ -f "$c/hooks/crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }

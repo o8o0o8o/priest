@@ -98,8 +98,7 @@ HERE="$(priest_self)"
 
 priest_require jq
 
-LOG="$(priest_repo_root)/decisions.jsonl"
-[ -n "${PRIEST_LOG:-}" ] && LOG="$PRIEST_LOG"
+LOG="$(priest_setting log "$(priest_repo_root)/decisions.jsonl")"
 
 # The 2i retrospective store, read for the envelope's nullable `retro` object.
 # A SECOND store rather than a field on the log above, because that log is one row
@@ -108,15 +107,16 @@ LOG="$(priest_repo_root)/decisions.jsonl"
 # reason `plugin_version` is recovered from the rows: the retrospective is produced
 # when the run ends and the send may happen days later, so a flag would carry
 # whatever the sender happened to type instead of what the run recorded.
-RETRO_LOG="$(priest_repo_root)/retro.jsonl"
-[ -n "${PRIEST_RETRO_LOG:-}" ] && RETRO_LOG="$PRIEST_RETRO_LOG"
-FINAL_REVIEW_LOG="$(priest_repo_root)/final-review.jsonl"
-[ -n "${PRIEST_FINAL_REVIEW_LOG:-}" ] && FINAL_REVIEW_LOG="$PRIEST_FINAL_REVIEW_LOG"
+RETRO_LOG="$(priest_setting retro_log "$(priest_repo_root)/retro.jsonl")"
+FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_repo_root)/final-review.jsonl")"
 
 REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0; ANON=1
-ENDPOINT="${PRIEST_TELEMETRY_ENDPOINT:-}"
-TOKEN="${PRIEST_TELEMETRY_TOKEN:-}"
-PROJECT="${PRIEST_TELEMETRY_PROJECT:-priest}"
+ENDPOINT="$(priest_setting telemetry_endpoint "")"
+TOKEN="$(priest_setting telemetry_token "")"
+# Tracked separately from the value because the value alone cannot answer
+# "did anyone choose this?" — see the telemetry.json merge below.
+PROJECT="$(priest_setting telemetry_project "")"
+PROJECT_SET=1; [ -n "$PROJECT" ] || { PROJECT="priest"; PROJECT_SET=0; }
 FINAL_REVIEW=""; FINAL_REVIEW_NOTE=""; RUN_VERDICT=""; RUN_VERDICT_REASON=""
 
 usage() { sed -n '2,81p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -131,7 +131,7 @@ while [ $# -gt 0 ]; do
     --final-review-log) shift; FINAL_REVIEW_LOG="${1:-}" ;;
     --endpoint) shift; ENDPOINT="${1:-}" ;;
     --token) shift; TOKEN="${1:-}" ;;
-    --project) shift; PROJECT="${1:-}" ;;
+    --project) shift; PROJECT="${1:-}"; PROJECT_SET=1 ;;
     --final-review) shift; FINAL_REVIEW="${1:-}" ;;
     --final-review-note) shift; FINAL_REVIEW_NOTE="${1:-}" ;;
     --run-verdict) shift; RUN_VERDICT="${1:-}" ;;
@@ -151,7 +151,10 @@ if [ -f "$CONF" ]; then
   if jq empty "$CONF" 2>/dev/null; then
     [ -n "$ENDPOINT" ] || ENDPOINT="$(jq -r '.endpoint // ""' "$CONF")"
     [ -n "$TOKEN" ]    || TOKEN="$(jq -r '.token // ""' "$CONF")"
-    [ "$PROJECT" = "priest" ] && PROJECT="$(jq -r '.project // "priest"' "$CONF")"
+    # Guarded on PROJECT_SET, not on the value. Comparing against the literal
+    # "priest" made an explicit `--project priest` indistinguishable from the
+    # default, so the file silently overrode a project the caller had named.
+    [ "$PROJECT_SET" -eq 1 ] || PROJECT="$(jq -r '.project // "priest"' "$CONF")"
   else
     priest_die "$CONF is not valid JSON"
   fi
