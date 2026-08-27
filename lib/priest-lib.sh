@@ -268,6 +268,18 @@ priest_plugin_nested_candidates() {
   done
 }
 
+# Absolute physical path of $1, or nothing with a non-zero status.
+#
+# Exists because `cd ""` succeeds: it is a no-op that leaves you in $PWD, so
+# `"$(cd "$maybe_empty" && pwd -P)"` yields the CURRENT directory rather than the
+# empty string a caller comparing two paths is expecting. Refusing an empty
+# argument here is what makes those comparisons safe to write inline.
+priest_abspath() {
+  local p="${1:-}"
+  [ -n "$p" ] || return 1
+  ( cd "$p" 2>/dev/null && pwd -P ) || return 1
+}
+
 # Is this plugin root a copy vendored INTO priest's own repository?
 #
 # The distinction is not cosmetic: a vendored copy has no independent git
@@ -278,12 +290,20 @@ priest_plugin_nested_candidates() {
 # so the ledger writers cannot disagree with the drift checker about what
 # "vendored" means.
 priest_plugin_is_vendored() {
-  local root="${1:-}" top
+  local root="${1:-}" top top_abs repo_abs
   [ -n "$root" ] || return 1
   [ -f "$root/VENDORED" ] || return 1
   top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 1
-  [ -n "$top" ] || return 1
-  [ "$(cd "$top" && pwd -P)" = "$(cd "$(priest_repo_root)" && pwd -P)" ]
+  # Both sides must RESOLVE before they may be compared. `cd ""` SUCCEEDS and
+  # leaves you where you were, so an unguarded `cd "$(...)" && pwd` turns this
+  # from "is the plugin vendored into priest" into "is the plugin's toplevel the
+  # same as $PWD" the moment either side fails to resolve — answering yes from
+  # inside the repo and no from /tmp. That is the accident-of-geography failure
+  # this file already carries a scar about further up; priest_abspath is what
+  # keeps it from recurring here.
+  top_abs="$(priest_abspath "$top")"                   || return 1
+  repo_abs="$(priest_abspath "$(priest_repo_root)")"   || return 1
+  [ "$top_abs" = "$repo_abs" ]
 }
 
 # Provenance for a plugin root: the `plugin_version` / `plugin_commit` pair
@@ -309,18 +329,45 @@ priest_plugin_is_vendored() {
 # claim if the vendored tree was edited without re-recording it — which is the
 # right split: provenance stamping must not block a decision on a docs check.
 priest_plugin_provenance() {
-  local root="${1:-}" v c top
+  local root="${1:-}" v c top root_abs
   v='unknown'; c='unknown'
   if [ -n "$root" ]; then
-    if priest_plugin_is_vendored "$root"; then
+    # Three sources, most precise FIRST, because two of them can be true at once
+    # and picking the wrong one loses information that was available.
+    #
+    # Note this is deliberately NOT keyed on priest_plugin_is_vendored. That
+    # predicate answers "is this copy inside PRIEST's repo", which is the right
+    # question for the drift checker (it decides whether `git rev-parse` here
+    # would answer about the wrong project) and the wrong question here. Two
+    # shapes prove it, and both were observed rather than imagined:
+    #
+    #   - an INSTALLED copy carries VENDORED and is not a git repo at all (the
+    #     marketplace cache tree). Keyed on the strict predicate it reported
+    #     `unknown`, so the same bytes attributed themselves to 4715760 through
+    #     plugins/crusher and to nothing through the cache — fragmenting the very
+    #     axis this function exists to keep continuous, and only reachable at all
+    #     because the nested-probe fix above opened that path.
+    #   - a standalone CLONE of the fork carries VENDORED *and* has its own
+    #     history. Keyed on the marker first it reported the ancestry 4715760
+    #     while git could name the revision that actually ran.
+    #
+    # Hence: own history wins, because it is the revision that executed. VENDORED
+    # is a fallback for a copy that cannot answer for itself, and its own note is
+    # explicit that upstream_commit records ancestry rather than current identity.
+    top="$(priest_abspath "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)")" || top=''
+    root_abs="$(priest_abspath "$root")" || root_abs=''
+    if [ -n "$top" ] && [ -n "$root_abs" ] && [ "$top" = "$root_abs" ]; then
+      # 1. The copy IS its own repository, so its HEAD is exactly what ran.
+      v="$(jq -r '.version // "unknown"' "$root/.claude-plugin/plugin.json" 2>/dev/null)" || v='unknown'
+      c="$(git -C "$root" rev-parse --short HEAD 2>/dev/null)" || c='unknown'
+    elif [ -f "$root/VENDORED" ]; then
+      # 2. Not its own repository, but it records where it came from.
       v="$(jq -r '.upstream_version // "unknown"' "$root/VENDORED" 2>/dev/null)" || v='unknown'
       c="$(jq -r '.upstream_commit  // "unknown"' "$root/VENDORED" 2>/dev/null)" || c='unknown'
     else
+      # 3. Neither. A version if the manifest carries one, and never a
+      #    neighbouring repository's commit.
       v="$(jq -r '.version // "unknown"' "$root/.claude-plugin/plugin.json" 2>/dev/null)" || v='unknown'
-      top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || top=''
-      if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$root" && pwd -P)" ]; then
-        c="$(git -C "$root" rev-parse --short HEAD 2>/dev/null)" || c='unknown'
-      fi
     fi
   fi
   # An empty string is an absence, never a value to ship (CLAUDE.md, on the same

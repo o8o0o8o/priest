@@ -92,6 +92,101 @@ fi
 # ---------------------------------------------------------------------------
 # 2. Provenance — the near-misses. Each must NOT be treated as vendored.
 # ---------------------------------------------------------------------------
+echo "== provenance: the vendored predicate does not depend on where you stand =="
+
+# `cd ""` SUCCEEDS and leaves you in $PWD. So a comparison written as
+# `[ "$(cd "$a" && pwd -P)" = "$(cd "$b" && pwd -P)" ]` silently becomes "is $a
+# the same as $PWD" whenever $b fails to resolve — answering yes from inside the
+# repo and no from /tmp. Two directions, because a predicate that returned false
+# unconditionally would also pass a one-sided version of this.
+vendored_from() { # <cwd> <fake-repo-root-behaviour>
+  ( cd "$1" 2>/dev/null || exit 2
+    . "$REPO/lib/priest-lib.sh"
+    eval "$2"
+    priest_plugin_is_vendored "$REPO/plugins/crusher" && echo yes || echo no )
+}
+if [ -f "$REPO/plugins/crusher/VENDORED" ]; then
+  a="$(vendored_from "$REPO"  'priest_repo_root() { return 1; }')"
+  b="$(vendored_from "$TMP"   'priest_repo_root() { return 1; }')"
+  [ "$a" = no ] && [ "$b" = no ] \
+    && ok "an unresolvable repo root is never 'vendored', from any cwd" \
+    || bad "an unresolvable repo root leaks \$PWD into the comparison (in-repo=$a, elsewhere=$b)"
+
+  # The real predicate must still answer yes, from anywhere — otherwise the guard
+  # above was bought by breaking the thing it guards.
+  c="$(vendored_from "$TMP" ':')"
+  [ "$c" = yes ] \
+    && ok "  and the genuine vendored copy is still detected from an unrelated cwd" \
+    || bad "  and the genuine vendored copy is still detected from an unrelated cwd (got $c)"
+fi
+
+echo "== priest_abspath: refuses what cd would silently accept =="
+[ -z "$( . "$REPO/lib/priest-lib.sh"; priest_abspath '' 2>/dev/null )" ] \
+  && ok "an empty path resolves to nothing, not to \$PWD" \
+  || bad "an empty path resolves to nothing, not to \$PWD"
+( . "$REPO/lib/priest-lib.sh"; priest_abspath '' >/dev/null 2>&1 ) \
+  && bad "an empty path returns non-zero" \
+  || ok "an empty path returns non-zero"
+[ "$( . "$REPO/lib/priest-lib.sh"; priest_abspath "$TMP" )" = "$(cd "$TMP" && pwd -P)" ] \
+  && ok "a real path resolves physically" \
+  || bad "a real path resolves physically"
+
+echo "== provenance: an INSTALLED copy carrying the marker reads it too =="
+
+# The shape the nested-probe fix made reachable: the marketplace cache tree
+# carries VENDORED but is not a git repository. Keying provenance on
+# priest_plugin_is_vendored (which additionally requires membership of priest's
+# OWN repo) reported `unknown` for it, so the same plugin bytes attributed
+# themselves to two different commits depending on which path resolved them —
+# fragmenting the revision axis the provenance function exists to keep whole.
+INST="$TMP/installed/crusher/0.41.0"
+mkplugin "$INST" '0.41.0'
+printf '{"upstream_version":"0.41.0","upstream_commit":"4715760","forked":true}\n' > "$INST/VENDORED"
+
+[ "$(prov 2 "$INST")" = '4715760' ] \
+  && ok "a non-git copy with a VENDORED marker still reports upstream_commit" \
+  || bad "a non-git copy with a VENDORED marker still reports upstream_commit (got $(prov 2 "$INST"))"
+[ "$(prov 1 "$INST")" = '0.41.0' ] \
+  && ok "  and upstream_version" \
+  || bad "  and upstream_version (got $(prov 1 "$INST"))"
+
+# ...while the STRICTER predicate must keep saying no about it: it is not inside
+# priest's repo, which is the question priest-contract-drift asks so it knows
+# whether `git rev-parse` here would answer about the wrong project.
+( . "$REPO/lib/priest-lib.sh"; priest_plugin_is_vendored "$INST" ) \
+  && bad "  but is_vendored must still say no (it is not in priest's repo)" \
+  || ok "  but is_vendored still says no (it is not in priest's repo)"
+
+# The two paths must agree, which is the property that was broken.
+if [ -f "$REPO/plugins/crusher/VENDORED" ]; then
+  [ "$(prov 2 "$INST")" = "$(prov 2 "$REPO/plugins/crusher")" ] \
+    && ok "  so both resolution paths agree on the commit" \
+    || bad "  so both resolution paths agree on the commit ($(prov 2 "$INST") vs $(prov 2 "$REPO/plugins/crusher"))"
+fi
+
+echo "== provenance: own history OUTRANKS a VENDORED marker =="
+
+# The other shape where both sources are true at once: a standalone clone of the
+# fork has VENDORED *and* its own git history. VENDORED's own note says
+# upstream_commit records ancestry, never current identity — so preferring the
+# marker here would report 4715760 for a checkout git can name exactly.
+CLONE="$TMP/forkclone"
+mkplugin "$CLONE" '0.42.0'
+printf '{"upstream_version":"0.41.0","upstream_commit":"4715760","forked":true}\n' > "$CLONE/VENDORED"
+( cd "$CLONE" && git init -q . && git add -A && \
+  git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+clone_head="$(git -C "$CLONE" rev-parse --short HEAD 2>/dev/null || printf '')"
+
+[ "$(prov 2 "$CLONE")" = "$clone_head" ] \
+  && ok "its own HEAD ($clone_head) wins over the recorded ancestry" \
+  || bad "its own HEAD ($clone_head) wins over the recorded ancestry (got $(prov 2 "$CLONE"))"
+[ "$(prov 2 "$CLONE")" != '4715760' ] \
+  && ok "  and the ancestry commit is not reported as current" \
+  || bad "  and the ancestry commit is not reported as current"
+[ "$(prov 1 "$CLONE")" = '0.42.0' ] \
+  && ok "  with the manifest version, not upstream_version" \
+  || bad "  with the manifest version, not upstream_version (got $(prov 1 "$CLONE"))"
+
 echo "== provenance: a plugin with its own history reports that history =="
 
 OWN="$TMP/own"
