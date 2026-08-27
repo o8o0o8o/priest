@@ -1,0 +1,334 @@
+# Handoff Envelope Specification
+
+Every stage in the priest pipeline (lurker → ripper → crusher) passes control and artifacts to the next via a **handoff envelope**. This document specifies what travels between stages, how readability is attested, and what metrics are tracked.
+
+**Load-bearing:** This spec is the source of truth for `handoff.jsonl` row shapes and stage-transition data. When building `priest:census`, `priest:sustain`, `priest:inquest`, and other skills, read from this spec, not from empirical observation.
+
+---
+
+## 1. General Handoff Structure
+
+Every handoff is one row in `handoff.jsonl`:
+
+```json
+{
+  "schema": 1,
+  "at": "2026-08-27T14:32:15Z",
+  "run_id": "fix/auth-bug",
+  "profile": "staging-a",
+  "stage_from": "lurker",
+  "stage_to": "ripper",
+  "artifact_type": "context-bundle",
+  "artifact_ref": "/path/to/context-bundle.json",
+  "readable": true,
+  "cost_tokens": 12400,
+  "cost_tokens_breakdown": {
+    "input": 2100,
+    "cache_read": 0,
+    "output": 10300
+  },
+  "cost_wall_clock_seconds": 42,
+  "metadata": {
+    "sources_checked": 7,
+    "findings_count": 14,
+    "gaps_count": 3,
+    "readability_note": null
+  }
+}
+```
+
+**Required fields (all rows):**
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `schema` | integer | Version `1`. Bump on any breaking shape change. |
+| `at` | ISO 8601 datetime | When this handoff occurred. |
+| `run_id` | string | The run's branch name (stable run identity). |
+| `profile` | string | User profile this ran under. Matches context-bundle profile. |
+| `stage_from` | enum | Source stage: `lurker`, `ripper`, `crusher`. |
+| `stage_to` | enum | Target stage: `ripper`, `crusher`, `done`. |
+| `artifact_type` | string | Type of artifact being passed (see §2). |
+| `artifact_ref` | string | Path to artifact (or ID if not a file). |
+| `readable` | boolean | **Attestation:** Can the next stage parse this artifact? Must be `true` or the row is inquest-failing. |
+| `cost_tokens` | integer / null | Total tokens consumed by this stage. `null` if unmeasured. |
+| `cost_wall_clock_seconds` | integer / null | Wall-clock execution time. `null` if unmeasured. |
+| `metadata` | object | Stage-specific annotations (optional, but highly recommended). |
+
+**Optional fields:**
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `cost_tokens_breakdown` | object | `{input, cache_read, output}` if available. |
+| `readability_note` | string / null | Explanation if `readable: false`. |
+
+---
+
+## 2. Artifact Types & Transitions
+
+### 2.1 Lurker → Ripper: `context-bundle`
+
+**What Lurker receives:**
+- Task description (string)
+- Profile ID
+- Optional prior-art references (from lurker-prior-art)
+
+**What Lurker produces:**
+- One `context-bundle.json` per task per profile
+
+**Readability check (lurker → ripper):**
+```bash
+jq -e '.schema_version == 1 and .profile and .task and .findings and (.findings | all(.id; .source_id and .claim and .provenance))' context-bundle.json
+```
+
+**Metadata (ripper reads):**
+```json
+{
+  "sources_checked": 7,
+  "sources_reached": 6,
+  "sources_empty": 1,
+  "findings_count": 14,
+  "findings_quoted": 12,
+  "findings_inferred": 2,
+  "gaps_count": 3,
+  "sensitivity": "identified"
+}
+```
+
+---
+
+### 2.2 Ripper → Crusher: `decomposition`
+
+**What Ripper receives:**
+- Context bundle (or `null` if ripped without context)
+- Task description
+- Estimated tier and risk from crusher's prior phase
+
+**What Ripper produces:**
+- One `decomposition.json` per task
+
+**Readability check (ripper → crusher):**
+```bash
+jq -e '.schema_version == 1 and .task and .tasks and (.tasks | all(.id; .title and .tier and .acceptance and (.acceptance | length > 0)))' decomposition.json
+```
+
+**Metadata (crusher reads):**
+```json
+{
+  "task_count": 5,
+  "task_tiers": {
+    "light": 2,
+    "standard": 2,
+    "heavy": 1
+  },
+  "coverage_claim": "complete",
+  "unaddressed_count": 0,
+  "rejected_splits_count": 3,
+  "context_bundle_ref": "/path/to/context-bundle.json"
+}
+```
+
+---
+
+### 2.3 Crusher → Done: `diff`
+
+**What Crusher receives:**
+- One decomposed child task per crusher run (or full task if not decomposed)
+- Acceptance criteria per task
+- Base commit
+
+**What Crusher produces:**
+- Git diff (or series of commits)
+- `STATE.json` (terminal)
+- `TRACE.md` (terminal)
+
+**Readability check (crusher → done):**
+```bash
+git diff --check HEAD~1.. 2>/dev/null && \
+  jq -e '.phase == "done" and .expected_next_action == null' STATE.json
+```
+
+**Metadata (post-run metrics):**
+```json
+{
+  "phase": "done",
+  "terminal_state": "passed",
+  "commits_count": 3,
+  "diff_lines_added": 180,
+  "diff_lines_removed": 24,
+  "diff_lines_changed": 204,
+  "test_results": "pass",
+  "ac_results": {
+    "ac_count": 4,
+    "ac_passed": 4,
+    "ac_failed": 0
+  },
+  "iterations": {
+    "fix_loops": 2,
+    "review_rounds": 1
+  },
+  "gates_passed": ["self_verify", "gate_a", "code_review", "gate_b"]
+}
+```
+
+---
+
+## 3. Handoff Failure Modes
+
+When `readable: false`:
+
+| Cause | Resolution | Who fixes? |
+|-------|-----------|-----------|
+| Schema version mismatch | Retry artifact production at newer schema | Source stage (or via `priest:amend` if data is recoverable) |
+| Invalid JSON | Re-run source stage | Source stage |
+| Missing required fields | Re-run source stage | Source stage |
+| Artifact not found at `artifact_ref` | Investigate orphaned artifact | Operator (review logs) or `priest:inquest` |
+| Parse error in target stage | Check target-stage readability function | Target stage engineer |
+
+**Inquest detection:**
+- `priest:inquest` reads every handoff row and validates that:
+  - `readable: true` for all rows in a run's chain
+  - `artifact_ref` points to an existing, readable file
+  - Source/target stage match a valid transition
+  - Metadata is non-empty (warning if empty, not a failure)
+
+---
+
+## 4. Cost Accounting
+
+**Per-stage, always:**
+
+| Field | When populated | When null |
+|-------|---|---|
+| `cost_tokens` | Measurable (agent ran to completion) | Timeout, API error, unmeasured |
+| `cost_wall_clock_seconds` | Measurable (stage started and completed) | Stage never started, or time unmeasured |
+| `cost_tokens_breakdown.input` | When input tokens are distinct from cache | Cache-dominant or unmeasured |
+| `cost_tokens_breakdown.cache_read` | When cache reads occurred | No cache, or unmeasured |
+| `cost_tokens_breakdown.output` | When output tokens are distinct from input | Unmeasured |
+
+**Census (`priest:census`) uses:**
+```
+total_tokens = SUM(handoff[*].cost_tokens where cost_tokens != null)
+total_wall_clock = SUM(handoff[*].cost_wall_clock_seconds where cost_wall_clock_seconds != null)
+cost_per_stage = GROUP_BY(stage_from).SUM(cost_tokens)
+```
+
+**Broken-out cost never reaches `priest:send` envelope** — cost is observed history, not a quality signal. CLAUDE.md §2.1 forbids it in actuals.
+
+---
+
+## 5. Handoff Chain Validation
+
+A run's complete handoff chain looks like:
+
+```
+task input
+   ↓ (lurker → ripper)
+context-bundle.json
+   ↓ (ripper → crusher)
+decomposition.json (×N child tasks)
+   ↓ (crusher → done)
+STATE.json (terminal)
+```
+
+**Inquest checks:**
+
+1. **Chain continuity** — every row's `stage_to` matches the next row's `stage_from`
+2. **No orphans** — every `artifact_ref` exists and is readable
+3. **Version consistency** — all artifacts of the same type have the same schema version
+4. **Metadata presence** — each stage provides its promised metadata
+5. **Cost accounting** — no negative tokens or durations, no runaway outliers
+
+---
+
+## 6. Manual Audit
+
+**To read a run's handoff chain:**
+
+```bash
+jq --slurpfile handoff_rows /path/to/handoff.jsonl \
+  'map(select(.run_id == "fix/auth-bug")) | sort_by(.at)' \
+  handoff_rows
+```
+
+**To validate readability:**
+
+```bash
+jq -r '.[] | "\(.stage_from) → \(.stage_to): \(.readable)"' handoff.jsonl | sort | uniq -c
+```
+
+**To detect orphaned artifacts:**
+
+```bash
+jq -r '.artifact_ref' handoff.jsonl | while read f; do
+  [ -f "$f" ] || echo "ORPHAN: $f"
+done
+```
+
+---
+
+## 7. Examples
+
+### Example 1: Clean Lurker → Ripper Handoff
+
+```json
+{
+  "schema": 1,
+  "at": "2026-08-27T14:32:15Z",
+  "run_id": "fix/auth-bug",
+  "profile": "staging-a",
+  "stage_from": "lurker",
+  "stage_to": "ripper",
+  "artifact_type": "context-bundle",
+  "artifact_ref": "/home/user/.clerk/priest/runs/fix-auth-bug/context.json",
+  "readable": true,
+  "cost_tokens": 12400,
+  "cost_tokens_breakdown": {
+    "input": 2100,
+    "cache_read": 0,
+    "output": 10300
+  },
+  "cost_wall_clock_seconds": 42,
+  "metadata": {
+    "sources_checked": 7,
+    "sources_reached": 6,
+    "findings_count": 14,
+    "gaps_count": 3,
+    "sensitivity": "identified"
+  }
+}
+```
+
+### Example 2: Readable Attestation Failure
+
+```json
+{
+  "schema": 1,
+  "at": "2026-08-27T14:35:02Z",
+  "run_id": "feature/new-api",
+  "profile": "prod-b",
+  "stage_from": "ripper",
+  "stage_to": "crusher",
+  "artifact_type": "decomposition",
+  "artifact_ref": "/home/user/.clerk/priest/runs/feature-new-api/decomp.json",
+  "readable": false,
+  "cost_tokens": 8900,
+  "cost_wall_clock_seconds": 31,
+  "readability_note": "Schema version 2 found; ripper produced schema v1. Re-run ripper.",
+  "metadata": {
+    "task_count": 0,
+    "coverage_claim": null,
+    "rejected_splits_count": null
+  }
+}
+```
+
+---
+
+## 8. Future Extensions
+
+These are **not** in scope for Action Point 1, but are called out for reference:
+
+- **Stage logs** (Action Point 8) — append rows to `stage-logs.jsonl` (one per log entry per stage)
+- **Artifact lifecycle** (Action Point 9) — registry in `artifacts/MANIFEST.jsonl` (tracks creation, reads, archival)
+- **Handoff timeline** — visualization tool reading this file to detect bottlenecks
+

@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# priest-amend — fix run state after manual edits (with warnings)
+#
+# Amends a run's STATE.json after external edits. Validates the amended file
+# and records the amendment in the decision log. Issues a warning about what
+# breaks (e.g., diff-sha stale for code review gates).
+#
+# Usage:
+#   priest-amend <run-id> <amended-state-file>   apply amendments
+#   priest-amend --validate <file>                 check if valid before applying
+#
+# Warnings: Editing STATE.json invalidates code_review.reviewed_diff_sha,
+# breaking the staleness check. Use with caution.
+#
+# Exit: 0 on success, 1 if validation fails, 2 if user declines.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+# Defaults
+RUN_ID=""
+AMENDED_FILE=""
+VALIDATE_ONLY=0
+
+# Parse arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --validate)
+      VALIDATE_ONLY=1
+      shift
+      AMENDED_FILE="${1:-}"
+      [ -n "$AMENDED_FILE" ] || priest_die "--validate requires a file"
+      ;;
+    --help)
+      echo "Usage: priest-amend <run-id> <amended-state-file>"
+      echo "       priest-amend --validate <file>"
+      echo ""
+      echo "Fix run state after manual edits (with warnings about breakage)."
+      exit 0
+      ;;
+    -*)
+      priest_die "Unknown option: $1"
+      ;;
+    *)
+      if [ -z "$RUN_ID" ]; then
+        RUN_ID="$1"
+      elif [ -z "$AMENDED_FILE" ]; then
+        AMENDED_FILE="$1"
+      fi
+      ;;
+  esac
+  shift
+done
+
+# Validate the amended file
+validate_state() {
+  local f="$1"
+
+  [ -f "$f" ] || return 1
+
+  # Check it's valid JSON
+  if ! jq empty "$f" 2>/dev/null; then
+    echo "ERROR: Not valid JSON: $f" >&2
+    return 1
+  fi
+
+  # Check required fields
+  if ! jq -e '.phase and .expected_next_action' "$f" >/dev/null 2>&1; then
+    echo "ERROR: Missing required fields (phase, expected_next_action)" >&2
+    return 1
+  fi
+
+  return 0
+}
+
+# Validate-only mode
+if [ "$VALIDATE_ONLY" -eq 1 ]; then
+  if validate_state "$AMENDED_FILE"; then
+    echo "✓ State file is valid"
+    exit 0
+  else
+    exit 1
+  fi
+fi
+
+# Normal amend mode
+[ -n "$RUN_ID" ] || priest_die "Run ID required"
+[ -n "$AMENDED_FILE" ] || priest_die "Amended state file required"
+
+# Find STATE.json
+STATE_FILE=""
+if [ -f ".crusher/$RUN_ID/STATE.json" ]; then
+  STATE_FILE=".crusher/$RUN_ID/STATE.json"
+else
+  priest_die "Run not found: $RUN_ID"
+fi
+
+[ -f "$STATE_FILE" ] || priest_die "STATE.json not found"
+
+# Validate amended file
+if ! validate_state "$AMENDED_FILE"; then
+  priest_die "Amended state file is invalid"
+fi
+
+# Show warnings
+TITLE=$(jq -r '.title // "(untitled)"' "$STATE_FILE")
+CURRENT_PHASE=$(jq -r '.phase' "$STATE_FILE")
+AMENDED_PHASE=$(jq -r '.phase' "$AMENDED_FILE")
+
+echo "Amending run: $RUN_ID"
+echo "  Title:              $TITLE"
+echo "  Current phase:      $CURRENT_PHASE"
+echo "  Amended phase:      $AMENDED_PHASE"
+echo ""
+echo "⚠️  WARNING: This will replace STATE.json with your amended version."
+echo "   The following will be BROKEN:"
+echo "   - gates.code_review.reviewed_diff_sha (staleness check)"
+echo "   - gates.gate_b.verified_diff_sha (Gate B delta boundary)"
+echo "   - Any diffs produced after this amendment will be unreviewed"
+echo ""
+echo "This is only safe if you are:"
+echo "   1. Fixing a data entry error (not the code)"
+echo "   2. Prepared to re-run code review after amendment"
+echo "   3. Aware this breaks the single-commit rule"
+echo ""
+
+read -p "Continue? (yes/no) " -r CONFIRM
+if [ "$CONFIRM" != "yes" ]; then
+  echo "Cancelled."
+  exit 2
+fi
+
+# Backup original
+BACKUP_FILE="$STATE_FILE.amend.$(date +%s)"
+cp "$STATE_FILE" "$BACKUP_FILE" || priest_die "Failed to backup STATE.json"
+echo ""
+echo "Backup created: $BACKUP_FILE"
+
+# Apply amendment
+cp "$AMENDED_FILE" "$STATE_FILE" || priest_die "Failed to apply amendment"
+echo "Amendment applied."
+echo ""
+
+# Record the amendment
+PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
+if [ -d "$PRIEST_CORPUS" ]; then
+  jq -n \
+    --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    --arg run "$RUN_ID" \
+    '{
+      schema: 1,
+      at: $at,
+      run: $run,
+      surface: "state-amendment",
+      outcome: "park",
+      reason: "STATE.json amended after external edit",
+      evidence: "Staleness checks now invalid; code review must be re-run",
+      confidence: 1.0,
+      human: $ENV.USER // "unknown",
+      human_reason: "Manual state fix",
+      plugin_version: "unknown",
+      plugin_commit: "unknown",
+      mode: "dispatcher"
+    }' >> "$PRIEST_CORPUS/decisions.jsonl"
+fi
+
+echo "⚠️  Next steps:"
+echo "   1. Review the amended STATE.json: $STATE_FILE"
+echo "   2. Verify the fix is correct"
+echo "   3. Resume the run: priest-sustain $RUN_ID"
+echo "   4. Code review MUST run again before merge"
+echo ""
+echo "Backup available for rollback: $BACKUP_FILE"
+
+exit 0

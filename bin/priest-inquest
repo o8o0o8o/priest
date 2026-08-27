@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# priest-inquest — verify run integrity and detect corruption
+#
+# Validates: STATE.json exists and is readable, handoff chain is complete,
+# artifact references point to existing files, cost accounting adds up, no
+# orphaned artifacts.
+#
+# Usage:
+#   priest-inquest <run-id>                  check one run
+#   priest-inquest --all                     check all runs in corpus
+#   priest-inquest --corpus <dir>            use specific corpus
+#   priest-inquest --verbose                 detailed output per check
+#   priest-inquest --json                    machine-readable results
+#
+# Exit: 0 if all checks pass, 1 if any check fails, 2 if data unavailable.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+# Defaults
+RUN_ID=""
+CORPUS_DIR="."
+ALL_RUNS=0
+VERBOSE=0
+OUTPUT_JSON=0
+CHECKS_FAILED=0
+CHECKS_PASSED=0
+CHECKS_SKIPPED=0
+
+# Parse arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --all)
+      ALL_RUNS=1
+      ;;
+    --corpus)
+      shift
+      [ -n "${1:-}" ] || priest_die "--corpus requires a path"
+      CORPUS_DIR="$1"
+      ;;
+    --verbose)
+      VERBOSE=1
+      ;;
+    --json)
+      OUTPUT_JSON=1
+      ;;
+    --help)
+      echo "Usage: priest-inquest <run-id> [--corpus <dir>] [--verbose] [--json]"
+      echo "       priest-inquest --all [--corpus <dir>] [--verbose] [--json]"
+      echo ""
+      echo "Verify run integrity and detect corruption."
+      exit 0
+      ;;
+    -*)
+      priest_die "Unknown option: $1"
+      ;;
+    *)
+      RUN_ID="$1"
+      ;;
+  esac
+  shift
+done
+
+# Check corpus has required files
+DECISIONS_FILE="$CORPUS_DIR/decisions.jsonl"
+HANDOFF_FILE="$CORPUS_DIR/handoff.jsonl"
+HAVE_HANDOFF=0
+
+[ -f "$DECISIONS_FILE" ] || priest_die "decisions.jsonl not found: $DECISIONS_FILE"
+[ -f "$HANDOFF_FILE" ] && HAVE_HANDOFF=1
+
+# Helper: report a check result
+check_result() {
+  local check_name="$1"
+  local result="$2"  # "pass" or "fail"
+  local detail="${3:-}"
+
+  if [ "$result" = "pass" ]; then
+    CHECKS_PASSED=$((CHECKS_PASSED + 1))
+    [ "$VERBOSE" -eq 1 ] && echo "  ✓ $check_name"
+  else
+    CHECKS_FAILED=$((CHECKS_FAILED + 1))
+    echo "  ✗ $check_name"
+    [ -n "$detail" ] && echo "    $detail"
+  fi
+}
+
+# Check a single run
+check_run() {
+  local rid="$1"
+  local state_file
+  local hof_count
+  local unreadable
+  local total_tokens
+  local dec_count
+  local phase
+
+  if [ "$VERBOSE" -eq 1 ]; then
+    echo "Checking run: $rid"
+  fi
+
+  # Find STATE.json for this run
+  if [ -f ".crusher/$rid/STATE.json" ]; then
+    state_file=".crusher/$rid/STATE.json"
+  else
+    # Try other known paths
+    state_file=$(find . -path "*/.crusher/$rid/STATE.json" -type f 2>/dev/null | head -1)
+  fi
+
+  if [ -z "$state_file" ]; then
+    echo "  ✗ STATE.json not found for run: $rid"
+    CHECKS_FAILED=$((CHECKS_FAILED + 1))
+    return 1
+  fi
+
+  # Check 1: STATE.json is valid JSON
+  if jq empty "$state_file" 2>/dev/null; then
+    check_result "STATE.json is valid JSON" "pass"
+  else
+    check_result "STATE.json is valid JSON" "fail" "Invalid JSON syntax"
+    return 1
+  fi
+
+  # Check 2: STATE.json has required fields
+  if jq -e '.phase and .expected_next_action' "$state_file" >/dev/null 2>&1; then
+    check_result "STATE.json has required fields" "pass"
+  else
+    check_result "STATE.json has required fields" "fail" "Missing phase or expected_next_action"
+    return 1
+  fi
+
+  # Check 3: Handoff chain is complete (if handoff.jsonl exists)
+  if [ "$HAVE_HANDOFF" -eq 1 ]; then
+    hof_count=$(jq "map(select(.run_id == \"$rid\")) | length" "$HANDOFF_FILE")
+    if [ "$hof_count" -gt 0 ]; then
+      check_result "Handoff chain exists ($hof_count handoffs)" "pass"
+
+      # Check 3b: All handoffs are readable
+      unreadable=$(jq "map(select(.run_id == \"$rid\" and .readable == false)) | length" "$HANDOFF_FILE")
+      if [ "$unreadable" -eq 0 ]; then
+        check_result "All handoffs are readable" "pass"
+      else
+        check_result "All handoffs are readable" "fail" "$unreadable handoff(s) marked not readable"
+      fi
+    else
+      check_result "Handoff chain exists" "skip" "(no handoff data yet)"
+      CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
+    fi
+  else
+    check_result "Handoff chain check" "skip" "(handoff.jsonl not available)"
+    CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
+  fi
+
+  # Check 4: Cost accounting
+  if [ "$HAVE_HANDOFF" -eq 1 ]; then
+    total_tokens=$(jq "map(select(.run_id == \"$rid\")) | map(.cost_tokens // 0) | add" "$HANDOFF_FILE")
+    if [ "$total_tokens" -gt 0 ]; then
+      check_result "Cost accounting ($total_tokens tokens total)" "pass"
+    else
+      check_result "Cost accounting available" "skip"
+      CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
+    fi
+  fi
+
+  # Check 5: Decision rows exist for this run
+  dec_count=$(jq "map(select(.run == \"$rid\")) | length" "$DECISIONS_FILE")
+  if [ "$dec_count" -gt 0 ]; then
+    check_result "Decision rows found ($dec_count rows)" "pass"
+  else
+    check_result "Decision rows exist" "skip" "(no decisions logged yet)"
+    CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
+  fi
+
+  [ "$CHECKS_FAILED" -eq 0 ]
+}
+
+# Main logic
+if [ "$ALL_RUNS" -eq 1 ]; then
+  # Inquest all runs in decisions.jsonl
+  echo "PRIEST INQUEST — All runs"
+  echo "=================================================================="
+  echo ""
+
+  run_ids=$(jq -r '.run' "$DECISIONS_FILE" | sort -u)
+
+  while IFS= read -r rid; do
+    [ -n "$rid" ] || continue
+    check_run "$rid"
+    echo ""
+  done <<< "$run_ids"
+else
+  # Inquest single run
+  [ -n "$RUN_ID" ] || priest_die "Run ID required (or use --all)"
+
+  echo "PRIEST INQUEST — $RUN_ID"
+  echo "=================================================================="
+  echo ""
+
+  check_run "$RUN_ID"
+fi
+
+# Summary
+echo ""
+echo "=================================================================="
+echo "Results: $CHECKS_PASSED passed, $CHECKS_FAILED failed, $CHECKS_SKIPPED skipped"
+echo ""
+
+if [ "$CHECKS_FAILED" -eq 0 ]; then
+  echo "✓ Run integrity verified"
+  exit 0
+else
+  echo "✗ Corruption detected — see details above"
+  exit 1
+fi

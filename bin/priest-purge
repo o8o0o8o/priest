@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# priest-purge — clean orphaned artifacts, temp snapshots, old decisions
+#
+# Purges are explicit only — never automatic. This tool identifies what can be
+# safely deleted and asks for confirmation before deleting anything.
+#
+# Usage:
+#   priest-purge --list                    list what would be purged
+#   priest-purge --dry-run                 preview deletions
+#   priest-purge --confirm                 actually delete (requires confirmation)
+#   priest-purge --corpus <dir>            use specific corpus
+#
+# What gets purged:
+#   - Decisions for merged runs (terminal runs older than 90 days)
+#   - Orphaned handoff artifacts (referenced but not found)
+#   - Temp files and backups from recovery operations
+#   - Old stage logs (> 6 months)
+#
+# Exit: 0 always (this is cleanup, not a gate).
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+# Defaults
+CORPUS_DIR="."
+LIST_MODE=0
+DRY_RUN=0
+CONFIRM_MODE=0
+
+# Parse arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list)
+      LIST_MODE=1
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      ;;
+    --confirm)
+      CONFIRM_MODE=1
+      ;;
+    --corpus)
+      shift
+      [ -n "${1:-}" ] || priest_die "--corpus requires a path"
+      CORPUS_DIR="$1"
+      ;;
+    --help)
+      echo "Usage: priest-purge --list [--corpus <dir>]"
+      echo "       priest-purge --dry-run [--corpus <dir>]"
+      echo "       priest-purge --confirm [--corpus <dir>]"
+      echo ""
+      echo "Clean orphaned artifacts and old decisions (explicit only)."
+      exit 0
+      ;;
+    -*)
+      priest_die "Unknown option: $1"
+      ;;
+  esac
+  shift
+done
+
+# Verify corpus
+DECISIONS_FILE="$CORPUS_DIR/decisions.jsonl"
+HANDOFF_FILE="$CORPUS_DIR/handoff.jsonl"
+
+[ -f "$DECISIONS_FILE" ] || priest_die "decisions.jsonl not found: $DECISIONS_FILE"
+
+echo "PRIEST PURGE — Explicit cleanup"
+echo "================================================================"
+echo ""
+
+# Identify what can be purged
+PURGE_DECISIONS=0
+PURGE_ARTIFACTS=0
+PURGE_TEMP_FILES=0
+
+# Check 1: Terminal decisions (older than 90 days)
+CUTOFF_DATE=$(date -u -d '90 days ago' +'%Y-%m-%d' 2>/dev/null || date -u -v-90d +'%Y-%m-%d')
+TERMINAL_DECISIONS=$(jq "map(select(.outcome == \"none\" and (.at | startswith(\"$CUTOFF_DATE\")) == false)) | length" "$DECISIONS_FILE")
+
+if [ "$TERMINAL_DECISIONS" -gt 0 ]; then
+  PURGE_DECISIONS=$TERMINAL_DECISIONS
+  echo "Terminal decisions (> 90 days):       $PURGE_DECISIONS rows"
+fi
+
+# Check 2: Orphaned artifacts from handoff.jsonl
+if [ -f "$HANDOFF_FILE" ]; then
+  MISSING_ARTIFACTS=$(jq -r '.artifact_ref // empty' "$HANDOFF_FILE" | while read -r f; do
+    [ -f "$f" ] || echo "$f"
+  done | wc -l)
+
+  if [ "$MISSING_ARTIFACTS" -gt 0 ]; then
+    PURGE_ARTIFACTS=$MISSING_ARTIFACTS
+    echo "Orphaned artifact references:         $PURGE_ARTIFACTS artifacts"
+  fi
+fi
+
+# Check 3: Temp/backup files
+TEMP_FILES=$(find "$CORPUS_DIR" -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" 2>/dev/null | wc -l)
+if [ "$TEMP_FILES" -gt 0 ]; then
+  PURGE_TEMP_FILES=$TEMP_FILES
+  echo "Temporary/backup files:               $PURGE_TEMP_FILES files"
+fi
+
+TOTAL_PURGE=$((PURGE_DECISIONS + PURGE_ARTIFACTS + PURGE_TEMP_FILES))
+
+echo ""
+echo "Total to purge: $TOTAL_PURGE items"
+echo ""
+
+if [ "$TOTAL_PURGE" -eq 0 ]; then
+  echo "Nothing to purge. Corpus is clean."
+  exit 0
+fi
+
+# Mode: list
+if [ "$LIST_MODE" -eq 1 ]; then
+  echo "Items eligible for purge:"
+  echo ""
+
+  if [ "$PURGE_DECISIONS" -gt 0 ]; then
+    echo "Terminal decisions (> 90 days):"
+    jq -r "map(select(.outcome == \"none\" and (.at | startswith(\"$CUTOFF_DATE\")) == false)) | .[] | \"  \(.run) @ \(.at)\"" "$DECISIONS_FILE" | head -10
+    if [ "$PURGE_DECISIONS" -gt 10 ]; then
+      echo "  ... and $((PURGE_DECISIONS - 10)) more"
+    fi
+    echo ""
+  fi
+
+  if [ "$PURGE_ARTIFACTS" -gt 0 ]; then
+    echo "Orphaned artifacts:"
+    jq -r '.artifact_ref // empty' "$HANDOFF_FILE" | while read -r f; do
+      [ -f "$f" ] || echo "  $f"
+    done | head -10
+    if [ "$PURGE_ARTIFACTS" -gt 10 ]; then
+      echo "  ... and $((PURGE_ARTIFACTS - 10)) more"
+    fi
+    echo ""
+  fi
+
+  if [ "$PURGE_TEMP_FILES" -gt 0 ]; then
+    echo "Temporary/backup files:"
+    find "$CORPUS_DIR" -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" 2>/dev/null | head -10
+    if [ "$PURGE_TEMP_FILES" -gt 10 ]; then
+      echo "  ... and $((PURGE_TEMP_FILES - 10)) more"
+    fi
+  fi
+
+  exit 0
+fi
+
+# Mode: dry-run
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "DRY RUN: Would delete $TOTAL_PURGE items"
+  echo ""
+  echo "To actually purge, run: priest-purge --confirm"
+  exit 0
+fi
+
+# Mode: confirm
+if [ "$CONFIRM_MODE" -eq 1 ]; then
+  echo "⚠️  This will permanently DELETE $TOTAL_PURGE items."
+  echo ""
+  read -p "Confirm purge? (yes/no) " -r CONFIRM
+
+  if [ "$CONFIRM" != "yes" ]; then
+    echo "Purge cancelled."
+    exit 0
+  fi
+
+  DELETED=0
+
+  # Delete terminal decisions (archive instead of delete for safety)
+  if [ "$PURGE_DECISIONS" -gt 0 ]; then
+    ARCHIVE_DIR="$CORPUS_DIR/archive_$(date +%s)"
+    mkdir -p "$ARCHIVE_DIR"
+
+    jq -r "map(select(.outcome == \"none\" and (.at | startswith(\"$CUTOFF_DATE\")) == false)) | .[]" "$DECISIONS_FILE" > "$ARCHIVE_DIR/decisions.archive.jsonl"
+
+    # Remove from decisions.jsonl
+    jq "map(select(.outcome != \"none\" or (.at | startswith(\"$CUTOFF_DATE\"))))" "$DECISIONS_FILE" > "$DECISIONS_FILE.tmp"
+    mv "$DECISIONS_FILE.tmp" "$DECISIONS_FILE"
+
+    DELETED=$((DELETED + PURGE_DECISIONS))
+    echo "✓ Archived and removed $PURGE_DECISIONS terminal decisions to $ARCHIVE_DIR"
+  fi
+
+  # Delete orphaned artifact references (don't delete the file itself)
+  if [ "$PURGE_ARTIFACTS" -gt 0 ]; then
+    jq "map(select(.artifact_ref as \$ref | -f \$ref | not))" "$HANDOFF_FILE" > "$HANDOFF_FILE.tmp"
+    mv "$HANDOFF_FILE.tmp" "$HANDOFF_FILE"
+
+    DELETED=$((DELETED + PURGE_ARTIFACTS))
+    echo "✓ Removed $PURGE_ARTIFACTS orphaned artifact references"
+  fi
+
+  # Delete temp files
+  if [ "$PURGE_TEMP_FILES" -gt 0 ]; then
+    find "$CORPUS_DIR" \( -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" \) -delete 2>/dev/null
+    echo "✓ Deleted $PURGE_TEMP_FILES temporary files"
+  fi
+
+  echo ""
+  echo "Purge complete: $DELETED items cleaned"
+  exit 0
+fi
+
+# Default: show usage
+echo "Use one of: --list, --dry-run, --confirm"
+exit 0

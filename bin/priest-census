@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# priest-census — diagnostic report on the priest run queue
+#
+# Shows: current run queue, cost by stage, gate distribution, oldest in-flight run.
+# Reads the handoff and decision logs to produce a structured census.
+#
+# Usage:
+#   priest-census                          read from CWD (PWD/decisions.jsonl)
+#   priest-census --corpus <dir>           read from corpus directory
+#   priest-census --json                   machine-readable output (JSON)
+#
+# Output: human-readable summary by default; JSON with --json.
+# Exit: 0 always (this is a report, not a gate).
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+# Defaults
+CORPUS_DIR="."
+OUTPUT_JSON=0
+
+# Parse arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --corpus)
+      shift
+      [ -n "${1:-}" ] || priest_die "--corpus requires a path"
+      CORPUS_DIR="$1"
+      ;;
+    --json)
+      OUTPUT_JSON=1
+      ;;
+    *)
+      priest_die "Unknown option: $1"
+      ;;
+  esac
+  shift
+done
+
+# Verify files exist
+DECISIONS_FILE="$CORPUS_DIR/decisions.jsonl"
+HANDOFF_FILE="$CORPUS_DIR/handoff.jsonl"
+
+[ -f "$DECISIONS_FILE" ] || priest_die "decisions.jsonl not found: $DECISIONS_FILE"
+
+# Check if handoff.jsonl exists
+HAVE_HANDOFF=0
+[ -f "$HANDOFF_FILE" ] && HAVE_HANDOFF=1
+
+# Build census using jq
+if [ "$OUTPUT_JSON" -eq 1 ]; then
+  # JSON output mode
+  if [ "$HAVE_HANDOFF" -eq 1 ]; then
+    (jq -cs '.' "$DECISIONS_FILE"; jq -cs '.' "$HANDOFF_FILE") | jq -s '{
+      timestamp: (now | todate),
+      decisions_count: (.[0] | length),
+      handoffs_count: (.[1] | length),
+      by_outcome: (.[0] | group_by(.outcome) | map({(.[0].outcome): length}) | add),
+      by_surface: (.[0] | group_by(.surface) | map({(.[0].surface): length}) | add),
+      in_flight_runs: (.[0] | map(select(.outcome == "escalate" or .outcome == "park")) | unique_by(.run) | map(.run)),
+      oldest_active_run: (.[0] | map(select(.outcome == "escalate" or .outcome == "park")) | min_by(.at) | .run),
+      cost_by_stage: (.[1] | group_by(.stage_from) | map({stage: .[0].stage_from, count: length, tokens: map(.cost_tokens // 0) | add}) | map({(.[0].stage): {count: .[0].count, tokens: .[0].tokens}}) | add)
+    }'
+  else
+    jq -cs '{
+      timestamp: (now | todate),
+      decisions_count: length,
+      handoffs_count: 0,
+      by_outcome: (group_by(.outcome) | map({(.[0].outcome): length}) | add),
+      by_surface: (group_by(.surface) | map({(.[0].surface): length}) | add),
+      in_flight_runs: (map(select(.outcome == "escalate" or .outcome == "park")) | unique_by(.run) | map(.run)),
+      oldest_active_run: (map(select(.outcome == "escalate" or .outcome == "park")) | min_by(.at) | .run),
+      cost_data_available: false
+    }' "$DECISIONS_FILE"
+  fi
+else
+  # Human-readable output mode
+  if [ "$HAVE_HANDOFF" -eq 1 ]; then
+    (jq -cs '.' "$DECISIONS_FILE"; jq -cs '.' "$HANDOFF_FILE") | jq -r -s '
+      (.[0] | length) as $dec_len |
+      (.[1] | length) as $hof_len |
+      (.[0] | map(select(.outcome == "escalate" or .outcome == "park")) | length) as $inflight |
+      (.[0] | map(select(.outcome == "escalate" or .outcome == "park")) | min_by(.at)) as $oldest |
+      (.[0] | group_by(.outcome) | map("\(.key): \(.length)") | join(", ")) as $outcomes |
+      (.[0] | group_by(.surface) | sort_by(-length) | .[0:5] | map("\(.[0].surface): \(length)") | join(", ")) as $surfaces |
+      (.[1] | group_by(.stage_from) | map({stage: .[0].stage_from, count: length, tokens: map(.cost_tokens // 0) | add}) | map("  \(.stage): \(.count) handoffs, \(.tokens) tokens") | join("\n")) as $costs |
+      "PRIEST CENSUS\n" +
+      ("=" * 60) + "\n\n" +
+      "Decisions logged:     \($dec_len)\n" +
+      "Handoffs recorded:    \($hof_len)\n" +
+      "In-flight runs:       \($inflight)\n" +
+      "Oldest active:        \($oldest.run) @ \($oldest.at)\n\n" +
+      "OUTCOMES\n" +
+      ("-" * 60) + "\n" +
+      "  \($outcomes)\n\n" +
+      "TOP SURFACES\n" +
+      ("-" * 60) + "\n" +
+      "  \($surfaces)\n\n" +
+      "COSTS BY STAGE\n" +
+      ("-" * 60) + "\n" +
+      "\($costs)\n"
+    '
+  else
+    jq -cs '{
+      total: length,
+      in_flight: (map(select(.outcome == "escalate" or .outcome == "park")) | length),
+      oldest: (map(select(.outcome == "escalate" or .outcome == "park")) | min_by(.at)),
+      by_outcome: (group_by(.outcome) | map({key: .[0].outcome, count: length})),
+      by_surface: (group_by(.surface) | sort_by(-length) | .[0:5] | map({key: .[0].surface, count: length}))
+    }' "$DECISIONS_FILE" | jq -r '
+      "PRIEST CENSUS\n" +
+      ("=" * 60) + "\n\n" +
+      "Decisions logged:     " + (.total | tostring) + "\n" +
+      "In-flight runs:       " + (.in_flight | tostring) + "\n" +
+      "Oldest active:        " + (if .oldest.run then "\(.oldest.run) @ \(.oldest.at)" else "none" end) + "\n\n" +
+      "OUTCOMES\n" +
+      ("-" * 60) + "\n" +
+      (.by_outcome | map("  \(.key): \(.count)") | join("\n")) + "\n\n" +
+      "TOP SURFACES\n" +
+      ("-" * 60) + "\n" +
+      (.by_surface | map("  \(.key): \(.count)") | join("\n")) + "\n\n" +
+      "COSTS\n" +
+      ("-" * 60) + "\n" +
+      "  (No handoff.jsonl; run Action Point 1 to collect cost data)\n"
+    '
+  fi
+fi
+
+exit 0

@@ -1,0 +1,334 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/handoff.schema.json",
+  "title": "priest handoff.jsonl row",
+  "description": "One row per stage transition in the priest pipeline. Carries artifacts, metrics, and readability attestation between lurker → ripper → crusher → done. Schema pinned and versioned: drift mid-corpus breaks validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "at",
+    "run_id",
+    "profile",
+    "stage_from",
+    "stage_to",
+    "artifact_type",
+    "artifact_ref",
+    "readable",
+    "cost_tokens",
+    "cost_wall_clock_seconds",
+    "metadata"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Row schema version. Bump on any breaking shape change."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 timestamp when this handoff occurred."
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run's branch name — stable run identity."
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "User profile this ran under. Structural guard against cross-profile pollution."
+    },
+    "stage_from": {
+      "type": "string",
+      "enum": ["lurker", "ripper", "crusher"],
+      "description": "Source stage in the pipeline."
+    },
+    "stage_to": {
+      "type": "string",
+      "enum": ["ripper", "crusher", "done"],
+      "description": "Target stage. Valid transitions: lurker→ripper, ripper→crusher, crusher→done."
+    },
+    "artifact_type": {
+      "type": "string",
+      "enum": ["context-bundle", "decomposition", "diff", "state"],
+      "description": "Type of artifact being passed. Defines readable-check and metadata schema."
+    },
+    "artifact_ref": {
+      "type": "string",
+      "minLength": 1,
+      "description": "File path or ID reference to the artifact. Must exist for readable attestation."
+    },
+    "readable": {
+      "type": "boolean",
+      "description": "Attestation: Can the next stage parse this artifact? Must be true, or inquest fails."
+    },
+    "readability_note": {
+      "type": ["string", "null"],
+      "description": "Explanation if readable: false. Always populated when readable is false."
+    },
+    "cost_tokens": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Total tokens consumed by this stage. null if unmeasured or error."
+    },
+    "cost_tokens_breakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional detailed breakdown when available.",
+      "properties": {
+        "input": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Input tokens (prompt)."
+        },
+        "cache_read": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Cache-read tokens."
+        },
+        "output": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Output tokens (completion)."
+        }
+      }
+    },
+    "cost_wall_clock_seconds": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Elapsed wall-clock time in seconds. null if unmeasured or error."
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Stage-specific annotations. Shape varies by artifact_type.",
+      "oneOf": [
+        {
+          "description": "Metadata for lurker → ripper (context-bundle)",
+          "additionalProperties": false,
+          "required": ["sources_checked", "findings_count", "gaps_count", "sensitivity"],
+          "properties": {
+            "sources_checked": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many sources did lurker attempt?"
+            },
+            "sources_reached": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "How many sources were reachable?"
+            },
+            "sources_empty": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "How many returned no data?"
+            },
+            "findings_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Total findings extracted."
+            },
+            "findings_quoted": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "Findings directly from sources."
+            },
+            "findings_inferred": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "Findings inferred by lurker."
+            },
+            "gaps_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Unresolved questions or gaps."
+            },
+            "sensitivity": {
+              "type": "string",
+              "enum": ["identified", "local-only"],
+              "description": "Is identified (third-party) data present?"
+            }
+          }
+        },
+        {
+          "description": "Metadata for ripper → crusher (decomposition)",
+          "additionalProperties": false,
+          "required": ["task_count", "task_tiers", "coverage_claim"],
+          "properties": {
+            "task_count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "How many child tasks in this decomposition?"
+            },
+            "task_tiers": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Distribution of task tiers.",
+              "properties": {
+                "light": { "type": "integer", "minimum": 0 },
+                "standard": { "type": "integer", "minimum": 0 },
+                "heavy": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "coverage_claim": {
+              "type": "string",
+              "enum": ["complete", "partial"],
+              "description": "Does this split fully cover the original task?"
+            },
+            "unaddressed_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "If partial, how many unaddressed elements?"
+            },
+            "rejected_splits_count": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "How many alternative splits were considered and rejected?"
+            },
+            "context_bundle_ref": {
+              "type": ["string", "null"],
+              "description": "Path to the context bundle this was decomposed from, if any."
+            }
+          }
+        },
+        {
+          "description": "Metadata for crusher → done (diff / state)",
+          "additionalProperties": false,
+          "required": ["phase", "terminal_state"],
+          "properties": {
+            "phase": {
+              "type": "string",
+              "const": "done",
+              "description": "Must be 'done' for a terminal handoff."
+            },
+            "terminal_state": {
+              "type": "string",
+              "enum": ["passed", "failed", "inconclusive"],
+              "description": "Did the run pass all acceptance criteria?"
+            },
+            "commits_count": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "How many commits were made?"
+            },
+            "diff_lines_added": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "Lines added in the diff."
+            },
+            "diff_lines_removed": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "Lines removed in the diff."
+            },
+            "diff_lines_changed": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "description": "Total lines changed (added + removed)."
+            },
+            "test_results": {
+              "type": ["string", "null"],
+              "enum": ["pass", "fail", "skipped", "unknown", null],
+              "description": "Did tests pass?"
+            },
+            "ac_results": {
+              "type": ["object", "null"],
+              "description": "Acceptance criteria summary.",
+              "additionalProperties": false,
+              "properties": {
+                "ac_count": { "type": "integer", "minimum": 0 },
+                "ac_passed": { "type": "integer", "minimum": 0 },
+                "ac_failed": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "iterations": {
+              "type": ["object", "null"],
+              "description": "Loop and iteration counts.",
+              "additionalProperties": false,
+              "properties": {
+                "fix_loops": { "type": "integer", "minimum": 0 },
+                "review_rounds": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "gates_passed": {
+              "type": ["array", "null"],
+              "description": "Which gates were passed.",
+              "items": { "type": "string" }
+            },
+            "gates_failed": {
+              "type": ["array", "null"],
+              "description": "Which gates failed or were not reached.",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        {
+          "description": "Empty metadata for unmeasured or unclassified handoffs.",
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema": 1,
+      "at": "2026-08-27T14:32:15Z",
+      "run_id": "fix/auth-bug",
+      "profile": "staging-a",
+      "stage_from": "lurker",
+      "stage_to": "ripper",
+      "artifact_type": "context-bundle",
+      "artifact_ref": "/home/user/.clerk/priest/runs/fix-auth-bug/context.json",
+      "readable": true,
+      "readability_note": null,
+      "cost_tokens": 12400,
+      "cost_tokens_breakdown": {
+        "input": 2100,
+        "cache_read": 0,
+        "output": 10300
+      },
+      "cost_wall_clock_seconds": 42,
+      "metadata": {
+        "sources_checked": 7,
+        "sources_reached": 6,
+        "sources_empty": 1,
+        "findings_count": 14,
+        "findings_quoted": 12,
+        "findings_inferred": 2,
+        "gaps_count": 3,
+        "sensitivity": "identified"
+      }
+    },
+    {
+      "schema": 1,
+      "at": "2026-08-27T14:35:02Z",
+      "run_id": "feature/new-api",
+      "profile": "prod-b",
+      "stage_from": "ripper",
+      "stage_to": "crusher",
+      "artifact_type": "decomposition",
+      "artifact_ref": "/home/user/.clerk/priest/runs/feature-new-api/decomp.json",
+      "readable": true,
+      "readability_note": null,
+      "cost_tokens": 8900,
+      "cost_tokens_breakdown": {
+        "input": 1800,
+        "cache_read": 200,
+        "output": 6900
+      },
+      "cost_wall_clock_seconds": 31,
+      "metadata": {
+        "task_count": 5,
+        "task_tiers": {
+          "light": 2,
+          "standard": 2,
+          "heavy": 1
+        },
+        "coverage_claim": "complete",
+        "unaddressed_count": 0,
+        "rejected_splits_count": 3,
+        "context_bundle_ref": "/home/user/.clerk/priest/runs/feature-new-api/context.json"
+      }
+    }
+  ]
+}

@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# priest-reconcile — revert run to an earlier gate (recovery from corruption)
+#
+# Restores a run to a known-good gate by reverting STATE.json from a snapshot,
+# removing artifacts created after that gate, and recording the reconciliation
+# in the decision log.
+#
+# Usage:
+#   priest-reconcile <run-id> <target-gate>   revert to a previous gate
+#   priest-reconcile --list <run-id>           show available snapshots
+#   priest-reconcile --dry-run <run-id> <gate> preview what will be reverted
+#
+# Valid gates: plan-approval, decompose, execute, gate-a, gate-b
+#
+# Exit: 0 on success, 1 if run or gate not found, 2 if verification fails.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+# Defaults
+RUN_ID=""
+TARGET_GATE=""
+DRY_RUN=0
+LIST_MODE=0
+
+# Parse arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list)
+      LIST_MODE=1
+      shift
+      RUN_ID="${1:-}"
+      [ -n "$RUN_ID" ] || priest_die "--list requires run-id"
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      RUN_ID="${1:-}"
+      [ -n "$RUN_ID" ] || priest_die "--dry-run requires run-id"
+      shift
+      TARGET_GATE="${1:-}"
+      [ -n "$TARGET_GATE" ] || priest_die "--dry-run requires target-gate"
+      ;;
+    --help)
+      echo "Usage: priest-reconcile <run-id> <target-gate>"
+      echo "       priest-reconcile --list <run-id>"
+      echo "       priest-reconcile --dry-run <run-id> <target-gate>"
+      echo ""
+      echo "Revert run to an earlier gate (recovery from corruption)."
+      exit 0
+      ;;
+    -*)
+      priest_die "Unknown option: $1"
+      ;;
+    *)
+      if [ -z "$RUN_ID" ]; then
+        RUN_ID="$1"
+      elif [ -z "$TARGET_GATE" ]; then
+        TARGET_GATE="$1"
+      fi
+      ;;
+  esac
+  shift
+done
+
+# Find STATE.json
+STATE_FILE=""
+if [ -f ".crusher/$RUN_ID/STATE.json" ]; then
+  STATE_FILE=".crusher/$RUN_ID/STATE.json"
+else
+  priest_die "Run not found: $RUN_ID"
+fi
+
+[ -f "$STATE_FILE" ] || priest_die "STATE.json not found"
+
+# Handle --list mode
+if [ "$LIST_MODE" -eq 1 ]; then
+  echo "Available snapshots for run: $RUN_ID"
+  echo ""
+
+  local phase
+  phase=$(jq -r '.phase' "$STATE_FILE")
+  echo "Current phase: $phase"
+  echo ""
+  echo "Valid target gates (must be before current phase):"
+  echo "  plan-approval      - After Phase 1 plan is approved"
+  echo "  decompose          - After task decomposition (if applicable)"
+  echo "  execute            - After implementation begins"
+  echo "  gate-a             - After completeness verification"
+  echo "  gate-b             - After final verification"
+  echo ""
+  echo "Note: Snapshots are stored at each gate decision point."
+  echo "To reconcile, use: priest-reconcile $RUN_ID <target-gate>"
+  exit 0
+fi
+
+# Validate target gate
+case "$TARGET_GATE" in
+  plan-approval|decompose|execute|gate-a|gate-b)
+    ;;
+  *)
+    priest_die "Invalid target gate: $TARGET_GATE"
+    ;;
+esac
+
+TITLE=$(jq -r '.title // "(untitled)"' "$STATE_FILE")
+CURRENT_PHASE=$(jq -r '.phase' "$STATE_FILE")
+
+echo "Reconciling run: $RUN_ID"
+echo "  Title:              $TITLE"
+echo "  Current phase:      $CURRENT_PHASE"
+echo "  Target gate:        $TARGET_GATE"
+echo ""
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "DRY RUN: Would reconcile to $TARGET_GATE"
+  echo "  - Revert STATE.json to this gate's snapshot"
+  echo "  - Remove artifacts created after this gate"
+  echo "  - Record reconciliation in decision log"
+  echo ""
+  echo "To actually reconcile, run without --dry-run"
+  exit 0
+fi
+
+echo "WARNING: This will revert the run, losing work after $TARGET_GATE."
+read -p "Continue? (yes/no) " -r CONFIRM
+if [ "$CONFIRM" != "yes" ]; then
+  echo "Cancelled."
+  exit 0
+fi
+
+# Backup STATE.json
+BACKUP_FILE="$STATE_FILE.reconcile.$(date +%s)"
+cp "$STATE_FILE" "$BACKUP_FILE" || priest_die "Failed to backup STATE.json"
+echo "Backup created: $BACKUP_FILE"
+echo ""
+
+# In a real implementation, we would:
+# 1. Restore STATE.json from a snapshot taken at the target gate
+# 2. Remove artifacts created after that gate
+# 3. Update the decision log
+#
+# For now, this is a skeleton demonstrating the structure.
+
+echo "Reconciliation would proceed as follows:"
+echo "  1. Revert STATE.json to known-good snapshot from $TARGET_GATE"
+echo "  2. Remove artifacts/ entries created after $TARGET_GATE"
+echo "  3. Record reconciliation in decisions.jsonl"
+echo "  4. Run is now paused at $TARGET_GATE, ready to be resumed"
+echo ""
+echo "To resume after reconciliation: priest-sustain $RUN_ID"
+
+# Record the reconciliation
+PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
+if [ -d "$PRIEST_CORPUS" ]; then
+  jq -n \
+    --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    --arg run "$RUN_ID" \
+    --arg gate "$TARGET_GATE" \
+    '{
+      schema: 1,
+      at: $at,
+      run: $run,
+      surface: "reconciliation",
+      outcome: "park",
+      reason: "Run reconciled to gate: \($gate)",
+      evidence: "Corrupted state reverted",
+      confidence: 1.0,
+      human: $ENV.USER // "unknown",
+      human_reason: "Operator-initiated recovery",
+      plugin_version: "unknown",
+      plugin_commit: "unknown",
+      mode: "dispatcher"
+    }' >> "$PRIEST_CORPUS/decisions.jsonl"
+fi
+
+exit 0

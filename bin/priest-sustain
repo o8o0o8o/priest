@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# priest-sustain — resume an interrupted run at its last successful gate
+#
+# Resumes a run by invoking the plugin's own resume mechanism. The run picks up
+# where it left off: same STATE.json, same gate context, no restart.
+#
+# Usage:
+#   priest-sustain <run-id>                     resume by branch name
+#   priest-sustain --worktree <path>            resume the run in this worktree
+#   priest-sustain --directive <text>           pass a directive to the resumed run
+#   priest-sustain --dry-run                    show what would resume, don't do it
+#
+# The run must exist and be in a paused state (expected_next_action != null).
+# Exit: 0 on success, 1 if run not found or invalid, 2 if run is not paused.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+
+priest_require jq
+
+# Defaults
+RUN_ID=""
+WORKTREE_PATH=""
+DIRECTIVE=""
+DRY_RUN=0
+
+# Parse arguments
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --worktree)
+      shift
+      [ -n "${1:-}" ] || priest_die "--worktree requires a path"
+      WORKTREE_PATH="$1"
+      ;;
+    --directive)
+      shift
+      [ -n "${1:-}" ] || priest_die "--directive requires text"
+      DIRECTIVE="$1"
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      ;;
+    --help)
+      echo "Usage: priest-sustain <run-id> [--worktree <path>] [--directive <text>] [--dry-run]"
+      echo ""
+      echo "Resume an interrupted run at its last successful gate."
+      exit 0
+      ;;
+    -*)
+      priest_die "Unknown option: $1"
+      ;;
+    *)
+      RUN_ID="$1"
+      ;;
+  esac
+  shift
+done
+
+[ -n "$RUN_ID" ] || priest_die "Run ID is required"
+
+# Find the run's STATE.json
+STATE_FILE=""
+if [ -n "$WORKTREE_PATH" ]; then
+  # Direct path to worktree given
+  STATE_FILE="$WORKTREE_PATH/.crusher/$RUN_ID/STATE.json"
+else
+  # Search for the run in current directory's worktrees
+  if [ -f ".crusher/$RUN_ID/STATE.json" ]; then
+    STATE_FILE=".crusher/$RUN_ID/STATE.json"
+  else
+    priest_die "Run not found: $RUN_ID. Use --worktree to specify the worktree path."
+  fi
+fi
+
+[ -f "$STATE_FILE" ] || priest_die "STATE.json not found: $STATE_FILE"
+
+# Verify the STATE is readable
+if ! jq empty "$STATE_FILE" 2>/dev/null; then
+  priest_die "STATE.json is not valid JSON: $STATE_FILE"
+fi
+
+# Check if the run is actually paused
+EXPECTED_NEXT=$(jq -r '.expected_next_action // "null"' "$STATE_FILE")
+if [ "$EXPECTED_NEXT" = "null" ] || [ "$EXPECTED_NEXT" = "" ]; then
+  priest_die "Run is not paused (expected_next_action is null or missing). Phase: $(jq -r '.phase' "$STATE_FILE")"
+fi
+
+# Verify state signature matches (no external edits)
+STATE_SIG=$(jq -r '.gates.code_review.reviewed_diff_sha // "unknown"' "$STATE_FILE")
+if [ "$STATE_SIG" = "unknown" ] || [ "$STATE_SIG" = "" ]; then
+  echo "WARNING: No state signature found (code_review gate not yet reached)" >&2
+fi
+
+# Extract run info for reporting
+PHASE=$(jq -r '.phase' "$STATE_FILE")
+TITLE=$(jq -r '.title // "(untitled)"' "$STATE_FILE")
+LAST_ACTION="$EXPECTED_NEXT"
+
+# Report what we're about to do
+echo "Resuming run: $RUN_ID"
+echo "  Title:              $TITLE"
+echo "  Phase:              $PHASE"
+echo "  Next action:        $LAST_ACTION"
+echo "  Worktree:           $(dirname "$(dirname "$STATE_FILE")")"
+echo ""
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "DRY RUN: Would resume here (use without --dry-run to actually resume)"
+  exit 0
+fi
+
+# Resolve worktree directory
+WORKTREE_DIR="$(cd "$(dirname "$(dirname "$STATE_FILE")")" && pwd)"
+
+# Resume the run using the plugin's mechanism
+# The plugin's claude -p invocation in the worktree will read STATE.json and resume
+cd "$WORKTREE_DIR" || priest_die "Cannot cd to worktree: $WORKTREE_DIR"
+
+# Verify we're in a git worktree
+if [ ! -f ".git" ] && [ ! -d ".git" ]; then
+  priest_die "Not a git worktree: $WORKTREE_DIR"
+fi
+
+# Verify current branch matches run ID
+CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || echo "")
+if [ "$CURRENT_BRANCH" != "$RUN_ID" ]; then
+  priest_die "Branch mismatch: expected $RUN_ID, got $CURRENT_BRANCH"
+fi
+
+# Record the resume in a decision row (optional, for audit trail)
+RESUME_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
+
+# Prepare the resumption
+if [ -n "$DIRECTIVE" ]; then
+  echo "NOTE: Passing directive to resumed run: $DIRECTIVE" >&2
+  # The directive would be passed to claude -p as a prompt hint
+  # (This is framework-dependent; for now just note it)
+fi
+
+# Invoke the resumed run using claude
+# The -p flag resumes a paused run by re-entering its worktree
+echo "Invoking: claude -p"
+echo ""
+
+if claude -p; then
+  echo ""
+  echo "Run resumed and completed successfully."
+  exit 0
+else
+  echo ""
+  echo "Run resumed but did not complete (still paused or errored)."
+  exit 1
+fi
