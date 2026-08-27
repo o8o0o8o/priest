@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# priest-plan-summary — display a short, human-readable plan summary in terminal
+# Usage: priest-plan-summary <path-to-PLAN.md> [--json]
+#
+# Shows key info from PLAN.md with visual indicators:
+#   ✅ Architecture/Approach
+#   ✅ Scope (task count)
+#   ✅ Tier (D/R estimates)
+#   ✅ Key learning or blockers
+#
+# --json outputs machine-readable format for integration with orchestrators.
+
+set -uo pipefail
+
+plan_file="${1:-.crusher/PLAN.md}"
+json_output=false
+
+if [[ "${2:-}" == "--json" ]]; then
+  json_output=true
+fi
+
+if [[ ! -f "$plan_file" ]]; then
+  echo "Error: PLAN.md not found at $plan_file" >&2
+  exit 1
+fi
+
+# Extract key sections from PLAN.md
+extract_section() {
+  local section="$1"
+  sed -n "/^## $section/,/^## /p" "$plan_file" | sed '$d' | tail -n +2
+}
+
+extract_first_n_lines() {
+  local section="$1"
+  local n="$2"
+  extract_section "$section" | head -n "$n"
+}
+
+# Parse Estimate section if present (looking for tier, time, tokens)
+parse_estimate() {
+  local estimate=$(extract_section "Estimate" 2>/dev/null || echo "")
+  local tier=""
+  local time=""
+  local tokens=""
+
+  if [[ -n "$estimate" ]]; then
+    # Try to extract tier from format like: STANDARD (D=1, R=2)
+    tier=$(echo "$estimate" | grep -oE "STANDARD|LIGHT|HEAVY" | head -1)
+    # Try to extract time: "50-60 min"
+    time=$(echo "$estimate" | grep -oE "[0-9]+-[0-9]+ min" | head -1)
+    # Try to extract tokens: "~8k output tokens"
+    tokens=$(echo "$estimate" | grep -oE "~[0-9]+k.*token" | head -1)
+  fi
+
+  echo "$tier|$time|$tokens"
+}
+
+# Parse task count from Tasks section
+count_tasks() {
+  extract_section "Tasks" 2>/dev/null | grep -c "^- \[" || echo "0"
+}
+
+# Extract architecture or approach highlights
+get_highlights() {
+  # Try Architecture first, then Approach, then Context
+  local arch=$(extract_section "Architecture" 2>/dev/null || echo "")
+  if [[ -n "$arch" ]]; then
+    # Show architecture bullets/points
+    echo "$arch" | grep -E "^-|^  •|^  \*" | head -5
+    return 0
+  fi
+
+  local approach=$(extract_section "Approach" 2>/dev/null || echo "")
+  if [[ -n "$approach" ]]; then
+    echo "$approach" | grep -E "^-|^  •|^  \*" | head -5
+    return 0
+  fi
+
+  local context=$(extract_section "Context" 2>/dev/null || echo "")
+  if [[ -n "$context" ]]; then
+    echo "$context" | grep -E "^-|^  •|^  \*" | head -3
+  fi
+}
+
+# Extract key learning / blockers
+get_key_learning() {
+  local notes=$(extract_section "Notes" 2>/dev/null || echo "")
+  if [[ -n "$notes" ]]; then
+    echo "$notes" | head -2
+  fi
+}
+
+# Get task files count
+count_blast_radius() {
+  extract_section "Tasks" 2>/dev/null | grep "Files:" | wc -l
+}
+
+if [[ "$json_output" == true ]]; then
+  # Output machine-readable JSON
+  IFS='|' read -r tier time tokens <<< "$(parse_estimate)"
+  task_count=$(count_tasks)
+
+  jq -n \
+    --arg tier "${tier:-unknown}" \
+    --arg time "${time:-unknown}" \
+    --arg tokens "${tokens:-unknown}" \
+    --arg tasks "$task_count" \
+    --arg plan_path "$plan_file" \
+    '{
+      tier: $tier,
+      estimate: {time: $time, tokens: $tokens},
+      scope: {tasks: $tasks | tonumber},
+      plan_path: $plan_path
+    }'
+else
+  # Terminal output with visual formatting
+  echo ""
+  echo "⏺ Plan Summary:"
+  echo ""
+
+  # Highlights section
+  highlights=$(get_highlights)
+  if [[ -n "$highlights" ]]; then
+    echo "✅ Architecture/Approach:"
+    echo "$highlights" | sed 's/^/  /'
+    echo ""
+  fi
+
+  # Scope
+  task_count=$(count_tasks)
+  if [[ "$task_count" -gt 0 ]]; then
+    echo "✅ Scope: $task_count implementation tasks"
+    echo ""
+  fi
+
+  # Estimate
+  IFS='|' read -r tier time tokens <<< "$(parse_estimate)"
+  if [[ -n "$tier" && (-n "$time" || -n "$tokens") ]]; then
+    estimate_str="✅ Tier: $tier"
+    [[ -n "$time" ]] && estimate_str="$estimate_str — $time"
+    [[ -n "$tokens" ]] && estimate_str="$estimate_str, $tokens"
+    echo "$estimate_str"
+    echo ""
+  fi
+
+  # Key learning
+  learning=$(get_key_learning)
+  if [[ -n "$learning" ]]; then
+    echo "✅ Key Learning:"
+    echo "$learning" | sed 's/^/  /'
+    echo ""
+  fi
+
+  # Link to full plan
+  echo "The plan is ready in $plan_file for Phase 1 approval."
+  echo ""
+fi
