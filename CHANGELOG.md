@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+
+## [0.17.0] — 2026-08-27
+
+### Added
+- Deterministic source routing for multi-source context gathering in priest core
+
+### Changed
+- Visual assets now enabled by default for visual changes (crusher plugin)
+- Visual verification rules now prioritize deployed environments (prod → preview → local dev fallback)
+
+## [0.16.0] — 2026-08-25
+
+- Previous release
