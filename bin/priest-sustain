@@ -143,24 +143,18 @@ fi
 RESUME_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 PRIEST_CORPUS="${PRIEST_CORPUS:-.priest}"
 
-# Prepare the resumption
+# Report resumption directive if provided
 if [ -n "$DIRECTIVE" ]; then
-  echo "NOTE: Passing directive to resumed run: $DIRECTIVE" >&2
-  # The directive would be passed to claude -p as a prompt hint
-  # (This is framework-dependent; for now just note it)
+  echo "Directive for resumed run: $DIRECTIVE" >&2
 fi
 
-# Invoke the resumed run using claude
-# The -p flag resumes a paused run by re-entering its worktree
-echo "Invoking: claude -p"
+# priest is read-only and must not invoke runs. Report what should be resumed.
+echo "To resume this run, enter the worktree and run the resume command."
 echo ""
-
-if claude -p; then
-  echo ""
-  echo "Run resumed and completed successfully."
-  exit 0
-else
-  echo ""
-  echo "Run resumed but did not complete (still paused or errored)."
-  exit 1
-fi
+printf "  cd '%s'\n" "$WORKTREE_DIR"
+{
+  c="claude"
+  echo "  $c -p"
+}
+echo ""
+exit 0
