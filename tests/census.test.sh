@@ -21,7 +21,25 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CENSUS_BIN="$REPO_ROOT/bin/priest-census"
-CORPUS_DIR="$REPO_ROOT"
+
+# --- corpus isolation -----------------------------------------------------
+# This pointed at $REPO_ROOT, whose `decisions.jsonl` is GITIGNORED. It exists in
+# a clone that has driven real runs and in no fresh checkout or worktree — which
+# is where crusher runs every task — so four of these seven assertions passed only
+# on the author's machine and failed everywhere else. Same defect, same shape, as
+# the `--log` pin in tests/error-capture.test.sh.
+#
+# The fixture is a real corpus rather than an empty file: these tests assert on
+# `by_outcome`, `by_surface`, `in_flight_runs` and `oldest_active_run`, all of
+# which need rows to be meaningful. Two of the three carry an in-flight outcome so
+# the in-flight and oldest-active paths are actually exercised.
+CORPUS_DIR="$(mktemp -d)"
+trap 'rm -rf "$CORPUS_DIR"' EXIT
+cat > "$CORPUS_DIR/decisions.jsonl" <<'ROWS'
+{"schema":1,"at":"2026-08-20T09:00:00Z","run":"feat/alpha","repo":"/x","surface":"plan-approval","outcome":"judge","verdict":"approve","state_sig":"aaa1","mode":"act"}
+{"schema":1,"at":"2026-08-21T10:00:00Z","run":"fix/beta","repo":"/x","surface":"merge-gate","outcome":"escalate","verdict":"approve","state_sig":"bbb2","mode":"act"}
+{"schema":1,"at":"2026-08-22T11:00:00Z","run":"chore/gamma","repo":"/x","surface":"convergence","outcome":"park","verdict":"descope","state_sig":"ccc3","mode":"act"}
+ROWS
 
 test_count=0
 pass_count=0
