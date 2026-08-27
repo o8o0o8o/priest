@@ -34,6 +34,49 @@ Invoke the `crusher-verify` skill on the **uncommitted working-tree diff** (`git
 **MCP usage in verification is open.** Any MCP available to the session may be used during self-verify and the gates if it's the most direct way to execute a Verification method or confirm an observation. Common picks:
 
 - **playwright** — live UI / browser-driven AC checks (selector present, no console errors, screenshot diff, network call returns expected payload). **Local dev first** (rule 9): resolve a local UI via the recon reuse-or-improvise ladder (running server → disposable render → mock/seed to reach the *real* UI) and run the check there; the preview (Phase 7) is the second rung. If the UI can't be reached even after improvising, record the AC **INCONCLUSIVE** (never a proxied pass, never a hard STOP) per the floor. **For any visual AC (rule 8), the screenshot you take to verify the criterion IS the "after" image** — drive the app to the same state the Phase 1 baseline captured, `browser_take_screenshot`, save as `.crusher/<branch>/recon/screenshot-after.png` (same crop/viewport as `screenshot-before.png`). One shot serves both the assertion and the PR. **Close every Playwright session when the check is done** (`browser_close`), and shut down any disposable render harness you started — don't leave browsers or servers running across phases.
+
+  **Then prove the pair carries a delta — `hooks/visual-diff.sh` (MANDATORY, immediately after the "after" shot).** Two screenshots side by side put the whole burden of finding the change on the reviewer, and they do not fail when there is no change to find. Locate the helper with the three-probe pattern (`CLAUDE_PLUGIN_ROOT` is empty in the Bash-tool env), then:
+
+  ```
+  bash "$vd" --before .crusher/<branch>/recon/screenshot-before.png \
+             --after  .crusher/<branch>/recon/screenshot-after.png \
+             --out-dir .crusher/<branch>/recon
+  ```
+
+  It writes three images and prints `changed_px` / `changed_pct` / `bbox` / `regions`:
+
+  - **`recon/visual-zoom.png` — the close-up, and the one the reviewer actually reads.** The largest changed region, cropped with one region-height of context and magnified 4× (nearest-neighbour, so no pixel is invented), with before stacked above after — red stripe on the before row, green on the after, and a magenta rule at the changed region's right edge so a width or reflow change is readable at a glance.
+  - `recon/visual-diff.png` — changed pixels in magenta over a dimmed full shot, boxed. Answers *where on the page*, which the close-up alone cannot.
+  - `recon/visual-overlay.png` — the pair blended 50/50. Answers *what moved*: a shifted baseline or resized box reads instantly here and is flattened by a mask.
+
+  **Why the close-up is not optional.** A real PR embedded an honest, same-crop before/after of a letter-spacing fix and the reviewer could not see any difference — because the change was 2% of pixels, and at 1:1 a tracking shift of half a pixel per glyph is invisible no matter how correct the pair is. Full-frame images plus a caption ask the reader to trust the caption. **The reviewer must be able to see the change in the PR itself, with no tool on their side and nothing to download** — that is the standard this step exists to meet, and the close-up is what meets it.
+
+  **Branch on the exit code, and record the JSON under the AC's evidence:**
+
+  - **0 — the pair genuinely differs.** A usable visual proof. Save the JSON as `artifacts/ac-<#>-evidence.json` and read `regions` before you claim the AC passes: a change the reviewer will be asked to accept as *the* fix, whose changed pixels sit somewhere the fix has no business touching, is a finding, not a pass. This is a real failure mode — a run whose only changed region was the caption strip at `y=21`, with every pixel of the actual content untouched.
+  - **2 — the pair is IDENTICAL.** The AC is **INCONCLUSIVE**, never PASS. Exit 2 means one of exactly two things and you must say which: the captures never reached the changed state (re-capture once, driving the app to the state the change actually affects), or the change has no visual effect (which contradicts the premise of a visual AC — surface it). **A code proxy may not rescue it.** "The CSS declares `items-start`" is rule 8's forbidden proxy wearing the words of a passing check; it proves the declaration shipped, not that anything a user sees changed.
+  - **3 — no comparison was possible** (a shot is missing, undecodable, or the two differ in size — a pair captured at different viewports or crops is not a before/after pair). Also INCONCLUSIVE. Re-capture both shots at one viewport and crop; if a shot cannot be obtained at all, the floor applies as it already does for an unreachable UI.
+
+  Exits 2 and 3 are **not** blockers and never STOP the run — they route the AC to INCONCLUSIVE, which surfaces the run as incomplete rather than reporting a visual change done on proof that shows nothing. Log `{ phase: "self-verify-visual-diff", result: "differs|identical|not-comparable", changed_pct, regions: <n>, at: "ISO-8601" }`.
+
+  **What the "after" shot must carry (SKILL.md rule 10 delegates the field list here).** Record, as you take it — never reconstructed later, because by Phase 5 the browser is closed and a plausible URL written from memory survives review as if it had been checked:
+
+  | Field | Why it is not optional |
+  |---|---|
+  | `url` | The reviewer cannot go and look without it. A screenshot with no origin is an assertion. |
+  | `env` | `prod` / `preview` / `local` / `harness` — a prod "before" against a preview "after" is confounded by the deployment, not just the change. |
+  | `viewport` | `WxH`. Two viewports are two layouts; `visual-diff.sh` exits 3 rather than compare them. |
+  | `selector` | The element or crop. Same element both sides, or the pair is not like-for-like. |
+  | `git_sha` | Which code each side actually rendered. |
+  | `captured_at` | ISO-8601. Distinguishes a fresh shot from a stale one carried through a resume. |
+
+  These must **match the Phase 1 baseline's** `url`, `viewport` and `selector`. That identity is what makes the pair a comparison instead of two pictures; where it cannot hold, say so in the PR rather than presenting the pair as like-for-like. Phase 5 copies these verbatim into `recon/visual-changes.json` and renders them as links.
+
+  **Both shots come from the same render path — hand-authoring the pair is forbidden.** The only difference between the two captures is the change under review: stash/restore it, check out the two states, or toggle the single class it adds. **Hand-authoring a page that carries a `.before` rule and an `.after` rule and screenshotting both halves is not a before/after pair** — it renders your *theory* of the bug, so it looks equally convincing when the theory is wrong, and it cannot regress-test anything because it shares no code with the app. This is rule 8's mock/cut-corners boundary applied to the pair: a harness may **mount** the real component and the real stylesheet; it may never **reconstruct** them. A pair built that way is `env: "harness"` at best and, if the markup is not the app's own, is not evidence at all.
+
+  **"The exact page is unreachable" does not license a harness — find another page that renders the same thing.** A harness is the last rung of rule 9's ladder, and a run reaches it far too early. The case to check first: the change is to a *shared* rule or component (a type scale, a button, a card), so the specific page that prompted the report is not the only place it renders. If that page is an unpublished draft, behind auth, or otherwise unreachable, **grep for other call sites and pick a reachable one** — `git grep` the class or component name, then confirm the count on the live page (`document.querySelectorAll('<selector>').length`). A published page rendering twenty instances of the changed class is a better capture target than a harness rendering one, because it is the real app and its URL is a link the reviewer can open.
+
+  This is a real miss, not a hypothetical: a run changed a shared type scale, found the reporting page unpublished, and rendered a local harness — while a published page carrying twenty instances of that same class sat one `git grep` away, with a preview deployment of the branch already live. It even captured a screenshot of that page and never used it in the pair. **When a preview deployment exists, prod-vs-preview is the strongest available pair**: both are the real app, the two URLs go in the PR, and the reviewer can verify the claim by opening them.
 - **ide** — `getDiagnostics` to assert no new type/lint errors in the touched files.
 - **claude_ai_Context7** — confirm an external library API the code now calls actually behaves the way the plan assumed.
 - **plugin_figma_figma** — visual reference comparison for design-driven ACs.

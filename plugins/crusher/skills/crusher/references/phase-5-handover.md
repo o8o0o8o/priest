@@ -98,16 +98,44 @@ This is the **only phase that commits**. By the time you reach it, the working t
 
    0. **Opt-in gate.** Read `visual_assets_enabled` (`settings.sh get visual_assets_enabled`). If it is not `true`, **skip embedding entirely** — upload nothing. Instead, under `## Visual changes` write a one-line note pointing at the local proof and (if any) the preview: `Screenshots captured locally (see artifacts/screenshot-*.png); visual embedding is off — enable visual_assets_enabled to embed before/after in the PR.` Log `{ phase: "handover-visual", result: "skipped-disabled", at }` and go to "Persist the source". (This is the default state.)
 
-   1. **Inputs.** `recon/screenshot-before.png` (Phase 1 baseline) and `recon/screenshot-after.png` (Phase 3 verification shot), same crop/viewport. If either is missing (no UI could be reached earlier), do NOT block: embed whichever exists, or if neither exists write the local-artifacts/preview note as in step 0 with `result: "no-images"`, and continue.
+   1. **Inputs — five images, not two.** `recon/screenshot-before.png` (Phase 1 baseline) and `recon/screenshot-after.png` (Phase 3 verification shot), same crop/viewport, **plus** `recon/visual-zoom.png`, `recon/visual-diff.png` and `recon/visual-overlay.png` (all three written by `hooks/visual-diff.sh` in Phase 3). If either shot is missing (no UI could be reached earlier), do NOT block: embed whichever exists, or if neither exists write the local-artifacts/preview note as in step 0 with `result: "no-images"`, and continue.
+
+      **The diff is not optional decoration — it is the half a reviewer actually reads.** A before/after pair asks the reader to find the delta by eye, across two images they must switch between; on a small change they will not find it. A real run's fix moved 171 pixels out of 67,000 — 0.25%, entirely inside an 11px-wide gutter — which no reviewer spots side by side and which the diff localizes in one glance. Embed before/after **and** the diff. If Phase 3 produced no diff (`visual-diff.sh` exited 2 or 3), embed what exists and carry that exit's reason verbatim into the section, because "no delta was demonstrable" is exactly the fact the section must not hide.
 
    2. **Upload to Cloudinary, then embed.** Images are hosted on **Cloudinary** via an **unsigned** upload — no `gh`, no repo, no API secret, and it works from any checkout (incl. a fork PR) because it needs only two public identifiers. The delivery URL renders inline for public *and* private projects (GitHub proxies external images through its Camo cache).
       - **Preconditions.** `cloud=$(settings.get cloudinary_cloud_name)`, `preset=$(settings.get cloudinary_upload_preset)`. If **either is empty**, do NOT upload — write the step-0 local-artifacts/preview note (naming the missing setting), log `{ phase: "handover-visual", result: "skipped-unconfigured", at }`, and go to "Persist the source". (This is the config-honest fallback the Phase-1 consent step points at.)
-      - **Upload each image** (before, after) via a bounded unsigned POST: `curl -sS --connect-timeout 5 -m 30 -F "file=@<png>" -F "upload_preset=$preset" "https://api.cloudinary.com/v1_1/$cloud/image/upload"`. The `--connect-timeout`/`-m` bound (matching the repo's other network calls, e.g. `check-version.sh`) is load-bearing: it makes a slow/unreachable Cloudinary fail fast into the note fall-back below instead of hanging the handover. Parse `secure_url` from the JSON response.
+      - **Upload each image** (before, after, zoom, diff, overlay — whichever exist) via a bounded unsigned POST: `curl -sS --connect-timeout 5 -m 30 -F "file=@<png>" -F "upload_preset=$preset" "https://api.cloudinary.com/v1_1/$cloud/image/upload"`. The `--connect-timeout`/`-m` bound (matching the repo's other network calls, e.g. `check-version.sh`) is load-bearing: it makes a slow/unreachable Cloudinary fail fast into the note fall-back below instead of hanging the handover. Parse `secure_url` from the JSON response.
       - **Embed inline** with the returned `secure_url`: `![before](<before secure_url>)` / `![after](<after secure_url>)` — one mechanism, public and private projects alike.
       - **No pruning.** Unsigned upload cannot delete (deletion needs the signed Admin API + an API secret), so uploaded screenshots **persist** on Cloudinary. Keep shots tight (element crops); the free tier is ample for KB-scale images. This is a deliberate trade for the zero-secret, any-checkout upload.
       - **Failure modes — fall back to a note, NEVER a STOP.** Treat BOTH a transport error (offline, DNS, timeout) AND a response that carries **no `secure_url`** — a 2xx/4xx JSON `error` body from a nonexistent/misconfigured preset, an unsigned-uploads-disabled preset, or an over-size/over-quota rejection — as the fall-back case: never embed an empty or garbage URL. Do not retry-block and do not surface as a loop-rule blocker — write the step-0 local-artifacts/preview note (naming the reason, e.g. "Cloudinary upload returned no secure_url (check the unsigned preset) — screenshots are in artifacts/"), log `{ phase: "handover-visual", result: "embed-failed", reason, at }`, and continue to commit the run. The core work already shipped; embedding is presentation.
 
-   3. **Persist the URLs.** On success, save the embedded `secure_url`s to `.crusher/<branch>/recon/visual-changes.json` (`{ "before": "<secure_url>", "after": "<secure_url>", "state": "<what UI state was captured>" }`) so the PR-body step and any resume embed them without re-uploading. Log `{ phase: "handover-visual", result: "embedded", before, after, at }`. **Resume tolerance:** if a pre-existing `visual-changes.json` carries a legacy `kind`/GitHub-blob URL from an interrupted pre-Cloudinary run, ignore the stale `kind` and re-upload to Cloudinary rather than embedding the old URL.
+   3. **Persist the URLs and the provenance.** Save to `.crusher/<branch>/recon/visual-changes.json` so the PR-body step and any resume embed without re-uploading:
+
+      ```json
+      {
+        "before": { "file": "recon/screenshot-before.png", "url": "https://app.example.com/settings",
+                    "env": "prod", "viewport": "1280x1024", "selector": ".confirm-dialog .actions",
+                    "git_sha": "<base sha>", "captured_at": "<ISO-8601>" },
+        "after":  { "file": "recon/screenshot-after.png",  "url": "<the URL the after shot was taken on>",
+                    "env": "preview", "viewport": "1280x1024", "selector": ".confirm-dialog .actions",
+                    "git_sha": "<head sha>", "captured_at": "<ISO-8601>" },
+        "diff":   { "file": "recon/visual-diff.png", "overlay": "recon/visual-overlay.png",
+                    "zoom": "recon/visual-zoom.png", "zoom_factor": 4,
+                    "changed_px": 171, "changed_pct": 0.2545, "bbox": {"x":0,"y":10,"w":11,"h":144},
+                    "regions": [ … ], "identical": false, "exit": 0 },
+        "hosted": { "before": "<secure_url>", "after": "<secure_url>", "zoom": "<secure_url>",
+                    "diff": "<secure_url>", "overlay": "<secure_url>" },
+        "state": "<what UI state was captured, in one line>"
+      }
+      ```
+
+      **`url` is the field this manifest exists for.** A screenshot with no recorded origin is an assertion, not evidence: the reviewer cannot go and look, cannot tell prod from preview from a local harness, and cannot tell whether the two shots came from the same place. Each shot's `url`, `env`, `viewport` and `selector` are **copied from what the capturing phase recorded** (Phase 1 recon for `before`, Phase 3 for `after`) — never reconstructed here, because by Phase 5 the browser is closed and a plausible-looking URL written from memory is worse than an absent one. If a capturing phase recorded no origin, write `null` and say so in the section; do not fill it in.
+
+      **`before.url` and `after.url` differing is a finding, not a detail.** Two shots from two different pages are not a before/after pair no matter how similar they look. Same for `viewport` and `selector`. If they differ, say so in the section rather than presenting the pair as a comparison — and if `env` differs (a prod "before" against a preview "after") name that too, since deployment differences then confound the delta.
+
+      **`env: "harness"` is a declaration, not a hedge.** If either shot came from a disposable render harness rather than the real app, `env` says `harness` and `url` names the harness entry point. The rule-8 allowance lets a harness *reach* the real component; it never lets a hand-authored reconstruction of the component stand in for it, and a manifest that quietly called a mockup `prod` would defeat the only check a reviewer has.
+
+      Log `{ phase: "handover-visual", result: "embedded", before, after, diff, at }`. **Resume tolerance:** if a pre-existing `visual-changes.json` carries a legacy shape — `before`/`after` as bare URL *strings* (pre-provenance), or a `kind`/GitHub-blob URL from an interrupted pre-Cloudinary run — do not read a string as an object and do not embed the stale URL: re-upload, and record provenance as `null` for anything the legacy file did not carry.
 
    **Persist the source.** Save the chosen diagram (or the skip line, or — for a pure visual change — the line `Visual change — before/after embedded under ## Visual changes, no Mermaid.`) to `.crusher/<branch>/recon/change-diagram.mmd` so it can be regenerated on resume. Log a `state.history` entry: `{ phase: "handover-diagram", type: "<flowchart|sequenceDiagram|stateDiagram-v2|erDiagram|visual|skipped>", reason: "<one line>", at: "ISO-8601" }`.
 
@@ -132,7 +160,7 @@ This is the **only phase that commits**. By the time you reach it, the working t
 3. **Collect verification artifacts.** Before writing CONTEXT.md, gather the proofs of completion that confirm the fix/feature actually works, and save them under `.crusher/<branch>/artifacts/`. These are gitignored — they exist for local review, future `/crusher-code-review` sessions, and your own audit trail. Examples per task shape:
    - **Tests added/touched.** Save `<test-runner> <changed-test-paths> 2>&1` output as `artifacts/tests.txt`. Include exit code on the last line.
    - **Type / lint / build.** Save the final passing run as `artifacts/typecheck.txt`, `artifacts/lint.txt`, `artifacts/build.txt` (only the runs whose ACs reference them).
-   - **UI / visual changes.** Copy the playwright before/after screenshots (`recon/screenshot-before.png` / `recon/screenshot-after.png`, captured in Phase 1 + Phase 3) into `artifacts/screenshot-before.png` / `artifacts/screenshot-after.png` as local proof — these are the durable record regardless of whether embedding is enabled. When visual embedding is on, the hosted Cloudinary `secure_url`s that get embedded in the PR body live in `recon/visual-changes.json` (written by the change-diagram step) — the PR body references those URLs, never the local files.
+   - **UI / visual changes.** Copy the playwright before/after screenshots (`recon/screenshot-before.png` / `recon/screenshot-after.png`, captured in Phase 1 + Phase 3) into `artifacts/screenshot-before.png` / `artifacts/screenshot-after.png` as local proof — these are the durable record regardless of whether embedding is enabled. Copy `recon/visual-zoom.png`, `recon/visual-diff.png` and `recon/visual-overlay.png` alongside them, and `recon/visual-changes.json` as `artifacts/visual-changes.json` — the provenance is what makes the images re-checkable later, and a run's own conclusion about its pixels is worth less than the origin of the pixels. When visual embedding is on, the hosted Cloudinary `secure_url`s that get embedded in the PR body live in `recon/visual-changes.json` (written by the change-diagram step) — the PR body references those URLs, never the local files.
    - **Network / API changes.** Save `curl -i` transcripts or playwright network logs as `artifacts/request-<n>.txt`.
    - **Performance changes.** Save the lab measurement (Lighthouse, PSI, vitals output) as `artifacts/perf-before.json` / `artifacts/perf-after.json`.
    - **Diff snapshot.** Always save `git diff <base> > artifacts/final-diff.patch` so a reviewer can replay the change without pulling the branch.
@@ -347,9 +375,30 @@ This is the **only phase that commits**. By the time you reach it, the working t
 
    ## Visual changes
    <ONLY for UI-visual changes (else omit this heading entirely). Content depends on `visual_assets_enabled` + the embed result (from recon/visual-changes.json):
-   - embedded → inline before/after table using the Cloudinary `secure_url`s: `| Before | After |` / `|---|---|` / `| ![before](<before secure_url>) | ![after](<after secure_url>) |` (renders inline for public and private projects alike)
-   - embedding off / unconfigured (`cloudinary_cloud_name` or `cloudinary_upload_preset` unset) / upload failed → the one-line note from the change-diagram step (screenshots in local artifacts; preview link if any)
-   followed by a one-line caption of what state is shown (e.g. "ConfirmDialog action buttons — settings screen, mobile viewport").>
+   - embedded → **the close-up first, full frames second.** `visual-zoom.png` goes directly under the heading, full width, as the section's lead image — it is the only one that shows a small change at a size a reader can see:
+
+     `![what changed](<hosted.zoom>)`
+     `*Close-up of <the changed element>, 4× — top (red) before, bottom (green) after. The magenta rule marks the right edge of the changed region.*`
+
+     Then the context, as a three-column table: `| Before | After | Where |` / `|---|---|---|` / `| ![before](<hosted.before>) | ![after](<hosted.after>) | ![diff](<hosted.diff>) |`.
+
+     **Order is load-bearing, not styling.** A reviewer reads top-down and stops early; leading with two full frames that look identical teaches them there is nothing to see, and the close-up below never gets opened. Lead with the image that carries the delta. Never ship before/after without the close-up and the highlight: the reader should not have to hunt for the change, and a pair with no delta should be *visibly* a pair with no delta.
+
+     **The standard this section is held to: a reviewer sees the actual change from the PR alone — no tool on their side, nothing to download, no flicking between two tabs to spot a difference.** If the rendered section does not meet that, the section is wrong even when every image in it is honest. That is the failure this replaced: an accurate, same-crop before/after of a half-pixel tracking change, embedded correctly, that no reviewer could read.
+   - embedding off / unconfigured (`cloudinary_cloud_name` or `cloudinary_upload_preset` unset) / upload failed → the one-line note from the change-diagram step (screenshots in local artifacts; preview link if any). The **captured-on lines and the delta line below still render** — they are text, they need no image host, and they are the half a reviewer can act on without seeing a pixel.
+
+   Then, always, three things:
+
+   1. **A one-line caption** of what state is shown (e.g. "ConfirmDialog action buttons — settings screen, mobile viewport").
+   2. **Captured on** — one line per shot, from the manifest's provenance, with the URL as a real link so the reviewer can go and look:
+      `Before — [/settings](https://app.example.com/settings) · prod · 1280×1024 · .confirm-dialog .actions · <base sha>`
+      `After  — [/settings](https://preview-x.example.com/settings) · preview · 1280×1024 · .confirm-dialog .actions · <head sha>`
+      A `null` origin renders as `origin not recorded` — plainly, never as a guessed URL. If the two lines disagree on url/viewport/selector/env, add one line naming the disagreement (`⚠️ before and after were captured on different URLs — this is not a like-for-like pair`).
+   3. **Delta** — the numbers, so the reviewer knows the size and location of what they are being asked to accept:
+      `Delta — 171 px changed (0.25%), in 5 regions, all within x 0–11 (the list-marker gutter).`
+      When `visual-diff.sh` exited 2, this line is instead the exit's own reason verbatim (`No visual delta: before and after are identical at threshold 8 — …`) and the corresponding AC is INCONCLUSIVE, which `## Acceptance Criteria` already shows. When it exited 3, name why no comparison was possible (size mismatch, missing shot). Do **not** omit the line: a missing delta line reads as "there was a delta", which is the failure this section is built to prevent.
+
+   The overlay (`hosted.overlay`, the 50/50 blend) is not embedded by default — three images is already the reader's budget. Link it (`[overlay](<hosted.overlay>)`) when the change is a *move* (a shifted baseline, a resized box) rather than a recolour, since that is the case a highlight mask flattens and a blend reads instantly.>
 
    ## Task breakdown — planned vs. done
    <the intent-vs-reality view — the first thing an async reviewer should read. A table `| # | Planned (from the approved plan) | Status | Done in fact |`, one row per state.requirements[] plus extra rows for drift-added and dropped work. Status ∈ ✅ done · ⚠️ changed · ❌ dropped · ➕ added. "Done in fact" cites the AC evidence proving it (link artifacts/ac-<#>-evidence.* where saved); for ⚠️ changed write "planned X → did Y (reason)", for ➕ added name the drift event that introduced it, for ❌ dropped the descope reason. Sourcing: planned rows + status + dropped ← state.requirements[]; ⚠️ changed and ➕ added ← state.history drift events; evidence ← AC results. End with the coverage tally `N requirements — C done / K dropped · all_complete=<bool>` from requirements-coverage.sh. This subsumes the former standalone Requirements-coverage block — do not also emit that.>
