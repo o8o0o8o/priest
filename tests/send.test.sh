@@ -4,16 +4,23 @@
 # Three things are worth a test here, and only the first is about telemetry:
 #
 #  1. OFF BY DEFAULT. An unconfigured send must refuse and say so. There is no
-#     bundled endpoint and no bundled token, because these rows are identified —
-#     a default destination would mean task titles and repo paths leaving the
-#     machine for somewhere nobody chose.
+#     bundled endpoint and no bundled token: pseudonyms or not, the rows carry the
+#     free text a human typed at a gate, so a default destination would mean that
+#     leaving the machine for somewhere nobody chose.
 #  2. THE ENVELOPE READS THE PINNED PATHS. `actuals.tokens_breakdown.output` is
 #     the one that has already been got wrong once in this project (priest read a
 #     measured 394k-token run as "not recorded" from `actuals.tokens_output`,
 #     which is null on every real run, and the drift check passed because the
 #     NAME exists — just not at that path). R21: validate a detector against real
 #     state, not only against a hand-written fixture.
-#  3. NULL SURVIVES AS NULL. An unmeasured field must reach the wire as null and
+#  3. ANONYMOUS BY DEFAULT, AND STILL JOINABLE. This is the case with two halves
+#     that have to hold at once, which is why it is tested rather than reasoned
+#     about: no repo path, branch name, title or state path may reach the wire —
+#     AND the pseudonyms must be deterministic and collision-free over the
+#     fixture, because the dashboard's natural keys are built from them. An
+#     anonymisation that broke identity would silently stop labels from ever
+#     landing on the row they belong to.
+#  4. NULL SURVIVES AS NULL. An unmeasured field must reach the wire as null and
 #     never as 0 (R9). A zero here becomes a manufactured regression on the
 #     dashboard, which is the failure mode the whole comparison exists to avoid.
 #
@@ -178,7 +185,11 @@ out="$(PRIEST_TELEMETRY_ENDPOINT=http://localhost:9/x PRIEST_TELEMETRY_TOKEN=t s
 check "http on localhost passes the URL check and fails at the network" "$rc" "2"
 
 # --- 4. the run envelope --------------------------------------------------
-env_json="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
+# --identified, because everything section 4 checks is FIELD EXTRACTION from
+# state, and the anonymisation of the identity columns is section 10's subject.
+# Reading them through the default transform would make one failure look like the
+# other's.
+env_json="$(send --repo "$CLONE" --run feat/full --dry-run --identified 2>/dev/null | jq -c '.runs[0]')"
 [ -n "$env_json" ] && [ "$env_json" != "null" ] \
   && ok "built a run envelope from the fixture clone" \
   || bad "no run envelope built"
@@ -512,7 +523,7 @@ cat > "$CLONE/.crusher/fix/mistyped/STATE.json" <<'JSON'
   "actuals": { "duration_min": 300, "tokens_breakdown": { "output": 400000 } },
   "quality": {} }
 JSON
-mt="$(send --repo "$CLONE" --run fix/mistyped --dry-run 2>/dev/null)"; rc=$?
+mt="$(send --repo "$CLONE" --run fix/mistyped --dry-run --identified 2>/dev/null)"; rc=$?
 check "off-type state still produces a payload, not a mute exit" "$rc" "0"
 check "and the run is still in it" \
   "$(printf '%s' "$mt" | jq -c '.runs[0].run')" '"fix/mistyped"'
@@ -568,6 +579,80 @@ case "$out" in
   *"no run 'feat/does-not-exist'"*) ok "the failure names the missing run" ;;
   *) bad "unmatched-run failure unclear: $out" ;;
 esac
+
+# --- 7b. anonymous by default, and still joinable ------------------------
+#
+# Two halves, and the suite would be worth little with either alone. The first is
+# that nothing identifying reaches the wire. The second is that the pseudonyms
+# still work as keys — the dashboard upserts a decision on
+# (project, repo, run, state_sig) and a run on (project, repo, run), so a
+# transform that collapsed two runs into one pseudonym, or produced a fresh one
+# per send, would not lose a column: it would make every LABEL land on the wrong
+# row, or on a duplicate, for the rest of the corpus's life.
+anon="$(send --repo "$CLONE" --dry-run 2>/dev/null)"
+check "the payload declares itself anonymized" \
+  "$(printf '%s' "$anon" | jq -c '.anonymized')" 'true'
+
+check "no repo path reaches the wire" \
+  "$(printf '%s' "$anon" | jq -c --arg c "$CLONE" '[ (.decisions[], .runs[]) | select(.repo == $c) ] | length')" '0'
+check "every repo is a pseudonym" \
+  "$(printf '%s' "$anon" | jq -c '[ (.decisions[], .runs[]) | .repo | test("^repo-[0-9a-f]{12}$") ] | all')" 'true'
+check "every run is a pseudonym" \
+  "$(printf '%s' "$anon" | jq -c '[ (.decisions[], .runs[]) | .run | test("^run-[0-9a-f]{12}$") ] | all')" 'true'
+check "no branch name survives anywhere in the payload" \
+  "$(printf '%s' "$anon" | grep -c 'feat/full' || true)" '0'
+check "titles are dropped" \
+  "$(printf '%s' "$anon" | jq -c '[ (.decisions[], .runs[]) | .title ] | unique')" '[null]'
+check "state paths are dropped" \
+  "$(printf '%s' "$anon" | jq -c '[ .decisions[] | .state_path ] | unique')" '[null]'
+
+# The free text is KEPT on purpose — it is the record of why a human disagreed,
+# which is the calibration signal itself. Asserted so a future tightening has to
+# argue with a test rather than quietly delete the reasoning behind every label.
+check "the reason a human typed is kept" \
+  "$(printf '%s' "$anon" | jq -c '[ .decisions[] | .reason | select(. != null) ] | length > 0')" 'true'
+
+# Cardinality, both ways. `unique | length` over the identified payload against
+# the anonymous one: fewer pseudonyms than names is a COLLISION (two runs merged
+# into one row), more is instability (the same run posting under a second
+# identity), and neither shows up as a missing field.
+ident="$(send --repo "$CLONE" --dry-run --identified 2>/dev/null)"
+check "--identified sends names verbatim" \
+  "$(printf '%s' "$ident" | jq -c --arg c "$CLONE" '[ .decisions[] | select(.repo == $c) ] | length > 0')" 'true'
+check "--identified does not claim to be anonymized" \
+  "$(printf '%s' "$ident" | jq -c '.anonymized')" 'null'
+check "one pseudonym per distinct run, no collisions" \
+  "$(printf '%s' "$anon" | jq '[ .decisions[].run ] | unique | length')" \
+  "$(printf '%s' "$ident" | jq '[ .decisions[].run ] | unique | length')"
+check "one pseudonym per distinct repo, no collisions" \
+  "$(printf '%s' "$anon" | jq '[ .decisions[].repo ] | unique | length')" \
+  "$(printf '%s' "$ident" | jq '[ .decisions[].repo ] | unique | length')"
+
+# Determinism ACROSS INVOCATIONS, which is the property the upsert actually needs.
+# A per-send random would satisfy every assertion above and still break labelling.
+again="$(send --repo "$CLONE" --dry-run 2>/dev/null)"
+check "the same run pseudonymises the same way on a second send" \
+  "$(printf '%s' "$again" | jq -c '[ .decisions[].run ] | unique')" \
+  "$(printf '%s' "$anon"  | jq -c '[ .decisions[].run ] | unique')"
+
+# A forge URL names the org and the repo outright, so it is redacted in place —
+# `[redacted]` rather than deleted, so "had a PR" stays distinguishable from
+# "did not".
+prlog="$TMP/pr.jsonl"
+jq -c '.evidence.pr_url = "https://forge.example/an-org/a-repo/pull/7"' <(head -1 "$LOG") > "$prlog"
+check "evidence.pr_url is redacted, not shipped" \
+  "$(bash "$REPO/bin/priest-send" --log "$prlog" --retro-log "$RETRO" --dry-run 2>/dev/null | jq -c '.decisions[0].evidence.pr_url')" \
+  '"[redacted]"'
+
+# The salt is what makes the pseudonyms pseudonyms rather than a wordlist lookup,
+# so its permissions are part of the guarantee.
+[ -s "$CFG/priest/telemetry-salt" ] \
+  && ok "a salt was generated on first use" \
+  || bad "no salt at $CFG/priest/telemetry-salt"
+check "the salt is not world-readable" \
+  "$(ls -l "$CFG/priest/telemetry-salt" 2>/dev/null | cut -c1-10)" '-rw-------'
+check "the salt is never sent" \
+  "$(printf '%s' "$anon" | grep -c "$(cat "$CFG/priest/telemetry-salt" 2>/dev/null)" || true)" '0'
 
 # --- 8. it writes nothing into the run -----------------------------------
 # The read-only guarantee, tested rather than documented — same argument as

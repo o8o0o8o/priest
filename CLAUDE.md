@@ -210,10 +210,39 @@ Step 1's exit criterion (≥20 decisions over ≥3 surface classes, with your an
 **Telemetry (`bin/priest-send`) is built, and is a command — never a hook.**
 It posts `decisions.jsonl` plus a per-run envelope to a dashboard route
 (`crusher-plugin-admin`, `POST /api/priest/ingest`, tables `priest_decisions` /
-`priest_runs`). Off unless configured; no default endpoint and no bundled token,
-because the rows are **identified** — repo paths, branch names, task titles, human
-free text. `tests/send.test.sh` covers it; `tests/no-silent-invocation.test.sh`
-covers the part that matters, which is that adding telemetry did not add a trigger.
+`priest_runs`, page `/priest`). It shares **no** route, table or page with the
+plugin's own run telemetry (`POST /api/ingest`, table `runs`): that one is one row
+per completed run and anonymous by construction, this one is one row per decision,
+and pooling them would dissolve the calibration corpus into an aggregate. A
+priest-supervised run therefore appears once on each page, and the two rows cannot
+be joined — the plugin's payload carries no branch, and adding a field to the
+plugin "for the dispatcher" is the design smell this repo is built to avoid.
+
+**Anonymous by default, at the send boundary only.** `repo` and `run` leave as
+salted-HMAC pseudonyms (`repo-<12 hex>` / `run-<12 hex>`, salt at
+`~/.claude/priest/telemetry-salt`, 0600, never sent); `title` and `state_path` are
+dropped; `evidence.pr_url` is redacted in place. Because the pseudonym is
+deterministic, both dashboard keys still work — `(project, repo, run, state_sig)`
+still upserts, so a label posted days later still lands on its own row, and every
+published rate is unchanged. `decisions.jsonl` on disk stays identified, because a
+human reviewing a label needs to know which run it came from. Human free text is
+**kept** (`reason`, `human_reason`, the G7 summary, the retrospective's cause): it
+is the only record of *why* a human disagreed, which is the calibration signal
+itself (**R28**). That is also why the config stays explicit — pseudonymised is
+not publishable, so there is still no default endpoint and no bundled token.
+`--identified` opts out, for a dashboard on localhost.
+
+`tests/send.test.sh` covers it, including the half that is easy to lose: that the
+pseudonyms are collision-free and stable across sends, since an anonymisation that
+broke identity would not drop a column — it would send every future label to the
+wrong row.
+
+The 2i retrospective reaches the dashboard as `priest_runs.retro_*` and renders on
+`/priest`. Its round counts deliberately duplicate the envelope's own: those are
+re-read from state on every send, while these were frozen when the cause was
+formed against them, and a cause must not drift from its evidence.
+`context_gap_evidence` is stripped at the boundary and has no column, so the
+quotes stay on the machine that recorded them.
 
 Two things it measures that need naming, because neither is derivable from a
 terminal state alone:

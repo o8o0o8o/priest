@@ -120,7 +120,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-prior-art` | What earlier runs already parked about the files you are about to touch. Reaches a run through Phase 1 or through you, never through handover (R45). |
 | `bin/priest-retro` | The 2i retrospective — one row per run in `retro.jsonl`. Refuses a row with no cause (R41). |
 | `bin/priest-harvest` | The findings-ledger harvest (LEDGER-PLAN Step 2). |
-| `bin/priest-send` | Telemetry. A command, never a hook. Off unless configured — no default endpoint, no bundled token, because the rows are identified. |
+| `bin/priest-send` | Telemetry. A command, never a hook. Anonymous by default: repo and branch leave as salted-HMAC pseudonyms, titles and state paths are dropped, human free text is kept. Off unless configured — no default endpoint, no bundled token. `--identified` opts out. |
 | `bin/priest-decompose` | Validates a `ripper` decomposition. Ships no `--approve` flag on purpose. |
 | `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
 | `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` · `bin/priest-reconcile` · `bin/priest-withhold` · `bin/priest-amend` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which nothing writes yet — see `docs/HANDOFF.md`. |

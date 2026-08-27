@@ -8,16 +8,47 @@
 # saying plainly — a dispatcher whose telemetry "just happens" has stopped being
 # optional, because nobody chose it at the moment it sent.
 #
-# WHAT IT SENDS, AND WHY THAT IS NOT ANONYMOUS. Two row types:
+# WHAT IT SENDS. Two row types:
 #
-#   decisions[]  one per surface priest decided at, verbatim from decisions.jsonl
+#   decisions[]  one per surface priest decided at, from decisions.jsonl
 #   runs[]       one per run: the regression baseline + the scope-drift ledger
 #
-# These carry repo paths, branch names, task titles and human free text. That is
-# deliberate for now — the whole point is that a human can review which run a
-# reading came from — but it means this must only ever point at a dashboard the
-# sender controls. Hence: OFF unless explicitly configured, https only (bar
-# localhost), and no bundled default endpoint or token to inherit by accident.
+# ANONYMOUS BY DEFAULT, AND ONLY AT THIS BOUNDARY. `decisions.jsonl` on disk stays
+# identified — it has to, because a human reviewing a label needs to know which run
+# a reading came from. The transform happens here, on the way out, and nowhere
+# else: the stores keep the schema they pin, and `anonymize_payload` below is the
+# single place that decides what a dashboard is allowed to see.
+#
+# WHAT THE TRANSFORM DOES, and why each half is shaped the way it is:
+#
+#   repo, run    replaced by a SALTED HMAC pseudonym (`repo-<12 hex>`,
+#                `run-<12 hex>`), keyed by a salt that never leaves this machine.
+#                NOT a plain hash: a plain sha256 of a branch name is guessable
+#                from a wordlist, and repo paths are shorter than that. Because
+#                the pseudonym is DETERMINISTIC, both natural keys survive —
+#                (project, repo, run, state_sig) still upserts, a label posted
+#                days later still lands on the row it belongs to, and decisions
+#                still join their run envelope. That is what makes this anonymous
+#                without costing a single rate on the dashboard.
+#   title        dropped. Cosmetic, routed on by nothing, and the most directly
+#   state_path   identifying text in the row. A path names the clone AND the
+#                branch, so it would undo both pseudonyms above on its own.
+#   evidence     `pr_url` redacted in place — a forge URL names the org and the
+#                repo outright. The value becomes "[redacted]" rather than being
+#                deleted, so a reader can still tell a run that had a PR from one
+#                that did not; everything else in `evidence` is a count or a
+#                trigger string the classifier routed on, and is kept verbatim.
+#
+# WHAT IT DELIBERATELY KEEPS: human free text — `reason`, `human_reason`, the G7
+# summary, the retrospective's cause. These are the only record of WHY a human
+# disagreed with priest, which is the calibration signal itself (R28), and they
+# are the sender's own words about the sender's own runs. Keeping them is why the
+# configuration below is still explicit: pseudonymised is not publishable, so
+# there is still no default endpoint and no bundled token to inherit by accident.
+#
+# `--identified` opts out, for a localhost dashboard where the rows never leave
+# the machine. It is a flag and not a setting on purpose — the anonymous path is
+# the one you get by not thinking about it.
 #
 # NOT FAIL-OPEN, unlike crusher's sender — and that difference is on purpose. A
 # hook must never break a session, so it swallows every error. This is a command a
@@ -29,6 +60,8 @@
 #   priest-send --repo <clone>           also build run envelopes from that clone
 #   priest-send --repo <c> --run <br>    just that run
 #   priest-send --dry-run                print the payload; send nothing
+#   priest-send --identified             send repo paths, branch names and titles
+#                                        verbatim, with no pseudonymisation
 #   priest-send --decisions-only         skip run envelopes
 #   priest-send --retro-log <path>       read 2i rows from there (default retro.jsonl)
 #   priest-send --final-review-log <p>   read G7 verdicts from there (default
@@ -80,13 +113,13 @@ RETRO_LOG="$(priest_repo_root)/retro.jsonl"
 FINAL_REVIEW_LOG="$(priest_repo_root)/final-review.jsonl"
 [ -n "${PRIEST_FINAL_REVIEW_LOG:-}" ] && FINAL_REVIEW_LOG="$PRIEST_FINAL_REVIEW_LOG"
 
-REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0
+REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0; ANON=1
 ENDPOINT="${PRIEST_TELEMETRY_ENDPOINT:-}"
 TOKEN="${PRIEST_TELEMETRY_TOKEN:-}"
 PROJECT="${PRIEST_TELEMETRY_PROJECT:-priest}"
 FINAL_REVIEW=""; FINAL_REVIEW_NOTE=""; RUN_VERDICT=""; RUN_VERDICT_REASON=""
 
-usage() { sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,81p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -104,6 +137,7 @@ while [ $# -gt 0 ]; do
     --run-verdict) shift; RUN_VERDICT="${1:-}" ;;
     --run-verdict-reason) shift; RUN_VERDICT_REASON="${1:-}" ;;
     --dry-run) DRY=1 ;;
+    --identified) ANON=0 ;;
     --decisions-only) DECISIONS_ONLY=1 ;;
     -h|--help) usage 0 ;;
     *) priest_die "unknown argument: $1" ;;
@@ -166,6 +200,88 @@ client_id() {
 PRIEST_VERSION="$(cat "$(priest_repo_root)/VERSION" 2>/dev/null || echo unknown)"
 CLIENT_ID="$(client_id | tr -d '\n')"
 OS="$(uname -s 2>/dev/null || echo unknown)"
+
+# --- anonymisation ------------------------------------------------------------
+#
+# The salt lives beside the install id and is generated once. It is the reason the
+# pseudonyms are pseudonyms: without it, `run-<hash>` is a dictionary attack on a
+# short branch name, and the anonymisation would be theatre. Two consequences, and
+# both are load-bearing:
+#
+#   DELETING IT RE-KEYS EVERYTHING. Every repo and run then hashes to something
+#   new, so a previously-sent row can never be updated again — a label arriving
+#   after a re-key inserts a duplicate instead of filling in the row it belongs
+#   to. Hence 0600, generated once, and never rotated automatically.
+#   IT IS NOT SENT. Not in the payload, not in a header. The dashboard cannot
+#   reverse a pseudonym, which is the point; only this machine can.
+SALT_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry-salt"
+telemetry_salt() {
+  if [ -s "$SALT_FILE" ]; then cat "$SALT_FILE"; return 0; fi
+  local salt
+  salt="$(openssl rand -hex 32 2>/dev/null)" || salt=""
+  [ -n "$salt" ] || priest_die "cannot generate a telemetry salt — openssl rand failed"
+  mkdir -p "$(dirname "$SALT_FILE")" 2>/dev/null || true
+  ( umask 077; printf '%s\n' "$salt" > "$SALT_FILE" ) \
+    || priest_die "cannot write the telemetry salt to $SALT_FILE"
+  printf '%s' "$salt"
+}
+
+# One HMAC per DISTINCT value, not per row: a corpus of hundreds of decisions holds
+# a handful of repos and runs, and forking openssl per row would make a send scale
+# with the log rather than with the thing being named.
+build_pseudonym_map() { # <prefix> ; values on stdin, one per line
+  local prefix="$1" v h
+  while IFS= read -r v; do
+    [ -n "$v" ] || continue
+    h="$(printf '%s' "$v" \
+         | openssl dgst -sha256 -mac HMAC -macopt "key:$SALT" 2>/dev/null \
+         | awk '{print $NF}' | cut -c1-12)"
+    case "$h" in
+      [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+      *) priest_die "openssl produced no usable HMAC while anonymizing — refusing to send" ;;
+    esac
+    jq -n --arg k "$v" --arg val "$prefix-$h" '{key: $k, value: $val}'
+  done | jq -s 'from_entries'
+}
+
+# Fails CLOSED, everywhere. A transform that half-applied would ship the identified
+# half of a payload the caller believes is anonymous, so every step here either
+# succeeds or dies — there is no degraded mode and no `|| true`.
+anonymize_payload() { # <payload-json> -> anonymized payload on stdout
+  local payload="$1" repos runs rmap nmap out
+  repos="$(printf '%s' "$payload" | jq -r '[ (.decisions[]?, .runs[]?) | .repo? // empty
+                                             | select(type == "string" and . != "") ]
+                                           | unique | .[]')" \
+    || priest_die "cannot read repo names out of the payload"
+  runs="$(printf '%s' "$payload" | jq -r '[ (.decisions[]?, .runs[]?) | .run? // empty
+                                           | select(type == "string" and . != "") ]
+                                         | unique | .[]')" \
+    || priest_die "cannot read run names out of the payload"
+  rmap="$(printf '%s\n' "$repos" | build_pseudonym_map repo)" || exit 1
+  nmap="$(printf '%s\n' "$runs"  | build_pseudonym_map run)"  || exit 1
+  [ -n "$rmap" ] && [ -n "$nmap" ] || priest_die "the pseudonym map came back empty"
+
+  # `scrub` is applied to the retro object too, which carries its own repo/run pair.
+  # An unmapped value stays verbatim rather than becoming null: it cannot happen for
+  # a value the maps were built from, and if it ever did, a visible name in the dry
+  # run is a bug you can see — a silent null is one you cannot.
+  out="$(printf '%s' "$payload" | jq -c \
+      --argjson rmap "$rmap" --argjson nmap "$nmap" '
+      def px($m): if type == "string" and ($m[.] != null) then $m[.] else . end;
+      def scrub:
+        (if has("repo") then .repo |= px($rmap) else . end)
+        | (if has("run") then .run |= px($nmap) else . end)
+        | (if has("title") then .title = null else . end)
+        | (if has("state_path") then .state_path = null else . end)
+        | (if (.evidence | type) == "object" and (.evidence.pr_url // null) != null
+           then .evidence.pr_url = "[redacted]" else . end);
+      .decisions |= map(scrub)
+      | .runs |= map(scrub | if (.retro | type) == "object" then .retro |= scrub else . end)
+      | .anonymized = true')" \
+    || priest_die "the anonymization transform failed — nothing was sent"
+  [ -n "$out" ] || priest_die "the anonymization transform produced nothing — nothing was sent"
+  printf '%s' "$out"
+}
 
 # The abnormality clauses counted as the envelope's `flags_raised` live in the
 # adapter and are the same ones priest-analyze renders as prose. Shared rather
@@ -481,6 +597,15 @@ PAYLOAD="$(jq -n \
     decisions: $decisions, runs: $runs}')" \
   || priest_die "failed to build the payload"
 
+# Applied BEFORE the dry-run print, so what a person inspects is byte-for-byte what
+# would be sent. A dry run that showed the identified payload would make the one
+# review step in this whole path review the wrong thing.
+if [ "$ANON" -eq 1 ]; then
+  priest_require openssl
+  SALT="$(telemetry_salt | tr -d '\n')"
+  PAYLOAD="$(anonymize_payload "$PAYLOAD")" || exit 1
+fi
+
 n_dec="$(printf '%s' "$PAYLOAD" | jq '.decisions | length')"
 n_run="$(printf '%s' "$PAYLOAD" | jq '.runs | length')"
 
@@ -502,16 +627,19 @@ or write $CONF:
 
   { "endpoint": "https://…/api/priest/ingest", "token": "…", "project": "priest" }
 
-There is no default endpoint and no bundled token on purpose: these rows are
-identified, so the destination has to be one you chose. Use --dry-run to see
-exactly what would be sent.
+There is no default endpoint and no bundled token on purpose. Repo and branch
+names are pseudonymised before anything leaves the machine, but the rows still
+carry the free text a human wrote about their own work, so the destination has to
+be one you chose. Use --dry-run to see exactly what would be sent, and
+--identified to send names verbatim to a dashboard you run locally.
 EOF
   exit 1
 fi
 
 # https only. localhost is the one exception — it never leaves the machine, and a
 # local dashboard is the normal way to look at this. Everything else must be
-# encrypted: these rows carry task titles and repo paths, not anonymous counters.
+# encrypted, pseudonyms or not: the rows still carry the reasons a human typed at
+# a gate, and `--identified` can put the paths back.
 case "$ENDPOINT" in
   https://*) ;;
   http://localhost|http://localhost:*|http://localhost/*|http://127.0.0.1|http://127.0.0.1:*|http://127.0.0.1/*) ;;
