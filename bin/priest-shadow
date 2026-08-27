@@ -186,8 +186,12 @@ fi
 # ---------------------------------------------------------------------------
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 PRIEST_VERSION="$(priest_version)"
-PLUGIN_VERSION="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
-PLUGIN_COMMIT="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+# See priest_plugin_provenance() — a vendored copy has no git history of its own,
+# so reading `git rev-parse HEAD` here stamped priest's commit as the plugin's.
+IFS="$(printf '\t')" read -r PLUGIN_VERSION PLUGIN_COMMIT <<EOF
+$(priest_plugin_provenance "$PLUGIN")
+EOF
+PLUGIN_VERSION="${PLUGIN_VERSION:-unknown}"; PLUGIN_COMMIT="${PLUGIN_COMMIT:-unknown}"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # Signatures already in the log — a surface is recorded once, not once per poll.

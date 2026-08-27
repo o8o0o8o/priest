@@ -218,7 +218,115 @@ priest_plugin_root() {
     ( cd "$c" && pwd )
     return 0
   done
+  # The nested layout, which is the one a real machine actually has. The globs
+  # above are one level too shallow to see it: an installed plugin lives at
+  # `<marketplaces|cache>/<marketplace>/<plugin>/<version>/`, so on this machine
+  # every shallow candidate failed the probe while the enumerator sat at
+  # `cache/crusher-plugin/crusher/0.41.0/hooks/`. The shallow probes are kept
+  # rather than replaced — a flat install is still legal, and they are what the
+  # existing fixtures resolve through.
+  #
+  # bin/priest-contract-drift already knew this depth (it reads the version out
+  # of the same path segment to report what is cached); the knowledge just never
+  # reached the probe.
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    ( cd "$c" && pwd )
+    return 0
+  done < <(priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh')
   return 1
+}
+
+# Nested plugin installs carrying $1, newest version first, marketplaces before
+# cache. One path per line, no trailing slash.
+#
+# Filtering on the marker BEFORE sorting rather than after is what keeps this
+# honest. A depth-3 glob over ~/.claude/plugins matches ~80 directories on a real
+# machine — `marketplaces/<mp>/skills/<skill>`, `hooks/lib`, and every other
+# incidental subdirectory of a FLAT install. Sorting that list by version and
+# handing it to the caller would rank `lib` against `0.41.0` and call the result
+# an ordering. Only real candidates reach the sort.
+#
+# Two orderings matter, and neither is glob order:
+#
+#   - VERSION order, not lexicographic. `0.9.0` sorts AFTER `0.41.0` as a string,
+#     so a plain glob prefers the older tree on any clone holding more than one
+#     version — and the cache does hold them (four copies of one plugin here).
+#   - marketplaces BEFORE cache, preserved from the shallow probe above. Ranking
+#     the two trees together by version would let a stale cache copy outrank an
+#     installed one, which is a different policy than the one already in force.
+priest_plugin_nested_candidates() {
+  local marker="${1:?priest_plugin_nested_candidates: marker file required}"
+  local pdir tree d
+  pdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"
+  for tree in marketplaces cache; do
+    for d in "$pdir/$tree"/*/*/*/; do
+      d="${d%/}"
+      [ -f "$d/$marker" ] || continue
+      printf '%s\t%s\n' "${d##*/}" "$d"
+    done | sort -t"$(printf '\t')" -k1,1 -V -r | cut -f2
+  done
+}
+
+# Is this plugin root a copy vendored INTO priest's own repository?
+#
+# The distinction is not cosmetic: a vendored copy has no independent git
+# history, so `git -C <root> rev-parse HEAD` walks up and answers about PRIEST.
+# bin/priest-contract-drift hit this on 2026-08-25 — the pin read a priest
+# commit against CONTRACT.md's 4715760 and reported drift that was an artifact of
+# geography. It grew a local predicate then; this is that predicate, moved here
+# so the ledger writers cannot disagree with the drift checker about what
+# "vendored" means.
+priest_plugin_is_vendored() {
+  local root="${1:-}" top
+  [ -n "$root" ] || return 1
+  [ -f "$root/VENDORED" ] || return 1
+  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -n "$top" ] || return 1
+  [ "$(cd "$top" && pwd -P)" = "$(cd "$(priest_repo_root)" && pwd -P)" ]
+}
+
+# Provenance for a plugin root: the `plugin_version` / `plugin_commit` pair
+# stamped on every decision row. Prints "<version>\t<commit>", each `unknown`
+# rather than absent when it cannot be read (R9 — a missing value is not a value).
+#
+# Why this is not two lines of jq and git at the call site, which is what
+# priest-decide and priest-shadow used to do:
+#
+#   - VENDORED case. Provenance comes from the VENDORED marker, which records the
+#     upstream revision the tree was copied from. `git rev-parse` here returns
+#     priest's own HEAD, which is already carried by `priest_version` — so the
+#     naive read silently turns the pipeline axis into a duplicate of the
+#     classifier axis, and DESIGN §5's "attribute a pattern to a plugin revision
+#     rather than to noise" stops being true of rows written after the vendoring.
+#   - FOREIGN-REPO case. A plugin root sitting inside some OTHER checkout has the
+#     same failure with a different neighbour's commit. A commit is reported only
+#     when the root is the toplevel of its own repository; anything else is
+#     `unknown`, because a neighbour's revision is worse than no revision.
+#
+# The VENDORED marker is a claim, and validating it is priest-contract-drift's
+# job (check 1b recomputes the tree hash). A row therefore inherits a stale
+# claim if the vendored tree was edited without re-recording it — which is the
+# right split: provenance stamping must not block a decision on a docs check.
+priest_plugin_provenance() {
+  local root="${1:-}" v c top
+  v='unknown'; c='unknown'
+  if [ -n "$root" ]; then
+    if priest_plugin_is_vendored "$root"; then
+      v="$(jq -r '.upstream_version // "unknown"' "$root/VENDORED" 2>/dev/null)" || v='unknown'
+      c="$(jq -r '.upstream_commit  // "unknown"' "$root/VENDORED" 2>/dev/null)" || c='unknown'
+    else
+      v="$(jq -r '.version // "unknown"' "$root/.claude-plugin/plugin.json" 2>/dev/null)" || v='unknown'
+      top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || top=''
+      if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$root" && pwd -P)" ]; then
+        c="$(git -C "$root" rev-parse --short HEAD 2>/dev/null)" || c='unknown'
+      fi
+    fi
+  fi
+  # An empty string is an absence, never a value to ship (CLAUDE.md, on the same
+  # two fields): jq prints "" for a present-but-empty key, which `// "unknown"`
+  # does not catch.
+  printf '%s\t%s' "${v:-unknown}" "${c:-unknown}"
 }
 
 # Fix/review loop cap for an effort tier.

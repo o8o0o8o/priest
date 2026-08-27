@@ -115,13 +115,10 @@ printf 'priest-contract-drift — plugin at %s\n\n' "$PLUGIN"
 # vendor_tree_sha() recomputes the tree hash and check 1b compares it: a local
 # edit to the vendored plugin invalidates the provenance instead of inheriting it.
 # That check has no external equivalent — upstream's git history did the job.
-plugin_is_vendored() {
-  local top
-  top="$(git -C "$PLUGIN" rev-parse --show-toplevel 2>/dev/null)" || return 1
-  [ -n "$top" ] || return 1
-  [ "$top" = "$(cd "$HERE/.." && pwd)" ] || return 1
-  [ -f "$PLUGIN/VENDORED" ]
-}
+# The predicate itself lives in the lib, so the ledger writers (priest-decide,
+# priest-shadow) and this checker cannot disagree about what "vendored" means —
+# they read the same two fields off the back of it.
+plugin_is_vendored() { priest_plugin_is_vendored "$PLUGIN"; }
 vendor_tree_sha() {
   local top rel
   top="$(cd "$HERE/.." && pwd)"

@@ -202,11 +202,15 @@ if [ -n "$SNAPSHOT" ]; then
 fi
 
 PLUGIN="$(priest_plugin_root 2>/dev/null || true)"
-PV="unknown"; PC="unknown"
-if [ -n "$PLUGIN" ]; then
-  PV="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
-  PC="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
-fi
+# Provenance is resolved by the lib, not read inline: inside a VENDORED copy
+# `git rev-parse HEAD` answers about PRIEST, so the inline read stamped this
+# repo's own commit into the field that is supposed to identify the PIPELINE —
+# silently making it a duplicate of `priest_version`. See
+# priest_plugin_provenance().
+IFS="$(printf '\t')" read -r PV PC <<EOF
+$(priest_plugin_provenance "$PLUGIN")
+EOF
+PV="${PV:-unknown}"; PC="${PC:-unknown}"
 
 branch="$(jq -r '.branch // "unknown"' "$STATE" 2>/dev/null || printf 'unknown')"
 title="$(jq -r '.title // ""' "$STATE" 2>/dev/null || printf '')"
