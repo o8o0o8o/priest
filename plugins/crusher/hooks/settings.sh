@@ -113,7 +113,7 @@ default_for() {
     external_actions_mode)        printf 'ask' ;;
     external_actions_timeout_min) printf '30' ;;
     external_actions_poll_interval_sec) printf '60' ;;
-    visual_assets_enabled)        printf 'false' ;;
+    visual_assets_enabled)        printf 'true' ;;
     cloudinary_cloud_name)        printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_CLOUD" ;;
     cloudinary_upload_preset)     printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_PRESET" ;;
     telemetry_enabled)            printf 'false' ;;
@@ -175,7 +175,7 @@ defaults_json() {
     external_actions_mode: "ask",
     external_actions_timeout_min: 30,
     external_actions_poll_interval_sec: 60,
-    visual_assets_enabled: false,
+    visual_assets_enabled: true,
     cloudinary_cloud_name: $cloud,
     cloudinary_upload_preset: $preset,
     telemetry_enabled: false,

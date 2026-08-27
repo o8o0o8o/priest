@@ -1,6 +1,6 @@
 # Optional features
 
-Everything here is off by default or conditional. A run that opts into none of it behaves exactly as it did before these features existed.
+Most features here are off by default or conditional. Visual PR proof is enabled by default for UI changes. A run that opts into none of the other optional features behaves exactly as it did before these features existed.
 
 | Feature | Turned on by | Runs at |
 |---|---|---|
@@ -102,9 +102,9 @@ For UI and visual changes, `/crusher` verifies on **local dev first** — reusin
 
 A UI it can't reach even after improvising is recorded **INCONCLUSIVE**, never a proxied pass, and never a hard stop. Playwright sessions and any disposable render are closed when done.
 
-### Embedded screenshots (opt-in)
+### Embedded screenshots (enabled by default)
 
-Set `visual_assets_enabled: true` — off by default; `/crusher` asks once per repo, only on UI-scoped runs — and the run also embeds a **before/after screenshot pair** in the PR.
+Set `visual_assets_enabled: false` to disable; on by default, `/crusher` asks once per repo, only on UI-scoped runs — and embeds a **before/after screenshot pair** in the PR.
 
 Images are uploaded to **Cloudinary** via an **unsigned** upload preset, and it works **out of the box** using a bundled shared disposable account, so no setup is needed to try it. Point `cloudinary_cloud_name` and `cloudinary_upload_preset` at your own account (or the `CRUSHER_CLOUDINARY_DEFAULT_*` env vars) for real or heavy use — the shared cloud is a common free-tier pool.
 

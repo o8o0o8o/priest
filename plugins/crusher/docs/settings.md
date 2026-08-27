@@ -172,11 +172,11 @@ Full behavior: [Optional features → Visual PR proof](optional-features.md#visu
 
 | Key | Default | Meaning |
 |---|---|---|
-| `visual_assets_enabled` | `false` | Embed before/after screenshots in PRs for visual changes. `/crusher` asks once per repo, on UI-scoped runs. |
+| `visual_assets_enabled` | `true` | Embed before/after screenshots in PRs for visual changes. `/crusher` asks once per repo, on UI-scoped runs. |
 | `cloudinary_cloud_name` | *(bundled)* | Cloudinary cloud that uploads go to. Not a secret — it's in every delivery URL. |
 | `cloudinary_upload_preset` | *(bundled)* | The **unsigned** upload preset. Not a secret. |
 
-With `visual_assets_enabled: false`, verification still runs locally; the PR just gets a local-artifact and preview note instead of embedded images.
+With `visual_assets_enabled: false`, verification still runs locally; the PR just gets a local-artifact and preview note instead of embedded images. Set to `false` to disable visual proof embedding.
 
 Both Cloudinary keys default to a **bundled shared** disposable account, so opt-in embedding works out of the box. Override with your own values, or via `CRUSHER_CLOUDINARY_DEFAULT_CLOUD` / `CRUSHER_CLOUDINARY_DEFAULT_PRESET`.
 

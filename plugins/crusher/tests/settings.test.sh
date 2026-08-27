@@ -70,8 +70,8 @@ expect "keys lists has_preview_deployment" \
   "$(bash "$SH" keys | grep -c '^has_preview_deployment$')" "1"
 
 # --- visual-assets keys (v0.12.0): first-class defaults + discoverable --------
-expect "visual_assets_enabled default false" \
-  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get visual_assets_enabled)" "false"
+expect "visual_assets_enabled default true" \
+  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get visual_assets_enabled)" "true"
 expect "cloudinary_cloud_name defaults to bundled shared cloud" \
   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get cloudinary_cloud_name)" "idy02pku"
 expect "cloudinary_upload_preset defaults to bundled preset" \
