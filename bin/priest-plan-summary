@@ -113,45 +113,45 @@ if [[ "$json_output" == true ]]; then
       plan_path: $plan_path
     }'
 else
-  # Terminal output with visual formatting
+  # Terminal output — short, scannable format
   echo ""
-  echo "⏺ Plan Summary:"
+  echo "▶ PLAN SUMMARY"
   echo ""
 
-  # Highlights section
-  highlights=$(get_highlights)
-  if [[ -n "$highlights" ]]; then
-    echo "✅ Architecture/Approach:"
-    echo "$highlights" | sed 's/^/  /'
-    echo ""
+  # Estimate (tier + time) — top line
+  IFS='|' read -r tier time tokens <<< "$(parse_estimate)"
+  if [[ -n "$tier" ]]; then
+    estimate_line="$tier"
+    [[ -n "$time" ]] && estimate_line="$estimate_line · $time"
+    [[ -n "$tokens" ]] && estimate_line="$estimate_line · $tokens"
+    echo "$estimate_line"
   fi
 
   # Scope
   task_count=$(count_tasks)
   if [[ "$task_count" -gt 0 ]]; then
-    echo "✅ Scope: $task_count implementation tasks"
-    echo ""
+    echo "$task_count tasks"
   fi
 
-  # Estimate
-  IFS='|' read -r tier time tokens <<< "$(parse_estimate)"
-  if [[ -n "$tier" && (-n "$time" || -n "$tokens") ]]; then
-    estimate_str="✅ Tier: $tier"
-    [[ -n "$time" ]] && estimate_str="$estimate_str — $time"
-    [[ -n "$tokens" ]] && estimate_str="$estimate_str, $tokens"
-    echo "$estimate_str"
+  echo ""
+
+  # Highlights section
+  highlights=$(get_highlights)
+  if [[ -n "$highlights" ]]; then
+    echo "Architecture:"
+    echo "$highlights" | sed 's/^/  /'
     echo ""
   fi
 
   # Key learning
   learning=$(get_key_learning)
   if [[ -n "$learning" ]]; then
-    echo "✅ Key Learning:"
-    echo "$learning" | sed 's/^/  /'
+    echo "Key learning:"
+    echo "$learning" | sed 's/^/  /' | head -3
     echo ""
   fi
 
   # Link to full plan
-  echo "The plan is ready in $plan_file for Phase 1 approval."
+  echo "→ Full plan: $plan_file"
   echo ""
 fi
