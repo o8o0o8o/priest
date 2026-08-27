@@ -21,6 +21,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 MANIFEST="$(priest_setting sources_manifest "$HERE/../.claude/sources-manifest.json")"
 FILTER="$HERE/../lib/route-sources.jq"
 

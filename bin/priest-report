@@ -42,6 +42,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 MODE=emit
 REPOS=()

@@ -67,6 +67,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `n_floor` | _free-form_ | `5` | Minimum sample size before priest-estimator reports a rate. |
 | `rework_max_files` | _free-form_ | `60` | Cap on files inspected per run by priest-rework. |
 | `version_cache` | _free-form_ | `(claude)/priest/version-check` | The 24h version-check throttle cache. |
+| `error_log` | _free-form_ | `(claude)/priest/errors.jsonl` | Where a failing command records what broke. Local and unconditional; `/dev/null` records nothing. |
 | `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
 | `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
@@ -99,6 +100,42 @@ telemetry_project` answered `priest` on a machine where the send used `acme`.
 
 `priest-config show` prints `telemetry_token` as `(set, N chars — hidden)`. `get`
 still returns it whole — that path is for scripts, not for screens.
+
+### Error capture
+
+Every command in `bin/` installs an `ERR` trap and records what broke to
+`error_log`. It needs no configuration, writes locally, and **opens no socket** —
+`tests/no-silent-invocation.test.sh` asserts that `priest-send` is still the only
+command in the repo that can reach the network.
+
+Two kinds of row, and they are different signals:
+
+| `kind` | What it is | What it tells you |
+|---|---|---|
+| `die` | a command reached `priest_die` | an error path its author *wrote* — which refusals people actually hit, i.e. a usability measurement |
+| `err` | an unhandled non-zero return | nobody wrote that path — a defect |
+
+The trap does not fire for a failure the author already handled: bash exempts
+commands in an `if` test, a `while`/`until` condition, a `&&`/`||` chain before the
+final link, and under `!`. That exemption is the feature — it is what makes `err`
+mean *nobody was expecting this*. `set -E` is deliberately not set, so the trap does
+not reach inside functions or command substitutions either; it would roughly triple
+what is caught and most of the extra would be false.
+
+The log is capped at `$PRIEST_ERR_LOG_MAX` rows (default 1000, newest kept),
+because nothing else prunes it. `error_log=/dev/null` records nothing.
+
+**Transmission is separate and opt-in.** Rows leave the machine only through
+`priest-send --errors`, which a human runs, and `argv`, `cwd`, `cmd` and `message`
+go through the same absolute-path scrub the issue rows get. An unreadable row —
+truncated by a crash mid-write — is dropped and counted in `errors_dropped` rather
+than blocking the send or vanishing.
+
+The opt-in is **structural**: without `--errors` the payload has no `errors` key at
+all, not an empty one, so a send is byte-identical to what it was before this
+existed. That matters because the ingest route lives in another repo — `errors` and
+`errors_dropped` need a `priest_errors` table there before `--errors` will land, and
+until then the flag's useful mode is `--dry-run`.
 
 ### The gate keys are elsewhere
 

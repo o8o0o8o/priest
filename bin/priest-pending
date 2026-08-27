@@ -47,6 +47,7 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 priest_require jq
 

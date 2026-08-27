@@ -48,6 +48,7 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 # key|allowed|default|what it controls|env aliases (comma-separated, optional)
 #
@@ -74,6 +75,7 @@ crash_stale_sec|*|600|Seconds of silence before an auto-continue run reads as cr
 n_floor|*|5|Minimum sample size before priest-estimator reports a rate.
 rework_max_files|*|60|Cap on files inspected per run by priest-rework.
 version_cache|*|(claude)/priest/version-check|The 24h version-check throttle cache.
+error_log|*|(claude)/priest/errors.jsonl|Where a failing command records what broke. Local and unconditional; it reaches a dashboard only through priest-send. Set to /dev/null to record nothing.
 auto_update|background,ask,never|background|What /priest Phase 0 does with an update it has already found. It does NOT change when priest looks — priest still has no poller, so `background` means "the next time you run me", never "on its own".
 notify_cmd|*||Command that priest-pending --notify pipes its summary into.
 telemetry_endpoint|*||Telemetry ingest URL. https only, except http://localhost.

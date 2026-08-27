@@ -63,6 +63,7 @@
 #   priest-send --identified             send repo paths, branch names and titles
 #                                        verbatim, with no pseudonymisation
 #   priest-send --decisions-only         skip run envelopes
+#   priest-send --errors                 also send the local error log (see below)
 #   priest-send --retro-log <path>       read 2i rows from there (default retro.jsonl)
 #   priest-send --final-review-log <p>   read G7 verdicts from there (default
 #                                        final-review.jsonl)
@@ -77,6 +78,18 @@
 #   PRIEST_TELEMETRY_ENDPOINT / PRIEST_TELEMETRY_TOKEN / PRIEST_TELEMETRY_PROJECT
 #   ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry.json
 #     { "endpoint": "https://…/api/priest/ingest", "token": "…", "project": "priest" }
+#
+# THE ERROR LOG IS OPT-IN, and that asymmetry is deliberate. Every other array here
+# is something the user set out to record: a decision, a run, an issue a run found.
+# `error_log` is written by failures nobody chose, so it accumulates without anyone
+# deciding to produce it — which makes "on by default" a different consent question
+# from the rest of the payload. `--errors` is that consent, given per send.
+#
+# It carries `argv` and `cwd`, which are the two fields in this whole payload most
+# likely to name a machine and an account outright. Both go through `deabs`, the
+# same absolute-path scrub the issue rows get, so the stated limit is identical:
+# repo-relative paths survive, absolute ones become `<abs-path>`, and `--identified`
+# is what you pass to keep them.
 #
 # Exit: 0 sent (or dry run), 1 usage/config error, 2 the send itself failed.
 
@@ -95,8 +108,11 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 priest_require jq
+
+WITH_ERRORS=0
 
 LOG="$(priest_setting log "$(priest_repo_root)/decisions.jsonl")"
 
@@ -139,6 +155,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1 ;;
     --identified) ANON=0 ;;
     --decisions-only) DECISIONS_ONLY=1 ;;
+    --errors) WITH_ERRORS=1 ;;
     -h|--help) usage 0 ;;
     *) priest_die "unknown argument: $1" ;;
   esac
@@ -313,9 +330,21 @@ anonymize_payload() { # <payload-json> -> anonymized payload on stdout
         scrub
         | (if has("anchor") then .anchor |= deabs else . end)
         | (if has("text") then .text |= deabs else . end);
+      # An error row has no repo/run pair to pseudonymise, but it has the two
+      # fields most likely to name a machine outright: `argv` (which routinely
+      # carries `--repo /Users/<someone>/project/<clone>`) and `cwd`, which always
+      # does. `cmd` is $BASH_COMMAND — unexpanded shell text like
+      # `git -C "$ROOT" fetch` — so it names what broke without the path it broke
+      # on, but it goes through `deabs` too rather than resting on that.
+      def scrub_error:
+        (if has("argv") then .argv |= map(deabs) else . end)
+        | (if has("cwd") then .cwd |= deabs else . end)
+        | (if has("cmd") then .cmd |= deabs else . end)
+        | (if has("message") then .message |= deabs else . end);
       .decisions |= map(scrub)
       | .runs |= map(scrub | if (.retro | type) == "object" then .retro |= scrub else . end)
       | (if has("findings") then .findings |= map(scrub_issue) else . end)
+      | (if has("errors") then .errors |= map(scrub_error) else . end)
       | .anonymized = true')" \
     || priest_die "the anonymization transform failed — nothing was sent"
   [ -n "$out" ] || priest_die "the anonymization transform produced nothing — nothing was sent"
@@ -718,12 +747,52 @@ if [ "$DECISIONS_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -gt 0 ]; then
   [ -n "$FINDINGS_JSON" ] || FINDINGS_JSON='[]'
 fi
 
+# The local error log, only when asked for. Malformed rows are DROPPED rather than
+# fatal, and that is the opposite of how the other stores are treated here on
+# purpose: those are the measurement, and shipping a partial one silently would
+# falsify a published rate. This is diagnostics about the tool itself, and a
+# truncated row from a crash mid-write must not be able to block a send of the
+# measurements — `errors_dropped` says how many, so the loss is stated, not hidden.
+ERRORS_JSON='[]'
+ERRORS_DROPPED=0
+if [ "$WITH_ERRORS" -eq 1 ]; then
+  ERRLOG="$(priest_setting error_log "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/errors.jsonl")"
+  if [ -f "$ERRLOG" ]; then
+    ERRORS_JSON="$(jq -sc '[ .[] | select(type == "object") ]' "$ERRLOG" 2>/dev/null)" || ERRORS_JSON=""
+    if [ -z "$ERRORS_JSON" ]; then
+      # One bad line makes `jq -s` reject the whole file, so fall back to per-line
+      # parsing and count what could not be read.
+      ERRORS_JSON="$(jq -Rc 'fromjson? | select(type == "object")' "$ERRLOG" 2>/dev/null | jq -sc '.')"
+      [ -n "$ERRORS_JSON" ] || ERRORS_JSON='[]'
+      # NOT `grep -c . || echo 0`: grep -c PRINTS "0" and EXITS 1 on no match, so
+      # the fallback appends a second zero and hands "0\n0" to the arithmetic below.
+      total="$(grep -c . "$ERRLOG" 2>/dev/null)"; case "$total" in ''|*[!0-9]*) total=0 ;; esac
+      kept="$(printf '%s' "$ERRORS_JSON" | jq 'length' 2>/dev/null)"
+      case "$kept" in ''|*[!0-9]*) kept=0 ;; esac
+      [ "$total" -gt "$kept" ] && ERRORS_DROPPED=$(( total - kept ))
+    fi
+  fi
+fi
+
+# THE OPT-IN IS STRUCTURAL, not a content filter. Without --errors the payload is
+# byte-identical to what it was before this feature existed — the two keys are
+# absent, not empty. The ingest route lives in another repo and has never seen
+# them; a strictly-validating route would otherwise start rejecting EVERY send,
+# including from people who never asked for error capture. `errors: []` and no
+# `errors` key are also different claims: the first says "looked, found none".
 PAYLOAD="$(jq -n \
   --arg cid "$CLIENT_ID" --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg proj "$PROJECT" \
   --argjson decisions "$DECISIONS" --argjson runs "$RUNS_JSON" --argjson findings "$FINDINGS_JSON" \
   '{client_id: $cid, priest_version: $pv, os: $os, project: $proj,
     decisions: $decisions, runs: $runs, findings: $findings}')" \
   || priest_die "failed to build the payload"
+
+if [ "$WITH_ERRORS" -eq 1 ]; then
+  PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c \
+    --argjson errors "$ERRORS_JSON" --argjson errdrop "$ERRORS_DROPPED" \
+    '. + {errors: $errors, errors_dropped: $errdrop}')" \
+    || priest_die "failed to attach the error log to the payload"
+fi
 
 # Applied BEFORE the dry-run print, so what a person inspects is byte-for-byte what
 # would be sent. A dry run that showed the identified payload would make the one
@@ -737,10 +806,17 @@ fi
 n_dec="$(printf '%s' "$PAYLOAD" | jq '.decisions | length')"
 n_run="$(printf '%s' "$PAYLOAD" | jq '.runs | length')"
 n_find="$(printf '%s' "$PAYLOAD" | jq '(.findings // []) | length')"
+n_err="$(printf '%s' "$PAYLOAD" | jq '(.errors // []) | length')"
 
 if [ "$DRY" -eq 1 ]; then
   printf '%s\n' "$PAYLOAD" | jq '.'
-  printf '\n-- dry run: %s decisions, %s runs, %s issues, nothing sent --\n' "$n_dec" "$n_run" "$n_find" >&2
+  if [ "$WITH_ERRORS" -eq 1 ]; then
+    printf '\n-- dry run: %s decisions, %s runs, %s issues, %s errors, nothing sent --\n' \
+      "$n_dec" "$n_run" "$n_find" "$n_err" >&2
+  else
+    printf '\n-- dry run: %s decisions, %s runs, %s issues, nothing sent --\n' \
+      "$n_dec" "$n_run" "$n_find" >&2
+  fi
   exit 0
 fi
 

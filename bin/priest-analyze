@@ -30,6 +30,7 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 REPO_DIR=""; RUN=""; JSON=0
 LOG="$(priest_repo_root)/decisions.jsonl"

@@ -144,6 +144,7 @@ fi
 # while it is behind" failure this whole block exists to prevent.
 # shellcheck source=../lib/priest-lib.sh
 . "$ROOT/lib/priest-lib.sh" 2>/dev/null || true
+command -v priest_trap_errors >/dev/null 2>&1 && priest_trap_errors ${@+"$@"}
 if command -v priest_setting >/dev/null 2>&1; then
   CACHE="$(priest_setting version_cache "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/version-check")"
 else

@@ -68,6 +68,7 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 REPOS=(); RUN=""; JSON=0; ONE_COMMIT=""; MAX_FILES="$(priest_setting rework_max_files 60)"
 

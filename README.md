@@ -35,6 +35,11 @@ priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run 
 bash tests/run-all.sh           # every suite + the contract drift check
 ```
 
+**When something breaks, it says so locally.** Every command records an unhandled
+failure — and every error path its author wrote — to `~/.claude/priest/errors.jsonl`.
+No configuration, no socket: `priest-send --errors` is the only way a row leaves the
+machine, and a human runs that.
+
 **It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 **Updates.** `priest-check-version` prints one line when a newer release exists and

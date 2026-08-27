@@ -112,6 +112,7 @@ HERE="$(priest_self)"
 ROOT="$(cd -P "$HERE/.." && pwd)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 die() { printf 'priest-harvest: %s\n' "$*" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || die "jq is required"

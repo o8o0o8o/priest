@@ -64,6 +64,9 @@ ROOT="$(cd -P "$HERE/.." 2>/dev/null && pwd)" || exit 0
 # unreadable lib must therefore cost the config lookup, not the exit code.
 # shellcheck source=../lib/priest-lib.sh
 . "$ROOT/lib/priest-lib.sh" 2>/dev/null || true
+# Errors are recorded locally (lib/priest-lib.sh). Guarded, because this file
+# sources the lib defensively and must still run when it is unreadable.
+command -v priest_trap_errors >/dev/null 2>&1 && priest_trap_errors "$@"
 
 command -v priest_setting >/dev/null 2>&1 || priest_setting() { printf '%s' "${2:-}"; }
 

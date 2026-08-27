@@ -74,6 +74,7 @@ priest_self() {
 HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 # The DATA checks (--scan) are the half that matters: every doc check below
 # compares prose to prose, and prose can be accurate about a field that no run

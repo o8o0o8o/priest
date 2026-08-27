@@ -140,7 +140,160 @@ PRIEST_KNOWN_JQ='def known:
        | if $t == "" or $t == "unknown" then null else $t end
   end;'
 
-priest_die() { printf 'priest: %s\n' "$*" >&2; exit 1; }
+# ─────────────────────────────────────────────────────────────────────────────
+# ERROR CAPTURE
+#
+# WHY THIS IS A LOCAL LOG AND NOT A BEACON. The obvious shape for "tell us when a
+# command breaks" is an HTTP call at the moment it breaks. priest cannot have one:
+# there is no default endpoint and no bundled token, deliberately (docs/SETTINGS.md
+# — "a pseudonymised payload is still not a publishable one"), so an automatic
+# beacon would reach nobody for every user who has not configured telemetry, and
+# would be an outbound call nobody invoked for the ones who have.
+#
+# So capture and transmission are split. Capture is unconditional, local, and needs
+# no configuration: one JSON row appended to `error_log`. Transmission is
+# `priest-send`, which a human runs, through the same salted-HMAC boundary that
+# already pseudonymises every other row. Nothing here ever opens a socket.
+#
+# WHAT IS RECORDED, and the two kinds are not the same signal:
+#
+#   kind=die   a command reached `priest_die` — an error path its author WROTE.
+#              Reading these tells you which refusals people actually hit, which is
+#              a usability measurement, not a defect report.
+#   kind=err   an unhandled non-zero return caught by the ERR trap — nobody wrote
+#              that path. These are the defects.
+#
+# `set -E` (errtrace) is deliberately NOT set, so the trap does not reach inside
+# shell functions or command substitutions. It would roughly triple what is caught
+# and most of the extra would be false: a bare command inside a function whose
+# CALLER handles the function's non-zero return still trips an inherited ERR trap,
+# and `if some_func; then` is everywhere in this codebase. Top-level unhandled
+# failures plus every `priest_die` is the honest, low-noise half.
+#
+# The ERR trap deliberately does NOT fire for a failure the author already handled:
+# bash exempts commands in an `if` test, in a `while`/`until` condition, in a
+# `&&`/`||` chain before the final link, and under `!`. That exemption is the
+# feature — it is what makes `kind=err` mean "nobody was expecting this".
+#
+# IT MUST NEVER CHANGE AN EXIT CODE OR PRINT ANYTHING. Several commands contract to
+# exit 0 on every path (`priest-check-version`, `priest-update --auto`); a recorder
+# that leaked a status or a line would break them. Every path here ends `return 0`,
+# every write is redirected, and jq's absence is a silent skip rather than a failure.
+PRIEST_ERR_LOG_MAX="${PRIEST_ERR_LOG_MAX:-1000}"
+
+priest_error_log() {
+  priest_setting error_log "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/errors.jsonl"
+}
+
+# The stashed arguments as a JSON array. `jq --args` encodes each element
+# separately, which is the only way to keep one that CONTAINS A NEWLINE intact —
+# joining on newlines and splitting them back turned `--cause "line1<LF>line2"`
+# into two arguments, silently, in a log whose whole job is to be believed. The
+# newline-join fallback stays for a jq too old for `--args` (pre-1.6), because the
+# recorder may never fail; it is the lossy path and only that jq gets it.
+priest_argv_json() {
+  local out
+  # `--` is load-bearing: without it jq parses the first argument that starts with a
+  # dash as one of its OWN options and exits 2 — and priest's arguments all start
+  # with a dash, so the `--args` path failed for every real invocation and quietly
+  # took the lossy fallback. A fallback that is always taken is not a fallback.
+  if out="$(jq -nc '$ARGS.positional' --args -- ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} 2>/dev/null)" \
+     && [ -n "$out" ]; then
+    printf '%s' "$out"; return 0
+  fi
+  printf '%s\n' ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} \
+    | jq -Rsc 'rtrimstr("\n") | if . == "" then [] else split("\n") end' 2>/dev/null \
+    || printf '[]'
+}
+
+# priest_record_error <exit> <line> <func> <command-text> <kind> [message]
+priest_record_error() {
+  # Re-entrancy guard. The recorder runs inside an ERR trap, so a failure INSIDE it
+  # would trip the same trap and recurse until the shell dies — taking the caller
+  # with it, which is the one thing this must never do.
+  [ "${PRIEST_ERR_RECORDING:-0}" = "1" ] && return 0
+  PRIEST_ERR_RECORDING=1
+
+  local rc="${1:-0}" line="${2:-0}" fn="${3:-main}" cmd="${4:-}" kind="${5:-err}" msg="${6:-}"
+  local log dir ver row
+  {
+    command -v jq >/dev/null 2>&1 || { PRIEST_ERR_RECORDING=0; return 0; }
+    log="$(priest_error_log)"
+    [ -n "$log" ] || { PRIEST_ERR_RECORDING=0; return 0; }
+    case "$log" in /dev/null) PRIEST_ERR_RECORDING=0; return 0 ;; esac
+    dir="$(dirname "$log")"
+    mkdir -p "$dir" 2>/dev/null || { PRIEST_ERR_RECORDING=0; return 0; }
+    ver="$(priest_version 2>/dev/null)"
+    [ "$ver" = "unknown" ] && ver=""
+
+    # `cmd` is $BASH_COMMAND: the command text with variables UNEXPANDED
+    # (`git -C "$ROOT" fetch`), so it names what broke without carrying the path it
+    # broke on. `argv` is the part that can carry one, and it is scrubbed at the
+    # send boundary, not here — this file is identified on disk by the same rule
+    # that keeps decisions.jsonl identified and gitignored.
+    row="$(jq -nc \
+      --arg ts   "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" \
+      --arg kind "$kind" \
+      --arg command "${PRIEST_ERR_CMD:-unknown}" \
+      --arg version "$ver" \
+      --arg os   "$(uname -s 2>/dev/null | tr '[:upper:]' '[:lower:]')" \
+      --arg fn   "$fn" \
+      --arg cmd  "$cmd" \
+      --arg msg  "$msg" \
+      --arg cwd  "$PWD" \
+      --argjson exit "$(printf '%d' "$rc" 2>/dev/null || echo 0)" \
+      --argjson line "$(printf '%d' "$line" 2>/dev/null || echo 0)" \
+      --argjson argv "$(priest_argv_json)" \
+      '{ts: $ts, kind: $kind, command: $command, version: (if $version == "" then null else $version end),
+        os: $os, exit: $exit, line: $line, func: $fn, cmd: $cmd,
+        message: (if $msg == "" then null else $msg end), argv: $argv, cwd: $cwd}')" || {
+      PRIEST_ERR_RECORDING=0; return 0
+    }
+    printf '%s\n' "$row" >> "$log" 2>/dev/null || { PRIEST_ERR_RECORDING=0; return 0; }
+
+    # Bounded, because nothing ever prunes it otherwise and a log that fills a disk
+    # is a worse failure than the one it was recording. Trimmed to the NEWEST rows.
+    local n
+    n="$(wc -l < "$log" 2>/dev/null | tr -d ' ')"
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    if [ "$n" -gt "$PRIEST_ERR_LOG_MAX" ]; then
+      tail -n "$PRIEST_ERR_LOG_MAX" "$log" > "$log.trim" 2>/dev/null \
+        && mv -f "$log.trim" "$log" 2>/dev/null
+      rm -f "$log.trim" 2>/dev/null
+    fi
+  } >/dev/null 2>&1
+  PRIEST_ERR_RECORDING=0
+  return 0
+}
+
+# Install the ERR trap. Call ONCE, early, as `priest_trap_errors "$@"` so the row
+# carries the arguments the command was actually given.
+# THE HAPPY PATH MUST COST NOTHING. This runs at the top of every command, and
+# almost every invocation of every command succeeds. So the arguments are stashed
+# in an array — a pure-bash assignment — and only encoded to JSON inside the
+# recorder, which by definition only ever runs when something already went wrong.
+# An earlier version spent a jq subprocess here on every single invocation,
+# including bin/priest-check-version, whose stated contract is never to noticeably
+# slow whatever invoked it.
+#
+# `${a[@]+"${a[@]}"}` rather than `"${a[@]}"`: macOS ships bash 3.2, where `set -u`
+# treats an empty array expansion as unbound and aborts.
+priest_trap_errors() {
+  PRIEST_ERR_CMD="${0##*/}"
+  PRIEST_ERR_ARGV_ARR=( ${@+"$@"} )
+  trap 'priest_record_error "$?" "$LINENO" "${FUNCNAME[0]:-main}" "$BASH_COMMAND" err' ERR
+}
+
+# An error path the author wrote, recorded before it exits. `$?` is captured first:
+# the recorder runs commands of its own, and reading the status afterwards would
+# report the recorder's own success as the failure that caused the exit.
+priest_die() {
+  local rc=$?
+  [ "$rc" -ne 0 ] || rc=1
+  priest_record_error "$rc" "${BASH_LINENO[0]:-0}" "${FUNCNAME[1]:-main}" "" die "$*"
+  printf 'priest: %s\n' "$*" >&2
+  exit 1
+}
 
 priest_require() {
   local missing=0 c

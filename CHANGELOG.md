@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.22.0] — 2026-08-27
+
+### Added
+
+- **`auto_update` — what /priest Phase 0 does with an update it has already found.** `background` (default) applies it and says so in one line; `ask` puts it in the one Phase 0b prompt; `never` does nothing. **It does not change when priest looks, and it cannot**: priest ships no hook, no cron entry and no launch agent, so the only moment an update can be found is a Phase 0 a human created by typing the command. `background` means *the next time you run me*, never *on its own* — what moved into the background is the answer, not the look
+- `priest-update --auto`, which exits 0 on every runtime condition (dev checkout, unreachable remote, no release, dirty clone) because it runs at Phase 0 and a command that died there would gate the run it must never gate. Exit 3 is the one exception and is not a failure: an update exists and the setting says ask
+- **The network is touched only when about to apply.** `--auto` reads the same 24h cache `priest-check-version` writes, so an ordinary day costs nothing, and `ask` and a dirty clone — which by definition never apply — answer from that cache rather than fetching
+- **Error capture — every command in `bin/` records what broke.** `priest_trap_errors` installs an `ERR` trap and `priest_die` records before it exits, one JSON row to `error_log`. Two kinds, deliberately separated: `kind=die` is an error path its author *wrote*, which is a usability measurement — which refusals people actually hit — and `kind=err` is an unhandled non-zero return, which is a defect. The trap does not fire for a failure the author already handled; that exemption is what makes `err` mean *nobody was expecting this*
+- `priest-send --errors` — the only way a row leaves the machine, and a human runs it. `argv`, `cwd`, `cmd` and `message` go through the same absolute-path scrub the issue rows get. An unreadable row, truncated by a crash mid-write, is dropped and **counted** in `errors_dropped` rather than blocking the send or vanishing
+- `tests/no-silent-invocation.test.sh` now asserts that **exactly one command in the repo can open a socket**, and that it is `bin/priest-send`
+
+### Notes
+
+- **The beacon shape was rejected, and for the reason that keeps `telemetry_endpoint` unset.** An HTTP call at the moment of failure would reach nobody for every user who has not configured telemetry, and would be an outbound call nobody invoked for the ones who have. So capture and transmission are split: capture is unconditional, local and needs no configuration; transmission is explicit
+- The `--errors` opt-in is **structural** — without the flag the payload has no `errors` key at all, not an empty one, so a send is byte-identical to what it was before this existed. `errors`/`errors_dropped` need a `priest_errors` table on the ingest route before `--errors` will land; until then its useful mode is `--dry-run`
+- `set -E` is deliberately not set, so the trap does not reach inside functions or command substitutions. It would roughly triple what is caught and most of the extra would be false: a bare command inside a function whose *caller* handles its non-zero return still trips an inherited `ERR` trap
+
+### Fixed
+
+- **A stall that predates this release.** The fetch watchdog in `priest-check-version` (and the new one in `priest-update`) is a backgrounded subshell, and killing it orphans its `sleep`, which goes on holding the caller's stdout — so a `$( )` capture blocked for the full timeout on a fetch that had already returned. That is exactly how /priest Phase 0 invokes the version check
+- `--auto` no longer silently drops a known-pending update when the network is down: `ask` answers from the cache and still prompts
+- The dirty-clone guard is deferred under `--auto` until just before the checkout. Checked up front it fired on every run whether or not a release existed — two lines at every Phase 0, forever, announcing an update had been "skipped" when there was none
+- `version_cache` is resolved without the `--repo` scope, matching `priest-check-version`. A repo-scoped value would otherwise hand the two commands different files and quietly falsify the shared-cache claim, in exactly the setup that took the trouble to configure it
+
 ## [0.21.0] — 2026-08-27
 
 ### Added

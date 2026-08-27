@@ -61,6 +61,9 @@ MANAGED="${PRIEST_SRC_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src}"
 # itself unattended.
 # shellcheck source=../lib/priest-lib.sh
 . "$ROOT/lib/priest-lib.sh" 2>/dev/null || true
+# Errors are recorded locally (lib/priest-lib.sh). Guarded, because this file
+# sources the lib defensively and must still run when it is unreadable.
+command -v priest_trap_errors >/dev/null 2>&1 && priest_trap_errors "$@"
 
 command -v priest_setting >/dev/null 2>&1 || priest_setting() {
   case "${1:-}" in auto_update) printf 'never' ;; *) printf '%s' "${2:-}" ;; esac

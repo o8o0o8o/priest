@@ -317,6 +317,27 @@ Two envelope fields exist because the alternative was a silent null:
   ran, so that is deliberately not done — and `"unknown"` or an empty string in a
   row is an absence, never a value to ship.
 
+**A failing command records what broke, locally, and transmits nothing.**
+`priest_trap_errors` (`lib/priest-lib.sh`) is installed by every command in `bin/`
+and writes one row to `error_log`: `kind=die` for an error path its author wrote (a
+usability measurement — which refusals people hit), `kind=err` for an unhandled
+non-zero return (a defect). The two are separated because conflating them makes the
+log unreadable: a mistyped `--repo` is not priest breaking.
+
+**The beacon shape was rejected, and the reason is the same one that keeps
+`telemetry_endpoint` unset.** An HTTP call at the moment of failure would reach
+nobody for every user who has not configured telemetry, and would be an outbound
+call nobody invoked for the ones who have. So capture and transmission are split:
+capture is unconditional and local, transmission is `priest-send --errors`, which a
+human runs, through the boundary that already pseudonymises everything else.
+`tests/no-silent-invocation.test.sh` asserts `priest-send` is the **only** command in
+the repo that can open a socket — adding a second egress is the design smell here.
+
+The recorder must never change an exit code, print anything, recurse, or slow the
+happy path — `priest-check-version` and `priest-update --auto` both contract to exit
+0 on every path and both now run inside it. `tests/error-capture.test.sh` is mostly
+assertions about what it must not do.
+
 **Configuration is one registry, one chain, and a working default for everything.**
 `priest_setting` (`lib/priest-lib.sh`) resolves `$PRIEST_<KEY>` → `<repo>/.priest.json`
 → `~/.claude/priest/config.json` → the built-in, and it is the only implementation of

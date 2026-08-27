@@ -197,6 +197,31 @@ if [ -f "$REPO/bin/priest-update" ]; then
   else bad "the checkout is detached — something walked it to a release tag"; fi
 fi
 
+# --- 4d. exactly one thing may open a socket ------------------------------
+# Error capture writes a local log from inside an ERR trap in every command. The
+# obvious next step — POST it when it happens — would be an outbound call from a
+# path nobody invoked, in a tool whose whole claim is that it acts only when run.
+# So the invariant is stated as a count: `priest-send` is the ONE egress, and a
+# human runs it.
+#
+# Comments excluded, and matched at command POSITIONS rather than as substrings:
+# several files discuss curl and beacons at length in prose, and a guard that fails
+# on its own rationale is one someone deletes instead of satisfying.
+egress=""
+for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
+  [ -f "$REPO/$f" ] || continue
+  case "$f" in *.md) continue ;; esac
+  if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
+     | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*(curl|wget|nc|telnet|ncat|socat)[[:space:]]|/dev/tcp/'; then
+    egress="$egress $f"
+  fi
+done
+if [ "$(printf '%s' "$egress" | tr ' ' '\n' | grep -c .)" -eq 1 ] && [ "${egress# }" = "bin/priest-send" ]; then
+  ok "exactly one command opens a socket, and it is bin/priest-send"
+else
+  bad "the set of commands that can reach the network changed:${egress:- none}"
+fi
+
 # --- 5. the one plugin script it may execute ------------------------------
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
 expected='bash "$plugin/hooks/crusher-resume-list.sh"'

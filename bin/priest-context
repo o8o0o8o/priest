@@ -35,6 +35,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
 
 PROFILE_DIR="$(priest_setting profile_dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/profiles")"
 SCHEMA="$HERE/../lib/schema/context-bundle.schema.json"
