@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.17.1] — 2026-08-27
+
+### Fixed
+- Crusher now properly surfaces telemetry and image upload consent prompts when invoked through `/priest`, ensuring both features work correctly in nested skill contexts
+
 ## [0.17.0] — 2026-08-27
 
 ### Added
