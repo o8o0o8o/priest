@@ -375,14 +375,28 @@ This is the **only phase that commits**. By the time you reach it, the working t
 
    ## Visual changes
    <ONLY for UI-visual changes (else omit this heading entirely). Content depends on `visual_assets_enabled` + the embed result (from recon/visual-changes.json):
-   - embedded → **the close-up first, full frames second.** `visual-zoom.png` goes directly under the heading, full width, as the section's lead image — it is the only one that shows a small change at a size a reader can see:
+   - embedded → the images are always the same four; **what LEADS depends on what was asked.** A reviewer reads top-down and stops early, so the first thing under the heading has to be the thing that answers their first question. Two shapes, and they have different first questions:
+
+     **(a) A symptom was reported** — "the tick icons shrink when text wraps", "these titles look too tight". The user described what they *see*; the run had to diagnose it. The visual outcome IS the ask, so **lead with the close-up**:
 
      `![what changed](<hosted.zoom>)`
      `*Close-up of <the changed element>, 4× — top (red) before, bottom (green) after. The magenta rule marks the right edge of the changed region.*`
 
-     Then the context, as a three-column table: `| Before | After | Where |` / `|---|---|---|` / `| ![before](<hosted.before>) | ![after](<hosted.after>) | ![diff](<hosted.diff>) |`.
+     Then the context table below it.
 
-     **Order is load-bearing, not styling.** A reviewer reads top-down and stops early; leading with two full frames that look identical teaches them there is nothing to see, and the close-up below never gets opened. Lead with the image that carries the delta. Never ship before/after without the close-up and the highlight: the reader should not have to hunt for the change, and a pair with no delta should be *visibly* a pair with no delta.
+     **(b) A rule was named** — "remove the negative letter-spacing from `.t-h6`", "set the card gap to 16px". The diagnosis arrived *with* the request; the deliverable is the declaration. The reviewer's first two questions are **did you change exactly that rule, and what else does it hit** — so lead with those, in text, and demote the close-up to corroboration:
+
+     ```
+     **Effective rule** — `.t-h6` compiled: `{font-size: 1.25rem; line-height: 1.2; letter-spacing: -0.48px}` → `{font-size: 1.25rem; line-height: 1.2}`
+     **Nothing else moved** — the compiled `letter-spacing` multiset differs by exactly one entry (`-0.48px`, count 1); the other 25 declarations are identical in value and count
+     **Blast radius** — every `.t-h6`, not just the card that prompted it: 9 hard-coded call sites (<paths>) plus any Storyblok heading set to `h6`; `/customer-stories/` renders 20
+     ```
+
+     Then the close-up, then the table. **Do not lead a rule-named change with pictures.** The rendered delta of a named declaration is often sub-pixel — half a pixel per glyph, a 1px border — so a picture-first section opens on something that looks like nothing while the sentence that actually answers the request sits below the fold. This is a real failure: a PR whose textual evidence was excellent (a pinned multiset diff, a measured +7.68px matching 16 chars × 0.48px exactly) led with two honest full frames nobody could tell apart, and the reviewer read the pictures as "no difference" and stopped.
+
+     **Which shape it is comes from the request, not from the diff:** if the task names the property, selector, or value to change, it is (b); if it names something the user sees, it is (a). When genuinely both — "the titles are too tight, drop the tracking" — treat it as (b), because the named rule is the narrower claim and the one that can be checked exactly.
+
+     Either way the section carries **all four images** — close-up, before, after, highlight — as a three-column context table: `| Before | After | Where |` / `|---|---|---|` / `| ![before](<hosted.before>) | ![after](<hosted.after>) | ![diff](<hosted.diff>) |`. Never ship before/after without the close-up and the highlight: the reader should not have to hunt for the change, and a pair with no delta should be *visibly* a pair with no delta.
 
      **The standard this section is held to: a reviewer sees the actual change from the PR alone — no tool on their side, nothing to download, no flicking between two tabs to spot a difference.** If the rendered section does not meet that, the section is wrong even when every image in it is honest. That is the failure this replaced: an accurate, same-crop before/after of a half-pixel tracking change, embedded correctly, that no reviewer could read.
    - embedding off / unconfigured (`cloudinary_cloud_name` or `cloudinary_upload_preset` unset) / upload failed → the one-line note from the change-diagram step (screenshots in local artifacts; preview link if any). The **captured-on lines and the delta line below still render** — they are text, they need no image host, and they are the half a reviewer can act on without seeing a pixel.

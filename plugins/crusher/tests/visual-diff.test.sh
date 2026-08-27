@@ -406,6 +406,18 @@ sp_ge 2 "visual-zoom.png"
 sp_gei 1 "close-up"
 # The reviewer-facing standard, in the words that make it checkable.
 sp_gei 1 "no tool on their side"
+# The lead evidence is conditional on task shape. A rule-named change ("remove the
+# negative letter-spacing from .t-h6") must NOT lead with pictures: its rendered
+# delta is often sub-pixel, so a picture-first section opens on something that
+# looks like nothing while the sentence answering the request sits below the fold.
+sp_gei 1 "what LEADS depends on what was asked"
+sp_gei 1 "A rule was named"
+sp_gei 1 "Do not lead a rule-named change with pictures"
+sp_gei 1 "Blast radius"
+# ...and both shapes still carry every image; the correction reorders, never drops.
+sp_gei 1 "all four images"
+# regions doubles as scope-escape detection on a rule-named change.
+sp_gei 1 "scope escape"
 # A harness is the last rung, not the first: prefer a reachable page rendering the
 # same shared component over a local render of the unreachable one.
 sp_gei 1 "does not license a harness"

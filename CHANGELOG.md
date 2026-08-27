@@ -18,6 +18,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A hand-authored before/after page is now forbidden by name. Both shots must come from the same render path with only the change under review between them; a harness may **mount** the real component and stylesheet, never **reconstruct** them, because a reconstruction renders the author's theory of the bug and looks equally convincing when the theory is wrong
 - "The exact page is unreachable" no longer licenses a harness for a change to a *shared* rule or component. `git grep` the class, confirm the count on a live page, and prefer prod-vs-preview — both are the real app and both URLs are links. Observed: a run changed a shared type scale, found the reporting page unpublished and rendered locally, while a published page carrying twenty instances of that class sat one `git grep` away with a preview deployment of the branch already live — it even screenshotted that page and never used it in the pair
 
+## [0.20.1] — 2026-08-27
+
+### Fixed
+- **`## Visual changes` led with pictures even when the request named the rule to change, which buries the answer.** 0.20.0 made the lead unconditional — close-up first, always — which is right for one task shape and wrong for the other. A *symptom* report ("the tick icons shrink when text wraps") describes what the user sees, so the visual outcome is the ask and the close-up belongs first. A *rule-named* request ("remove the negative letter-spacing from `.t-h6`") arrives with the diagnosis already done: the deliverable is the declaration, and the reviewer's first two questions are whether exactly that rule changed and what else it hits. Those now lead, in text — the effective compiled rule before → after, the "nothing else moved" check, and the blast radius — with the close-up demoted to corroboration
+- The rendered delta of a named declaration is routinely sub-pixel (half a pixel per glyph, a 1px border), so a picture-first section opens on something that looks like nothing. That is what actually happened to the PR this work came from: its textual evidence was excellent — a pinned `letter-spacing` multiset diff, a measured +7.68px matching 16 chars × 0.48px exactly — and it sat below two honest full frames a reviewer could not tell apart, who read the pictures as "no difference" and stopped
+- Shape is decided from the **request**, not from the diff: naming a property, selector or value makes it rule-named. When a request is both ("the titles are too tight, drop the tracking") it is treated as rule-named, because the named rule is the narrower claim and the only one checkable exactly
+- `regions` now doubles as a **scope check** on a rule-named change. When the reviewer already knows what should change, what they cannot see is whether anything else did — so every region should fall inside the element the rule targets, and one outside it is a shared rule reaching further than the request. "Only the four card titles moved, body copy untouched" is the sentence that earns a shared-CSS change its merge
+
+Both shapes still carry all four images; this reorders the section and drops nothing. `SKILL.md` is byte-identical — the correction lives entirely in the on-demand references, so the spine is unchanged.
+
 ## [0.19.0] — 2026-08-27
 
 ### Added
