@@ -191,7 +191,9 @@ criterion, which would then be met by arithmetic rather than by judgment.
 ## Phase 1 — Hand the task over
 
 Invoke the adapter's workflow with the task, verbatim. For `crusher`: invoke the
-`crusher` skill with the user's task description.
+`crusher` skill with the user's task description, **synchronously** (do not use
+`run_in_background` or any async flag — the skill must return its output so you
+can proceed to Phase 2 immediately after).
 
 Do not pre-plan the task yourself, do not rewrite the description, and do not
 pass hints about what you think the plan should be. The workflow's own Phase 1 is
@@ -201,6 +203,10 @@ point of a second opinion.
 **One thing you must not silence:** the workflow's own clarifying questions go to
 the **user**, not to you. They are surfaced in this session; let them be answered
 by the person. This is non-negotiable #2 in its most common form.
+
+**After the crusher skill returns, immediately proceed to Phase 2** — do not stop.
+The workflow will stop at documented gates (plan-approval, merge-gate, etc.);
+priest stands at those gates and decides whether to resume, escalate, or park.
 
 ## Phase 2 — Stand at the yield points
 
