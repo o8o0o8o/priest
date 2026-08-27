@@ -1,0 +1,86 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Defines available sources for context gathering. Priest inspects the task and routes to relevant sources.",
+  "version": 1,
+  "sources": [
+    {
+      "id": "main-repo",
+      "type": "git",
+      "scope": "local",
+      "description": "The primary repository: priest, lurker, ripper, docs",
+      "keywords": ["priest", "lurker", "ripper", "dispatcher", "context", "stage"],
+      "profile": "local"
+    },
+    {
+      "id": "crusher-plugin",
+      "type": "git",
+      "scope": "external",
+      "description": "The crusher-plugin repository (vendored or linked)",
+      "keywords": ["crusher", "workflow", "plugin", "adapter", "phase"],
+      "profile": "local"
+    },
+    {
+      "id": "feedback-issues",
+      "type": "jira",
+      "scope": "external",
+      "description": "Jira board tracking issues and feedback",
+      "workspace": "acme-jira",
+      "profile": "acme"
+    },
+    {
+      "id": "team-slack",
+      "type": "slack",
+      "scope": "external",
+      "description": "Slack workspace for async communication",
+      "workspace": "acme-slack",
+      "profile": "acme"
+    },
+    {
+      "id": "product-docs",
+      "type": "notion",
+      "scope": "external",
+      "description": "Notion workspace with product docs",
+      "workspace": "acme-notion",
+      "profile": "acme"
+    }
+  ],
+  "routing": {
+    "description": "Task patterns to source routing. Patterns are matched in order.",
+    "patterns": [
+      {
+        "match": "(?i)(priest|dispatcher|lurker|ripper|context)",
+        "sources": ["main-repo"],
+        "reason": "Task is about priest codebase"
+      },
+      {
+        "match": "(?i)(crusher|workflow|plugin|phase|gate)",
+        "sources": ["main-repo", "crusher-plugin"],
+        "reason": "Task involves crusher plugin or workflow"
+      },
+      {
+        "match": "(?i)(issue|bug|feedback|problem)",
+        "sources": ["main-repo", "feedback-issues", "team-slack"],
+        "reason": "Task requires checking issues and team context"
+      },
+      {
+        "match": "(?i)(design|architecture|contract|invariant)",
+        "sources": ["main-repo", "product-docs"],
+        "reason": "Task involves design review"
+      }
+    ],
+    "fallback": ["main-repo"],
+    "description": "If task matches no pattern, use fallback sources"
+  },
+  "profiles": {
+    "description": "Maps profile name to configuration",
+    "local": {
+      "sensitivity": "local-only",
+      "can_reach_external": false
+    },
+    "acme": {
+      "sensitivity": "identified",
+      "can_reach_external": true,
+      "requires_auth": true
+    }
+  }
+}

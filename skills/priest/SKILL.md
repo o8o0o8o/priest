@@ -156,14 +156,33 @@ task looks like it would benefit.
 
 ### lurker — if context is wanted
 
-1. `bin/priest-context --profiles` — no profile configured and external sources
-   needed means stop and say so; there is no default profile.
-2. Invoke `skill:lurker`. It emits a bundle.
+**Step 1: Priest routes sources based on task.**
+
+Priest inspects the task and routes it to relevant sources — repos, boards, and docs.
+The routing is deterministic and policy-driven, living in
+`.claude/sources-manifest.json`.
+
+```bash
+bin/priest-route-sources "<task>"
+```
+
+This returns which sources are relevant (`main-repo`, `feedback-issues`, etc.),
+why (`pattern_matched`), and which profile they belong to (`primary_profile`).
+Routing happens in order — first pattern to match wins.
+
+**Step 2: Invoke lurker with the routed sources.**
+
+1. `bin/priest-context --profiles` — ensure the profile is available.
+2. Invoke `skill:lurker --sources <routed-sources> --profile <primary-profile>`.
+   It emits a bundle, fetching fresh data from only those sources.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
-4. The bundle informs the task description you hand to Phase 1. It does **not**
-   go into `priest-send`, is never committed, and its `inferred` findings are not
-   passed on as fact.
+
+**Step 3: Use the context.**
+
+The bundle informs the task description you hand to Phase 1. It does **not**
+go into `priest-send`, is never committed, and its `inferred` findings are not
+passed on as fact.
 
 **R45 still binds.** Prior art reaches a run through the plugin's own Phase 1 or
 through the user — never through priest's handover. A bundle is context for

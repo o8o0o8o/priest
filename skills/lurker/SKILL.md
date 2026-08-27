@@ -26,6 +26,13 @@ See [`docs/PIPELINE.md`](../../docs/PIPELINE.md) for what that distinction buys.
 
 ## Procedure
 
+**0. Priest routes sources (optional).** When invoked by `priest`, priest
+has already used `bin/priest-route-sources` to determine which sources are
+relevant to the task. This is deterministic and policy-driven, so lurker
+can use that routing to optimize which sources to prioritize or query.
+The routing is advisory only — lurker always gathers fresh data from all
+sources in the selected profile, never from a stale cache.
+
 **1. Resolve the profile.** `bin/priest-context --profiles`. If none is
 configured and the task needs external sources, say so and stop — there is no
 default profile, deliberately. Local-only gathering needs no profile; use

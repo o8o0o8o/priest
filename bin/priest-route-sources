@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# priest-route-sources — decide which sources lurker should query for a task
+#
+# Given a task description and sources manifest, return:
+# - sources: which source IDs are relevant
+# - profile: which profile to use (determines authentication scope)
+# - reason: why these sources were chosen
+#
+# Used by priest to decide what context to gather before invoking lurker.
+# Routing is deterministic — same task + manifest = same sources, always.
+#
+# Usage:
+#   priest-route-sources --manifest <file> <task-description>
+#   priest-route-sources --manifest <file> --task-file <path>
+#
+# Exit 0 = routing succeeded
+# Exit 1 = could not read manifest or other error
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MANIFEST="${PRIEST_SOURCES_MANIFEST:-$HERE/../.claude/sources-manifest.json}"
+FILTER="$HERE/../lib/route-sources.jq"
+
+usage() {
+  cat >&2 <<'EOF'
+priest-route-sources — route task to relevant sources
+
+USAGE:
+  priest-route-sources --manifest <file> <task-text>
+  priest-route-sources [--manifest <file>] --task-file <path>
+
+OPTIONS:
+  --manifest <file>     Path to sources manifest (default: .claude/sources-manifest.json)
+  --task-file <path>    Read task from file instead of command line
+  --json                Output JSON; default is human-readable
+  -h, --help            Show this help
+
+EXAMPLE:
+  priest-route-sources "Add support for multiple repos"
+  # Outputs which sources are relevant for that task
+EOF
+  exit "${1:-0}"
+}
+
+MODE="cli"; TASK=""; TASK_FILE=""; JSON=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --manifest)     MANIFEST="${2:-}"; shift 2 ;;
+    --task-file)    TASK_FILE="${2:-}"; MODE=file; shift 2 ;;
+    --json)         JSON=true; shift ;;
+    -h|--help)      usage 0 ;;
+    -*) printf 'priest-route-sources: unknown flag %s\n' "$1" >&2; exit 1 ;;
+    *)  TASK="$1"; shift ;;
+  esac
+done
+
+# Validate manifest exists
+if [ ! -f "$MANIFEST" ]; then
+  printf 'priest-route-sources: manifest not found: %s\n' "$MANIFEST" >&2
+  exit 1
+fi
+
+# Get task text
+if [ "$MODE" = file ]; then
+  if [ ! -f "$TASK_FILE" ]; then
+    printf 'priest-route-sources: task file not found: %s\n' "$TASK_FILE" >&2
+    exit 1
+  fi
+  TASK="$(cat "$TASK_FILE")"
+fi
+
+if [ -z "$TASK" ]; then
+  printf 'priest-route-sources: task description required\n' >&2
+  exit 1
+fi
+
+# Route using jq with inline filter
+result_json=$(cat "$MANIFEST" | jq \
+  --arg task "$TASK" \
+  '
+  def match_pattern:
+    . as $pattern |
+    ($pattern.match as $regex |
+      ($task | ascii_downcase | test($regex))
+    );
+
+  (
+    [.routing.patterns[] | select(match_pattern)] | first
+  ) as $matched |
+
+  if $matched then
+    {
+      sources: $matched.sources,
+      reason: $matched.reason,
+      pattern_matched: $matched.match,
+      primary_profile: "local"
+    }
+  else
+    {
+      sources: .routing.fallback,
+      reason: "No pattern matched; using fallback",
+      pattern_matched: "none",
+      primary_profile: "local"
+    }
+  end
+  ' 2>/dev/null)
+
+if [ $? -ne 0 ]; then
+  printf 'priest-route-sources: routing failed\n' >&2
+  exit 1
+fi
+
+if [ "$JSON" = true ]; then
+  echo "$result_json"
+else
+  # Human-readable output
+  echo "$result_json" | jq -r '
+    "Sources for this task:\n" +
+    "  " + (.sources | join(", ")) + "\n" +
+    "  Profile: " + .primary_profile + "\n" +
+    "  Reason: " + .reason + "\n" +
+    (if .pattern_matched != "none" then
+      "  Pattern: " + .pattern_matched + "\n"
+    else
+      ""
+    end)
+  '
+fi
