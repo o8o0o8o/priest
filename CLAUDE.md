@@ -73,11 +73,14 @@ Seven documents are **not** in any list above and are reachable only from here.
 They are excluded from session-start loading on purpose, but the exclusion was
 turning into invisibility:
 
-- [`docs/FLOW.md`](docs/FLOW.md) — the whole flow in one place: every phase,
-  branch, store and human yield, from `/priest <task>` to the report. It is the
-  orientation doc, and it defers to the four authorities named below on every
-  point of conflict. Read it first if you have never driven a run; read the
-  authority instead if you are changing one.
+- [`docs/FLOW.md`](docs/FLOW.md) — the whole flow in one place, three times over
+  and deliberately: **numbered logic steps** with the actual predicates (Step 0 →
+  12f, plus the classifier's precedence ladder, the stop conditions as one
+  predicate, and the invariants as assertions), a **simplified spine diagram**,
+  then the **full diagram** and the reference tables. Read the steps when the
+  question is what priest tests and in what order; read a diagram when the
+  question is how it fits together. It defers to the four authorities named below
+  on every point of conflict.
 - [`docs/PIPELINE.md`](docs/PIPELINE.md) — the stage-vs-adapter split. Read it
   before adding anything to `adapters/`, because which of the two contracts a
   thing owes is the decision that is expensive to get wrong.
@@ -107,10 +110,13 @@ put a second copy of every published rate somewhere no test could hold it.
 `docs/FLOW.md` is the second attempt, and it exists under the three constraints
 that killed the first: it publishes **no** rate, baseline, threshold or n — it
 names the command that prints each instead; it restates **no** rule, only
-references one; and the single table it does copy out of code, surface → route, is
-bound to `classify.jq` and to `decisions.schema.json`'s enum by
-`tests/flow-drift.test.sh`, which asserts its own extractions non-empty first and
-fails on a drift in either direction. Adding a number or a paraphrased rule to
+references one; and the two tables it does copy out of code — the classifier's
+precedence **ladder**, compared in file order with its duplicates, and its
+surface → route pairs — are bound to `classify.jq` and to
+`decisions.schema.json`'s enum by `tests/flow-drift.test.sh`, which asserts its
+own extractions non-empty first and fails on a drift in either direction. The
+ladder is bound *in order* because the precedence is the logic: reordering it
+changes which surface a run matching several branches gets. Adding a number or a paraphrased rule to
 that file is the design smell here — the test fails on the number, and nothing but
 review catches the paraphrase.
 

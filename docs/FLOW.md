@@ -2,7 +2,8 @@
 
 What happens between a human typing `/priest <task>` and the report at the end:
 every phase, every branch, every artifact written, and every point where the run
-stops and waits for a person.
+stops and waits for a person — first as **numbered logic steps** with the actual
+predicates, then as a **diagram**, then as the reference tables.
 
 **This document is a map, not an authority.** It is the fifth rendering of a flow
 that already lives in four places, and a standalone flow doc was tried in this
@@ -17,11 +18,13 @@ reason it is allowed to exist:
    command that prints it.
 2. **It restates no rule.** Rules appear as bare references — **R14**, DESIGN
    §48 — never as a paraphrase that can drift from the sentence it paraphrases.
-3. **The one table it does copy — surface → route — is bound by a test.**
-   `tests/flow-drift.test.sh` extracts the table from this file and from
-   `adapters/crusher/classify.jq` and fails if they disagree, and asserts both
-   extractions non-empty first. A copy with a test on it is a cache; a copy
-   without one is drift waiting to happen.
+3. **The two tables it does copy out of code are bound by a test.** The
+   classifier's **precedence ladder** (in the logic steps) and its **surface →
+   route** pairs are both extracted from this file and from
+   `adapters/crusher/classify.jq` by `tests/flow-drift.test.sh`, compared in file
+   order with duplicates included, and each extraction is asserted non-empty
+   first. A copy with a test on it is a cache; a copy without one is drift
+   waiting to happen.
 
 Authorities, when this document and one of them disagree: the phases are
 [`DESIGN.md`](DESIGN.md), the routes are `adapters/crusher/classify.jq`, the
@@ -42,6 +45,837 @@ worktree.
 It **never** runs except when a human runs it — no hook, no poller, no cron
 (enforced by `tests/no-silent-invocation.test.sh`), and it **never** writes into a
 run: fixes are applied by resuming the run with a directive.
+
+---
+
+## The flow as logic steps
+
+The same run as a deterministic procedure: every step numbered, every branch
+stated as a predicate over a named field, every effect named, and every place
+the procedure must stop. The diagram below is this, drawn.
+
+Notation: **READ** = fields or commands consulted · **IF** = the predicate ·
+**THEN** = the effect · **WRITE** = what lands on disk · **STOP** = control
+returns to the human.
+
+**The spine, simplified** — the steps and the three ways out. The full diagram
+further down carries the predicates; this one carries only the shape.
+
+```mermaid
+flowchart TD
+    S0["0 · resolve root + adapter"] --> S1["1 · four pre-flight checks<br/>gate on exit 3, nothing else"]
+    S1 --> S2["2 · the one prompt<br/>every answerable ask, once — or none"]
+    S2 --> S3{"3 · stages?<br/>off by default"}
+    S3 -- "lurker" --> S3a["context bundle → the task TEXT only"]
+    S3 -- "ripper" --> S3b["split → HUMAN GATE, no exception rule"]
+    S3 -- "neither" --> S4
+    S3a --> S4
+    S3b --> S4["4 · hand the task over, verbatim"]
+
+    S4 --> S5["5 · read structured state"]
+    S5 --> S6["6 · classify — first match on the ladder wins"]
+    S6 --> S7{"7 · route on surface"}
+    S7 -- "answer · policy" --> S10
+    S7 -- "judge" --> S9["9 · plan gate<br/>exception? escalate.<br/>else judge in a separate context"]
+    S9 --> S10["10 · record the decision TWICE<br/>run's ledger + priest's — before resuming"]
+    S7 -- "escalate" --> S8["8 · payload → STOP, ask the user"]
+    S7 -- "park" --> SPark["STOP this run · block nobody"]
+    S7 -- "none" --> S5
+    S8 --> S10
+    S10 --> S11{"11 · terminal, parked or escalated?"}
+    S11 -- "no" --> S5
+    S11 -- "yes" --> S12a["12a · final review G7<br/>reads the WORK, not the claims · no veto"]
+    S12a --> S12b["12b · retrospective<br/>why the loop ran that long"]
+    S12b --> S12c["12c · report → 12d offer → 12e send → 12f open decisions"]
+    S12c --> Done(["done"])
+
+    S7 -.->|"landing surface"| S12a
+```
+
+---
+
+### Step 0 — Resolve the install root, then the adapter
+
+```
+READ   command -v priest-shadow
+IF     not found                    → STOP: priest is not on PATH. The only install blocker.
+THEN   PRIEST_HOME = dirname(dirname(readlink -f <that>))
+READ   $PRIEST_HOME/adapters/
+IF     the named adapter has no directory there
+                                    → STOP: never improvise a plugin's interface.
+ELSE   adapter = the named one, else `crusher`
+READ   adapters/<name>/ADAPTER.md   → the five obligations: invoke · state path ·
+                                      yield detection · classifier · decision ledger
+```
+
+**A missing `adapters/` beside `SKILL.md` is not evidence of anything** — it is
+the expected layout, and reporting it as a Step 0 failure blocks a run that
+would have worked.
+
+### Step 1 — Four pre-flight checks, once
+
+```
+RUN    priest-pending --repo <clone>          → is a human already blocked?
+RUN    priest-check-version                   → prints one line or nothing; exit 0 always
+RUN    priest-update --auto --repo <clone>    → acts on `auto_update`
+RUN    priest-contract-drift --loaded "<plugin root Claude Code loaded>" --scan <clone>
+```
+
+Then exactly one decision, and it has one input:
+
+```
+IF     exit == 3 AND a FIELD-level check drifted   → carry into Step 2's prompt
+ELIF   exit == 3 AND every field check reads `ok`  → pin-only:
+                                                     run --repin, commit both files, CONTINUE
+                                                     (not a question)
+ELIF   exit == 3 from priest-update --auto         → carry into Step 2's prompt
+ELSE   (warn, exit 0)                              → goes in the Step 12 report, NOT into a question
+```
+
+**Gate on `exit 3` and on nothing else.** The checker already encodes which
+findings can still bite; do not re-adjudicate that split in prose. Three
+predicates that must evaluate false:
+
+```
+IF     you are writing "the failure direction is fail-safe, my recommendation is proceed"
+                                    → you have already concluded it cannot hurt this run.
+                                      There is nothing to ask. It is report material.
+IF     the finding is another run's history
+                                    → NOT a gate. The fix would mean editing a run's
+                                      state from outside it, which is forbidden outright.
+IF     priest-check-version printed nothing
+                                    → report "no newer release reported".
+                                      NEVER "up to date" — it answers from a ≤24h cache.
+```
+
+`priest-update --auto`, by setting: `background` (the default) applies and prints
+one line, exit 0 · `ask` prints both versions and exits 3 · `never` is silent,
+exit 0. **Exit 3 here never gates the run.** And after a `background` update that
+moved the minor or major version, **re-read `SKILL.md` before Step 4** — the prose
+you are running on came from the old checkout while `bin/` is now the new one.
+
+### Step 2 — The one prompt: build it, or do not ask
+
+```
+FOR each of the 11 candidate items:
+    READ   priest-config get <key>  /  priest-policy get <key> --repo <clone>
+    IF     the value is `ask` AND the user has not already said
+                                    → include the item
+    ELIF   the value is `per-run`   → EXCLUDE. That value means "keep asking at its
+                                      own natural point", which is what it will do.
+    ELSE                            → EXCLUDE. A setting already answered it.
+IF     no item was included         → NO PROMPT. Go to Step 3.
+                                      The silence is the deliverable, not an omission.
+ELSE   emit ONE message: one numbered list · each default marked so "just go" is a
+       real answer · each policy item accompanied by the command that stops it
+       recurring
+       THEN WAIT.
+IF     unanswered                   → every item degrades to its CONSERVATIVE option:
+                                      do not proceed on a drift · do not update ·
+                                      do not run a stage · do not push · do not send ·
+                                      apply nothing.  A timeout is not consent.
+IF     the update item was answered yes
+                                    → apply it HERE, before Step 4. Nothing is in flight yet.
+```
+
+**Membership test for this prompt — both halves are required:** the item's inputs
+must all exist *now*, and no setting may already answer it. So these can never
+enter it, at any value of any key:
+
+```
+the merge gate · a clarify Asked bucket · an unresolved INCONCLUSIVE AC ·
+ripper's split · a destructive-op confirmation · any escalate · any plan-gate escalation
+```
+
+Their subjects do not exist yet. Consolidating the answerable asks was only
+defensible because the unanswerable ones did not move.
+
+### Step 3 — The two optional stages, both off by default
+
+```
+IF     the user named the stage, asked for what it does, or said yes in Step 2
+                                    → run it
+ELIF   priest-config get <stage> == "on"
+                                    → run it (a standing instruction, given once)
+ELSE                                → SKIP. Never insert one because the task
+                                      looks like it would benefit.
+```
+
+#### 3a. `lurker`, if context is wanted
+
+```
+RUN    bin/priest-route-sources "<task>"   → { sources, pattern_matched, primary_profile }
+                                             first pattern to match wins
+RUN    bin/priest-context --profiles       → the profile exists
+RUN    skill:lurker --sources <routed> --profile <primary>
+RUN    bin/priest-context --validate <bundle> --require-profile <name>
+IF     exit == 3                    → profile mismatch. RE-GATHER. Never override.
+IF     exit == 2                    → malformed bundle.
+THEN   the bundle informs the TASK TEXT you hand to Step 4 — and nothing else.
+       It never reaches priest-send · is never committed · its `inferred` findings
+       are never passed on as fact (R45).
+```
+
+#### 3b. `ripper`, if the task is too big
+
+```
+RUN    skill:ripper <task verbatim> [+ the bundle]
+RUN    bin/priest-decompose --check <decomposition> [--bundle <bundle>]
+IF     exit == 0                    → WELL-FORMED, **not approved**
+STOP   → present the split and wait. This gate has no exception rule, no
+         confidence threshold, no timeout path; it is not a surface, is never
+         classified, and never reaches classify.jq. priest does not decide it at all.
+         A bad split fails GREEN downstream: each child passes its own criteria
+         while the whole is unfinished.
+ON approval → each child is its own Step 4 → Step 5 pass, in dependency order.
+              Children with no unmet dependency may run in parallel.
+              A child whose dependency has not landed does not start.
+WRITE  nothing. Neither stage writes a decision row — a stage decides nothing in a
+       human's place, and a row that was never a decision inflates every published
+       agreement rate (R49).
+```
+
+### Step 4 — Hand the task over
+
+```
+RUN    the adapter's workflow with the task VERBATIM, synchronously
+       (no run_in_background, no async flag — the skill must return so Step 5
+        can begin immediately)
+DO NOT pre-plan · rewrite the description · pass hints about what the plan should be.
+       The workflow's own Phase 1 is the contract; corrupting its input to make
+       your later judging easier defeats the point of a second opinion.
+IF     the workflow asks a clarifying question
+                                    → it goes to the USER, in this session. Never to you.
+THEN   proceed to Step 5 immediately. Do not stop here.
+```
+
+### Step 5 — Read state. Structured fields only
+
+```
+READ   the adapter's state file: expected_next_action · gates.* · iteration.* ·
+       requirements[] · history[] · assumptions[] · quality.* · effort.*
+NEVER  the transcript · a status message · a summary you just read.
+       Prose is for the escalation payload; fields are for the routing.
+```
+
+### Step 6 — Classify: the precedence ladder
+
+```
+RUN    bin/priest-shadow --repo <clone> --dry-run --json      (the easier path)
+   or  jq --argjson cap <tier-cap> --argjson age_sec <state-file-age> \
+          --argjson stale_sec 600 -f adapters/<name>/classify.jq <state-file>
+→      { surface, outcome, cause, reason, evidence }
+```
+
+**The ladder is evaluated top to bottom and the first match wins.** The order is
+the logic: hard stops before park classes before the answerable ones, so a run
+matching several branches gets the most conservative available. `cause` is
+derived inside `out()` from `surface` and `outcome` together, never passed in, so
+a route that did not escalate structurally cannot carry a cause and one that did
+cannot forget it (**R34**).
+
+<!-- flow-logic:precedence -->
+```precedence
+1   terminal                 none      phase == "done"
+2   unclassified             escalate  ena == "auto-continue" AND age_sec < 0
+3   live-turn                none      ena == "auto-continue" AND age_sec < stale_sec
+4   crash                    answer    ena == "auto-continue" AND age_sec >= stale_sec
+5   unclassified             escalate  ena == "awaiting-agent" AND age_sec < 0
+6   awaiting-agent           none      ena == "awaiting-agent" AND age_sec < stale_sec
+7   crash                    answer    ena == "awaiting-agent" AND age_sec >= stale_sec
+8   push-prompt              policy    ena == "user-push-prompt"
+9   unclassified             escalate  ena is none of the five contract values
+10  clarify-forwarded        escalate  clarify_forward_pending.pending == true
+11  merge-gate               escalate  gates.merge.required AND NOT gates.merge.acked
+12  inconclusive-ac          escalate  an AC's latest verdict is INCONCLUSIVE
+13  plan-approval-exception  escalate  phase=="define" AND NOT approved AND plan_assembled AND exception_clauses non-empty
+14  plan-approval            judge     phase=="define" AND NOT approved AND plan_assembled AND exception_clauses empty
+15  phase1-preapproval       escalate  phase=="define" AND NOT approved AND NOT plan_assembled
+16  gate-b-self-inflicted    park      self_inflicted_passes >= 2
+17  convergence              park      reopened count failed to DECREASE in either loop
+18  flakiness                answer    quality.flaky == true
+19  loop-budget-ack          answer    loop_count > effective_budget
+20  external-handoff         park      phase=="external" AND status in {awaiting-external, declared}
+21  release-failure          park      phase=="release" AND status in {partial-failure, failed}
+22  docs-ask                 policy    settings_known AND docs_update_mode == "ask"
+23  release-ask              policy    settings_known AND release_mode == "ask"
+24  unclassified             escalate  FAIL CLOSED — a user-approval stop matching no branch
+```
+
+Four of those predicates are worth stating as logic rather than as prose,
+because each was got wrong once:
+
+```
+age_sec        separates a LIVE TURN from a CRASH on the same field value. Without
+               it every healthy run polled mid-turn logs a spurious crash — and
+               age_sec < 0 (unreadable) escalates rather than guessing either way.
+               The two ena values invert: on auto-continue the Stop hook BLOCKS a
+               legitimate stop, so quiet ⇒ died; on awaiting-agent the hook PERMITS
+               the yield, so quiet is the normal case until it outlasts a subagent.
+plan_assembled requirements[] non-empty AND a define-requirements history entry with
+               all_covered==true AND a define-disclaimer entry. `define-estimate` is
+               deliberately excluded: its step is fail-open, so its absence would not
+               prove the gate was unreached.
+non_decreasing compares only the latest adjacent pair, over BOTH loops. An
+               unevaluable series never fires: this class PARKS, so a false positive
+               does not block a human — it silently ends a loop that had not
+               converged and writes a wrong row into the corpus.
+quality.flaky  is assembled at Phase 5, so branch 18 fires only for a run already at
+               handover. MID-LOOP FLAKINESS IS NOT STRUCTURALLY DETECTABLE — its
+               clause lives in TRACE prose, which the classifier will not read. Such
+               a run correctly falls to 24 and escalates.
+```
+
+Then, and only then:
+
+```
+ROUTE on `surface`.
+NEVER on a confidence number, and never on your own read over the classifier's.
+IF     you disagree with the classifier
+                                    → that is a FINDING for Step 12,
+                                      not a licence to override it silently.
+```
+
+### Step 7 — Route, and apply the caps the classifier cannot
+
+`outcome` → what happens:
+
+| `outcome` | Action |
+|---|---|
+| `answer` | resume with the decision, subject to the caps below |
+| `escalate` | STOP. Ask the user, with Step 8's payload |
+| `park` | stop this run. Block nobody. Say it is parked and why |
+| `policy` | `priest-policy get <key> --repo <clone>`; act on the standing answer. `ask` ⇒ use Step 2's answer. Escalate **only** if it was never asked — a `per-run` value, or a key that became relevant mid-run |
+| `judge` | Step 9 |
+| `none` | not a decision. Keep waiting |
+
+```
+IF     surface in { merge-gate, push-prompt }     → RUN STEP 10 FIRST.
+       The final review is an INPUT to how you answer a landing surface,
+       not something that happens afterwards.
+```
+
+**The caps are counted across the whole run.** The classifier emits the class
+default and *cannot* count — this is the one place priest's own state beats it:
+
+```
+READ   gates.loop_budget.reason  BEFORE acting on any park class.
+       A run a human already granted a bounded continuation on is not a run to
+       park on the next pass.
+
+crash                  → resume at most TWICE, then park. A third crash is a real
+                         problem, not a flake.
+loop-budget-ack        → grant at most ONCE, then park.
+gate-b-self-inflicted  → park IMMEDIATELY. Never grant "one more round".
+convergence            → park IMMEDIATELY. Two rounds finding defects inside the
+                         previous round's fixes means simplify or descope,
+                         never harden harder.
+```
+
+`push-prompt` is the common `policy` surface: `ask` (the default — answered in
+Step 2) · `hold` (commit locally, push nothing, say so) · `push` (push the branch,
+open no PR) · `push-and-pr`. **Opening a PR is reversible, so it is policy-able.
+Merging is not, so the merge gate has no policy key and never will.**
+
+### Step 8 — Escalation payload
+
+```
+FORWARD  what the workflow already wrote: why it stopped, the state it is in,
+         its own suggested moves.  Do NOT re-author it.
+ADD      exactly three things:
+         1. your recommendation, with the reasoning in one or two lines
+         2. the evidence you used — which gate, which AC, which pass, which counter
+         3. what happens on each option
+TEST     can this be answered from a phone?
+IF       no → that is a bug in the escalation, not a hard question.
+```
+
+### Step 9 — The plan gate
+
+#### 9a. First: may you judge it at all?
+
+```
+IF     surface == "plan-approval-exception"
+       → ESCALATE. Do not spawn a judge. Do not resume.
+IF     surface == "plan-approval"
+       → continue to 9b.
+```
+
+The clauses live in the adapter and each reads a value **the run wrote**:
+
+```
+risk-disclaimer-declared                 disclaimer rung in 1..3 — the run declared a risk
+risk-at-or-over-merge-gate-threshold     effort.risk >= settings.resolved.risk_gate_threshold
+                                         (both must be numbers; on an older run the
+                                          threshold is null and this clause does not
+                                          evaluate — clause 1 covers the ground)
+tier-heavy                               effort.tier == "heavy"
+```
+
+**Never a confidence number** (DESIGN §101 forbids it promoting an escalate) and
+**never the judge's own verdict** (DESIGN §48 forbids it standing in for a human).
+`watchlisted` is deliberately **not** a clause — excluded on the measurement, not
+on taste; it is payload for the judge, never the detector.
+
+Building the payload — **branch on `rung`, never on whether the arrays are
+empty**, because at rungs 2 and 3 both arrays are empty *by construction*:
+
+```
+rung 1     → quote evidence.disclaimer.dimensions. If unknown_dimensions is also
+             non-empty, name those too: the run declared something priest could
+             not resolve, and that is worth its own sentence.
+rung 2, 3  → "the run declared a risk and did NOT say which." No dimension name
+             exists to quote. This is R36's case, it is a DIFFERENT escalation from
+             a named one, and it must not be reported as though nothing was declared.
+rung 4     → this clause did not fire. Check exception_clauses for the other two.
+rung 5     → cannot appear here: it means no define-disclaimer entry exists, which
+             classifies as phase1-preapproval and carries no disclaimer object.
+TRUST      `declared` over `rung` for "escalating with nothing to name" vs "not
+           escalating": rung 4 is reached both by an explicit not-required and by
+           an entry that declared nothing at all.
+```
+
+#### 9b. The order of operations — a precondition, not advice
+
+Both halves were violated on the same dispatched run, so neither is a preference:
+
+```
+1. classify   → surface + evidence
+2. LOG        → bin/priest-decide   ← BEFORE the judge, BEFORE the resume,
+                                      BEFORE the escalation message is written
+3. only then  → judge (plan-approval)  |  escalate (plan-approval-exception)
+
+WHY: a gate you have already left cannot be logged. The poller re-reads LIVE
+     state and classifies whatever surface is current, so the decision you
+     actually made is not what gets logged.
+TEST: priest-decide prints `recorded <surface>/<outcome> verdict=<v> <state_sig>`.
+      QUOTE that state_sig in the escalation you raise and in the resume directive
+      you write. It is the one thing you cannot produce without having logged, so
+      an unlogged gate becomes visible when it happens rather than in the next
+      --stats reading.
+```
+
+On an exception, step 3 is `escalate`, and **forming its verdict does not license
+a judge**: the verdict is your own read, reached without spawning anything.
+
+#### 9c. Then judge it — in a separate context
+
+```
+SPAWN  a subagent. NEVER judge it yourself: you are the same model, in the same
+       context, that watched the plan being produced. LLM judges measurably favour
+       their own generations, so approving it inline is a self-signature, not a
+       gate — functionally identical to flipping the workflow into autonomous mode.
+MODEL  a DIFFERENT one than this session (`model:` on the Agent call).
+CONTEXT fresh. It sees: the plan · the workflow's own critique of it · the risk
+       block · the repo's stated invariants.
+       It does NOT see: the conversation · your opinion · what you expect it to say.
+BRIEF  first line = the classifier's verdict, quoted verbatim:
+       `surface: plan-approval, exception_clauses: []`
+IF     that line is missing, or reads plan-approval-exception
+       → this is a judge that should not have been spawned. STOP and escalate
+         instead of reading its answer.
+```
+
+The invariants, located deterministically — never improvised:
+
+```bash
+git -C <worktree> ls-files -z \
+  'CLAUDE.md' '*/CLAUDE.md' 'AGENTS.md' '*/AGENTS.md' \
+  'ARCHITECTURE.md' '*/ARCHITECTURE.md' \
+  'docs/INVARIANTS.md' 'docs/CONVENTIONS.md' 'docs/DESIGN.md' 'docs/RULES.md'
+```
+
+```
+PASS   what that returns WHOLE. Never summarise one — a summary launders the
+       design through the thing being judged (same reasoning as R14).
+IF     the set is too large to pass whole
+       → pass root CLAUDE.md and AGENTS.md whole, NAME every file you omitted in
+         the brief and again in the report, and say in the report that you used
+         this branch. Silent truncation reads as coverage.
+         It is a safety valve, not a routine path.
+```
+
+#### 9d. The decision function
+
+```
+verdict, design → route
+
+approve, no named reservation, design in { conforms, not-assessable } → RESUME. Record (Step 11).
+approve, WITH a named reservation                                     → ESCALATE, reservation verbatim
+reject                                                                → ESCALATE with the judge's reason.
+                                                                        Do not resume. Do not argue with it.
+unsure                                                                → ESCALATE
+ANY verdict, design == contradicts                                    → ESCALATE. A quoted contradiction
+                                                                        outranks an approve.
+```
+
+```
+INVARIANT: this function only ever TIGHTENS (R27). Nothing here turns an
+           escalation into a judgeable plan, and nothing promotes a reject into
+           an approve. That direction is safe under miscalibration; the other is not.
+NOTE:      a reservation is not low confidence. It is CONTENT — the judge naming
+           something it could not verify — where confidence is a self-report DESIGN
+           §101 says may only downgrade. Collapsing the two throws away the judge's
+           most specific output.
+RULE:      quote the invariant, or do not raise the design finding (R25). An
+           objection that cannot cite a line someone wrote down is architectural
+           taste, and taste is the miscalibrated signal DESIGN §3 refuses to route on.
+RULE:      not-assessable changes NO routing and is reported EVERY time (R26). A
+           clean gate on a repo with nothing written down must not read as
+           "the design was checked" (R3).
+```
+
+### Step 10 — Record the decision. Twice, before resuming
+
+Two ledgers, two different populations, and neither substitutes for the other.
+
+```
+(a) THE RUN'S OWN LEDGER — so the human at the merge gate still sees it
+    WRITE  assumptions[] entry, kind = `dispatcher-<surface>`
+    HOW    by INCLUDING IT IN THE RESUME DIRECTIVE. Never write the state file
+           yourself — that breaks reviewed_diff_sha, the single-commit rule and
+           Gate B's diff boundary, and resuming with a directive is the only mechanism.
+    VALID  <surface> ∈ the enum printed by:
+             jq -r '.properties.surface.enum[]' lib/schema/decisions.schema.json
+           and nothing else. Deliberately not restated here — a second copy of a
+           list is the drift this removed.
+    IF     the kind is outside that set
+           → the decision opts out of every per-class reading, which is the unit
+             coverage actually grows in (R19). Observed on real runs:
+             dispatcher-judgment-call-1, dispatcher-version-ask,
+             dispatcher-commit-reference — none of which is a surface.
+             A call that genuinely is not a surface belongs in the Step 12 report,
+             not in the ledger.
+
+(b) PRIEST'S OWN LEDGER — so agreement can be measured later
+    RUN    bin/priest-decide --repo <clone> --state <state_path> \
+             --verdict approve|reject|descope \
+             --snapshot <worktree>/.crusher/<branch>/PLAN.md \
+             [--cause constitutional|blind|unproven] [--confidence 0.8] [--reason "..."]
+    WHEN   at EVERY surface, not only the plan gate. An escalation is a decision
+           too — the decision to hand it back — and it is the row the corpus most
+           needs, because a human answer is available beside it.
+    WHERE  HERE, at the surface, before the resume. NOT once at the end:
+           priest-shadow is a point-in-time sampler and cannot reconstruct a
+           surface that has been passed. A run driven to completion and only then
+           sampled logs NOTHING.
+    --verdict   what you DECIDED, where `outcome` records only how it ROUTED.
+                Required on `judge` AND on `escalate`; the row is REFUSED without
+                it rather than written unscoreable (R33). On an escalation the
+                verdict is what you would have decided had you been permitted to —
+                which is what makes the escalation's necessity judgeable afterwards.
+    --cause     normally stamped by the classifier; pass it only when you escalate
+                a surface the classifier routed elsewhere (a `policy` key resolving
+                to `ask` is the common one), because there it cannot know. A value
+                CONTRADICTING the classifier's stamp is refused, not applied (R34).
+    --snapshot  PLAN.md as it stands RIGHT NOW. state_sig is a hash: it proves
+                state changed, it cannot reconstruct the question. The snapshot is
+                what lets the label be collected later and BLIND, which is what
+                makes not blocking at the gate defensible instead of hindsight (R28).
+```
+
+Afterwards, out of band and whenever suits: `priest-label --next`. Coverage grows
+from measured agreement, never from anyone's self-report — including yours.
+
+Verify both landed:
+
+```
+RUN    bin/priest-analyze --repo <clone> --run <branch>     → the CAPTURE (H0) section
+IF     capture   < 100%   → a decision you made is LOST to calibration for good.
+                            The fix is (b), at the surface.
+IF     disclosure < 100%  → you logged a call the human at the merge gate cannot see.
+                            The fix is (a), in the resume directive.
+```
+
+### Step 11 — Loop, or leave the loop
+
+```
+IF     the run is not terminal, parked or escalated  → back to Step 5.
+ELSE                                                 → Step 12a.
+NOTE   an escalation blocks ONE RUN, never the queue.
+```
+
+### Step 12a — The final review (G7), before the work becomes shared
+
+```
+WHEN   once per run, at the FIRST of these to happen:
+         the merge-gate surface · the push-prompt surface ·
+         the run reaching a terminal state with neither having fired
+       The trigger is the LAST POINT BEFORE THE WORK LEAVES THE WORKTREE, whichever
+       surface that turns out to be — not "before the merge gate", because a
+       supervised + pr run under the risk threshold never has one, and its only
+       human stop is a push prompt a standing policy answers with nobody present.
+IF     it already ran for this run  → reuse the result. Do not review twice.
+```
+
+```
+SPAWN  a reviewer subagent. NEVER review it inline.
+MODEL  a DIFFERENT one. Two reviews have already run on this diff; a third by the
+       same model in the same context adds a confident opinion, not an independent one.
+CONTEXT fresh. It never sees this conversation (R15) — and specifically NOT PLAN.md:
+       the plan is the run's own account of what it meant to do, so handing it over
+       invites grading the diff against the plan instead of against the ask. That
+       comparison is Gate A's question and is already answered.
+METHOD have it follow the code-review skill's phases. An ad-hoc "look at this diff"
+       skips the parts that make a review find anything.
+READS  four inputs:
+       1. the user's original task text, VERBATIM (R14) — never your summary
+       2. the diff, hashed exactly as the gates hashed it:
+            git -C <worktree> diff --no-color --no-ext-diff --no-textconv \
+              --no-renames --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ <state.base>
+          READ-ONLY. Never git add, never a stash, never a checkout.
+       3. what was deferred: gates.code_review.deferred[] · followups[] ·
+          requirements[] entries with status "dropped"
+       4. what was decided without the user: assumptions[], including every
+          dispatcher-* entry from Step 10
+ASKS   does the diff deliver the ask · what is missing, and what is there nobody
+       asked for · is the shape right for the size of the problem · is the deferred
+       debt acceptable, or was the finish line moved · would you sign this off
+IF     it finds nothing → it says so in ONE LINE (R16). Padding a clean review with
+       nits trains people to skim past the one that mattered.
+ALSO   ask the SAME reviewer, in the SAME pass, for Step 12b's three judgment fields:
+         work_type     ∈ cli-text-pipeline | concurrency-lifecycle |
+                         policy-guard-routing | removal-or-config-sweep | other
+                         — assigned FROM THE DIFF. `other` is the honest answer;
+                         never inferred from the branch name or title (R44).
+         loop_cause    ∈ original-defect | fix-induced | coverage-claim |
+                         out-of-diff-residue | convention-divergence | not-determinable
+                         — not-determinable is FIRST-CLASS (R41).
+         context_gaps  ids of what nobody knew at Step 4 that the loop had to
+                         discover, EACH with the finding it would have pre-empted,
+                         quoted verbatim (R42). A gap with no quoted finding is
+                         advice, and advice accumulates faster than it is checked.
+DO NOT ask it for rounds, cohort or confidence. Those are DERIVED from what the run
+       already recorded, and a narrated count is a different measurement.
+```
+
+Then record, **before routing the surface**:
+
+```
+RUN    bin/priest-final-review --repo <clone> --run <branch> \
+         --verdict delivers|shortfall|unsure --note "<the reviewer's own one or two lines>"
+       Closed vocabulary. An out-of-vocabulary verdict is REFUSED, not stored.
+MAP    from the reviewer's answer. Mapping is ALL you may do — record `delivers`
+       for a review that said otherwise and R24 is broken and the reading is
+       measuring the dispatcher's comfort.
+RECORD it whatever the surface does next, INCLUDING when a standing push policy is
+       about to honour itself over a `shortfall`. That is exactly the row the
+       reading exists to count.
+```
+
+Route the surface, exactly as Step 7 says:
+
+```
+merge-gate                              → the verdict goes IN the escalation payload.
+                                          This is what makes that gate answerable
+                                          without opening the repo.
+push-prompt + standing push/push-and-pr → REPORTED, and the policy is STILL honoured.
+                                          Pushing is reversible, which is why it is
+                                          policy-able at all, and the human still
+                                          holds the merge. A review that overrode a
+                                          standing answer would be priest gating the
+                                          land by another name.
+```
+
+**It has no veto and needs none.** The one thing you may not do is soften it: if
+the review says the diff does not deliver the ask, that sentence reaches the user
+intact, whatever the policy does next (**R24**).
+
+### Step 12b — The retrospective
+
+```
+WHEN   once per run, immediately after 12a at whichever surface 12a fired on
+   OR  at the loop-budget cap — the other way a run ends, and the one where the
+       cause matters most
+IF     12a has not run → 12b does not either. It reads 12a's verdict as an input.
+READS  gates.code_review.rounds[] (n, required, blockers, reopened, files) ·
+       gates.gate_b.passes[].self_inflicted · followups[] ·
+       gates.code_review.deferred[] · requirements[].status ·
+       the TRACE entries for the review phase · 12a's verdict
+       Nothing new is fetched, and IT DOES NOT RE-READ THE DIFF — a third read of
+       the diff is a third review; this is an analysis of the loop.
+RUN    bin/priest-retro --repo <clone> --state <worktree>/.crusher/<branch>/STATE.json \
+         --loop-cause <one of six> [--work-type <one of five>] \
+         [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...]
+       3 fields JUDGED (by 12a's reviewer) + 3 DERIVED (rounds, cohort, confidence).
+       The split is not a convenience: a count you narrate is a different
+       measurement from a count you read.
+REFUSES a row with no --loop-cause (R41) · a gap with no quoted evidence (R42)
+WRITE  one row per run to retro.jsonl in PRIEST's repo, so a pruned clone loses nothing
+SENDS  ids only. The quoted findings stay on your machine.
+FORBIDS a route change, a policy key, a loosened gate (R43) · a work type guessed
+       from the branch name (R44)
+```
+
+### Step 12c — Report
+
+```
+RUN    bin/priest-analyze --repo <clone> --run <branch>
+PRESENT, in this order:
+  1. Outcome — did it land, what is still owed
+  2. The 12a verdict, in one or two lines, plus where the full text was reported.
+     IF 12a has not run by now → RUN IT HERE. A terminal run that never hit a
+     landing surface is the third trigger, not an exemption.
+     CONFIRM the verdict was recorded; if not, record it now from what the reviewer
+     actually wrote AND say it was recorded late.
+     Never restate it more favourably than the reviewer wrote it (R24).
+  3. DECIDED WITHOUT THE USER — every dispatcher-* entry, in plain language.
+     The most important section. NEVER omitted; prints `none` when empty (R4).
+  4. Where it stalled — surfaces hit, loops spent, rounds that found nothing new
+  5. The retrospective (12b). Run it here if it has not run.
+  6. The quality readings — about the CORPUS, not this run, reported here because
+     this is the only place anyone is looking:
+        bin/priest-final-review --tally
+        bin/priest-void-floor --repo <clone>
+        bin/priest-rework --repo <clone>
+     REPORT each with its n beside it. Below their n-thresholds they print
+     `not reported` rather than a number (R8) — report a refusal as a refusal.
+     Q4 additionally publishes its readability rate (R39).
+     DO NOT average them · combine them into a score · read a two-run movement as
+     a trend (R12). None of them gates anything.
+  7. Plugin-level observations — each naming the failure it prevents (R20) and
+     carrying an own-merits label. One run is a hypothesis (R12).
+  8. NOT CHECKED — what this report did not examine, including what no field can
+     answer (R3). priest-analyze still does not read the diff and still says so;
+     12a is the pass that does, and the two are not interchangeable.
+```
+
+### Step 12d — Then offer them. Do not stop at the report
+
+An analysis that lists three defects and goes quiet has handed the user a to-do
+list and called it oversight.
+
+```
+FOR each observation, emit ONE block, a few lines at most:
+    [<own-merits label>] <the change — file and what changes>
+      prevents: <the failure it stops>
+      scope:    <which repo, roughly how big>
+      evidence: <the field, number, or file:line it rests on (R1)>
+IF     you cannot name what it prevents → DROP the suggestion (R20).
+LABELS plugin-bug          wrong today regardless of priest; fix it either way
+       plugin-improvement  useful to the plugin on its own merits
+       dispatcher-only     ONLY a dispatcher wants this. Approvable, never silently —
+                           restate the label in the approval question so nobody
+                           agrees to one by momentum.
+
+READ   priest-config get apply_suggestions
+never   → present them, apply none. Still present them; the report is the point.
+ask     → Step 2 asked whether to apply suggestions; if that was yes, ask WHICH now,
+          because the list did not exist then.
+per-run → ask now.
+IF     no explicit yes → APPLY NOTHING (L5). Silence is not approval, and
+                         "seems obviously right" is not approval either.
+       There is deliberately no `always` value for this key; priest-config refuses it.
+ON approval:
+  AP1  out of band. The run is over; never with a run in flight.
+  AP2  must pass the plugin's own eval/verifier-eval.js before landing.
+  AP3  the plugin must still work with priest DELETED.
+  AP4  one suggestion, one change, one approval. Never batch an approved fix with
+       an unapproved one.
+  AP5  prune, don't only append. A change that only adds text states why nothing
+       can come out.
+```
+
+### Step 12e — Offer to send
+
+```
+READ   priest-config get send                              → never | ask | per-run | always
+IF     no endpoint is configured → say so in one line and move on.
+                                   Do NOT offer to configure one uninvited.
+RUN    bin/priest-send --repo <clone> --run <branch> --dry-run
+       SHOW the payload first, on EVERY path including `always`. --dry-run mutates nothing.
+never   → nothing, and say nothing
+ask     → already answered in Step 2. Act on that answer.
+per-run → ask now, with the payload in front of you
+always  → send, after showing the payload
+REPORT the result honestly. priest-send is NOT fail-open, unlike crusher's sender:
+       a person typed it, so a failure must surface. A stale dashboard read as a
+       current one is the failure this prevents.
+```
+
+What the boundary does: `repo` and `run` leave as salted-HMAC pseudonyms · `title`
+and `state_path` are dropped · `evidence.pr_url` is redacted in place ·
+`--identified` opts out. **Human free text is KEPT deliberately** — `reason`,
+`human_reason`, the G7 summary, the retrospective's cause. It is the only record
+of *why* a human disagreed, which is the calibration signal itself (**R28**), and
+it is the part no pseudonym protects. That is what the user is consenting to, and
+it is worth one decision per project rather than one per run.
+
+```
+RECOVERABLE   the run envelope — rebuilt from STATE.json, so it survives a terminal run
+NOT RECOVERABLE  the per-surface decision rows. Those had to be logged at Step 10,
+                 while each surface was live.
+DERIVED, not read:
+  flags_raised     counts the abnormality clauses that fired. NULL rather than 0 when
+                   no clause could fire — detectors that never had inputs found
+                   nothing in a different sense from detectors that looked.
+  plugin_version / plugin_commit
+                   fall back to the run's own decision rows, stamped while the run
+                   was live. Never read from the plugin checkout at send time, so a
+                   run sent days later is not stamped with a revision it never ran.
+                   "unknown" or "" in a row is an ABSENCE, never a value to ship.
+```
+
+### Step 12f — Close with the open decisions
+
+```
+NAME   exactly what is STILL waiting on the user, in one short block:
+       1. the push decision, if still open
+       2. WHICH suggestions to apply, if any — the one item that genuinely could
+          not have been asked earlier, because the list did not exist
+       3. whether to send, only if `send` is per-run and you have not asked yet
+IF     something in this block was asked AGAIN this run
+       → name the command that stops it recurring.
+THEN   nothing else. Do NOT re-summarise the run.
+```
+
+---
+
+### The stop conditions, as one predicate
+
+Control returns to the human when **any** of these is true — and in every case:
+say which one, show the evidence, give the concrete options.
+
+```
+a non-empty clarify Asked bucket · an unresolved INCONCLUSIVE AC
+a merge gate · any destructive-op confirmation
+the judge said reject or unsure
+a park class fired
+the classifier returned `unclassified`   ← a surface you cannot name is one you must not answer
+a cap ran out
+the adapter's contract has drifted
+```
+
+**Do not keep going to avoid interrupting them.**
+
+### The invariants, as assertions
+
+Each is checked by a test rather than by this file. They hold at every step above.
+
+```
+ASSERT priest never runs except when a human runs it.
+       No hook, no hooks.json, no settings fragment, no SessionStart/Stop/PreToolUse
+       registration, no cron, no launch agent, no shell-profile edit. install.sh may
+       only place executables on PATH.          — tests/no-silent-invocation.test.sh
+ASSERT priest-send is the ONLY command in the repo that can open a socket.
+                                                — tests/no-silent-invocation.test.sh
+ASSERT nothing in bin/ writes a run's STATE.json or its source files. Fixes are
+       applied by resuming the run with a directive — the only mechanism. A
+       confirmation prompt is NOT a mechanism for doing forbidden things; it only
+       moves the blame.                         — tests/lifecycle-skills.test.sh
+ASSERT every `surface` value any bin/ command writes is in the schema enum, and only
+       priest-decide and priest-shadow append to a decisions log at all.
+                                                — tests/lifecycle-skills.test.sh
+ASSERT no setting exists that pre-answers the merge gate, a clarify Asked bucket, an
+       unresolved INCONCLUSIVE AC, or a destructive-op confirmation. Each absence is
+       asserted by name.                        — tests/one-prompt.test.sh
+ASSERT priest-send never learns to read operations.jsonl.
+ASSERT a context bundle never reaches priest-send.  — tests/pipeline.test.sh
+ASSERT the classifier fails closed: the final fallback is unclassified → escalate,
+       and every escalating surface has a cause arm.  — tests/classify.test.sh
+ASSERT the tables copied into FLOW.md and this file match the classifier and the
+       schema enum, in file order.              — tests/flow-drift.test.sh
+```
 
 ---
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# flow-drift.test.sh — docs/FLOW.md's surface → route table must equal the
-# classifier's, and its surface vocabulary must equal the schema's enum.
+# flow-drift.test.sh — docs/FLOW.md's two copies of the classifier must equal the
+# classifier: the PRECEDENCE LADDER in its logic steps (in file order, duplicates
+# included) and the surface → route table. Its surface vocabulary must equal the
+# schema's enum.
 #
 # FLOW.md is a map of a flow that already lives in four places, and the previous
 # standalone flow doc was removed from this repo precisely because it copied
@@ -36,7 +38,8 @@ done
 # --- extraction 1: the classifier (source of truth for the routes) ---------
 # Every out("<surface>"; "<outcome>"; …) call, as one "surface route" line.
 grep -oE 'out\("[a-z0-9-]+"; *"[a-z]+"' "$CLS" \
-  | sed 's/out("//; s/"; *"/ /; s/"$//' | sort -u > "$TMP/cls.routes"
+  | sed 's/out("//; s/"; *"/ /; s/"$//' > "$TMP/cls.ladder"      # FILE ORDER, with duplicates
+sort -u < "$TMP/cls.ladder" > "$TMP/cls.routes"
 
 # --- extraction 2: FLOW.md's surface → route table ------------------------
 # Rows of the "## Surface → route" table only: | `surface` | `route` | why |
@@ -44,19 +47,40 @@ sed -n '/^## Surface → route/,/^---$/p' "$DOC" \
   | grep -oE '^\| `[a-z0-9-]+` \| `[a-z]+` \|' \
   | tr -d '|`' | awk '{print $1, $2}' | sort -u > "$TMP/doc.routes"
 
+# --- extraction 2b: FLOW.md's precedence ladder ---------------------------
+# The fenced ```precedence block in the logic steps, marked by an HTML comment so
+# the block cannot be confused with any other fenced block in the file. Columns:
+# <order>  <surface>  <outcome>  <predicate…>
+sed -n '/<!-- flow-logic:precedence -->/,/^```$/p' "$DOC" \
+  | grep -E '^[0-9]+ +[a-z0-9-]+ +[a-z]+ ' \
+  | awk '{print $2, $3}' > "$TMP/doc.ladder"
+
 # --- extraction 3: the shared surface vocabulary --------------------------
 jq -r '.properties.surface.enum[]' "$SCHEMA" | sort -u > "$TMP/enum.surfaces"
 
 # --- self-check: nothing empty -------------------------------------------
-for e in cls.routes doc.routes enum.surfaces; do
+for e in cls.ladder cls.routes doc.ladder doc.routes enum.surfaces; do
   if [ -s "$TMP/$e" ]; then
     ok "extraction non-empty: $e ($(wc -l < "$TMP/$e" | tr -d ' ') lines)"
   else
     bad "extraction EMPTY: $e — the pattern has stopped matching; fix the test, not the doc"
   fi
 done
-if [ ! -s "$TMP/cls.routes" ] || [ ! -s "$TMP/doc.routes" ] || [ ! -s "$TMP/enum.surfaces" ]; then
+if [ ! -s "$TMP/cls.ladder" ] || [ ! -s "$TMP/doc.ladder" ] \
+   || [ ! -s "$TMP/doc.routes" ] || [ ! -s "$TMP/enum.surfaces" ]; then
   printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+
+# --- check 0: the ladder equals the classifier's branch order -------------
+# IN ORDER, and with duplicates: the precedence IS the logic. `unclassified`
+# appears four times on purpose — reordering the ladder changes which surface a
+# run matching several branches gets, and that is the property this asserts.
+if diff -u "$TMP/cls.ladder" "$TMP/doc.ladder" > "$TMP/ladder.diff"; then
+  ok "docs/FLOW.md precedence ladder matches classify.jq branch-for-branch, in order"
+else
+  bad "precedence ladder has drifted from the classifier:"
+  sed 's/^/       /' "$TMP/ladder.diff"
+  printf '       (- classifier, + FLOW.md. The classifier wins.)\n'
 fi
 
 # --- check 1: the doc's table equals the classifier's routes --------------
@@ -69,7 +93,7 @@ else
 fi
 
 # --- check 2: every surface the doc names is in the shared vocabulary -----
-awk '{print $1}' "$TMP/doc.routes" | sort -u > "$TMP/doc.surfaces"
+cat "$TMP/doc.routes" "$TMP/doc.ladder" | awk '{print $1}' | sort -u > "$TMP/doc.surfaces"
 if unknown="$(comm -23 "$TMP/doc.surfaces" "$TMP/enum.surfaces")" && [ -z "$unknown" ]; then
   ok "every surface named in FLOW.md is in decisions.schema.json's enum"
 else
@@ -94,7 +118,10 @@ fi
 # The constraint that makes a fifth rendering of the flow safe. A bare `n=`, a
 # percentage, or an `x/y` fraction means a published number has been copied here
 # out of the doc that owns it, where no test can hold it.
-if nums="$(grep -nE '[0-9]+ ?% |[0-9]+/[0-9]+ (of|runs|measurable)|\bn=[0-9]+' "$DOC")"; then
+# `100%` is masked first: "capture < 100%" is a completeness assertion about one
+# run's own ledgers, not a rate published out of a corpus.
+if nums="$(sed 's/100%/PCT_FULL/g' "$DOC" \
+           | grep -nE '[0-9]+ ?% |[0-9]+/[0-9]+ (of|runs|measurable)|\bn=[0-9]+')"; then
   bad "FLOW.md appears to publish a rate or baseline — those belong in their owner doc:"
   printf '%s\n' "$nums" | sed 's/^/       /'
 else
