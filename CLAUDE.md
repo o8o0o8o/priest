@@ -42,7 +42,7 @@ Adding plugin-specific knowledge to `skills/`, `lib/`, or `bin/` is the design s
 
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
-3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R26 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **R29–R40 are not here** — they belong to `USE-CASES.md`, which the numbering deliberately leaves room for.
+3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
 4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — the quality constraint, and **the one doc whose definitions the code cites by section number**. §2.1 what is forbidden as a quality measure (`actuals.tokens_*` among them), §2.2 the four signals that survive and Q1's rework separator, §3 the control group, §5.5 the cohort as `type × domain × tier × risk-band`. `bin/priest-estimator`, `bin/priest-rework` and their tests quote these sections in their own output — change a definition here and you have changed what those commands claim.
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
 6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4). Steps are gated on evidence, not on the previous step existing.
@@ -67,6 +67,32 @@ Read it when a detector's silence needs to be told apart from a clean run.
 `docs/RETROSPECTIVE.md` is the evidence base the rules cite (§4's 423 parked entries with 0 reads is why R45 and `priest-prior-art` exist). Read it when a rule's justification matters, not before.
 
 [`docs/COST.md`](docs/COST.md) is read on demand too, and is a **reading rather than a rule** — where a run's time and tokens went, and which of that was avoidable. Its own first section forbids using it as a quality signal: `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` for that, and cost is not value. Read it when the question is *what to spend less on*, never when the question is *whether the work was good*. Its load-bearing finding is that subagent spend (≈911k tokens over 14 spawns on the run that produced it) is larger than the main loop's own figure and appears in no `actuals` field, so counting only `actuals` reads a run as cheaper than it was.
+
+Five documents are **not** in any list above and are reachable only from here.
+They are excluded from session-start loading on purpose, but the exclusion was
+turning into invisibility:
+
+- [`docs/PIPELINE.md`](docs/PIPELINE.md) — the stage-vs-adapter split. Read it
+  before adding anything to `adapters/`, because which of the two contracts a
+  thing owes is the decision that is expensive to get wrong.
+- [`docs/LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) (the build order and exit
+  criteria) and [`docs/LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) (paths, formats,
+  algorithms, failure policy) — the findings ledger. Steps 0–2 are done and
+  marked; `bin/priest-harvest` is the code. Read the PLAN for *what is next*,
+  the SPEC only when building it.
+- [`docs/findings-ledger.html`](docs/findings-ledger.html) — the reasoning and
+  the evidence behind those two. Corpus measured 2026-08-21 over 60 `STATE.json`
+  files across 12 repositories. Read it when a ledger decision needs its *why*.
+- [`docs/HANDOFF.md`](docs/HANDOFF.md) — the `handoff.jsonl` row shape. **Specified,
+  not yet produced**: three readers, no writer. Its own Status section says so.
+- [`docs/RESEARCH.md`](docs/RESEARCH.md) — the prior art, each finding named with
+  the doc it shaped.
+
+There is no fourth rendering of the phase flow, and there should not be. The
+phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
+rules in `RULES.md`, the baselines in `USE-CASES.md`. A standalone workflow
+diagram was tried and removed: it restated all four, which put a second copy of
+every published rate somewhere no test could hold it.
 
 Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/state-schema.md` are the authority for anything CONTRACT.md summarizes — when they disagree, the plugin wins and CONTRACT.md is stale.
 
@@ -227,7 +253,7 @@ Two envelope fields exist because the alternative was a silent null:
   ran, so that is deliberately not done — and `"unknown"` or an empty string in a
   row is an absence, never a value to ship.
 
-When adding a surface class: add it to `lib/classify.jq`, to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
+When adding a surface class: add it to the adapter's classifier (`adapters/<name>/classify.jq` — `adapters/crusher/classify.jq` for adapter #1; it is **not** in `lib/`, and putting it there is the design smell above), to the `surface` enum in `lib/schema/decisions.schema.json`, and to `tests/classify.test.sh` **in both directions** — one fixture that matches it and one near-miss that must not. The near-miss is the test that matters.
 
 ## Invariants — these are not preferences
 

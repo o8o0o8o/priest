@@ -2,7 +2,23 @@
 
 Every stage in the priest pipeline (lurker → ripper → crusher) passes control and artifacts to the next via a **handoff envelope**. This document specifies what travels between stages, how readability is attested, and what metrics are tracked.
 
-**Load-bearing:** This spec is the source of truth for `handoff.jsonl` row shapes and stage-transition data. When building `priest:census`, `priest:sustain`, `priest:inquest`, and other skills, read from this spec, not from empirical observation.
+**Status — specified, not yet produced.** `handoff.jsonl` has three *readers*
+(`bin/priest-census`, `bin/priest-inquest`, `bin/priest-purge`) and **no writer**:
+nothing in `bin/` appends a row. Every reader treats the file's absence as a skip
+rather than as an empty corpus, which is the right behaviour under **R9**/**R11** —
+an absence is not a zero — but it means no reading below has ever run against real
+data. The producer is the missing piece: `skills/priest/SKILL.md` must append one
+row per stage transition, validated against `lib/schema/handoff.schema.json`, before
+any number here means anything.
+
+**Load-bearing for row shape.** While that is true, this spec is still the source of
+truth for what a row must contain — the readers and `lib/schema/handoff.schema.json`
+were written from it, and `tests/handoff.test.sh` holds them to it. Build the writer
+from this spec, not from empirical observation, because there is no empirical
+observation to build from.
+
+Note on naming: `census`, `sustain`, `inquest` and `purge` are `bin/priest-*`
+commands, not skills. `skills/` holds exactly three — `priest`, `lurker`, `ripper`.
 
 ---
 
@@ -181,11 +197,11 @@ When `readable: false`:
 | Schema version mismatch | Retry artifact production at newer schema | Source stage (or via `priest:amend` if data is recoverable) |
 | Invalid JSON | Re-run source stage | Source stage |
 | Missing required fields | Re-run source stage | Source stage |
-| Artifact not found at `artifact_ref` | Investigate orphaned artifact | Operator (review logs) or `priest:inquest` |
+| Artifact not found at `artifact_ref` | Investigate orphaned artifact | Operator (review logs) or `bin/priest-inquest` |
 | Parse error in target stage | Check target-stage readability function | Target stage engineer |
 
 **Inquest detection:**
-- `priest:inquest` reads every handoff row and validates that:
+- `bin/priest-inquest` reads every handoff row and validates that:
   - `readable: true` for all rows in a run's chain
   - `artifact_ref` points to an existing, readable file
   - Source/target stage match a valid transition
@@ -205,7 +221,7 @@ When `readable: false`:
 | `cost_tokens_breakdown.cache_read` | When cache reads occurred | No cache, or unmeasured |
 | `cost_tokens_breakdown.output` | When output tokens are distinct from input | Unmeasured |
 
-**Census (`priest:census`) uses:**
+**Census (`bin/priest-census`) uses:**
 ```
 total_tokens = SUM(handoff[*].cost_tokens where cost_tokens != null)
 total_wall_clock = SUM(handoff[*].cost_wall_clock_seconds where cost_wall_clock_seconds != null)
@@ -326,9 +342,10 @@ done
 
 ## 8. Future Extensions
 
-These are **not** in scope for Action Point 1, but are called out for reference:
+Out of scope until the writer above exists — a second store is not worth
+specifying while the first one has no producer:
 
-- **Stage logs** (Action Point 8) — append rows to `stage-logs.jsonl` (one per log entry per stage)
-- **Artifact lifecycle** (Action Point 9) — registry in `artifacts/MANIFEST.jsonl` (tracks creation, reads, archival)
+- **Stage logs** — append rows to `stage-logs.jsonl` (one per log entry per stage)
+- **Artifact lifecycle** — registry in `artifacts/MANIFEST.jsonl` (tracks creation, reads, archival)
 - **Handoff timeline** — visualization tool reading this file to detect bottlenecks
 

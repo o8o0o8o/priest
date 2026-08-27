@@ -135,7 +135,7 @@ else
       (.by_surface | map("  \(.key): \(.count)") | join("\n")) + "\n\n" +
       "COSTS\n" +
       ("-" * 60) + "\n" +
-      "  (No handoff.jsonl; run Action Point 1 to collect cost data)\n"
+      "  (No handoff.jsonl; nothing writes it yet — see docs/HANDOFF.md, Status)\n"
     '
   fi
 fi

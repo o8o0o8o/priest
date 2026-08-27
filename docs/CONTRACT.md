@@ -174,7 +174,7 @@ latest verdict per ac == "inconclusive"  AND  its requirement is not "dropped"
 
 Corroborating (never a substitute): the gate the AC is bound to stays `false` while it is unresolved — `gates.self_verify.passed` cannot be `true` with a non-`pass` self-verify AC, and `gates.gate_a.passed` stays `false` until the floor resolves it (`phase-3-gates.md:52,76`). There is no "deferred-but-passing" state.
 
-**This entry exists because getting it wrong is silent.** The first implementation of `lib/classify.jq` read `checks[].result == "inconclusive"` — a value the plugin never writes there — so the hard stop had no working detector. It failed *closed*, escalating as `unclassified`, so no invariant broke; but the class never reached the log, which puts a hole in the very per-class agreement rate that gates promotion. `bin/priest-contract-drift` now pins the real mechanism.
+**This entry exists because getting it wrong is silent.** The first implementation of the classifier (then at `lib/classify.jq`; now per-adapter at `adapters/crusher/classify.jq`) read `checks[].result == "inconclusive"` — a value the plugin never writes there — so the hard stop had no working detector. It failed *closed*, escalating as `unclassified`, so no invariant broke; but the class never reached the log, which puts a hole in the very per-class agreement rate that gates promotion. `bin/priest-contract-drift` now pins the real mechanism.
 
 ### `requirements[]` — the requirement ledger
 

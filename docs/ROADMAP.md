@@ -19,10 +19,11 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 **Built:** a poller over `.crusher/<branch>/STATE.json` across a target clone (shells out to `crusher-plugin/hooks/crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
 
 ```
-lib/classify.jq       the classifier — pure, fails closed to escalate
-bin/priest-shadow     poll, classify, log, act on nothing
-bin/priest-label      record the human's answer as the label
-tests/run-all.sh      58 tests + the contract drift check
+adapters/crusher/classify.jq   the classifier — pure, fails closed to escalate
+                               (per-adapter, never lib/ — see PIPELINE.md)
+bin/priest-shadow              poll, classify, log, act on nothing
+bin/priest-label               record the human's answer as the label
+tests/run-all.sh               every suite + the contract drift check
 ```
 
 Two things learned in the building that were not in the design:
@@ -204,11 +205,11 @@ the instrument, not the corpus — but A4 waits on runs actually being driven, a
 
 All deterministic, all reversible, no LLM in the path. Plus `flock`, `timeout`, resume cap, cost cap.
 
-**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
+**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `adapters/crusher/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
 
 Reviving it as an acting class needs a structured mid-loop signal that does not exist today, and Rule 0 forbids asking the plugin for one.
 
-The classifier already emits all five. What Step 2 adds is the **caps**, which shadow mode deliberately does not apply: "≤2", "×1", "≤1 then park" are counted across invocations, so they need `decisions.jsonl` as state, not just as a log. `lib/classify.jq` emits the class default and says so.
+The classifier already emits all five. What Step 2 adds is the **caps**, which shadow mode deliberately does not apply: "≤2", "×1", "≤1 then park" are counted across invocations, so they need `decisions.jsonl` as state, not just as a log. `adapters/crusher/classify.jq` emits the class default and says so.
 
 Two corrections to carry in from Step 1:
 

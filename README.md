@@ -79,10 +79,28 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 
 | File | What's in it |
 |---|---|
-| [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `crusher-plugin` interface: state fields, yield points, surface classes, artifacts. |
+| [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `crusher-plugin` interface: state fields, yield points, surface classes, artifacts. **Load-bearing.** |
+| [`docs/GOALS.md`](docs/GOALS.md) | What `priest` is for: guarantees, detectors, limits, the final review. |
+| [`docs/RULES.md`](docs/RULES.md) | How it behaves — R1–R28 and R41+, each one checkable, several test-enforced. |
+| [`docs/USE-CASES.md`](docs/USE-CASES.md) | The quality constraint: what may not be used as a quality measure, and the four signals that survive. Cited by section number from the code. |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The dispatcher loop, the decision function, the escalation ladder, calibration. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Build order. Each step gated on evidence from the previous one. |
+| [`docs/PIPELINE.md`](docs/PIPELINE.md) | Stages vs adapters — two contracts, and why a stage has no gates. |
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | The prior art the design rests on, with the findings that shaped it. |
+
+Read on demand, never at session start — each carries the evidence that produced
+each entry, and drops entries that stop matching:
+
+| File | What's in it |
+|---|---|
+| [`docs/PROCESS-RULES.md`](docs/PROCESS-RULES.md) | Cross-repo process rules, keyed to a phase or a round. Shareable with anyone. |
+| [`docs/PITFALLS.md`](docs/PITFALLS.md) | Tool and language traps, each with a runnable reproducer. Shareable with anyone. |
+| [`docs/LESSONS.md`](docs/LESSONS.md) | Rules keyed to a path in a specific repo. Project-local. |
+| [`docs/BLIND-SPOTS.md`](docs/BLIND-SPOTS.md) | Fields the classifier routes on that some runs write unreadably — each with its readability rate, its n, and the reproducing command. |
+| [`docs/RETROSPECTIVE.md`](docs/RETROSPECTIVE.md) | The evidence base the rules cite. |
+| [`docs/COST.md`](docs/COST.md) | Where a run's time and tokens went. A reading, not a rule — and explicitly not a quality signal. |
+| [`docs/LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`docs/LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) · [`docs/findings-ledger.html`](docs/findings-ledger.html) | The findings ledger — the order, the implementation detail, and the evidence. Steps 0–2 built. |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | The `handoff.jsonl` row shape. Specified, not yet produced — three readers, no writer. |
 
 ## Code
 
@@ -94,7 +112,21 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 | `bin/priest-decide` | Record a decision **at** the gate, before the run is resumed — with the verdict and a snapshot of the inputs. |
 | `bin/priest-label` | Record what the human actually did, **blind**. The label is the other half of shadow mode. |
 | `bin/priest-contract-drift` | Checks the plugin pin, the enumerator's fields, the tier caps, and the fields the classifier routes on. `--scan <clone>` adds the half that matters: the same claims against real run rows, which is the only way to catch a field priest reads and nothing writes. |
-| `lib/schema/decisions.schema.json` | The `decisions.jsonl` row, pinned and versioned. |
+| `bin/priest-analyze` | One run's reading, including the capture reading (H0) — whether each decision reached both ledgers. Never reads the diff, and says so. |
+| `bin/priest-estimator` | How well each run's own cost estimate predicted its own cost. Self-supervised — the label is the run's `actuals`. |
+| `bin/priest-rework` | **Q1** — did a later change modify the lines a run added. Content-addressed via blame of the parent. |
+| `bin/priest-final-review` | **Q3** — records and tallies the G7 verdict. Closed vocabulary; an out-of-vocabulary verdict is refused, not stored. |
+| `bin/priest-void-floor` | **Q4** — the runs whose gates could not have failed. Asserts its own population sums. |
+| `bin/priest-prior-art` | What earlier runs already parked about the files you are about to touch. Reaches a run through Phase 1 or through you, never through handover (R45). |
+| `bin/priest-retro` | The 2i retrospective — one row per run in `retro.jsonl`. Refuses a row with no cause (R41). |
+| `bin/priest-harvest` | The findings-ledger harvest (LEDGER-PLAN Step 2). |
+| `bin/priest-send` | Telemetry. A command, never a hook. Off unless configured — no default endpoint, no bundled token, because the rows are identified. |
+| `bin/priest-decompose` | Validates a `ripper` decomposition. Ships no `--approve` flag on purpose. |
+| `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
+| `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` · `bin/priest-reconcile` · `bin/priest-withhold` · `bin/priest-amend` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which nothing writes yet — see `docs/HANDOFF.md`. |
+| `bin/priest-policy` · `bin/priest-plan-summary` | The routing policy as data, and the plan-gate summary priest judges. |
+| `bin/priest-update` · `bin/priest-check-version` · `bin/priest-release` | Install-side version management. |
+| `lib/schema/*.json` | The row shapes, pinned and versioned — `decisions`, `retro`, `final-review`, `handoff`, `context-bundle`, `decomposition`. |
 
 ## The one-line summary
 
