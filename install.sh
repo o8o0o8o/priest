@@ -32,7 +32,7 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMDS=(priest-shadow priest-decide priest-pending priest-analyze priest-estimator priest-rework priest-prior-art priest-retro priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release priest-context priest-decompose)
+CMDS=(priest-shadow priest-progress priest-decide priest-pending priest-analyze priest-estimator priest-rework priest-prior-art priest-retro priest-policy priest-label priest-send priest-contract-drift priest-check-version priest-update priest-release priest-context priest-decompose)
 # SKILLS are the user-typed entry points. `priest` is the dispatcher; `lurker` and
 # `ripper` are the two optional pipeline stages (docs/PIPELINE.md). Linking a skill
 # does NOT make it ambient — a skill runs only when a human types its name, which

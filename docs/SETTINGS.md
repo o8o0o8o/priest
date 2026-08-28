@@ -63,7 +63,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
 | `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `(root)/.claude/sources-manifest.json` | The source-routing manifest. |
-| `crash_stale_sec` | _free-form_ | `600` | Seconds of silence before an auto-continue run reads as crashed rather than in flight. Also reads `$PRIEST_STALE_SEC`. |
+| `crash_stale_sec` | _free-form_ | `600` | Two uses, one threshold. Seconds of silence before an auto-continue run reads as crashed rather than in flight (`priest-shadow`); and how far the run clock may lag the state file before `priest-progress` stops believing it and withholds the elapsed bar. Tuning it for one moves the other. Also reads `$PRIEST_STALE_SEC`. |
 | `n_floor` | _free-form_ | `5` | Minimum sample size before priest-estimator reports a rate. |
 | `rework_max_files` | _free-form_ | `60` | Cap on files inspected per run by priest-rework. |
 | `version_cache` | _free-form_ | `(claude)/priest/version-check` | The 24h version-check throttle cache. |

@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+# priest-progress — where every run on a clone currently stands.
+#
+# THE GAP THIS CLOSES. `priest-pending` answers "is a human blocked?" and
+# `priest-analyze` answers "how did that run go?". Neither answers the question
+# somebody watching a live run actually has: where is it now, and is it still
+# moving. This is that reading.
+#
+# READ-ONLY, and more strictly than priest-shadow: it writes no decision log, no
+# operations log, and nothing at all inside a run — not even the run clock, which
+# the plugin's own readers stamp before they read. Checking on progress must not
+# add rows to the calibration corpus, or the corpus counts how often you looked;
+# that is the same stance bin/priest-pending takes and for the same reason.
+#
+# NOT STAMPING THE CLOCK HAS A CONSEQUENCE WORTH STATING. The sidecar's
+# `updated_at` advances only when a turn ends, so what this command can compute
+# is a LOWER BOUND on elapsed time, never the elapsed time. The output says
+# "at least" for that reason, and it is not hedging.
+#
+# Usage:
+#   priest-progress --repo <clone>     clone to read; repeatable; defaults to $PWD
+#   priest-progress --line             one line per run, for a loop to print
+#   priest-progress --json             the rows, machine-readable
+#   priest-progress --adapter <name>   which adapters/<name>/progress.jq to render with
+#   priest-progress --stale-sec <n>    how far the run clock may lag the state file
+#                                      before it stops being believed
+#
+# WHAT THE BAR IS AND IS NOT. It is elapsed against the run's own
+# `estimate.duration_min`, and it does NOT stop at 100% — a run at three times
+# its estimate is the most useful thing this display can tell you, and a bar that
+# fills up and stops says the opposite. When the clock cannot be believed the bar
+# is WITHHELD with a named reason, never drawn at 0%: an empty bar is a claim
+# that no time has passed, which is a different statement from "I could not tell".
+#
+# CALIBRATION-BEGIN
+# The bar is elapsed against the run's own estimate, and elapsed is a lower
+# bound: the run clock advances only when a turn ends, and this command will
+# not stamp it. An estimate is a guess a run made about itself before it
+# started — over it is not worse, only longer than predicted.
+# CALIBRATION-END
+#
+# That span is marked because it has exactly one source. `--help` prints it as
+# part of this header; block mode prints the same bytes by rendering the span
+# alone. Keeping the text in two places would recreate, in the caveat itself,
+# the two-copies defect this command was changed to remove.
+#
+# Exit: 0 always, on every reporting path. This is a report, not a gate — an
+#       unreadable run is a row that says so, not a failure.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+ADAPTER="$(priest_setting adapter crusher)"
+STALE_SEC="$(priest_setting crash_stale_sec 600)"
+MODE=block
+TARGETS=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --line|--tick) MODE=line ;;
+    --json)        MODE=json ;;
+    --adapter)   shift; ADAPTER="${1:-}"; [ -n "$ADAPTER" ] || priest_die "--adapter needs a name" ;;
+    --stale-sec) shift; STALE_SEC="${1:-}"
+                 case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
+    --repo)      shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
+                 [ -d "$1" ] || priest_die "--repo is not a directory: $1"
+                 TARGETS+=( "$( cd "$1" && pwd )" ) ;;
+    # The two CALIBRATION- markers are extraction sentinels for the block-mode
+    # renderer, not prose. Block mode drops them with `1d;$d`; --help renders the
+    # whole header, so it has to drop them by name or they reach the reader.
+    -h|--help)   sed -n '2,48p' "$0" | grep -v '^# CALIBRATION-' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)           priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
+
+# The adapter owns every crusher-shaped fact below this line: the phase ladder and
+# its order, the gate paths, the run-clock field names. Nothing in this file knows
+# any of them, which is what makes `--adapter` a real seam rather than a parameter
+# nobody can use.
+ADAPTER_DEFS=(progress_row progress_ladder progress_evaluable progress_clock_file)
+ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" progress "${ADAPTER_DEFS[@]}")" || case $? in
+  1) priest_die "no adapter '$ADAPTER' — expected adapters/$ADAPTER/" ;;
+  2) priest_die "adapters/$ADAPTER/progress.jq is missing — this adapter cannot render progress" ;;
+  3) priest_die "adapters/$ADAPTER/progress.jq does not load, or is missing a definition this command calls — run: jq -n -L adapters/$ADAPTER/ 'include \"progress\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+esac
+
+# `null`, never 0, when neither stat form answers. 0 is epoch 1970, which is a
+# perfectly plausible timestamp — and a plausible timestamp is worse than none,
+# because every freshness comparison downstream would quietly succeed against it
+# and render a stale bar as a confident one. An unknown mtime is an absence and
+# has to travel as one.
+file_mtime() {
+  stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || printf 'null'
+}
+
+# Asked once, because the file has to be read before the adapter can be handed
+# anything. Which sidecar holds a run's clock is the plugin's fact, not this
+# file's.
+CLOCK_FILE="$(jq -n -r -L "$ADAPTER_DIR" 'include "progress"; progress_clock_file' 2>/dev/null)"
+[ -n "$CLOCK_FILE" ] || CLOCK_FILE=""
+
+# One row per run, in the enumerator's own order. That order is most-recent-first
+# by last activity (CONTRACT §1), and it is PRESERVED rather than re-sorted, so
+# two renders of an unchanged clone are byte-identical.
+RUNS="$(
+  for t in "${TARGETS[@]}"; do
+    priest_enumerate_runs "$t" | jq -c --arg repo "$t" '[ .[] | . + {priest_repo: $repo} ]' 2>/dev/null
+  done | jq -s -c 'add // []'
+)"
+[ -n "$RUNS" ] || RUNS='[]'
+
+ROWS='[]'
+while IFS=$'\037' read -r state_path branch repo; do
+  [ -n "${state_path:-}" ] || continue
+
+  clock='null'
+  # A malformed sidecar is the same as an absent one. It is a hook's scratch file,
+  # not a contract, and a half-written clock must never become a confident number.
+  if [ -n "$CLOCK_FILE" ]; then
+    clock_path="$(dirname "$state_path")/$CLOCK_FILE"
+    if [ -f "$clock_path" ] && jq empty "$clock_path" >/dev/null 2>&1; then
+      clock="$(cat "$clock_path")"
+    fi
+  fi
+
+  # Unreadable is a row, never a dropped run and never a crash. A run missing from
+  # the board reads as "no such run", which is the one thing it is not.
+  if [ ! -f "$state_path" ] || ! jq empty "$state_path" >/dev/null 2>&1; then
+    row="$(jq -n -c --arg b "$branch" --arg r "$repo" --arg sp "$state_path" \
+      '{readable:false, unreadable_reason:"state file missing or not valid JSON",
+        branch:$b, repo:$r, state_path:$sp}')"
+  else
+    row="$(jq -c -L "$ADAPTER_DIR" \
+             --argjson clk "$clock" \
+             --argjson mtime "$(file_mtime "$state_path")" \
+             --argjson stale "$STALE_SEC" \
+             --arg b "$branch" --arg r "$repo" --arg sp "$state_path" \
+             'include "progress";
+              { state: ., clock: $clk, mtime: $mtime, stale_sec: $stale } as $in
+              | if ($in | progress_evaluable)
+                then ($in | progress_row) + {repo:$r, state_path:$sp}
+                     | .branch = (.branch // $b)
+                else {readable:false, unreadable_reason:"state has no phase and no gates — not placeable on a ladder",
+                      branch:$b, repo:$r, state_path:$sp}
+                end' "$state_path" 2>/dev/null)"
+    [ -n "$row" ] || row="$(jq -n -c --arg b "$branch" --arg r "$repo" --arg sp "$state_path" \
+      '{readable:false, unreadable_reason:"adapter could not render this state",
+        branch:$b, repo:$r, state_path:$sp}')"
+  fi
+
+  # ONE sanitising step, applied to every row after it is built and before it can
+  # be rendered — whichever of the three branches above produced it.
+  #
+  # This placement is the fix, not the character class. The class has been right
+  # since it became [\p{Cc}\p{Zl}\p{Zp}]; what kept failing was WHERE the clean
+  # ran. Cleaning inside the adapter call covered the fields that call could see,
+  # and then `.branch = (.branch // $b)` assigned an uncleaned fallback after it,
+  # while the two unreadable-row shapes were never cleaned at all. Each fix closed
+  # the route the last finding used and left another route to the same field.
+  #
+  # A row that has not passed through here cannot reach a renderer, because there
+  # is nowhere else for one to be added to ROWS. That is a property of the control
+  # flow rather than of anyone remembering, which is what the previous three
+  # attempts were relying on.
+  #
+  # The class is the LINE-TERMINATOR set, not "control characters". `\p{Cc}` reads
+  # as though it covers everything and does not: U+2028 and U+2029 are categories
+  # Zl and Zp, and JavaScript and Python both split lines on them.
+  #
+  # `state_path` is cleaned HERE and nowhere earlier: the raw value is what opens
+  # the file, so sanitising it at the read loop would break a path that legitimately
+  # contains one of these bytes. It is display-bound only by the time it reaches
+  # this point.
+  row="$(printf '%s' "$row" | jq -c 'walk(if type == "string" then gsub("[\\p{Cc}\\p{Zl}\\p{Zp}]"; " ") else . end)')"
+
+  ROWS="$(printf '%s\n%s' "$ROWS" "$row" | jq -s -c '.[0] + [.[1]]')"
+done < <(printf '%s' "$RUNS" | jq -r '
+  .[] | [ (.state_path // ""), (.branch // "unknown"), (.priest_repo // "") ]
+  | map(gsub("[\r\n]"; " ")) | join("")')
+
+if [ "$MODE" = json ]; then
+  printf '%s\n' "$ROWS" | jq .
+  exit 0
+fi
+
+N="$(printf '%s' "$ROWS" | jq 'length')"
+if [ "$N" -eq 0 ]; then
+  printf 'no runs found. (--repo must name the clone the runs live on)\n'
+  exit 0
+fi
+
+# ── renderers ────────────────────────────────────────────────────────────────
+# Both read the SAME row. A tick that computed its own numbers would be a second
+# implementation of every judgement the adapter just made.
+render_ladder() { # row json
+  printf '%s' "$1" | jq -r '
+    (.phase // "") as $p
+    | [ .ladder[] | if . == $p then "[" + (. | ascii_upcase) + "]" else . end ]
+    | join("  ")'
+}
+
+# Every loop the adapter declared, rendered by its own label. Nothing here names
+# a loop, so an adapter with one loop or five renders without an edit.
+render_loops() { # row json
+  printf '%s' "$1" | jq -r '
+    .loops[]? |
+    (if .state == "counted" then
+       "\(.n) \(if .n == 1 then .unit_one else .unit_many end)"
+       + (if .budget != null then " of \(.budget) acked" else "" end)
+       + (if .last != null then
+            " · last: " + ([ (.last.scope // empty), "\(.last.blockers // 0) blockers",
+                             "\(.last.reopened // 0) reopened" ] | join(", "))
+          else "" end)
+       + (if .stop_signal != null then " · \(.stop_signal)" else "" end)
+     elif .state == "not-yet-run"  then "not yet run"
+     elif .state == "not-recorded" then "none recorded — the run is already past this phase"
+     else "not readable" end) as $body
+    | "  " + (.label + "        ")[0:8] + " " + $body'
+}
+
+render_bar() { # row json
+  printf '%s' "$1" | jq -r '
+    def cells($pct; $w):
+      ((($pct / 100) * $w) | floor) as $f
+      | ([$f, $w] | min) as $k
+      | ("█" * $k) + ("░" * ($w - $k)) + (if $pct > 100 then " ▸" else "" end);
+    def reason:
+      { "no-clock":               "no run clock — this run predates the clock, or never ended a turn",
+        "clock-behind-state":     "the run clock has not refreshed since the state file was written",
+        "clock-from-another-run": "the run clock belongs to an earlier run in this branch folder",
+        "negative-span":          "the run clock spans backwards",
+        "freshness-unknown":      "the state file'"'"'s own timestamp could not be read, so the clock could not be checked",
+        "no-estimate":            "the run recorded no duration estimate" }[.bar.withheld_reason] // "not measurable";
+    if .bar.state == "shown"
+    then "  \(cells(.bar.pct; 24))  \(.bar.pct)%   at least \(.elapsed_min)m elapsed of a \(.estimate_min)m estimate"
+    else "  \("░" * 24)  bar withheld — \(reason)" end'
+}
+
+if [ "$MODE" = line ]; then
+  printf '%s' "$ROWS" | jq -r '
+    .[] |
+    if .readable == false then
+      "  \(.branch)  ·  UNREADABLE — \(.unreadable_reason)"
+    else
+      "  \(.branch)  ·  \(.phase // "phase not recorded") \(if .position then "\(.position)/\(.total)" else "?/\(.total)" end)"
+      + "  ·  " + ([ .loops[]? | "\(.label) \(if .state == "counted" then "\(.n)" else "–" end)" ] | join(", "))
+      + "  ·  \(if .bar.state == "shown" then "\(.bar.pct)% of estimate" else "bar withheld" end)"
+      + "  ·  \(.status)"
+    end'
+else
+  i=0
+  while [ "$i" -lt "$N" ]; do
+    row="$(printf '%s' "$ROWS" | jq -c ".[$i]")"
+    readable="$(printf '%s' "$row" | jq -r '.readable')"
+    if [ "$readable" = "false" ]; then
+      printf '  %s\n' "$(printf '%s' "$row" | jq -r '.branch')"
+      printf '  UNREADABLE — %s\n' "$(printf '%s' "$row" | jq -r '.unreadable_reason')"
+      printf '  %s\n\n' "$(printf '%s' "$row" | jq -r '.state_path')"
+      i=$((i + 1)); continue
+    fi
+    printf '  %s\n' "$(printf '%s' "$row" | jq -r '.title // "(untitled)"')"
+    printf '  %s   %s\n' \
+      "$(printf '%s' "$row" | jq -r '.branch')" \
+      "$(printf '%s' "$row" | jq -r 'if .tier then .tier + (if .difficulty != null then " (d\(.difficulty)/r\(.risk))" else "" end) else "tier not recorded" end')"
+    printf '  %s\n' "$(render_ladder "$row")"
+    printf '%s\n' "$(render_bar "$row")"
+    render_loops "$row"
+    printf '  merge    %s\n' "$(printf '%s' "$row" | jq -r '
+      if .merge.required == true then (if .merge.acked == true then "required · acked" else "required · NOT acked — human only" end)
+      elif .merge.required == false then "not required"
+      else "not recorded" end')"
+    printf '  reqs     %s\n' "$(printf '%s' "$row" | jq -r '
+      if .reqs.total == null then "none recorded"
+      else "\(.reqs.done)/\(.reqs.total) marked done — fills at handover, so not a progress axis" end')"
+    printf '  %s\n\n' "$(printf '%s' "$row" | jq -r '.status')"
+    i=$((i + 1))
+  done
+fi
+
+# ONCE per invocation, never once per line — and never at all in --line mode.
+# The tick exists to be re-run on a timer, where a four-line caveat reprints
+# every interval and crowds out the rows it is meant to qualify. A --line reader
+# finds it in --help, which prints the same span.
+if [ "$MODE" != line ]; then
+  sed -n '/^# CALIBRATION-BEGIN$/,/^# CALIBRATION-END$/p' "$0" \
+    | sed '1d;$d' | sed 's/^# \{0,1\}//'
+fi
+
+exit 0
