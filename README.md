@@ -22,6 +22,7 @@ Then, out of band:
 priest-config show              # every setting, resolved, and where each value came from
 priest-pending --repo <clone>   # what is blocked on you right now
 priest-progress --repo <clone>  # where each run currently stands
+watch -n 10 priest-progress --repo <clone> --line   # ...and watch it move
 priest-analyze --repo <clone>   # what happened, and what was decided without you
 priest-estimator --repo <clone> # how well each run's own cost estimate predicted itself
 priest-rework --repo <clone>    # did a later change rewrite the lines a run added (Q1)
@@ -128,7 +129,7 @@ each entry, and drops entries that stop matching:
 | `adapters/crusher/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
-| `bin/priest-progress` | Where each run currently stands — ladder position, loop counters, and an uncapped elapsed-vs-estimate bar that is withheld rather than zeroed when the run clock cannot be believed. Writes nothing. |
+| `bin/priest-progress` | Where each run currently stands — ladder position, loop counters, and an uncapped elapsed-vs-estimate bar that is withheld rather than zeroed when the run clock cannot be believed. Writes nothing. `watch -n 10 priest-progress --repo <clone> --line` gives a live board: the output is ordered by the enumerator and byte-identical while nothing changes, so the screen only moves when a run does. |
 | `bin/priest-decide` | Record a decision **at** the gate, before the run is resumed — with the verdict and a snapshot of the inputs. |
 | `bin/priest-label` | Record what the human actually did, **blind**. The label is the other half of shadow mode. |
 | `bin/priest-contract-drift` | Checks the plugin pin, the enumerator's fields, the tier caps, and the fields the classifier routes on. `--scan <clone>` adds the half that matters: the same claims against real run rows, which is the only way to catch a field priest reads and nothing writes. |

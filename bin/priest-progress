@@ -32,8 +32,17 @@
 # is WITHHELD with a named reason, never drawn at 0%: an empty bar is a claim
 # that no time has passed, which is a different statement from "I could not tell".
 #
-# The percentage is a statement about the ESTIMATE, never about the run. A run
-# over its estimate is not a worse run; it is a run whose estimate was low.
+# CALIBRATION-BEGIN
+# The bar is elapsed against the run's own estimate, and elapsed is a lower
+# bound: the run clock advances only when a turn ends, and this command will
+# not stamp it. An estimate is a guess a run made about itself before it
+# started — over it is not worse, only longer than predicted.
+# CALIBRATION-END
+#
+# That span is marked because it has exactly one source. `--help` prints it as
+# part of this header; block mode prints the same bytes by rendering the span
+# alone. Keeping the text in two places would recreate, in the caveat itself,
+# the two-copies defect this command was changed to remove.
 #
 # Exit: 0 always, on every reporting path. This is a report, not a gate — an
 #       unreadable run is a row that says so, not a failure.
@@ -71,7 +80,10 @@ while [ $# -gt 0 ]; do
     --repo)      shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
                  [ -d "$1" ] || priest_die "--repo is not a directory: $1"
                  TARGETS+=( "$( cd "$1" && pwd )" ) ;;
-    -h|--help)   sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    # The two CALIBRATION- markers are extraction sentinels for the block-mode
+    # renderer, not prose. Block mode drops them with `1d;$d`; --help renders the
+    # whole header, so it has to drop them by name or they reach the reader.
+    -h|--help)   sed -n '2,48p' "$0" | grep -v '^# CALIBRATION-' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)           priest_die "unknown argument: $1" ;;
   esac
   shift
@@ -250,7 +262,7 @@ if [ "$MODE" = line ]; then
       "  \(.branch)  ·  \(.phase // "phase not recorded") \(if .position then "\(.position)/\(.total)" else "?/\(.total)" end)"
       + "  ·  " + ([ .loops[]? | "\(.label) \(if .state == "counted" then "\(.n)" else "–" end)" ] | join(", "))
       + "  ·  \(if .bar.state == "shown" then "\(.bar.pct)% of estimate" else "bar withheld" end)"
-      + "  ·  \(if .ena == "user-approval" then "BLOCKED ON YOU" elif .ena == "auto-continue" then "running" elif .phase == "done" then "done" else (.ena // "no next action") end)"
+      + "  ·  \(.status)"
     end'
 else
   i=0
@@ -277,22 +289,18 @@ else
     printf '  reqs     %s\n' "$(printf '%s' "$row" | jq -r '
       if .reqs.total == null then "none recorded"
       else "\(.reqs.done)/\(.reqs.total) marked done — fills at handover, so not a progress axis" end')"
-    printf '  %s\n\n' "$(printf '%s' "$row" | jq -r '
-      if .ena == "user-approval" then "BLOCKED ON YOU"
-      elif .ena == "user-push-prompt" then "BLOCKED ON YOU — push prompt"
-      elif .ena == "awaiting-agent" then "waiting on a subagent"
-      elif .ena == "auto-continue" then "running"
-      elif .phase == "done" then "done"
-      else "no next action recorded" end')"
+    printf '  %s\n\n' "$(printf '%s' "$row" | jq -r '.status')"
     i=$((i + 1))
   done
 fi
 
-# ONCE per invocation, never once per line. A caveat repeated on every row stops
-# being read by the third one, and this one has to survive being read.
-printf 'The bar is elapsed against the run'"'"'s own estimate, and elapsed is a lower\n'
-printf 'bound: the run clock advances only when a turn ends, and this command will\n'
-printf 'not stamp it. An estimate is a guess a run made about itself before it\n'
-printf 'started — over it is not worse, only longer than predicted.\n'
+# ONCE per invocation, never once per line — and never at all in --line mode.
+# The tick exists to be re-run on a timer, where a four-line caveat reprints
+# every interval and crowds out the rows it is meant to qualify. A --line reader
+# finds it in --help, which prints the same span.
+if [ "$MODE" != line ]; then
+  sed -n '/^# CALIBRATION-BEGIN$/,/^# CALIBRATION-END$/p' "$0" \
+    | sed '1d;$d' | sed 's/^# \{0,1\}//'
+fi
 
 exit 0

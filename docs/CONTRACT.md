@@ -99,6 +99,7 @@ A `parse_ok: false` row is a degraded row (truncated or unparseable state, all k
 | `expected_next_action` | `auto-continue` | The run intends to keep going. A turn that ends here **crashed** (timeout, context limit, tool error) — it did not yield. |
 | | `user-approval` | A legitimate human gate is pending. **This is the dispatcher's primary trigger.** |
 | | `user-push-prompt` | The single Phase-5 push / PR / hold ask. |
+| | `awaiting-agent` | A spawned agent is in flight and its report has not arrived. **Quiet is the normal case here, not a crash** — the Stop hook allows this yield, unlike `auto-continue`, so a turn that ended here ended legitimately. But the allowance is capped (`CRUSHER_AGENT_WAIT_LIMIT`, default 3 consecutive turn-ends in an unchanged state), so quiet that outlasts any plausible subagent is a crash after all, and `classify.jq` reads it as one past `stale_sec`. The two readings are separated by age, never by the value alone. |
 | | `null` | Terminal, or pre-approval. |
 
 This field is mandatory on every state write after `approved: true`, and mechanically enforced: the Stop hook `prevent-mid-protocol-stall.sh` **blocks the model's turn from ending** while the value is `auto-continue`. That is what makes `phase:auto-continue` a reliable crash signal rather than an ambiguous one.

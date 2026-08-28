@@ -188,6 +188,51 @@ def _bar:
 # asks for the name first — which is why this is arity-0 and usable under `jq -n`.
 def progress_clock_file: ".run-clock.json";
 
+# The words a human reads for "where is this run waiting", rendered HERE because
+# the vocabulary being rendered is crusher's. `expected_next_action` and its four
+# values are named in this adapter's own ADAPTER.md as obligation 3, so mapping
+# them is plugin knowledge — and it used to sit in the neutral driver, in TWO
+# places with different coverage, so a run held at the push prompt printed the
+# bare field value in the tick and a sentence in the block. One string on the row
+# cannot disagree with itself.
+#
+# THREE OUTCOMES, and they are deliberately not two:
+#
+#   known        -> the words for that state.
+#   null/absent  -> "no next action recorded". This is a LEGITIMATE state — a run
+#                   before approval or already terminal — not a gap.
+#   unreadable   -> a value that is not a string at all names its TYPE, and one
+#                   that is the empty string says so. Both are written values, so
+#                   neither may borrow the absence wording.
+#   unrecognised -> names the raw value it saw. A value this adapter does not know
+#                   is a gap in THIS adapter's knowledge, most likely a plugin that
+#                   moved ahead of it, and it must not be quietly rendered as one
+#                   of the states above. Reporting a future value as "running" is
+#                   the same defect as reporting an absent one as zero.
+def progress_status:
+  # The RAW value, deliberately — not `_str`. `_str` maps every non-string to
+  # null, so reading it here made a number, a boolean, an array or an object
+  # indistinguishable from an absent field: all four rendered "no next action
+  # recorded". That is the exact defect the comment above forbids, on the axis
+  # the comment did not name, and it was inside this function from the moment it
+  # was written. Branch on the raw type first, then on the string.
+  _st.expected_next_action as $raw
+  | ($raw | _str) as $e
+  | if   $e == "user-approval"    then "BLOCKED ON YOU"
+    elif $e == "user-push-prompt" then "BLOCKED ON YOU — push prompt"
+    elif $e == "awaiting-agent"   then "waiting on a subagent"
+    elif $e == "auto-continue"    then "running"
+    # Absent, or an explicit JSON null. The one legitimate absence.
+    elif $raw == null then (if _phase == "done" then "done" else "no next action recorded" end)
+    # Written, but not the kind of thing this field holds. Names the type, because
+    # "what shape did it have" is the question a reader of this row would ask.
+    elif ($raw | type) != "string" then "next action unreadable — expected a string, got \($raw | type)"
+    # Written as the empty string. A value was recorded and it says nothing, which
+    # is not the same as no value being recorded.
+    elif $e == null then "next action recorded as an empty string"
+    else "unrecognised next action: \($raw)"
+    end;
+
 def progress_row:
   {
     readable:  true,
@@ -200,7 +245,10 @@ def progress_row:
     tier:      (_st.effort.tier | _str),
     difficulty: (_st.effort.difficulty | _num),
     risk:      (_st.effort.risk | _num),
+    # `ena` stays raw and additive: a --json consumer reading the field keeps it.
+    # `status` is the rendered form, and the only thing a renderer prints.
     ena:       (_st.expected_next_action | _str),
+    status:    progress_status,
 
     # A LIST, not two named fields. crusher happens to have exactly two bounded
     # loops; another plugin may have one, or five, or none, and a driver carrying

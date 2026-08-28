@@ -17,7 +17,7 @@ adapter interface, not a special case for one plugin.
 |---|---|---|
 | 1 | **Invoke** — how to start the workflow | Invoke the `crusher` skill with the task description |
 | 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/crusher-resume-list.sh --json` |
-| 3 | **Detect a yield** — how to tell the workflow stopped and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `null` |
+| 3 | **Detect a yield** — how to tell the workflow stopped and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `awaiting-agent` \| `null`. `awaiting-agent` was missing from this list until `progress.jq` came to depend on it; see `docs/CONTRACT.md` for what separates it from `auto-continue`. |
 | 4 | **Classify** — map a stop to a surface class and a route | [`classify.jq`](classify.jq) |
 | 5 | **Record** — where a decision made in a human's place is surfaced back to them | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |
 

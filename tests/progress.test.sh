@@ -562,6 +562,104 @@ else
 fi
 STUB_INSTALLED=""
 
+# ── no-footnote-in-tick ──────────────────────────────────────────────────────
+# The tick exists to be re-run on a timer. A four-line caveat reprinted every
+# interval crowds out the rows it qualifies, so it belongs in block mode and in
+# --help, and nowhere in --line.
+TICK="$(run --line)"; BLK2="$(run)"
+tick_caveat="$(printf '%s' "$TICK" | grep -c 'guess a run made about itself' || true)"
+blk_caveat="$(printf '%s' "$BLK2" | grep -c 'guess a run made about itself' || true)"
+help_caveat="$("$PROG" --help 2>/dev/null | grep -c 'guess a run made about itself' || true)"
+if [ "$tick_caveat" -eq 0 ] && [ "$blk_caveat" -ge 1 ] && [ "$help_caveat" -ge 1 ]; then
+  ok "no-footnote-in-tick"
+else
+  bad "no-footnote-in-tick — tick=$tick_caveat (want 0), block=$blk_caveat (want >=1), help=$help_caveat (want >=1)"
+fi
+
+# ── no-sentinels-in-help ─────────────────────────────────────────────────────
+# The CALIBRATION- markers exist so block mode can extract the span; they are not
+# prose. Block mode drops them with `1d;$d`, and --help renders the whole header,
+# so it has to drop them by name. Without this case they reach the reader — which
+# they did, in the very run whose purpose was making this surface readable.
+h_out="$("$PROG" --help 2>/dev/null)"
+sentinels="$(printf '%s' "$h_out" | grep -c 'CALIBRATION-' || true)"
+caveat_in_help="$(printf '%s' "$h_out" | grep -c 'guess a run made about itself' || true)"
+if [ "$sentinels" -eq 0 ] && [ "$caveat_in_help" -ge 1 ]; then
+  ok "no-sentinels-in-help"
+else
+  bad "no-sentinels-in-help — $sentinels sentinel line(s) in --help (want 0), caveat present=$caveat_in_help (want >=1)"
+fi
+
+# ── one-caveat-text ──────────────────────────────────────────────────────────
+# One source, not two copies. Block mode renders the marked span of the header;
+# --help renders the header. If someone edits one and not the other, this fails —
+# which is the same two-copies defect this run removed from the status wording.
+a="$(run | grep -A3 'elapsed is a lower' || true)"
+b="$("$PROG" --help 2>/dev/null | grep -A3 'elapsed is a lower' || true)"
+if [ -n "$a" ] && [ "$a" = "$b" ]; then
+  ok "one-caveat-text"
+else
+  bad "one-caveat-text — block mode and --help render different bytes for the same caveat"
+fi
+
+# ── status-one-vocabulary ────────────────────────────────────────────────────
+# The row carries ONE rendered status; both renderers print it and neither maps
+# anything. Before this, --line had no user-push-prompt arm at all and printed the
+# bare field value, while block mode printed a sentence. `.ena` stays alongside it
+# so a --json consumer reading the raw field is unaffected.
+mk "feat/pushprompt" '{"branch":"feat/pushprompt","phase":"handover","title":"held at the push prompt",
+  "approved":true,"expected_next_action":"user-push-prompt","effort":{"tier":"light"},
+  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}}'
+J2="$(run --json)"
+st="$(printf '%s' "$J2" | jq -r '.[] | select(.branch=="feat/pushprompt") | .status')"
+raw="$(printf '%s' "$J2" | jq -r '.[] | select(.branch=="feat/pushprompt") | .ena')"
+in_tick="$(run --line | grep -c "feat/pushprompt.*$st" || true)"
+in_block="$(run | grep -cF "$st" || true)"
+if [ "$st" = "BLOCKED ON YOU — push prompt" ] && [ "$raw" = "user-push-prompt" ] \
+   && [ "$in_tick" -ge 1 ] && [ "$in_block" -ge 1 ]; then
+  ok "status-one-vocabulary"
+else
+  bad "status-one-vocabulary — status='$st' ena='$raw' tick=$in_tick block=$in_block"
+fi
+
+# ── unknown-ena ──────────────────────────────────────────────────────────────
+# Three outcomes, deliberately not two. A value this adapter does not know is a
+# gap in the ADAPTER, most likely a plugin that moved ahead of it — it names what
+# it saw. A null is a legitimate state, not a gap. Collapsing the two would report
+# a missing field and a future plugin value identically.
+mk "feat/future" '{"branch":"feat/future","phase":"review","title":"a value from a later plugin",
+  "approved":true,"expected_next_action":"quantum-pending","effort":{"tier":"light"},
+  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}}'
+mk "feat/nullena" '{"branch":"feat/nullena","phase":"review","title":"no next action",
+  "approved":true,"expected_next_action":null,"effort":{"tier":"light"},
+  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}}'
+J3="$(run --json)"
+s_future="$(printf '%s' "$J3" | jq -r '.[] | select(.branch=="feat/future") | .status')"
+s_null="$(printf '%s' "$J3" | jq -r '.[] | select(.branch=="feat/nullena") | .status')"
+# The TYPE axis, which the string-only version of this case did not touch — and
+# which Gate B found collapsing every non-string into the absent wording. A
+# number, a boolean, an array and an object are all WRITTEN values; none of them
+# may borrow the wording that means nothing was written.
+type_ok=1
+type_report=""
+for spec in 'num:123' 'bool:true' 'arr:["user-approval"]' 'obj:{"a":1}' 'empty:""'; do
+  key="${spec%%:*}"; val="${spec#*:}"
+  printf '{"state":{"phase":"review","expected_next_action":%s,"gates":{}},"clock":null,"mtime":1,"stale_sec":600}' "$val" \
+    > "$TMP/ena-$key.json"
+  got="$(jq -r -L "$REPO/adapters/crusher" 'include "progress"; progress_row | .status' < "$TMP/ena-$key.json" 2>/dev/null)"
+  [ "$got" = "$s_null" ] && { type_ok=0; type_report="$type_report $key='$got'"; }
+done
+
+if printf '%s' "$s_future" | grep -q 'quantum-pending' \
+   && [ "$s_future" != "running" ] && [ "$s_future" != "$s_null" ] \
+   && [ "$s_null" = "no next action recorded" ] \
+   && [ "$type_ok" -eq 1 ]; then
+  ok "unknown-ena"
+else
+  bad "unknown-ena — unrecognised gave '$s_future' (must name the raw value, and differ from null), null gave '$s_null'; non-string shapes colliding with the absent wording:$type_report"
+fi
+rm -rf "$CLONE/.crusher/feat/pushprompt" "$CLONE/.crusher/feat/future" "$CLONE/.crusher/feat/nullena"
+
 # ── neutrality ───────────────────────────────────────────────────────────────
 # The grep half of the same claim. `progress` is the module name the driver
 # resolves, so it is not evidence of plugin knowledge; a phase name or a gate
@@ -569,8 +667,12 @@ STUB_INSTALLED=""
 # Comments are stripped first: a comment explaining where the boundary is does
 # not cross it, and a check that failed on its own documentation would be paid
 # for by deleting the documentation.
+# The `expected_next_action` values are in this pattern for a reason: the driver
+# mapped all four, in two places with different coverage, for a whole release —
+# and the earlier pattern could not see it, because it looked only for phase names
+# and gate paths. A vocabulary is plugin knowledge exactly as much as a path is.
 if sed 's/[[:space:]]*#.*$//' "$PROG" \
-   | grep -qE 'self-verify|gate-a|gate_b|code_review|run-clock|loop_budget|\.crusher'; then
+   | grep -qE 'self-verify|gate-a|gate_b|code_review|run-clock|loop_budget|\.crusher|user-approval|user-push-prompt|awaiting-agent|auto-continue'; then
   bad "neutrality — a crusher phase name, gate path or sidecar path leaked into the driver"
 else
   ok "neutrality"
