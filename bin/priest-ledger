@@ -12,8 +12,12 @@
 #   priest-ledger --health [--json]
 #   priest-ledger --serve --files <p>[,<p>…] [--phase <phase>] [--cap N] [--json]
 #   priest-ledger --feedback <entry_id> --outcome acted|not-useful|already-fixed
-#                 --phase <phase> [--note <text>] [--run <branch>] [--dry-run]
+#                 --phase <phase> [--note <text>] [--run <branch>] [--dry-run] [--again]
 #   priest-ledger --metric [--json]
+#
+# `--again` records a repeat of a judgement already on file for the same entry and
+# phase. Refused without it, because the precision rate is computed over rows: a
+# repeated click moves a (kind, phase) cell twice on one human's opinion.
 #
 # WHY THE FILE LIST IS AN ARGUMENT AND NEVER DERIVED (LEDGER-SPEC §4.3).
 #
@@ -94,7 +98,7 @@ MIN_N=5
 PROBATION_PCT=10
 RETIRE_PCT=25
 
-MODE=""; FILES=""; PHASE=""; CAP=3; JSON=0; DRY=0
+MODE=""; FILES=""; PHASE=""; CAP=3; JSON=0; DRY=0; AGAIN=0
 ENTRY_ID=""; OUTCOME=""; NOTE=""; RUN=""
 
 usage() { sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
@@ -120,6 +124,7 @@ while [ $# -gt 0 ]; do
     --ledger)   LEDGER="${2:?--ledger needs a path}"; shift 2 ;;
     --json)     JSON=1; shift ;;
     --dry-run)  DRY=1; shift ;;
+    --again)    AGAIN=1; shift ;;
     -h|--help)  usage 0 ;;
     *)          priest_die "unknown argument: $1" ;;
   esac
@@ -194,8 +199,31 @@ if [ "$MODE" = health ]; then
         anchor_resolution: ($r | map(select(.status == "live" or .status == "moved")) | length),
         exact_anchors:     ($r | map(select(.anchor.confidence == "exact")) | length),
         by_confidence:     ($r | map(.anchor.confidence // "none") | group_by(.) | map({key: .[0], n: length})),
-        duplicates:        ($r | map({ k: [.repo_key, .anchor.content_key, .tags.kind] })
+        # WHAT THIS ACTUALLY MEASURES, which is not what its name in
+        # LEDGER-SPEC 6.2 suggests. The key is (repo_key, content_key, kind), so
+        # it groups rows ANCHORED TO THE SAME LINES. Three findings about
+        # `src/__tests__/_app.test.js` — a mutation-survival note, a containment
+        # check and a repo-wide-property note — collide here while carrying three
+        # distinct raw_refs and three distinct verbatims. They are not
+        # duplicates; they are different findings about one place, which is the
+        # normal case and the whole reason the ledger is keyed by file.
+        #
+        # The real duplicate guard is the content-addressed `id`, over
+        # (repo, branch, source_array, text), and the harvest funnel reports it
+        # as `duplicate: 0`.
+        #
+        # So both numbers are published: the groups, and how many of them hold
+        # findings that are genuinely distinct. The spec target of 0 only becomes
+        # meaningful once `kind` is assigned — while it is null on 139 of 147
+        # rows it cannot discriminate, so the collision count is inflated by
+        # construction.
+        collisions:        ($r | map({ k: [.repo_key, .anchor.content_key, .tags.kind] })
                                | group_by(.k) | map(select(length > 1)) | map(length) | add // 0),
+        collision_groups:  ($r | map({ k: [.repo_key, .anchor.content_key, .tags.kind], raw: .raw_ref })
+                               | group_by(.k) | map(select(length > 1)) | length),
+        collisions_distinct: ($r | map({ k: [.repo_key, .anchor.content_key, .tags.kind], raw: .raw_ref })
+                               | group_by(.k) | map(select(length > 1))
+                               | map(select((map(.raw) | unique | length) == length)) | length),
         drifting:          ($r | map(select(.anchor.blame_pin == "branch-head")) | length),
         pending:           ($r | map(select(.pending_distillation == true)) | length),
         distilled_kinds:   ($r | map(select(.tags.kind != null) | .tags.kind) | group_by(.) | map({key: .[0], n: length})),
@@ -225,8 +253,14 @@ if [ "$MODE" = health ]; then
       "  by confidence : \(.by_confidence | map("\(.key) \(.n)") | join(" · "))",
       "  drifting pins : \(.drifting) — target 0; any row here re-keys its own content_key on every commit",
       "",
-      "DUPLICATES",
-      "  same (repo_key, content_key, kind): \(.duplicates) — target 0",
+      "ANCHOR COLLISIONS — rows sharing (repo_key, content_key, kind)",
+      "  rows in a group: \(.collisions) across \(.collision_groups) group(s)",
+      "  of those groups, \(.collisions_distinct) hold findings with DISTINCT notes",
+      "  Not duplicates. Different findings about one place is the normal case and",
+      "  the reason the ledger is keyed by file; the content-addressed `id` is the",
+      "  real duplicate guard, and priest-harvest reports it as 0. The spec target",
+      "  of 0 for this reading only becomes meaningful once `kind` is assigned —",
+      "  null on \(.pending) of \(.n) rows, so it cannot discriminate yet.",
       "",
       "DISTILLATION — what makes a row servable at all",
       "  pending       : \(.pending)/\($n) (\(pct(.pending; $n)))",
@@ -299,76 +333,117 @@ if [ "$MODE" = serve ]; then
   # person who asked for it. So it is served, truncated, and labelled `verbatim
   # (undistilled)` so nobody mistakes it for a claim. When distillation lands,
   # `claim` wins and this becomes the fallback it should have always been.
+  # Passed with --slurpfile, not --argjson: argv is capped near 1MB on macOS and
+  # raw.jsonl grows with every harvest (305K today). --slurpfile hands jq the
+  # path, so the ceiling disappears instead of moving further out.
   RAW="$LEDGER/raw.jsonl"
-  RAWMAP='{}'
-  if [ -f "$RAW" ]; then
-    RAWMAP="$(read_store "$RAW" | jq -c '[ .rows[] | { key: .id, value: (.verbatim | tostring) } ] | from_entries')"
-    [ -n "$RAWMAP" ] || RAWMAP='{}'
-  fi
+  [ -f "$RAW" ] || RAW=/dev/null
 
   S="$(read_store "$ENTRIES" | jq -c \
         --argjson files "$QUERY" --arg phase "$PHASE" --argjson cap "$CAP" --argjson fb "$FB" \
-        --argjson raw "$RAWMAP" '
-    # Does an anchor name one of the supplied files? Exact path first, then a
-    # basename match, which is what `confidence: basename` already records.
-    def hits($files):
+        --slurpfile rawrows "$RAW" '
+    # HOW an anchor matches a supplied file, three-valued — and the middle value
+    # is the point.
+    #
+    # `anchor.confidence` records how the anchor was resolved AT HARVEST TIME. It
+    # says nothing about how it matched THIS query, and conflating the two served
+    # an entry anchored at `src/a.ts` for a caller asking about
+    # `totally/other/a.ts`, labelled `[exact]` and ranked first. That is the
+    # plausibly-related-wrong item the retrieval literature says does the most
+    # damage, wearing the most trustworthy label in the output.
+    #
+    # So match quality is computed separately and demotes independently of
+    # confidence. The path arm requires a full segment boundary: `a/target.ts`
+    # must not match `src/a/target.ts` on a bare suffix, and `ta/target.ts` must
+    # not match on a substring.
+    def match_quality($files):
       . as $a
       | ($a.path // "") as $p
       | ($p | split("/") | last) as $base
-      | ($files | index($p)) != null
-        or ( $base != "" and ($files | map(split("/") | last) | index($base)) != null );
+      | if $p == "" then "none"
+        # A full-string equality is always a path match.
+        elif ($files | index($p)) != null then "path"
+        # The suffix arm requires the ANCHOR to carry a directory. Without that
+        # guard `endswith("/" + $p)` degenerates into a basename test for every
+        # top-level anchor: `package.json` would "path"-match
+        # `vendor/sub/package.json`, taking the top rank with no warning. The
+        # store has 14 such anchors — README.md x4, package.json x3, CLAUDE.md
+        # x2 — i.e. precisely the filenames that repeat most in any tree. This
+        # is the same conflation the _mrank demotion exists to prevent, arriving
+        # from the other direction, and it was reintroduced by the fix for it.
+        elif (($p | contains("/")) and (($files | map(select(endswith("/" + $p))) | length) > 0)) then "path"
+        elif ($base != "" and (($files | map(split("/") | last) | index($base)) != null)) then "basename"
+        else "none" end;
 
-    .rows as $r
+    ( [ $rawrows[] | { key: .id, value: (.verbatim | tostring) } ] | from_entries ) as $raw
+    | .rows as $r
     | ($r | map(. + { _acted: (($fb[.id]) // 0) })) as $r
     # Step 1-2: repo scope is enforced by repo_key equality at the caller level;
     # with a single-repo store every row is a candidate. status must be usable.
-    | ($r | map(select(.status == "live" or .status == "moved"))) as $usable
+    # EVERY ROW GETS EXACTLY ONE BUCKET, assigned by one if/elif cascade.
+    #
+    # The previous version computed each exclusion independently, and two of them
+    # overlapped: a row that was BOTH `suppressed` and `resolved-upstream` was
+    # counted in `excl_suppressed` and `excl_retired`, so the withheld counts
+    # summed to more than the store. One such row made a 1-entry store report a
+    # population of 2. The suite could not see it because no fixture row carried
+    # both flags — the closure held by coincidence of the fixture, which is
+    # exactly the shape of assertion PROCESS-RULES.md warns about.
+    #
+    # A cascade makes the closure structural: the buckets are a partition by
+    # construction, so `sum == total` is not a property to test for but a
+    # property of the shape. The test still asserts it, because a later edit
+    # could reintroduce an independent count.
+    | ($r | map(. + { _match: (.anchor | match_quality($files)) })) as $r
+    | ($r | map(. + { _bucket:
+          (if (.status != "live" and .status != "moved")           then "status"
+           elif (.suppressed == true)                              then "suppressed"
+           elif (.retired_reason == "resolved-upstream")           then "retired"
+           elif (._match == "none")                                then "not_in_files"
+           elif (((.tags.consume_at // []) | length) == 0)          then "undistilled"
+           elif ((.tags.consume_at | index($phase)) == null)        then "wrong_phase"
+           else "eligible" end) })) as $bucketed
+    | ($bucketed | group_by(._bucket) | map({ key: .[0]._bucket, value: length }) | from_entries) as $b
     | { requested: ($files | length),
         total: ($r | length),
-        # Each exclusion is counted with its own reason. A rate over an unstated
-        # population is where a dropped row hides.
-        excl_status:     (($r | length) - ($usable | length)),
-        excl_suppressed: ($usable | map(select(.suppressed == true)) | length),
-        excl_retired:    ($usable | map(select(.retired_reason == "resolved-upstream")) | length),
-        excl_files:      ($usable | map(select((.suppressed != true) and (.retired_reason != "resolved-upstream"))
-                                        | select((.anchor | hits($files)) | not)) | length) }
+        excl_status:     ($b.status       // 0),
+        excl_suppressed: ($b.suppressed   // 0),
+        excl_retired:    ($b.retired      // 0),
+        excl_files:      ($b.not_in_files // 0) }
       as $counts
-    | ( $usable
-        | map(select(.suppressed != true))
-        | map(select(.retired_reason != "resolved-upstream"))
-        | map(select(.anchor | hits($files))) ) as $in_scope
-    # Step 3: the phase filter. An undistilled row has consume_at == [] and is
-    # withheld under its own reason rather than served at every phase.
-    | ($in_scope | map(select(((.tags.consume_at // []) | length) == 0))) as $undistilled
-    | ($in_scope | map(select(((.tags.consume_at // []) | length) > 0))) as $classified
-    | ($classified | map(select((.tags.consume_at | index($phase)) != null))) as $matched
-    # Parenthesised deliberately: `as` binds looser than `-`, so
-    # `($a|length) - ($b|length) as $x` parses as a subtraction of the BINDING,
-    # which is a number minus an object. That was a real defect here, caught by
-    # running it.
-    | (($classified | length) - ($matched | length)) as $wrong_phase
-    # Step 7: rank on three observed properties. Never a model score.
+    | ($b.undistilled // 0) as $undistilled_n
+    | ($b.wrong_phase // 0) as $wrong_phase
+    | ($bucketed | map(select(._bucket == "eligible"))) as $matched
+    # Step 7: rank on observed properties. Never a model score.
     #
-    # One composite sort rather than three stable passes: the DESC fields are
-    # negated numerically, which is why `last_confirmed` is parsed to an epoch
-    # instead of compared as a string. A backfill stamps every row within one
-    # second, so the freshness key is a tie-breaker that currently ties — and a
-    # reverse-based sort would have inverted the acted ordering wholesale.
+    # MATCH QUALITY OUTRANKS ANCHOR CONFIDENCE, and that ordering is the fix for
+    # the second defect: every path-match sorts ahead of every basename-match,
+    # regardless of how the anchor itself was resolved. An `exact` anchor that
+    # only matched this query by basename is a different file with the same name,
+    # and ranking it first put the least trustworthy hit under the most
+    # trustworthy label.
+    #
+    # One composite sort rather than stable passes: the DESC fields are negated
+    # numerically, which is why `last_confirmed` is parsed to an epoch instead of
+    # compared as a string. A malformed or absent timestamp yields 0 rather than
+    # collapsing the key — verified, not assumed.
     | ( $matched
-        | map(. + { _rank: (if .anchor.confidence == "exact" then 0
-                            elif .anchor.confidence == "basename" then 1
-                            elif .anchor.confidence == "module" then 2
-                            else 3 end) })
-        | sort_by([ ._rank,
+        | map(. + { _mrank: (if ._match == "path" then 0 else 1 end),
+                    _rank:  (if .anchor.confidence == "exact" then 0
+                             elif .anchor.confidence == "basename" then 1
+                             elif .anchor.confidence == "module" then 2
+                             else 3 end) })
+        | sort_by([ ._mrank, ._rank,
                     (- (((.last_confirmed // "1970-01-01T00:00:00Z") | fromdateiso8601?) // 0)),
                     (- ._acted) ]) ) as $ranked
     | { phase: $phase, cap: $cap, files: $files,
         counts: $counts,
-        in_scope: ($in_scope | length),
-        undistilled: ($undistilled | length),
+        in_scope: (($matched | length) + $undistilled_n + $wrong_phase),
+        undistilled: $undistilled_n,
         wrong_phase: $wrong_phase,
         eligible: ($matched | length),
-        served: ($ranked[0:$cap] | map({ id, confidence: .anchor.confidence, kind: .tags.kind,
+        served: ($ranked[0:$cap] | map({ id, confidence: .anchor.confidence,
+                                          match: ._match, kind: .tags.kind,
                                           consume_at: .tags.consume_at, path: .anchor.path,
                                           line_hint: .anchor.line_hint, claim: .claim,
                                           verbatim: (($raw[.raw_ref] // "") | gsub("\\s+"; " ")),
@@ -384,14 +459,17 @@ if [ "$MODE" = serve ]; then
     "",
     "  scope         : \(.files | length) file(s) supplied by the caller",
     "  store         : \(.counts.total) entries",
-    "  in scope      : \(.in_scope) match a supplied file",
+    "  in scope      : \(.in_scope) reached the phase filter",
     "",
     (if (.served | length) == 0
      then "  SERVED        : nothing"
      else "  SERVED        : \(.served | length)" end),
     (.served[] |
       "",
-      "  ── \(.id)  [\(.confidence)]  \(.kind // "kind: unassigned")",
+      "  ── \(.id)  [anchor \(.confidence) · matched by \(.match)]  \(.kind // "kind: unassigned")",
+      (if .match == "basename"
+       then "     ⚠ matched on filename only — this may be a different file of the same name"
+       else empty end),
       "     \(.path)\(if .line_hint then ":\(.line_hint)" else "" end)",
       (if .claim then "     \(.claim)"
        else "     verbatim (undistilled): \(if (.verbatim | length) > 300 then (.verbatim[0:300] + " …") else .verbatim end)" end),
@@ -440,8 +518,21 @@ if [ "$MODE" = metric ]; then
                             phase: .[0].phase,
                             acted:      (map(select(.outcome == "acted")) | length),
                             not_useful: (map(select(.outcome == "not-useful")) | length),
-                            n: length })
-                    | map(. + { rate: (if .n >= $min_n
+                            n: length,
+                            # THE FLOOR IS OVER DISTINCT ENTRIES, not over rows.
+                            #
+                            # Nothing stops one entry being judged repeatedly, and
+                            # five judgements of ONE finding is n=1 worth of
+                            # information wearing n=5. Measured on a one-entry
+                            # store: five `not-useful` rows drove the cell to
+                            # "100% not-useful — RETIRE", which would retire a
+                            # whole (kind, phase) routing cell on the strength of
+                            # a single finding. The rate is still computed over
+                            # rows — that is what precision means — but it is only
+                            # PUBLISHED once enough distinct findings have been
+                            # judged for the R8 floor to mean what it says.
+                            entries: (map(.entry_id) | unique | length) })
+                    | map(. + { rate: (if .entries >= $min_n
                                        then ((.not_useful * 100) / .n) | floor
                                        else null end) }) ) }' )"
 
@@ -463,8 +554,8 @@ if [ "$MODE" = metric ]; then
           "  per (kind, phase) cell:",
           (.cells[] |
             if .rate == null
-            then "    \(.kind) / \(.phase): n=\(.n) — no rate below n=\($min_n) (R8)"
-            else "    \(.kind) / \(.phase): \(.rate)% not-useful  (n=\(.n))\(if .rate >= $retire then "  RETIRE" elif .rate >= $probation then "  PROBATION" else "" end)" end)
+            then "    \(.kind) / \(.phase): \(.entries) distinct entr\(if .entries == 1 then "y" else "ies" end), \(.n) judgement(s) — no rate below \($min_n) distinct entries (R8)"
+            else "    \(.kind) / \(.phase): \(.rate)% not-useful  (\(.n) judgements over \(.entries) entries)\(if .rate >= $retire then "  RETIRE" elif .rate >= $probation then "  PROBATION" else "" end)" end)
      end),
     "",
     "  Thresholds \($probation)% probation / \($retire)% retire are Tricorder'"'"'s, calibrated on",
@@ -501,6 +592,26 @@ if [ "$MODE" = feedback ]; then
 
   ROW="$(jq -c --arg id "$ENTRY_ID" 'select(.id == $id)' "$ENTRIES" 2>/dev/null | head -1)"
   [ -n "$ROW" ] || priest_die "no entry with id $ENTRY_ID in $ENTRIES"
+
+  # A repeat of the SAME judgement on the same entry at the same phase is a
+  # double-submit, not a second observation. Refused rather than appended,
+  # because the rate is computed over rows: two identical rows move a cell twice
+  # on one human's opinion. `--again` exists for the case where the judgement
+  # genuinely recurred (the entry was served again, in a later run, and was
+  # useless again), so the refusal is a speed bump and not a wall.
+  if [ "$AGAIN" -eq 0 ] && [ -f "$FEEDBACK" ]; then
+    DUP="$(jq -s -c --arg id "$ENTRY_ID" --arg p "$PHASE" --arg o "$OUTCOME" '
+      [ .[] | select(.entry_id == $id and .phase == $p and .outcome == $o) ] | length' "$FEEDBACK" 2>/dev/null)"
+    if [ -n "$DUP" ] && [ "$DUP" != "0" ]; then
+      printf 'priest-ledger: %s already has a %s judgement at phase %s (%s time(s)).\n' \
+        "$ENTRY_ID" "$OUTCOME" "$PHASE" "$DUP" >&2
+      printf '  Refusing to append a duplicate: the precision rate is computed over rows,\n' >&2
+      printf '  so a repeated click moves a (kind, phase) cell twice on one opinion. Five\n' >&2
+      printf '  judgements of one finding is n=1 of information.\n' >&2
+      printf '  If the entry was genuinely served again and was useless again, pass --again.\n' >&2
+      exit 1
+    fi
+  fi
 
   # `kind` is copied onto the feedback row at the moment the judgement is made.
   # The entry's kind can change later (distillation, a table_version bump), and a
