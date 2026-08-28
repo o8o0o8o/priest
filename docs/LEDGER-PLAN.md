@@ -20,8 +20,8 @@ Read the two rules that set the order before the steps:
 | **0** | **Freeze the corpus** | — | ✅ **done** — 60 runs, sha256-verified, outside every repo |
 | **1** | **Freeze the taxonomy and routing table** | 0 | ✅ **done, shipped in v0.7.0** — `adapters/crusher/consume-at.json` + `tests/ledger-taxonomy.test.sh`, 7 kinds, near-miss per kind, mutation-verified 7/7 by three independent parties |
 | **2** | Backfill from the frozen corpus | 1 | `entries.jsonl` + `raw.jsonl` built from 423 findings; funnel counts published |
-| **3** | Health readings | 2 | `--health` reports anchor resolution, duplicates, age; baseline recorded |
-| **4** | Serving + feedback in one step | 1, 2, 3 | a serving prints ≤3 tagged, scoped entries and the withheld count; every serving is recordable as acted / not-useful / already-fixed. **Caller supplies the file list** — see spec §4.3 |
+| **3** | Health readings | 2 | ✅ **done** — `--health` reports anchor resolution, collisions, age; baseline recorded below |
+| **4** | Serving + feedback in one step | 1, 2, 3 | ✅ **done** (see below; the *tagged* half awaits distillation) — a serving prints ≤3 tagged, scoped entries and the withheld count; every serving is recordable as acted / not-useful / already-fixed. **Caller supplies the file list** — see spec §4.3 |
 | **5** | Propose `findings.jsonl` to the plugin | 1 | proposal opened on the plugin's own merits; **start in parallel with 2–4** |
 | **6** | Delivery beyond plan time | 4, 5 | a phase other than plan receives its tagged entries via `UserPromptSubmit` |
 | **7** | Correct the routing table from measurement | 4 + volume | not-useful rate reported per `(kind, phase)`; at least one cell changed or confirmed on evidence |
@@ -148,6 +148,57 @@ resolution rate, duplicate rate, age distribution against the decay curve.
 **Exit:** `--health` runs against the backfilled store and its numbers are recorded as
 the baseline. A later reading is only meaningful against this one.
 
+### Step 3 — measured (**done**), baseline recorded
+
+`bin/priest-ledger --health`, with `tests/ledger-serve.test.sh` covering the readings in
+both directions. Reproduce with `priest-ledger --health` after
+`priest-harvest --from-corpus`.
+
+| Reading | Baseline |
+|---|---|
+| entries | **147** over **11** repo keys |
+| anchor resolution (`live+moved / total`) | **147/147 = 100%** |
+| exact-anchor share | **68/147 = 46%** (68 exact · 79 basename · 0 module · 0 none) |
+| drifting anchors (`branch-head` pins) | **0** — the target, and it must stay 0 |
+| anchor collisions | **21 rows across 10 groups**, and **10 of 10** hold distinct notes |
+| pending distillation | **147/147 = 100%** |
+| servable (non-empty `consume_at`) | **8/147 = 5%** — `drift` ×6, `test-gap` ×2 |
+| phase normalisation | **47/147 = 31%** across **41** distinct `source_label` values |
+| suppressed · retired | 0 · 0 |
+
+Three of these need reading rather than quoting.
+
+**The funnel differs from Step 2's published figures on this machine** — 313 offered and
+147 stored here against 492 and 273 there — and **8 state files were unreadable**. Same
+command, different corpus reachability. Neither figure is wrong; the population is
+stated with each.
+
+**The collision reading was renamed because its name was the defect.** §6.2 calls it
+`duplicate rate` with target 0, and it reads 21. Every one of the 10 groups holds
+findings with *distinct* `raw_ref`s and distinct verbatims — three separate notes about
+`src/__tests__/_app.test.js`, for instance. They collide because they anchor to the same
+lines and `kind` is null on every row, so the third element of the key cannot
+discriminate. **They are not duplicates**; the content-addressed `id` is the real
+duplicate guard and `priest-harvest` reports it as `duplicate: 0`. The target of 0
+becomes meaningful only once distillation assigns `kind`.
+
+**`servable: 8/147` is the finding that matters**, and it is why Step 4 can be built and
+still serve almost nothing — see the note below.
+
+### The step this plan does not have: distillation
+
+Step 2 stores every row `pending_distillation: true`. Step 4 can only serve a row whose
+`consume_at` is non-empty, and `consume_at` is derived from `tags.kind`. Nothing between
+them assigns `kind`.
+
+The 8 servable rows are servable only because their kind was **derivable** rather than
+judged — `history[].result == "drift"` from a structured field, and `weakly-satisfied`
+from a marker. The other 139 need `LEDGER-SPEC` §4.1, which specifies the contract and
+the prompt in full and has no step number here.
+
+That is not a missing exit criterion; it is a missing step, and it sits exactly where the
+value is.
+
 ## Step 4 — Serving and feedback, together
 
 Deliberately one step. A serving path without a feedback path is how a store becomes
@@ -158,6 +209,48 @@ output; print what was withheld and the health readings alongside.
 
 **Exit:** a serving shows ≤3 entries with the withheld count, and each shown entry can be
 marked acted / not-useful / already-fixed.
+
+### Step 4 — measured (**done**), with one criterion only partly met
+
+`bin/priest-ledger --serve` and `--feedback`, plus `--metric` for §6.1's rate.
+`tests/ledger-serve.test.sh`, 72 assertions, mutation-verified in six places.
+
+**`priest-prior-art` was deliberately NOT repointed.** It reads *live* run state; the
+ledger is built from the *frozen corpus*, and Step 5's continuous harvest does not exist.
+Repointing today would make it show **fewer** current findings — a regression dressed as
+progress. Two readers, two labelled sources, and the repoint becomes correct when Step 5
+lands.
+
+**"≤3 entries with the withheld count" — met.** The population closes as arithmetic:
+served + over-cap + undistilled + wrong-phase + not-in-files + suppressed + retired +
+unusable == the store, asserted rather than eyeballed. Each row lands in exactly one
+bucket by construction, via one cascade — the first version computed the buckets
+independently and a row that was both `suppressed` and `resolved-upstream` counted twice,
+making a 1-entry store report a population of 2.
+
+**"≤3 *tagged* entries" — only for the 8 servable rows.** The other 139 are withheld under
+`undistilled` and the serving says so. Distillation is the gap; see Step 3.
+
+**Two properties are load-bearing rather than decorative**, and both came out of the
+review rather than the design:
+
+- **Match quality is computed separately from anchor confidence, and outranks it.**
+  `anchor.confidence` records how the anchor resolved *at harvest time* and says nothing
+  about how it matched *this* query. Conflating them served an entry anchored at
+  `src/a.ts` to a caller asking about `totally/other/a.ts`, ranked first under `[exact]` —
+  the plausibly-related-wrong item wearing the most trustworthy label. Every path-match
+  now sorts ahead of every basename-match, and a basename-only hit is flagged in the
+  output. The first fix for this reintroduced the same defect from the other direction:
+  `endswith("/" + path)` degenerates into a basename test for a *top-level* anchor, and
+  the store holds 14 of those — `README.md` ×4, `package.json` ×3, `CLAUDE.md` ×2.
+- **The R8 floor counts distinct entries, not judgement rows.** Five judgements of one
+  finding is n=1 of information wearing n=5, and it was measured driving a cell to
+  `100% not-useful — RETIRE`, which would retire a whole `(kind, phase)` routing cell on
+  the strength of a single note. A repeat of the same judgement is refused unless
+  `--again` is passed.
+
+**Baseline: n=0.** The instrument exists and its feedback corpus is empty. Reported as
+n=0, never as 0%.
 
 ## Step 5 — Propose `findings.jsonl` to the plugin
 
