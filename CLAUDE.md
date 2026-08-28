@@ -388,8 +388,23 @@ nobody for every user who has not configured telemetry, and would be an outbound
 call nobody invoked for the ones who have. So capture and transmission are split:
 capture is unconditional and local, transmission is `priest-send --errors`, which a
 human runs, through the boundary that already pseudonymises everything else.
-`tests/no-silent-invocation.test.sh` asserts `priest-send` is the **only** command in
-the repo that can open a socket — adding a second egress is the design smell here.
+`tests/no-silent-invocation.test.sh` asserts that **no command transmits run data
+except `priest-send`** — adding a second one is the design smell here.
+
+**Stated that way on purpose, because the older wording — "the only command that
+can open a socket" — was false.** Three commands reach the network with git and
+always did: `priest-release` pushes priest's own commits and tags,
+`priest-check-version` runs `git ls-remote --tags`, and `priest-update` runs
+`git fetch --tags`. The test never caught them because it greps for
+`curl|wget|nc|telnet|ncat|socat` and `/dev/tcp`, so a `git push` sailed through.
+All three are defensible — human-invoked, and carrying priest's own source rather
+than anybody's run data — but a claim that is broader than the check behind it is
+one a reader will eventually rely on. `priest-check-version` is the sharpest of
+the three and worth naming: it runs in `/priest` Phase 0 on **every** dispatched
+run, so it is the one egress that happens without a human typing that command's
+name. It transmits nothing, which is exactly why the invariant is about
+transmission rather than about sockets. The three are named as declared
+exceptions in the test, so a **fourth** is a failure rather than a surprise.
 
 The recorder must never change an exit code, print anything, recurse, or slow the
 happy path — `priest-check-version` and `priest-update --auto` both contract to exit
@@ -464,3 +479,25 @@ When adding a surface class: add it to the adapter's classifier (`adapters/<name
 ## Commit conventions
 
 Conventional commits. Never add `Co-Authored-By: Claude`, a "Generated with Claude Code" line, or any other AI-attribution marker to a commit message or PR body.
+
+**A PR shows the change it made.** A PR is completed work, so its body carries the
+evidence for every kind of change present in its diff — **visual**, **structural**,
+**logic/flow**, a new **component** or module, a new **log/telemetry/output**. Add a
+component and the body shows what it is and where it plugs in; add a log line and the
+body shows a sample of the real **emitted line**, copied from a run rather than
+written out from the format string; change a flow and the body shows the flow before
+and after. The categories the diff does not contain are named together in a single
+**documented skip** line that covers all five, never left silent and never one empty
+heading each — an absent section and an unexamined one read identically, which is the
+failure this prevents.
+
+The diff proves which lines moved. The body's job is the part a reviewer would
+otherwise have to reconstruct, and a reviewer who has to reconstruct it either
+doesn't, or approves on faith.
+
+Enforcement is the PR-body skeleton in
+[`plugins/crusher/skills/crusher/references/phase-5-handover.md`](plugins/crusher/skills/crusher/references/phase-5-handover.md)
+— which section carries which category, and where the skip is recorded — held by that
+contract at the moment the body is written, **not by a hook** and not by a test. That
+file is the operational contract; this paragraph does not restate it, because two
+copies of a mapping drift.

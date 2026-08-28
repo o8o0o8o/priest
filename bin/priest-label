@@ -56,14 +56,20 @@ HERE="$(priest_self)"
 priest_trap_errors "$@"
 
 priest_require jq
-LOG="$(priest_repo_root)/decisions.jsonl"
-[ -n "${PRIEST_LOG:-}" ] && LOG="$PRIEST_LOG"
+# Through the settings chain like every other reader, rather than a hardcoded
+# path plus a hand-rolled PRIEST_LOG check. The hand-rolled version honoured the
+# environment variable but not `.priest.json` or `config.json`, so `log` was a
+# setting that worked for some commands and silently did nothing for this one.
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 [ -f "$LOG" ] || priest_die "no log at $LOG — run priest-shadow first"
 
-REPO="$(priest_repo_root)"
+# Snapshots sit beside the ledger, and `snapshot` is stored relative to it —
+# see the note in bin/priest-decide. Resolving this from priest_repo_root() is
+# what made a row written with PRIEST_LOG pointed elsewhere unlabelable.
+REPO="$(dirname "$LOG")"
 
 if [ "$1" = "--list" ]; then
   # `outcome` is shown here on purpose and withheld by --show. The list is for

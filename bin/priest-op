@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# priest-op — record one operator action against a run.
+#
+# AN OPERATOR ACTION IS NOT A DECISION, and that is the whole reason this writes
+# to `operations.jsonl` rather than to `decisions.jsonl`. Nobody was absent and
+# nothing was answered in a human's place, so there is no counterfactual answer
+# to label the row against: it is unscoreable, and a row that was never a
+# decision inflates every agreement rate priest publishes and the count that
+# opens Step 1's exit gate (R49).
+#
+# WHY IT EXISTS.
+#
+# `priest-amend` and `priest-withhold` record their own actions through the same
+# library helper. Phase 3's suggestions had no writer at all — it is the one step
+# in the flow whose output is a change to ANOTHER repository, and it left no
+# trace of what was offered, what carried a `dispatcher-only` label, or what the
+# user accepted. So the question a reviewer would most want to ask — were the
+# suggestions any good — had no data behind it, and GOALS' own "own-merits"
+# discipline could not be audited after the fact.
+#
+# Usage:
+#   priest-op --run <branch> --op <op> --reason <text> [--note <text>]
+#             [--worktree <path>] [--repo <clone>] [--dry-run]
+#
+#   --op is a CLOSED vocabulary, defined once in lib/schema/operations.schema.json.
+#   An out-of-vocabulary value is refused rather than stored — the same rule
+#   bin/priest-final-review applies to its verdicts, and for the same reason: a
+#   free-text op field is exactly how decisions.schema.json's surface enum came to
+#   have three values written into it that were never declared.
+#
+#   Where the row lands: <clone>/<repo_store>/operations.jsonl, where <clone> is
+#   the clone the RUN lives in — from --repo, else derived from --worktree, else
+#   the clone enclosing the working directory. The resolved path is printed, so a
+#   later reader is never guessing which file to open.
+#
+# This store is gitignored and is NEVER sent. bin/priest-send reads the decisions
+# log, the run envelopes and the issue feed; a test asserts it never learns to
+# read this one. An audit trail of who did what on one machine is not calibration
+# data.
+#
+# Exit: 0 on success, 1 on a usage error or an unwritable store.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+RUN=""; OP=""; REASON=""; NOTE=""; HINT=""; DRY=0
+
+usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+[ $# -eq 0 ] && usage 1
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --run)       RUN="${2:?--run needs a branch}"; shift 2 ;;
+    --op)        OP="${2:?--op needs a value}"; shift 2 ;;
+    --reason)    REASON="${2:?--reason needs text}"; shift 2 ;;
+    --note)      NOTE="${2:?--note needs text}"; shift 2 ;;
+    # Validated HERE, the way bin/priest-config validates its own --repo. A path
+    # that does not exist is a typo, and the honest answer to a typo is to refuse
+    # — not to fall back to the working directory, which would file the row in
+    # whatever repository the operator happened to be standing in.
+    --worktree)  HINT="${2:?--worktree needs a path}"
+                 [ -d "$HINT" ] || priest_die "--worktree: no such directory: $HINT"
+                 shift 2 ;;
+    --repo)      HINT="${2:?--repo needs a path}"
+                 [ -d "$HINT" ] || priest_die "--repo: no such directory: $HINT"
+                 shift 2 ;;
+    --dry-run)   DRY=1; shift ;;
+    -h|--help)   usage 0 ;;
+    *)           priest_die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+[ -n "$RUN" ]    || priest_die "--run is required — a row with no run cannot be read back"
+[ -n "$OP" ]     || priest_die "--op is required (see lib/schema/operations.schema.json for the vocabulary)"
+# A reason is required for the same reason priest-retro refuses a row with no
+# cause (R41): a record of WHAT happened with no record of WHY is an observation
+# nobody can act on later, and it is the half that decays first.
+[ -n "$REASON" ] || priest_die "--reason is required — an operator action with no stated reason cannot be reviewed later"
+
+# The vocabulary lives in the schema and is enforced in priest_record_operation,
+# which refuses an unknown op rather than storing it. Read it from the schema for
+# the ERROR MESSAGE only, so the list a user is shown cannot drift from the list
+# that is enforced.
+SCHEMA="$(priest_repo_root)/lib/schema/operations.schema.json"
+if [ -f "$SCHEMA" ]; then
+  VOCAB="$(jq -r '.properties.op.enum | join(", ")' "$SCHEMA" 2>/dev/null || printf '')"
+  if [ -n "$VOCAB" ] && ! jq -e --arg o "$OP" '.properties.op.enum | index($o)' "$SCHEMA" >/dev/null 2>&1; then
+    priest_die "unknown op '$OP' — the vocabulary is closed: $VOCAB"
+  fi
+fi
+
+STORE="$(priest_repo_store_dir "$HINT")" \
+  || priest_die "could not resolve a store for '${HINT:-the working directory}' — refusing to guess"
+
+if [ "$DRY" -eq 1 ]; then
+  printf 'priest-op (dry run): would append to %s/operations.jsonl\n' "$STORE"
+  printf '  run=%s op=%s reason=%s%s\n' "$RUN" "$OP" "$REASON" "${NOTE:+ note=$NOTE}"
+  exit 0
+fi
+
+if priest_record_operation "$RUN" "$OP" "$REASON" "$NOTE" "$HINT"; then
+  printf 'recorded %s for %s in %s/operations.jsonl\n' "$OP" "$RUN" "$STORE"
+  printf '  Not a decision: unscoreable by design, never sent, and it counts toward\n'
+  printf '  no agreement rate (R49).\n'
+else
+  priest_die "could not write the operator log at $STORE/operations.jsonl"
+fi

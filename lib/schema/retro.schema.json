@@ -84,7 +84,7 @@
     "context_gaps": {
       "type": ["array", "null"],
       "items": { "type": "string" },
-      "description": "A JUDGMENT: the ids of the context items (C1, C4, …) that would have pre-empted a finding this loop had to discover. Ids only — this is the field the run envelope ships, and §6's schema is ids. R42 requires a gap be raised only WITH the finding it would have pre-empted, quoted; the quote lives in context_gap_evidence below and stays on this machine."
+      "description": "A JUDGMENT: the ids of the context items (C1, C4, …) that would have pre-empted a finding this loop had to discover. Ids only — this is the field the run envelope ships, and §6's schema is ids. R42 requires a gap be raised only WITH the finding it would have pre-empted, quoted; the quote lives in context_gap_evidence below and stays on this machine. NULL AND [] ARE DIFFERENT, and the distinction is the same one `flags_raised` makes: `null` means the 2h reviewer returned no gaps block at all — a COLLECTION gap — while `[]` means it looked and named none, which is a measurement. The recorder writes `null` unless a caller passes a gap list or the explicit `--no-context-gaps`. Before that split existed both rows on disk carried `[]`, so the field this step exists for read as answered-and-empty when it had never once been collected."
     },
     "context_gap_evidence": {
       "type": ["array", "null"],

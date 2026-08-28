@@ -198,14 +198,21 @@ corpus has the same shape at n=2.
   is the §2 lesson happening to this page: *a fix written for a cause that was never
   reproduced*. It was caught only because the fix attempt began with a reproduction.
 
-  **What is real, and is a different bug:** `priest_repo_root`
-  (`lib/priest-lib.sh:21-23`) resolves to the checkout the executable lives in, so a
-  priest command run from a worktree reads and writes `decisions.jsonl`,
-  `retro.jsonl`, `final-review.jsonl` and `snapshots/` *beside the worktree*.
-  Reproduced: `bin/priest-shadow --stats` from a worktree reports `no rows yet`
-  against a populated ledger in the main clone, and `ROADMAP.md:274` states the
-  ledger is "per-dispatcher, not per-clone". Held out of the run that found it.
-  Prevents: a split calibration corpus that reads as an empty one.
+  **What was real, and was a different bug — now FIXED:** `priest_repo_root`
+  resolved to the checkout the executable lives in, so a priest command run from a
+  worktree read and wrote `decisions.jsonl`, `retro.jsonl`, `final-review.jsonl`
+  and `snapshots/` *beside the worktree*. Reproduced at the time:
+  `bin/priest-shadow --stats` from a worktree reported `no rows yet` against a
+  populated ledger in the main clone, while `ROADMAP.md` said the ledger is
+  "per-dispatcher, not per-clone" — the intent was right and the implementation
+  did not achieve it. Held out of the run that found it, and fixed by a later one:
+  the three ledgers now resolve to one machine-wide location through
+  `priest_store_root`, `snapshots/` travels beside its ledger, and
+  `bin/priest-migrate-stores` gathers what the old per-checkout paths left.
+  It turned out worse than recorded here — the corpus was split across the
+  installed copy and the dev clone with zero rows in common, so Step 1's exit
+  criterion was counted over half its own evidence.
+  Prevented: a split calibration corpus that reads as an empty one.
 
 ## 6. Ranked, with the reason each is ranked there
 

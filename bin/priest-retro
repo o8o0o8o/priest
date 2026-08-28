@@ -72,7 +72,14 @@
 # Usage:
 #   priest-retro --state <STATE.json> --loop-cause <v> [--work-type <v>]
 #                [--context-gaps C1,C4 --gap-evidence 'C1=<quoted finding>' ...]
+#                [--no-context-gaps]
 #                [--repo <clone>] [--replace] [--log <path>] [--dry-run]
+#
+#   --no-context-gaps records an EXPLICIT zero. Passing neither gap flag records
+#   null, which means "the 2h reviewer returned no gaps block" — a collection
+#   gap, not a finding of none. The two used to render identically, and every
+#   row on disk carried [], so the field this step exists for read as answered
+#   when it had never been collected. Same null-vs-zero rule as `flags_raised`.
 #
 #   priest-retro --run <branch> [--repo <clone>] --show [--json] [--log <path>]
 #
@@ -108,10 +115,10 @@ priest_trap_errors "$@"
 priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
-LOG="$(priest_setting retro_log "$REPO_ROOT/retro.jsonl")"
+LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
 
 STATE=""; TARGET_REPO=""; RUN=""
-LOOP_CAUSE=""; WORK_TYPE="other"; GAPS=""
+LOOP_CAUSE=""; WORK_TYPE="other"; GAPS=""; GAPS_GIVEN=0; NO_GAPS=0
 REPLACE=0; SHOW=0; JSON=0; DRY=0
 GAP_EV_KEYS=(); GAP_EV_VALS=()
 
@@ -125,7 +132,15 @@ while [ $# -gt 0 ]; do
     --run)           RUN="${2:?--run needs a branch}"; shift 2 ;;
     --loop-cause)    LOOP_CAUSE="${2:?--loop-cause needs a value}"; shift 2 ;;
     --work-type)     WORK_TYPE="${2:?--work-type needs a value}"; shift 2 ;;
-    --context-gaps)  GAPS="${2:?--context-gaps needs a comma-separated list}"; shift 2 ;;
+    --context-gaps)  GAPS="${2:?--context-gaps needs a comma-separated list}"; GAPS_GIVEN=1; shift 2 ;;
+    # THE EXPLICIT ZERO. Passing neither flag records `null` — "the 2h reviewer
+    # never returned a gaps block", a COLLECTION gap; this records `[]` — "it
+    # looked and found none", a measurement. The two rendered identically before,
+    # and both rows on disk carried `[]`, so the field that holds this step's
+    # whole purpose read as answered-and-empty when it had never been collected
+    # at all. It is the same null-vs-zero distinction the envelope already makes
+    # for `flags_raised`.
+    --no-context-gaps) GAPS=""; GAPS_GIVEN=1; NO_GAPS=1; shift ;;
     --gap-evidence)
       ev="${2:?--gap-evidence needs id=quote}"; shift 2
       case "$ev" in
@@ -183,7 +198,7 @@ row_for() { # <repo> <run>
 # its worktrees. Same resolution bin/priest-decide uses, for the same reason.
 resolve_repo_from() { # <a path inside the clone>
   local common
-  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+  common="$(priest_git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
   [ -n "$common" ] && (cd "$common/.." && pwd)
 }
 
@@ -239,9 +254,15 @@ if [ "$SHOW" -eq 1 ]; then
     "  cohort     : type=\(.cohort.type | dash) domain=not derivable from state tier=\(.cohort.tier | dash) risk=\(.cohort.risk_band | dash)",
     "  rounds     : n=\(.rounds.n | dash) required=\(.rounds.required | dash) reopened=\(.rounds.reopened | dash) required_after_r1=\(.rounds.required_after_r1 | dash)",
     "  confidence : \(.confidence | dash)",
-    (if ((.context_gaps // []) | length) == 0
-     then "  gaps       : none raised"
-     else ("  gaps       : " + ((.context_gaps // []) | join(", "))) end),
+    # THREE states, not two. `null` is not collected; `[]` is collected and
+    # empty; a list is the answer. Collapsing the first two with `// []` made a
+    # step that had never once run read as a step that ran and found nothing —
+    # on 100% of the rows on disk.
+    (if .context_gaps == null
+     then "  gaps       : NOT COLLECTED — the 2h reviewer returned no gaps block. This is a collection gap, not a finding of none."
+     elif (.context_gaps | length) == 0
+     then "  gaps       : none raised — the reviewer looked and found nothing to name"
+     else ("  gaps       : " + (.context_gaps | join(", "))) end),
     ((.context_gap_evidence // [])[] | "    \(.gap) would have pre-empted: \(.quote)"),
     "",
     "  Reported, never routed: 2i names what the run should have been GIVEN, never",
@@ -317,8 +338,16 @@ if [ -n "$existing" ] && [ "$REPLACE" -eq 0 ]; then
 fi
 
 # --- the derived fields ------------------------------------------------------
-GAPS_JSON="$(printf '%s\n' "${GAP_LIST[@]+"${GAP_LIST[@]}"}" \
-  | jq -R -s -c 'split("\n") | map(gsub("^\\s+|\\s+$";"")) | map(select(length > 0))')"
+# null when nothing was said about gaps at all; [] only when a caller explicitly
+# said there were none. See --no-context-gaps above.
+if [ "$GAPS_GIVEN" -eq 0 ]; then
+  GAPS_JSON='null'
+elif [ "$NO_GAPS" -eq 1 ]; then
+  GAPS_JSON='[]'
+else
+  GAPS_JSON="$(printf '%s\n' "${GAP_LIST[@]+"${GAP_LIST[@]}"}" \
+    | jq -R -s -c 'split("\n") | map(gsub("^\\s+|\\s+$";"")) | map(select(length > 0))')"
+fi
 
 EV_JSON='[]'
 if [ "${#GAP_EV_KEYS[@]}" -gt 0 ]; then
@@ -432,7 +461,9 @@ printf '%s' "$row" | jq -r '
   "recorded retrospective for \(.run) — cause=\(.loop_cause) work_type=\(.work_type)",
   "  rounds     : n=\(.rounds.n // "not recorded") required_after_r1=\(.rounds.required_after_r1 // "not recorded")",
   "  confidence : \(.confidence)",
-  (if ((.context_gaps // []) | length) > 0
-   then "  gaps       : \((.context_gaps // []) | join(", ")) — quotes stay local, the envelope ships ids"
-   else "  gaps       : none raised" end),
+  (if .context_gaps == null
+   then "  gaps       : NOT COLLECTED — pass --no-context-gaps if the reviewer genuinely found none"
+   elif (.context_gaps | length) == 0
+   then "  gaps       : none raised — recorded as an explicit zero"
+   else "  gaps       : \(.context_gaps | join(", ")) — quotes stay local, the envelope ships ids" end),
   "  read it    : priest-retro --repo \(.repo) --run \(.run) --show"'

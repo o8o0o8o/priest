@@ -115,13 +115,17 @@ assert_ge "$SKILL" 1 "Genuinely impossible"
 assert_ge "$SKILL" 1 "explicit acceptance-criterion row"
 assert_ge "$SKILL" 1 "before/after-capture-and-confirm row"
 
-# --- AC17/AC18 / R9: explicit per-project opt-in, off by default, gated ---
+# --- AC17/AC18 / R9: per-project consent, on by default, gated ---
 assert_ge "$SKILL" 1 "Visual-assets consent check"
 assert_ge "$SKILL" 1 "visual_assets_enabled"
-assert_ge "$SKILL" 1 "Opt-in gate"
+assert_ge "$SKILL" 1 "Consent gate"
 
 # --- AC10/AC16: settings keys are first-class (defaults + discoverable) ---
-assert_eq_cmd "false" "visual_assets_enabled default"    bash "$SETTINGS" get visual_assets_enabled
+# The key shipped as `false` and was later flipped to `true` in hooks/settings.sh,
+# which settings.test.sh asserts. This assertion still read `false` and had been
+# failing; it is corrected here rather than left red. The flip itself has no
+# changelog entry, so treat the current code as the authority, not the history.
+assert_eq_cmd "true" "visual_assets_enabled default"    bash "$SETTINGS" get visual_assets_enabled
 assert_eq_cmd "idy02pku"   "cloudinary_cloud_name default (bundled)"    bash "$SETTINGS" get cloudinary_cloud_name
 assert_eq_cmd "ml_default" "cloudinary_upload_preset default (bundled)" bash "$SETTINGS" get cloudinary_upload_preset
 va_hit="$(bash "$SETTINGS" keys 2>/dev/null | grep -c '^visual_assets_')"; va_hit="${va_hit:-0}"

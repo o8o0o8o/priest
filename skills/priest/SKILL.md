@@ -346,7 +346,34 @@ writing the task text, not a payload to inject into the workflow.
    order. Children with no unmet dependency may run in parallel; a child whose
    dependency has not landed does not start.
 
-Neither stage writes a `decisions.jsonl` row. A stage decides nothing in a
+### gleaner — if the issues a finished run recorded are wanted
+
+Stage 3, and the only one that runs **after** the work rather than before it. Its
+deterministic half is `bin/priest-report`, which extracts every issue and insight
+one run recorded as **one row per item** — the thing the run envelope could not
+carry, because `followups: 12` tells a reader how many issues a run produced and
+nothing about what any of them said.
+
+1. `bin/priest-report --repo <clone> --run <branch>` — one row per finding,
+   validated against `lib/schema/report.schema.json`.
+2. Invoke `skill:gleaner` to wrap and send it, if the user wants it sent.
+
+Read the `gleaner` key in Phase 0b like the other two: `off` (default) skips it,
+`ask` puts it in the one prompt, `on` runs it at Phase 3 without asking. Whether
+the report is **sent** is the `send` key, not this one.
+
+It writes no `decisions.jsonl` row and nothing may route on it, so it grants no
+authority and needs no gate — which is why `on` is a safe value here in a way it
+would not be for a gated stage.
+
+**This section is the whole reason the key works.** `SKILL.md` is the only reader
+of the three stage keys — nothing in `bin/` or `lib/` consults them at run time —
+so while this section did not exist, `priest-config set gleaner on` succeeded,
+changed nothing, and reported success. A key nobody reads is worse than a missing
+one.
+
+Neither `lurker` nor `ripper` writes a `decisions.jsonl` row, and neither does
+this. A stage decides nothing in a
 human's place, and rows that were never decisions would inflate the denominator
 of every agreement rate priest publishes — including `ROADMAP` Step 1's exit
 criterion, which would then be met by arithmetic rather than by judgment.
@@ -875,7 +902,18 @@ and one source is right for all three. Add to the brief:
 > - `context_gaps` — the ids of what nobody knew at Phase 1 that the loop then had
 >   to discover, **each with the finding it would have pre-empted, quoted verbatim**
 >   (**R42**). A gap you cannot attach a quoted finding to is advice, and advice
->   accumulates faster than it is checked — leave it out.
+>   accumulates faster than it is checked — leave it out. **If there are none, say
+>   so explicitly — return the block with an empty list rather than omitting it.**
+>   "I looked and found none" and "I never answered this" are different, and only
+>   you can tell them apart.
+
+**And record which of those two you got.** `--no-context-gaps` writes the explicit
+zero; passing no gap flag at all writes `null`, meaning the reviewer returned no
+block. They render differently and they mean different things — a collection gap
+is priest's problem to fix, an honest zero is not. This is the same null-vs-zero
+rule the envelope already applies to `flags_raised`, and it exists because both
+rows on record carried `[]` while the block had never once been collected, so the
+field carrying 2i's whole purpose read as answered.
 
 **Do not ask it for the other three.** `rounds`, `cohort` and `confidence` are
 derived from what the run already recorded (§7.1: "The arithmetic is already
@@ -975,7 +1013,8 @@ and a count you narrate is a different measurement from a count you read.
 ```bash
 bin/priest-retro --repo <clone> --state <worktree>/.crusher/<branch>/STATE.json \
   --loop-cause <one of the six> [--work-type <one of the five>] \
-  [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...]
+  [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...] \
+  [--no-context-gaps]
 ```
 
 It derives the other three, refuses a row with no `--loop-cause` (**R41**) and a
@@ -1137,6 +1176,28 @@ find" is that yes handed over in advance. `priest-config` refuses it.
 **Without an explicit yes, apply nothing.** Silence is not approval (L5), and
 "seems obviously right" is not approval either. A `dispatcher-only` suggestion needs
 its label restated in the approval question, so nobody agrees to one by momentum.
+
+**Record what you offered, and record what they took.** One row each:
+
+```bash
+bin/priest-op --repo <clone> --run <branch> --op suggestion-offered \
+  --reason "<own-merits label>: <the change>" --note "<what it prevents>"
+bin/priest-op --repo <clone> --run <branch> --op suggestion-applied \
+  --reason "<the same change>" --note "approved by the user at Phase 3"
+```
+
+This is the only step in the flow whose output is a change to **another
+repository**, and until these rows existed it was also the only step that wrote
+nothing at all. So the question a reviewer would most want to ask — *were
+priest's suggestions any good* — had no data behind it, and GOALS' own
+own-merits discipline could not be audited after the fact. `offered` without a
+matching `applied` is the interesting row, not a failure: it is the record of
+something priest proposed and a human declined.
+
+They go to `operations.jsonl`, never to `decisions.jsonl`. Applying a suggestion
+is an operator action — no absent human, no counterfactual answer — so it is
+unscoreable, and a row that was never a decision inflates every agreement rate
+priest publishes (**R49**). The store is gitignored and is never sent.
 
 ### Offer to send — telemetry is a command, and nobody runs it by accident
 

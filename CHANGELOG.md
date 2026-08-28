@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.25.0] — 2026-08-28
+
+### Added
+
+- **`bin/priest-migrate-stores` — gathers what the old per-checkout ledger locations left behind.** Nothing is deleted: sources are renamed `.bak`, the move is crash-safe by atomic rename, and any source a live run is still appending to is skipped rather than raced. It enumerates four candidate locations, not two, because a linked worktree is a checkout like any other
+- **`bin/priest-op` — the writer for `operations.jsonl`**, replacing the hand-rolled `jq -n` blocks that had each drifted from the schema in their own direction
+- **`## New surfaces` in the handover PR template**, for the two change categories nothing previously covered. A new log line shows a sample of the **real emitted output**, copied from a run or an artifact — a format string states what was intended, not what a reader of the logs will actually see
+
+### Changed
+
+- **The change-evidence rule now covers five categories instead of one.** The handover contract already required a change diagram "or a one-line documented skip". That rule is right, and it applied to one category out of five — so a PR could add a component, emit a new log line, or change what a user sees, and say nothing about any of it. Five categories (structural, logic/flow, visual, a new component or module, a new log/telemetry/output) each map to the section carrying their evidence, plus a **coverage line mandatory on every PR** naming all five with a closed vocabulary of `shown` / `none in diff` / `not captured`. Absent categories are named together in that one line rather than as an empty heading each, because every other evidence section is omitted entirely when it does not apply
+- **The three cross-repo ledgers now resolve through `priest_store_root` to one home per machine**, not one per checkout. They used to resolve from `lib/priest-lib.sh`'s own directory, so they followed the *code* — and priest is checked out more than once on a normal machine (an install under `~/.claude`, a dev clone, a linked worktree per dispatched run). "The corpus" was really several corpora, and every reading was over whichever one it was launched from. Measured before the change: **25 decisions over 10 surface classes in the dev clone, 7 over 5 in the install, zero rows in common** — so `priest-shadow --stats`, which opens ROADMAP Step 1's exit gate, was counting 25 where the union is 32. `snapshots/` now travels beside its ledger
+- **`repo_store` deliberately does not move.** It holds operator actions against runs in one clone and is gitignored there for that reason. Its defect was a different one — it resolved against the process working directory, so `cd docs && priest-withhold --list` reported no holds in a clone that had them. It is now anchored to the clone the run lives in
+
+### Fixed
+
+- **Eight claims that visual embedding is off by default, or that consent gates it.** Neither holds: `hooks/settings.sh:116` returns `true`, `tests/settings.test.sh:73` asserts that default, and Phase 5 reads the resolved value rather than whether anyone answered. The stale half was the **model-facing spec** while the user-facing docs were already correct, which is the worse direction — one was written as a test assertion that had been failing against the spec it describes, and another told a `/priest` integrator that a prompt it failed to surface would hold uploads back, when skipping the ask takes the permissive branch. **The prose is corrected; the mechanism is not.** A run with no UI scope at Phase 1, or any resume, still reaches Phase 5 with the default standing and can upload a private repo's screenshots with no answer recorded. That is now stated where it is specified instead of promised away; closing it changes Phase 5 and is left to a follow-up
+- **`priest-config show`'s legacy-ledger notice disagreed with `priest-migrate-stores` in three separate ways**, each found by a different reviewer, and each in the same direction — the tool was right and the advisory was silent. (1) The notice required the `.bak` to be *absent*, but a completed migration renames the source away, so a file present *beside* its own `.bak` is new content written to the old location afterwards, which the tool merges and the notice said nothing about; it now keys on presence alone, exactly as the tool decides it. This is not hypothetical — it fired on a real machine within hours of the migration, on a row a concurrent session wrote through an older installed copy. (2) The notice enumerated two candidate locations where the tool enumerated four, so a ledger in a linked worktree was invisible to it and visible to the tool: silence precisely where the tool would act. Both now consume one `priest_checkout_candidates`, so a fourth divergence has to be introduced deliberately rather than by forgetting. (3) `git worktree list --porcelain` prints paths **unescaped**, and the extraction was `awk '{print $2}'`, which truncates at the first space; the fragment then failed the `[ -d ]` filter and vanished with no error, so a worktree under a path like `~/My Projects/` was invisible to *both* consumers at once — the exact failure the shared list was written to eliminate. Fixing it surfaced a second bug one layer up: with the path no longer truncated, the notice printed it as two broken halves, because it accumulated matches into a space-delimited string and iterated `for f in $LEGACY`
+- `tests/run-all.sh` diverts `PRIEST_ERROR_LOG` for the whole suite, so a bare run no longer writes into the real error log
+
+### Known limits
+
+- A worktree path containing a **literal newline** hits the same truncation class as the space bug above, and no `sed`/`awk` change can close it — the format is newline-delimited and the content can contain the delimiter. It needs a deliberately pathological directory name with no accidental trigger, and is recorded as a follow-up rather than fixed
+- The conservation guard keeps four reworded base lines deliberately un-retired: it resolves keys against the pre-split monolith, so a spine index line, two post-base replacements, and the fork-local `/priest` notes have no base ancestor
+
 ## [0.24.1] — 2026-08-28
 
 ### Fixed

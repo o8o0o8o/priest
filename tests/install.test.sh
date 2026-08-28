@@ -77,13 +77,31 @@ case "$e" in
   *) ok "chained symlink resolves" ;;
 esac
 
-# The log must follow the SOURCE, not the link — DESIGN §5 puts the corpus in the
-# repo. If it followed the link, an installed priest would scatter logs wherever
-# the caller happened to be.
+# The log must follow NEITHER the link nor the source: it is machine-wide.
+#
+# This used to assert it followed the SOURCE — "DESIGN §5 puts the corpus in the
+# repo" — and the failure that reasoning missed is that there is more than one
+# repo. priest is normally checked out several times on a machine (an install
+# under ~/.claude, a dev clone, a linked worktree per dispatched run), so a
+# per-checkout corpus is several corpora, and `--stats` answers Step 1's exit
+# question over whichever one it was launched from. Measured before the change:
+# 25 decisions in one, 7 in another, zero rows in common.
+#
+# The original intent — an installed priest must not scatter logs wherever the
+# caller happened to be — is preserved and strengthened: it now resolves to ONE
+# path, from anywhere, through any symlink chain.
+WANT="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/decisions.jsonl"
 e="$("$BIN/priest-shadow" --stats 2>&1)"
 case "$e" in
-  *"$REPO/decisions.jsonl"*) ok "default log path resolves to the checkout" ;;
-  *) bad "default log path did not resolve to the checkout: $e" ;;
+  *"$WANT"*) ok "default log path resolves to the machine-wide store, not the checkout" ;;
+  *) bad "default log path did not resolve to $WANT: $e" ;;
+esac
+
+# And the same path from the repo itself — the property is that these AGREE.
+e2="$(cd "$REPO" && "$REPO/bin/priest-shadow" --stats 2>&1)"
+case "$e2" in
+  *"$WANT"*) ok "the installed copy and the checkout resolve to the SAME ledger" ;;
+  *) bad "the checkout resolved a different ledger than the installed copy: $e2" ;;
 esac
 cd "$REPO"
 

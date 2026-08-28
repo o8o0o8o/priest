@@ -1,0 +1,360 @@
+#!/usr/bin/env bash
+# priest-migrate-stores — gather ledgers left behind in old per-checkout stores.
+#
+# WHY THIS EXISTS.
+#
+# The three cross-repo ledgers — decisions.jsonl, retro.jsonl, final-review.jsonl
+# — used to resolve from the LIBRARY's own directory, so each checkout of priest
+# kept a separate one. priest is normally checked out more than once on a machine
+# (an install under ~/.claude, a dev clone, a linked worktree per dispatched run),
+# so "the corpus" was really several corpora and every published rate was over
+# whichever one the reader happened to launch from. Measured on the machine this
+# was written for: 25 decisions over 10 surface classes in the dev clone, 7 over
+# 5 in the install, ZERO rows in common, and `priest-shadow --stats` — which
+# opens ROADMAP Step 1's exit gate — reading one half and calling it the whole.
+#
+# The paths are now machine-wide. This command collects what the old ones left.
+#
+# `snapshots/` travels with decisions.jsonl and is not an afterthought: a row
+# stores its snapshot as a path RELATIVE to its ledger, so a ledger that moved
+# without its snapshots is a ledger of rows that can no longer be labelled blind
+# (R28) — they still LOOK labelable in `priest-label --list`, which is worse.
+#
+# Usage:
+#   priest-migrate-stores                  report what would move; write nothing
+#   priest-migrate-stores --apply          do it
+#   priest-migrate-stores --from <dir>     also consider this checkout (repeatable)
+#
+# Safety, in the order it matters:
+#   - NOTHING IS DELETED. Each source is renamed to <name>.jsonl.bak.
+#   - The merged file is written to <dest>.partial and moved into place with a
+#     rename inside one directory, which is atomic. Within ONE invocation the
+#     destination is therefore only ever absent or complete, never half-written.
+#
+#     TWO invocations at once is a different claim, and not one this makes.
+#     `<dest>.partial` and `<dest>.dedup` are fixed names with no lock behind
+#     them, so concurrent `--apply` runs against the same destination interleave
+#     on those staging files. Measured over six reproductions: no row was lost
+#     and the loser always failed loudly rather than silently — but it failed
+#     with raw shell errors and a misleading exit code, not a clean refusal.
+#     Run it once at a time. Stated here rather than left implied, because the
+#     sentence above was previously written as though it covered both cases.
+#   - A source is renamed to .bak only AFTER that rename returns. An interruption
+#     leaves one of three states, all recoverable, all safe to re-run: nothing
+#     done; a .partial to discard; or a complete destination with some sources
+#     not yet renamed.
+#   - CONCURRENT WRITERS: these ledgers are append-only and another /priest
+#     session may be appending right now. Each source is re-stat'd immediately
+#     before its rename, and LEFT ALONE if it grew. The next run picks up the
+#     remainder. Losing nothing beats finishing in one pass.
+#   - Re-running is a no-op because a completed migration renames the source
+#     away, so there is nothing left to find. A source that has COME BACK —
+#     present again beside its .bak — is new content written to the old location
+#     after the fact, and is merged rather than skipped. Its backup gets a fresh
+#     name (.bak.2, .bak.3, …) so no earlier backup is ever overwritten.
+#   - Exact-duplicate rows are collapsed. Rows that share an identity key but
+#     DIFFER are both kept and reported — picking one silently is how a corpus
+#     loses the row somebody labelled.
+#
+# Exit: 0 on success or a clean dry-run, 1 on a usage error, 2 if some source was
+# skipped because it changed under a concurrent writer.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+APPLY=0
+EXTRA_ROOTS=()
+
+usage() { sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --apply)   APPLY=1; shift ;;
+    --from)    EXTRA_ROOTS+=("${2:?--from needs a directory}"); shift 2 ;;
+    -h|--help) usage 0 ;;
+    *)         priest_die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+DEST_DIR="$(priest_store_root)"
+
+# --- which checkouts to look in -------------------------------------------
+# A candidate counts only if it looks like a priest checkout, so a stray
+# decisions.jsonl in some unrelated directory is never swept up.
+CANDIDATES=()
+add_candidate() {
+  local d="$1" c
+  [ -n "$d" ] || return 0
+  [ -d "$d" ] || return 0
+  # `cd -P`, physically — matching priest_self() above, which always resolves
+  # symlinks. Without the -P this resolved logically, so the SAME checkout
+  # reached here under two spellings: `/private/var/…` from priest_self and
+  # `/var/…` from a --from argument or `git worktree list`. The `[ "$c" = "$d" ]`
+  # dedup below compares strings, so both were accepted, one ledger entered the
+  # merge as two sources, the first mv renamed it away, and the second pass then
+  # stat'd a path that no longer existed — reporting a false "it grew while we
+  # were merging, a run is writing to it" and exiting 2 on a run where nothing
+  # raced. On macOS every mktemp -d path and anything under /tmp, /var or /etc
+  # goes through such a symlink, so this was reachable rather than exotic.
+  d="$(cd -P "$d" 2>/dev/null && pwd)" || return 0
+  [ -f "$d/lib/priest-lib.sh" ] || return 0
+  [ "$d" = "$DEST_DIR" ] && return 0
+  for c in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do [ "$c" = "$d" ] && return 0; done
+  CANDIDATES+=("$d")
+}
+
+# THE SHARED LIST — the same one `priest-config show` advises about, so the tool
+# and the advisory cannot disagree about which checkouts exist. They did: this
+# enumerated four locations while the advisory enumerated two, and a ledger in a
+# linked worktree was therefore invisible to the notice and visible here.
+while IFS= read -r c; do
+  [ -n "$c" ] && add_candidate "$c"
+done < <(priest_checkout_candidates)
+
+# `--from` stays local: it is this command's own argument, not part of what
+# exists on the machine, and the advisory has no equivalent.
+for r in ${EXTRA_ROOTS[@]+"${EXTRA_ROOTS[@]}"}; do add_candidate "$r"; done
+
+LEDGERS="decisions retro final-review"
+
+printf 'priest-migrate-stores — %s\n\n' \
+  "$( [ "$APPLY" -eq 1 ] && echo 'APPLYING' || echo 'dry run (nothing will be written)')"
+printf 'destination: %s\n\n' "$DEST_DIR"
+
+FOUND=0; SKIPPED_BUSY=0; MOVED=0
+
+# --- report what is out there ---------------------------------------------
+for root in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
+  any=0
+  for name in $LEDGERS; do
+    src="$root/$name.jsonl"
+    [ -f "$src" ] || continue
+    if [ -f "$src.bak" ]; then
+      # The file is BACK, after a previous migration renamed it away. That is not
+      # "already migrated" — it is new content, written to the old location after
+      # the fact. Say so, and merge it.
+      printf '  %-58s %s rows — NEW since a previous migration (.bak exists)\n' \
+        "$(priest_short "$src")" "$(wc -l < "$src" | tr -d ' ')"
+      any=1; FOUND=$((FOUND + 1))
+      continue
+    fi
+    n="$(wc -l < "$src" | tr -d ' ')"
+    printf '  %-58s %s rows\n' "$(priest_short "$src")" "$n"
+    any=1; FOUND=$((FOUND + 1))
+  done
+  if [ -d "$root/snapshots" ]; then
+    n="$(find "$root/snapshots" -type f | wc -l | tr -d ' ')"
+    [ "$n" -gt 0 ] && { printf '  %-58s %s files\n' "$(priest_short "$root")/snapshots/" "$n"; any=1; }
+  fi
+  [ "$any" -eq 1 ] && printf '\n'
+done
+
+if [ "$FOUND" -eq 0 ]; then
+  printf 'Nothing to migrate — no legacy ledger found in any priest checkout.\n'
+  exit 0
+fi
+
+if [ "$APPLY" -eq 0 ]; then
+  printf 'Re-run with --apply to merge these into %s.\n' "$DEST_DIR"
+  printf 'Sources are renamed to <name>.jsonl.bak; nothing is deleted.\n'
+  exit 0
+fi
+
+mkdir -p "$DEST_DIR" || priest_die "cannot create $DEST_DIR"
+
+# --- the merge -------------------------------------------------------------
+for name in $LEDGERS; do
+  dest="$DEST_DIR/$name.jsonl"
+  sources=()
+  for root in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
+    src="$root/$name.jsonl"
+    # `[ -f "$src" ]` IS the idempotency check, and it is the only one needed: a
+    # completed migration renames the source away, so a second --apply simply
+    # finds nothing here.
+    #
+    # There used to be an additional `[ ! -f "$src.bak" ]`, and it was wrong in
+    # every case it could fire. Source absent + .bak present is already excluded
+    # by the test above. Source PRESENT + .bak present means the file came back —
+    # new rows written to the old location after a migration, which is exactly
+    # the content that most needs merging — and that clause skipped it silently,
+    # permanently, on every future run. Reported by Gate B and initially parked
+    # as needing an implausible precondition; the reviewer reproduced it and
+    # pointed out that a persisted PRIEST_LOG is a CONTRACTED setting (AC 18) and
+    # was real practice before this change, which is a better argument than the
+    # one for parking it.
+    [ -f "$src" ] && sources+=("$src")
+  done
+  [ ${#sources[@]} -eq 0 ] && continue
+
+  # Stat every source BEFORE reading, so the pre-rename comparison below is
+  # against what we actually merged rather than against a moving target.
+  before=()
+  for src in "${sources[@]}"; do
+    before+=("$(wc -c < "$src" | tr -d ' ')")
+  done
+
+  partial="$dest.partial"
+  : > "$partial" || priest_die "cannot write $partial"
+  # NEWLINE-TERMINATE EACH SOURCE AS IT GOES IN.
+  #
+  # A plain `cat a >> p; cat b >> p` glues an un-terminated last line of `a`
+  # directly onto the first line of `b`, producing one malformed physical line.
+  # jq -s still recovers every row — JSON values are self-delimiting — so no data
+  # is destroyed, but every count taken from `wc -l` / `grep -c .` on the raw
+  # stream is then wrong, INCLUDING the conservation check AC 5 is stated in
+  # terms of: destination lines would not equal the sum of the sources on a
+  # migration that lost nothing. A tool whose job is to prove "no row was lost"
+  # must not have a counting mode that lies. An un-terminated final line is
+  # ordinary after a crash mid-append or a hand edit.
+  append_terminated() {
+    [ -s "$1" ] || return 0
+    cat "$1" >> "$partial"
+    # Add the missing newline only when the file does not already end in one.
+    [ "$(tail -c 1 "$1" | wc -l | tr -d ' ')" = "0" ] && printf '\n' >> "$partial"
+    return 0
+  }
+  [ -f "$dest" ] && append_terminated "$dest"
+  for src in "${sources[@]}"; do append_terminated "$src"; done
+
+  total_in="$(grep -c . "$partial" 2>/dev/null || echo 0)"
+
+  # Exact duplicates collapse. Rows sharing an identity key but differing are
+  # BOTH kept, and reported — see the header.
+  #
+  # APPEND ORDER IS PRESERVED, and that is not cosmetic. These ledgers are
+  # append-only and their readers resolve a run's newest row with `| last`
+  # (see lib/schema/retro.schema.json on --replace, and bin/priest-send). Any
+  # dedupe that SORTS — `unique_by(tojson)` is the obvious one, and was written
+  # here first — silently redefines which row is newest. So: keep the first
+  # occurrence of each distinct row, in the order it first appeared.
+  dedup="$dest.dedup"
+  jq -sc '
+    map(tojson) | to_entries
+    | group_by(.value) | map(min_by(.key))
+    | sort_by(.key) | map(.value | fromjson) | .[]
+  ' "$partial" > "$dedup" 2>/dev/null \
+    || priest_die "$name: sources are not valid JSON lines — nothing was moved"
+  mv "$dedup" "$partial"
+  total_out="$(grep -c . "$partial" 2>/dev/null || echo 0)"
+
+  # EVERY LEDGER, not just decisions. This was gated on `decisions` while the
+  # header claimed the behaviour generally — a claim broader than its check,
+  # which is the defect class this whole change is about.
+  #
+  # It matters most for retro and final-review, not least: both key identity on
+  # (repo, run) and every reader resolves the newest row for a run with `| last`
+  # (bin/priest-retro, bin/priest-send). Sources are concatenated in discovery
+  # order, NOT timestamp order, so two checkouts each holding a row for one run
+  # can land in an order that makes `| last` read the stale one. No row is lost —
+  # dedup only collapses byte-identical rows — but the reading downstream would
+  # be wrong with nothing saying so. Reporting is the honest floor; choosing a
+  # winner by timestamp would be this command deciding which of a user's two
+  # observations counts, which is not its call.
+  # WHOLE PROGRAMS, SINGLE-QUOTED — never a jq program assembled inside a bash
+  # double-quoted string. The first version of the detail listing did exactly
+  # that, and the `\"?\"` defaults it needed inside a `\(...)` interpolation
+  # survived bash's unescaping as `\"?\"`, which jq rejects. The call exited 3 on
+  # every collision, its stderr went to /dev/null, its status was never checked,
+  # and the listing this fix exists to print silently never appeared. Found by
+  # the Phase-4 review, round 2.
+  case "$name" in
+    decisions)
+      count_prog='group_by([.repo, .run, .state_sig, .surface]) | map(select(length > 1)) | length'
+      detail_prog='group_by([.repo, .run, .state_sig, .surface]) | map(select(length > 1))[]
+                   | "         \(.[0].repo // "?")  \(.[0].run // "?")  — \(length) rows"' ;;
+    *)
+      count_prog='group_by([.repo, .run]) | map(select(length > 1)) | length'
+      detail_prog='group_by([.repo, .run]) | map(select(length > 1))[]
+                   | "         \(.[0].repo // "?")  \(.[0].run // "?")  — \(length) rows"' ;;
+  esac
+
+  collisions="$(jq -sr "$count_prog" "$partial" 2>/dev/null || echo 0)"
+  if [ "${collisions:-0}" -gt 0 ]; then
+    printf '  NOTE %s: %s identity key(s) carry more than one DISTINCT row — all kept, none chosen for you.\n' \
+      "$name.jsonl" "$collisions"
+    printf '       Readers resolve a run with `| last`, and these were merged in discovery order\n'
+    printf '       rather than by time, so check which row you want to be newest:\n'
+    # Stderr is NOT discarded and the status IS checked. Hiding this call's
+    # failure is what let the broken version look like a working one.
+    if ! jq -sr "$detail_prog" "$partial" | head -10; then
+      printf '       (could not list them — the detail query failed; the count above still stands)\n' >&2
+    fi
+  fi
+
+  # Atomic: a rename inside one directory. The destination is absent or complete.
+  mv "$partial" "$dest" || priest_die "$name: could not move $partial into place"
+  printf '  %-20s %s rows in, %s after collapsing exact duplicates\n' "$name.jsonl" "$total_in" "$total_out"
+
+  # Only now retire the sources, and only those that did not move under us.
+  i=0
+  for src in "${sources[@]}"; do
+    now="$(wc -c < "$src" | tr -d ' ')"
+    if [ "$now" != "${before[$i]}" ]; then
+      printf '  SKIP %s — it grew while we were merging (a run is writing to it).\n' "$(priest_short "$src")"
+      printf '       Left in place, nothing lost. Re-run to pick up the rest.\n'
+      SKIPPED_BUSY=1
+    else
+      # NEVER OVERWRITE AN EXISTING BACKUP. Now that a returned source is merged
+      # again, a plain `mv "$src" "$src.bak"` would clobber the backup taken by
+      # the earlier migration — turning the fix above into a data-loss bug, in
+      # the one command whose first promise is "NOTHING IS DELETED". Find a free
+      # name instead.
+      # `bakn`, NOT `i` — the enclosing loop uses `i` to index `before[]` for the
+      # concurrent-writer check, and reusing it here reset that index mid-loop so
+      # the second source compared against the wrong stat and reported a false
+      # skip. Caught immediately by case 2, which asserts every source is
+      # retired to .bak.
+      bak="$src.bak"; bakn=2
+      while [ -e "$bak" ]; do bak="$src.bak.$bakn"; bakn=$((bakn + 1)); done
+      mv "$src" "$bak" || priest_die "could not rename $src"
+      [ "$bak" = "$src.bak" ] || printf '  kept the earlier backup; this one is %s\n' "$(priest_short "$bak")"
+      MOVED=$((MOVED + 1))
+    fi
+    i=$((i + 1))
+  done
+done
+
+# --- snapshots travel with decisions.jsonl ---------------------------------
+for root in ${CANDIDATES[@]+"${CANDIDATES[@]}"}; do
+  sdir="$root/snapshots"
+  [ -d "$sdir" ] || continue
+  mkdir -p "$DEST_DIR/snapshots"
+  moved=0; clashed=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    b="$(basename "$f")"
+    tgt="$DEST_DIR/snapshots/$b"
+    if [ -f "$tgt" ]; then
+      if cmp -s "$f" "$tgt"; then continue; fi
+      printf '  CLASH snapshots/%s differs from the one already there — kept both (%s.from-%s)\n' \
+        "$b" "$b" "$(basename "$root")"
+      cp "$f" "$DEST_DIR/snapshots/$b.from-$(basename "$root")"
+      clashed=$((clashed + 1)); continue
+    fi
+    cp "$f" "$tgt" && moved=$((moved + 1))
+  done <<EOF
+$(find "$sdir" -type f 2>/dev/null)
+EOF
+  [ "$moved" -gt 0 ] && printf '  %-20s %s file(s) copied from %s\n' "snapshots/" "$moved" "$(priest_short "$root")"
+done
+
+printf '\n%s source ledger(s) retired to .bak.\n' "$MOVED"
+printf 'Check it: priest-shadow --stats\n'
+
+[ "$SKIPPED_BUSY" -eq 1 ] && exit 2
+exit 0
