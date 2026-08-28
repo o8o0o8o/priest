@@ -86,7 +86,7 @@ priest_require jq
 # and the guard cannot disagree about the number they are talking about.
 MIN_N=5
 
-REPOS=(); CORPUS=""; JSON=0; ADAPTER="crusher"
+REPOS=(); CORPUS=""; JSON=0; ADAPTER="$(priest_setting adapter crusher)"
 
 usage() { sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1

@@ -43,12 +43,7 @@ Break any of these and the run is invalid, no matter how well it went.
    will see it — in the run's own decision ledger, written by the resumed run.
    Anything less means "unattended" quietly became "silently decided".
 
-## Phase 0 — Resolve the adapter
-
-`priest` knows nothing about any specific plugin. Read
-`adapters/<name>/ADAPTER.md` for the five obligations: how to invoke, where state
-lives, how a yield is detected, which classifier maps a stop to a route, and where
-decisions get recorded.
+## Phase 0 — Pre-flight checks
 
 **Every relative path in this document — `adapters/`, `lib/`, `bin/`, `docs/` — is
 relative to the priest *install root*, never to this skill's own directory.** The
@@ -58,19 +53,23 @@ and no `bin/`. Resolve the root once, first:
 
 ```bash
 PRIEST_HOME="${PRIEST_HOME:-$(cd "$(dirname "$(readlink -f "$(command -v priest-shadow)")")/.." && pwd)}"
-ls "$PRIEST_HOME/adapters"          # the adapters actually installed
 ```
 
 `priest-shadow` is a symlink from `~/.local/bin` into `<root>/bin`, so following it
 and stepping up one level *is* the root. If `command -v priest-shadow` finds
 nothing, priest's commands are genuinely not on `PATH` — that, and only that, is an
-install blocker. **A missing `adapters/` beside `SKILL.md` is not evidence of
-anything**: it is the expected layout, and reporting it as a Phase 0 failure blocks
-a run that would have worked.
+install blocker.
 
-Default adapter: **`crusher`**. If the user names another, use it. If the named
-adapter has no directory *under `$PRIEST_HOME`*, say so and stop — do not improvise
-a plugin's interface.
+**Do not resolve an adapter here.** `priest` still knows nothing about any specific
+plugin, but nothing in this phase needs to: every command that reads plugin-shaped
+state resolves the adapter itself, from the `adapter` setting through the one chain
+[`docs/SETTINGS.md`](../../docs/SETTINGS.md) documents. A step here would be a
+second copy of that lookup, and the copy could only ever be the weaker one —
+`priest_adapter_module` tells a missing directory from a missing module from a
+module that loads without an export its caller references, and dies naming which.
+It also invented a failure the workflow does not have: a run refused for a layout
+that was never wrong. Read `adapters/<name>/ADAPTER.md` for the five obligations
+when you are *writing* an adapter; starting a run does not require it.
 
 Then four checks, once, before starting:
 

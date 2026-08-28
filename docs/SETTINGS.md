@@ -54,7 +54,7 @@ refuses to write into it rather than destroying what you meant to type.
 | Key | Allowed | Default | Controls |
 |---|---|---|---|
 | `plugin_root` | _free-form_ | _(unset)_ | Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
-| `adapter` | _free-form_ | `crusher` | Which adapters/<name>/classify.jq routes surfaces. |
+| `adapter` | _free-form_ | `crusher` | Which `adapters/<name>/` every command reads — the classifier, the detectors, the issue feed, the void-floor reading, and the name stamped on a run envelope. |
 | `log` | _free-form_ | `(repo)/decisions.jsonl` | The decisions ledger. |
 | `retro_log` | _free-form_ | `(repo)/retro.jsonl` | The 2i retrospective store. |
 | `final_review_log` | _free-form_ | `(repo)/final-review.jsonl` | The G7 final-review verdict store. |

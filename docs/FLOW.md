@@ -63,8 +63,7 @@ further down carries the predicates; this one carries only the shape.
 
 ```mermaid
 flowchart TD
-    S0["0 · resolve root + adapter"] --> S1["1 · four pre-flight checks<br/>gate on exit 3, nothing else"]
-    S1 --> S2["2 · the one prompt<br/>every answerable ask, once — or none"]
+    S1["1 · four pre-flight checks<br/>gate on exit 3, nothing else"] --> S2["2 · the one prompt<br/>every answerable ask, once — or none"]
     S2 --> S3{"3 · stages?<br/>off by default"}
     S3 -- "lurker" --> S3a["context bundle → the task TEXT only"]
     S3 -- "ripper" --> S3b["split → HUMAN GATE, no exception rule"]
@@ -94,32 +93,25 @@ flowchart TD
 
 ---
 
-### Step 0 — Resolve the install root, then the adapter
-
-```
-READ   command -v priest-shadow
-IF     not found                    → STOP: priest is not on PATH. The only install blocker.
-THEN   PRIEST_HOME = dirname(dirname(readlink -f <that>))
-READ   $PRIEST_HOME/adapters/
-IF     the named adapter has no directory there
-                                    → STOP: never improvise a plugin's interface.
-ELSE   adapter = the named one, else `crusher`
-READ   adapters/<name>/ADAPTER.md   → the five obligations: invoke · state path ·
-                                      yield detection · classifier · decision ledger
-```
-
-**A missing `adapters/` beside `SKILL.md` is not evidence of anything** — it is
-the expected layout, and reporting it as a Step 0 failure blocks a run that
-would have worked.
-
 ### Step 1 — Four pre-flight checks, once
 
 ```
+IF     command -v priest-shadow finds nothing → STOP: priest is not on PATH.
+                                                The only install blocker.
 RUN    priest-pending --repo <clone>          → is a human already blocked?
 RUN    priest-check-version                   → prints one line or nothing; exit 0 always
 RUN    priest-update --auto --repo <clone>    → acts on `auto_update`
 RUN    priest-contract-drift --loaded "<plugin root Claude Code loaded>" --scan <clone>
 ```
+
+**There is no adapter-resolution step, and its absence is deliberate.** Every
+command that needs an adapter resolves one itself, from the `adapter` setting
+through the single chain `SETTINGS.md` documents — so a step here would be a
+second copy of that lookup, and the copy was the weaker one: `priest_adapter_module`
+distinguishes a missing directory from a missing module from a module that loads
+without an export a caller references, and names which. A prose STOP could only
+say that something was wrong. `ADAPTER.md` states what an adapter owes priest;
+read it when writing one, not when starting a run.
 
 Then exactly one decision, and it has one input:
 
@@ -883,8 +875,7 @@ ASSERT the tables copied into FLOW.md and this file match the classifier and the
 
 ```mermaid
 flowchart TD
-    Start(["/priest &lt;task&gt;"]) --> P0[Phase 0 — Resolve the adapter<br/>resolve PRIEST_HOME from the priest-shadow symlink<br/>read adapters/&lt;name&gt;/ADAPTER.md — the five obligations<br/>default adapter: crusher]
-    P0 --> P0Chk[Four pre-flight checks, once<br/>priest-pending · priest-check-version<br/>priest-update --auto · priest-contract-drift --loaded --scan]
+    Start(["/priest &lt;task&gt;"]) --> P0Chk[Phase 0 — Four pre-flight checks, once<br/>priest-shadow not on PATH is the only install blocker<br/>priest-pending · priest-check-version<br/>priest-update --auto · priest-contract-drift --loaded --scan<br/>no adapter step: every command resolves its own]
     P0Chk --> P0Gate{exit 3 on a FIELD check?<br/>gate on exit 3 and nothing else}
     P0Gate -- "pin-only drift" --> P0Repin[--repin, commit both files, carry on<br/>not a question]
     P0Gate -- "warn / exit 0" --> P0b
@@ -986,7 +977,7 @@ flowchart TD
 
 | Phase | What priest does | Writes | Exit condition | Failure routing |
 |---|---|---|---|---|
-| **0** Resolve | resolve `PRIEST_HOME`, read `ADAPTER.md`, four pre-flight checks | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
+| **0** Pre-flight | four checks, once; `priest-shadow` not on `PATH` is the only install blocker | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
 | **0b** One prompt | ask every *answerable* item, once — or nothing | nothing | answered, or no item was unresolved | unanswered ⇒ the conservative option, every item |
 | **0c** Stages | `lurker` (context) and/or `ripper` (split), both off by default | a bundle / a decomposition, both gitignored | bundle validated · split **approved by a human** | profile mismatch (exit 3) ⇒ re-gather, never override |
 | **1** Handover | invoke the adapter's workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |

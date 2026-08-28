@@ -237,8 +237,18 @@ cat > "$LOG" <<'ROWS'
 {"ts":"2026-08-27T10:01:00Z","kind":"err","command":"priest-update","version":"0.21.0","os":"darwin","exit":2,"line":7,"func":"main","cmd":"git -C \"$ROOT\" fetch --tags origin","message":null,"argv":["--auto"],"cwd":"/Users/someone/project/priest"}
 { truncated by a crash mid-write
 ROWS
+# PIN THE DECISION LOG, the same way tests/send.test.sh does. Without `--log`,
+# priest-send resolves it to `<repo>/decisions.jsonl` — a GITIGNORED file. It
+# exists in a working clone that has driven real runs, so the assertions below
+# passed there and failed in every fresh worktree, which is where crusher runs
+# every task: the command died on "no log at …/decisions.jsonl" before it could
+# build a payload, and all ten assertions in this group read that empty output as
+# a scrubbing failure. A test that only passes on the author's machine is not a
+# test of the code. The fixture is empty on purpose — this group asserts things
+# about the `errors` keys, and an empty decision log is a legitimate send.
+DLOG="$TMP/decisions.jsonl"; : > "$DLOG"
 send() { PRIEST_ERROR_LOG="$LOG" PRIEST_TELEMETRY_ENDPOINT=https://example.invalid/api \
-         bash "$REPO/bin/priest-send" --decisions-only --dry-run "$@" 2>/dev/null; }
+         bash "$REPO/bin/priest-send" --log "$DLOG" --decisions-only --dry-run "$@" 2>/dev/null; }
 
 # STRUCTURALLY absent, not empty. The ingest route is in another repo and has
 # never seen these keys; shipping `errors: []` on every send would put two unknown

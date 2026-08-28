@@ -118,14 +118,37 @@ test_inquest_all() {
   return 0
 }
 
+# --- corpus isolation for purge -------------------------------------------
+# Both of these pointed at $REPO_ROOT, whose `decisions.jsonl` is GITIGNORED:
+# present in a clone that has driven real runs, absent in every fresh checkout and
+# worktree. `priest-purge` dies on the missing file, so both assertions failed
+# anywhere but the author's machine. Same defect and same fix as the `--log` pin
+# in tests/error-capture.test.sh and the corpus fixture in tests/census.test.sh.
+#
+# `--list` and `--dry-run` are both read-only, so one fixture serves both. Built
+# EAGERLY, at file scope, and reclaimed by an EXIT trap — this file installs no
+# other trap, so there is nothing to collide with.
+#
+# A lazy `$(purge_corpus)` helper was tried first and was wrong twice over:
+# command substitution runs in a SUBSHELL, so the `PURGE_CORPUS=` assignment never
+# reached the parent. The trap therefore saw an empty variable and reclaimed
+# nothing, and "built once" built one per call — two directories leaked per run,
+# not one. A variable assigned inside `$( )` is not assigned.
+PURGE_CORPUS="$(mktemp -d)"
+trap 'rm -rf "$PURGE_CORPUS"' EXIT
+cat > "$PURGE_CORPUS/decisions.jsonl" <<'ROWS'
+{"schema":1,"at":"2026-08-20T09:00:00Z","run":"feat/alpha","repo":"/x","surface":"plan-approval","outcome":"judge","verdict":"approve","state_sig":"aaa1","mode":"act"}
+{"schema":1,"at":"2026-08-21T10:00:00Z","run":"fix/beta","repo":"/x","surface":"merge-gate","outcome":"escalate","verdict":"approve","state_sig":"bbb2","mode":"act"}
+ROWS
+
 # Test: Purge --list works
 test_purge_list() {
-  "$PURGE_BIN" --list --corpus "$REPO_ROOT" >/dev/null 2>&1
+  "$PURGE_BIN" --list --corpus "$PURGE_CORPUS" >/dev/null 2>&1
 }
 
 # Test: Purge --dry-run works
 test_purge_dryrun() {
-  "$PURGE_BIN" --dry-run --corpus "$REPO_ROOT" >/dev/null 2>&1
+  "$PURGE_BIN" --dry-run --corpus "$PURGE_CORPUS" >/dev/null 2>&1
 }
 
 # ── invariant guards ────────────────────────────────────────────────────────

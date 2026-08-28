@@ -127,6 +127,7 @@ RETRO_LOG="$(priest_setting retro_log "$(priest_repo_root)/retro.jsonl")"
 FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_repo_root)/final-review.jsonl")"
 
 REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0; ANON=1
+ADAPTER="$(priest_setting adapter crusher)"
 ENDPOINT="$(priest_setting telemetry_endpoint "")"
 TOKEN="$(priest_setting telemetry_token "")"
 # Tracked separately from the value because the value alone cannot answer
@@ -382,15 +383,15 @@ OBS_DEFS=(flags_raised observations_ided)
 FIND_DEFS=(findings findings_sources findings_evaluable findings_extracted)
 FINDINGS_DIR=""
 require_adapter() {
-  ADAPTER_DIR="$(priest_adapter_module crusher observations "${OBS_DEFS[@]}")" || case $? in
-    1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
-    2) priest_die "adapters/crusher/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
-    3) priest_die "adapters/crusher/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/crusher/ 'include \"observations\"; [ $(printf '%s, ' "${OBS_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+  ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" observations "${OBS_DEFS[@]}")" || case $? in
+    1) priest_die "no adapter '$ADAPTER' — the directory adapters/$ADAPTER/ is missing (is this a complete checkout?)" ;;
+    2) priest_die "adapters/$ADAPTER/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
+    3) priest_die "adapters/$ADAPTER/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/$ADAPTER/ 'include \"observations\"; [ $(printf '%s, ' "${OBS_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
   esac
-  FINDINGS_DIR="$(priest_adapter_module crusher findings "${FIND_DEFS[@]}")" || case $? in
-    1) priest_die "no adapters/crusher/ directory — is this a complete checkout?" ;;
-    2) priest_die "adapters/crusher/findings.jq is missing — the issue feed cannot be built without it (--decisions-only does not need it)" ;;
-    3) priest_die "adapters/crusher/findings.jq does not load, or is missing a definition the sender calls — run: jq -n -L adapters/crusher/ 'include \"findings\"; [ $(printf '%s, ' "${FIND_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+  FINDINGS_DIR="$(priest_adapter_module "$ADAPTER" findings "${FIND_DEFS[@]}")" || case $? in
+    1) priest_die "no adapter '$ADAPTER' — the directory adapters/$ADAPTER/ is missing (is this a complete checkout?)" ;;
+    2) priest_die "adapters/$ADAPTER/findings.jq is missing — the issue feed cannot be built without it (--decisions-only does not need it)" ;;
+    3) priest_die "adapters/$ADAPTER/findings.jq does not load, or is missing a definition the sender calls — run: jq -n -L adapters/$ADAPTER/ 'include \"findings\"; [ $(printf '%s, ' "${FIND_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
   esac
 }
 
@@ -500,7 +501,7 @@ run_envelope() { # <repo> <state_path>
   fi
 
   jq -c -L "$ADAPTER_DIR" \
-    --arg repo "$repo" --arg at "$at" --arg adapter crusher \
+    --arg repo "$repo" --arg at "$at" --arg adapter "$ADAPTER" \
     --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
     --argjson log "$logfacts" --argjson retro "$retro" \
     --arg fr "$fr_verdict" --arg frn "$fr_note" \
