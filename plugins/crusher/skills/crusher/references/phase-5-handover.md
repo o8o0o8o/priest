@@ -60,6 +60,24 @@ This is the **only phase that commits**. By the time you reach it, the working t
 
 2. **Build the change diagram.** Produce a human-readable Mermaid diagram that the reviewer can scan in ~10 seconds to understand what the run did and (where applicable) what the prior state looked like. Embed it in the PR body under `## Change diagram` so GitHub renders it inline. This is a MANDATORY step — every crusher PR must carry a diagram or a one-line documented skip.
 
+   **The evidence contract — the diagram is one category of five, and the same rule governs all of them.** A PR is completed work, so the body carries the evidence for every kind of change the diff actually contains. The diagram rule above is this rule applied to structure and flow; it is stated first because it is the oldest, not because it is the only one.
+
+   | Change in the diff | Section that carries its evidence | What "showing it" means |
+   |---|---|---|
+   | Structural — modules, wiring, file moves, schema | `## Change diagram` | The diagram, per the type table below |
+   | Logic / flow | `## Change diagram` | The flow before and after, per the same table |
+   | Visual / UI | `## Visual changes` | The rendered before/after pair, plus the diff and the close-up |
+   | A new component or module | `## New surfaces` | What it is, where it plugs in, the minimal call site |
+   | A new log, telemetry field, or emitted output | `## New surfaces` | A sample of the real emitted line |
+
+   **Show it, or name why not — and the naming has one home.** A category the diff contains gets its evidence in the section named above. A category the diff does **not** contain is recorded in a single **coverage line**, written under `## Change diagram` beside the diagram or its skip:
+
+   `Evidence coverage — structural: shown (## Change diagram) · logic/flow: shown (## Change diagram) · visual: none in diff · new component/module: none in diff · new log/output: none in diff`
+
+   The five labels are **fixed** — `structural`, `logic/flow`, `visual`, `new component/module`, `new log/output` — one per row of the table above, in that order, so the line maps back to it without a substitution. Each disposition is one of exactly three values: **`shown`** (in the diff, and the named section carries what its own spec requires — including the text-only form a `## Visual changes` section takes when embedding is off), **`none in diff`** (the documented skip), or **`not captured`** (in the diff, evidence could not be produced at all — and the reason is named inline). The vocabulary is closed on purpose: an open right-hand side would let `n/a`, `covered` and `skipped` all mean the same thing differently, and a roll-call nobody can scan is one nobody reads. The step-10 skeleton carries the slot and the same three values.
+
+   That line is MANDATORY on every PR and names all five categories every time. It lives here rather than as a skip line inside each section because every other evidence section is **omitted entirely** when it does not apply (`## Visual changes`, `## New surfaces`, and the external-changes block) — so a per-section skip would demand the very heading the skeleton drops, and a docs-only PR would grow two empty headings to say twice that nothing happened. One line under the one section that is never omitted gives the reviewer the roll-call without the clutter. **A category is "in the diff" by what the diff contains, never by what the task description promised** — the same source-of-truth rule the diagram already follows below.
+
    **Pick the diagram type that matches the change.** Use ONE diagram unless the task spans multiple concerns and a second adds clear value:
 
    | Task shape | Mermaid diagram type | What to show |
@@ -70,7 +88,7 @@ This is the **only phase that commits**. By the time you reach it, the working t
    | Schema / data-model change | `erDiagram` | Entities + relationships. Annotate new fields/tables in a `Note:` line below the diagram. |
    | File-tree reorganization, large rename/move | `flowchart` tree (top-down) | Before tree on the left, After on the right via two `subgraph`s. |
    | Bug fix in an existing flow | `sequenceDiagram` or `flowchart` | Show the flow once; annotate the broken step (`Note over X: was: <bad>`) next to the fixed step. |
-   | **Visual / UI / CSS change** (layout, spacing, size, color, component appearance, a visible flow) | **— (no Mermaid; before/after screenshots when `visual_assets_enabled`, else a local-artifact note)** | The rendered before/after pair carries the delta a box diagram cannot. See "Visual changes" below (embedding is opt-in; when off, a note points at the local artifacts instead — either way, no Mermaid box for the visual concern, which is noise). |
+   | **Visual / UI / CSS change** (layout, spacing, size, color, component appearance, a visible flow) | **— (no Mermaid; before/after screenshots when `visual_assets_enabled`, else a local-artifact note)** | The rendered before/after pair carries the delta a box diagram cannot. See "Visual changes" below (embedding is on by default, and Phase 1 asks once per repo without gating it; when it is off, a note points at the local artifacts instead — either way, no Mermaid box for the visual concern, which is noise). |
    | Pure config / docs / dep bump / typo / formatting-only | — (skip) | Write a single bullet under `## Change diagram` instead: `Skipped — <type>-only change, no flow/structure shift.` Log to state. |
 
    **Before/After convention.** When the prior state matters, show it. Two patterns are acceptable:
@@ -94,9 +112,9 @@ This is the **only phase that commits**. By the time you reach it, the working t
 
    **Render check.** Mermaid syntax errors break the PR-body render. Sanity-check the diagram for unmatched brackets, unquoted node labels that contain spaces, reserved words, and trailing semicolons (Mermaid is whitespace-sensitive). If unsure, simplify rather than ship a broken render. If a richer canvas is genuinely needed (multi-page architecture, design-system diagram), use the `figma-generate-diagram` skill — load it first per its own MANDATORY-prerequisite rule — to produce a FigJam diagram and link the resulting URL under `## Change diagram` instead of embedding Mermaid.
 
-   **Visual changes (embedded before/after — OPT-IN, replaces Mermaid for visual concerns when enabled).** When the change is visual (the diagram-type table's "Visual / UI / CSS change" row) AND visual embedding is enabled, the PR carries a rendered **before/after pair** under a `## Visual changes` section instead of a Mermaid diagram for that concern. (A PR with an additional structural concern still gets that concern's Mermaid diagram; the two coexist. A *pure* visual change gets screenshots and no Mermaid.) **Embedding is best-effort presentation, NOT verification** — the "does it work" judgment already happened in Phase 3 / Gate A on local dev (INCONCLUSIVE if it couldn't). So **nothing in this step ever blocks the run**: every failure path falls back to a note + local artifacts and the run continues.
+   **Visual changes (embedded before/after — ON BY DEFAULT, replaces Mermaid for visual concerns when enabled).** When the change is visual (the diagram-type table's "Visual / UI / CSS change" row) AND visual embedding is enabled, the PR carries a rendered **before/after pair** under a `## Visual changes` section instead of a Mermaid diagram for that concern. (A PR with an additional structural concern still gets that concern's Mermaid diagram; the two coexist. A *pure* visual change gets screenshots and no Mermaid.) **Embedding is best-effort presentation, NOT verification** — the "does it work" judgment already happened in Phase 3 / Gate A on local dev (INCONCLUSIVE if it couldn't). So **nothing in this step ever blocks the run**: every failure path falls back to a note + local artifacts and the run continues.
 
-   0. **Opt-in gate.** Read `visual_assets_enabled` (`settings.sh get visual_assets_enabled`). If it is not `true`, **skip embedding entirely** — upload nothing. Instead, under `## Visual changes` write a one-line note pointing at the local proof and (if any) the preview: `Screenshots captured locally (see artifacts/screenshot-*.png); visual embedding is off — enable visual_assets_enabled to embed before/after in the PR.` Log `{ phase: "handover-visual", result: "skipped-disabled", at }` and go to "Persist the source". (This is the default state.)
+   0. **Consent gate.** Read `visual_assets_enabled` (`settings.sh get visual_assets_enabled`). If it is not `true`, **skip embedding entirely** — upload nothing. Instead, under `## Visual changes` write a one-line note pointing at the local proof and (if any) the preview: `Screenshots captured locally (see artifacts/screenshot-*.png); visual embedding is off — enable visual_assets_enabled to embed before/after in the PR.` Log `{ phase: "handover-visual", result: "skipped-disabled", at }` and go to "Persist the source". (The setting **defaults to `true`**, so this branch is not the resting state. It is reached three ways: the Phase-1 consent check recorded a decline, someone set it `false` directly, or the setting could not be read at all — if `settings.sh` cannot be located here, the value cannot read `true` and this branch is where the run lands. Note what does **not** reach this branch — the Phase-1 consent check's fail-open path *writes nothing*, so a headless or errored ask leaves the default in place and the run arrives here with `true`. Do not describe a failed ask as landing in the skip branch; it does not.)
 
    1. **Inputs — five images, not two.** `recon/screenshot-before.png` (Phase 1 baseline) and `recon/screenshot-after.png` (Phase 3 verification shot), same crop/viewport, **plus** `recon/visual-zoom.png`, `recon/visual-diff.png` and `recon/visual-overlay.png` (all three written by `hooks/visual-diff.sh` in Phase 3). If either shot is missing (no UI could be reached earlier), do NOT block: embed whichever exists, or if neither exists write the local-artifacts/preview note as in step 0 with `result: "no-images"`, and continue.
 
@@ -373,6 +391,16 @@ This is the **only phase that commits**. By the time you reach it, the working t
    ```
    <For a pure visual change this section holds the skip line "Visual change — before/after embedded under ## Visual changes, no Mermaid." and the rendered pair goes in the next section.>
 
+   `Evidence coverage — structural: <disposition> · logic/flow: <disposition> · visual: <disposition> · new component/module: <disposition> · new log/output: <disposition>`
+   <MANDATORY on every PR, directly below the diagram or its skip line. The roll-call from step 2's evidence contract: all five categories, every time, in this order. It is here rather than as a skip line in each section because the other evidence sections are omitted entirely when they do not apply, so this is the only place an ABSENT category can be reported rather than silently missing — which is the whole point of the rule.
+
+   Each `<disposition>` is one of exactly three values — a closed vocabulary, so a reader can scan the line rather than parse it:
+   - **`shown`** — the category is in the diff and its section carries whatever that section's own spec requires for this run's configuration. Follow it with the section in parentheses: `structural: shown (## Change diagram)`. **This includes the configurations where the section carries text instead of images**: a visual change with embedding off, unconfigured, or upload-failed still writes `visual: shown (## Visual changes)`, because the section is present and carrying its specified content — the local-artifact note plus the captured-on and delta lines. That is the branch this spec spends most of its words on, so it is `shown`, never `not captured`.
+   - **`none in diff`** — the diff contains nothing of that category. This is the documented skip.
+   - **`not captured`** — the category IS in the diff but its evidence could not be produced. Name why in the same breath: `visual: not captured (no reachable UI, see artifacts/)`. Never use this to mean "I didn't get to it" — an omission with a reason is a report; an omission without one is the silence this line exists to break.
+
+   The five category labels are fixed, and are the ones step 2 names when it defines this line — one per row of step 2's category table, in that order, though the table's first column spells each out in prose rather than using the label. Do not abbreviate, reorder, or merge them; a reviewer maps this line back to that table.>
+
    ## Visual changes
    <ONLY for UI-visual changes (else omit this heading entirely). Content depends on `visual_assets_enabled` + the embed result (from recon/visual-changes.json):
    - embedded → the images are always the same four; **what LEADS depends on what was asked.** A reviewer reads top-down and stops early, so the first thing under the heading has to be the thing that answers their first question. Two shapes, and they have different first questions:
@@ -414,6 +442,29 @@ This is the **only phase that commits**. By the time you reach it, the working t
 
    The overlay (`hosted.overlay`, the 50/50 blend) is not embedded by default — three images is already the reader's budget. Link it (`[overlay](<hosted.overlay>)`) when the change is a *move* (a shifted baseline, a resized box) rather than a recolour, since that is the case a highlight mask flattens and a blend reads instantly.>
 
+   ## New surfaces
+   <ONLY when the diff introduces a new component/module or a new emitted line (else **omit this heading entirely**, exactly as `## Visual changes` does — the coverage line under `## Change diagram` is where its absence is recorded, so dropping the heading loses nothing). This section is the evidence contract's home for the two categories no other section carries. Structural content: voice shapes the one-line description, never the code, the path or the quoted output.
+
+   **A new component, module, CLI command, or config key** — one entry each:
+
+   **<name>** — <one line: what it is>. Plugs in at path/to/caller.ts:88.
+   ```
+   <the minimal call site, as it actually appears in the diff — 1-5 lines>
+   ```
+
+   Show where it is *used*, not only where it is *defined*: a reader who sees only the definition still has to go and find out whether anything calls it. For a new config key, show the key with its default and the one place that reads it. All four kinds — component, module, CLI command, config key — roll up to the single coverage-line label `new component/module`; the label is the category's name, not an exhaustive list of what belongs in it.
+
+   **A new log line, telemetry field, or emitted output** — one entry each, and the rule here is exact:
+
+   `**<what emits it>** — <when it fires>.`
+   ```
+   <a sample of the real emitted line>
+   ```
+
+   **The sample is a sample of the real emitted line — copied from a run, an artifact under `.crusher/<branch>/artifacts/`, or a test's captured output.** Never hand-written from the format string, and never a paraphrase of what the output would say. A format string tells the reader what you intended to emit; only the emitted line tells them what a reader of the logs will actually see, which is the whole reason this section exists. If the line genuinely could not be captured in this run, say that in one line and name why — an absent sample is reported, never approximated.
+
+   Bound it like `## Review this first`: the point is the surfaces a reader must now know about, not an inventory. If a run adds a dozen log lines at one call site, show the representative one and say how many others share its shape.>
+
    ## Task breakdown — planned vs. done
    <the intent-vs-reality view — the first thing an async reviewer should read. A table `| # | Planned (from the approved plan) | Status | Done in fact |`, one row per state.requirements[] plus extra rows for drift-added and dropped work. Status ∈ ✅ done · ⚠️ changed · ❌ dropped · ➕ added. "Done in fact" cites the AC evidence proving it (link artifacts/ac-<#>-evidence.* where saved); for ⚠️ changed write "planned X → did Y (reason)", for ➕ added name the drift event that introduced it, for ❌ dropped the descope reason. Sourcing: planned rows + status + dropped ← state.requirements[]; ⚠️ changed and ➕ added ← state.history drift events; evidence ← AC results. End with the coverage tally `N requirements — C done / K dropped · all_complete=<bool>` from requirements-coverage.sh. This subsumes the former standalone Requirements-coverage block — do not also emit that.>
 
@@ -427,7 +478,7 @@ This is the **only phase that commits**. By the time you reach it, the working t
    <items from state.followups, if any>
    ```
 
-   Write the PR's **free-prose** parts — the title, the **lede**, the "what to look at" half of each `## Review this first` line, and `## Run notes` — in the resolved **Comment voice** (see the `## Comment voice` section). The machine-structured parts (every `##` heading, the task-breakdown / AC tables, the AC checklist, the Mermaid diagram, the `## Visual changes` before/after table, and each `## Review this first` line's `path:line` coordinate and parenthetical reason) stay verbatim and structural — voice does not touch them. **The lede's 300-character cap is a hard constraint that outranks voice**, on the same terms as the PR title's 70-char cap.
+   Write the PR's **free-prose** parts — the title, the **lede**, the "what to look at" half of each `## Review this first` line, and `## Run notes` — in the resolved **Comment voice** (see the `## Comment voice` section). The machine-structured parts (every `##` heading, the task-breakdown / AC tables, the AC checklist, the Mermaid diagram, the evidence-coverage line under `## Change diagram`, the `## Visual changes` before/after table, every sampled emitted line quoted under `## New surfaces`, and each `## Review this first` line's `path:line` coordinate and parenthetical reason) stay verbatim and structural — voice does not touch them. The sampled output is the strictest of these: a voice-reworded log line is not the log line, and the section's whole claim is that a reader is seeing what the logs will actually say. **The lede's 300-character cap is a hard constraint that outranks voice**, on the same terms as the PR title's 70-char cap.
 
    Per the global rule in `~/.claude/CLAUDE.md`: do NOT add a `Co-Authored-By: Claude` trailer, a `🤖 Generated with [Claude Code]` line, or any other AI-attribution marker to the PR body or title. This is a hard constraint that outranks any `VOICE.md`.
 

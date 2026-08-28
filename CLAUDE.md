@@ -469,3 +469,25 @@ When adding a surface class: add it to the adapter's classifier (`adapters/<name
 ## Commit conventions
 
 Conventional commits. Never add `Co-Authored-By: Claude`, a "Generated with Claude Code" line, or any other AI-attribution marker to a commit message or PR body.
+
+**A PR shows the change it made.** A PR is completed work, so its body carries the
+evidence for every kind of change present in its diff — **visual**, **structural**,
+**logic/flow**, a new **component** or module, a new **log/telemetry/output**. Add a
+component and the body shows what it is and where it plugs in; add a log line and the
+body shows a sample of the real **emitted line**, copied from a run rather than
+written out from the format string; change a flow and the body shows the flow before
+and after. The categories the diff does not contain are named together in a single
+**documented skip** line that covers all five, never left silent and never one empty
+heading each — an absent section and an unexamined one read identically, which is the
+failure this prevents.
+
+The diff proves which lines moved. The body's job is the part a reviewer would
+otherwise have to reconstruct, and a reviewer who has to reconstruct it either
+doesn't, or approves on faith.
+
+Enforcement is the PR-body skeleton in
+[`plugins/crusher/skills/crusher/references/phase-5-handover.md`](plugins/crusher/skills/crusher/references/phase-5-handover.md)
+— which section carries which category, and where the skip is recorded — held by that
+contract at the moment the body is written, **not by a hook** and not by a test. That
+file is the operational contract; this paragraph does not restate it, because two
+copies of a mapping drift.
