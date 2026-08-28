@@ -190,16 +190,40 @@ case "$CMD" in
     # above reads the machine-wide path and simply does not see it. Say so HERE,
     # in the command someone runs to find out where their data is, rather than
     # shipping a migration nobody is ever told about.
-    LEGACY=""
-    for d in "$(priest_repo_root)" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src"; do
+    # THE SAME LIST bin/priest-migrate-stores acts on — see
+    # priest_checkout_candidates. This loop used to enumerate two locations by
+    # hand while the tool enumerated four, so a ledger in a linked worktree was
+    # missing from the notice and present to the tool.
+    LEGACY=()
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
       for n in decisions retro final-review; do
-        [ -f "$d/$n.jsonl" ] && [ ! -f "$d/$n.jsonl.bak" ] && LEGACY="$LEGACY $d/$n.jsonl"
+        # PRESENCE ALONE, exactly as bin/priest-migrate-stores decides it. A
+        # completed migration RENAMES the source away, so a file sitting here at
+        # all is unmigrated content — and a file present BESIDE its own `.bak`
+        # is the sharpest case: rows written back to the old location after a
+        # migration, through a persisted PRIEST_LOG.
+        #
+        # This used to also require `.bak` to be absent, which made the notice go
+        # quiet for precisely that case: migrate-stores would happily pick those
+        # rows up, and nothing told anyone to run it. The two disagreed, and the
+        # advisory was the half that was wrong. Found by the final review.
+        # An ARRAY, and newline-safe iteration below. This accumulated into a
+        # space-delimited string and iterated with `for f in $LEGACY`, which
+        # word-splits — so a checkout whose path contains a space was printed as
+        # two broken half-paths. The tool got this right (it uses an array) and
+        # the advisory did not, which is the third time in this change that the
+        # two disagreed and the advisory was the wrong half. Found by Gate B in
+        # the same pass that found the `awk` truncation feeding it.
+        [ -f "$d/$n.jsonl" ] && LEGACY+=("$d/$n.jsonl")
       done
-    done
-    if [ -n "$LEGACY" ]; then
+    # Process substitution, NOT a pipe: a pipe puts the loop in a subshell and
+    # $LEGACY is discarded when it exits, so the notice would never print.
+    done < <(priest_checkout_candidates)
+    if [ "${#LEGACY[@]}" -gt 0 ]; then
       printf '\n  NOTE: a ledger is sitting in an old per-checkout location and is NOT\n'
       printf '  being read by anything above:\n'
-      for f in $LEGACY; do printf '    %s\n' "$(priest_short "$f")"; done
+      for f in "${LEGACY[@]}"; do printf '    %s\n' "$(priest_short "$f")"; done
       printf '  Gather it with:  priest-migrate-stores          (report only)\n'
       printf '                   priest-migrate-stores --apply  (merge; nothing is deleted)\n'
     fi

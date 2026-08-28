@@ -118,18 +118,17 @@ add_candidate() {
   CANDIDATES+=("$d")
 }
 
-CODE_ROOT="$(priest_repo_root)"
-add_candidate "$CODE_ROOT"
-add_candidate "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src"
-for r in ${EXTRA_ROOTS[@]+"${EXTRA_ROOTS[@]}"}; do add_candidate "$r"; done
+# THE SHARED LIST — the same one `priest-config show` advises about, so the tool
+# and the advisory cannot disagree about which checkouts exist. They did: this
+# enumerated four locations while the advisory enumerated two, and a ledger in a
+# linked worktree was therefore invisible to the notice and visible here.
+while IFS= read -r c; do
+  [ -n "$c" ] && add_candidate "$c"
+done < <(priest_checkout_candidates)
 
-# Every linked worktree of the running checkout is a checkout too, and each one
-# has been keeping its own ledger since the day it was created.
-while read -r wt; do
-  [ -n "$wt" ] && add_candidate "$wt"
-done <<EOF
-$(priest_git -C "$CODE_ROOT" worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2}')
-EOF
+# `--from` stays local: it is this command's own argument, not part of what
+# exists on the machine, and the advisory has no equivalent.
+for r in ${EXTRA_ROOTS[@]+"${EXTRA_ROOTS[@]}"}; do add_candidate "$r"; done
 
 LEDGERS="decisions retro final-review"
 

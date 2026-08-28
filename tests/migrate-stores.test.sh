@@ -287,6 +287,73 @@ CLAUDE_CONFIG_DIR="$D/home" bash "$D/src/bin/priest-migrate-stores" --apply >/de
   && ok "snapshots move with the ledger, so rows stay labelable blind (R28)" \
   || bad "the ledger moved without its snapshots — every row it carries is now unlabelable"
 
+# --- 9b. a ledger in a LINKED WORKTREE is found, and both commands agree ------
+#
+# The tool enumerated four candidate locations while `priest-config show`'s
+# advisory enumerated two, so a legacy ledger in a linked worktree was invisible
+# to the notice and visible to the tool — silence exactly where the tool would
+# act. Both now share `priest_checkout_candidates`.
+#
+# This case exists because the fix shipped without one: the mechanism was checked
+# by hand and nothing in the suite would have caught a regression — the same
+# "a self-check must exercise what it claims" standard applied everywhere else
+# in this file.
+DW="$TMP/case9b"; mkdir -p "$DW/home"
+mk_checkout "$DW/src"
+git -C "$DW/src" init -q 2>/dev/null
+git -C "$DW/src" -c user.email=t@t.t -c user.name=t commit -q --allow-empty -m init 2>/dev/null
+if git -C "$DW/src" worktree add -q "$DW/wt" -b wt-fixture 2>/dev/null; then
+  mkdir -p "$DW/wt/lib"; cp "$DW/src/lib/priest-lib.sh" "$DW/wt/lib/"
+  row 2026-01-01T00:00:00Z /r a s1 crash > "$DW/wt/decisions.jsonl"
+  # mk_checkout copies only the command under test, so priest-config has to be
+  # added here. It must be the FIXTURE's copy: priest-config resolves its
+  # candidate list from its own library's path, so invoking the real repo's
+  # binary would enumerate the real repo's worktrees and prove nothing.
+  cp "$REPO/bin/priest-config" "$DW/src/bin/"
+  cp "$REPO/bin/priest-policy" "$DW/src/bin/" 2>/dev/null || true
+
+  OUT="$(CLAUDE_CONFIG_DIR="$DW/home" bash "$DW/src/bin/priest-migrate-stores" 2>&1)"
+  printf '%s' "$OUT" | grep -q 'wt/decisions.jsonl' \
+    && ok "the tool finds a ledger in a linked worktree" \
+    || bad "the tool did not enumerate the linked worktree"
+
+  CFG="$(cd "$DW/src" && CLAUDE_CONFIG_DIR="$DW/home" PRIEST_CONFIG=/dev/null \
+         bash "$DW/src/bin/priest-config" show 2>&1)"
+  printf '%s' "$CFG" | grep -q 'wt/decisions.jsonl' \
+    && ok "and priest-config's advisory names it too — the tool and the advisory agree" \
+    || bad "the advisory is silent about a ledger the tool would merge"
+  # --- and the same, with a SPACE in the worktree path --------------------
+  #
+  # `git worktree list --porcelain` prints the path raw and unescaped, so an
+  # `awk '{print $2}'` extraction truncated it at the first space; the fragment
+  # then failed the `[ -d ]` filter and vanished without an error. A worktree
+  # under `~/My Projects/` — an ordinary name — was therefore invisible to BOTH
+  # consumers at once: exactly the failure the shared list exists to prevent,
+  # reintroduced by the extraction inside it. A second, independent bug sat one
+  # layer up: priest-config accumulated matches into a space-delimited string
+  # and iterated with `for f in $LEGACY`, printing a spaced path as two broken
+  # halves. Both found by Gate B's final pass.
+  if git -C "$DW/src" worktree add -q "$DW/spaced dir" -b wt-spaced 2>/dev/null; then
+    mkdir -p "$DW/spaced dir/lib"; cp "$DW/src/lib/priest-lib.sh" "$DW/spaced dir/lib/"
+    row 2026-01-02T00:00:00Z /r b s2 convergence > "$DW/spaced dir/decisions.jsonl"
+
+    OUT="$(CLAUDE_CONFIG_DIR="$DW/home" bash "$DW/src/bin/priest-migrate-stores" 2>&1)"
+    printf '%s' "$OUT" | grep -qF 'spaced dir/decisions.jsonl' \
+      && ok "a worktree path containing a SPACE is still found by the tool" \
+      || bad "a spaced worktree path was truncated away — silently invisible"
+
+    CFG="$(cd "$DW/src" && CLAUDE_CONFIG_DIR="$DW/home" PRIEST_CONFIG=/dev/null \
+           bash "$DW/src/bin/priest-config" show 2>&1)"
+    printf '%s' "$CFG" | grep -qF 'spaced dir/decisions.jsonl' \
+      && ok "and the advisory prints it as ONE intact path, not word-split halves" \
+      || bad "the advisory word-split the spaced path"
+  else
+    bad "fixture self-check: no spaced worktree could be created, so that case exercised nothing"
+  fi
+else
+  bad "fixture self-check: no linked worktree could be created, so this case exercised nothing"
+fi
+
 # ------------------------------------------ 10. nothing to do says nothing to do
 D="$TMP/case10"; mkdir -p "$D/home"; mk_checkout "$D/src"
 OUT="$(CLAUDE_CONFIG_DIR="$D/home" bash "$D/src/bin/priest-migrate-stores" 2>&1)"

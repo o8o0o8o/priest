@@ -82,6 +82,52 @@ priest_git() {
   $PRIEST_GIT_ENV git "$@"
 }
 
+# EVERY CHECKOUT OF PRIEST ON THIS MACHINE, one per line, physical paths, deduped.
+#
+# Two commands need this list and they must not compute it separately:
+# `priest-migrate-stores` acts on it, and `priest-config show` advises about it.
+# They were written apart, and the advisory checked two locations while the tool
+# checked four — so a legacy ledger sitting in a linked WORKTREE was silently
+# absent from the notice while the tool would have found and merged it. Silence
+# exactly where the tool would act.
+#
+# That is the fourth time in one change that two pieces of this codebase
+# disagreed about the same fact, and the third that the narrower half was an
+# advisory. Hence one function: a fifth divergence has to be introduced
+# deliberately rather than by forgetting.
+#
+# A candidate counts only if it carries `lib/priest-lib.sh` — a stray
+# decisions.jsonl in an unrelated directory is not a priest checkout.
+priest_checkout_candidates() {
+  local d seen="" code
+  code="$(priest_repo_root)"
+  {
+    printf '%s\n' "$code"
+    printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src"
+    # A linked worktree is a checkout too, and has been keeping its own ledger
+    # since the day it was created.
+    # `sed`, taking EVERYTHING after the prefix — not `awk '{print $2}'`.
+    #
+    # `git worktree list --porcelain` prints the path raw and unescaped, so a
+    # second-field extraction truncates at the first space. The fragment then
+    # fails the `[ -d ]` filter below and is dropped in silence: no error, no
+    # warning, just absent. A worktree under `~/My Projects/` — an entirely
+    # ordinary name — would therefore be invisible to BOTH consumers of this
+    # list at once, which is precisely the failure this function was written to
+    # eliminate, reintroduced by the extraction inside it. Found by Gate B.
+    priest_git -C "$code" worktree list --porcelain 2>/dev/null \
+      | sed -n 's/^worktree //p'
+  } | while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        [ -d "$d" ] || continue
+        d="$(cd -P "$d" 2>/dev/null && pwd)" || continue
+        [ -f "$d/lib/priest-lib.sh" ] || continue
+        case ":$seen:" in *":$d:"*) continue ;; esac
+        seen="$seen:$d"
+        printf '%s\n' "$d"
+      done
+}
+
 # A path with $HOME collapsed to `~`, for printing only. Never for resolving:
 # the shortened form is display text, and feeding it back to a command would
 # depend on the reader's shell expanding it.
