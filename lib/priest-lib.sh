@@ -537,6 +537,27 @@ priest_record_error() {
 
   local rc="${1:-0}" line="${2:-0}" fn="${3:-main}" cmd="${4:-}" kind="${5:-err}" msg="${6:-}"
   local log dir ver row
+
+  # WHAT `err` CAN AND CANNOT MEAN HERE, because the log was read as if it meant
+  # more than it does. No command in bin/ sets `set -e` — deliberately, so a
+  # reading continues past a source it could not parse. The ERR trap therefore
+  # fires on every non-zero status outside a condition context, whether or not the
+  # author expected it, and a sample of the log came back dominated by
+  # `X="$(collect | jq …)"` assignments over absent stores and by bare `return N`.
+  # So a row is a DEFECT CANDIDATE, not a proven defect, and the honest reading of
+  # `err` is "a command returned non-zero where no inline guard was written".
+  #
+  # One subset is decidable and is dropped rather than published: a bare `return`
+  # or `exit` IS the author's control flow — the statement itself is what the
+  # author wrote to leave, not a command that failed underneath them. Everything
+  # else stays, because an assignment whose substitution failed may be either, and
+  # a recorder that guessed would drop real defects to make its own rate look
+  # cleaner.
+  if [ "$kind" = "err" ]; then
+    case "$cmd" in
+      return|return\ *|exit|exit\ *) PRIEST_ERR_RECORDING=0; return 0 ;;
+    esac
+  fi
   {
     command -v jq >/dev/null 2>&1 || { PRIEST_ERR_RECORDING=0; return 0; }
     log="$(priest_error_log)"

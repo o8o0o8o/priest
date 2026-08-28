@@ -75,6 +75,29 @@ run guarded >/dev/null 2>&1
 [ "$(rows)" = "0" ] && ok "handled failures record nothing — five shapes, no rows" \
                     || bad "a guarded failure was recorded: $(cat "$LOG")"
 
+# --- author control flow is not a defect ----------------------------------
+# `err` is a defect CANDIDATE: nothing in bin/ sets `set -e`, so the trap fires on
+# every unguarded non-zero status, and a sample of the real log came back dominated
+# by shell control flow. A bare `return`/`exit` is the one subset where the answer
+# is not a guess — the statement IS what the author wrote to leave — so it records
+# nothing. An assignment whose command substitution failed still does: it may be a
+# real defect, and guessing there would drop defects to flatter the rate.
+reset
+mkcmd flow \
+  'leave() { return 1; }' \
+  'leave' \
+  'bail() { exit 3; }' \
+  'exit 0'
+run flow >/dev/null 2>&1
+[ "$(rows)" = "0" ] && ok "a bare return records nothing — it is control flow, not a failure" \
+                    || bad "a bare return was recorded: $(cat "$LOG")"
+
+reset
+mkcmd subst 'V="$(grep zzz /nonexistent/file)"' 'exit 0'
+run subst >/dev/null 2>&1
+[ "$(rows)" = "1" ] && ok "an unguarded command substitution is still recorded" \
+                    || bad "the substitution row was dropped: $(rows) rows"
+
 # --- it does not change the exit code -------------------------------------
 # The contract other commands depend on. priest-check-version and
 # priest-update --auto both promise exit 0 on every path.

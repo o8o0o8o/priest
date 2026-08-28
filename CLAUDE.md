@@ -69,7 +69,7 @@ Read it when a detector's silence needs to be told apart from a clean run.
 
 [`docs/COST.md`](docs/COST.md) is read on demand too, and is a **reading rather than a rule** — where a run's time and tokens went, and which of that was avoidable. Its own first section forbids using it as a quality signal: `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` for that, and cost is not value. Read it when the question is *what to spend less on*, never when the question is *whether the work was good*. Its load-bearing finding is that subagent spend (≈911k tokens over 14 spawns on the run that produced it) is larger than the main loop's own figure and appears in no `actuals` field, so counting only `actuals` reads a run as cheaper than it was.
 
-Nine documents are **not** in any list above and are reachable only from here.
+Eight documents are **not** in any list above and are reachable only from here.
 They are excluded from session-start loading on purpose, but the exclusion was
 turning into invisibility:
 
@@ -100,18 +100,18 @@ turning into invisibility:
   precedence chain. Read it before adding a setting, because the registry in
   `bin/priest-config` is the *only* place a default may be declared and
   `tests/settings-drift.test.sh` binds it to the doc and to the call sites.
-- [`docs/FLOW-REVIEW.md`](docs/FLOW-REVIEW.md) — the step-by-step audit behind
-  `FLOW.md`: which of the flow's steps earn their place, re-run against a named
-  commit rather than carried forward. Read it when a step's justification matters.
-  It is listed here because for a long time **nothing** referenced it — not even
-  this file — which is the failure the paragraph above this list describes: an
-  excluded document turning invisible. A per-file necessity audit of the same
-  shape (`R20` turned on the repo itself) was run over the tracked files, its nine
-  findings applied — the installer now links every command and skill, the dead
-  `lib/route-sources.jq` is gone, `bin/priest-plan-summary` is fixed and tested,
-  and the three unbound schemas are held by `tests/schema-binding.test.sh` — and
-  the document itself deleted, because a verdicts-only audit that has been acted
-  on is a second copy of the code's own state with nothing to hold it true.
+
+Two audits of that same shape (`R20` turned on the repo itself) have been run and
+then **deleted**, and the deletion is the rule rather than the exception: a
+verdicts-only audit whose findings have been applied is a second copy of the code's
+own state with nothing to hold it true. `docs/FILE-REVIEW.md` audited every tracked
+file — its nine findings landed (the installer links every command and skill, the
+dead `lib/route-sources.jq` is gone, `bin/priest-plan-summary` is fixed and tested,
+the three unbound schemas are held by `tests/schema-binding.test.sh`).
+`docs/FLOW-REVIEW.md` audited every step of `FLOW.md` and found **no step
+redundant** — its ten ranked actions all landed, the last of them being that
+`kind=err` is a defect *candidate* rather than a defect, which is now stated where
+the recorder lives instead of in an audit nothing read.
 
 The phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
 rules in `RULES.md`, the baselines in `USE-CASES.md`. **Those four are the
@@ -423,9 +423,19 @@ Two envelope fields exist because the alternative was a silent null:
 **A failing command records what broke, locally, and transmits nothing.**
 `priest_trap_errors` (`lib/priest-lib.sh`) is installed by every command in `bin/`
 and writes one row to `error_log`: `kind=die` for an error path its author wrote (a
-usability measurement — which refusals people hit), `kind=err` for an unhandled
-non-zero return (a defect). The two are separated because conflating them makes the
-log unreadable: a mistyped `--repo` is not priest breaking.
+usability measurement — which refusals people hit), `kind=err` for a non-zero
+return the author wrote no inline guard around (a defect **candidate**). The two are
+separated because conflating them makes the log unreadable: a mistyped `--repo` is
+not priest breaking.
+
+**`err` is a candidate rather than a defect, and the wording is load-bearing.** No
+command in `bin/` sets `set -e`, so the trap fires on every unguarded non-zero
+status; read against the real log, the class is dominated by `X="$(collect | jq …)"`
+over an absent store and by bare `return N`. The one subset where the answer is not
+a guess is dropped rather than published — a bare `return` or `exit` *is* the
+author's control flow — and everything else is kept, because an assertion that
+guessed would drop real defects to flatter its own rate. Counting `err` rows as
+defects is the misreading here.
 
 **The beacon shape was rejected, and the reason is the same one that keeps
 `telemetry_endpoint` unset.** An HTTP call at the moment of failure would reach
