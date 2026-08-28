@@ -6,7 +6,7 @@ A **stage**, not an adapter — [`docs/PIPELINE.md`](../../docs/PIPELINE.md).
 |---|---|---|
 | 1 | **Invoke** | `skill:ripper` with the task text, and the bundle if one exists |
 | 2 | **Emit** | one decomposition, `lib/schema/decomposition.schema.json`, checked by `bin/priest-decompose --check` |
-| 3 | **Provenance** | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken |
+| 3 | **Provenance** | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken, `fog[]` the decisions not yet phrasable |
 | 4 | **Sensitivity** | **inherited** from the bundle, never recomputed — the validator refuses a mismatch |
 
 ## Interface, as data

@@ -98,7 +98,8 @@ good_dec() {
  "tasks":[{"id":"t1","title":"token bucket","tier":"standard","acceptance":["unit tests cover burst"],"depends_on":[]},
           {"id":"t2","title":"middleware","tier":"light","acceptance":["429 after limit, asserted in an integration test"],"depends_on":["t1"]}],
  "rejected":[{"split":"per-route","reason":"duplicates the bucket"}],
- "coverage":{"claim":"complete","unaddressed":[]}}
+ "coverage":{"claim":"complete","unaddressed":[]},
+ "fog":[]}
 J
 }
 echo

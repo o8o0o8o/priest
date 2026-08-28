@@ -129,7 +129,8 @@ cat > "$TEMP_DEC" <<'EOF'
   "coverage": {
     "claim": "complete",
     "unaddressed": []
-  }
+  },
+  "fog": []
 }
 EOF
 
@@ -163,7 +164,8 @@ cat > "$TEMP_DEC" <<'EOF'
     }
   ],
   "rejected": [],
-  "coverage": {"claim": "complete", "unaddressed": []}
+  "coverage": {"claim": "complete", "unaddressed": []},
+  "fog": []
 }
 EOF
 
@@ -194,7 +196,8 @@ cat > "$TEMP_DEC" <<'EOF'
     }
   ],
   "rejected": [],
-  "coverage": {"claim": "complete", "unaddressed": []}
+  "coverage": {"claim": "complete", "unaddressed": []},
+  "fog": []
 }
 EOF
 
@@ -228,7 +231,8 @@ cat > "$TEMP_DEC" <<'EOF'
   "coverage": {
     "claim": "complete",
     "unaddressed": ["configuration system"]
-  }
+  },
+  "fog": []
 }
 EOF
 
@@ -262,7 +266,8 @@ cat > "$TEMP_DEC" <<'EOF'
   "coverage": {
     "claim": "partial",
     "unaddressed": ["configuration system"]
-  }
+  },
+  "fog": []
 }
 EOF
 
@@ -300,7 +305,8 @@ cat > "$TEMP_DEC" <<'EOF'
     }
   ],
   "rejected": [],
-  "coverage": {"claim": "complete", "unaddressed": []}
+  "coverage": {"claim": "complete", "unaddressed": []},
+  "fog": []
 }
 EOF
 
@@ -329,6 +335,171 @@ if grep -q "unknown argument --approve" "$W/out"; then
 else
   printf 'FAIL --approve should be unknown (got: %s)\n' "$(cat "$W/out" | head -1)"
   fail=$((fail+1))
+fi
+
+echo
+echo "=== fog: the third place a piece can go ==="
+FIX="$ROOT/tests/fixtures"
+
+check_contains "$SCHEMA" '"fog"' "schema defines fog[]"
+if jq -e '(.required|index("fog")) and (.properties.fog.items.required|index("id")) and (.properties.fog.items.required|index("area")) and (.properties.fog.items.required|index("why_unsharp")) and (.properties.fog.items.properties.id.pattern=="^g[0-9]+$") and (.properties.fog.items.properties.blocks.items.pattern=="^t[0-9]+$") and (.properties.fog.items.additionalProperties==false)' "$SCHEMA" >/dev/null 2>&1; then
+  printf 'ok   schema pins fog required + entry shape (id/area/why_unsharp, patterns, closed)\n'; pass=$((pass+1))
+else
+  printf 'FAIL schema does not pin the fog entry shape\n'; fail=$((fail+1))
+fi
+
+# --- the refusals ---------------------------------------------------------
+# Each is a fog entry that would read at the gate as having looked, without the
+# content of having looked. Refused rather than stored — R41/R42's discipline.
+refuse() {  # fixture, expected-substring, description
+  local out rc
+  out="$("$DECOMPOSE" --check "$FIX/$1" 2>&1)"; rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q "$2"; then
+    printf 'ok   %s\n' "$3"; pass=$((pass+1))
+  else
+    printf 'FAIL %s — exit=%s, output: %s\n' "$3" "$rc" "$(printf '%s' "$out" | grep INVALID | head -1)"; fail=$((fail+1))
+  fi
+}
+
+refuse fog-absent-reason.json   'naming no reason'           'refuses a fog entry with why_unsharp absent'
+refuse fog-empty-reason.json    'naming no reason'           'refuses a fog entry with why_unsharp empty'
+refuse fog-dangling-blocks.json 'g1->t9'                      'refuses a blocks[] edge naming a task that does not exist'
+refuse fog-dup-id.json          'duplicate fog ids'           'refuses duplicate fog ids'
+refuse fog-absent-area.json     'naming no area'              'refuses a fog entry with area absent'
+refuse fog-empty-area.json      'naming no area'              'refuses a fog entry with area empty'
+
+# The root type, checked before anything traverses it. This is a REGRESSION test
+# for a real fail-open: `.fog // []` fires only on null/false, so a string
+# survived it, `length` returned its character count, and every `.fog[]?` below
+# yielded nothing rather than erroring — a junk string was reported as
+# "56 fog entries, naming an area and why it cannot yet be phrased", exit 0, with
+# every refusal bypassed. A `?` traversal cannot fail closed on its own.
+refuse fog-not-an-array.json    'fog must be an array'        'refuses a scalar fog root instead of silently finding no entries'
+refuse fog-object-root.json     'fog must be an array'        'refuses an object fog root'
+
+# "States no reason" is about content, not length. jq's `\s` is ASCII-only, so
+# these four each survived the original trim and printed at the gate as a line
+# claiming a reason — the zero-width ones rendering blank in every terminal,
+# which is the exact appearance the field exists to deny.
+refuse fog-zwsp-reason.json     'no reason'                   'refuses a why_unsharp that is a zero-width space (U+200B)'
+refuse fog-bom-reason.json      'no reason'                   'refuses a why_unsharp that is a BOM (U+FEFF)'
+refuse fog-nbsp-reason.json     'no reason'                   'refuses a why_unsharp that is a non-breaking space (U+00A0)'
+refuse fog-punct-reason.json    'no reason'                   'refuses a why_unsharp that is punctuation only'
+# Category Lo, so \p{L} matches them, yet they render blank. The LAST code-point
+# family this check enumerates — see the bound stated in priest-decompose.
+refuse fog-hangul-filler-reason.json 'no reason'              'refuses a why_unsharp that is Hangul filler characters'
+
+# The other direction, and the more dangerous one: a validator that refused a real
+# reason written in a non-Latin script would fail silently on exactly the people
+# least likely to be in the room when it was written.
+for scr in 'нет решения о том, делят ли арендаторы квоту' '配額尚未決定，這是產品決策' 'لم يتم تحديد الحصة بعد' 'क्षमता अभी तय नहीं है' '테넌트 할당량 미정'; do
+  jq --arg w "$scr" '.fog[0].why_unsharp = $w' "$FIX/fog-valid.json" > "$W/scr.json"
+  if "$DECOMPOSE" --check "$W/scr.json" >/dev/null 2>&1; then
+    printf 'ok   a real reason in a non-Latin script is accepted\n'; pass=$((pass+1))
+  else
+    printf 'FAIL a real reason in a non-Latin script was REFUSED: %s\n' "$scr"; fail=$((fail+1))
+  fi
+done
+for u in zwsp bom nbsp punct; do
+  if "$DECOMPOSE" --check "$FIX/fog-$u-reason.json" 2>&1 | grep -q '^WELL-FORMED'; then
+    printf 'FAIL a %s reason reached the WELL-FORMED banner\n' "$u"; fail=$((fail+1))
+  else
+    printf 'ok   a %s reason never reaches the WELL-FORMED banner\n' "$u"; pass=$((pass+1))
+  fi
+done
+
+# A refusal must not be followed by a reassuring count of the same field. An
+# object root is traversable by `.fog[]?`, so the count line used to print
+# "ok 1 fog entry, naming an area and why it cannot yet be phrased" directly
+# beneath the INVALID line contradicting it — on the one output read at the gate.
+out="$("$DECOMPOSE" --check "$FIX/fog-object-root.json" 2>&1)"
+if printf '%s' "$out" | grep -q 'ok .*fog entr'; then
+  printf 'FAIL a refused fog root still printed a reassuring count beneath the refusal\n'; fail=$((fail+1))
+else
+  printf 'ok   a refused fog root prints no contradicting count\n'; pass=$((pass+1))
+fi
+out="$("$DECOMPOSE" --check "$FIX/fog-not-an-array.json" 2>&1)"
+if printf '%s' "$out" | grep -q '^WELL-FORMED'; then
+  printf 'FAIL a scalar fog root still printed WELL-FORMED — the banner a human trusts\n'; fail=$((fail+1))
+else
+  printf 'ok   a scalar fog root never reaches the WELL-FORMED banner\n'; pass=$((pass+1))
+fi
+
+# The pinned non-reason vocabulary. Pinned in the test, not only in the code, so
+# a later narrowing of the regex has to argue with this list rather than silently
+# shrink what counts as a non-reason.
+for ph in 'TBD' 'to be determined' 'unclear' 'unknown' 'not sure' 'needs thought' \
+          'needs discussion' 'needs investigation' 'complicated' 'hard to say' 'n/a' '-' '?'; do
+  jq --arg w "$ph" '.fog[0].why_unsharp = $w' "$FIX/fog-valid.json" > "$W/ph.json"
+  out="$("$DECOMPOSE" --check "$W/ph.json" 2>&1)"; rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q 'placeholders rather than reasons'; then
+    printf 'ok   refuses the placeholder reason %s\n' "'$ph'"; pass=$((pass+1))
+  else
+    printf 'FAIL placeholder %s was accepted (exit=%s)\n' "'$ph'" "$rc"; fail=$((fail+1))
+  fi
+done
+
+# --- the near-misses ------------------------------------------------------
+# The direction that matters. A refusal that also fires on a real reason would
+# train the producer to pad, which is the opposite of what the check is for.
+jq '.fog[0].why_unsharp = "unclear until we know whether tenants share a quota, and that is a product decision nobody has taken"' \
+   "$FIX/fog-valid.json" > "$W/contains.json"
+if "$DECOMPOSE" --check "$W/contains.json" >/dev/null 2>&1; then
+  printf 'ok   a real reason that CONTAINS a placeholder word is accepted (whole-string anchoring)\n'; pass=$((pass+1))
+else
+  printf 'FAIL whole-string anchoring is broken — a real reason containing "unclear" was refused\n'; fail=$((fail+1))
+fi
+
+out="$("$DECOMPOSE" --check "$FIX/fog-valid.json" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'per-tenant vs global limits'; then
+  printf 'ok   a well-formed fog entry is accepted and its area is shown at the gate\n'; pass=$((pass+1))
+else
+  printf 'FAIL a well-formed fog entry was not accepted/shown (exit=%s)\n' "$rc"; fail=$((fail+1))
+fi
+
+out="$("$DECOMPOSE" --check "$FIX/fog-valid-blocks.json" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q 'blocks: t1'; then
+  printf 'ok   a blocks[] edge naming a real task is accepted and shown\n'; pass=$((pass+1))
+else
+  printf 'FAIL a valid blocks[] edge was rejected or not shown (exit=%s)\n' "$rc"; fail=$((fail+1))
+fi
+
+# --- fog is not a coverage hole -------------------------------------------
+# The whole point of the field. If fog forced claim=partial it would be
+# coverage.unaddressed[] under another name, and the artifact still could not
+# tell an unresolved question from an uncovered part of the ask.
+if [ "$(jq -r '.coverage.claim' "$FIX/fog-valid.json")" = "complete" ] \
+   && [ "$(jq '.fog|length' "$FIX/fog-valid.json")" -gt 0 ] \
+   && "$DECOMPOSE" --check "$FIX/fog-valid.json" >/dev/null 2>&1; then
+  printf 'ok   fog does NOT force a partial coverage claim\n'; pass=$((pass+1))
+else
+  printf 'FAIL fog forced a partial coverage claim\n'; fail=$((fail+1))
+fi
+check_contains "$DECOMPOSE" 'NOT a coverage hole' "validator says fog is not a coverage hole"
+
+# Adjacency, not a cross-bucket check: `area` is free prose, so string equality
+# would catch only an item worded identically in two buckets. The human sees both
+# lists together instead.
+out="$("$DECOMPOSE" --check "$FIX/fog-and-unaddressed.json" 2>&1)"
+if printf '%s' "$out" | grep -A4 'STILL OPEN AT THIS GATE' | grep -q 'uncovered' \
+   && [ "$(printf '%s' "$out" | grep -n 'fog  g1' | cut -d: -f1)" -lt "$(printf '%s' "$out" | grep -n 'uncovered' | cut -d: -f1)" ]; then
+  printf 'ok   fog and unaddressed print adjacently, fog first\n'; pass=$((pass+1))
+else
+  printf 'FAIL fog and unaddressed are not shown adjacently\n'; fail=$((fail+1))
+fi
+
+echo
+echo "=== fog is documented where it is contracted ==="
+check_contains "$RIPPER_SKILL" '^## When a piece is fog' "SKILL.md explains when a piece is fog"
+check_contains "$RIPPER_SKILL" 'unaddressed' "SKILL.md distinguishes fog from unaddressed"
+check_contains "$RIPPER_SKILL" 'R41' "SKILL.md cites the refuse-without-evidence precedent"
+check_contains "$ROOT/adapters/ripper/ADAPTER.md" 'fog\[\]' "ADAPTER.md obligation 3 names fog[]"
+
+# A stage decides nothing in a human's place. Fog must not have grown a ledger.
+if grep -q 'decisions.jsonl' "$DECOMPOSE"; then
+  printf 'FAIL priest-decompose references decisions.jsonl — a stage writes no decision row\n'; fail=$((fail+1))
+else
+  printf 'ok   priest-decompose writes no decisions.jsonl row\n'; pass=$((pass+1))
 fi
 
 echo

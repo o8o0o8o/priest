@@ -23,6 +23,13 @@
 #                 deadlocks the pipeline with no run ever eligible to start.
 #   acceptance    every task has at least one criterion, and none of them is one
 #                 of the unverifiable phrasings that read as criteria and are not.
+#   fog           an open decision the split could not yet phrase sharply. A THIRD
+#                 place a piece can go, beside tasks[] and rejected[] — and NOT a
+#                 coverage hole, which is what coverage.unaddressed[] is for. An
+#                 entry naming no reason it cannot be phrased is REFUSED rather
+#                 than stored, the same discipline priest-retro applies to a row
+#                 with no cause (R41): an empty entry buys the appearance of
+#                 having looked without the content of having looked.
 #
 # THE GATE IS NOT OPTIONAL AND NOT IMPLEMENTED HERE. This command NEVER approves
 # a decomposition; `--check` reports and exits, and there is deliberately no
@@ -59,7 +66,7 @@ bad() { printf '  INVALID %s\n' "$*"; fail=1; }
 ok()  { printf '  ok    %s\n' "$*"; }
 note(){ printf '  note  %s\n' "$*"; }
 
-for req in schema_version task produced_at sensitivity tasks rejected coverage; do
+for req in schema_version task produced_at sensitivity tasks rejected coverage fog; do
   jq -e "has(\"$req\")" "$DEC" >/dev/null 2>&1 || bad "missing required field: $req"
 done
 [ "$(jq -r '.schema_version' "$DEC")" = "1" ] || bad "schema_version must be 1"
@@ -122,10 +129,16 @@ selfdep="$(jq -r '[.tasks[] | . as $t | select((($t.depends_on // []) | index($t
 # pipeline outright: no child is ever eligible, and the symptom is a queue that
 # looks idle rather than an error.
 #
-# `set -o pipefail` is NOT in force here (see the top of the file), so a jq that
-# errors would print a diagnostic to stderr, yield an empty string, and be read
-# as "no cycle" — a false clean, which is what the first draft did. The exit
-# status is therefore captured and checked before the value is believed.
+# pipefail IS in force (line 35 is `set -uo pipefail`) but it does not help here:
+# there is no pipe, and a command substitution's status is not the shell's. A jq
+# that errors would print a diagnostic to stderr, yield an empty string, and be
+# read as "no cycle" — a false clean, which is what the first draft did. The exit
+# status is therefore captured and checked before the value is believed. Every
+# check below that trusts a jq value does the same — and for a field the checks
+# TRAVERSE rather than merely read, capturing the status is not enough on its own:
+# `.fog[]?` yields nothing for a scalar instead of erroring, so the fog block
+# below checks the root's TYPE first. A status check cannot catch a traversal
+# that never errored.
 cyc="$(jq -r '
   . as $ts
   | reduce range(0; ($ts | length)) as $_ ({done: [], left: $ts};
@@ -144,6 +157,120 @@ elif [ -n "$cyc" ]; then
   bad "dependency cycle among: $cyc — no task in it is ever eligible to start"
 else
   ok "dependency graph is acyclic and fully resolved"
+fi
+
+
+# --- fog ----------------------------------------------------------------------
+# The third place a piece of the ask can go. `tasks[]` is phrased, `rejected[]` is
+# a closed judgment, and `coverage.unaddressed[]` is a part NO task covers — which
+# forces claim=partial. Fog is none of those: an open decision the split can point
+# at but cannot yet phrase sharply enough to carry acceptance criteria.
+#
+# The refusals exist because the failure mode is an entry that names a worry and
+# no reason, which reads at the gate as having looked without the content of
+# having looked. Same shape as R41/R42: the evidence is the entry's price of
+# admission, not an optional extra.
+# The root type is checked BEFORE anything counts or traverses it, and this order
+# is the fix for a real fail-open: `// []` fires only on null/false, so a STRING
+# survives it, `length` then returns its CHARACTER COUNT, and every `.fog[]?`
+# below silently yields nothing rather than erroring. A junk string was reported
+# as "56 fog entries, naming an area and why it cannot yet be phrased", exit 0 —
+# every refusal bypassed, on the one banner a human trusts. A `?` traversal
+# cannot fail closed on its own; only a type check can.
+fogtype="$(jq -r '(.fog // []) | type' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog type check itself failed to run ($fogtype) — treated as a failure, never as 'no fog problem'"
+  fogtype="array"   # so the checks below still run and report what they can
+elif [ "$fogtype" != "array" ]; then
+  bad "fog must be an array, got '$fogtype' — every check below traverses it with '.fog[]?', which yields nothing for a scalar instead of erroring, so a malformed fog would pass every refusal and print WELL-FORMED"
+fi
+fogn="$(jq '[ .fog[]? ] | length' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog count itself failed to run ($fogn) — treated as a failure"
+  fogn=0
+fi
+
+# "States no reason" is a question about CONTENT, not about length. jq's `\s` is
+# ASCII-only, so an earlier version trimmed " " and accepted a U+200B zero-width
+# space — which printed at the gate as a line claiming to state a reason and
+# rendering blank in every terminal, the precise appearance this field exists to
+# deny. So: strip ASCII whitespace, unicode separators (\p{Z}), format characters
+# (\p{Cf} — where U+200B and the BOM live) and the Hangul fillers (U+115F, U+1160,
+# U+3164, U+FFA0, which are category Lo and so satisfy \p{L} while rendering
+# blank), then require at least one letter or digit. That one test subsumes empty,
+# ASCII-blank, unicode-blank, invisible-letter and punctuation-only ("...", "—").
+#
+# THE BOUND, STATED RATHER THAN IMPLIED. This refuses a NON-REASON. It does not
+# defend against a producer that deliberately constructs an invisible string, and
+# it is not trying to: four bypasses of this check were found in one run, each a
+# different code-point family, and a denylist of invisible characters cannot
+# terminate — the next one is always Mongolian vowel separators or variation
+# selectors or tag characters. Enumerating them would be the partial-enumeration
+# defect docs/COST.md §5 records, wearing the clothes of thoroughness.
+#
+# What makes the bound defensible is WHO writes this field: a cooperating producer
+# recording a lazy entry, not an attacker. Against the real failure modes — "",
+# "   ", "TBD", "..." — this check holds. Against a crafted one it does not, and
+# saying so here is the point (R3: report what a check cannot answer, because its
+# silence otherwise reads as coverage).
+noreason="$(jq -r '[ .fog[]?
+  | select(((.why_unsharp // "") | gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")) | test("[\\p{L}\\p{N}]") | not)
+  | .id // "<entry with no id>" ] | join(", ")' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog reason check itself failed to run ($noreason) — treated as a failure, never as 'no fog problem'"
+elif [ -n "$noreason" ]; then
+  bad "fog entries naming no reason they cannot yet be phrased (why_unsharp absent, blank, or punctuation only): $noreason — a fog entry without its reason is a worry, and a worry is not a finding. State why it cannot be phrased, or make it a task"
+fi
+
+noarea="$(jq -r '[ .fog[]?
+  | select(((.area // "") | gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")) | test("[\\p{L}\\p{N}]") | not)
+  | .id // "<entry with no id>" ] | join(", ")' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog area check itself failed to run ($noarea) — treated as a failure"
+elif [ -n "$noarea" ]; then
+  bad "fog entries naming no area: $noarea — fog is a decision you CAN identify; one you cannot name is not fog, it is an unknown, and it belongs in the ask"
+fi
+
+# Placeholders that occupy the reason slot without being one. Whole-string and
+# case-insensitive ON PURPOSE: a real reason that merely CONTAINS one of these
+# words ("unclear until we know whether the adapter reads it") is a reason, and
+# refusing it would train the producer to pad rather than to think.
+nonreason="$(jq -r '[ .fog[]?
+  | select((.why_unsharp // "") | test("^\\s*(tbd|to be determined|unclear|unknown|not sure|needs thought|needs discussion|needs investigation|complicated|hard to say|n/a|-|\\?)\\s*[.?]?\\s*$"; "i"))
+  | "\(.id): \(.why_unsharp)" ] | join("; ")' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog placeholder check itself failed to run ($nonreason) — treated as a failure"
+elif [ -n "$nonreason" ]; then
+  bad "fog reasons that are placeholders rather than reasons: $nonreason — these name the absence of a reason, which is what the entry already conveys by existing"
+fi
+
+dupfog="$(jq -r '[ .fog[]?.id ] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog id check itself failed to run ($dupfog) — treated as a failure"
+elif [ -n "$dupfog" ]; then
+  bad "duplicate fog ids: $dupfog — an id that names two entries cannot be cited by one of them"
+fi
+
+dangblocks="$(jq -r '[ .tasks[].id ] as $ids
+  | [ .fog[]? | . as $g | (.blocks // [])[] as $b
+      | select(($ids | index($b)) == null) | "\($g.id)->\($b)" ] | join(", ")' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the fog blocks check itself failed to run ($dangblocks) — treated as a failure"
+elif [ -n "$dangblocks" ]; then
+  bad "fog blocks[] names tasks that do not exist: $dangblocks"
+fi
+
+if [ "$fogtype" != "array" ]; then
+  # Say nothing more. The type refusal above already reported this field, and a
+  # reassuring "ok N fog entries" printed directly beneath an INVALID line about
+  # the same field contradicts it on the one output a human reads at the gate.
+  :
+elif [ "$fogn" -eq 0 ]; then
+  ok "no fog declared"
+  note "an empty fog[] is a claim: every open decision in this ask was sharp enough to become a task or to be closed in rejected[]. The gate is where that claim is tested"
+else
+  ok "$fogn fog entr$([ "$fogn" -eq 1 ] && printf 'y' || printf 'ies'), naming an area and why it cannot yet be phrased"
+  note "fog does NOT change the coverage claim and is NOT a coverage hole — coverage asks whether a task covers the ask, fog asks whether a decision inside it is still unphrased"
 fi
 
 # --- provenance into the bundle -----------------------------------------------
@@ -168,6 +295,17 @@ fi
 printf '\n'
 if [ "$fail" -eq 0 ]; then
   printf 'WELL-FORMED — %s task(s). THIS IS NOT AN APPROVAL.\n' "$(jq '.tasks|length' "$DEC")"
+  if [ "$fogn" -gt 0 ] || [ "$unadd" -gt 0 ]; then
+    # Printed together, and in this order, so the human at the gate can see an
+    # item claimed by two buckets at once. The validator deliberately does not
+    # CHECK for that: `area` is free prose, so string equality would catch only
+    # an item worded identically in both places — missing every real overlap
+    # while reading as coverage. Adjacency detects it; a partial check would not.
+    printf '\nSTILL OPEN AT THIS GATE\n'
+    jq -r '.fog[]? | "  fog  \(.id)  \(.area)\n         why not yet a task: \(.why_unsharp)" + (if (.blocks // []) | length > 0 then "\n         blocks: " + ((.blocks) | join(", ")) else "" end)' "$DEC"
+    jq -r '.coverage.unaddressed[]? | "  uncovered  \(.)"' "$DEC"
+    printf '\n'
+  fi
   printf 'Every check above is structural. Whether this split is the RIGHT split is a\n'
   printf 'judgement about the original ask, and docs/PIPELINE.md makes that a human\n'
   printf 'gate with no exception rule. There is no --approve flag, on purpose.\n'

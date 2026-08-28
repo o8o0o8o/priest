@@ -37,7 +37,11 @@ a green one.
 4. **Show your rejected splits.** A decomposition that presents only its answer
    cannot be argued with at the gate, and the gate is the whole point. If you
    considered a split and chose not to take it, explain why in `rejected[]`.
-5. **Coverage is declared, not implied.** If the split does not cover the whole
+5. **Fog is declared, not swallowed.** A decision you can point at but cannot yet
+   phrase sharply goes in `fog[]` — not into a task with a vague criterion, and not
+   into `unaddressed[]`. Every entry states *why* it cannot be phrased;
+   `priest-decompose` refuses one that does not.
+6. **Coverage is declared, not implied.** If the split does not cover the whole
    ask, `claim: "partial"` and name what is left in `unaddressed[]`. A `complete`
    claim with a non-empty `unaddressed[]` is refused — those cannot both be true,
    and downstream believes the claim.
@@ -62,6 +66,12 @@ clause by clause and find the task that covers each. Anything left over goes in
 the silent failure, and it is the one easiest to skip because the split already
 looks complete.
 
+**4b. Name what stayed foggy.** Walk the decisions the split rests on and ask of
+each: *could I write acceptance criteria for this today?* Where the answer is no
+and you can still say what the decision is, that is fog — record it. This is the
+step that keeps an unphrased decision from being smuggled into a child as a vague
+criterion, which is the same silent-green failure as a bad split.
+
 **5. Validate, then gate.**
 
 ```
@@ -70,10 +80,80 @@ bin/priest-decompose --check <decomposition.json> [--bundle <bundle.json>]
 
 Exit 0 means **well-formed, not approved**. Then present to the human: the task
 count, each title with its tier and criteria, the dependency order, what was
-rejected and why, and the coverage claim. Ask plainly whether to proceed.
+rejected and why, the coverage claim, and **the fog — every open decision, its
+reason, and the children it blocks**. The validator prints fog and
+`coverage.unaddressed[]` adjacently under `STILL OPEN AT THIS GATE`, in that
+order, so an item claimed by both is visible; carry that block through to the
+human rather than summarising it. Ask plainly whether to proceed.
 
 **6. Never start a child run before that answer.** A timeout is not consent
 (`CLAUDE.md`), and silence at this gate is the most expensive silence available.
+
+## When a piece is fog
+
+A piece of the ask has four honest homes, and picking the wrong one is how an open
+question disappears:
+
+| where | what it means |
+|---|---|
+| `tasks[]` | you phrased it, and it carries objective acceptance criteria |
+| `rejected[]` | you considered this split and **closed** it — a judgment, with its reason |
+| `fog[]` | you can point at the decision but **cannot yet phrase it sharply** |
+| `coverage.unaddressed[]` | **no task covers** this part of the ask — forces `claim: partial` |
+
+The distinction that matters is the last two, because before `fog[]` existed there
+was nowhere else for an unresolved question to go. They are different states:
+
+- `unaddressed[]` is about **coverage** — is there a task for this part of the ask?
+- `fog[]` is about **sharpness** — is a decision inside it still unphrased?
+
+So **fog does not force `claim: "partial"`**, and a decomposition may legitimately
+claim complete coverage while carrying fog. A split whose every part has a task,
+with one open decision inside it, is exactly that.
+
+**`rejected[]` versus `fog[]`** is the other easy confusion, and the test is whether
+you are done thinking. `rejected[]` is closed — you looked and decided against it.
+`fog[]` is open — you looked and could not yet say. An item you are tempted to
+reject with the reason "not sure yet" is fog.
+
+### Every fog entry states why it cannot be phrased
+
+```json
+{ "id": "g1",
+  "area": "per-tenant vs global rate limits",
+  "why_unsharp": "nobody has decided whether tenants share a quota",
+  "blocks": ["t4"] }
+```
+
+`priest-decompose` **refuses** an entry whose `why_unsharp` is absent, empty, or one
+of a pinned list of placeholders (`tbd`, `unclear`, `unknown`, `n/a`, `-`, …) — the
+same discipline that makes `priest-retro` refuse a row with no cause (**R41**) and a
+context gap with no quoted finding (**R42**). An entry that names a worry and no
+reason reads at the gate as having looked, without the content of having looked.
+
+The check is whole-string, so a real reason that merely *contains* one of those
+words is accepted: *"unclear until we know whether tenants share a quota"* is a
+reason and passes. A reason in any script passes — the test is "does this contain
+a letter or a digit", not "is this English".
+
+**What the check does not do, stated so its silence is not read as coverage
+(R3).** It refuses a non-reason: empty, blank, invisible, or punctuation-only. It
+does **not** defend against a producer that deliberately constructs an invisible
+string. Four bypasses of it were found in a single run — a scalar `fog` root, a
+zero-width space, a BOM, Hangul fillers — each a different code-point family, and
+a denylist of invisible characters cannot terminate. Enumerating them would be
+the partial-enumeration defect `docs/COST.md` §5 records. The bound holds because
+of who writes this field: a producer recording a lazy entry, not an attacker.
+Against `""`, `"   "`, `"TBD"` and `"..."` it holds; against a crafted string it
+does not, and the gate is where a human reads the reason anyway.
+
+`blocks[]` is optional and names the children that cannot be fully specified until
+this resolves. It is validated against `tasks[].id`, so it cannot become decorative.
+
+**Fog decides nothing and nothing routes on it.** It is a field on a stage artifact:
+it writes no `decisions.jsonl` row, adds no surface class, and creates no path around
+the gate. What it does is make the gate honest — the human sees what the split could
+not settle, instead of inferring it from a coverage hole that means something else.
 
 ## Implementation
 
@@ -95,7 +175,8 @@ the structure and how to fill each field:
   "coverage": {
     "claim": "complete | partial",
     "unaddressed": [ /* list of things the split does not cover */ ]
-  }
+  },
+  "fog": [ /* open decisions you cannot yet phrase — required, may be empty */ ]
 }
 ```
 
