@@ -182,7 +182,7 @@ ripper's split · a destructive-op confirmation · any escalate · any plan-gate
 Their subjects do not exist yet. Consolidating the answerable asks was only
 defensible because the unanswerable ones did not move.
 
-### Step 3 — The two optional stages, both off by default
+### Step 3 — The three optional stages, all off by default
 
 ```
 IF     the user named the stage, asked for what it does, or said yes in Step 2
@@ -222,9 +222,22 @@ STOP   → present the split and wait. This gate has no exception rule, no
 ON approval → each child is its own Step 4 → Step 5 pass, in dependency order.
               Children with no unmet dependency may run in parallel.
               A child whose dependency has not landed does not start.
-WRITE  nothing. Neither stage writes a decision row — a stage decides nothing in a
+WRITE  nothing. No stage writes a decision row — a stage decides nothing in a
        human's place, and a row that was never a decision inflates every published
        agreement rate (R49).
+```
+
+#### 3c. `gleaner`, if the issues a finished run recorded are wanted
+
+Runs AFTER the work, unlike 3a and 3b. Reached from Step 12c.
+
+```
+RUN    bin/priest-report --repo <clone> --run <branch>
+                                    → one row per issue or insight the run recorded,
+                                      validated against lib/schema/report.schema.json
+RUN    skill:gleaner                → wraps it; sending is the `send` key, not this one
+WRITE  nothing — no decision row, and nothing may route on it (R49). It grants no
+       authority, so it needs no gate.
 ```
 
 ### Step 4 — Hand the task over
@@ -849,8 +862,11 @@ ASSERT priest never runs except when a human runs it.
        No hook, no hooks.json, no settings fragment, no SessionStart/Stop/PreToolUse
        registration, no cron, no launch agent, no shell-profile edit. install.sh may
        only place executables on PATH.          — tests/no-silent-invocation.test.sh
-ASSERT priest-send is the ONLY command in the repo that can open a socket.
-                                                — tests/no-silent-invocation.test.sh
+ASSERT no command transmits RUN DATA except priest-send.
+       Three commands reach the network with git and are named exceptions: priest-release
+       (pushes priest's own commits and tags), priest-check-version (git ls-remote --tags)
+       and priest-update (git fetch --tags). All three carry priest's own source, never a
+       run's. A FOURTH is a failure.            — tests/no-silent-invocation.test.sh
 ASSERT nothing in bin/ writes a run's STATE.json or its source files. Fixes are
        applied by resuming the run with a directive — the only mechanism. A
        confirmation prompt is NOT a mechanism for doing forbidden things; it only
@@ -979,7 +995,7 @@ flowchart TD
 |---|---|---|---|---|
 | **0** Pre-flight | four checks, once; `priest-shadow` not on `PATH` is the only install blocker | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
 | **0b** One prompt | ask every *answerable* item, once — or nothing | nothing | answered, or no item was unresolved | unanswered ⇒ the conservative option, every item |
-| **0c** Stages | `lurker` (context) and/or `ripper` (split), both off by default | a bundle / a decomposition, both gitignored | bundle validated · split **approved by a human** | profile mismatch (exit 3) ⇒ re-gather, never override |
+| **0c** Stages | `lurker` (context), `ripper` (split) and/or `gleaner` (the issue report, at Step 12c), all off by default | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
 | **1** Handover | invoke the adapter's workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |
 | **2a–2g** The loop | read state → classify → route → **log** → resume | `decisions.jsonl` + the run's `assumptions[]` via the directive | run terminal, parked, or escalated | a cap, a park class, or `unclassified` ⇒ hand back |
 | **2h** Final review (G7) | one independent read of the **work** | `final-review.jsonl` | a verdict in the closed vocabulary | it has no veto; a `shortfall` is recorded and reported anyway |
@@ -1039,14 +1055,55 @@ Merging any two inflates a published rate.
 | `decisions.jsonl` | one row per **decision made in a human's place**, with the verdict and the gate-time snapshot | `priest-decide` (at the surface), `priest-shadow` (sampling) — **and nothing else** | yes, pseudonymised |
 | `final-review.jsonl` | G7's verdict — hindsight, formed after reading the finished diff | `priest-final-review` | yes |
 | `retro.jsonl` | one row per run: why the loop ran as long as it did | `priest-retro` | ids only; the quoted findings stay local |
-| `operations.jsonl` | **operator actions** — an amendment directive emitted, a hold recorded. No absent human, no counterfactual answer, so unscoreable | `priest-amend`, `priest-withhold` | **never** — a test asserts `priest-send` cannot learn to read it |
+| `operations.jsonl` | **operator actions** — an amendment directive emitted, a hold recorded, a Phase-3 suggestion offered or applied. No absent human, no counterfactual answer, so unscoreable | `priest-amend`, `priest-withhold`, `priest-op` | **never** — a test asserts `priest-send` cannot learn to read it |
 
 Plus: `error_log` (local capture, transmitted only by `priest-send --errors`),
 context bundles and decompositions (gitignored, identified, never sent).
 
+**Where they live: one place per machine, not one per checkout.** The three
+cross-repo ledgers resolve under `~/.claude/priest/`, whichever copy of priest is
+running. They used to resolve from the library's own directory, which meant a
+separate corpus per checkout — and priest is normally checked out several times
+(an install, a dev clone, a linked worktree per dispatched run), so every reading
+was over whichever fragment it was launched from. `priest-migrate-stores` gathers
+what the old locations left behind. `operations.jsonl` is the exception and stays
+**repo-local**, anchored to the clone the run lives in: it records who did what to
+runs in one repository, which is not calibration data and does not pool.
+
 **A stage writes no decision row at all.** `lurker`, `ripper` and `gleaner` decide
 nothing in a human's place, and rows that were never decisions inflate every
 agreement rate priest publishes — including Step 1's own exit criterion (**R49**).
+
+---
+
+## Out-of-band commands — real tools, deliberately not in the flow
+
+These are out-of-band: the steps above are what `/priest` does, and these are
+commands a human runs directly,
+and their absence from the flow is a fact about when they are useful, not a
+verdict on whether they work. They are listed because the alternative was worse:
+seven executables that neither this file nor `SKILL.md` mentioned at all, which
+reads as dead weight whether or not it is.
+
+| Command | What it is for |
+|---|---|
+| `priest-migrate-stores` | Gathers ledgers left in old per-checkout locations into the machine-wide store. Run once, after upgrading past the change that moved them. Reported by `priest-config show` when it has something to do. |
+| `priest-op` | Records one operator action — including the Phase-3 `suggestion-offered` / `suggestion-applied` pair, which Step 12d writes. |
+| `priest-harvest` | Backfills the findings ledger. `docs/LEDGER-PLAN.md` is the build order. |
+| `priest-census` | A global tally across the corpus. |
+| `priest-purge` | Removes corpus entries. |
+| `priest-inquest` | Ad-hoc querying over run state. |
+| `priest-release` | priest's **own** release tooling — bumps, tags, and pushes this repo. One of the three declared git-egress exceptions. |
+| `priest-sustain` | **Prints** the commands that would resume a run. It does not resume anything, and its header says so; priest does not control the run. |
+| `priest-reconcile` | `--list` works and tells the truth. Everything else **refuses**, deliberately: the reverting half was never written, and the version that existed appended a `decisions.jsonl` row asserting a revert at confidence 1.0 for work it had not done. A command that does nothing is harmless; one that does nothing and files a report is worse than absent. Kept, refusing, until someone needs it enough to build it. |
+
+`priest-plan-summary` is **not** in this list, though a sweep of priest's own docs
+suggests it should be. It is invoked by the adapter, at every plan-approval gate —
+`plugins/crusher/skills/crusher/SKILL.md`. Wired, just not from here.
+
+The readings — `priest-estimator`, `priest-rework`, `priest-void-floor`,
+`priest-prior-art`, `priest-report` — are named in `SKILL.md` Phase 3 and are in
+the flow already.
 
 ---
 

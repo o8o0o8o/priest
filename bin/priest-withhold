@@ -107,9 +107,18 @@ done
 # `contains` on a boolean, which is a hard error on every row with no surface.
 # The listing appeared empty for a reason unrelated to whether any hold existed.
 if [ "$LIST_MODE" -eq 1 ]; then
-  LIST_STORE="$(priest_setting repo_store .priest)"
+  # Anchored the same way the writer anchors it, and the path is PRINTED rather
+  # than assumed. With no run named there is nothing to point at but the CWD, so
+  # the fallback is the enclosing clone — which is what makes `cd docs &&
+  # priest-withhold --list` find the holds it used to miss.
+  # Called WITHOUT `$( )` so the source channel survives — see the note on
+  # priest_run_repo_root. Its stdout is discarded; the globals are what we want.
+  priest_run_repo_root "" >/dev/null
+  LIST_STORE="$(priest_repo_store_dir "")" \
+    || priest_die "could not resolve the operator store from here"
   OPS_FILE="$LIST_STORE/operations.jsonl"
-  echo "Holds recorded by priest-withhold:"
+  echo "Holds recorded by priest-withhold, from $OPS_FILE"
+  echo "  ($PRIEST_RUN_REPO_SOURCE $PRIEST_RUN_REPO_VALUE)"
   echo ""
   if [ -f "$OPS_FILE" ]; then
     HELD="$(jq -r 'select(.op == "withhold") | "  \(.run)\t\(.at)\t\(.reason)"' "$OPS_FILE" 2>/dev/null)"
@@ -180,8 +189,11 @@ echo ""
 # toward Step 1's exit criterion. See lib/schema/operations.schema.json.
 WITHHOLD_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 
-if priest_record_operation "$RUN_ID" "withhold" "$REASON" "resume with priest-sustain $RUN_ID"; then
-  echo "Hold recorded at $WITHHOLD_AT."
+# $STATE_FILE is the hint: the row belongs to the clone the RUN lives in, not to
+# wherever the operator happened to be standing when they typed the command.
+if priest_record_operation "$RUN_ID" "withhold" "$REASON" \
+     "resume with priest-sustain $RUN_ID" "$STATE_FILE"; then
+  echo "Hold recorded at $WITHHOLD_AT, in $(priest_repo_store_dir "$STATE_FILE")/operations.jsonl"
 else
   priest_die "could not write the operator log — the hold was NOT recorded"
 fi

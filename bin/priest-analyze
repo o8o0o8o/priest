@@ -33,7 +33,9 @@ HERE="$(priest_self)"
 priest_trap_errors "$@"
 
 REPO_DIR=""; RUN=""; JSON=0
-LOG="$(priest_repo_root)/decisions.jsonl"
+# Through the settings chain, like priest-decide and priest-send. This was a
+# hardcoded path that ignored `log` entirely — see the note in bin/priest-shadow.
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 ADAPTER="$(priest_setting adapter crusher)"
 
 while [ $# -gt 0 ]; do
@@ -94,6 +96,15 @@ case "${SURFACES:-}" in ''|null) SURFACES='[]' ;; esac
 LOGROWS='[]'
 [ -f "$LOG" ] && LOGROWS="$(jq -s -c '.' "$LOG" 2>/dev/null || printf '[]')"
 
+# The acting caps, from their single declaration in lib/priest-lib.sh. Built here
+# rather than written as a jq literal so this reading cannot become a third copy
+# of the numbers it is measuring against.
+CAPS_JSON="$(
+  for pair in $PRIEST_SURFACE_CAPS; do
+    printf '{"surface":"%s","cap":%s}\n' "${pair%%=*}" "${pair#*=}"
+  done | jq -s -c '.'
+)"
+
 # This clone's identity, resolved the way priest-decide resolves the value it WRITES
 # into a row, so the two strings are equal by construction rather than by the user
 # happening to type the path the same way. `--git-common-dir` resolves to the main
@@ -107,7 +118,7 @@ LOGROWS='[]'
 # run's, which inflates `matched` or invents a NOT-DISCLOSED line for a run that
 # never existed here.
 CLONE_ID=""
-_common="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+_common="$(priest_git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
 [ -n "$_common" ] && CLONE_ID="$(cd "$_common/.." 2>/dev/null && pwd || printf '')"
 
 # One report object per run, assembled from state joined to the decision log.
@@ -120,6 +131,7 @@ report() {
     # make the dashboard false-quiet reading false. See the header of
     # adapters/crusher/observations.jq.
     jq -c -L "$ADAPTER_DIR" --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
+          --argjson caps "$CAPS_JSON" \
           --arg clone "$CLONE_ID" 'include "observations";
       # --- the capture reading (H0) -------------------------------------------
       #
@@ -245,6 +257,25 @@ report() {
         gate_b_passes: [ gb_readable[] | { n, reopened, self_inflicted } ],
         gate_b_unreadable: (gb_broken | length),
         budget_acked_through: .gates.loop_budget.acked_through,
+
+        # THE ACTING CAPS, counted per run rather than remembered.
+        #
+        # `answer` is the only outcome where priest acts instead of asking, and
+        # these caps are the whole bound on it. They lived in prose in two files
+        # with no counter behind them, so a resumed session began counting from
+        # zero and nothing noticed. The rows needed to count were already on
+        # disk — each carries (repo, run, surface) — so this is a tally, not new
+        # collection.
+        #
+        # Counts only rows where priest ANSWERED. An escalated crash asked a
+        # human; it spent no cap. And a capped surface with zero rows is printed
+        # rather than omitted: "priest answered no crash here" and "this run was
+        # never asked about a crash" look identical if the line disappears.
+        caps: [ $caps[] | . as $c
+                | ([ $rows[] | select(.surface == $c.surface and .outcome == "answer") ] | length) as $used
+                | { surface: $c.surface, cap: $c.cap, used: $used,
+                    exceeded: ($used > $c.cap) } ],
+
         deferred: [ (.gates.code_review.deferred // [])[] | { label, location } ],
         followups: ((.followups // []) | length),
 
@@ -378,6 +409,19 @@ printf '%s\n' "$ROWS" | jq -r '
      (if ($c.excluded.off_vocabulary | length) > 0
       then "  OFF-VOCABULARY: \($c.excluded.off_vocabulary | unique | join(", ")) — outside the surface enum, so these opt out of every per-class reading (R19). If the call really was not at a gate, it belongs in this report and not in the ledger."
       else empty end)),
+  "",
+  # The acting caps. Printed on every run, including runs that hit none of them,
+  # because a surface at 0 and a surface nobody asked about are different states
+  # and an omitted line collapses them.
+  "ACTING CAPS (how much of priest'"'"'s own authority this run spent)",
+  # The space before the colon is deliberate and load-bearing on the tests. It
+  # used to be produced by `\(if .exceeded then " " else " " end)` — a condition
+  # with two identical branches, which the Phase-4 review correctly flagged as
+  # dead. Deleting the whole construct also deleted the space and broke five
+  # assertions: the CONDITION was dead, the OUTPUT was not.
+  (.caps[] | "  \(.surface) : \(.used)/\(.cap)\(if .exceeded then "  EXCEEDED — priest answered past its own bound" else "" end)"),
+  "  counted from the decision rows this run left; only `answer` spends a cap,",
+  "  since an escalated crash asked a human rather than deciding for one.",
   "",
   "WHERE EFFORT WENT",
   "  loops        : fix \(.loops.fix), review \(.loops.review)\(if .budget_acked_through then " (budget acked through \(.budget_acked_through))" else "" end)",

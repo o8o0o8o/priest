@@ -174,8 +174,8 @@ esac
 # disagree, and the dashboard's false-quiet reading is computed from that count.
 OBS_DIR="$(priest_adapter_module "$ADAPTER" observations observations_ided flags_raised)" || OBS_DIR=""
 
-RETRO_LOG="$(priest_setting retro_log "$(priest_repo_root)/retro.jsonl")"
-FR_LOG="$(priest_setting final_review_log "$(priest_repo_root)/final-review.jsonl")"
+RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
+FR_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
 
 # One report for one STATE.json.
 build_report() { # <repo> <state-path>

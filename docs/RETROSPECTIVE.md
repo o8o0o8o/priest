@@ -273,8 +273,11 @@ reported unextracted rather than dropped.
 shaped by **R28**'s blind-labelling contract, and a retrospective is per *run*
 and deliberately not blind. It goes in the run envelope as a nullable `retro`
 object, additive, alongside the fields above. It also persists locally, in
-`retro.jsonl` at the priest repo root — per-dispatcher and gitignored, exactly as
-`decisions.jsonl` is — so a pruned or garbage-collected clone loses nothing. The
+`retro.jsonl` at `(claude)/priest/` — per-dispatcher and gitignored, exactly as
+`decisions.jsonl` is — so a pruned or garbage-collected clone loses nothing. It
+was at the priest *repo root* until that turned out not to mean per-dispatcher:
+priest is checked out more than once on a normal machine, so each checkout kept
+its own. The
 envelope reads that store rather than being handed a row at send time, and ships
 the `context_gaps` ids only: the quoted findings **R42** requires stay on the
 machine.

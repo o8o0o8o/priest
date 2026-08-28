@@ -72,7 +72,7 @@ priest_trap_errors "$@"
 priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
-LOG="$(priest_setting final_review_log "$REPO_ROOT/final-review.jsonl")"
+LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
 
 # The n below which no rate is reported (R8). Named once so the refusal message
 # and the guard cannot disagree about the number they are talking about.
@@ -139,7 +139,7 @@ row_for() {
 # bin/priest-decide and bin/priest-retro use, for the same reason.
 resolve_repo_from() {
   local common
-  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+  common="$(priest_git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
   [ -n "$common" ] && (cd "$common/.." && pwd)
 }
 

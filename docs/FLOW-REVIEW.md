@@ -11,9 +11,61 @@ the prose that specifies it:
 3. **Is anything holding it up?** — a test, or only the paragraph that describes
    it.
 
-**Status: verified. Nothing in here has been applied to the code.** Every claim
-carries the command that produced it, so a disagreement can be settled by
-re-running it rather than by argument.
+**Status: verified, and nine of the ten ranked actions have now been applied.**
+Every claim carries the command that produced it, so a disagreement can be
+settled by re-running it rather than by argument.
+
+| action | requirement | state |
+|---|---|---|
+| action 1 — `tests/run-all.sh` diverts `PRIEST_ERROR_LOG` suite-wide | R5 | landed |
+| action 2 — the stores resolve per machine, not per checkout | R1 | landed |
+| action 2 — `repo_store` anchors to the run's clone, not the CWD | R2 | landed |
+| action 2 — `shadow`/`analyze`/`label` consult the `log` setting | R3 | landed |
+| action 2 — the stranded ledgers are merged, originals kept | R4 | landed |
+| action 3 — the suite checks the loaded plugin, or says it did not | R6 | landed |
+| action 4 — `priest-analyze` reports the acting caps | R7 | landed |
+| action 5 — `gleaner` is reachable from its one reader | R8 | landed |
+| action 6 — 12b tells "no block returned" from "none found" | R9 | landed |
+| action 7 — 12d leaves a trace in `operations.jsonl` | R10 | landed |
+| action 8 — the egress claim matches what the test checks | R11 | landed |
+| action 9 — the out-of-flow commands are documented | R12 | landed |
+| action 10 — `kind=err` is not measuring what it claims | — | **deferred** |
+| — this status block, true and machine-checkable | R13 | landed |
+| — no regressions: the whole suite passes | R14 | landed |
+
+The last two rows carry no ranked action because they are not ranked actions —
+they are what the change itself owed: that this block be true, and that nothing
+else broke. They are listed anyway so the table is the **complete** set of
+requirements rather than a convenient subset, and so the check against it needs
+no hand-written exclusion. An earlier version omitted them and the comparison
+was made to pass by excluding one of them in the checking script; Gate A caught
+that, correctly, as a proxied pass.
+
+**Action 10 is deferred for this document's own stated reason**, quoted from its
+ranked-action block: *"scope: unknown until the log is clean — which is why the
+first action above comes first. Re-read the same query after one week of real use
+before changing the recorder."* Action 1 has now landed, so the log stops filling
+with test fixtures; the week of clean data it asks for starts from here.
+
+**Three of this document's claims were corrected by the work**, and they are
+corrected in place below rather than only here:
+
+- **"priest's four stores"** — three are cross-repo ledgers; `repo_store` is
+  repo-local by design and had a different defect (it resolved against the process
+  working directory, so `cd docs && priest-withhold --list` reported no holds in a
+  clone that had them).
+- **The single-egress breach** — three commands, not one. `priest-release` pushes,
+  `priest-check-version` runs `git ls-remote`, `priest-update` runs `git fetch`.
+  The middle one runs on every dispatched run rather than only when typed.
+- **"eight unwired commands"** — seven. `priest-plan-summary` is invoked by the
+  adapter at every plan gate; the sweep looked only in priest's own docs.
+
+And the store defect was **worse than measured here**: the corpus was split across
+the installed copy (7 decisions) and the dev clone (25), with zero rows in common,
+so Step 1's exit criterion was being counted over half its own evidence. A
+`snapshots/` directory followed the code root too, which is why exporting
+`PRIEST_LOG` — the workaround this document recommends — moved the row and left
+its snapshot behind, producing rows that look labelable and are not.
 
 **Verified 2026-08-27 against commit d566957**, by re-running the evidence behind
 every claim rather than carrying any of it forward. 76 ledger rows: **47 hold, 13 are

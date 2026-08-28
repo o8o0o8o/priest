@@ -114,7 +114,7 @@ priest_require jq
 
 WITH_ERRORS=0
 
-LOG="$(priest_setting log "$(priest_repo_root)/decisions.jsonl")"
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 
 # The 2i retrospective store, read for the envelope's nullable `retro` object.
 # A SECOND store rather than a field on the log above, because that log is one row
@@ -123,8 +123,8 @@ LOG="$(priest_setting log "$(priest_repo_root)/decisions.jsonl")"
 # reason `plugin_version` is recovered from the rows: the retrospective is produced
 # when the run ends and the send may happen days later, so a flag would carry
 # whatever the sender happened to type instead of what the run recorded.
-RETRO_LOG="$(priest_setting retro_log "$(priest_repo_root)/retro.jsonl")"
-FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_repo_root)/final-review.jsonl")"
+RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
+FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
 
 REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0; ANON=1
 ADAPTER="$(priest_setting adapter crusher)"
