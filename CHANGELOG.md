@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.24.0] — 2026-08-28
+
+### Added
+
+- **`bin/priest-progress` — where each run currently stands.** `priest-pending` answers "is a human blocked?" and `priest-analyze` answers "how did that run go?". Neither answers the question somebody watching a live run actually has, which is where it is now and whether it is still moving. Renders the phase ladder as a position, the review and gate-b loop counters, merge-gate status, and an elapsed-vs-estimate bar, in three modes: a block per run, a one-line tick, and `--json`. Writes nothing — not the decision log, not any run's state, and not even the run clock it reads, because checking on progress must not add rows to the calibration corpus
+- **The bar does not cap at 100%, and that is the feature rather than an oversight.** Of the 23 corpus runs that reached `done` carrying both an estimate and an actual duration, 13 finished past it and three past 500%. (Population stated on purpose: across all 60 runs regardless of phase the figures are 26 and 15, and one of those extras carries an actual of 0 — a rate over an unstated population is where a dropped run hides.) A bar that fills up and stops reports the most useful fact — this run has burned five times what it predicted — as its opposite. Overrun renders as a real percentage above 100
+- **A clock that cannot be believed withholds the bar rather than drawing it at 0%**, with one of six named reasons: `no-clock`, `clock-behind-state`, `clock-from-another-run`, `negative-span`, `freshness-unknown`, `no-estimate`. An empty bar is a claim that no time has passed, which is a different statement from "I could not tell". And because a reader may not stamp the clock — stamping is a write inside a run — what is reported is a **lower bound** on elapsed, never the elapsed time, and the output says so rather than hedging
+- **An empty counter array means three different things, and they are distinguished.** *Not yet run* before that phase; *none recorded* after it; and `unknown` when the array is absent rather than empty, which is a third state again. One corpus run is `done` with an empty `gates.code_review.rounds[]` and exercises *none recorded*; twenty-four have no usable array — twenty-three absent, and one carrying a stray number where the array should be — and all of them are reported as unknown rather than as zero. Reporting any of the three as another would claim a future for a phase already past, or a measurement nobody took — the same not-measured-versus-zero split `flags_raised: null` already draws
+- `adapters/crusher/progress.jq` — every crusher-shaped fact: the ladder and its order, the gate paths, the sidecar's name, the loop list. The driver names none of them, and `tests/progress.test.sh` proves the seam by rendering a stub adapter with one rung, a loop called `widgets` and its own clock filename through the unmodified driver
+- `tests/progress.test.sh` — 24 cases. The display sanitiser's guard is mutation-tested: reverting the character class fails it, and so does moving the clean back inside the adapter call, which is the defect a pre-existing assertion could not see
+
+### Changed
+
+- `docs/CONTRACT.md` gains the `.run-clock.json` sidecar's own field shape (`created_at`, `updated_at`, `base`, `sealed`). `priest-progress` is the first priest command to read those fields directly rather than the `actuals.duration_min` the plugin derives from them, and the rule for that file is that a field this repo depends on but does not document is one `bin/priest-contract-drift` cannot check — so a rename upstream would change a reading with nothing catching it. `base` is called out specifically: a branch folder outlives its run, so a reader that ignores it reports the previous run's span as this one's
+- `crash_stale_sec` now names both of its consumers, in `docs/SETTINGS.md` and in the `bin/priest-config` registry that is the doc's authority: seconds of silence before an auto-continue run reads as crashed (`priest-shadow`), and how far the run clock may lag the state file before `priest-progress` withholds the elapsed bar. One threshold, two jobs — tuning it for one moves the other
+- `requirements[]` is rendered but labelled as filling at handover, never used as a progress axis. Across the corpus it is all-pending or all-done and almost never in between, so a run at gate-b with every requirement pending is normal and a bar drawn over it would read 0% for the whole run
+
 ## [0.23.0] — 2026-08-27
 
 ### Added
