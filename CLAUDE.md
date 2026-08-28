@@ -69,7 +69,7 @@ Read it when a detector's silence needs to be told apart from a clean run.
 
 [`docs/COST.md`](docs/COST.md) is read on demand too, and is a **reading rather than a rule** — where a run's time and tokens went, and which of that was avoidable. Its own first section forbids using it as a quality signal: `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` for that, and cost is not value. Read it when the question is *what to spend less on*, never when the question is *whether the work was good*. Its load-bearing finding is that subagent spend (≈911k tokens over 14 spawns on the run that produced it) is larger than the main loop's own figure and appears in no `actuals` field, so counting only `actuals` reads a run as cheaper than it was.
 
-Seven documents are **not** in any list above and are reachable only from here.
+Nine documents are **not** in any list above and are reachable only from here.
 They are excluded from session-start loading on purpose, but the exclusion was
 turning into invisibility:
 
@@ -100,6 +100,16 @@ turning into invisibility:
   precedence chain. Read it before adding a setting, because the registry in
   `bin/priest-config` is the *only* place a default may be declared and
   `tests/settings-drift.test.sh` binds it to the doc and to the call sites.
+- [`docs/FILE-REVIEW.md`](docs/FILE-REVIEW.md) — a per-file necessity audit of the
+  121 tracked files outside the vendored fork, which is assessed as one unit: for
+  each, the failure its absence would cause (**R20** turned on the repo itself).
+  Verdicts only; nothing in it was applied to the code. Read it before deleting
+  anything, and for the measurement that says why an import-reachability answer would
+  be wrong here — a reference-only kill list scored a **71%** false-positive rate,
+  because three loaders find their inputs without naming them. Its load-bearing
+  finding is a reachability one rather than a dead-code one: fourteen `bin/` commands
+  and one skill that `install.sh` never links. It does find one genuinely dead file,
+  and records that its own first draft had called that file live.
 
 The phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
 rules in `RULES.md`, the baselines in `USE-CASES.md`. **Those four are the
