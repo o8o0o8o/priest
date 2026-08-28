@@ -234,9 +234,12 @@ know it is working" is the one place not updated from the log.
 ### B7 · No CI
 
 There is no `.github/workflows`. `bash tests/run-all.sh` passes (rc=0) — but every
-"enforced by `tests/X`" claim in `CLAUDE.md` depends on a human remembering to run it,
-and `docs/CODE-REVIEW.md` F2 shows two sections of the invariant suite whose failures
-cannot fail the run even when it is executed.
+"enforced by `tests/X`" claim in `CLAUDE.md` depends on a human remembering to run it.
+The sharper half of this — two sections of the invariant suite whose failures could not
+fail the run even when it *was* executed, because the exit gate sat above them — was
+found by the code-review reading and has been fixed; the gate is now the last line of
+`tests/no-silent-invocation.test.sh`. What remains is the part no fix inside the repo
+can reach: nothing runs the suite unless a person does.
 
 ---
 
@@ -320,7 +323,7 @@ Stated plainly, because the findings above are critical and the balance matters:
 7. **Adopt risk–coverage / AURC** as the reporting frame, and cite the L2D literature
    in `RESEARCH.md` alongside "Oversight Has a Capacity".
 8. **Add a CI runner.** Every "enforced by test" claim currently depends on a human
-   remembering — and on `docs/CODE-REVIEW.md` F2 being fixed.
+   remembering. The post-gate-sections defect it used to depend on as well is fixed.
 9. **Re-unit Q1** to lines-within-a-window so the number can be read against GitClear's
    published baselines.
 

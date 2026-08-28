@@ -112,9 +112,57 @@ test_purge_help() { "$PURGE_BIN" --help >/dev/null 2>&1; }
 
 # Test: Inquest runs on corpus (may exit with 1 if no STATE files found)
 # This is normal behavior when checking a corpus with no actual crusher runs
+# ASSERTS SOMETHING. This was `|| true`, output discarded, and an unconditional
+# `return 0` — a registered test printed as a pass that replacing bin/priest-inquest
+# with `exit 3` left green. It is why priest-inquest shipped reporting
+# `✗ Corruption detected` and exiting 1 on a healthy repo: nothing was looking.
+#
+# Run against a purpose-built corpus, not $REPO_ROOT, so the assertion is about
+# the command rather than about whichever runs this clone happens to hold.
 test_inquest_all() {
-  "$INQUEST_BIN" --all --corpus "$REPO_ROOT" >/dev/null 2>&1 || true
-  # Exit code is not reliable since we don't have actual runs; just verify it runs
+  local dir out rc
+  dir="$(mktemp -d)"
+  # One terminal run, in the shape the plugin actually writes: phase done and
+  # expected_next_action NULL. That is a HEALTHY run — `.phase and .ena` read it
+  # as corrupt, which is the false positive this fixture pins.
+  mkdir -p "$dir/.crusher/fix/x"
+  printf '%s\n' '{"branch":"fix/x","phase":"done","expected_next_action":null}' \
+    > "$dir/.crusher/fix/x/STATE.json"
+  printf '%s\n' '{"schema":1,"at":"2026-08-01T00:00:00Z","run":"fix/x","repo":"'"$dir"'","surface":"plan-approval","outcome":"judge"}' \
+    > "$dir/decisions.jsonl"
+
+  out="$( cd "$dir" && "$INQUEST_BIN" --all --corpus "$dir" 2>&1 )"; rc=$?
+  rm -rf "$dir"
+
+  # Three assertions, and the exit status is one of them.
+  [ "$rc" -eq 0 ] || { echo "priest-inquest exited $rc on a healthy corpus:" >&2
+                       printf '%s\n' "$out" >&2; return 1; }
+  printf '%s' "$out" | grep -q '0 failed' \
+    || { echo "priest-inquest reported a failure on a healthy corpus:" >&2
+         printf '%s\n' "$out" >&2; return 1; }
+  printf '%s' "$out" | grep -q 'Run integrity verified' \
+    || { echo "priest-inquest printed no verdict:" >&2; printf '%s\n' "$out" >&2; return 1; }
+  return 0
+}
+
+# The other direction: a genuinely broken run must be REPORTED and must exit
+# non-zero. A one-sided test would pass against a command hardwired to say ok.
+test_inquest_reports_real_corruption() {
+  local dir out rc
+  dir="$(mktemp -d)"
+  mkdir -p "$dir/.crusher/fix/y"
+  printf '%s\n' 'this is not json' > "$dir/.crusher/fix/y/STATE.json"
+  printf '%s\n' '{"schema":1,"at":"2026-08-01T00:00:00Z","run":"fix/y","repo":"'"$dir"'","surface":"plan-approval","outcome":"judge"}' \
+    > "$dir/decisions.jsonl"
+
+  out="$( cd "$dir" && "$INQUEST_BIN" --all --corpus "$dir" 2>&1 )"; rc=$?
+  rm -rf "$dir"
+
+  [ "$rc" -ne 0 ] || { echo "priest-inquest exited 0 on an unparseable STATE.json:" >&2
+                       printf '%s\n' "$out" >&2; return 1; }
+  printf '%s' "$out" | grep -q 'Corruption detected' \
+    || { echo "priest-inquest did not report corruption it found:" >&2
+         printf '%s\n' "$out" >&2; return 1; }
   return 0
 }
 
@@ -244,19 +292,100 @@ test_written_surfaces_are_in_enum() {
   [ -z "$bad" ] || { echo "surfaces written but not in the enum:$bad" >&2; return 1; }
 }
 
+# What counts as writing a decisions log. Extracted as a function, and widened,
+# because the inline version — `grep -qE '>>[[:space:]]*"?[^"]*decisions\.jsonl'` —
+# matched ZERO FILES in the whole repo. Both real writers use a VARIABLE:
+#
+#   bin/priest-decide   printf '%s\n' "$row" >> "$LOG"
+#   bin/priest-shadow   printf '%s\n' "$row" >> "$LOG"
+#
+# so the guard was vacuous by construction, and a third command appending to the
+# corpus would have sailed through. The same file's STATE.json guard already
+# matches both the variable form and the literal path, with a comment saying the
+# variable form alone "is evadable by renaming it" — that lesson simply was not
+# carried across to this one.
+#
+# THE VARIABLE IS RESOLVED PER FILE, not guessed from a fixed list of names. A
+# fixed list is what the first widening tried, and `$LOG` promptly matched
+# bin/priest-retro and bin/priest-final-review — where it names retro.jsonl and
+# final-review.jsonl, two DIFFERENT stores that exist precisely so a verdict and a
+# cause do not ride in the decisions log. A guard that cannot tell those apart
+# fires on the design it is meant to protect, which is how a guard gets deleted.
+#
+# So: find the variables THIS file assigns a value mentioning decisions.jsonl,
+# then look for writes to those, or to the literal path. Redirect forms other than
+# `>>` are included because the original missed them entirely — a truncating `>`,
+# `tee`/`tee -a`, and a `jq … > file` rewrite.
+#
+# Comments are stripped first: several bins discuss decisions.jsonl at length in
+# prose, and a guard that fires on its own rationale is one someone switches off.
+decisions_log_vars_in() {
+  sed 's/#.*//' "$1" \
+    | grep -oE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=[^;]*decisions\.jsonl' \
+    | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=.*/\1/' \
+    | sort -u
+}
+
+decisions_writes_in() {
+  local f="$1" v alt=""
+  while read -r v; do
+    [ -n "$v" ] || continue
+    alt="$alt|\\\$\\{?$v\\}?"
+  done <<< "$(decisions_log_vars_in "$f")"
+  sed 's/#.*//' "$f" \
+    | grep -qE "(>>?|\|[[:space:]]*tee([[:space:]]+-a)?)[[:space:]]*\"?([^[:space:]\"]*decisions\\.jsonl$alt)"
+}
+
+# The guard on the guard. A pattern that matches nothing reports every file clean,
+# which is exactly how the previous version passed for as long as it existed. So
+# the two legitimate writers must be POSITIVELY detected before the absence of
+# anyone else means anything — and the two same-shaped NON-writers must not be, or
+# the widening has simply traded a vacuous guard for a noisy one.
+test_decisions_write_pattern_is_live() {
+  local f hits=0 false_hits=""
+  for f in decide shadow; do
+    decisions_writes_in "$REPO_ROOT/bin/priest-$f" && hits=$((hits + 1))
+  done
+  [ "$hits" -eq 2 ] || { echo "the decisions-write pattern matches only $hits of the 2 known writers — the guard below is vacuous" >&2; return 1; }
+  # retro.jsonl and final-review.jsonl are separate stores held in a variable of
+  # the same name. Matching them would be a false positive on the design.
+  for f in retro final-review; do
+    decisions_writes_in "$REPO_ROOT/bin/priest-$f" && false_hits="$false_hits priest-$f"
+  done
+  [ -z "$false_hits" ] || { echo "the decisions-write pattern fires on a different store:$false_hits" >&2; return 1; }
+}
+
 # Only priest-decide and priest-shadow may append to a decisions log. An
 # operator action is not a decision made in a human's place: it has no absent
 # human and no counterfactual answer to label against, so it cannot enter the
 # corpus every published agreement rate is computed over.
 test_only_decide_and_shadow_append_decisions() {
-  local f bad=""
+  local f base bad=""
   while read -r f; do
-    case "$(basename "$f")" in priest-decide|priest-shadow) continue ;; esac
-    if grep -qE '>>[[:space:]]*"?[^"]*decisions\.jsonl' "$f"; then
-      bad="$bad $(basename "$f")"
+    base="$(basename "$f")"
+    case "$base" in
+      priest-decide|priest-shadow) continue ;;
+      # DECLARED EXCEPTION, named rather than pattern-excluded so a second one has
+      # to argue with this test. priest-purge REMOVES rows (archive, then rewrite
+      # the complement) and appends none, so it adds nothing to the corpus every
+      # agreement rate is computed over. That it never appends is asserted
+      # separately below rather than assumed here.
+      priest-purge) continue ;;
+    esac
+    if decisions_writes_in "$f"; then
+      bad="$bad $base"
     fi
   done <<< "$(scanned_files)"
-  [ -z "$bad" ] || { echo "files appending to decisions.jsonl:$bad" >&2; return 1; }
+  [ -z "$bad" ] || { echo "files writing decisions.jsonl:$bad" >&2; return 1; }
+}
+
+# The other half of the priest-purge exception. It may rewrite the log; it may not
+# grow it. An `>>` here would be a row entering the corpus from a cleanup command.
+test_purge_never_appends_a_decision() {
+  sed 's/#.*//' "$REPO_ROOT/bin/priest-purge" \
+    | grep -qE '(>>|\|[[:space:]]*tee([[:space:]]+-a)?)[[:space:]]*"?([^[:space:]"]*decisions\.jsonl|\$\{?DECISIONS_FILE\}?)' \
+    && { echo "bin/priest-purge appends to the decisions log — it may only prune it" >&2; return 1; }
+  return 0
 }
 
 # The scan list must actually include lib/, or extending it was cosmetic. Asserted
@@ -784,7 +913,10 @@ run_test "priest-send never reads the operator log" test_send_does_not_read_oper
 
 echo ""
 echo "Corpus operations:"
+run_test "the decisions-write pattern detects the known writers" test_decisions_write_pattern_is_live
+run_test "priest-purge prunes the decisions log but never appends" test_purge_never_appends_a_decision
 run_test "priest-inquest --all" test_inquest_all
+run_test "priest-inquest reports real corruption" test_inquest_reports_real_corruption
 run_test "priest-purge --list" test_purge_list
 run_test "priest-purge --dry-run" test_purge_dryrun
 

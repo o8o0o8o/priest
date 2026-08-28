@@ -75,7 +75,25 @@ EOF
   esac
 fi
 
-git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null 2>&1 && die "v$NEXT already exists"
+# RESUMABLE, because the push is the only step that can fail for a reason outside
+# this machine. The commit and the annotated tag are created BEFORE `git push`, so
+# a network failure left both on disk and then this guard — a bare "tag exists,
+# die" — refused every retry. The release was stuck in a state the command itself
+# had produced and would not accept, and the only way out was deleting a tag by
+# hand.
+#
+# A tag that already exists is a resume ONLY if it points at HEAD: same commit,
+# same content, so re-running pushes what is already cut and changes nothing else.
+# Pointing anywhere else is the original error and still dies, because that is a
+# version number being reused for different work.
+RESUME=0
+if git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null 2>&1; then
+  if [ "$(git rev-parse -q "refs/tags/v$NEXT^{commit}" 2>/dev/null)" = "$(git rev-parse -q HEAD 2>/dev/null)" ]; then
+    RESUME=1
+  else
+    die "v$NEXT already exists and does not point at HEAD — that version number is taken by other work"
+  fi
+fi
 
 say "priest release: $CUR → $NEXT"
 say ""
@@ -101,7 +119,9 @@ fi
 # VERSION may already hold $NEXT — the ordinary case for a first release, where the
 # file was written before anyone thought about tags. Committing then would be an
 # empty commit, so tag HEAD as it stands instead of inventing a no-op.
-if [ "$CUR" = "$NEXT" ]; then
+if [ "$RESUME" -eq 1 ]; then
+  say "  ok    v$NEXT is already committed and tagged at HEAD — resuming at the push"
+elif [ "$CUR" = "$NEXT" ]; then
   say "  ok    VERSION already reads $NEXT — tagging HEAD as-is"
 else
   printf '%s\n' "$NEXT" > VERSION
@@ -109,10 +129,12 @@ else
   git commit -q -m "chore(release): v$NEXT" || die "commit failed"
   say "  ok    VERSION bumped to $NEXT"
 fi
-git tag -a "v$NEXT" -m "priest v$NEXT
+if [ "$RESUME" -eq 0 ]; then
+  git tag -a "v$NEXT" -m "priest v$NEXT
 
 $(notes)" || die "tag failed"
-say "  ok    tagged v$NEXT"
+  say "  ok    tagged v$NEXT"
+fi
 
 if git remote get-url origin >/dev/null 2>&1; then
   git push -q origin HEAD && say "  ok    pushed commits"      || die "push failed"

@@ -141,7 +141,8 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
 - `adapters/crusher/classify.jq` classifies a surface from `STATE.json` alone, and fails closed to `escalate`.
 - `bin/priest-shadow` polls, logs to `decisions.jsonl`, and acts on nothing.
 - `bin/priest-decide` records a decision **at** the gate, before the run is resumed.
-- `bin/priest-label` records the human's answer as the label.
+- `bin/priest-label` records the human's answer as the label, keyed on
+  **`(repo, state_sig)`** and never on the signature alone.
 - `bin/priest-pending` reports what is blocked on a human. Writes nothing at all.
 - `bin/priest-progress` reports **where each run currently stands** — the phase ladder
   as a position, the loop counters, and elapsed against the run's own estimate. Writes
@@ -246,6 +247,48 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
   envelopes and the issue feed, and a test asserts it never learns to read this
   one.
 - `bash tests/run-all.sh` — every suite, plus the contract drift check.
+
+**Run identity is `(repo, state_sig)`. The signature alone is not an identity.**
+`priest_state_signature` fingerprints one `STATE.json`, and `STATE.json` carries no
+repo — all 60 corpus files lack the field, and the value the ledger records is
+derived by the caller from git. At a plan gate nearly every field in the slice is
+null or zero, so the signature reduces to roughly `{branch, phase, approved, ena}`
+and **two clones on the same branch name hash to the same 16 characters.** All
+three consumers now compose the key through `priest_row_key` /
+`$PRIEST_ROW_KEY_JQ` (one definition, so the separator cannot drift): the poller
+dedups on it, `priest-decide` scopes the snapshot filename by a repo digest and
+**refuses to overwrite** an existing one, and `priest-label` refuses an ambiguous
+signature and asks for `--repo`. Before this, one human answer was written onto a
+second run's decision — fabricating a disagreement nobody expressed — a second
+clone's snapshot silently replaced the first, and a second clone's decision was
+dropped as already-seen.
+
+**`outcome: "none"` is the marker for "not a decision", and it is what the exit
+gate filters on.** `--stats` used to filter on a blocklist of surface *names*,
+which has to be extended by hand for every class that can carry `none` and had
+already fallen behind: two `mode:"act"` rows in the live corpus counted toward
+R49's exit gate. `priest-decide` now refuses such a row outright, the guard
+`priest-shadow` already had. `by surface` also tallies **every** outcome in a group
+rather than labelling the group from its first row — four of ten groups in the live
+corpus are mixed, and `judge` versus `escalate` is the distinction Step 4 turns on.
+
+**The three hard stops sit above the `expected_next_action` dispatch.** They used
+to live inside the `user-approval` section — below `terminal`, `auto-continue`,
+`awaiting-agent` and `push-prompt`, none of which is gated on user-approval — so
+the section's own comment ("Hard stops first") was false for four of the ladder's
+rungs. `phase:"done"` was the worst case: it returns `outcome:"none"`, which tells
+the caller not to log the row, so an open merge gate there was neither escalated
+nor recorded. Both predicates also fail **closed** now — `.required == true` and
+`.pending == true` are false for absent as well as for false, and the invariant
+names the clarify *bucket* rather than the run's summary flag.
+
+`terminal` sits *between* the stops, and the split is measured. Clarify and merge
+are precise enough to be false on a genuinely finished run, so they cost nothing
+above it. The inconclusive-AC stop is not: hoisting it escalated a real finished
+corpus run whose AC resolution was recorded in prose the reader cannot decompose.
+**Over the frozen 60-run corpus the whole restructuring changes the route of zero
+runs** — which is the point, and `tests/classify.test.sh` holds each stop with a
+near-miss whose discriminating field is **absent** rather than false.
 
 **The plan gate now has an exception rule (R27) and labels are collected blind (R28).**
 

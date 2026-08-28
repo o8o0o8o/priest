@@ -40,7 +40,20 @@
 # Note `length` would NOT have caught it either: jq's `length` on a number is its
 # absolute value, so `(6 // []) | length` is 6 and the evaluable test read that run
 # as having six rounds to compare.
+# COERCION LOSES A FACT, so the fact is captured separately before it is lost.
+#
+# `_arr` maps anything that is not an array to `[]` — which is right for the
+# clauses (they must not error on a shape the run wrote badly), but it makes a
+# MALFORMED container byte-identical to an EMPTY one: both give length 0, so
+# `all > readable` is false and every unreadable predicate below reports "looked
+# and found nothing". That is exactly the R9/R11 split this module exists to draw,
+# collapsed by its own helper.
+#
+# `_malformed` is the missing half: present, and not a container the clause can
+# read. `null` is NOT malformed — absent is "not measured", which the callers
+# already render as its own state.
 def _arr: if type == "array" then . else [] end;
+def _malformed: (. != null) and (type != "array");
 
 def gb_all:      (.gates.gate_b.passes | _arr);
 def gb_readable: [ gb_all[] | select(has("n") and has("reopened")) ];
@@ -66,7 +79,10 @@ def gb_broken:   [ gb_all[] | select((has("n") and has("reopened")) | not) ];
 # The rule this encodes, which the rounds family already follows: a readability
 # predicate must test the field its clause actually reads.
 def gb_si_readable:   [ gb_all[] | select(has("self_inflicted")) ];
-def gb_si_unreadable: (gb_all | length) > (gb_si_readable | length);
+# `or _malformed`: a `passes` that is an object or a string reaches the clause as
+# `[]`, and without this term the clause reported a clean read of data it never saw.
+def gb_si_unreadable: ((gb_all | length) > (gb_si_readable | length))
+                      or (.gates.gate_b.passes | _malformed);
 
 # The Phase-4 round family, with the same readable/unreadable split — because it
 # turned out to need one. `[ rounds[] | .reopened ]` on entries that never
@@ -93,7 +109,10 @@ def cr_reopened: [ cr_all[] | .reopened | select(type == "number") ];
 #
 # "Too few rounds to compare" is deliberately NOT reported. One round is not a
 # drifted contract, it is a short run, and the base said nothing about it.
-def cr_unreadable: (cr_all | length) > (cr_reopened | length);
+# Same `_malformed` term, same reason: `rounds` written as anything but a list is
+# unreadable, not empty.
+def cr_unreadable: ((cr_all | length) > (cr_reopened | length))
+                   or (.gates.code_review.rounds | _malformed);
 
 # Signals worth naming at the plugin level, each with the evidence inline so a
 # reader can dispute it rather than take it on faith.

@@ -38,10 +38,16 @@ if ! command -v ajv &>/dev/null; then
 else
   HAS_AJV=true
 fi
+# Reported at the end as well as here. A suite whose validator silently degraded
+# is the failure this file carried; naming the validator in the summary is what
+# makes the degradation visible in CI output rather than only in a warning nobody
+# scrolls back to.
+if [ "$HAS_AJV" = true ]; then VALIDATOR="ajv (full JSON Schema)"; else VALIDATOR="built-in subset (required/enum/type/additionalProperties)"; fi
 
 test_count=0
 pass_count=0
 fail_count=0
+skip_count=0
 
 # Helper: run a test
 run_test() {
@@ -51,13 +57,20 @@ run_test() {
   test_count=$((test_count + 1))
   echo -n "  [$test_count] $name ... "
 
-  if "$fn" >/dev/null 2>&1; then
-    echo "PASS"
-    pass_count=$((pass_count + 1))
-  else
-    echo "FAIL"
-    fail_count=$((fail_count + 1))
-  fi
+  # THREE outcomes. A test that cannot run is SKIPPED, and a skip is not a pass.
+  # Two negative tests here return 0 with `echo "(skipped: requires ajv-cli)"` and
+  # were printed as PASS — so on a machine without ajv the suite reported full
+  # coverage of the two checks that were doing nothing. Exit 77 is the sentinel.
+  # `|| rc=$?`, because this file runs under `set -e`: a bare `"$fn"` whose status
+  # is then read by `case $?` takes the whole suite down on the first failure
+  # instead of recording it.
+  local rc=0
+  "$fn" >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0)  echo "PASS"; pass_count=$((pass_count + 1)) ;;
+    77) echo "SKIP"; skip_count=$((skip_count + 1)) ;;
+    *)  echo "FAIL"; fail_count=$((fail_count + 1)) ;;
+  esac
 }
 
 # Helper: validate JSON against schema (requires ajv)
@@ -68,9 +81,63 @@ validate_json() {
   if [ "$HAS_AJV" = true ]; then
     ajv validate -s "$schema_file" -d "$json_file" >/dev/null 2>&1
   else
-    # Fallback: just check valid JSON structure
-    jq empty "$json_file" >/dev/null 2>&1
+    # NOT `jq empty`. The old fallback asserted only that jq -n had emitted valid
+    # JSON — which every fixture below constructs WITH jq, so it could not fail —
+    # and run_test printed the result as PASS rather than as a skip. `ajv` is not
+    # on PATH on this machine, so five positive conformance tests were asserting
+    # nothing: deleting `required` and every `enum` from the schema left the suite
+    # green.
+    #
+    # This is a partial validator and says so: `required`, `enum`, `type`, and
+    # `additionalProperties: false`. That is the part of handoff.schema.json the
+    # fixtures actually exercise, and it is enough to fail when the schema and the
+    # row shape disagree. Anything beyond it needs ajv, and the summary reports
+    # which of the two ran so a green suite cannot be mistaken for a full one.
+    schema_check "$schema_file" "$json_file"
   fi
+}
+
+# A dependency-free structural check against a JSON Schema subset. Returns
+# non-zero and prints the first violation, so a failure names what broke.
+schema_check() {
+  local schema="$1" doc="$2" out
+  out="$(jq -n -r --slurpfile s "$schema" --slurpfile d "$doc" '
+    ($s[0]) as $schema
+    | ($d[0]) as $doc
+    | ($schema.properties // {}) as $props
+    | [
+        # required
+        # `as $k` before the has(), not `has(.)`. Inside `$doc | has(.)` the dot
+        # has already been rebound to $doc, so the original form asked whether an
+        # object had an OBJECT as a key — a hard jq error, not a false.
+        ( ($schema.required // [])[] as $k
+          | select(($doc | has($k)) | not)
+          | "missing required property: \($k)" ),
+        # additionalProperties: false
+        ( if $schema.additionalProperties == false
+          then ($doc | keys[]) as $k | select(($props | has($k)) | not)
+               | "property not in schema: \($k)"
+          else empty end ),
+        # enum and type, per declared property that is present
+        ( $props | to_entries[]
+          | .key as $k | .value as $spec
+          | select($doc | has($k))
+          | ($doc[$k]) as $v
+          | ( if ($spec.enum != null) and (($spec.enum | index($v)) == null)
+              then "\($k): \($v | tojson) is not one of \($spec.enum | tojson)"
+              else empty end ),
+            ( if ($spec.type != null) and ($v != null)
+              then ( if ($spec.type | type) == "array" then $spec.type else [$spec.type] end) as $ok
+                   | ( if ($v | type) == "number" and (($ok | index("integer")) != null)
+                       then empty
+                       elif ($ok | index($v | type)) == null
+                       then "\($k): expected \($ok | join("|")), got \($v | type)"
+                       else empty end )
+              else empty end ) )
+      ]
+    | join("; ")' 2>&1)" || { printf 'schema_check could not run: %s\n' "$out" >&2; return 1; }
+  [ -z "$out" ] || { printf 'schema violation: %s\n' "$out" >&2; return 1; }
+  return 0
 }
 
 # Test: Schema file exists and is valid JSON
@@ -228,11 +295,38 @@ test_cost_fields_null() {
   echo "$row" | validate_json /dev/stdin "$SCHEMA_FILE"
 }
 
-# Test: Invalid stage transition should fail (requires ajv)
+# Test: an out-of-vocabulary enum value must fail — checkable without ajv, and
+# the counterpart to the positive fixtures above. Without a negative case, a
+# validator that returned 0 unconditionally would pass every test in this file.
+test_enum_value_rejected() {
+  local row=$(jq -n \
+    --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    '{
+      schema: 1,
+      at: $at,
+      run_id: "fix/auth-bug",
+      profile: "staging-a",
+      stage_from: "not-a-stage",
+      stage_to: "ripper",
+      artifact_type: "context-bundle",
+      artifact_ref: "/tmp/context.json",
+      readable: true,
+      cost_tokens: 1000,
+      cost_wall_clock_seconds: 10,
+      metadata: {}
+    }')
+  ! echo "$row" | validate_json /dev/stdin "$SCHEMA_FILE" 2>/dev/null
+}
+
+# Test: Invalid stage transition should fail.
+#
+# STILL NEEDS ajv, and now says so honestly: the rule is a conditional
+# (`allOf`/`if`/`then`) constraint, which is outside the built-in subset. Exit 77
+# reports a SKIP rather than a PASS, so a machine without ajv-cli no longer claims
+# this check ran.
 test_invalid_stage_transition() {
   if [ "$HAS_AJV" = false ]; then
-    echo "(skipped: requires ajv-cli)"
-    return 0
+    return 77
   fi
 
   local row=$(jq -n \
@@ -256,12 +350,13 @@ test_invalid_stage_transition() {
   ! echo "$row" | validate_json /dev/stdin "$SCHEMA_FILE" 2>/dev/null
 }
 
-# Test: Missing required field should fail (requires ajv)
+# Test: Missing required field should fail.
+#
+# NO LONGER GATED ON ajv. `required` is inside the built-in subset, so this runs
+# everywhere — and it is the check that makes the schema's `required` list
+# load-bearing. Deleting that list from handoff.schema.json now fails this test;
+# under the old `jq empty` fallback it left the suite green.
 test_missing_required_field() {
-  if [ "$HAS_AJV" = false ]; then
-    echo "(skipped: requires ajv-cli)"
-    return 0
-  fi
 
   local row=$(jq -n \
     --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
@@ -293,11 +388,13 @@ run_test "Ripper → Crusher handoff (decomposition)" test_ripper_crusher_handof
 run_test "Crusher → Done handoff (state)" test_crusher_done_handoff
 run_test "Readable false with note" test_readable_false_with_note
 run_test "Cost fields can be null" test_cost_fields_null
+run_test "Out-of-vocabulary enum value is rejected" test_enum_value_rejected
 run_test "Invalid stage transition fails" test_invalid_stage_transition
 run_test "Missing required field fails" test_missing_required_field
 
 echo ""
-echo "Results: $pass_count passed, $fail_count failed out of $test_count tests"
+echo "Results: $pass_count passed, $fail_count failed, $skip_count skipped out of $test_count tests"
+echo "Schema validator: $VALIDATOR"
 
 if [ $fail_count -gt 0 ]; then
   exit 1

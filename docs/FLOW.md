@@ -274,25 +274,43 @@ RUN    bin/priest-shadow --repo <clone> --dry-run --json      (the easier path)
 
 **The ladder is evaluated top to bottom and the first match wins.** The order is
 the logic: hard stops before park classes before the answerable ones, so a run
-matching several branches gets the most conservative available. `cause` is
+matching several branches gets the most conservative available.
+
+Rungs 1–4 are the part worth reading twice, because for a long time the file said
+"hard stops first" and the code did not do it. The three stops used to live inside
+the `ena == "user-approval"` section — below `terminal`, `auto-continue`,
+`awaiting-agent` and `push-prompt`, none of which is gated on user-approval — so a
+run carrying an open merge gate that also matched an earlier rung never reached
+the stop. `phase:"done"` was the worst case: it returns `outcome: "none"`, which
+tells the caller not to log the row, so an open gate there was neither escalated
+nor recorded.
+
+`terminal` now sits between them, and the split is measured rather than
+aesthetic. The clarify and merge predicates are precise enough to be false on a
+genuinely finished run (a merged run carries `passed: true`, a finished run's
+bucket is empty), so they cost nothing above `terminal`. The inconclusive-AC stop
+is not: hoisting it above `terminal` escalated a real finished corpus run whose AC
+resolution was recorded in prose the reader cannot decompose. An unresolved AC
+blocks a run that is still running; there is no gate left to answer on one that is
+not. `tests/classify.test.sh` holds every one of these with a near-miss. `cause` is
 derived inside `out()` from `surface` and `outcome` together, never passed in, so
 a route that did not escalate structurally cannot carry a cause and one that did
 cannot forget it (**R34**).
 
 <!-- flow-logic:precedence -->
 ```precedence
-1   terminal                 none      phase == "done"
-2   unclassified             escalate  ena == "auto-continue" AND age_sec < 0
-3   live-turn                none      ena == "auto-continue" AND age_sec < stale_sec
-4   crash                    answer    ena == "auto-continue" AND age_sec >= stale_sec
-5   unclassified             escalate  ena == "awaiting-agent" AND age_sec < 0
-6   awaiting-agent           none      ena == "awaiting-agent" AND age_sec < stale_sec
-7   crash                    answer    ena == "awaiting-agent" AND age_sec >= stale_sec
-8   push-prompt              policy    ena == "user-push-prompt"
-9   unclassified             escalate  ena is none of the five contract values
-10  clarify-forwarded        escalate  clarify_forward_pending.pending == true
-11  merge-gate               escalate  gates.merge.required AND NOT gates.merge.acked
-12  inconclusive-ac          escalate  an AC's latest verdict is INCONCLUSIVE
+1   clarify-forwarded        escalate  clarify_forward_pending.pending OR the questions bucket is non-empty
+2   merge-gate               escalate  gates.merge exists AND NOT passed AND NOT acked AND required is not false
+3   terminal                 none      phase == "done"
+4   inconclusive-ac          escalate  an AC's latest verdict is INCONCLUSIVE
+5   unclassified             escalate  ena == "auto-continue" AND age_sec < 0
+6   live-turn                none      ena == "auto-continue" AND age_sec < stale_sec
+7   crash                    answer    ena == "auto-continue" AND age_sec >= stale_sec
+8   unclassified             escalate  ena == "awaiting-agent" AND age_sec < 0
+9   awaiting-agent           none      ena == "awaiting-agent" AND age_sec < stale_sec
+10  crash                    answer    ena == "awaiting-agent" AND age_sec >= stale_sec
+11  push-prompt              policy    ena == "user-push-prompt"
+12  unclassified             escalate  ena is none of the five contract values
 13  plan-approval-exception  escalate  phase=="define" AND NOT approved AND plan_assembled AND exception_clauses non-empty
 14  plan-approval            judge     phase=="define" AND NOT approved AND plan_assembled AND exception_clauses empty
 15  phase1-preapproval       escalate  phase=="define" AND NOT approved AND NOT plan_assembled

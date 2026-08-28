@@ -207,12 +207,25 @@ fi
 # Comments excluded, and matched at command POSITIONS rather than as substrings:
 # several files discuss curl and beacons at length in prose, and a guard that fails
 # on its own rationale is one someone deletes instead of satisfying.
+#
+# THE ALTERNATION IS THE CLAIM. It used to be curl|wget|nc|telnet|ncat|socat plus
+# /dev/tcp, which left `ssh`, `scp`, `sftp`, `rsync` and `openssl s_client` — every
+# one of them a way to move a decisions log off the machine — outside a check whose
+# stated invariant is that exactly one command reaches the network. Adding a name
+# here costs nothing while the answer is still "one file"; discovering the gap after
+# a second command has shipped costs the invariant. /dev/udp joins /dev/tcp for the
+# same reason.
+#
+# `git` is deliberately NOT in this list. Its three call sites are real egress and
+# are held by check 4e below as DECLARED EXCEPTIONS, because they carry priest's own
+# commits and tags rather than anybody's run data — which is the distinction the
+# invariant is actually about.
 egress=""
 for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
   [ -f "$REPO/$f" ] || continue
   case "$f" in *.md) continue ;; esac
   if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
-     | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*(curl|wget|nc|telnet|ncat|socat)[[:space:]]|/dev/tcp/'; then
+     | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*(curl|wget|nc|telnet|ncat|socat|ssh|scp|sftp|rsync|openssl)[[:space:]]|/dev/tcp/|/dev/udp/'; then
     egress="$egress $f"
   fi
 done
@@ -455,8 +468,6 @@ for cmd in priest-final-review priest-void-floor; do
   else bad "$cmd is not executable"; fi
 done
 
-printf '\n%d passed, %d failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ] || exit 1
 
 # --- 5. priest's own installer never wires a vendored plugin's hooks ----------
 # The compensating check for the `plugins/` exclusion in `tracked()`. A vendored
@@ -498,3 +509,14 @@ for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
 done
 if [ -z "$hits" ]; then ok "only the two named read-only plugin paths are reached"
 else bad "another plugin hook is executed:$hits"; fi
+
+# --- the exit gate -----------------------------------------------------------
+# LAST LINE OF THE FILE, and it has to be. This gate used to sit above sections 5
+# and 6, so their `bad` calls printed FAIL and could not change the exit status —
+# and tests/run-all.sh keys entirely off exit status. Two of this file's six
+# sections, guarding the repo's most emphatic invariant, were decorative.
+#
+# Anything appended below this line is decorative in the same way. Add sections
+# ABOVE it.
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1

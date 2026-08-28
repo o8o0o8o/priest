@@ -108,7 +108,20 @@ if [ "$STATS" -eq 1 ]; then
     # A decision is a row where priest committed to a route. `unparseable` is a
     # read failure, not a decision, and must not inflate progress toward an exit
     # criterion that is about decisions.
-    map(select(.surface != "terminal" and .surface != "unparseable")) as $d0
+    #
+    # KEYED ON `outcome`, NOT ON A LIST OF SURFACE NAMES. The documented marker
+    # for "not a decision" is `outcome: "none"` — decisions.schema.json:
+    #
+    #   "`terminal` and `live-turn` carry outcome `none` and are never written to
+    #    the log — they are not decisions."
+    #
+    # A surface-name blocklist has to be extended by hand for every class that
+    # can carry `none`, and it had already fallen behind: two rows in the live
+    # corpus (`awaiting-agent` and `live-turn`, both `mode:"act"`, both written by
+    # priest-decide before it grew the guard priest-shadow already had) were being
+    # counted toward the R49 exit gate. `unparseable` stays named because it is a
+    # read failure that legitimately carries `outcome:"park"`.
+    map(select(.outcome != "none" and .surface != "unparseable")) as $d0
     # What a label is compared against.
     #
     # For every route except `judge` that is `outcome` — priest committed to a
@@ -181,7 +194,14 @@ if [ "$STATS" -eq 1 ]; then
        else ($d | group_by(.surface)[]
              | (map(select(.human != null and .rec != null)) | length) as $l
              | (map(select(.human != null and .rec != null and .human == .rec)) | length) as $a
-             | "  \(.[0].surface): \(length) (\(.[0].outcome))\(if $l > 0 then " — \($a)/\($l) agree" elif (map(select(.rec != null)) | length) > 0 then " — unlabelled" else " — no recommendation recorded" end)") end),
+             # EVERY outcome in the group, tallied — not `.[0].outcome`.
+             # Labelling the whole group from its first row reported one route
+             # for a mixed group, and four of ten groups in the live corpus are
+             # mixed: `plan-approval: 6 (judge)` was escalate x3 + judge x3, and
+             # `judge` versus `escalate` is exactly the distinction the plan-gate
+             # exception rule and the Step 4 gate turn on.
+             | (map(.outcome) | group_by(.) | map("\(.[0]) x\(length)") | join(", ")) as $outs
+             | "  \(.[0].surface): \(length) (\($outs))\(if $l > 0 then " — \($a)/\($l) agree" elif (map(select(.rec != null)) | length) > 0 then " — unlabelled" else " — no recommendation recorded" end)") end),
       (if (map(select(.surface == "unparseable")) | length) > 0
        then "", "unreadable runs : \(map(select(.surface == "unparseable")) | length) (excluded from the counts above)"
        else empty end)
@@ -202,10 +222,16 @@ EOF
 PLUGIN_VERSION="${PLUGIN_VERSION:-unknown}"; PLUGIN_COMMIT="${PLUGIN_COMMIT:-unknown}"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-# Signatures already in the log — a surface is recorded once, not once per poll.
+# Keys already in the log — a surface is recorded once, not once per poll.
+#
+# KEYED ON (repo, state_sig), NOT ON THE SIGNATURE ALONE. The signature is
+# repo-blind by construction (see priest_row_key in lib/priest-lib.sh), and at a
+# plan gate two clones on the same branch name collide. Dedupping on the bare
+# signature therefore DROPPED the second clone's decision — silently, and counted
+# as `skipped`, which is indistinguishable from a surface already recorded.
 SEEN=""
 if [ -f "$LOG" ]; then
-  SEEN="$(jq -r '.state_sig // empty' "$LOG" 2>/dev/null | sort -u)"
+  SEEN="$(jq -r "$PRIEST_ROW_KEY_JQ" "$LOG" 2>/dev/null | sort -u)"
 fi
 
 RUNS="$(
@@ -233,7 +259,7 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     # than on a state fingerprint it has no readable state to produce.
     sig="unparseable:$repo:$branch"
     case $'\n'"$SEEN"$'\n' in
-      *$'\n'"$sig"$'\n'*) skipped=$((skipped + 1)); continue ;;
+      *$'\n'"$(priest_row_key "$repo" "$sig")"$'\n'*) skipped=$((skipped + 1)); continue ;;
     esac
     row="$(jq -n -c \
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg repo "$repo" \
@@ -291,7 +317,7 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     considered=$((considered + 1))
 
     case $'\n'"$SEEN"$'\n' in
-      *$'\n'"$sig"$'\n'*) skipped=$((skipped + 1)); continue ;;
+      *$'\n'"$(priest_row_key "$repo" "$sig")"$'\n'*) skipped=$((skipped + 1)); continue ;;
     esac
 
     row="$(printf '%s' "$cls" | jq -c \
@@ -316,7 +342,9 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     printf '%s\n' "$row" >> "$LOG"
     appended=$((appended + 1))
   fi
-  SEEN="$SEEN"$'\n'"$(printf '%s' "$row" | jq -r '.state_sig')"
+  # Read back off the row with the SAME jq expression the initial load uses, so
+  # the within-poll and across-poll halves of the dedup cannot disagree.
+  SEEN="$SEEN"$'\n'"$(printf '%s' "$row" | jq -r "$PRIEST_ROW_KEY_JQ")"
 done < <(printf '%s' "$RUNS" | jq -r '
   .[] | [ (.state_path // ""), (.branch // "unknown"),
           (.parse_ok | tostring), (.phase // ""), (.title // ""),

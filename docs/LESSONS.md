@@ -53,8 +53,17 @@ produced it. **No evidence, no entry** — same discipline as R25.
 
 ## crusher-plugin
 
-**TRIGGER — editing `skills/crusher/**/*.md`**
-`tests/spec-inventory.sh` is a **line-level conservation guard**: every non-blank
+**Every path in this section is relative to `plugins/crusher/`**, the vendored
+plugin — not to this repo's root. The two tests named below are
+`plugins/crusher/tests/spec-inventory.sh` and
+`plugins/crusher/tests/enforcement-spine.test.sh`, and **neither is run by
+`tests/run-all.sh`**: the plugin ships its own suite and priest's does not invoke
+it. Written out because the bare `tests/…` form read as priest's own directory,
+where no file of either name exists — so both triggers named an enforcer a reader
+could not find, in the file whose whole discipline is "no evidence, no entry".
+
+**TRIGGER — editing `plugins/crusher/skills/crusher/**/*.md`**
+`plugins/crusher/tests/spec-inventory.sh` is a **line-level conservation guard**: every non-blank
 line of the pre-split spec must still exist somewhere, so the first legitimate
 deletion or reword reports `MISSING` and reddens the suite. Fix it by adding the
 line to `RETIRED_PREFIXES` with a per-line count — **not** by moving
@@ -63,14 +72,14 @@ included. Counts matter: a heading that exists in both the CONTEXT.md and PR
 templates is retired at 1 so the surviving copy stays under guard.
 *Evidence: `execute-checkpoint` drift, "a FIFTH coupling surfaced only after the spec edits landed"; and `f3d74ad`, retired 83 → 90.*
 
-**TRIGGER — editing `CHANGELOG.md`, or anything that changes spine byte size**
-`tests/enforcement-spine.test.sh` pins three CHANGELOG figures against HEAD (the
+**TRIGGER — editing `plugins/crusher/CHANGELOG.md`, or anything that changes spine byte size**
+`plugins/crusher/tests/enforcement-spine.test.sh` pins three CHANGELOG figures against HEAD (the
 spine byte size, the spine-guard assertion count, and the retired count). A
 CHANGELOG edit is therefore never "docs-only", and a spec edit that moves the
 spine forces a CHANGELOG edit that was not in the blast radius.
 *Evidence: `execute-checkpoint` drift, "CHANGELOG.md was not in the plan's blast radius but had to change".*
 
-**TRIGGER — editing `skills/crusher/SKILL.md`**
+**TRIGGER — editing `plugins/crusher/skills/crusher/SKILL.md`**
 The spine has a hard byte ceiling (122,880 B; currently 122,842 with 38 B of
 headroom). A section with no slack forces edits into lines the plan explicitly
 said not to touch. Check `wc -c` before planning where the text goes.

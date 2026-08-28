@@ -1099,6 +1099,71 @@ PRIEST_REC_JQ='if .outcome == "judge" or .outcome == "escalate" then .verdict el
 # A stable fingerprint of the routing-relevant slice of a run's state. Two reads
 # of the same undisturbed surface produce the same signature, which is what makes
 # the shadow log idempotent instead of one row per poll.
+# --- replacing a file that already exists -------------------------------------
+#
+# ONE definition, because there were four copies of the wrong version. The shape
+# everywhere in bin/ was:
+#
+#   jq ... "$target" > "$tmp" || priest_die "failed to write"
+#   cat "$tmp" > "$target"
+#
+# — a GUARDED jq followed by an UNGUARDED `cat` that does the actual mutation. `>`
+# truncates the target before a single byte is written, and with no `set -e` a
+# failed or partial copy printed success and exited 0. On `decisions.jsonl` that
+# empties the calibration corpus; on `.priest.json` it drops the gate keys, and a
+# policy reverting to a default is a change in what priest is authorised to do,
+# reported as a successful `set`.
+#
+# `mv` is atomic within a filesystem, so the target is either the old bytes or the
+# new ones and never a truncated prefix. The mode has to be restored explicitly:
+# mktemp creates 0600, and mv carries the temp file's mode across with it.
+#
+# NOT A LOCK. `grep -rn flock bin/ lib/` still returns nothing, and this helper
+# does not change that: a read-modify-write against a file some other process is
+# appending to still loses the appended rows. What it does remove is the window in
+# which the file is EMPTY, which is the difference between losing the rows written
+# during one jq invocation and losing all of them.
+priest_replace_file() {
+  local tmp="$1" target="$2" mode="${3:-644}"
+  [ -f "$tmp" ] || priest_die "internal: no staged file at $tmp"
+  chmod "$mode" "$tmp" || priest_die "cannot set mode on $tmp"
+  mv "$tmp" "$target" || priest_die "cannot replace $target"
+}
+
+# --- run identity is (repo, state_sig), never state_sig alone -----------------
+#
+# The signature below fingerprints a run's STATE.json. It cannot include the repo,
+# because STATE.json does not carry one — all 60 corpus files lack the field, and
+# the value the ledger records is derived by the caller from git. So the SIGNATURE
+# is repo-blind by construction, and every consumer of it must supply the repo
+# itself. `lib/schema/decisions.schema.json` already says so:
+#
+#   "priest polls other repositories, so run identity is (repo, branch) and not
+#    branch alone."
+#
+# Why this is load-bearing rather than tidy. At a plan gate nearly every field in
+# the slice is null or zero, so the signature reduces to roughly
+# {branch, phase, approved, ena} — and two clones on the same branch name at the
+# same gate produce the SAME 16 hex characters. Measured: two fixtures differing
+# only in repo both hash to one value. Three things then break, and each was
+# reproduced: `priest-label` rewrote EVERY matching row, writing one human's
+# answer onto another run's decision and fabricating a disagreement nobody
+# expressed; `priest-decide` overwrote run A's snapshot with run B's, so the blind
+# label was later formed against the wrong plan (R28); and `priest-shadow`
+# dedupped run B's decision away entirely.
+#
+# This helper is the one definition of the composite key, so the three consumers
+# cannot drift on the separator. \037 is the unit separator — the same one
+# priest-shadow's reader uses — and it cannot occur in a path or in a hex digest.
+priest_row_key() {
+  printf '%s\037%s' "${1:-}" "${2:-}"
+}
+
+# The same key read back off a ledger row, as a jq expression. Kept here beside
+# the shell form for the same reason: a second copy of the separator is a drift
+# that silently sends every future label to the wrong row.
+PRIEST_ROW_KEY_JQ='((.repo // "") + "\u001f" + (.state_sig // ""))'
+
 priest_state_signature() {
   local state="$1"
   jq -S -c '{

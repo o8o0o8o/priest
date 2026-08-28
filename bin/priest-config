@@ -251,7 +251,8 @@ case "$CMD" in
     jq empty "$target" 2>/dev/null || priest_die "$target is not valid JSON — fix or remove it before writing"
     tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
     jq --arg k "$k" --arg v "$v" '.[$k] = $v' "$target" > "$tmp" || priest_die "failed to write $target"
-    cat "$tmp" > "$target"
+    priest_replace_file "$tmp" "$target"
+    trap - EXIT
     printf 'set %s = %s in %s\n' "$k" "$v" "$target"
 
     # An environment override outranks what was just written. Saying so here is
@@ -272,7 +273,8 @@ case "$CMD" in
     jq empty "$target" 2>/dev/null || priest_die "$target is not valid JSON — fix or remove it before writing"
     tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
     jq --arg k "$k" 'del(.[$k])' "$target" > "$tmp" || priest_die "failed to write $target"
-    cat "$tmp" > "$target"
+    priest_replace_file "$tmp" "$target"
+    trap - EXIT
     printf 'unset %s in %s (now: %s)\n' "$k" "$target" \
       "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
     ;;

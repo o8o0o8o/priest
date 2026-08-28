@@ -68,11 +68,28 @@ check "no hook was installed alongside it" \
 # Not from the repo. From a directory that has no lib/ anywhere near it.
 cd "$TMP"
 for c in "${CMDS[@]}"; do
-  e="$("$BIN/$c" --help 2>&1)"
+  # THE OUTPUT MUST BE NON-EMPTY, and that is asserted before the case. Any
+  # command that died quietly — a `set -u` unbound variable, a `priest_die` with
+  # no message, an exec failure with stderr closed — yielded `e=""`, fell into the
+  # catch-all arm, and was reported as resolving lib/ correctly. That is the exact
+  # regression this file's header says it exists to catch, passing on an empty
+  # string.
+  #
+  # The exit status is checked too. `--help` is a success path in every command
+  # here, so a non-zero status means the resolver failed even when something was
+  # printed.
+  e="$("$BIN/$c" --help 2>&1)"; rc=$?
   case "$e" in
     *"No such file or directory"*|*"command not found"*)
       bad "$c cannot resolve lib/ through the symlink" ;;
-    *) ok "$c resolves lib/ through the symlink" ;;
+    "")
+      bad "$c printed nothing for --help (exit $rc) — died before it could resolve lib/" ;;
+    *)
+      if [ "$rc" -ne 0 ]; then
+        bad "$c exited $rc for --help through the symlink"
+      else
+        ok "$c resolves lib/ through the symlink"
+      fi ;;
   esac
 done
 

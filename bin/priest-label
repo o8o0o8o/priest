@@ -11,7 +11,17 @@
 #   priest-label <state_sig> approve         you approved; priest said what it said
 #   priest-label <state_sig> reject "why"    you rejected, with the reason
 #
+#   --repo <path>   disambiguate a signature shared by two clones
+#
 # Labels: answer | escalate | park | approve | reject | descope
+#
+# RUN IDENTITY IS (repo, state_sig), NEVER THE SIGNATURE ALONE. The signature
+# fingerprints STATE.json, which carries no repo, and at a plan gate it reduces to
+# roughly {branch, phase, approved, ena} — so two clones on the same branch name
+# hash to the same 16 characters. The rewrite below used to match on `.state_sig`
+# alone and rewrote EVERY matching row, so one answer to one plan was written onto
+# a second run's decision, inventing a disagreement no human expressed. Where a
+# signature is ambiguous this command now refuses and asks for --repo.
 #
 # LABELLING BLIND, AND WHY IT IS THE WHOLE POINT
 #
@@ -74,13 +84,14 @@ case "$1" in -h|--help) usage 0 ;; esac
 # see the note in bin/priest-decide. Resolving this from priest_repo_root() is
 # what made a row written with PRIEST_LOG pointed elsewhere unlabelable.
 REPO="$(dirname "$LOG")"
+REPO_FILTER=""
 
 if [ "$1" = "--list" ]; then
   # `outcome` is shown here on purpose and withheld by --show. The list is for
   # picking a row; the show is for answering it. A row you have not opened yet
   # is not one you are forming a judgement on.
   jq -r 'select(.human == null and .surface != "terminal")
-         | "\(.state_sig)  \(.surface)/\(.outcome)  \(.run)  \(.at)\(if .snapshot then "  [snapshot]" else "" end)"' "$LOG"
+         | "\(.state_sig)  \(.surface)/\(.outcome)  \(.run)  \(.repo // "?")  \(.at)\(if .snapshot then "  [snapshot]" else "" end)"' "$LOG"
   exit 0
 fi
 
@@ -88,9 +99,19 @@ fi
 # decision. Adding priest's verdict, its reason, or the run's fate to this
 # output would silently convert the corpus into hindsight (R28).
 show_blind() {
-  local sig="$1" row snap
+  local sig="$1" row snap n
   row="$(jq -c --arg s "$sig" 'select(.state_sig == $s)' "$LOG" | head -1)"
   [ -n "$row" ] || priest_die "no row with state_sig $sig (try --list)"
+
+  # `head -1` picks ONE row, and a signature can name two runs in two clones —
+  # so say so rather than silently showing the first plan and letting the label
+  # land on both. `repo` is printed below either way; this makes the collision
+  # legible before a judgement is formed against the wrong plan.
+  n="$(jq -r --arg s "$sig" 'select(.state_sig == $s) | .repo // ""' "$LOG" | sort -u | grep -c .)"
+  if [ "$n" -gt 1 ]; then
+    printf '!! this state_sig names rows in %d different repos — the plan below is ONE of them.\n' "$n"
+    printf '   Label it with:  priest-label %s <label> "why" --repo <path>\n\n' "$sig"
+  fi
 
   printf '%s' "$row" | jq -r '
     "run     : \(.run)",
@@ -139,7 +160,15 @@ if [ "$1" = "--next" ]; then
   show_blind "$NEXT"; exit 0
 fi
 
-SIG="$1"; LABEL="${2:-}"; WHY="${3:-}"
+SIG="$1"; LABEL="${2:-}"; WHY=""
+shift 2 2>/dev/null || true
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; REPO_FILTER="${1:-}"; [ -n "$REPO_FILTER" ] || priest_die "--repo needs a path" ;;
+    *) [ -z "$WHY" ] || priest_die "unexpected argument: $1"; WHY="$1" ;;
+  esac
+  shift
+done
 case "$LABEL" in
   answer|escalate|park|approve|reject|descope) ;;
   *) priest_die "label must be one of: answer escalate park approve reject descope" ;;
@@ -148,13 +177,38 @@ esac
 jq -e --arg s "$SIG" 'select(.state_sig == $s)' "$LOG" >/dev/null 2>&1 \
   || priest_die "no row with state_sig $SIG (try --list)"
 
+# A --repo is normalised the same way priest-decide normalises the value it
+# STORED, or the filter matches nothing and reads as "no such row".
+if [ -n "$REPO_FILTER" ]; then
+  _common="$(priest_git -C "$REPO_FILTER" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+  [ -n "$_common" ] && REPO_FILTER="$(cd "$_common/.." && pwd)"
+fi
+
+# The ambiguity check, and the reason this command has a --repo at all. Two rows
+# sharing a signature are two different runs, and exactly one of them is the plan
+# the human just read.
+REPOS="$(jq -r --arg s "$SIG" 'select(.state_sig == $s) | .repo // ""' "$LOG" | sort -u)"
+if [ "$(printf '%s\n' "$REPOS" | grep -c .)" -gt 1 ] && [ -z "$REPO_FILTER" ]; then
+  printf 'priest-label: state_sig %s names rows in more than one repo:\n' "$SIG" >&2
+  printf '%s\n' "$REPOS" | sed 's/^/  /' >&2
+  printf 'Run identity is (repo, state_sig). Pass --repo <path> to say which run you read.\n' >&2
+  exit 1
+fi
+
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
-jq -c --arg s "$SIG" --arg l "$LABEL" --arg w "$WHY" '
-  if .state_sig == $s
+# Matched on (repo, state_sig). An empty $REPO_FILTER means the signature was
+# unambiguous, so it degrades to the signature alone rather than matching nothing.
+jq -c --arg s "$SIG" --arg r "$REPO_FILTER" --arg l "$LABEL" --arg w "$WHY" '
+  if .state_sig == $s and ($r == "" or (.repo // "") == $r)
   then .human = $l | .human_reason = (if $w == "" then null else $w end)
   else . end' "$LOG" > "$TMP" || priest_die "failed to rewrite log"
-cat "$TMP" > "$LOG"
+# `mv`, not `cat >`. `>` truncates before a byte is written, and with no `set -e`
+# a failed copy printed success and exited 0 having emptied the calibration
+# corpus. mktemp creates 0600, so the mode is restored explicitly.
+chmod 644 "$TMP" || priest_die "cannot set mode on $TMP"
+mv "$TMP" "$LOG" || priest_die "cannot replace $LOG"
+trap - EXIT
 
 printf 'labelled %s → %s\n' "$SIG" "$LABEL"
 # The reveal, and the only place it belongs: after the label is recorded.
@@ -166,7 +220,8 @@ printf 'labelled %s → %s\n' "$SIG" "$LABEL"
 # against its route agrees with itself, which measures nothing. A row with no
 # verdict recorded nothing to agree with and stays held out; that is an honest
 # gap, not a disagreement.
-jq -r --arg s "$SIG" 'select(.state_sig == $s)
+jq -r --arg s "$SIG" --arg r "$REPO_FILTER" \
+  'select(.state_sig == $s and ($r == "" or (.repo // "") == $r))
   | ('"$PRIEST_REC_JQ"') as $rec
   | if $rec == null
     then "  held out — no recommendation was recorded on this row, so it scores nothing (\(.surface))"

@@ -120,8 +120,22 @@ fi
 # out of the doc that owns it, where no test can hold it.
 # `100%` is masked first: "capture < 100%" is a completeness assertion about one
 # run's own ledgers, not a rate published out of a corpus.
+# THE ALTERNATION HAD TWO HOLES, and both were verified to let a real line
+# through. `[0-9]+ ?% ` required a TRAILING SPACE, so a percentage ending a
+# sentence or a clause — `an agreement rate of 71%.` — did not match. And the
+# fraction arm required one of exactly three following words, so `47/62 clones`
+# did not match either. This line passed the guard verbatim:
+#
+#   Capture held on 47/62 clones, an agreement rate of 71%.
+#
+# Now: a percentage is a number followed by `%` in any position, and a fraction is
+# `x/y` bounded by non-digits — no word list, because the words are prose and the
+# number is the thing being forbidden. `\bn=[0-9]+` is unchanged; it was sound.
+RATE_RE='[0-9]+[[:space:]]?%|(^|[^0-9/])[0-9]+/[0-9]+([^0-9/]|$)|\bn=[0-9]+'
+# `100%` is masked before the match, and so are the two shapes that are NOT
+# published rates: a `x/y` inside a path or a date, and a bare version number.
 if nums="$(sed 's/100%/PCT_FULL/g' "$DOC" \
-           | grep -nE '[0-9]+ ?% |[0-9]+/[0-9]+ (of|runs|measurable)|\bn=[0-9]+')"; then
+           | grep -nE "$RATE_RE")"; then
   bad "FLOW.md appears to publish a rate or baseline — those belong in their owner doc:"
   printf '%s\n' "$nums" | sed 's/^/       /'
 else

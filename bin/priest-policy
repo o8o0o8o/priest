@@ -131,9 +131,16 @@ case "$CMD" in
     esac
     if [ -n "$REPO" ]; then target="$REPO/.priest.json"; else target="$GLOBAL"; mkdir -p "$(dirname "$GLOBAL")"; fi
     [ -f "$target" ] || printf '{}\n' > "$target"
+    # The pre-flight bin/priest-config has and this command did not. Without it,
+    # a hand-edited `.priest.json` that no longer parses makes the jq below emit
+    # nothing, and the write then replaced the file with an empty one — losing
+    # every gate key. A policy silently reverting to a default is a change in
+    # what priest is authorised to do, and it was reported as a successful `set`.
+    jq empty "$target" 2>/dev/null || priest_die "$target is not valid JSON — fix or remove it before writing"
     tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
     jq --arg k "$k" --arg v "$v" '.[$k] = $v' "$target" > "$tmp" || priest_die "failed to write $target"
-    cat "$tmp" > "$target"
+    priest_replace_file "$tmp" "$target"
+    trap - EXIT
     printf 'set %s = %s in %s\n' "$k" "$v" "$target"
     # `if`, not `[ … ] && [ … ] && printf`. As a bare trailing conditional this
     # was the last command in the branch, so its exit status became the command's:

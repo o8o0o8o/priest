@@ -123,7 +123,14 @@ def num: if type == "number" then . else null end;
 def anchor_of($s):
   ($s | _s) as $t
   | if ($t | length) == 0 then null
-    else ([ $t | match("(?<p>[A-Za-z0-9_./-]*[A-Za-z0-9_-]+\\.[A-Za-z0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)(?<l>:[0-9]+)?") ]
+    # THE EXTENSION MUST START WITH A LETTER. `[A-Za-z0-9]+` matched a digit, so
+    # `a 3.5x speedup` yielded the anchor `3.5x` — a file path that does not exist,
+    # attached to a finding, in a field a reader uses to locate the code. Verified:
+    #   jq -n '"a 3.5x speedup" | [match(<old re>)] | .[0].string'  ->  "3.5x"
+    # Every real extension in the corpus (.md .json .jq .sh .ts .tsx .js .yml)
+    # begins with a letter, and requiring one costs nothing while ruling out every
+    # `<digits>.<digits>` measurement in prose.
+    else ([ $t | match("(?<p>[A-Za-z0-9_./-]*[A-Za-z0-9_-]+\\.[A-Za-z][A-Za-z0-9]*|[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)(?<l>:[0-9]+)?") ]
            | if length > 0 then .[0] else null end) as $m
          | if $m == null then null
            else ([ $m.captures[] | select(.name == "p") | .string ] | if length > 0 then .[0] else null end) as $p
@@ -157,8 +164,21 @@ def phase_of($s):
 #   text carrying `weakly-satisfied`  ->  test-gap
 #   a history entry with result drift ->  drift
 # Everything else takes the kind of its SOURCE, which is a structural fact.
+# NEGATED MENTIONS ARE EXCLUDED. A bare `test("weakly-satisfied")` fires on
+# "this is not weakly-satisfied at all" and on "no longer weakly-satisfied" —
+# turning a resolved or denied gap into a `test-gap` row, which is the same
+# partial-enumeration defect as reading meaning out of prose. The negations are
+# enumerated rather than parsed, and the list is deliberately short: this is a
+# literal-string derivation (LEDGER-SPEC §4.1), not a reading of what the prose
+# means, and a longer list would be the second thing pretending to be the first.
+#
+# An unmatched shape keeps the kind of its SOURCE, which is a structural fact —
+# so a miss here loses a refinement, never a row.
 def kind_of($text; $default):
-  if ($text | type) == "string" and ($text | test("weakly-satisfied")) then "test-gap" else $default end;
+  if ($text | type) == "string"
+     and ($text | test("weakly-satisfied"))
+     and (($text | test("(not|never|no longer|isn.t|wasn.t|nothing)[^.]{0,24}weakly-satisfied")) | not)
+  then "test-gap" else $default end;
 
 # ── the sources, each mapped to rows ─────────────────────────────────────────
 # `ordinal` is the index within the source array and is part of the row's identity

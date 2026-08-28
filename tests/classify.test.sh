@@ -131,6 +131,78 @@ assert "merge gate outranks everything" merge-gate escalate \
 assert "acked merge gate is not a surface" unclassified escalate \
   '{"phase":"handover","approved":true,"expected_next_action":"user-approval",
     "gates":{"merge":{"required":true,"acked":true}}}'
+
+# --- the hard stops, with the discriminating field ABSENT rather than false ---
+#
+# ABSENT IS THE CASE NONE OF THE FIXTURES ABOVE COVERED, and it is the one that
+# fails open. `.gates.merge.required == true` and `.clarify_forward_pending.pending
+# == true` are both false for null AND for absent, so every fixture that set the
+# field to `false` passed while the shape that omits it entirely fell through the
+# whole ladder to a policy answer. Reproduced before the fix:
+#
+#   merge gate carrying only reason+disclaimer  -> docs-ask/policy
+#   clarify questions with pending unset        -> release-ask/policy
+#
+# Each case below is paired with the near-miss that must NOT escalate, because a
+# rule that escalates both directions is "ask every time" wearing a rule's
+# clothes and buys nothing.
+echo
+echo "== hard stops: absent discriminators (fail-open near-misses) =="
+
+# merge gate: the object exists and says the gate exists, but never says `required`
+assert "merge gate present with required ABSENT still escalates" merge-gate escalate \
+  '{"phase":"code-review","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}},
+    "gates":{"merge":{"reason":"land it","disclaimer":"irreversible"}}}'
+# NEAR-MISS: required explicitly false is a run that has no merge gate. It must
+# fall through — this is the commonest shape in the corpus (51 of 60 runs).
+assert "near-miss: required:false is not a merge gate" docs-ask policy \
+  '{"phase":"code-review","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}},
+    "gates":{"merge":{"required":false,"acked":false}}}'
+# NEAR-MISS: an ALREADY-MERGED run carries passed:true and no `required` at all.
+# Corpus run 051 is exactly this shape. Fail-closing on absent `required` without
+# this term would escalate a finished run forever.
+assert "near-miss: passed:true with required absent is terminal" terminal none \
+  '{"phase":"done","expected_next_action":null,
+    "gates":{"merge":{"passed":true,"at":"2026-07-27T15:38:00Z","evidence":"merged c680e102 clean"}}}'
+# NEAR-MISS: gates.merge absent entirely — no gate object, no gate.
+assert "near-miss: no gates.merge object at all is not a merge gate" docs-ask policy \
+  '{"phase":"code-review","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}},"gates":{}}'
+
+# clarify: the BUCKET is non-empty and `pending` was never set. The invariant
+# names the bucket, so the bucket is what is tested.
+assert "clarify questions with pending ABSENT still escalates" clarify-forwarded escalate \
+  '{"phase":"execute","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask","docs_update_mode":"auto"}},
+    "clarify_forward_pending":{"questions":[{"id":"q1","text":"which API?"}]}}'
+# NEAR-MISS: an EMPTY bucket with pending:false is a run with nothing forwarded.
+assert "near-miss: empty bucket with pending:false falls through" release-ask policy \
+  '{"phase":"execute","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask","docs_update_mode":"auto"}},
+    "clarify_forward_pending":{"pending":false,"questions":[]}}'
+
+# --- the hard stops reach the arms that used to sit above them ---------------
+# Each of these matched an earlier $ena arm and so never reached the hard-stop
+# block, which lived inside the `user-approval` section.
+assert "an unacked merge gate outranks the push prompt" merge-gate escalate \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-push-prompt",
+    "gates":{"merge":{"required":true,"acked":false}}}'
+assert "a pending clarify bucket outranks a live auto-continue turn" clarify-forwarded escalate \
+  '{"phase":"gate-a","approved":true,"expected_next_action":"auto-continue",
+    "clarify_forward_pending":{"pending":true,"kind":"clarify","questions":[]}}' 4 5 600
+# phase:done was the worst of them: outcome "none" tells the caller not to log the
+# row, so an open gate here was neither escalated NOR recorded.
+assert "phase:done with an open gate is logged, not swallowed as terminal" merge-gate escalate \
+  '{"phase":"done","expected_next_action":null,
+    "gates":{"merge":{"required":true,"acked":false}}}'
+# NEAR-MISS, and the boundary that matters: a genuinely finished run stays
+# terminal. Both stops are precise enough to be false here.
+assert "near-miss: a clean finished run is still terminal" terminal none \
+  '{"phase":"done","expected_next_action":null,
+    "gates":{"merge":{"required":false,"acked":false}},
+    "clarify_forward_pending":{"pending":false,"questions":[]}}'
 # These fixtures use the shape the PLUGIN actually writes, not the shape the first
 # implementation assumed. An INCONCLUSIVE AC is a history *-ac entry; in checks[]
 # it is indistinguishable from an ordinary informational row (both `info`), which

@@ -120,11 +120,29 @@ C="$("$CONFIG" get corpus)"; R="$("$CONFIG" get repo_store)"
 # --- the gate keys are NOT in this registry -------------------------------
 # They belong to priest-policy. A second copy of their vocabulary here is the
 # drift this whole file exists to prevent.
-for k in push docs_update release; do
-  grep -qE "^$k\|" "$TMP/registry.keys" \
-    && bad "gate key '$k' is duplicated into the priest-config registry" \
-    || ok "gate key '$k' is not duplicated — priest-policy still owns it"
-done
+# `grep -qxF "$k"`, not `grep -qE "^$k\|"`. registry.keys is built at extraction 1
+# by `awk -F'|' '{print $1}'` — BARE KEY NAMES, one per line, no pipe character
+# anywhere in the file. So `^push\|` could never match and all three iterations
+# printed ok unconditionally. Verified undetectable before the fix: appending
+# `push|ask,never|ask|Whether to push.` to PRIEST_CONFIG_KEYS duplicates the gate
+# vocabulary into the config registry — the exact drift this file exists to
+# prevent — and the check still said ok.
+#
+# `-x` (whole line) and `-F` (literal) rather than a regex, because the thing
+# being matched IS a bare literal line and a regex here is what went wrong.
+#
+# Self-check first: an extraction that has stopped matching compares nothing
+# against nothing and reports agreement it never checked.
+if [ "$(grep -c . "$TMP/registry.keys")" -lt 5 ]; then
+  bad "extraction 1 produced $(grep -c . "$TMP/registry.keys") registry keys — the gate-key check below would be vacuous"
+else
+  ok "extraction 1 is non-empty ($(grep -c . "$TMP/registry.keys") registry keys), so the gate-key check is live"
+  for k in push docs_update release; do
+    grep -qxF "$k" "$TMP/registry.keys" \
+      && bad "gate key '$k' is duplicated into the priest-config registry" \
+      || ok "gate key '$k' is not duplicated — priest-policy still owns it"
+  done
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

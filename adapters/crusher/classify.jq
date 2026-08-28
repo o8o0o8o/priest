@@ -76,6 +76,53 @@ def inconclusive:
       | select(.result == "inconclusive")
       | select((.ac as $a | $dropped | index($a)) == null) ];
 
+# ── the three hard stops, as predicates ──────────────────────────────────────
+#
+# THESE ARE THE INVARIANTS, so they are predicates rather than inline tests in one
+# branch of the ladder. Each used to live inside the `$ena == "user-approval"`
+# section, which the comment there described as "hard stops first" — but that
+# whole section sits BELOW the `terminal`, `auto-continue`, `awaiting-agent` and
+# `user-push-prompt` arms, none of which is gated on user-approval. So a run
+# carrying an unacked merge gate that also matched an earlier arm never reached
+# the hard stop. Reproduced, before the hoist below:
+#
+#   merge gate + ena=user-push-prompt  → {"surface":"push-prompt","outcome":"policy"}
+#   phase:done + merge gate + clarify  → {"surface":"terminal","outcome":"none"}
+#
+# The second is worse than a misroute: `outcome:"none"` tells the caller not to
+# log the row at all, so an unacked merge gate plus a pending clarify bucket was
+# neither escalated NOR recorded.
+#
+# Measured over the frozen 60-run corpus, hoisting these changes the route of
+# ZERO runs. That is the point — the invariants are what they were, and they now
+# hold on shapes the corpus does not happen to contain.
+
+# The land gate. FAIL CLOSED ON `required`, which `.required == true` did not:
+# null or absent yielded false and fell through, so a `gates.merge` carrying
+# `reason` and `disclaimer` — a gate that demonstrably exists — routed to a docs
+# policy answer. The test is now "not explicitly false".
+#
+# `passed != true` is the third term and it is load-bearing, not defensive.
+# Corpus run 051 is `phase:"done"` with `merge:{passed:true, at:…, evidence:
+# "merged c680e102 clean"}` and no `required` key at all: an ALREADY-MERGED run.
+# Without this term the fail-closed `required` test would escalate it, turning a
+# finished run into a permanent gate — the classic over-correction where fixing a
+# fail-open manufactures a fail-closed on the commonest shape in the corpus.
+def merge_gate_open:
+  ((.gates.merge | type) == "object")
+  and (.gates.merge.passed != true)
+  and (.gates.merge.acked != true)
+  and (.gates.merge.required != false);
+
+# The clarify Asked bucket. The invariant is "never auto-answer a NON-EMPTY
+# clarify Asked bucket"; `.pending == true` is a different claim — it is the run's
+# own summary flag, and the bucket is what the invariant names. A run that filled
+# `questions` without setting `pending` was answerable, and with `approved:true`
+# the `phase1-preapproval` net below is gone too, so nothing else caught it.
+def clarify_open:
+  (.clarify_forward_pending.pending == true)
+  or (((.clarify_forward_pending.questions // []) | length) > 0);
+
 def self_inflicted_passes:
   [ (.gates.gate_b.passes // [])[] | select(.self_inflicted == true) ];
 
@@ -438,10 +485,59 @@ def classify:
   (.expected_next_action) as $ena
   | (.phase) as $phase
 
+  # --- the hard stops, ABOVE the $ena dispatch ------------------------------
+  # Precedence is deliberate and load-bearing, and it now matches the claim: the
+  # three things priest may never answer are tested before anything else, on every
+  # state, regardless of phase or expected_next_action. See merge_gate_open and
+  # clarify_open above for why each predicate is shaped the way it is.
+  | if clarify_open then
+      out("clarify-forwarded"; "escalate";
+          "Run is paused waiting on a task owner's answers. Never dispatcher-answerable.";
+          { kind: .clarify_forward_pending.kind,
+            questions: (.clarify_forward_pending.questions // []),
+            pending: .clarify_forward_pending.pending,
+            phase: $phase, expected_next_action: $ena })
+
+  elif merge_gate_open then
+      out("merge-gate"; "escalate";
+          "The land gate. Irreversibility stays human — never acked by priest, not at any coverage level.";
+          { reason: .gates.merge.reason, disclaimer: .gates.merge.disclaimer,
+            required: .gates.merge.required, acked: .gates.merge.acked,
+            phase: $phase, expected_next_action: $ena })
+
   # --- terminal ------------------------------------------------------------
-  | if $phase == "done" then
+  # BELOW the two stops above and ABOVE the one below, and the split is measured
+  # rather than aesthetic.
+  #
+  # `merge_gate_open` and `clarify_open` are both precise enough to be false on a
+  # genuinely finished run — a merged run has `passed:true`, a finished run's
+  # bucket is empty — so keeping them above `terminal` costs nothing and closes
+  # the hole where `phase:done` plus an unacked gate returned `outcome:"none"` and
+  # so was neither escalated nor even logged.
+  #
+  # The INCONCLUSIVE-AC stop is different, and hoisting it above `terminal` was
+  # tried and reverted. Corpus run 022 is `phase:"done"` with a PR open and one AC
+  # whose own evidence records its resolution ("descoped as pre-PR gate → verified
+  # on preview (Phase 7); user pre-approved at plan gate") in prose the `inconclusive`
+  # reader cannot decompose. Above `terminal` it escalated that run — a finished
+  # run turned into a permanent gate, which is the over-correction where fixing a
+  # fail-open manufactures a fail-closed on real data. An unresolved AC blocks a
+  # run that is still running; there is no gate left to answer on one that is not.
+  elif $phase == "done" then
       out("terminal"; "none"; "Run reached phase:done — nothing to decide.";
           { phase: $phase })
+
+  # --- hard stop: unresolved INCONCLUSIVE AC -------------------------------
+  # Above the $ena dispatch, so it holds for auto-continue, awaiting-agent and
+  # push-prompt and not only for user-approval.
+  elif ((inconclusive | length) > 0) then
+      out("inconclusive-ac"; "escalate";
+          "An AC could not be verified by its declared method. Resolves only by re-verification to pass or an explicit descope — never by priest.";
+          { count: (inconclusive | length),
+            acs: [ inconclusive[] | { ac, gate: .phase, evidence: .evidence } ],
+            self_verify_passed: .gates.self_verify.passed,
+            gate_a_passed: .gates.gate_a.passed,
+            phase: $phase, expected_next_action: $ena })
 
   # --- auto-continue: a crash, or a turn still in flight? ------------------
   # `auto-continue` means the run INTENDS to keep going, and the Stop hook blocks
@@ -507,31 +603,13 @@ def classify:
           { expected_next_action: $ena, phase: $phase })
 
   # === ena == "user-approval" ==============================================
-  # Precedence is deliberate and load-bearing. Hard stops first, then park
-  # classes, then the classes that may be answered. A run matching several
-  # branches gets the most conservative one.
-
-  # --- hard stop: forwarded clarify / approach pause -----------------------
-  elif (.clarify_forward_pending.pending == true) then
-      out("clarify-forwarded"; "escalate";
-          "Run is paused waiting on a task owner's answers. Never dispatcher-answerable.";
-          { kind: .clarify_forward_pending.kind,
-            questions: (.clarify_forward_pending.questions // []) })
-
-  # --- hard stop: the merge gate ------------------------------------------
-  elif ((.gates.merge.required == true) and (.gates.merge.acked != true)) then
-      out("merge-gate"; "escalate";
-          "The land gate. Irreversibility stays human — never acked by priest, not at any coverage level.";
-          { reason: .gates.merge.reason, disclaimer: .gates.merge.disclaimer })
-
-  # --- hard stop: unresolved INCONCLUSIVE AC ------------------------------
-  elif ((inconclusive | length) > 0) then
-      out("inconclusive-ac"; "escalate";
-          "An AC could not be verified by its declared method. Resolves only by re-verification to pass or an explicit descope — never by priest.";
-          { count: (inconclusive | length),
-            acs: [ inconclusive[] | { ac, gate: .phase, evidence: .evidence } ],
-            self_verify_passed: .gates.self_verify.passed,
-            gate_a_passed: .gates.gate_a.passed })
+  # Precedence is deliberate and load-bearing. THE THREE HARD STOPS ARE NO LONGER
+  # HERE — they were hoisted above the $ena dispatch, because sitting inside this
+  # section made them reachable only for user-approval and unreachable for the
+  # four arms above it. What remains here is the ordering that is genuinely
+  # specific to a run awaiting approval: park classes, then the classes that may
+  # be answered. A run matching several branches still gets the most conservative
+  # one.
 
   # --- Phase-1 pre-approval fan (CONTRACT §3.1) ---------------------------
   elif ($phase == "define" and .approved != true) then

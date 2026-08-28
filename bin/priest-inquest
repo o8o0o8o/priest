@@ -85,19 +85,45 @@ HAVE_HANDOFF=0
 [ -f "$HANDOFF_FILE" ] && HAVE_HANDOFF=1
 
 # Helper: report a check result
+# THREE outcomes, not two. This used to branch on "pass" and route EVERYTHING
+# else to the failure arm — including the four call sites that pass "skip". The
+# result was that a healthy repo reported `✗ STATE.json has required fields`,
+# `1 passed, 1 failed`, `Corruption detected`, and exited 1 on every normal
+# invocation. That non-zero exit then tripped the ERR trap installed by
+# priest_trap_errors and wrote a `kind:"err"` row — which lib/priest-lib.sh
+# defines as "an unhandled non-zero return… These are the defects." So the
+# command manufactured a defect report about itself on every run, and
+# `priest-send --errors` would have transmitted it.
+#
+# The `skip` counter is incremented HERE, once. The call sites used to increment
+# it themselves as well, so a skip counted as both a failure and two skips.
 check_result() {
   local check_name="$1"
-  local result="$2"  # "pass" or "fail"
+  local result="$2"  # "pass" | "skip" | "fail"
   local detail="${3:-}"
 
-  if [ "$result" = "pass" ]; then
-    CHECKS_PASSED=$((CHECKS_PASSED + 1))
-    [ "$VERBOSE" -eq 1 ] && echo "  ✓ $check_name"
-  else
-    CHECKS_FAILED=$((CHECKS_FAILED + 1))
-    echo "  ✗ $check_name"
-    [ -n "$detail" ] && echo "    $detail"
-  fi
+  case "$result" in
+    pass)
+      CHECKS_PASSED=$((CHECKS_PASSED + 1))
+      [ "$VERBOSE" -eq 1 ] && echo "  ✓ $check_name"
+      ;;
+    skip)
+      CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
+      [ "$VERBOSE" -eq 1 ] && echo "  - $check_name (skipped)${detail:+ $detail}"
+      ;;
+    fail)
+      CHECKS_FAILED=$((CHECKS_FAILED + 1))
+      echo "  ✗ $check_name"
+      [ -n "$detail" ] && echo "    $detail"
+      ;;
+    *)
+      # An unrecognised result is a caller bug, and it must not be silently
+      # absorbed into either arm — that is the defect this whole block fixes.
+      CHECKS_FAILED=$((CHECKS_FAILED + 1))
+      echo "  ✗ $check_name (internal: unknown result '$result')"
+      ;;
+  esac
+  return 0
 }
 
 # Check a single run
@@ -125,7 +151,12 @@ check_run() {
   if [ -z "$state_file" ]; then
     echo "  ✗ STATE.json not found for run: $rid"
     CHECKS_FAILED=$((CHECKS_FAILED + 1))
-    return 1
+    # `return 0`, not `return 1`. Bash fires the ERR trap on the CALL SITE's
+    # non-zero status, so every author-written "this run cannot be checked
+    # further" path wrote a kind:"err" row — a defect report about priest, filed
+    # by priest finding exactly what it was asked to find. The finding is already
+    # recorded in CHECKS_FAILED, which is what decides the exit status.
+    return 0
   fi
 
   # Check 1: STATE.json is valid JSON
@@ -133,25 +164,36 @@ check_run() {
     check_result "STATE.json is valid JSON" "pass"
   else
     check_result "STATE.json is valid JSON" "fail" "Invalid JSON syntax"
-    return 1
+    return 0
   fi
 
   # Check 2: STATE.json has required fields
-  if jq -e '.phase and .expected_next_action' "$state_file" >/dev/null 2>&1; then
+  #
+  # PRESENCE, not truthiness. `.phase and .expected_next_action` failed on every
+  # TERMINAL run, because a finished run carries `expected_next_action: null` by
+  # contract — that is what "nothing is expected next" looks like, and it is the
+  # single most common state in the corpus. So the healthiest possible run was
+  # reported as corrupt. `has()` asks the question the check name claims to ask.
+  if jq -e 'has("phase") and has("expected_next_action") and (.phase != null)' \
+       "$state_file" >/dev/null 2>&1; then
     check_result "STATE.json has required fields" "pass"
   else
-    check_result "STATE.json has required fields" "fail" "Missing phase or expected_next_action"
-    return 1
+    check_result "STATE.json has required fields" "fail" \
+      "phase absent or null, or expected_next_action key absent (null is legal — a terminal run has nothing expected next)"
+    return 0
   fi
 
   # Check 3: Handoff chain is complete (if handoff.jsonl exists)
   if [ "$HAVE_HANDOFF" -eq 1 ]; then
-    hof_count=$(jq "map(select(.run_id == \"$rid\")) | length" "$HANDOFF_FILE")
+    # `-s`: handoff.jsonl is JSONL, one object per line. `map` on a bare stream
+    # of objects is a run-time error on every non-empty file — the same defect
+    # bin/priest-purge carried.
+    hof_count=$(jq -s --arg rid "$rid" '[ .[] | select(.run_id == $rid) ] | length' "$HANDOFF_FILE")
     if [ "$hof_count" -gt 0 ]; then
       check_result "Handoff chain exists ($hof_count handoffs)" "pass"
 
       # Check 3b: All handoffs are readable
-      unreadable=$(jq "map(select(.run_id == \"$rid\" and .readable == false)) | length" "$HANDOFF_FILE")
+      unreadable=$(jq -s --arg rid "$rid" '[ .[] | select(.run_id == $rid and .readable == false) ] | length' "$HANDOFF_FILE")
       if [ "$unreadable" -eq 0 ]; then
         check_result "All handoffs are readable" "pass"
       else
@@ -159,34 +201,37 @@ check_run() {
       fi
     else
       check_result "Handoff chain exists" "skip" "(no handoff data yet)"
-      CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
     fi
   else
     check_result "Handoff chain check" "skip" "(handoff.jsonl not available)"
-    CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
   fi
 
   # Check 4: Cost accounting
   if [ "$HAVE_HANDOFF" -eq 1 ]; then
-    total_tokens=$(jq "map(select(.run_id == \"$rid\")) | map(.cost_tokens // 0) | add" "$HANDOFF_FILE")
+    # `// 0` on the add too: `add` over an empty array is null, and `[ "$x" -gt 0 ]`
+    # on `null` is a syntax error, not a false.
+    total_tokens=$(jq -s --arg rid "$rid" '[ .[] | select(.run_id == $rid) | (.cost_tokens // 0) ] | add // 0' "$HANDOFF_FILE")
     if [ "$total_tokens" -gt 0 ]; then
       check_result "Cost accounting ($total_tokens tokens total)" "pass"
     else
       check_result "Cost accounting available" "skip"
-      CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
     fi
   fi
 
   # Check 5: Decision rows exist for this run
-  dec_count=$(jq "map(select(.run == \"$rid\")) | length" "$DECISIONS_FILE")
+  dec_count=$(jq -s --arg rid "$rid" '[ .[] | select(.run == $rid) ] | length' "$DECISIONS_FILE")
   if [ "$dec_count" -gt 0 ]; then
     check_result "Decision rows found ($dec_count rows)" "pass"
   else
     check_result "Decision rows exist" "skip" "(no decisions logged yet)"
-    CHECKS_SKIPPED=$((CHECKS_SKIPPED + 1))
   fi
 
-  [ "$CHECKS_FAILED" -eq 0 ]
+  # NOT `[ "$CHECKS_FAILED" -eq 0 ]`. The counters are global and the summary
+  # below is what reports them, so a non-zero return here bought nothing and cost
+  # an ERR-trap row on every run with a real finding — filing priest's own
+  # detection of corruption as a priest defect. The exit status is decided once,
+  # at the summary.
+  return 0
 }
 
 # Main logic
@@ -196,7 +241,7 @@ if [ "$ALL_RUNS" -eq 1 ]; then
   echo "=================================================================="
   echo ""
 
-  run_ids=$(jq -r '.run' "$DECISIONS_FILE" | sort -u)
+  run_ids=$(jq -r '.run // empty' "$DECISIONS_FILE" | sort -u)
 
   while IFS= read -r rid; do
     [ -n "$rid" ] || continue

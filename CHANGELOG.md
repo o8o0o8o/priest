@@ -4,6 +4,131 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+The nineteen findings of `docs/CODE-REVIEW.md`, applied; the document is deleted,
+because a verdicts-only audit that has been acted on is a second copy of the code's
+own state with nothing to hold it true — the same reason `FLOW-REVIEW.md`'s
+per-file sibling was deleted after its nine findings landed. Each fix below was
+reproduced before and after.
+
+**Three blockers.**
+
+- **Run identity is `(repo, state_sig)`.** The signature is repo-blind by
+  construction, and at a plan gate two clones on the same branch name collide.
+  `priest-label` rewrote *every* matching row, writing one human's answer onto a
+  second run's decision and fabricating a disagreement nobody expressed;
+  `priest-decide` overwrote one run's snapshot with another's, so the blind label
+  was formed against the wrong plan (**R28**); `priest-shadow` dropped the second
+  run's decision as already-seen. One composite-key definition
+  (`priest_row_key` / `$PRIEST_ROW_KEY_JQ`), a repo-scoped snapshot filename that
+  refuses to clobber, and a `--repo` disambiguator that refuses an ambiguous
+  signature rather than guessing.
+- **`tests/no-silent-invocation.test.sh` ran two of its six sections after the exit
+  gate.** Their failures printed FAIL and could not change the exit status, and
+  `tests/run-all.sh` keys entirely off exit status — so the invariant with the most
+  emphatic prose in `CLAUDE.md` was, for those two checks, guarded by the prose.
+  The gate is now the last line of the file, and says why nothing may follow it.
+- **`priest-purge` ran invalid jq and then `mv`d the empty result over the store.**
+  `-f $ref` is shell test syntax inside a jq program — a compile error on every
+  input — and four more jq calls in the same command used `map` on JSONL, which is
+  fatal on any non-empty ledger. The `--confirm` path therefore replaced
+  `handoff.jsonl` with a zero-byte file. Every call slurps, every write is guarded,
+  the archive is written before the removal, and the age test is a comparison
+  rather than a `startswith` that only ever matched the cutoff day.
+
+**Six required.**
+
+- `--stats` counted rows that are not decisions. The filter now keys on
+  `outcome != "none"` — the documented marker — rather than on a blocklist of
+  surface names that had already fallen behind two live `mode:"act"` rows, and
+  `priest-decide` refuses such a row outright. The exit-gate count drops 35 → 33,
+  which is the honest number (**R49**).
+- `by surface` labelled each group from its first row, reporting one outcome for a
+  mixed group; four of ten groups in the live corpus are mixed. Every outcome is
+  tallied.
+- `priest-inquest` reported `✗ Corruption detected` and exited 1 on a healthy repo:
+  `check_result` routed its four `"skip"` call sites to the failure arm, and the
+  required-fields check tested truthiness, so every **terminal** run — the
+  commonest state in the corpus, `expected_next_action: null` by contract — read as
+  corrupt. The non-zero exit then tripped the ERR trap, so each invocation
+  manufactured a `kind:"err"` row, which `lib/priest-lib.sh` defines as a defect
+  and `priest-send --errors` would have transmitted.
+- Four unchecked truncate-then-copy rewrites. A guarded `jq` followed by an
+  unguarded `cat "$tmp" > "$target"` truncates before a byte is written and, with
+  no `set -e`, reports success on a partial write. One `priest_replace_file`
+  helper (atomic `mv`, mode restored, guarded), and `priest-policy` gains the
+  `jq empty` pre-flight it lacked — without it a hand-edited `.priest.json` lost
+  its gate keys, and a policy reverting to a default is a change in what priest is
+  authorised to do, reported as a successful `set`.
+- `tests/settings-drift.test.sh` grepped for `^push\|` in a file of bare key names
+  containing no pipe character, so all three iterations printed `ok` unconditionally.
+  Now `grep -qxF`, behind a non-empty self-check. Verified: the mutation the check
+  exists to catch is now caught.
+- `tests/lifecycle-skills.test.sh` had a registered test that was `return 0` — which
+  is why the `priest-inquest` defect above went unnoticed — and an append guard whose
+  pattern matched **zero files**, because both real writers use a variable. The
+  first now asserts exit status, output and the terminal-run false positive in both
+  directions; the second resolves the ledger variable **per file** (a fixed name list
+  fired on `priest-retro` and `priest-final-review`, where `$LOG` names a different
+  store) and is itself guarded by a test that the two known writers are positively
+  detected. `priest-purge` is a named exception, with a second test that it prunes
+  and never appends.
+
+**Classifier — four fail-open routes, all latent, all closed.**
+
+The three hard stops were hoisted above the `expected_next_action` dispatch, where
+the section's own "Hard stops first" comment already claimed they were. Both
+predicates now fail closed on an **absent** discriminator, and the clarify stop
+reads the bucket the invariant names rather than the run's summary flag.
+`terminal` sits between them, because hoisting the inconclusive-AC stop above it
+escalated a real finished corpus run whose AC resolution was recorded in prose the
+reader cannot decompose — a finished run turned into a permanent gate. **Over the
+frozen 60-run corpus the restructuring changes the route of zero runs.**
+`tests/classify.test.sh` gains ten cases, each hard stop paired with a near-miss
+whose discriminating field is absent rather than false, and `docs/FLOW.md`'s
+precedence ladder is re-derived (`tests/flow-drift.test.sh` caught the drift).
+
+**Vacuous guards, and doc-vs-code drift.**
+
+- `tests/flow-drift.test.sh`'s rate guard required a trailing space after `%` and
+  one of three exact words after a fraction, so `47/62 clones, an agreement rate of
+  71%.` passed. This is the single check that makes a rendering of the flow safe.
+- `tests/handoff.test.sh` degraded to `jq empty` without `ajv` — asserting only that
+  jq had emitted valid JSON, for fixtures jq itself built — and printed the result as
+  PASS. There is now a dependency-free validator for the schema subset the fixtures
+  exercise (`required`, `enum`, `type`, `additionalProperties`), a negative enum
+  case, and a real SKIP outcome for the one check that genuinely needs `ajv`.
+  Verified: deleting `required` and every `enum` from the schema now fails the suite.
+- `tests/install.test.sh`'s catch-all arm passed on empty output, so a command that
+  died quietly was reported as resolving `lib/` correctly — the exact regression the
+  file exists to catch. Output must be non-empty and the status zero.
+- The egress sweep now covers `ssh`, `scp`, `sftp`, `rsync`, `openssl` and
+  `/dev/udp`. `git` stays out of it deliberately: its three call sites are held by
+  the adjacent check as declared exceptions, because they carry priest's own commits
+  and tags rather than run data.
+- `docs/LESSONS.md` named two enforcers as `tests/…` that live in
+  `plugins/crusher/tests/` and are not run by `tests/run-all.sh` — so both triggers
+  named a file a reader could not find, in the file whose discipline is "no
+  evidence, no entry".
+
+**Sibling findings from the same sweeps.**
+
+- `adapters/crusher/findings.jq` anchored a finding to `3.5x` out of prose, because
+  the path regex allowed an extension starting with a digit; and `test("weakly-satisfied")`
+  fired on *"this is not weakly-satisfied at all"*, filing a denied gap as a
+  `test-gap`. The 60-run corpus still yields 641 rows and 60/60 valid artifacts.
+- `adapters/crusher/observations.jq` coerced a malformed container to `[]` before its
+  own readability test, making "could not read it" byte-identical to "looked and
+  found nothing" — the R9/R11 split the module exists for. A `_malformed` term now
+  carries the fact the coercion destroys.
+- `bin/priest-release` created the commit and annotated tag before `git push`, so a
+  network failure left both on disk and the command's own guard then refused every
+  retry. A tag already at HEAD is now a resume; a tag pointing elsewhere is still
+  the original error.
+
 ## [0.27.0] — 2026-08-28
 
 ### Fixed
