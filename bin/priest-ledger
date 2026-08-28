@@ -1,0 +1,541 @@
+#!/usr/bin/env bash
+# priest-ledger — read the findings ledger's health, serve from it, and record
+# whether a serving was useful.
+#
+# READ-ONLY toward every run and every plugin file. It writes exactly one thing:
+# a row in `feedback.jsonl`, which is the one file in the ledger that cannot be
+# regenerated (LEDGER-SPEC §1.1). A command a human types, registered nowhere —
+# no hook, no cron, no launch agent. `tests/no-silent-invocation.test.sh` holds
+# that, not this comment.
+#
+# Usage:
+#   priest-ledger --health [--json]
+#   priest-ledger --serve --files <p>[,<p>…] [--phase <phase>] [--cap N] [--json]
+#   priest-ledger --feedback <entry_id> --outcome acted|not-useful|already-fixed
+#                 --phase <phase> [--note <text>] [--run <branch>] [--dry-run]
+#   priest-ledger --metric [--json]
+#
+# WHY THE FILE LIST IS AN ARGUMENT AND NEVER DERIVED (LEDGER-SPEC §4.3).
+#
+# The blast radius lives in `PLAN.md` as prose. Across all 60 frozen runs there
+# is no pre-work file list field in state at all — the only arrays are
+# `followups`, `history`, `checks`, `requirements`, `assumptions` and
+# `human_choices`. Parsing PLAN.md is ruled out twice over: the invariant is
+# structured state in, never transcript prose, and the run rewrites PLAN.md
+# underneath you.
+#
+# So serving happens only where the file list is already in hand — the plugin's
+# own Phase 1, or a human. priest can never decide on its own that a serving is
+# due; it is always handed the scope. That is the same conclusion **R45** reached
+# for independence reasons, arriving here for an unrelated one.
+#
+# WHY AN UNDISTILLED ROW IS WITHHELD RATHER THAN SERVED.
+#
+# `tags.consume_at` is DERIVED from `tags.kind`, and `kind` is assigned by
+# distillation (§4.1) — a model pass that is not built. On the current store 139
+# of 147 rows carry `kind: null`, so `consume_at` is `[]` and the phase filter in
+# §4.3 step 3 matches nothing.
+#
+# There were two ways to handle that and only one of them is honest. Serving an
+# unclassified row at every phase would put a finding in front of a reader at a
+# moment nobody established it was actionable — which is precisely the
+# plausibly-related-wrong-note failure that does the most damage in the retrieval
+# literature. So an undistilled row is **withheld and counted under its own
+# reason**, and the serving reports it. A serving that can currently return
+# nothing reports that it returned nothing; it does not manufacture a hit rate.
+#
+# THE RANK ORDER IS THREE OBSERVED PROPERTIES, NEVER A SCORE (§4.3 step 7).
+#
+#   anchor confidence   exact > basename > module   — observed at anchor time
+#   last_confirmed      fresher first               — observed
+#   acted_count         has helped before           — observed, from feedback
+#
+# No model confidence enters the ranking. Under a cap of 3 the ranking IS the
+# policy, and `basename` is the class a similarity key over-serves: right
+# filename, wrong file.
+#
+# Exit: 0 on every reporting path — these are reports, not gates. 1 only on a
+# refusal to act at all: an unusable argument, a missing ledger, or an
+# out-of-vocabulary outcome.
+
+set -uo pipefail
+
+# Resolve this script through any symlink chain, so an installed symlink in
+# ~/.local/bin finds the lib/ beside the REAL script rather than beside the link.
+# `readlink -f` is not portable (older macOS ships a readlink without -f), so
+# walk the chain by hand. This must be inline: it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+REPO_ROOT="$(priest_repo_root)"
+LEDGER="$(priest_setting ledger "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger")"
+ADAPTER="$(priest_setting adapter crusher)"
+
+# The n below which no per-cell rate is reported (R8). Named once so the refusal
+# message and the guard cannot disagree about the number they discuss.
+MIN_N=5
+
+# Tricorder's thresholds, adopted in LEDGER-SPEC §6.1 and calibrated on Google's
+# volume rather than ours — which is why they are printed with that caveat every
+# time rather than presented as ours.
+PROBATION_PCT=10
+RETIRE_PCT=25
+
+MODE=""; FILES=""; PHASE=""; CAP=3; JSON=0; DRY=0
+ENTRY_ID=""; OUTCOME=""; NOTE=""; RUN=""
+
+usage() { sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+[ $# -eq 0 ] && usage 1
+
+set_mode() {
+  [ -z "$MODE" ] || priest_die "pick one of --health, --serve, --feedback, --metric (got $MODE and $1)"
+  MODE="$1"
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --health)   set_mode health; shift ;;
+    --serve)    set_mode serve; shift ;;
+    --metric)   set_mode metric; shift ;;
+    --feedback) set_mode feedback; ENTRY_ID="${2:?--feedback needs an entry id}"; shift 2 ;;
+    --files)    FILES="${2:?--files needs a comma-separated list}"; shift 2 ;;
+    --phase)    PHASE="${2:?--phase needs a phase}"; shift 2 ;;
+    --cap)      CAP="${2:?--cap needs a number}"; shift 2 ;;
+    --outcome)  OUTCOME="${2:?--outcome needs a value}"; shift 2 ;;
+    --note)     NOTE="${2:?--note needs text}"; shift 2 ;;
+    --run)      RUN="${2:?--run needs a branch}"; shift 2 ;;
+    --ledger)   LEDGER="${2:?--ledger needs a path}"; shift 2 ;;
+    --json)     JSON=1; shift ;;
+    --dry-run)  DRY=1; shift ;;
+    -h|--help)  usage 0 ;;
+    *)          priest_die "unknown argument: $1" ;;
+  esac
+done
+
+[ -n "$MODE" ] || priest_die "pick one of --health, --serve, --feedback, --metric"
+case "$CAP" in ''|*[!0-9]*) priest_die "--cap needs a whole number, got: $CAP" ;; esac
+
+ENTRIES="$LEDGER/entries.jsonl"
+FEEDBACK="$LEDGER/feedback.jsonl"
+
+# The ledger is opt-in by existence, matching priest-harvest. A missing ledger is
+# a refusal with an instruction, never an empty report that reads like a clean
+# store.
+if [ ! -d "$LEDGER" ]; then
+  printf 'priest-ledger: no ledger at %s\n\n' "$LEDGER" >&2
+  printf '  The ledger is opt-in by existence. To create it:\n\n' >&2
+  printf '    mkdir -p %s\n    priest-harvest --from-corpus\n\n' "$LEDGER" >&2
+  exit 1
+fi
+
+# --- the phase vocabulary ----------------------------------------------------
+#
+# Read from the adapter's own table rather than restated here. A second copy of a
+# routing vocabulary is the drift this repo is built to avoid, and this file
+# would be the third place the five phase names appear.
+CONSUME_AT="$REPO_ROOT/adapters/$ADAPTER/consume-at.json"
+[ -f "$CONSUME_AT" ] || priest_die "no routing table for adapter '$ADAPTER': $CONSUME_AT"
+PHASE_VOCAB="$(jq -c '.phase_vocabulary' "$CONSUME_AT" 2>/dev/null)"
+[ -n "$PHASE_VOCAB" ] && [ "$PHASE_VOCAB" != "null" ] \
+  || priest_die "$CONSUME_AT declares no phase_vocabulary"
+
+# --- reading the stores ------------------------------------------------------
+#
+# `fromjson?` drops a line that does not parse instead of aborting the read. An
+# interrupted append can leave a truncated final line, and a reader that died on
+# it would make one bad byte cost the whole store. Skipped lines are counted and
+# reported, because a store quietly shedding rows is indistinguishable from a
+# small one.
+read_store() {
+  local path="$1"
+  # An absent store is an empty one, in the SAME shape the parse path returns.
+  # Returning a bare [] here is how the feedback join broke: the caller reads
+  # `.rows`, and a missing feedback.jsonl is the normal state before the first
+  # judgement is recorded.
+  [ -f "$path" ] || { printf '{"rows":[],"raw_lines":0}'; return 0; }
+  jq -R -s -c 'split("\n") | map(select(length > 0))
+               | { rows: map(fromjson?) | map(select(. != null)),
+                   raw_lines: length }' "$path" 2>/dev/null \
+    || printf '{"rows":[],"raw_lines":0}'
+}
+
+# =============================================================================
+# --health — LEDGER-PLAN Step 3
+# =============================================================================
+if [ "$MODE" = health ]; then
+  [ -f "$ENTRIES" ] || { printf 'priest-ledger: no entries at %s — run priest-harvest --from-corpus\n' "$ENTRIES" >&2; exit 1; }
+
+  H="$(read_store "$ENTRIES" | jq -c --argjson vocab "$PHASE_VOCAB" --argjson min_n "$MIN_N" '
+    .rows as $r
+    | ($r | length) as $n
+    | ($r | map(.origin.source_label // "") ) as $labels
+    # A source_label normalises only if it IS one of the phase names. Anything
+    # else is `other` — including the round-suffixed forms the corpus is full of
+    # (`code-review-r5-blocker`, `define-critique-round2`) and the empty string.
+    # This is the normaliser honesty check §6.2 asks for, and it is deliberately
+    # strict: a prefix match would report a normalisation that never happened.
+    | ($labels | map(select(. as $l | $vocab | index($l))) | length) as $normalised
+    | { n: $n,
+        raw_lines: .raw_lines,
+        skipped_lines: (.raw_lines - $n),
+        anchor_resolution: ($r | map(select(.status == "live" or .status == "moved")) | length),
+        exact_anchors:     ($r | map(select(.anchor.confidence == "exact")) | length),
+        by_confidence:     ($r | map(.anchor.confidence // "none") | group_by(.) | map({key: .[0], n: length})),
+        duplicates:        ($r | map({ k: [.repo_key, .anchor.content_key, .tags.kind] })
+                               | group_by(.k) | map(select(length > 1)) | map(length) | add // 0),
+        drifting:          ($r | map(select(.anchor.blame_pin == "branch-head")) | length),
+        pending:           ($r | map(select(.pending_distillation == true)) | length),
+        distilled_kinds:   ($r | map(select(.tags.kind != null) | .tags.kind) | group_by(.) | map({key: .[0], n: length})),
+        servable:          ($r | map(select((.tags.consume_at // []) | length > 0)) | length),
+        normalised_phase:  $normalised,
+        other_phase:       ($n - $normalised),
+        distinct_labels:   ($labels | unique | length),
+        suppressed:        ($r | map(select(.suppressed == true)) | length),
+        retired:           ($r | map(select(.retired_reason != null)) | length),
+        repos:             ($r | map(.repo_key) | unique | length),
+        ages:              ($r | map(.first_seen) | sort) }' )"
+
+  if [ "$JSON" -eq 1 ]; then printf '%s\n' "$H"; exit 0; fi
+
+  printf 'LEDGER HEALTH — the store, not the findings\n\n'
+  printf '%s' "$H" | jq -r --argjson min_n "$MIN_N" '
+    def pct($k; $n): if $n == 0 then "n/a" else "\((($k * 100) / $n) | floor)%" end;
+    .n as $n
+    | "  ledger        : \($n) entries over \(.repos) repo key(s)",
+      (if .skipped_lines > 0
+       then "  unparseable   : \(.skipped_lines) line(s) skipped — counted, never silently dropped"
+       else empty end),
+      "",
+      "ANCHORS",
+      "  resolution    : \(.anchor_resolution)/\($n) (\(pct(.anchor_resolution; $n))) live or moved",
+      "  exact share   : \(.exact_anchors)/\($n) (\(pct(.exact_anchors; $n)))",
+      "  by confidence : \(.by_confidence | map("\(.key) \(.n)") | join(" · "))",
+      "  drifting pins : \(.drifting) — target 0; any row here re-keys its own content_key on every commit",
+      "",
+      "DUPLICATES",
+      "  same (repo_key, content_key, kind): \(.duplicates) — target 0",
+      "",
+      "DISTILLATION — what makes a row servable at all",
+      "  pending       : \(.pending)/\($n) (\(pct(.pending; $n)))",
+      "  kinds assigned: \(if (.distilled_kinds | length) == 0 then "none" else (.distilled_kinds | map("\(.key) \(.n)") | join(" · ")) end)",
+      "  SERVABLE      : \(.servable)/\($n) (\(pct(.servable; $n))) — rows with a non-empty consume_at",
+      (if .servable == 0
+       then "                  A store with 0 servable rows is not a broken store; it is an",
+            "                  undistilled one. `kind` is assigned by LEDGER-SPEC 4.1, a model",
+            "                  pass that is not built. Until it is, --serve can only report that",
+            "                  it withheld everything, which is what it does."
+       else empty end),
+      "",
+      "PHASE NORMALISATION — the normaliser honesty check",
+      "  normalised    : \(.normalised_phase)/\($n) (\(pct(.normalised_phase; $n))) of source labels are a phase name",
+      "  other         : \(.other_phase) across \(.distinct_labels) distinct label(s)",
+      "",
+      "LIFECYCLE",
+      "  suppressed    : \(.suppressed)",
+      "  retired       : \(.retired)",
+      "",
+      "AGE",
+      (if $n == 0 then "  n/a — empty store"
+       else "  oldest        : \(.ages[0])",
+            "  newest        : \(.ages[-1])",
+            "  note          : first_seen is the HARVEST time, not the age of the finding itself.",
+            "                  The 90–180 day decay curve wants origin.at; a backfill",
+            "                  stamps every row within one second, so a percentile over",
+            "                  this column would describe when the harvest ran."
+       end),
+      "",
+      "NOT MEASURED HERE",
+      "  unclaimable rate — a distillation-time figure, not derivable from the store.",
+      "                     Read it from `priest-harvest --from-corpus --dry-run`.",
+      "  whether a served finding improved an outcome — decision-level attribution",
+      "                     is unsolved and LEDGER-SPEC 6.3 forbids the causal claim."
+  '
+  exit 0
+fi
+
+# =============================================================================
+# --serve — LEDGER-SPEC §4.3
+# =============================================================================
+if [ "$MODE" = serve ]; then
+  [ -n "$FILES" ] || priest_die "--serve needs --files (the blast radius; priest cannot derive it — LEDGER-SPEC 4.3)"
+  [ -f "$ENTRIES" ] || { printf 'priest-ledger: no entries at %s — run priest-harvest --from-corpus\n' "$ENTRIES" >&2; exit 1; }
+
+  [ -n "$PHASE" ] || PHASE=plan
+  jq -e --arg p "$PHASE" --argjson v "$PHASE_VOCAB" -n '$v | index($p)' >/dev/null 2>&1 \
+    || priest_die "--phase must be one of: $(printf '%s' "$PHASE_VOCAB" | jq -r 'join(" ")')"
+
+  QUERY="$(printf '%s' "$FILES" | jq -R -c 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')"
+  [ "$(printf '%s' "$QUERY" | jq 'length')" -gt 0 ] || priest_die "--files resolved to an empty list"
+
+  # Feedback is joined in so `acted_count` can rank. The store's own
+  # `acted_count` is written by --feedback, but a ledger rebuilt from the corpus
+  # resets it, so the feedback log is the authority and the field is the cache.
+  # `value`, not `n`: from_entries reads {key, value}, and {key, n} yields a null
+  # value — so every acted_count silently read 0 and the third rank key was
+  # inert. Caught by recording one piece of feedback and watching it not appear.
+  FB="$(read_store "$FEEDBACK" | jq -c '[ .rows[] | select(.outcome == "acted") | .entry_id ]
+                                        | group_by(.) | map({key: .[0], value: length}) | from_entries')"
+
+  # The verbatim note, keyed by raw_ref.
+  #
+  # WHY SERVE IT AT ALL, given that de-contextualising it is exactly what
+  # distillation exists to do (§4.1). Because the alternative is serving `null`.
+  # An undistilled row still carries a note a reviewer wrote while looking at
+  # that file, and a human can read past "Task 8 fired" and the round references;
+  # a future *planner* is the reader §4.1 is protecting, and this output goes to a
+  # person who asked for it. So it is served, truncated, and labelled `verbatim
+  # (undistilled)` so nobody mistakes it for a claim. When distillation lands,
+  # `claim` wins and this becomes the fallback it should have always been.
+  RAW="$LEDGER/raw.jsonl"
+  RAWMAP='{}'
+  if [ -f "$RAW" ]; then
+    RAWMAP="$(read_store "$RAW" | jq -c '[ .rows[] | { key: .id, value: (.verbatim | tostring) } ] | from_entries')"
+    [ -n "$RAWMAP" ] || RAWMAP='{}'
+  fi
+
+  S="$(read_store "$ENTRIES" | jq -c \
+        --argjson files "$QUERY" --arg phase "$PHASE" --argjson cap "$CAP" --argjson fb "$FB" \
+        --argjson raw "$RAWMAP" '
+    # Does an anchor name one of the supplied files? Exact path first, then a
+    # basename match, which is what `confidence: basename` already records.
+    def hits($files):
+      . as $a
+      | ($a.path // "") as $p
+      | ($p | split("/") | last) as $base
+      | ($files | index($p)) != null
+        or ( $base != "" and ($files | map(split("/") | last) | index($base)) != null );
+
+    .rows as $r
+    | ($r | map(. + { _acted: (($fb[.id]) // 0) })) as $r
+    # Step 1-2: repo scope is enforced by repo_key equality at the caller level;
+    # with a single-repo store every row is a candidate. status must be usable.
+    | ($r | map(select(.status == "live" or .status == "moved"))) as $usable
+    | { requested: ($files | length),
+        total: ($r | length),
+        # Each exclusion is counted with its own reason. A rate over an unstated
+        # population is where a dropped row hides.
+        excl_status:     (($r | length) - ($usable | length)),
+        excl_suppressed: ($usable | map(select(.suppressed == true)) | length),
+        excl_retired:    ($usable | map(select(.retired_reason == "resolved-upstream")) | length),
+        excl_files:      ($usable | map(select((.suppressed != true) and (.retired_reason != "resolved-upstream"))
+                                        | select((.anchor | hits($files)) | not)) | length) }
+      as $counts
+    | ( $usable
+        | map(select(.suppressed != true))
+        | map(select(.retired_reason != "resolved-upstream"))
+        | map(select(.anchor | hits($files))) ) as $in_scope
+    # Step 3: the phase filter. An undistilled row has consume_at == [] and is
+    # withheld under its own reason rather than served at every phase.
+    | ($in_scope | map(select(((.tags.consume_at // []) | length) == 0))) as $undistilled
+    | ($in_scope | map(select(((.tags.consume_at // []) | length) > 0))) as $classified
+    | ($classified | map(select((.tags.consume_at | index($phase)) != null))) as $matched
+    # Parenthesised deliberately: `as` binds looser than `-`, so
+    # `($a|length) - ($b|length) as $x` parses as a subtraction of the BINDING,
+    # which is a number minus an object. That was a real defect here, caught by
+    # running it.
+    | (($classified | length) - ($matched | length)) as $wrong_phase
+    # Step 7: rank on three observed properties. Never a model score.
+    #
+    # One composite sort rather than three stable passes: the DESC fields are
+    # negated numerically, which is why `last_confirmed` is parsed to an epoch
+    # instead of compared as a string. A backfill stamps every row within one
+    # second, so the freshness key is a tie-breaker that currently ties — and a
+    # reverse-based sort would have inverted the acted ordering wholesale.
+    | ( $matched
+        | map(. + { _rank: (if .anchor.confidence == "exact" then 0
+                            elif .anchor.confidence == "basename" then 1
+                            elif .anchor.confidence == "module" then 2
+                            else 3 end) })
+        | sort_by([ ._rank,
+                    (- (((.last_confirmed // "1970-01-01T00:00:00Z") | fromdateiso8601?) // 0)),
+                    (- ._acted) ]) ) as $ranked
+    | { phase: $phase, cap: $cap, files: $files,
+        counts: $counts,
+        in_scope: ($in_scope | length),
+        undistilled: ($undistilled | length),
+        wrong_phase: $wrong_phase,
+        eligible: ($matched | length),
+        served: ($ranked[0:$cap] | map({ id, confidence: .anchor.confidence, kind: .tags.kind,
+                                          consume_at: .tags.consume_at, path: .anchor.path,
+                                          line_hint: .anchor.line_hint, claim: .claim,
+                                          verbatim: (($raw[.raw_ref] // "") | gsub("\\s+"; " ")),
+                                          raw_ref, origin: .origin.source_label,
+                                          run: .origin.run_branch, at: .origin.at,
+                                          served_count, acted: ._acted })),
+        over_cap: (if ($matched | length) > $cap then ($matched | length) - $cap else 0 end) }' )"
+
+  if [ "$JSON" -eq 1 ]; then printf '%s\n' "$S"; exit 0; fi
+
+  printf '%s' "$S" | jq -r '
+    "LEDGER SERVING — phase \(.phase), cap \(.cap)",
+    "",
+    "  scope         : \(.files | length) file(s) supplied by the caller",
+    "  store         : \(.counts.total) entries",
+    "  in scope      : \(.in_scope) match a supplied file",
+    "",
+    (if (.served | length) == 0
+     then "  SERVED        : nothing"
+     else "  SERVED        : \(.served | length)" end),
+    (.served[] |
+      "",
+      "  ── \(.id)  [\(.confidence)]  \(.kind // "kind: unassigned")",
+      "     \(.path)\(if .line_hint then ":\(.line_hint)" else "" end)",
+      (if .claim then "     \(.claim)"
+       else "     verbatim (undistilled): \(if (.verbatim | length) > 300 then (.verbatim[0:300] + " …") else .verbatim end)" end),
+      "     from \(.run) · \(.origin) · \(.at) · raw_ref \(.raw_ref)"),
+    "",
+    "WITHHELD, by reason — counted, never silently dropped",
+    "  undistilled   : \(.undistilled)   no kind, therefore no consume_at, therefore no phase to match",
+    "  wrong phase   : \(.wrong_phase)",
+    "  over cap      : \(.over_cap)",
+    "  not in files  : \(.counts.excl_files)",
+    "  suppressed    : \(.counts.excl_suppressed)",
+    "  retired       : \(.counts.excl_retired)",
+    "  unusable      : \(.counts.excl_status)",
+    "",
+    (if .undistilled > 0 and (.served | length) == 0
+     then "  Every in-scope row is undistilled, so this serving withheld all of them.",
+          "  That is the store'"'"'s state, not a bug in the query: `kind` comes from",
+          "  LEDGER-SPEC 4.1, a model pass that is not built. Serving an unclassified",
+          "  row at every phase would put a finding in front of a reader at a moment",
+          "  nobody established it was actionable.",
+          ""
+     else empty end),
+    "  Rank order: anchor confidence (exact > basename > module), then freshness,",
+    "  then prior acted count. Three observed properties; no model score.",
+    "",
+    "Reported only. Nothing was applied, and no run was touched."
+  '
+  exit 0
+fi
+
+# =============================================================================
+# --metric — LEDGER-SPEC §6.1
+# =============================================================================
+if [ "$MODE" = metric ]; then
+  M="$(read_store "$FEEDBACK" | jq -c --argjson min_n "$MIN_N" \
+        --argjson probation "$PROBATION_PCT" --argjson retire "$RETIRE_PCT" '
+    .rows as $f
+    | { n: ($f | length),
+        by_outcome: ($f | map(.outcome) | group_by(.) | map({key: .[0], n: length})),
+        # already-fixed is excluded from BOTH halves: the finding was real and has
+        # since been resolved, which retires the entry rather than counting
+        # against the source precision.
+        cells: ( $f | map(select(.outcome == "acted" or .outcome == "not-useful"))
+                    | group_by([.kind // "unassigned", .phase])
+                    | map({ kind: (.[0].kind // "unassigned"),
+                            phase: .[0].phase,
+                            acted:      (map(select(.outcome == "acted")) | length),
+                            not_useful: (map(select(.outcome == "not-useful")) | length),
+                            n: length })
+                    | map(. + { rate: (if .n >= $min_n
+                                       then ((.not_useful * 100) / .n) | floor
+                                       else null end) }) ) }' )"
+
+  if [ "$JSON" -eq 1 ]; then printf '%s\n' "$M"; exit 0; fi
+
+  printf '%s' "$M" | jq -r --argjson min_n "$MIN_N" \
+      --argjson probation "$PROBATION_PCT" --argjson retire "$RETIRE_PCT" '
+    "LEDGER PRECISION (LEDGER-SPEC 6.1) — not-useful / (acted + not-useful)",
+    "",
+    (if .n == 0
+     then "  n=0 — no feedback recorded yet. The instrument exists and its corpus is",
+          "  empty, which is reported as such and never as 0%.",
+          "",
+          "  Record one with:",
+          "    priest-ledger --feedback <entry_id> --outcome acted|not-useful|already-fixed --phase <phase>"
+     else "  rows          : \(.n)",
+          "  by outcome    : \(.by_outcome | map("\(.key) \(.n)") | join(" · "))",
+          "",
+          "  per (kind, phase) cell:",
+          (.cells[] |
+            if .rate == null
+            then "    \(.kind) / \(.phase): n=\(.n) — no rate below n=\($min_n) (R8)"
+            else "    \(.kind) / \(.phase): \(.rate)% not-useful  (n=\(.n))\(if .rate >= $retire then "  RETIRE" elif .rate >= $probation then "  PROBATION" else "" end)" end)
+     end),
+    "",
+    "  Thresholds \($probation)% probation / \($retire)% retire are Tricorder'"'"'s, calibrated on",
+    "  Google'"'"'s volume and not ours. `already-fixed` is excluded from both halves."
+  '
+  exit 0
+fi
+
+# =============================================================================
+# --feedback — LEDGER-SPEC §2.3. The one write.
+# =============================================================================
+if [ "$MODE" = feedback ]; then
+  case "$OUTCOME" in
+    acted|not-useful|already-fixed) ;;
+    "") priest_die "--feedback needs --outcome acted|not-useful|already-fixed" ;;
+    *)
+      printf 'priest-ledger: refusing to record the outcome "%s".\n' "$OUTCOME" >&2
+      printf '  The vocabulary is closed: acted | not-useful | already-fixed.\n' >&2
+      printf '  `already-fixed` is deliberately distinct from `not-useful` — it means the\n' >&2
+      printf '  finding was real and has since been resolved, which retires the entry\n' >&2
+      printf '  rather than counting against the source precision (LEDGER-SPEC 6.1).\n' >&2
+      exit 1 ;;
+  esac
+
+  # phase is REQUIRED: the primary metric is per (kind, phase) cell and cannot be
+  # computed without it. A row missing it would be unscoreable, and an
+  # unscoreable row in the only irreplaceable file is a row that cost a human's
+  # judgement and bought nothing.
+  [ -n "$PHASE" ] || priest_die "--feedback needs --phase (the metric is per (kind, phase) cell — LEDGER-SPEC 6.1)"
+  jq -e --arg p "$PHASE" --argjson v "$PHASE_VOCAB" -n '$v | index($p)' >/dev/null 2>&1 \
+    || priest_die "--phase must be one of: $(printf '%s' "$PHASE_VOCAB" | jq -r 'join(" ")')"
+
+  [ -f "$ENTRIES" ] || { printf 'priest-ledger: no entries at %s\n' "$ENTRIES" >&2; exit 1; }
+
+  ROW="$(jq -c --arg id "$ENTRY_ID" 'select(.id == $id)' "$ENTRIES" 2>/dev/null | head -1)"
+  [ -n "$ROW" ] || priest_die "no entry with id $ENTRY_ID in $ENTRIES"
+
+  # `kind` is copied onto the feedback row at the moment the judgement is made.
+  # The entry's kind can change later (distillation, a table_version bump), and a
+  # cell computed from today's kind against a judgement formed against a
+  # different one would attribute the outcome to the wrong cell. Same reason the
+  # retrospective freezes its round counts.
+  KIND="$(printf '%s' "$ROW" | jq -r '.tags.kind // ""')"
+  [ -n "$RUN" ] || RUN="$(printf '%s' "$ROW" | jq -r '.origin.run_branch // ""')"
+  NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  NEW="$(jq -n -c --arg at "$NOW" --arg id "$ENTRY_ID" --arg run "$RUN" \
+            --arg phase "$PHASE" --arg outcome "$OUTCOME" --arg note "$NOTE" --arg kind "$KIND" '
+    { schema: 1, at: $at, entry_id: $id,
+      run_branch: (if $run == "" then null else $run end),
+      phase: $phase, outcome: $outcome,
+      kind: (if $kind == "" then null else $kind end),
+      note: (if $note == "" then null else $note end) }')"
+
+  if [ "$DRY" -eq 1 ]; then
+    printf 'dry run — would append to %s:\n%s\n' "$FEEDBACK" "$NEW"
+    exit 0
+  fi
+
+  printf '%s\n' "$NEW" >> "$FEEDBACK" || priest_die "cannot append to $FEEDBACK"
+
+  printf 'recorded %s → %s (phase %s)\n' "$ENTRY_ID" "$OUTCOME" "$PHASE"
+  printf '  store : %s\n' "$FEEDBACK"
+  if [ -z "$KIND" ]; then
+    printf '  kind  : unassigned — this entry is undistilled, so the row lands in the\n'
+    printf '          `unassigned` cell rather than a (kind, phase) one. It still counts.\n'
+  else
+    printf '  kind  : %s\n' "$KIND"
+  fi
+  printf '  read  : priest-ledger --metric\n'
+  exit 0
+fi
+
+priest_die "unreachable: mode $MODE"

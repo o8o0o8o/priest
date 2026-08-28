@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/ledger-feedback.schema.json",
+  "title": "priest ledger feedback.jsonl row",
+  "description": "One row per judgement a human made about one served ledger entry. Pinned because this is the ONLY file in the ledger that cannot be regenerated (LEDGER-SPEC §1.1): entries and raw records rebuild from the corpus, but a human's judgement that an item was useless exists nowhere else. It is also the corpus the primary metric is computed over (§6.1), so a shape change mid-corpus would produce a rate that is an artifact of the schema rather than of the store.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "at", "entry_id", "phase", "outcome"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Row schema version. Bump on any breaking shape change and never reshape rows in place."
+    },
+    "at": { "type": "string", "format": "date-time" },
+    "entry_id": {
+      "type": "string",
+      "description": "The `id` of the entry this judgement is about. Refused at the boundary if no such entry exists, because a judgement about nothing is unscoreable and this file is the one that cannot be rebuilt."
+    },
+    "run_branch": {
+      "type": ["string", "null"],
+      "description": "The run the ENTRY came from, defaulted from the entry's own origin. Not the run that received the serving — priest is handed the scope and does not always know the consumer (§4.3)."
+    },
+    "phase": {
+      "type": "string",
+      "description": "REQUIRED. The primary metric is per (kind, phase) cell (§6.1) and cannot be computed without it, so a row missing it would cost a human's judgement and buy nothing. Validated against the adapter's declared `phase_vocabulary`, never against a copy of it kept here."
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["acted", "not-useful", "already-fixed"],
+      "description": "Closed vocabulary, refused rather than stored when out of range — the same reason the G7 verdict vocabulary is closed: a tally over free text counts spellings. `already-fixed` is deliberately distinct from `not-useful`: it means the finding was real and has since been resolved, which should retire the entry rather than count against the source's precision, so §6.1 excludes it from BOTH halves of the rate."
+    },
+    "kind": {
+      "type": ["string", "null"],
+      "description": "The entry's `tags.kind` COPIED at the moment the judgement was made, and deliberately not read back from the entry at metric time. An entry's kind can change later — distillation assigns it, a `table_version` bump can re-derive it — and a cell computed from today's kind against a judgement formed against a different one attributes the outcome to the wrong cell. Same reason the retrospective freezes its round counts rather than re-reading them. `null` when the entry was still undistilled, which lands the row in the `unassigned` cell rather than dropping it."
+    },
+    "note": {
+      "type": ["string", "null"],
+      "description": "Free text from the human. Kept, like every other human reason in this repo: it is the only record of WHY something was useless, which is the signal the not-useful rate cannot carry on its own."
+    }
+  }
+}
