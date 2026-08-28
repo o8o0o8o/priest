@@ -234,10 +234,23 @@ phase="$(jq -r '.phase // ""' "$STATE" 2>/dev/null || printf '')"
 # would make each run look like it came from a different repository and the
 # grouping in --stats and priest-send would silently fragment. --git-common-dir
 # resolves to the main clone's .git from inside any of its worktrees.
-if [ -z "$TARGET_REPO" ]; then
-  common="$(priest_git -C "$(dirname "$STATE")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
-  [ -n "$common" ] && TARGET_REPO="$(cd "$common/.." && pwd)"
+# NORMALISE, never store verbatim — including a --repo the caller passed. The
+# reasoning above is exactly why: it is about the repo's IDENTITY, so it cannot
+# depend on which string a caller happened to type. `--repo .claude/worktrees/x`
+# and `--repo /abs/path/to/clone` name one clone and must produce one value.
+#
+# Measured: priest-analyze derives the same identity itself (priest-analyze:122)
+# and joins the two ledgers on it. A row stored verbatim as a relative worktree
+# path therefore matched nothing, and the capture reading (H0) reported a
+# decision that HAD been logged as `LOST to calibration` — the precise R33
+# failure that reading exists to detect, manufactured by the reading itself.
+_probe="${TARGET_REPO:-$(dirname "$STATE")}"
+common="$(priest_git -C "$_probe" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+if [ -n "$common" ]; then
+  TARGET_REPO="$(cd "$common/.." && pwd)"
 fi
+# A --repo that names no git checkout keeps the caller's own value rather than
+# being blanked: a wrong-looking identity is recoverable, a missing one is not.
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 row="$(printf '%s' "$cls" | jq -c \

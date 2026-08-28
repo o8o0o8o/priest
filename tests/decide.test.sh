@@ -170,5 +170,45 @@ unlisted="$(jq -r --slurpfile s "$SCHEMA" 'keys[] | select(. as $k | ($s[0].prop
 [ -z "$unlisted" ] && ok "every key it writes is listed in the schema" \
   || bad "every key it writes is listed in the schema — unlisted: $unlisted"
 
+echo
+echo "== the repo identity a row is stored under =="
+
+# The two ledgers are joined on (repo, run, surface), and priest-analyze derives
+# `repo` itself from --git-common-dir (priest-analyze:122). So priest-decide must
+# derive the SAME identity rather than storing whatever --repo string it was
+# handed — otherwise a row logged from inside a worktree matches nothing, and the
+# capture reading (H0) reports a decision that WAS logged as `LOST to
+# calibration`: the exact R33 failure that reading exists to detect, produced by
+# the reading itself. Every crusher run lives in a worktree, so this is the
+# common path, not an edge case.
+CLONE="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
+
+# a) an absolute worktree path, b) a relative path, c) the clone root itself —
+# three spellings of one clone, which must produce one stored value.
+WT="$(git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print $2}' | sed -n 2p)"
+for spelling in "${WT:-$REPO}" "." "$CLONE"; do
+  rm -f "$LOG"
+  ( cd "$REPO" && PRIEST_LOG="$LOG" bash "$DECIDE" --state "$TMP/mergegate.json" \
+      --log "$LOG" --repo "$spelling" --verdict reject >/dev/null 2>&1 )
+  got="$(jq -r '.repo // ""' "$LOG" 2>/dev/null | tail -1)"
+  if [ "$got" = "$CLONE" ]; then
+    ok "--repo '$spelling' is stored as the clone root"
+  else
+    bad "--repo '$spelling' stored '$got', not the clone root '$CLONE' — the capture join will miss it"
+  fi
+done
+
+# A --repo naming no git checkout keeps the caller's value rather than being
+# blanked: a wrong-looking identity is recoverable from the row, a missing one
+# is not, and dropping it would silently move the row into the has-no-repo
+# bucket that priest-analyze matches to every run on the branch name alone.
+rm -f "$LOG"
+( cd "$REPO" && PRIEST_LOG="$LOG" bash "$DECIDE" --state "$TMP/mergegate.json" \
+    --log "$LOG" --repo "/nonexistent/not-a-checkout" --verdict reject >/dev/null 2>&1 )
+got="$(jq -r '.repo // ""' "$LOG" 2>/dev/null | tail -1)"
+[ "$got" = "/nonexistent/not-a-checkout" ] \
+  && ok "a --repo that is not a checkout keeps the caller's value rather than being blanked" \
+  || bad "a non-checkout --repo became '$got' — an absent identity is worse than an odd one"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
