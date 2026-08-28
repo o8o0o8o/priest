@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
-# priest-sustain — resume an interrupted run at its last successful gate
+# priest-sustain — print the commands that would resume an interrupted run.
 #
-# Resumes a run by invoking the plugin's own resume mechanism. The run picks up
-# where it left off: same STATE.json, same gate context, no restart.
+# IT DOES NOT RESUME ANYTHING, and the header used to say it did.
+#
+# The old header claimed it resumed the run by invoking the plugin's own resume
+# mechanism, and that the run picked up where it left off. This file has never
+# done that. What it does is locate the run, check that the run is resumable and
+# that you are on its branch, and then PRINT the two commands you would type.
+# `--directive` echoes your text to stderr; nothing carries it into the run.
+#
+# That gap is worth stating rather than quietly fixing, because the honest
+# version is the correct one: priest does not control the run. Resuming means a
+# human entering the worktree and starting the workflow, and a command that
+# claimed to do it for you would be claiming an authority priest deliberately
+# does not have. The command is a locator and a reminder.
 #
 # Usage:
-#   priest-sustain <run-id>                     resume by branch name
-#   priest-sustain --worktree <path>            resume the run in this worktree
-#   priest-sustain --directive <text>           pass a directive to the resumed run
-#   priest-sustain --dry-run                    show what would resume, don't do it
+#   priest-sustain <run-id>                     locate the run by branch name
+#   priest-sustain --worktree <path>            locate the run in this worktree
+#   priest-sustain --directive <text>           echo a directive for you to carry in
+#   priest-sustain --dry-run                    stop before the branch check
 #
 # The run must exist and be in a paused state (expected_next_action != null).
 # Exit: 0 on success, 1 if run not found or invalid, 2 if run is not paused.
@@ -140,9 +151,12 @@ if [ "$CURRENT_BRANCH" != "$RUN_ID" ]; then
   priest_die "Branch mismatch: expected $RUN_ID, got $CURRENT_BRANCH"
 fi
 
-# Record the resume in a decision row (optional, for audit trail)
-RESUME_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
-REPO_STORE="$(priest_setting repo_store .priest)"
+# There used to be two assignments here — RESUME_AT and REPO_STORE — under a
+# comment reading "Record the resume in a decision row (optional, for audit
+# trail)". Nothing read either one, and no row was ever written. Removed rather
+# than wired up: a resume is not a decision priest made in a human's place, so it
+# has no business in decisions.jsonl (R49), and priest does not perform the
+# resume, so there is no operator action to record either.
 
 # Report resumption directive if provided
 if [ -n "$DIRECTIVE" ]; then

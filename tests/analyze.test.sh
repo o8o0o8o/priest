@@ -623,5 +623,90 @@ case "$out" in
   *) bad "guard: a missing def was not reported by the guard — got: ${out:-<nothing at all>}" ;;
 esac
 
+# --- the acting caps ------------------------------------------------------
+#
+# `answer` is the only outcome where priest ACTS rather than asks, and the two
+# caps are the entire bound on it. They were prose in skills/priest/SKILL.md 2c
+# and docs/FLOW.md Step 7 with no counter, no store and no test behind them, so a
+# resumed session started counting from zero and nothing noticed. These
+# assertions are the "something other than prose" that was missing.
+CAPTMP="$TMP/caps"; mkdir -p "$CAPTMP"
+mk "fix/caps" '{
+  "branch":"fix/caps","phase":"done","title":"cap fixture","effort":{"tier":"light"},
+  "expected_next_action":null,
+  "estimate":{"tokens_output":null,"duration_min":null},
+  "actuals":{"tokens_output":null,"duration_min":null},
+  "assumptions":[],"followups":[],"requirements":[],
+  "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
+
+# The row's `repo` must be the clone id the reader RESOLVES, not the path this
+# script happens to hold. priest-analyze derives it by cd'ing to the git common
+# dir's parent, which canonicalises symlinks — and on macOS `mktemp -d` hands
+# back /var/... while the resolved form is /private/var/... So a fixture written
+# with the raw $CLONE names a different clone, every row is filtered out by the
+# clone predicate, and the assertions fail while the code is correct. Cost an
+# hour once; canonicalise here.
+CLONE_ID="$(cd "$CLONE" && pwd -P)"
+caprow() { printf '{"schema":1,"at":"2026-01-0%sT00:00:00Z","repo":"%s","run":"fix/caps","state_sig":"cs%s","surface":"%s","outcome":"%s","mode":"act","verdict":"approve","snapshot":null,"human":null}\n' "$1" "$CLONE_ID" "$1" "$2" "$3"; }
+
+capout() {  # $1 = how many crash rows, answered
+  # Split, not one `local`: bash expands every word of a `local` before binding
+  # any of them, so `local n="$1" log="…$n…"` reads the OUTER n — unset here, so
+  # `set -u` kills the function and every assertion below it fails as "missing".
+  local n="$1"
+  local i=1
+  local log="$CAPTMP/log-$n.jsonl"
+  : > "$log"
+  while [ "$i" -le "$n" ]; do caprow "$i" crash answer >> "$log"; i=$((i+1)); done
+  PRIEST_LOG="$log" "$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/caps 2>&1
+}
+
+OUT="$(capout 0)"
+has "ACTING CAPS"        "$OUT" "caps: the section is present on a run that spent none"
+has "crash : 0/2"        "$OUT" "caps: a surface at zero PRINTS — 'answered none' and 'never asked' are different states"
+has "loop-budget-ack : 0/1" "$OUT" "caps: every capped surface is listed, not only the ones that fired"
+
+OUT="$(capout 2)"
+has "crash : 2/2"        "$OUT" "caps: a run exactly at its cap reads as at its cap"
+hasnt "EXCEEDED"         "$OUT" "caps: at the cap is NOT a breach"
+
+OUT="$(capout 3)"
+has "crash : 3/2"        "$OUT" "caps: a run past its cap shows the real count, not a clamped one"
+has "EXCEEDED"           "$OUT" "caps: and a breach is MARKED, not merely printed for a reader to notice"
+
+# Only `answer` spends a cap: an escalated crash asked a human.
+printf '%s' "$(caprow 1 crash escalate)" > "$CAPTMP/esc.jsonl"
+OUT="$(PRIEST_LOG="$CAPTMP/esc.jsonl" "$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/caps 2>&1)"
+has "crash : 0/2" "$OUT" "caps: an ESCALATED crash spends no cap — it asked rather than decided"
+
+# --- the caps are declared ONCE, and the prose agrees with the declaration ---
+#
+# The drift this prevents: the reading and the two documents each holding their
+# own copy of the same number, which is how "at most twice" becomes three
+# different claims. The declaration in lib/ is the authority; both prose sites
+# are checked against it.
+CAP_CRASH="$(bash -c '. "'"$REPO"'/lib/priest-lib.sh"; priest_surface_cap crash')"
+CAP_LB="$(bash -c '. "'"$REPO"'/lib/priest-lib.sh"; priest_surface_cap loop-budget-ack')"
+[ "$CAP_CRASH" = "2" ] && ok "caps: crash resolves from the single declaration ($CAP_CRASH)" \
+                       || bad "caps: crash cap is '$CAP_CRASH', expected 2"
+[ "$CAP_LB" = "1" ] && ok "caps: loop-budget-ack resolves from the single declaration ($CAP_LB)" \
+                    || bad "caps: loop-budget-ack cap is '$CAP_LB', expected 1"
+
+# The prose. Spelled with markdown emphasis in one file and CAPITALS in the
+# other, which is exactly why a literal grep for "at most twice" returned nothing
+# in both and was mistaken for "the caps are unimplemented". Match the number
+# near the surface name instead, case-insensitively, and self-check the
+# extraction before trusting the comparison.
+for f in "$REPO/skills/priest/SKILL.md" "$REPO/docs/FLOW.md"; do
+  ctx="$(grep -io 'crash.\{0,60\}' "$f" | grep -i 'resume' | head -1)"
+  if [ -z "$ctx" ]; then
+    bad "caps: found no crash-resume sentence in $(basename "$f") — the extraction stopped matching, so the comparison below would be vacuous"
+  elif grep -qiE "(twice|[^0-9]${CAP_CRASH}[^0-9])" <<<"$ctx"; then
+    ok "caps: $(basename "$f") states the crash cap consistently with lib/ ($CAP_CRASH)"
+  else
+    bad "caps: $(basename "$f") states a crash cap that disagrees with lib/'s $CAP_CRASH — got: $ctx"
+  fi
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

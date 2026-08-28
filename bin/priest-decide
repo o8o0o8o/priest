@@ -58,7 +58,7 @@ priest_trap_errors "$@"
 priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
-LOG="$(priest_setting log "$REPO_ROOT/decisions.jsonl")"
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 ADAPTER="$(priest_setting adapter crusher)"
 STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
@@ -193,8 +193,21 @@ if [ -n "$SNAPSHOT" ]; then
     ext="${SNAPSHOT##*.}"; case "$ext" in "$SNAPSHOT"|*/*) ext="txt" ;; esac
     SNAP_REL="snapshots/$sig.$ext"
     if [ "$DRY" -eq 0 ]; then
-      mkdir -p "$REPO_ROOT/snapshots" || priest_die "cannot create $REPO_ROOT/snapshots"
-      cp "$SNAPSHOT" "$REPO_ROOT/$SNAP_REL" || priest_die "cannot copy snapshot"
+      # BESIDE THE LEDGER, not beside the code. `snapshot` is stored as a path
+      # RELATIVE to the ledger, so the row and the file it names have to sit in
+      # one directory or the reference is dangling.
+      #
+      # This used to resolve from priest_repo_root(), and the failure it caused
+      # is subtle enough to be worth recording: a dispatcher working around the
+      # split by exporting PRIEST_LOG moved the ROW to the shared ledger and left
+      # the SNAPSHOT behind under its own checkout, because the two followed
+      # different variables. The result is a row that looks perfectly labelable
+      # in `--list` (it carries a snapshot path) and cannot be labelled blind,
+      # because the file is not where the row says. Observed on the run that
+      # made this change.
+      SNAP_ROOT="$(dirname "$LOG")"
+      mkdir -p "$SNAP_ROOT/snapshots" || priest_die "cannot create $SNAP_ROOT/snapshots"
+      cp "$SNAPSHOT" "$SNAP_ROOT/$SNAP_REL" || priest_die "cannot copy snapshot"
     fi
   else
     printf 'priest-decide: no snapshot file at %s — recording the row without one.\n' "$SNAPSHOT" >&2
@@ -222,7 +235,7 @@ phase="$(jq -r '.phase // ""' "$STATE" 2>/dev/null || printf '')"
 # grouping in --stats and priest-send would silently fragment. --git-common-dir
 # resolves to the main clone's .git from inside any of its worktrees.
 if [ -z "$TARGET_REPO" ]; then
-  common="$(git -C "$(dirname "$STATE")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
+  common="$(priest_git -C "$(dirname "$STATE")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
   [ -n "$common" ] && TARGET_REPO="$(cd "$common/.." && pwd)"
 fi
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

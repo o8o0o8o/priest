@@ -55,11 +55,11 @@ refuses to write into it rather than destroying what you meant to type.
 |---|---|---|---|
 | `plugin_root` | _free-form_ | _(unset)_ | Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
 | `adapter` | _free-form_ | `crusher` | Which `adapters/<name>/` every command reads — the classifier, the detectors, the issue feed, the void-floor reading, and the name stamped on a run envelope. |
-| `log` | _free-form_ | `(repo)/decisions.jsonl` | The decisions ledger. |
-| `retro_log` | _free-form_ | `(repo)/retro.jsonl` | The 2i retrospective store. |
-| `final_review_log` | _free-form_ | `(repo)/final-review.jsonl` | The G7 final-review verdict store. |
+| `log` | _free-form_ | `(claude)/priest/decisions.jsonl` | The decisions ledger. One per **machine**, not per checkout — see below. |
+| `retro_log` | _free-form_ | `(claude)/priest/retro.jsonl` | The 2i retrospective store. Machine-wide, same reason. |
+| `final_review_log` | _free-form_ | `(claude)/priest/final-review.jsonl` | The G7 final-review verdict store. Machine-wide, same reason. |
 | `corpus` | _free-form_ | `(claude)/priest/corpus` | The frozen run corpus the readings are computed over. |
-| `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to. NOT the corpus — a separate concept that used to share its name. |
+| `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
 | `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
 | `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `(root)/.claude/sources-manifest.json` | The source-routing manifest. |
@@ -80,8 +80,30 @@ refuses to write into it rather than destroying what you meant to type.
 | `apply_suggestions` | never,ask,per-run | `ask` | Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing. |
 
 `(claude)` is `$CLAUDE_CONFIG_DIR`, defaulting to `~/.claude`. `(root)` is the
-priest install root. `(repo)` is the clone being dispatched for, and is the one
-placeholder resolved at the call site rather than by `priest-config`.
+priest install root. Both are expanded by `priest-config`, so `show` and `get`
+print real paths rather than the shape of a path.
+
+There used to be a third placeholder, **`(repo)`**, carried by the three ledger
+keys and documented here as *"the clone being dispatched for"*. **It never meant
+that.** Every call site resolved it through `priest_repo_root()` — priest's own
+checkout — so the documented meaning and the implemented one had disagreed for as
+long as both existed, and the sentence sent readers looking for their decisions in
+the repository being supervised.
+
+The three ledgers are now **machine-wide**, which is the property that was
+actually wanted. priest is normally checked out several times on one machine (an
+install under `~/.claude`, a dev clone, a linked worktree per dispatched run), so
+a per-checkout ledger is several ledgers: measured before the change, 25 decisions
+over 10 surface classes in one and 7 over 5 in another, with zero rows in common,
+while `priest-shadow --stats` — which answers ROADMAP Step 1's exit question —
+read whichever one it was launched from. `bin/priest-migrate-stores` gathers what
+the old locations left behind, and `priest-config show` names any it finds.
+
+**`repo_store` is deliberately not part of that.** It holds operator actions
+against runs in one repository and carries that repository's branch names, which
+is not calibration data and must not pool across projects. It stays relative — its
+fix was to anchor it to the clone the *run* lives in rather than to whatever
+directory the operator happened to be standing in.
 
 ### The two with no default, on purpose
 

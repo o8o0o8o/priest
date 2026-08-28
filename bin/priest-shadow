@@ -54,8 +54,15 @@ priest_trap_errors "$@"
 
 REPO="$(priest_repo_root)"
 ADAPTER="$(priest_setting adapter crusher)"
+# The classifier ships WITH the code, so it stays on the code root.
 CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
-LOG="$REPO/decisions.jsonl"
+# The ledger does not. This read `$REPO/decisions.jsonl` and consulted the `log`
+# setting nowhere, so `PRIEST_LOG` — honoured by priest-decide and priest-send —
+# did nothing here: `PRIEST_LOG=<the shared ledger> priest-shadow --stats`
+# printed the local path and `no rows yet`. `--stats` is what ROADMAP Step 1's
+# exit criterion is read from, so the one command that answers "are we there yet"
+# was answering it over whichever checkout it was launched from.
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 DRY=0; EMIT=0; STATS=0
 # How quiet an `auto-continue` run must be before it reads as crashed rather than
 # in flight. 10 minutes: crusher phases legitimately run long between state

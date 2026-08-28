@@ -433,6 +433,273 @@ test_unknown_op_is_refused() {
   [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q "unknown op"
 }
 
+# --- the vocabulary lives in ONE place, and the writer honours all of it ------
+#
+# The schema's own description says: "Add a value here, to the writer, and to
+# tests/lifecycle-skills.test.sh in the same commit." These two tests are the
+# third of those three, and they are written to fail if either of the other two
+# is skipped — the enum is read FROM the schema and every value in it is
+# exercised against the writer, so a value added to the schema alone is caught.
+test_every_schema_op_is_accepted_by_the_writer() {
+  local ops op rc bad=0
+  ops="$(jq -r '.properties.op.enum[]' "$OPERATIONS_SCHEMA")"
+  [ -n "$ops" ] || return 1   # self-check: an empty enum would pass vacuously
+  mkfixture
+  for op in $ops; do
+    ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null bash -c '
+        . "'"$REPO_ROOT"'/lib/priest-lib.sh"
+        priest_record_operation "fix/demo" "'"$op"'" "vocabulary check" "" "'"$FIXTURE"'"' ) >/dev/null 2>&1
+    rc=$?
+    [ "$rc" -eq 0 ] || bad=1
+  done
+  local n
+  n="$(grep -c . "$FIXTURE/.priest/operations.jsonl" 2>/dev/null || echo 0)"
+  local want
+  want="$(printf '%s\n' "$ops" | grep -c .)"
+  rmfixture
+  [ "$bad" -eq 0 ] && [ "$n" = "$want" ]
+}
+
+# The two suggestion ops specifically, because they are the ones Step 12d writes
+# and 12d is the step that used to leave no trace at all.
+test_suggestion_ops_are_in_the_vocabulary() {
+  jq -e '.properties.op.enum | index("suggestion-offered")' "$OPERATIONS_SCHEMA" >/dev/null \
+    && jq -e '.properties.op.enum | index("suggestion-applied")' "$OPERATIONS_SCHEMA" >/dev/null
+}
+
+# bin/priest-op is the entry point Phase 3 uses. It must refuse an
+# out-of-vocabulary op WITHOUT writing, or the closed vocabulary is decorative.
+test_priest_op_refuses_out_of_vocabulary() {
+  mkfixture
+  local rc n
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$REPO_ROOT/bin/priest-op" \
+      --repo "$FIXTURE" --run fix/demo --op not-a-real-op --reason x ) >/dev/null 2>&1
+  rc=$?
+  n="$(grep -c . "$FIXTURE/.priest/operations.jsonl" 2>/dev/null || echo 0)"
+  rmfixture
+  [ "$rc" -ne 0 ] && [ "$n" = "0" ]
+}
+
+# And it must refuse a row with no reason — same rule as priest-retro refusing a
+# row with no cause (R41): an action recorded with no stated why cannot be
+# reviewed later, and the why is the half that decays first.
+test_priest_op_requires_a_reason() {
+  mkfixture
+  local rc n
+  ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$REPO_ROOT/bin/priest-op" \
+      --repo "$FIXTURE" --run fix/demo --op suggestion-offered ) >/dev/null 2>&1
+  rc=$?
+  n="$(grep -c . "$FIXTURE/.priest/operations.jsonl" 2>/dev/null || echo 0)"
+  rmfixture
+  [ "$rc" -ne 0 ] && [ "$n" = "0" ]
+}
+
+# A HINT THAT DOES NOT RESOLVE MUST STOP THE WRITE, NOT REDIRECT IT.
+#
+# `priest_run_repo_root` used to rewrite an unresolvable hint to $PWD, and the
+# "an explicit hint outranks CWD" branch then re-tested the REWRITTEN value — so
+# `priest-op --repo /does/not/exist` reported "the directory you named: <your
+# CWD>" and filed the row in whatever repository the operator was standing in.
+# Silent misattribution into another project's audit trail: the exact defect
+# class the repo_store anchoring exists to remove, reintroduced by its own fix.
+# Found by the Phase-4 review, which reproduced it live.
+test_unresolvable_hint_refuses_rather_than_falling_back() {
+  mkfixture
+  local rc n elsewhere
+  elsewhere="$(mktemp -d)"
+  ( cd "$elsewhere" && PRIEST_CONFIG=/dev/null "$REPO_ROOT/bin/priest-op" \
+      --repo /definitely/does/not/exist/anywhere \
+      --run fix/demo --op withhold --reason 'typo repro' ) >/dev/null 2>&1
+  rc=$?
+  n=0; [ -d "$elsewhere/.priest" ] && n=1
+  rm -rf "$elsewhere"
+  rmfixture
+  # Non-zero exit AND nothing written anywhere near the CWD.
+  [ "$rc" -ne 0 ] && [ "$n" = "0" ]
+}
+
+# The same at the library level, so the guarantee does not depend on one
+# command's argument parsing.
+# A CLONE WHOSE OWN ROOT IS NAMED `.crusher` must resolve to itself.
+#
+# The `.crusher` strip exists to turn a state path
+# (`<repo>/.crusher/<branch>/STATE.json`) into `<repo>`. A bare trailing
+# `/.crusher` was stripped too, so a clone literally named `.crusher` had its
+# PARENT returned — filing operations.jsonl one level up, possibly into an
+# unrelated sibling directory. The heuristic meant to prevent misattribution
+# caused it. Found by Gate B; no fixture had ever used that directory name.
+test_clone_named_dot_crusher_resolves_to_itself() {
+  local base got
+  base="$(mktemp -d)"
+  mkdir -p "$base/outer/.crusher"
+  # A REAL clone, `git init`ed. The first version of this test did not, so it
+  # only ever exercised the not-a-clone fallback and proved nothing about the
+  # git branch — which is the branch that actually resolves this in production.
+  # Gate B pointed that out and closed the gap by hand; closing it here means the
+  # suite holds it.
+  git -C "$base/outer/.crusher" init -q
+  got="$( cd "$REPO_ROOT" && bash -c '
+    . lib/priest-lib.sh
+    priest_run_repo_root "'"$base"'/outer/.crusher"' )"
+  rm -rf "$base"
+  # Must be the clone itself, not its parent.
+  case "$got" in
+    */outer/.crusher) return 0 ;;
+    *) printf '    resolved to %s, expected .../outer/.crusher\n' "$got" >&2; return 1 ;;
+  esac
+}
+
+# The nastier shape Gate B found on its second pass: a clone named `.crusher`
+# that ALSO has a run dispatched from it, so the state path carries two
+# `/.crusher/` components. No choice of `%%` (cut at the first) or `%` (cut at
+# the last) is right for both this and a branch named `.crusher` — which is why
+# git is now asked before any string surgery happens at all.
+test_dot_crusher_clone_with_a_run_in_it() {
+  local base got
+  base="$(mktemp -d)"
+  mkdir -p "$base/outer/.crusher/.crusher/fix/demo"
+  git -C "$base/outer/.crusher" init -q
+  printf '{}\n' > "$base/outer/.crusher/.crusher/fix/demo/STATE.json"
+  got="$( cd "$REPO_ROOT" && bash -c '
+    . lib/priest-lib.sh
+    priest_run_repo_root "'"$base"'/outer/.crusher/.crusher/fix/demo/STATE.json"' )"
+  rm -rf "$base"
+  case "$got" in
+    */outer/.crusher) return 0 ;;
+    *) printf '    resolved to %s, expected .../outer/.crusher\n' "$got" >&2; return 1 ;;
+  esac
+}
+
+# A NESTED GIT REPO INSIDE A RUN'S HISTORY FOLDER must not capture the answer.
+#
+# The fix for the case above asked git before stripping `/.crusher/`, and that
+# was wrong whenever something inside `.crusher/<branch>/` is itself a repo — a
+# scratch clone under `recon/` is exactly the kind of thing that ends up there.
+# git answered with the nested repo and the operator log would have landed in an
+# unrelated project. Found by Gate B pass 3, self-inflicted by the pass-2 fix.
+# The resolution now strips at the LAST `/.crusher/` first, so the run's own
+# clone wins.
+test_nested_repo_under_crusher_does_not_capture() {
+  local base got
+  base="$(mktemp -d)"
+  mkdir -p "$base/outer/.crusher/fix-demo/recon/scratch-clone/subdir"
+  git -C "$base/outer" init -q
+  git -C "$base/outer/.crusher/fix-demo/recon/scratch-clone" init -q
+  got="$( cd "$REPO_ROOT" && bash -c '
+    . lib/priest-lib.sh
+    priest_run_repo_root "'"$base"'/outer/.crusher/fix-demo/recon/scratch-clone/subdir"' )"
+  rm -rf "$base"
+  case "$got" in
+    */outer) return 0 ;;
+    *) printf '    resolved to %s, expected .../outer (a nested repo captured it)\n' "$got" >&2; return 1 ;;
+  esac
+}
+
+# AN INHERITED GIT_DIR MUST NOT OVERRIDE THE HINT.
+#
+# git's precedence puts $GIT_DIR / $GIT_WORK_TREE above `-C`, so an inherited
+# GIT_DIR silently redirected every resolution — an explicit, already-validated
+# --repo discarded without warning, the row filed in whatever repo the
+# environment named, and reported with the same "the clone at" label a correct
+# answer uses. Neither the run's clone nor the CWD: a third place.
+#
+# Found by Gate B pass 4, present since the function was written, and missed by
+# four rounds of argument about the string surgery — all of which assumed
+# `git -C <path>` reflects <path>.
+test_inherited_git_dir_does_not_override_the_hint() {
+  local base got
+  base="$(mktemp -d)"
+  mkdir -p "$base/target" "$base/elsewhere"
+  git -C "$base/target" init -q
+  git -C "$base/elsewhere" init -q
+  got="$( cd "$REPO_ROOT" && GIT_DIR="$base/elsewhere/.git" GIT_WORK_TREE="$base/elsewhere" \
+    bash -c '. lib/priest-lib.sh; priest_run_repo_root "'"$base"'/target"' )"
+  rm -rf "$base"
+  case "$got" in
+    */target) return 0 ;;
+    *) printf '    resolved to %s, expected .../target (GIT_DIR captured it)\n' "$got" >&2; return 1 ;;
+  esac
+}
+
+# End to end through the command, since that is where it was reproduced: an
+# explicit --repo must win over the environment.
+test_priest_op_ignores_an_inherited_git_dir() {
+  local base n_target n_elsewhere
+  base="$(mktemp -d)"
+  mkdir -p "$base/target" "$base/elsewhere"
+  git -C "$base/target" init -q
+  git -C "$base/elsewhere" init -q
+  ( cd "$base" && PRIEST_CONFIG=/dev/null \
+      GIT_DIR="$base/elsewhere/.git" GIT_WORK_TREE="$base/elsewhere" \
+      "$REPO_ROOT/bin/priest-op" --repo "$base/target" --run fix/demo \
+        --op suggestion-offered --reason 'env capture check' ) >/dev/null 2>&1
+  n_target=0;    [ -f "$base/target/.priest/operations.jsonl" ] && n_target=1
+  n_elsewhere=0; [ -f "$base/elsewhere/.priest/operations.jsonl" ] && n_elsewhere=1
+  rm -rf "$base"
+  [ "$n_target" = "1" ] && [ "$n_elsewhere" = "0" ]
+}
+
+# And the ordinary case must still work from inside the history folder of a real
+# clone — the property that makes asking git first correct rather than lucky.
+test_state_path_in_a_real_clone_resolves_via_git() {
+  local base got
+  base="$(mktemp -d)"
+  mkdir -p "$base/repo/.crusher/fix/demo"
+  git -C "$base/repo" init -q
+  printf '{}\n' > "$base/repo/.crusher/fix/demo/STATE.json"
+  got="$( cd "$REPO_ROOT" && bash -c '
+    . lib/priest-lib.sh
+    priest_run_repo_root "'"$base"'/repo/.crusher/fix/demo/STATE.json"' )"
+  rm -rf "$base"
+  case "$got" in
+    */repo) return 0 ;;
+    *) printf '    resolved to %s, expected .../repo\n' "$got" >&2; return 1 ;;
+  esac
+}
+
+# And the strip must still work for the case it exists for.
+test_state_path_still_strips_to_the_repo() {
+  local base got
+  base="$(mktemp -d)"
+  mkdir -p "$base/repo/.crusher/fix/demo"
+  printf '{}\n' > "$base/repo/.crusher/fix/demo/STATE.json"
+  got="$( cd "$REPO_ROOT" && bash -c '
+    . lib/priest-lib.sh
+    priest_run_repo_root "'"$base"'/repo/.crusher/fix/demo/STATE.json"' )"
+  rm -rf "$base"
+  case "$got" in
+    */repo) return 0 ;;
+    *) printf '    resolved to %s, expected .../repo\n' "$got" >&2; return 1 ;;
+  esac
+}
+
+test_run_repo_root_refuses_an_unresolvable_hint() {
+  local rc
+  ( cd "$REPO_ROOT" && bash -c '
+      . lib/priest-lib.sh
+      priest_run_repo_root "/definitely/does/not/exist/anywhere" >/dev/null' ) 2>/dev/null
+  rc=$?
+  [ "$rc" -ne 0 ]
+}
+
+# The row lands in the clone the RUN lives in, not in the process working
+# directory. `repo_store` was a bare `.priest` joined to nothing, so the file
+# written depended on where the operator was standing — and `cd docs &&
+# priest-withhold --list` reported no holds in a clone that had them.
+test_operation_lands_in_the_run_clone_not_the_cwd() {
+  mkfixture
+  local elsewhere n_here n_there
+  elsewhere="$(mktemp -d)"
+  ( cd "$elsewhere" && PRIEST_CONFIG=/dev/null "$REPO_ROOT/bin/priest-op" \
+      --repo "$FIXTURE" --run fix/demo --op suggestion-offered --reason 'anchor check' ) >/dev/null 2>&1
+  n_here="$(grep -c . "$FIXTURE/.priest/operations.jsonl" 2>/dev/null || echo 0)"
+  n_there=0
+  [ -d "$elsewhere/.priest" ] && n_there=1
+  rm -rf "$elsewhere"
+  rmfixture
+  [ "$n_here" = "1" ] && [ "$n_there" = "0" ]
+}
+
 # `operator` is $USER or null, never the string "unknown" — an absence wearing a
 # value's clothes is the shape bin/priest-send already carries a guard against.
 test_operator_absence_is_null() {
@@ -498,6 +765,20 @@ echo ""
 echo "The operator log:"
 run_test "operations.jsonl rows match the schema" test_operations_rows_match_schema
 run_test "an unknown op is refused, not stored" test_unknown_op_is_refused
+run_test "every op in the schema enum is accepted by the writer" test_every_schema_op_is_accepted_by_the_writer
+run_test "the two suggestion ops are in the vocabulary (12d leaves a trace)" test_suggestion_ops_are_in_the_vocabulary
+run_test "priest-op refuses an out-of-vocabulary op and writes nothing" test_priest_op_refuses_out_of_vocabulary
+run_test "priest-op refuses a row with no reason" test_priest_op_requires_a_reason
+run_test "an operator action lands in the run's clone, not the CWD" test_operation_lands_in_the_run_clone_not_the_cwd
+run_test "an unresolvable --repo refuses instead of writing to the CWD" test_unresolvable_hint_refuses_rather_than_falling_back
+run_test "priest_run_repo_root returns non-zero on an unresolvable hint" test_run_repo_root_refuses_an_unresolvable_hint
+run_test "a clone named .crusher resolves to itself, not its parent" test_clone_named_dot_crusher_resolves_to_itself
+run_test "a state path still strips to the repo it lives in" test_state_path_still_strips_to_the_repo
+run_test "a .crusher-named clone WITH a run in it resolves to the clone" test_dot_crusher_clone_with_a_run_in_it
+run_test "a state path inside a real clone resolves via git, no strip needed" test_state_path_in_a_real_clone_resolves_via_git
+run_test "a nested repo under .crusher/ does not capture the answer" test_nested_repo_under_crusher_does_not_capture
+run_test "an inherited GIT_DIR does not override the hint" test_inherited_git_dir_does_not_override_the_hint
+run_test "priest-op ignores an inherited GIT_DIR" test_priest_op_ignores_an_inherited_git_dir
 run_test "absent \$USER records null, not \"unknown\"" test_operator_absence_is_null
 run_test "priest-send never reads the operator log" test_send_does_not_read_operations
 

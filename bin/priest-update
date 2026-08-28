@@ -138,14 +138,14 @@ LOCAL="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || echo unknown)"
 
 # Dirty clone: something edited the install in place. Stop rather than clobber it.
 # The --auto path has its own copy of this guard, sited differently — see below.
-if [ "$AUTO" -eq 0 ] && [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+if [ "$AUTO" -eq 0 ] && [ -n "$(priest_git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
   say "The managed clone has local modifications:"
-  git -C "$ROOT" status --short | sed 's/^/  /'
+  priest_git -C "$ROOT" status --short | sed 's/^/  /'
   say ""
   die "refusing to update over them — revert, or reinstall with install.sh --from-remote"
 fi
 
-newest_tag() { git -C "$ROOT" tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1; }
+newest_tag() { priest_git -C "$ROOT" tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1; }
 
 # Is $1 newer than the installed version? Version-sorted, so 0.10.0 beats 0.9.0.
 is_newer() { [ "$(printf '%s\n%s\n' "$LOCAL" "$1" | sort -V | tail -1)" != "$LOCAL" ]; }
@@ -154,7 +154,7 @@ is_newer() { [ "$(printf '%s\n%s\n' "$LOCAL" "$1" | sort -V | tail -1)" != "$LOC
 # print, and a second copy of "how a release is applied" is the kind of drift this
 # repo keeps tests for. Returns 1 on a failed checkout, 2 on a failed re-link.
 apply_release() { # <version>
-  git -C "$ROOT" -c advice.detachedHead=false checkout --quiet "refs/tags/v$1" 2>/dev/null || return 1
+  priest_git -C "$ROOT" -c advice.detachedHead=false checkout --quiet "refs/tags/v$1" 2>/dev/null || return 1
   # A new release may add commands, and a command with no symlink is a feature
   # that silently does not exist. install.sh also re-runs the classifier and poller
   # suites, so a release that cannot be trusted on this machine says so here rather
@@ -178,7 +178,7 @@ auto_fetch() {
   (
     GIT_TERMINAL_PROMPT=0 \
     GIT_SSH_COMMAND="ssh -o ConnectTimeout=3 -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
-    git -C "$ROOT" fetch --tags --quiet origin
+    priest_git -C "$ROOT" fetch --tags --quiet origin
   ) >/dev/null 2>&1 </dev/null & f=$!
   ( sleep 20; kill -TERM "$f" 2>/dev/null ) >/dev/null 2>&1 </dev/null & d=$!
   wait "$f" 2>/dev/null; rc=$?
@@ -242,7 +242,7 @@ if [ "$AUTO" -eq 1 ]; then
   # before the throttle it fired on every run whether or not a release existed — two
   # lines at every Phase 0, forever, announcing an update had been "skipped" when
   # there was none to skip. Noise that was also false.
-  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+  if [ -n "$(priest_git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
     say "priest $LOCAL → $REMOTE available, but the managed clone has local modifications — not applied."
     say "  clear them, or reinstall with install.sh --from-remote."
     exit 0
@@ -259,7 +259,7 @@ if [ "$AUTO" -eq 1 ]; then
     # and applying a release on its say-so alone would act on a stale claim.
     is_newer "$REMOTE" || exit 0
   fi
-  git -C "$ROOT" rev-parse -q --verify "refs/tags/v$REMOTE" >/dev/null 2>&1 || exit 0
+  priest_git -C "$ROOT" rev-parse -q --verify "refs/tags/v$REMOTE" >/dev/null 2>&1 || exit 0
 
   apply_release "$REMOTE"
   case $? in
@@ -273,7 +273,7 @@ fi
 # ==========================================================================
 # The interactive path.
 # ==========================================================================
-GIT_TERMINAL_PROMPT=0 git -C "$ROOT" fetch --tags --quiet origin 2>/dev/null \
+GIT_TERMINAL_PROMPT=0 priest_git -C "$ROOT" fetch --tags --quiet origin 2>/dev/null \
   || die "could not fetch from origin (offline, or no access)"
 
 if [ -n "$TARGET" ]; then WANT="$TARGET"
@@ -281,7 +281,7 @@ else
   WANT="$(newest_tag)"
   [ -n "$WANT" ] || die "no release tags on origin yet — nothing to update to"
 fi
-git -C "$ROOT" rev-parse -q --verify "refs/tags/v$WANT" >/dev/null 2>&1 \
+priest_git -C "$ROOT" rev-parse -q --verify "refs/tags/v$WANT" >/dev/null 2>&1 \
   || die "no such release: v$WANT"
 
 if [ "$LOCAL" = "$WANT" ]; then
@@ -292,14 +292,14 @@ fi
 if [ "$CHECK" -eq 1 ]; then
   say "priest $LOCAL → $WANT available."
   say "Changes:"
-  git -C "$ROOT" log --oneline "v$LOCAL..v$WANT" 2>/dev/null | sed 's/^/  /' || true
+  priest_git -C "$ROOT" log --oneline "v$LOCAL..v$WANT" 2>/dev/null | sed 's/^/  /' || true
   say ""
   say "Run priest-update to apply."
   exit 0
 fi
 
 say "Updating priest $LOCAL → $WANT"
-git -C "$ROOT" -c advice.detachedHead=false checkout --quiet "refs/tags/v$WANT" \
+priest_git -C "$ROOT" -c advice.detachedHead=false checkout --quiet "refs/tags/v$WANT" \
   || die "checkout of v$WANT failed"
 
 NEW="$(tr -d ' \t\n\r' < "$ROOT/VERSION" 2>/dev/null || echo unknown)"

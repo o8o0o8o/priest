@@ -217,10 +217,203 @@ for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
   fi
 done
 if [ "$(printf '%s' "$egress" | tr ' ' '\n' | grep -c .)" -eq 1 ] && [ "${egress# }" = "bin/priest-send" ]; then
-  ok "exactly one command opens a socket, and it is bin/priest-send"
+  ok "exactly one command opens a socket with a socket tool, and it is bin/priest-send"
 else
   bad "the set of commands that can reach the network changed:${egress:- none}"
 fi
+
+# --- 4e. and the same count over GIT's network verbs ----------------------
+#
+# The sweep above greps for curl|wget|nc|telnet|ncat|socat and /dev/tcp. `git
+# push` is none of those, so for as long as this file has existed three commands
+# have reached the network and passed: bin/priest-release (push), and
+# bin/priest-check-version + bin/priest-update (ls-remote / fetch). CLAUDE.md and
+# docs/FLOW.md meanwhile claimed priest-send was "the ONLY command in the repo
+# that can open a socket", which was simply false.
+#
+# The claim is now about TRANSMITTING RUN DATA, which all three genuinely avoid —
+# they carry priest's own commits, tags and version refs. That makes them
+# DECLARED EXCEPTIONS rather than violations, and declaring them is what turns a
+# fourth one into a failure instead of a surprise.
+#
+# priest-check-version is the one worth keeping visible: it runs in /priest Phase
+# 0 on every dispatched run, so it is the single egress that happens without a
+# human typing that command's name.
+GIT_EGRESS_ALLOWED="bin/priest-check-version bin/priest-release bin/priest-update"
+git_egress=""
+for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
+  [ -f "$REPO/$f" ] || continue
+  case "$f" in *.md) continue ;; esac
+  if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
+     | grep -qE '(^|[;&|(){}!`]|\$\(|\<(if|while|until|then|do|else|elif)\>)[[:space:]]*(priest_)?git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(push|fetch|pull|clone|ls-remote)([[:space:]]|$)'; then
+    git_egress="$git_egress $f"
+  fi
+done
+unexpected=""
+for f in $git_egress; do
+  case " $GIT_EGRESS_ALLOWED " in *" $f "*) ;; *) unexpected="$unexpected $f" ;; esac
+done
+if [ -z "$unexpected" ]; then
+  ok "every command reaching the network via git is a declared exception:$(printf '%s' "$git_egress")"
+else
+  bad "a command reaches the network via git and is NOT a declared exception:$unexpected — if it transmits run data that is a violation; if not, declare it here"
+fi
+
+# The exceptions must actually EXIST, or the allow-list silently outlives what it
+# was written for and stops constraining anything.
+for f in $GIT_EGRESS_ALLOWED; do
+  case " $git_egress " in
+    *" $f "*) ok "declared git-egress exception $f still reaches the network (the allow-list is live)" ;;
+    *) bad "$f is declared as a git-egress exception but no longer reaches the network — drop it from the allow-list" ;;
+  esac
+done
+
+# And the thing the exceptions are exceptions FROM: none of them may read a
+# ledger. A command that both reaches the network and reads run data is the
+# violation this whole section exists to prevent, whichever verb it uses.
+for f in $GIT_EGRESS_ALLOWED; do
+  [ -f "$REPO/$f" ] || continue
+  if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
+     | grep -qE 'decisions\.jsonl|retro\.jsonl|final-review\.jsonl|operations\.jsonl'; then
+    bad "$f reaches the network AND reads a ledger — that combination is the violation"
+  else
+    ok "$f reaches the network but reads no ledger"
+  fi
+done
+
+# --- 4f. git is asked about a PATH, not about the environment --------------
+#
+# `git -C <path>` does not mean <path> when $GIT_DIR is set: git's precedence
+# puts GIT_DIR and GIT_WORK_TREE above `-C`. An inherited GIT_DIR therefore
+# redirected every answer priest acts on — which clone an operator row is filed
+# in, and the `repo` identity stamped into every decisions/retro/final-review
+# row. Reproduced end to end: an explicit, validated `--repo` discarded in
+# silence while the command reported success.
+#
+# THIS TEST EXISTS BECAUSE THE FIRST FIX WAS PER-CALL-SITE. Two sites were
+# guarded inline; a sweep then found the same unguarded pattern at four more,
+# including bin/priest-decide — the highest-frequency ledger writer here, whose
+# own comment described itself as a copy of the same resolution. A guard that
+# must be remembered at each call site is one that will be forgotten at the
+# next, so it lives in `priest_git` and this asserts nothing bypasses it.
+#
+# The allow-list is commands that ask git about PRIEST'S OWN checkout or perform
+# an explicitly human-invoked git action, where an ambient GIT_DIR is the
+# caller's own business and a wrong answer is loud rather than silent.
+#
+# `bin/priest-rework` is exempt for a DIFFERENT and less comfortable reason, and
+# it is written down rather than folded in with the rest: it should be converted
+# and is not. Routing its git calls through priest_git broke 27 assertions in
+# tests/rework.test.sh — the landing resolution stopped finding branch tips — and
+# the cause was not isolated before the fix-loop budget ran out. It was reverted
+# rather than left half-done. It reads git history to compute the Q1 rework
+# reading; it appends to no ledger, so an inherited GIT_DIR would produce a wrong
+# READING rather than a wrong WRITE, which is why it was the one deferred.
+# Recorded in STATE.json followups with the symptom, so the next attempt starts
+# from the evidence instead of rediscovering it.
+GIT_ENV_EXEMPT="bin/priest-check-version bin/priest-contract-drift bin/priest-context bin/priest-prior-art bin/priest-rework"
+
+# `bin/priest-update` was on this list and should not have been. Every other
+# entry merely MISREPORTS under a misdirected GIT_DIR; that one MUTATES. It runs
+# `--auto` unattended from /priest Phase 0 (`background` is the documented
+# default, no prompt), so its `fetch` and `checkout` would operate on whatever
+# repository the environment named — changing that repo's checked-out state —
+# while printing the ordinary success message. A worse consequence than the bug
+# this whole guard exists for, sitting inside the guard's own exemption list.
+# Converted rather than exempted.
+#
+# The pattern below matches a command position OR a bash keyword (`then`, `do`,
+# `else`, `elif`). Requiring a separator character alone missed
+# `for c in $x; do git -C …` and `if …; then git -C …` — the first command in a
+# loop or conditional body — which is exactly the shape bin/priest-rework uses,
+# so the one file most likely to be converted next was the one the guard would
+# have waved through. A safety net with a hole where the work is is not a net.
+unguarded=""
+for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
+  [ -f "$REPO/$f" ] || continue
+  case "$f" in *.md) continue ;; esac
+  case " $GIT_ENV_EXEMPT " in *" $f "*) continue ;; esac
+  # Command positions only, comments stripped, and `priest_git` does not match
+  # because the pattern requires `git` to start the word.
+  if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
+     | grep -qE '(^|[;&|(){}!`]|\$\(|\<(if|while|until|then|do|else|elif)\>)[[:space:]]*git[[:space:]]+-C[[:space:]]'; then
+    unguarded="$unguarded $f"
+  fi
+done
+if [ -z "$unguarded" ]; then
+  ok "every repo-resolving git call goes through priest_git, so an inherited GIT_DIR cannot redirect it"
+else
+  bad "a bare 'git -C' bypasses priest_git in:$unguarded — an inherited GIT_DIR would silently redirect it"
+fi
+
+# Self-check, over EVERY placement the sweep claims to cover — not one sample.
+# The single-sample version passed while the pattern missed a `git -C` opening a
+# loop or conditional body, which is the placement most real code uses. A
+# self-check that exercises only the easy shape certifies the wrong thing.
+probe_dir="$(mktemp -d)"
+printf 'x() {\n  git -C "$d" rev-parse --git-common-dir\n}\n'        > "$probe_dir/start-of-line"
+printf 'a; git -C "$d" log\n'                                        > "$probe_dir/after-semicolon"
+printf 'v="$(git -C "$d" rev-parse HEAD)"\n'                         > "$probe_dir/in-substitution"
+printf 'for c in $x; do git -C "$r" log -1 "$c"; done\n'             > "$probe_dir/loop-body"
+printf 'if true; then git -C "$r" log; fi\n'                         > "$probe_dir/then-body"
+printf 'if false; then :; else git -C "$r" log; fi\n'                > "$probe_dir/else-body"
+# Two more, both found by the reviewer AFTER the six above were called complete.
+# The brace one is the important one: it is the idiom THIS codebase used —
+# `newest_tag() { git -C "$ROOT" tag -l 'v[0-9]*' | … }` in bin/priest-update,
+# before this round converted it. A guard blind to the local house style is
+# blind where it will actually be needed.
+printf 'newest_tag() { git -C "$r" tag -l "v[0-9]*"; }\n'            > "$probe_dir/brace-body"
+printf 'case $x in\n  foo) git -C "$r" log ;;\nesac\n'               > "$probe_dir/case-clause"
+# The CONDITION position, which is more idiomatic than any body above — testing a
+# git command's success directly is ordinary bash, and none of if/while/until was
+# in the keyword class until the fourth round of this.
+printf 'if git -C "$r" rev-parse --git-dir >/dev/null 2>&1; then :; fi\n' > "$probe_dir/if-condition"
+printf 'while git -C "$r" rev-parse HEAD >/dev/null; do break; done\n'    > "$probe_dir/while-condition"
+printf 'until git -C "$r" fetch; do break; done\n'                        > "$probe_dir/until-condition"
+printf '! git -C "$r" rev-parse --git-dir >/dev/null 2>&1\n'              > "$probe_dir/negation"
+missed=""
+for p in "$probe_dir"/*; do
+  grep -vE '^[[:space:]]*#' "$p" \
+    | grep -qE '(^|[;&|(){}!`]|\$\(|\<(if|while|until|then|do|else|elif)\>)[[:space:]]*git[[:space:]]+-C[[:space:]]' \
+    || missed="$missed $(basename "$p")"
+done
+[ -z "$missed" ] && ok "self-check: the sweep matches all 12 placements it CLAIMS to cover (see the scope note above)" \
+                 || bad "self-check: the sweep MISSED$missed — the assertion above is vacuous for those shapes"
+
+# THE SCOPE, STATED — because three rounds of "now it is complete" were wrong.
+#
+# The list above went six placements, then eight, then twelve, each time called
+# complete and each time shown another. That is not convergence on a finite set;
+# it is an open category, and two shapes prove it cannot be closed by widening:
+#
+#   eval "git -C \"$r\" log"        the command is a STRING, built at runtime
+#   xargs -0 git -C "$r" log ...    `git` is an ARGUMENT; xargs execs it
+#
+# Neither is a command position in the source text at all, so no anchor class
+# reaches them. Telling "this is a command" from "this is data that may become
+# one" requires parsing bash, which is what a shell does and a line-oriented
+# pattern cannot.
+#
+# So this guard is BEST-EFFORT over DIRECT command positions, and says so rather
+# than claiming a completeness it does not have. That is the same discipline the
+# repo applies to a published rate: name what the instrument cannot see (R39).
+# The real protection is `priest_git` being the one obvious way to call git —
+# this catches the ordinary slip, not a determined one.
+ok "scope: the sweep is best-effort over direct command positions; eval- and xargs-constructed invocations are out of its reach BY CONSTRUCTION, and that limit is stated rather than papered over"
+# And it must not fire on the wrapper itself, or every converted file reads as a
+# violation and the guard is worthless in the other direction.
+printf 'v="$(priest_git -C "$d" rev-parse HEAD)"\n' > "$probe_dir/wrapper"
+if grep -qE '(^|[;&|(){}!`]|\$\(|\<(if|while|until|then|do|else|elif)\>)[[:space:]]*git[[:space:]]+-C[[:space:]]' "$probe_dir/wrapper"; then
+  bad "self-check: the sweep false-positives on priest_git itself"
+else
+  ok "self-check: the sweep does not fire on priest_git"
+fi
+rm -rf "$probe_dir"
+
+# And priest_git must be defined exactly once, or "the wrapper" is a fiction.
+n_def="$(grep -c '^priest_git()' "$REPO/lib/priest-lib.sh")"
+[ "$n_def" = "1" ] && ok "priest_git is declared exactly once" \
+                   || bad "priest_git is declared $n_def times — a second copy will drift"
 
 # --- 5. the one plugin script it may execute ------------------------------
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"

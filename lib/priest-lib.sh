@@ -18,8 +18,283 @@
 PRIEST_PINNED_PLUGIN_VERSION="0.41.0"
 PRIEST_PINNED_PLUGIN_COMMIT="4715760"
 
+# THE ACTING CAPS, declared once.
+#
+# `answer` is the only outcome where priest acts rather than asks, and these two
+# numbers are the entire bound on it: a third crash is a real problem rather than
+# a flake, and a second loop-budget grant is the dispatcher deciding to keep going
+# on its own. They were prose in exactly two places — skills/priest/SKILL.md 2c
+# and docs/FLOW.md Step 7 — with no counter, no store and no test, so a resumed
+# session started counting from zero and nothing noticed.
+#
+# Declared HERE rather than inline in the reading, for the same reason this file
+# sources the plugin's own lb_cap_for_tier instead of copying the tier caps: a
+# private copy drifts from the thing it claims to measure. tests/analyze.test.sh
+# binds the two prose sites to this table, so changing one without the others
+# fails.
+#
+# Format: <surface>=<max times priest may answer it in one run>.
+PRIEST_SURFACE_CAPS="crash=2 loop-budget-ack=1"
+
+# The cap for one surface, or empty when that surface is uncapped.
+priest_surface_cap() {
+  local s="$1" pair
+  for pair in $PRIEST_SURFACE_CAPS; do
+    [ "${pair%%=*}" = "$s" ] && { printf '%s' "${pair#*=}"; return 0; }
+  done
+  return 1
+}
+
+# GIT, ASKED ABOUT A PATH RATHER THAN ABOUT THE AMBIENT ENVIRONMENT.
+#
+# `git -C <path>` does NOT mean <path> when $GIT_DIR is set: git's own
+# precedence puts GIT_DIR and GIT_WORK_TREE above `-C` and above the working
+# directory. An inherited GIT_DIR — a leftover from an earlier
+# `git --git-dir=… --work-tree=…`, a script that exported and never unset, a
+# sourced profile — therefore silently redirects every answer, and priest acts
+# on those answers: they decide which clone an operator row is filed in, and
+# which `repo` identity is stamped into every decisions.jsonl, retro.jsonl and
+# final-review.jsonl row.
+#
+# Reproduced end to end: an explicit `--repo`, already validated as an existing
+# directory, discarded without a warning while the command reported success.
+#
+# ONE WRAPPER, not a guard sprinkled at each call site. The first fix here did
+# it inline at two sites and a sibling sweep then found the same unguarded
+# pattern at four more — including bin/priest-decide, the highest-frequency
+# ledger writer in the system, whose own comment described itself as a copy of
+# the same resolution. A guard that has to be remembered at every call site is
+# one that will be forgotten at the next one, which is exactly what had already
+# happened. tests/no-silent-invocation.test.sh binds this.
+#
+# The object-directory pair is cleared too: it does not affect
+# `rev-parse --git-common-dir`, but it does affect blame/log/rev-list, which
+# bin/priest-rework computes the Q1 reading from.
+#
+# The variable holds the same clearing as an ARGV PREFIX, for the one call site a
+# function cannot serve: `xargs` execs a binary and cannot run a shell function,
+# so `xargs -0 priest_git …` fails with "command not found" — caught by
+# tests/rework.test.sh the first time this conversion ran. Use
+# `xargs -0 $PRIEST_GIT_ENV git …` there. Same list, one definition.
+PRIEST_GIT_ENV="env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_CEILING_DIRECTORIES -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES"
+
+priest_git() {
+  $PRIEST_GIT_ENV git "$@"
+}
+
+# A path with $HOME collapsed to `~`, for printing only. Never for resolving:
+# the shortened form is display text, and feeding it back to a command would
+# depend on the reader's shell expanding it.
+priest_short() {
+  case "$1" in
+    "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;
+    *)         printf '%s' "$1" ;;
+  esac
+}
+
+# WHERE THE CODE IS. Resolves from this library's own path, which is correct for
+# everything that ships WITH the code — VERSION, adapters/, plugins/ — and wrong
+# for everything the code WRITES. Keep the two apart; see priest_store_root below.
 priest_repo_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
+}
+
+# WHERE THE DATA IS. One location per machine, whichever checkout of priest is
+# executing.
+#
+# The three cross-repo ledgers used to default to `(repo)/…`, resolved through
+# priest_repo_root() — so they followed the CODE. priest is checked out in more
+# than one place on a normal machine (an install under ~/.claude, a dev clone, a
+# linked worktree per dispatched run), and each checkout therefore kept a
+# SEPARATE corpus while every reading claimed to be over "the" corpus. Measured
+# before this changed: 25 decisions over 10 surface classes in the dev clone, 7
+# over 5 in the install, zero rows in common, and `--stats` — which opens
+# ROADMAP Step 1's exit gate — reading whichever half it was launched from.
+#
+# A git-common-dir resolution would have healed the worktree split only, leaving
+# the install and the clone as two corpora that can never be added up. The
+# corpus is per-MACHINE, not per-checkout, so the path is too.
+#
+# This is also the shape the registry already uses for every other durable file
+# priest owns: corpus, ledger, profile_dir, version_cache and error_log all
+# default under (claude)/priest. These three were the exception, not the rule.
+#
+# NOT for `repo_store`. That one is deliberately repo-local — it holds operator
+# actions against runs in one clone, carries that clone's branch names, and is
+# gitignored there for exactly that reason. It is anchored to the run's own
+# clone instead; see priest_run_repo_root.
+priest_store_root() {
+  printf '%s/priest' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+}
+
+# The clone a RUN lives in, for anchoring `repo_store`.
+#
+# `repo_store` defaulted to a bare `.priest`, which the shell resolves against
+# the process CWD — so the file an operator action was written to depended on
+# where the operator happened to be standing. The observable failure is quiet
+# rather than loud: `cd docs && priest-withhold --list` reported no holds in a
+# clone that had them, because it looked for ./.priest/ under docs/.
+#
+# Resolution order, and the caller is told which rung answered:
+#   1. an explicit path (a --worktree, or the directory holding a run's state)
+#      → that path's git common dir, i.e. the CLONE, so every worktree of one
+#        clone shares its operator log the way they share their history
+#   2. the CWD's own clone, when no run was named
+#   3. the CWD itself, when there is no clone at all
+# TWO CHANNELS, not one delimited string — the same contract, and the same
+# reason, as priest_setting_resolve() above: a caller that needs the SOURCE must
+# call this WITHOUT `$( )` and read the globals in its own shell, because a
+# command substitution runs in a subshell where the assignment is discarded.
+# (Written the other way first, and the printed source came out empty.)
+PRIEST_RUN_REPO_SOURCE=""; PRIEST_RUN_REPO_VALUE=""
+priest_run_repo_root() {
+  local hint="${1:-}" d gcd stripped
+  d="$hint"; [ -n "$d" ] || d="$PWD"
+
+  # A hint may name a file — priest-withhold and priest-amend pass a STATE.json
+  # path, since that is what they already hold.
+  [ -d "$d" ] || d="$(dirname "$d")"
+
+  # AN UNRESOLVABLE HINT IS AN ERROR, NOT A FALLBACK.
+  #
+  # This used to be `d="$(cd "$d" … )" || d="$PWD"`, which rewrote an
+  # unresolvable hint to the working directory — and the "explicit hint outranks
+  # CWD" branch below then re-tested the REWRITTEN value, so a typo'd
+  # `--repo /does/not/exist` reported "the directory you named: <your CWD>" and
+  # wrote the row into whatever repo the operator happened to be standing in.
+  # Silent misattribution into another project's audit trail, which is the exact
+  # class of bug this function exists to remove.
+  #
+  # Returning 1 lets the caller refuse. Callers that pass no hint are unaffected:
+  # $PWD always resolves.
+  if [ -n "$hint" ] && [ ! -d "$d" ]; then
+    PRIEST_RUN_REPO_VALUE=""
+    PRIEST_RUN_REPO_SOURCE="no such directory: $hint"
+    return 1
+  fi
+
+  # ABSOLUTISE BEFORE MATCHING. The callers pass a RELATIVE state path when no
+  # --worktree was given (`.crusher/<branch>/STATE.json`), and a `*/.crusher/*`
+  # pattern does not match a string that starts with `.crusher/`. Resolving
+  # first makes the strip below work on both forms.
+  d="$(cd "$d" 2>/dev/null && pwd)" || d="$PWD"
+
+  # A run's state lives at `<repo>/.crusher/<branch>/STATE.json`, so anything at
+  # or under `.crusher/` is INSIDE the repo rather than being it. Cut there:
+  # without this, a state-path hint anchors to `.crusher/<branch>/` and the
+  # ASK GIT FIRST, BEFORE ANY STRING SURGERY.
+  #
+  # git resolves a clone from ANY directory inside it — including from inside
+  # `.crusher/<branch>/`, which is an ordinary (gitignored) subdirectory of the
+  # repo. So for a real clone the `.crusher` strip below is not needed at all,
+  # and it is the strip that carries every corner case:
+  #
+  #   - a clone whose own root is named `.crusher` had its PARENT returned
+  #     (Gate B, pass 1);
+  #   - a clone named `.crusher` that also has a run dispatched from it yields a
+  #     path with TWO `/.crusher/` components, and neither `%%` (cut at the
+  #     first) nor `%` (cut at the last) is right for both that and a branch
+  #     named `.crusher` (Gate B, pass 2).
+  #
+  # Trying to pick the correct occurrence is guessing at a layout git already
+  # knows. So: ask git, and fall back to the strip only when git cannot answer —
+  # which is exactly the non-git fixture case the strip was really added for.
+  # `git -C <path>` DOES NOT MEAN <path> WHEN GIT_DIR IS SET — see priest_git.
+  #
+  # git's own precedence puts $GIT_DIR / $GIT_WORK_TREE above `-C` and above the
+  # working directory, so an inherited GIT_DIR — an ordinary leftover from an
+  # earlier `git --git-dir=… --work-tree=…`, a script that exported them and did
+  # not unset, or anything in a sourced profile — silently overrides every hint
+  # this function is given. Reproduced end-to-end against the real command:
+  #
+  #   export GIT_DIR=<other>/.git GIT_WORK_TREE=<other>
+  #   priest-op --repo <the real target> --run … --op … --reason …
+  #   → recorded in <other>/.priest/operations.jsonl
+  #
+  # An explicit `--repo`, already validated as an existing directory, discarded
+  # without a warning, and reported with the same confident "the clone at" label
+  # a correct resolution uses. That defeats the guarantee AC 3 and AC 19 exist to
+  # state — the row lands neither in the run's clone nor in the CWD, but in a
+  # third place named only by an environment variable.
+  #
+  # So the environment is cleared for these two probes. Nothing priest does here
+  # wants an ambient git context: the whole point is to ask about a PATH.
+  # GIT_CEILING_DIRECTORIES and GIT_COMMON_DIR go too — the first can truncate
+  # the upward walk this relies on, the second redirects its answer.
+  #
+  # Found by Gate B pass 4. Present since this function was written, and missed
+  # by four rounds of argument about the string surgery above it, every one of
+  # which assumed a bare `git -C <path>` faithfully reflects <path>.
+  resolve_via_git() {
+    local at="$1" g
+    g="$(priest_git -C "$at" rev-parse --git-common-dir 2>/dev/null)" || return 1
+    case "$g" in /*) ;; *) g="$(cd "$at" && cd "$g" && pwd)" || return 1 ;; esac
+    PRIEST_RUN_REPO_VALUE="$(dirname "$g")"
+    PRIEST_RUN_REPO_SOURCE="the clone at"
+    return 0
+  }
+
+  # THE STRIPPED FORM IS TRIED FIRST, AND THE STRIP CUTS AT THE **LAST**
+  # `/.crusher/`, NOT THE FIRST.
+  #
+  # Three rounds of this function went wrong here, each fix exposing the next
+  # corner, so the reasoning is written out rather than left in the diff:
+  #
+  #   - Strip-first at the FIRST occurrence: a clone named `.crusher` that also
+  #     has a run in it has two `/.crusher/` components, and cutting at the first
+  #     returns the clone's parent.
+  #   - Git-first on the unstripped path: correct for that, but wrong whenever
+  #     something INSIDE a run's history folder is itself a git repo — a scratch
+  #     clone under `.crusher/<branch>/recon/` is exactly the kind of thing that
+  #     ends up there. git then answers with the nested repo, and the operator
+  #     log lands in an unrelated project.
+  #
+  # What is actually true: a `.crusher/<branch>/` component means the repo is the
+  # thing CONTAINING it, so cut there — and cut at the LAST such component, since
+  # any `.crusher` further left belongs to a directory name rather than to the
+  # run-history folder we are standing in.
+  #
+  # Then hand the result to git, which repairs an imperfect cut for free: git
+  # resolves a clone from any directory inside it, so even a wrong-but-still-
+  # inside-the-repo strip (a branch literally named `.crusher`) comes back with
+  # the right clone. That is why this order needs no further special cases.
+  stripped="$d"
+  case "$d" in */.crusher/*) stripped="${d%/.crusher/*}" ;; esac
+
+  if [ "$stripped" != "$d" ] && resolve_via_git "$stripped"; then
+    printf '%s' "$PRIEST_RUN_REPO_VALUE"
+    return 0
+  fi
+
+  # No `.crusher` component, or the stripped form is not in a clone. The path
+  # itself may still be one — this is the `--repo <a clone>` case.
+  if resolve_via_git "$d"; then
+    printf '%s' "$PRIEST_RUN_REPO_VALUE"
+    return 0
+  fi
+
+  # Not a clone at all. Prefer the stripped form for the non-git fixture case,
+  # so the operator log lands beside the run rather than inside the run's own
+  # history folder — a different file per run, in a directory `/crusher-gc`
+  # reclaims.
+  d="$stripped"
+
+  # AN EXPLICIT HINT OUTRANKS THE WORKING DIRECTORY, even when it is not a git
+  # clone. Falling through to $PWD here silently discarded a --repo the caller
+  # had just typed and wrote the row somewhere else — which is the same class of
+  # bug as the CWD-relative default this function exists to fix, arriving by a
+  # different door. Caught by tests/lifecycle-skills.test.sh, whose fixture is a
+  # bare mktemp directory rather than a clone.
+  if [ -n "$hint" ] && [ -d "$d" ]; then
+    PRIEST_RUN_REPO_VALUE="$(cd "$d" && pwd)"
+    PRIEST_RUN_REPO_SOURCE="not a clone, so the directory you named:"
+    printf '%s' "$PRIEST_RUN_REPO_VALUE"
+    return 0
+  fi
+
+  PRIEST_RUN_REPO_VALUE="$PWD"
+  PRIEST_RUN_REPO_SOURCE="no clone here, so the working directory"
+  printf '%s' "$PRIEST_RUN_REPO_VALUE"
 }
 
 # priest's own version, stamped on every decision row.
@@ -613,7 +888,7 @@ priest_plugin_is_vendored() {
   local root="${1:-}" top top_abs repo_abs
   [ -n "$root" ] || return 1
   [ -f "$root/VENDORED" ] || return 1
-  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  top="$(priest_git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 1
   # Both sides must RESOLVE before they may be compared. `cd ""` SUCCEEDS and
   # leaves you where you were, so an unguarded `cd "$(...)" && pwd` turns this
   # from "is the plugin vendored into priest" into "is the plugin's toplevel the
@@ -674,12 +949,12 @@ priest_plugin_provenance() {
     # Hence: own history wins, because it is the revision that executed. VENDORED
     # is a fallback for a copy that cannot answer for itself, and its own note is
     # explicit that upstream_commit records ancestry rather than current identity.
-    top="$(priest_abspath "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)")" || top=''
+    top="$(priest_abspath "$(priest_git -C "$root" rev-parse --show-toplevel 2>/dev/null)")" || top=''
     root_abs="$(priest_abspath "$root")" || root_abs=''
     if [ -n "$top" ] && [ -n "$root_abs" ] && [ "$top" = "$root_abs" ]; then
       # 1. The copy IS its own repository, so its HEAD is exactly what ran.
       v="$(jq -r '.version // "unknown"' "$root/.claude-plugin/plugin.json" 2>/dev/null)" || v='unknown'
-      c="$(git -C "$root" rev-parse --short HEAD 2>/dev/null)" || c='unknown'
+      c="$(priest_git -C "$root" rev-parse --short HEAD 2>/dev/null)" || c='unknown'
     elif [ -f "$root/VENDORED" ]; then
       # 2. Not its own repository, but it records where it came from.
       v="$(jq -r '.upstream_version // "unknown"' "$root/VENDORED" 2>/dev/null)" || v='unknown'
@@ -812,6 +1087,27 @@ priest_state_signature() {
 # absence wearing a value's clothes. Two copies is how that happened. One copy is
 # the fix, and `lib/schema/operations.schema.json` is what it is a copy OF.
 #
+# The resolved repo-local store directory, for the writer AND every reader.
+#
+# ONE implementation, because the writer and the reader disagreeing about this
+# path is the whole defect: whichever of them was invoked from a different
+# directory looked somewhere the other had never written. A reader that
+# re-derived the path itself would be free to drift again.
+#
+# An absolute `repo_store` is taken at its word; a relative one — the default
+# `.priest` — is anchored to the clone the run lives in.
+priest_repo_store_dir() {
+  local hint="${1:-}" store root
+  store="$(priest_setting repo_store .priest)"
+  case "$store" in
+    /*) printf '%s' "$store" ;;
+    *)  # Propagate the refusal rather than anchoring somewhere plausible: a hint
+        # that does not resolve must stop the write, not redirect it.
+        root="$(priest_run_repo_root "$hint")" || return 1
+        printf '%s/%s' "$root" "$store" ;;
+  esac
+}
+
 # AN OPERATOR ACTION IS NOT A DECISION. Nobody was absent and nothing was
 # answered in a human's place, so there is no counterfactual answer to label the
 # row against — which means it cannot enter the corpus every published agreement
@@ -819,16 +1115,26 @@ priest_state_signature() {
 # whole reason for the separate store; the schema's description carries the
 # argument in full.
 #
-# Usage: priest_record_operation <run> <op> <reason> [note]
-# Writes one row to "$(priest_setting repo_store .priest)/operations.jsonl".
+# Usage: priest_record_operation <run> <op> <reason> [note] [repo-hint]
+# Writes one row to "<repo>/$(priest_setting repo_store .priest)/operations.jsonl",
+# where <repo> is the clone the RUN lives in — resolved from the hint (a
+# worktree path, or the directory holding the run's state) via
+# priest_run_repo_root, and falling back to the enclosing clone of the CWD.
+#
+# `repo_store` used to be joined to nothing at all, so a bare `.priest` was
+# resolved by the shell against the process working directory. The write and the
+# read then disagreed whenever the operator moved: `cd docs && priest-withhold
+# --list` reported no holds in a clone that had them, because it looked under
+# docs/.priest/. A silent wrong answer, not an error.
+#
 # Returns 0 on success, non-zero if the row could not be written. The CALLER
 # decides whether that is fatal — for both current callers it is not, because
 # the operator action itself has already happened and failing the command after
 # the fact would report a rollback that did not occur.
 priest_record_operation() {
-  local run="$1" op="$2" reason="$3" note="${4:-}" store row
+  local run="$1" op="$2" reason="$3" note="${4:-}" hint="${5:-}" store root row
   case "$op" in
-    amend-directive|withhold) ;;
+    amend-directive|withhold|suggestion-offered|suggestion-applied) ;;
     # Refused rather than written, and refused HERE rather than at the call site:
     # the same closed-vocabulary rule bin/priest-final-review applies to its
     # verdicts, for the same reason. An out-of-vocabulary op that got stored is
@@ -837,7 +1143,7 @@ priest_record_operation() {
     *) priest_die "priest_record_operation: unknown op '$op' — add it to lib/schema/operations.schema.json, here, and to tests/lifecycle-skills.test.sh in one commit" ;;
   esac
 
-  store="$(priest_setting repo_store .priest)"
+  store="$(priest_repo_store_dir "$hint")" || return 1
   [ -d "$store" ] || mkdir -p "$store" 2>/dev/null || return 1
 
   # `operator` is $USER or null — never the "unknown" string. An empty or unset

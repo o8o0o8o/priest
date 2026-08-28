@@ -361,8 +361,23 @@ nobody for every user who has not configured telemetry, and would be an outbound
 call nobody invoked for the ones who have. So capture and transmission are split:
 capture is unconditional and local, transmission is `priest-send --errors`, which a
 human runs, through the boundary that already pseudonymises everything else.
-`tests/no-silent-invocation.test.sh` asserts `priest-send` is the **only** command in
-the repo that can open a socket — adding a second egress is the design smell here.
+`tests/no-silent-invocation.test.sh` asserts that **no command transmits run data
+except `priest-send`** — adding a second one is the design smell here.
+
+**Stated that way on purpose, because the older wording — "the only command that
+can open a socket" — was false.** Three commands reach the network with git and
+always did: `priest-release` pushes priest's own commits and tags,
+`priest-check-version` runs `git ls-remote --tags`, and `priest-update` runs
+`git fetch --tags`. The test never caught them because it greps for
+`curl|wget|nc|telnet|ncat|socat` and `/dev/tcp`, so a `git push` sailed through.
+All three are defensible — human-invoked, and carrying priest's own source rather
+than anybody's run data — but a claim that is broader than the check behind it is
+one a reader will eventually rely on. `priest-check-version` is the sharpest of
+the three and worth naming: it runs in `/priest` Phase 0 on **every** dispatched
+run, so it is the one egress that happens without a human typing that command's
+name. It transmits nothing, which is exactly why the invariant is about
+transmission rather than about sockets. The three are named as declared
+exceptions in the test, so a **fourth** is a failure rather than a surprise.
 
 The recorder must never change an exit code, print anything, recurse, or slow the
 happy path — `priest-check-version` and `priest-update --auto` both contract to exit

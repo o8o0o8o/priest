@@ -54,9 +54,21 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 LOG="$TMP/decisions.jsonl"
 
-# The snapshot lives under the priest repo, because that is where priest-label
-# resolves a row's relative `snapshot` path from.
-SNAPDIR="$REPO/snapshots"
+# The snapshot lives BESIDE THE LEDGER, because a row stores its `snapshot` as a
+# path relative to the ledger it is in.
+#
+# This used to write into "$REPO/snapshots" — the real checkout — because
+# priest-label resolved the path from priest_repo_root(). Two things were wrong
+# with that. The test had to reach into the developer's working tree and clean
+# up after itself with a second trap; and it enshrined the resolution that made
+# a ledger unlabelable the moment it moved, since the row and its snapshot
+# followed different variables. A dispatcher exporting PRIEST_LOG to work around
+# the split moved the ROW and left the SNAPSHOT behind, producing rows that look
+# labelable in `--list` and are not.
+#
+# Beside the ledger, the pair travels together and the test touches nothing
+# outside its own mktemp directory.
+SNAPDIR="$TMP/snapshots"
 mkdir -p "$SNAPDIR"
 SNAPFILE="$SNAPDIR/testsig0000000001.md"
 cat > "$SNAPFILE" <<'PLAN'
@@ -64,8 +76,6 @@ cat > "$SNAPFILE" <<'PLAN'
 UNIQUE_PLAN_BODY_MARKER
 - R1: retry twice, then dead-letter
 PLAN
-cleanup_snap() { rm -f "$SNAPFILE"; }
-trap 'rm -rf "$TMP"; cleanup_snap' EXIT
 
 row() { printf '%s\n' "$1" >> "$LOG"; }
 

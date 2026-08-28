@@ -63,11 +63,11 @@ priest_trap_errors "$@"
 # no bundled token, because a pseudonymised payload is still not a publishable one.
 PRIEST_CONFIG_KEYS='plugin_root|*||Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled.
 adapter|*|crusher|Which adapters/<name>/classify.jq routes surfaces.
-log|*|(repo)/decisions.jsonl|The decisions ledger.
-retro_log|*|(repo)/retro.jsonl|The 2i retrospective store.
-final_review_log|*|(repo)/final-review.jsonl|The G7 final-review verdict store.
+log|*|(claude)/priest/decisions.jsonl|The decisions ledger. One per MACHINE, not per checkout — priest is installed in one place and cloned in others, and a per-checkout ledger splits the corpus every published rate is computed over.
+retro_log|*|(claude)/priest/retro.jsonl|The 2i retrospective store. Machine-wide, same reason as `log`.
+final_review_log|*|(claude)/priest/final-review.jsonl|The G7 final-review verdict store. Machine-wide, same reason as `log`.
 corpus|*|(claude)/priest/corpus|The frozen run corpus the readings are computed over.
-repo_store|*|.priest|The repo-local store the lifecycle commands write to. NOT the corpus — a separate concept that used to share its name.
+repo_store|*|.priest|The repo-local store the lifecycle commands write to, relative to the CLONE THE RUN LIVES IN — not to the process working directory, which is what it used to mean. NOT the corpus, and not machine-wide: it holds operator actions against runs in one clone, and carries the branch names of that clone.
 ledger|*|(claude)/priest/ledger|The findings ledger backfilled by priest-harvest.
 profile_dir|*|(claude)/priest/profiles|Where lurker source profiles live. No default profile exists, deliberately.
 sources_manifest|*|(root)/.claude/sources-manifest.json|The source-routing manifest.
@@ -96,21 +96,24 @@ cfg_desc()    { cfg_meta "$1" | cut -d'|' -f4; }
 # worse than the duplication it replaced.
 cfg_aliases() { cfg_meta "$1" | cut -d'|' -f5 | tr ',' ' '; }
 
-# Two of the three placeholders ARE knowable here, so they are expanded rather
-# than printed raw — a `show` that prints "(claude)/priest/corpus" has told you
-# the shape of the path and not the path, which is the wrong half.
+# Every placeholder is knowable here, so all of them are expanded rather than
+# printed raw — a `show` that prints "(claude)/priest/corpus" has told you the
+# shape of the path and not the path, which is the wrong half.
 #
-# `(repo)` is the exception: it means the root of the clone being dispatched
-# for, which this command is not standing in. Expanding it would invent one.
+# There used to be a third placeholder, `(repo)`, carried by the three ledger
+# keys and NOT expanded, on the stated grounds that it meant "the clone being
+# dispatched for, which this command is not standing in". It never meant that:
+# every call site resolved it through priest_repo_root(), so it was priest's own
+# checkout all along, and the doc said otherwise for as long as it existed. The
+# ledgers are now machine-wide under (claude), the placeholder is gone, and with
+# it the `cfg_is_derived` branch that existed only to print "derived at use" —
+# which is why `priest-config get log` used to answer with an empty string.
 cfg_expand() {
   local d="$1"
   d="${d//(claude)/${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
   d="${d//(root)/$(cd "$HERE/.." && pwd)}"
   printf '%s' "$d"
 }
-
-# True only for a default this command genuinely cannot resolve.
-cfg_is_derived() { case "$(cfg_default "$1")" in "(repo)"*) return 0 ;; *) return 1 ;; esac; }
 
 priest_require jq
 
@@ -157,14 +160,8 @@ case "$CMD" in
       # globals are read. A command substitution runs in a subshell, so the source
       # assignment would be thrown away — and a value containing a `|`, `$` or a
       # newline is carried intact by a variable in a way no delimited string is.
-      if cfg_is_derived "$k"; then
-        priest_setting_resolve "$k" "" "$REPO" $(cfg_aliases "$k") >/dev/null
-        val="$PRIEST_SETTING_VALUE"; src="$PRIEST_SETTING_SOURCE"
-        [ -z "$val" ] && { val="$(cfg_default "$k")"; src="derived at use"; }
-      else
-        priest_setting_resolve "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k") >/dev/null
-        val="$PRIEST_SETTING_VALUE"; src="$PRIEST_SETTING_SOURCE"
-      fi
+      priest_setting_resolve "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k") >/dev/null
+      val="$PRIEST_SETTING_VALUE"; src="$PRIEST_SETTING_SOURCE"
       # `show` is the command someone runs while someone else is watching, so a
       # bearer token is reported as present-and-where rather than printed. `get`
       # still returns it whole — that path is for scripts, not for screens.
@@ -188,16 +185,30 @@ case "$CMD" in
       printf '\n  WARNING: %s is not valid JSON and was skipped entirely.\n' "$GLOBAL"
       printf '  Every value above fell through to the next level. Fix or remove it.\n'
     fi
+
+    # A ledger left behind in an old per-checkout store is invisible: every rate
+    # above reads the machine-wide path and simply does not see it. Say so HERE,
+    # in the command someone runs to find out where their data is, rather than
+    # shipping a migration nobody is ever told about.
+    LEGACY=""
+    for d in "$(priest_repo_root)" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src"; do
+      for n in decisions retro final-review; do
+        [ -f "$d/$n.jsonl" ] && [ ! -f "$d/$n.jsonl.bak" ] && LEGACY="$LEGACY $d/$n.jsonl"
+      done
+    done
+    if [ -n "$LEGACY" ]; then
+      printf '\n  NOTE: a ledger is sitting in an old per-checkout location and is NOT\n'
+      printf '  being read by anything above:\n'
+      for f in $LEGACY; do printf '    %s\n' "$(priest_short "$f")"; done
+      printf '  Gather it with:  priest-migrate-stores          (report only)\n'
+      printf '                   priest-migrate-stores --apply  (merge; nothing is deleted)\n'
+    fi
     ;;
 
   get)
     k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "get needs a key (see: priest-config keys)"
     [ -n "$(cfg_meta "$k")" ] || priest_die "unknown key: $k (see: priest-config keys)"
-    if cfg_is_derived "$k"; then
-      printf '%s\n' "$(priest_setting "$k" "" "$REPO" $(cfg_aliases "$k"))"
-    else
-      printf '%s\n' "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
-    fi
+    printf '%s\n' "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
     ;;
 
   set)
