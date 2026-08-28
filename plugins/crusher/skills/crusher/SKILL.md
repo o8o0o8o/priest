@@ -651,7 +651,7 @@ This is the **only phase that commits**. The working tree holds the whole accumu
 
 1. **Verify gates** — `gates.code_review.passed`, plus `gates.gate_b.passed` (or a valid `skipped_reason`) on STANDARD/HEAVY; then the **requirements completion check** (`requirements-coverage.sh` must report `all_complete == true`).
 Step 1b — **docs update** (opt-in): runs BEFORE staging, and re-passes the full gate loop since its edits are new authored bytes.
-2. **Change diagram** — Mermaid, type chosen by change shape. A pure visual change gets a before/after pair instead — but embedding is **opt-in and default-OFF**: only when `visual_assets_enabled` is `true` are screenshots uploaded and embedded; otherwise the PR gets a local-artifact note and nothing is uploaded.
+2. **Change diagram + coverage** — Mermaid by change shape, plus the mandatory line naming all five categories. A pure visual change gets a before/after pair; embedding is **on by default** and the Phase-1 ask does not gate it — `visual_assets_enabled` true embeds screenshots, else a local-artifact note.
 3. **Collect verification artifacts** into `.crusher/<branch>/artifacts/`.
 4. **Write `CONTEXT.md`** (local, gitignored) — including run metrics (`token-usage.sh` → `state.actuals`) and the `state.quality` signals panel.
 5. **Main-sync, then stage** — fetch the default branch, then stage the planned files only.

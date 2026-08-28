@@ -714,6 +714,67 @@ RETIRED_PREFIXES = {
   # The evidence bullet now carries polarity and whether the baseline fails/passes
   # as required — the field a human would check to catch a vacuous AC at the gate.
   'Pre-flight evidence (the pinned baselines': 1,
+  # --- The PR evidence contract, and the visual-embedding default it exposed ----
+  # Two changes share this block because the second was found while making the first.
+  #
+  # (1) The evidence contract. `## Change diagram` already required "a diagram or a
+  # one-line documented skip"; that rule now covers all five change categories a diff
+  # can contain, with a mandatory coverage line naming each. In the reference the
+  # sentence is ADDED beside the original, so no reference line is retired for it.
+  # The spine's Phase-5 index entry WAS reworded for it ("Change diagram" ->
+  # "Change diagram + coverage"), and is deliberately NOT retired: the base is the
+  # pre-split monolith `SKILL.md` (see the `git show "$BASE_REF:...SKILL.md"` above),
+  # so the spine's condensed index lines were authored at split time and are not base
+  # lines. Retiring one resolves to zero base lines and reports BAD RETIRED PREFIX.
+  #
+  # (2) The visual-embedding default. Every line below described
+  # `visual_assets_enabled` as opt-in or off by default. It is neither:
+  # `hooks/settings.sh:116` returns 'true' and `tests/settings.test.sh:73` asserts
+  # that default explicitly. The claim was stale in the model-facing spec while
+  # `docs/settings.md` and `docs/optional-features.md` were already correct — the
+  # worse direction, since the spec is what the model reads. Each line is replaced in
+  # this same commit by one stating the real default AND keeping the consent gate,
+  # which is the half that was true: the setting defaults on, and a UI-scoped run
+  # still asks once per repo before any upload, recording a decline as 'false'.
+  # `local-dev-verify.test.sh:124` asserted the stale value too and had been failing
+  # against it; it is corrected in the same commit rather than left red.
+  '   | **Visual / UI / CSS change** (layout, spacing, size, color': 1,
+  '   **Visual changes (embedded before/after — OPT-IN': 1,
+  '   0. **Opt-in gate.** Read `visual_assets_enabled`': 1,
+  '**Visual-assets consent check (Phase 1, opt-in': 1,
+  '| `visual_assets_enabled` | `false` |': 1,
+  # The comment-voice carve-out in the Phase-1 preamble listed the PR body's
+  # machine-structured content by name and did not name a quoted emitted line — so a
+  # resolved VOICE.md was free to reword the one thing `## New surfaces` exists to
+  # show verbatim. It is replaced by a version naming the coverage line and the
+  # sampled output, so the carve-out covers what the new section actually carries.
+  #
+  # Its sibling in `phase-5-handover.md` ("Write the PR's **free-prose** parts…") is
+  # reworded for the same reason and deliberately NOT retired: the base line it
+  # descends from is already retired above, at the `## Summary` bullets entry. The
+  # current text is a post-base replacement, so a key matching it resolves to zero
+  # base lines. The same applies to the visual-assets consent prompt, whose
+  # "Off unless you turn it on" copy was corrected here — the existing
+  # `4. **Ask exactly once** … set \`expected_next_action:` entry already retires its
+  # base ancestor, and a shorter key would silently alias onto that same entry rather
+  # than retiring anything new.
+  "- the **PR body's machine-structured content**": 1,
+  # The consent check's step 5. Its "proceed with the feature OFF (never enable
+  # without an explicit yes)" is kept verbatim — a test asserts that literal — but is
+  # now annotated as an instruction to Phase 1 alone, because the fail-open writes
+  # nothing and Phase 5 re-reads the `true` default. The line is reworded in place,
+  # so it is retired here like the others; the step numbering ('5.' vs the telemetry
+  # check's '4.') is what makes the prefix resolve uniquely.
+  '5. **Record immediately**, project-scoped: enable →': 1,
+  # NOT retired, and the test that settles it: the two `**Critical when invoked
+  # through `/priest`:**` notes in the consent blocks are FORK-LOCAL. They appear
+  # zero times in the upstream 0.41.0 copy, so they cannot be in the pre-split
+  # monolith either, and a key matching one would resolve to zero base lines and
+  # report BAD RETIRED PREFIX. This run reworded the visual-assets one — it claimed
+  # a missed prompt stops Cloudinary uploads, which is backwards, since the setting
+  # defaults to `true` and an unsurfaced prompt takes the permissive branch. Reword
+  # freely; retire nothing. Check upstream before adding a key for any line that
+  # mentions priest.
 }
 
 bc = collections.Counter(l for l in base if l.strip())
