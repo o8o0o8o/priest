@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.24.1] — 2026-08-28
+
+### Fixed
+
+- **`./install.sh` now puts `priest-progress` on `PATH`.** It shipped in 0.24.0 without an entry in `install.sh`'s `CMDS`, so the command existed in the checkout and nowhere a person could run it. Four other commands have drifted out of that hand-maintained array the same way; deriving it from `bin/priest-*` is the obvious fix and is deliberately left for its own change, because it alters how installation works
+- **The status a run is in had two vocabularies, with different coverage.** `bin/priest-progress` mapped `expected_next_action` in the block renderer and again in the tick, and the tick's copy had no `user-push-prompt` arm and no `awaiting-agent` arm — so a run held at the push prompt, which is the single most useful thing this command can report, rendered as the bare field value. One rendered string on the row now feeds both renderers, and neither maps anything
+- **The calibration caveat no longer prints after every tick.** In `--line` mode it repeated a four-line footnote under a one-line row; it is now block-mode only, and its text lives in a marked span of the header comment that `--help` and block mode both render, so the two cannot drift into two descriptions of one caveat
+- `docs/CONTRACT.md` and `adapters/crusher/ADAPTER.md` each enumerated four values of `expected_next_action` where the plugin defines five. `awaiting-agent` was missing from both, and 0.24.0 made the omission material by depending on it. The CONTRACT row also states, correctly, that a **stale** `awaiting-agent` still reads as a crash: `classify.jq` separates the two readings by age, never by the value alone
+
+### Changed
+
+- **crusher's `expected_next_action` vocabulary moved out of the plugin-neutral driver into `adapters/crusher/progress.jq`.** The values are the plugin's, so the mapping was plugin knowledge sitting in `bin/` — the exact seam this repo is built to keep clean. The driver now prints a field it does not interpret. `tests/progress.test.sh`'s neutrality case previously grepped for phase and gate names and for none of these four values, which is why the leak survived six review rounds on the run that introduced it; it now looks for them
+- **Five distinct renderings where the driver had two**, branching on the raw value before coercion so the last three stay distinguishable: a known value, `null` or absent, a non-string that names the type it got, an empty string, and an unrecognised string that names the value. A future plugin value cannot silently read as `running`, and a malformed field can no longer render identically to a missing one
+- `--json` is additive only: `.ena` still carries the raw `expected_next_action` beside the new `.status`, so an existing consumer is unaffected
+- `README.md` documents `watch -n 10 priest-progress --repo <clone> --line`, and why it does not flicker
+- `tests/progress.test.sh`: 24 → 29 cases
+
 ## [0.24.0] — 2026-08-28
 
 ### Added
