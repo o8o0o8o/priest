@@ -1088,6 +1088,7 @@ This doc publishes none of them on purpose. The commands that do:
 | what earlier runs already parked about these files | `bin/priest-prior-art` | **R45** |
 | every issue and insight one run recorded, one row per item | `bin/priest-report` | `lib/schema/report.schema.json` |
 | what is blocked on a human right now | `bin/priest-pending` | — |
+| where each run currently stands | `bin/priest-progress` | `adapters/crusher/progress.jq` |
 
 Below their n-thresholds these print `not reported` rather than a number
 (**R8**). Report a refusal as a refusal, report each n beside its rate, and do

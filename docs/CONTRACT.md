@@ -41,6 +41,20 @@ When the pin is stale, re-verify the field claims below against the plugin **bef
 
 `<branch>` keeps its slashes literally: branch `fix/auth-bug` → `.crusher/fix/auth-bug/`. It must match `git branch --show-current` verbatim, because the hooks resolve state from it.
 
+### `.run-clock.json` — the sidecar's own field shape
+
+```json
+{ "created_at": "<ISO-8601 Z>", "updated_at": "<ISO-8601 Z>",
+  "base": "<state.base — which RUN this clock describes>", "sealed": false }
+```
+
+Documented here because `bin/priest-progress` reads these fields **directly**, rather than reading the `actuals.duration_min` the plugin derives from them — and a field this repo depends on but does not document is one `bin/priest-contract-drift` cannot check, so a rename upstream would change a reading with nothing catching it.
+
+- **`base` scopes the clock to a run, not to a branch.** A branch folder outlives the run that created it, so a second run in the same folder can find the first run's sealed clock. A reader that ignores `base` reports the previous run's span as this one's — a plausible number nothing downstream can detect.
+- **`sealed`** is set by the first stamp that observes `phase: "done"`; every later stamp is a no-op.
+- **A reader that does not stamp sees `updated_at` as of the last turn that *ended*.** The plugin's own consumers call `rc_stamp` before reading; `priest` may not, because stamping is a write inside a run. What `priest` computes from this file is therefore a **lower bound** on elapsed time, never the elapsed time.
+- The plugin rejects a span that is negative or exceeds 12h to `null` when recording `actuals.duration_min`. That bound belongs to the *recorded measurement*; a live reading is not obliged to copy it, and `priest-progress` deliberately does not — an overnight run renders as a large overrun rather than as an absence.
+
 Runs live in **per-branch git worktrees**. One clone can hold many in flight simultaneously.
 
 The clone-wide terminal ledger is separate:

@@ -131,6 +131,22 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
 - `bin/priest-decide` records a decision **at** the gate, before the run is resumed.
 - `bin/priest-label` records the human's answer as the label.
 - `bin/priest-pending` reports what is blocked on a human. Writes nothing at all.
+- `bin/priest-progress` reports **where each run currently stands** — the phase ladder
+  as a position, the loop counters, and elapsed against the run's own estimate. Writes
+  nothing, not even the run clock it reads: stamping is a write, so what it reports is a
+  **lower bound** on elapsed rather than the elapsed time, and it says so. Three
+  properties are load-bearing rather than cosmetic. The bar **does not cap at 100%** —
+  13 of the 23 corpus runs carrying both an estimate and an actual finished past it, so
+  a bar that fills and stops reports the most useful fact as its opposite. A clock that
+  cannot be believed **withholds the bar with a named reason** instead of drawing 0%,
+  because an empty bar claims no time has passed. And an empty counter array means two
+  different things — *not yet run* before that phase, *none recorded* after it — which
+  is the same not-measured-versus-zero split `flags_raised: null` already draws.
+  `requirements[]` is rendered but labelled as filling at handover, never used as a
+  progress axis: across the corpus it is all-pending or all-done and almost never in
+  between. The plugin-specific half — the ladder, the gate paths, the sidecar's name,
+  and the loop list — is `adapters/crusher/progress.jq`; `tests/progress.test.sh` proves
+  the split by rendering a stub adapter through the unmodified driver.
 - `bin/priest-analyze` reports one run, and now carries the **capture reading (H0)** —
   whether each decision reached *both* ledgers. Two rates, never one (**R46**).
 - `bin/priest-estimator` reads how well each run's own cost estimate predicted its
