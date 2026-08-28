@@ -140,7 +140,8 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
   a bar that fills and stops reports the most useful fact as its opposite. A clock that
   cannot be believed **withholds the bar with a named reason** instead of drawing 0%,
   because an empty bar claims no time has passed. And an empty counter array means two
-  different things — *not yet run* before that phase, *none recorded* after it — which
+  different things — *not yet run* before that phase, *none recorded* after it — while an
+  array that is absent or malformed is a third state, `unknown`, which
   is the same not-measured-versus-zero split `flags_raised: null` already draws.
   `requirements[]` is rendered but labelled as filling at handover, never used as a
   progress axis: across the corpus it is all-pending or all-done and almost never in

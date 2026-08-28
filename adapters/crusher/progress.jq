@@ -43,8 +43,17 @@
 #    empty array on a run at `handover` means review ran and recorded nothing —
 #    the run cannot have reached handover otherwise. Reporting the second as the
 #    first is a false quiet: it claims a future for a phase that is already past.
-#    Two corpus runs sit at `handover`/`preview` with an empty `rounds[]`, so
-#    this is an observed shape and not a hypothetical one.
+#    A third state sits beside those two and is not the same as either: an array
+#    that is ABSENT, or present but not an array at all, is `unknown` — nobody
+#    wrote the counter down, which is not a claim about the phase.
+#
+#    Measured over the frozen corpus, and stated with its population because the
+#    first version of this comment got it wrong: ONE run is at `done` with an
+#    empty `rounds[]` and exercises `not-recorded`; TWENTY-FOUR have no usable
+#    array (twenty-three absent, one carrying a stray number) and are `unknown`.
+#    The earlier claim here — two runs at `handover`/`preview` with an empty
+#    array — was an artifact of a survey that wrote `(… | length) // 0`, which
+#    collapses ABSENT into EMPTY: the exact distinction this def exists to draw.
 #
 # 3. IT NEVER CAPS THE BAR AT 100%. A run that has burned three times its own
 #    estimate is the single most useful thing this display can tell anyone, and
