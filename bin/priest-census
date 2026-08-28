@@ -8,6 +8,7 @@
 #   priest-census                          read from CWD (PWD/decisions.jsonl)
 #   priest-census --corpus <dir>           read from corpus directory
 #   priest-census --json                   machine-readable output (JSON)
+#   priest-census --help                   this text
 #
 # Output: human-readable summary by default; JSON with --json.
 # Exit: 0 always (this is a report, not a gate).
@@ -27,6 +28,9 @@ HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+case "${1:-}" in -h|--help) usage 0 ;; esac
 
 priest_require jq
 

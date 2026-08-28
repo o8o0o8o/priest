@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Fourteen `bin/` commands and `skills/gleaner` were unreachable after install.** `install.sh` linked 20 of the 36 executables in `bin/` and three of the four skills, so working code that `README.md` documents and `CLAUDE.md` names as instruments the project's own readings depend on could not be invoked once installed. There is no repo-only tier, so `CMDS` now lists every command and `SKILLS` all four; `tests/install.test.sh` asserts the two set comparisons, which makes a command added to `bin/` without an installer line a test failure rather than a silent omission
+- **Four commands could not load their own library once installed.** `bin/priest-context`, `bin/priest-decompose`, `bin/priest-report` and `bin/priest-route-sources` located `lib/` with a naive `dirname "${BASH_SOURCE[0]}"`, which points at the *symlink's* directory — so an installed copy sourced `~/.local/lib/priest-lib.sh`, which does not exist. They run under `set -uo pipefail` with no `-e`, so the failed source did not stop them: they carried on with none of the library loaded. All four now use the inline symlink-safe `priest_self` resolver the other 32 already had. Two of the four were newly linked by the entry above, which is what surfaced it
+- **`tests/install.test.sh` ran its symlink check over a hardcoded eleven-name subset**, so the suite that exists for exactly this regression never executed the other twenty-five and passed while four installed commands were broken. It now reads `CMDS` out of `install.sh`, covering all 36 — verified by negative control: restoring the naive `dirname` in one command fails the suite by name
+
+- **`bin/priest-plan-summary` crashed on a real plan.** `count_tasks` ended `grep -c … || echo "0"` and `grep -c` already prints `0` when nothing matches — it only exits 1 — so an empty Tasks section produced `0\n0` and every arithmetic use of it died with `[[: 0\n0: syntax error in expression`. It is called at the plan-approval gate by the vendored fork, and it had no test; `tests/plan-summary.test.sh` is new and covers both output modes, the crash, and the argument paths
+- **Three commands did not answer `--help`.** `priest-census` rejected the flag, `priest-plan-summary` read it as a plan path, and `priest-label` fell through to normal operation and exited 1 on a checkout with no decisions log. All 36 commands now exit 0 on `--help`
+
+### Removed
+
+- **`lib/route-sources.jq` — dead.** `bin/priest-route-sources:26` assigned `FILTER` to it and never read the variable; line 81 routes with an inline filter instead, and the two are not interchangeable (the file takes `{manifest, task}` on stdin, the live filter takes the manifest with `--arg task`), so it was a superseded generation rather than a spare. The dead assignment goes with it
+- **`docs/FILE-REVIEW.md`** — its nine findings are applied by this entry, and a verdicts-only audit that has been acted on is a second copy of the code's own state with nothing holding it true. `CLAUDE.md` now points at `docs/FLOW-REVIEW.md` in the slot it occupied, which is the one document the audit found that nothing referenced
+
+### Changed
+
+- **The three unbound schemas are bound.** `context-bundle`, `final-review` and `report` were opened by no test, and `bin/priest-report:76` carried a comment claiming `tests/report.test.sh` binds the two when that test never opened the schema — a comment claiming a safety net is worse than none, because it stops the next reader looking. `bin/priest-context` and `bin/priest-report` now read their required-field list **out of** the schema rather than restating it in bash beside a `SCHEMA=` variable neither ever opened (which also gives `bin/priest-context:41` its missing use), and `tests/schema-binding.test.sh` holds the binding from the other side: it drops each required field in turn and requires a refusal, adds a field to a patched copy of the schema and requires the refusal set to move with it, and — for `final-review`, which has no `--validate` — checks the emitted row against the schema's required list and its closed verdict vocabulary
+- **`.claude/SOURCES.md` folded into `docs/SETTINGS.md`** beside the `sources_manifest` row. The content — how to declare sources, write routing patterns, and configure profiles — was needed and nothing referenced it: not `CLAUDE.md`, not `README.md`, not `SETTINGS.md`, which gave the setting one table row and no instructions
+
 ## [0.26.0] — 2026-08-28
 
 ### Added

@@ -32,7 +32,22 @@
 
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Symlink-safe self-resolution — see the note in bin/priest-shadow. A naive
+# `dirname "${BASH_SOURCE[0]}"` looks beside the SYMLINK, so an installed copy
+# sources ~/.local/lib/priest-lib.sh, which does not exist — and because these
+# scripts run under `set -uo pipefail` with no `-e`, the failed source does not
+# stop them: they carry on with none of the library loaded. This must be inline:
+# it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
@@ -152,11 +167,21 @@ say_bad() { printf '  INVALID %s\n' "$*"; fail=1; }
 
 # Structural checks, in jq rather than a JSON-schema validator: the repo depends
 # on jq already and adding ajv for two schemas would put a node toolchain on the
-# critical path of a bash dispatcher. The schema file stays the documentation of
-# record and tests/pipeline.test.sh binds the two.
-for req in schema_version profile task gathered_at sensitivity sources findings gaps; do
+# critical path of a bash dispatcher.
+#
+# The required-field list is READ OUT OF THE SCHEMA rather than restated here.
+# It used to be a hardcoded list beside a `SCHEMA=` variable nothing ever opened,
+# so the schema could gain or lose a required field and this check would not
+# move. tests/schema-binding.test.sh holds the binding from the other side, by
+# dropping each required field in turn and requiring a refusal.
+REQUIRED="$(jq -r '.required[]' "$SCHEMA" 2>/dev/null)"
+[ -n "$REQUIRED" ] || priest_die "cannot read required fields from $SCHEMA"
+while IFS= read -r req; do
   jq -e "has(\"$req\")" "$BUNDLE" >/dev/null 2>&1 || say_bad "missing required field: $req"
-done
+# A here-string, not a pipe: `say_bad` sets `fail`, and a piped `while` runs in a
+# subshell where that assignment is discarded — the validator would print INVALID
+# and still exit 0.
+done <<< "$REQUIRED"
 [ "$(jq -r '.schema_version' "$BUNDLE")" = "1" ] || say_bad "schema_version must be 1"
 jq -e '.profile | test("^[a-z0-9][a-z0-9-]{0,63}$")' "$BUNDLE" >/dev/null 2>&1 \
   || say_bad "profile is missing or not a slug"

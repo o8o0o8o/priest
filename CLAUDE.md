@@ -100,16 +100,18 @@ turning into invisibility:
   precedence chain. Read it before adding a setting, because the registry in
   `bin/priest-config` is the *only* place a default may be declared and
   `tests/settings-drift.test.sh` binds it to the doc and to the call sites.
-- [`docs/FILE-REVIEW.md`](docs/FILE-REVIEW.md) — a per-file necessity audit of the
-  121 tracked files outside the vendored fork, which is assessed as one unit: for
-  each, the failure its absence would cause (**R20** turned on the repo itself).
-  Verdicts only; nothing in it was applied to the code. Read it before deleting
-  anything, and for the measurement that says why an import-reachability answer would
-  be wrong here — a reference-only kill list scored a **71%** false-positive rate,
-  because three loaders find their inputs without naming them. Its load-bearing
-  finding is a reachability one rather than a dead-code one: fourteen `bin/` commands
-  and one skill that `install.sh` never links. It does find one genuinely dead file,
-  and records that its own first draft had called that file live.
+- [`docs/FLOW-REVIEW.md`](docs/FLOW-REVIEW.md) — the step-by-step audit behind
+  `FLOW.md`: which of the flow's steps earn their place, re-run against a named
+  commit rather than carried forward. Read it when a step's justification matters.
+  It is listed here because for a long time **nothing** referenced it — not even
+  this file — which is the failure the paragraph above this list describes: an
+  excluded document turning invisible. A per-file necessity audit of the same
+  shape (`R20` turned on the repo itself) was run over the tracked files, its nine
+  findings applied — the installer now links every command and skill, the dead
+  `lib/route-sources.jq` is gone, `bin/priest-plan-summary` is fixed and tested,
+  and the three unbound schemas are held by `tests/schema-binding.test.sh` — and
+  the document itself deleted, because a verdicts-only audit that has been acted
+  on is a second copy of the code's own state with nothing to hold it true.
 
 The phases live in `DESIGN.md`, the routes in `adapters/crusher/classify.jq`, the
 rules in `RULES.md`, the baselines in `USE-CASES.md`. **Those four are the

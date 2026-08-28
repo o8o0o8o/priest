@@ -41,7 +41,22 @@
 
 set -uo pipefail
 
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Symlink-safe self-resolution — see the note in bin/priest-shadow. A naive
+# `dirname "${BASH_SOURCE[0]}"` looks beside the SYMLINK, so an installed copy
+# sources ~/.local/lib/priest-lib.sh, which does not exist — and because these
+# scripts run under `set -uo pipefail` with no `-e`, the failed source does not
+# stop them: they carry on with none of the library loaded. This must be inline:
+# it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"

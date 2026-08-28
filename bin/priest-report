@@ -39,10 +39,26 @@
 # invalid. A malformed artifact and a missing tool are different problems and a
 # caller scripting this needs to tell them apart.
 set -uo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Symlink-safe self-resolution — see the note in bin/priest-shadow. A naive
+# `dirname "${BASH_SOURCE[0]}"` looks beside the SYMLINK, so an installed copy
+# sources ~/.local/lib/priest-lib.sh, which does not exist — and because these
+# scripts run under `set -uo pipefail` with no `-e`, the failed source does not
+# stop them: they carry on with none of the library loaded. This must be inline:
+# it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
+SCHEMA="$HERE/../lib/schema/report.schema.json"
 
 MODE=emit
 REPOS=()
@@ -72,8 +88,13 @@ priest_require jq
 # ── validate ─────────────────────────────────────────────────────────────────
 # Structural checks in jq rather than a JSON-schema validator: the repo depends on
 # jq already, and adding a node toolchain to the critical path of a bash dispatcher
-# for one schema is not a trade worth making. The schema file stays the
-# documentation of record and tests/report.test.sh binds the two.
+# for one schema is not a trade worth making.
+#
+# The required-field list is READ OUT OF THE SCHEMA rather than restated here.
+# The comment that used to sit on this line claimed "tests/report.test.sh binds
+# the two" when that test never opened the schema — a comment claiming a safety
+# net is worse than none, because it stops the next reader looking. The binding
+# is now real, and tests/schema-binding.test.sh holds it from the other side.
 if [ "$MODE" = validate ]; then
   [ -n "$ARTIFACT" ] || priest_die "--validate needs an artifact path"
   [ -f "$ARTIFACT" ] || priest_die "no such artifact: $ARTIFACT"
@@ -82,9 +103,14 @@ if [ "$MODE" = validate ]; then
   fail=0
   say_bad() { printf '  INVALID %s\n' "$*"; fail=1; }
 
-  for req in schema at repo run adapter sensitivity detector issues gaps; do
+  REQUIRED="$(jq -r '.required[]' "$SCHEMA" 2>/dev/null)"
+  [ -n "$REQUIRED" ] || priest_die "cannot read required fields from $SCHEMA"
+  while IFS= read -r req; do
     jq -e "has(\"$req\")" "$ARTIFACT" >/dev/null 2>&1 || say_bad "missing required field: $req"
-  done
+  # A here-string, not a pipe: `say_bad` sets `fail`, and a piped `while` runs in
+  # a subshell where that assignment is discarded — the validator would print
+  # INVALID and still exit 0.
+  done <<< "$REQUIRED"
   [ "$(jq -r '.schema' "$ARTIFACT")" = "1" ] || say_bad "schema must be 1"
   jq -e '.sensitivity | IN("identified","local-only")' "$ARTIFACT" >/dev/null 2>&1 \
     || say_bad "sensitivity must be identified|local-only"

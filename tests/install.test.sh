@@ -39,7 +39,14 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"
 export PRIEST_SKILL_DIR="$TMP/skills"
-CMDS=(priest-shadow priest-analyze priest-estimator priest-rework priest-prior-art priest-policy priest-label priest-contract-drift priest-check-version priest-update priest-release)
+# Read out of install.sh rather than restated here. A literal subset is what let
+# this suite pass while four INSTALLED commands were broken: the symlink loop
+# below iterated eleven names, and priest-context, priest-decompose, priest-report
+# and priest-route-sources — all linked, none in the list — resolved lib/ beside
+# the symlink and ran on with the library unloaded. The check is only worth
+# anything if it covers everything the installer actually links.
+read -r -a CMDS <<< "$(sed -n 's/^CMDS=(\(.*\))$/\1/p' "$REPO/install.sh")"
+[ "${#CMDS[@]}" -gt 0 ] || { echo "FAIL could not read CMDS out of install.sh"; exit 1; }
 
 # --- install ---------------------------------------------------------------
 out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?
@@ -124,6 +131,27 @@ N_CMDS="$(sed -n 's/^CMDS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n' | gre
 check "install.sh declares at least one command" "$([ "${N_CMDS:-0}" -gt 0 ] && echo yes)" "yes"
 check "still exactly one link per command" \
   "$(find "$BIN" -type l | wc -l | tr -d ' ')" "$N_CMDS"
+
+# --- every command and skill in the tree is actually linked ---------------
+# The regression: fourteen bin/ commands and skills/gleaner were once
+# present in the repo and absent from install.sh, so they were working code a user
+# could not invoke after installing. There is no repo-only tier — README.md
+# documents all of them — so the check is a set comparison, and a command added to
+# bin/ without a CMDS line fails here rather than silently going missing.
+missing_cmds=""
+for f in "$REPO"/bin/*; do
+  b="$(basename "$f")"
+  sed -n 's/^CMDS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n' | grep -qxF "$b" || missing_cmds="$missing_cmds $b"
+done
+check "every bin/ command is in CMDS" "${missing_cmds:-none}" "none"
+
+missing_skills=""
+for d in "$REPO"/skills/*/; do
+  b="$(basename "$d")"
+  sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n' | grep -qxF "$b" || missing_skills="$missing_skills $b"
+done
+check "every skill is in SKILLS" "${missing_skills:-none}" "none"
+check "the gleaner skill is linked" "$(readlink "$PRIEST_SKILL_DIR/gleaner")" "$REPO/skills/gleaner"
 
 # --- check mode changes nothing -------------------------------------------
 before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"

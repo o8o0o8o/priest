@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # priest-plan-summary — display a short, human-readable plan summary in terminal
 # Usage: priest-plan-summary <path-to-PLAN.md> [--json]
+#        priest-plan-summary --help
 #
 # Shows key info from PLAN.md with visual indicators:
 #   ✅ Architecture/Approach
@@ -11,6 +12,10 @@
 # --json outputs machine-readable format for integration with orchestrators.
 
 set -uo pipefail
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+case "${1:-}" in -h|--help) usage 0 ;; esac
 
 plan_file="${1:-.crusher/PLAN.md}"
 json_output=false
@@ -56,8 +61,13 @@ parse_estimate() {
 }
 
 # Parse task count from Tasks section
+# `grep -c` already prints 0 when nothing matches; it just exits 1 doing so. The
+# `|| echo "0"` that used to be here appended a SECOND zero, so the function
+# returned "0\n0" and every arithmetic use of it — `[[ "$task_count" -gt 0 ]]`,
+# and `tonumber` in the --json branch — died on a multi-line value. Suppress the
+# status instead of adding output.
 count_tasks() {
-  extract_section "Tasks" 2>/dev/null | grep -c "^- \[" || echo "0"
+  extract_section "Tasks" 2>/dev/null | grep -c "^- \[" || true
 }
 
 # Extract architecture or approach highlights

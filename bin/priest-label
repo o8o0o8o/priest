@@ -64,6 +64,10 @@ LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
+# --help is answered BEFORE the log check. It used to fall through to normal
+# operation and exit 1 on a checkout with no decisions log, which reads as a
+# broken command rather than as a missing corpus.
+case "$1" in -h|--help) usage 0 ;; esac
 [ -f "$LOG" ] || priest_die "no log at $LOG — run priest-shadow first"
 
 # Snapshots sit beside the ledger, and `snapshot` is stored relative to it —
