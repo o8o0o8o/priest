@@ -480,6 +480,20 @@ When adding a surface class: add it to the adapter's classifier (`adapters/<name
 
 ## Commit conventions
 
+**Work lands on `main`, and `main` is where you commit.** Do not create a branch
+before committing, do not offer to, and do not ask which branch to use — in this
+repo the answer is always `main`. This overrides the general "if on the default
+branch, branch first" habit, which exists for repos whose default branch is
+protected; this one's is not, and its history is direct commits to `main`. A
+branch created on the way to a commit here is one the human then has to notice,
+name and merge for no gain.
+
+The exception is a dispatched run, which is a different mechanism rather than a
+different preference: `/priest` and the plugin's workflow do their work in a
+worktree on their own branch, because a run must be able to fail without
+touching `main`. That branch is created by the run, not on the way to a commit,
+and it still lands on `main` at handover.
+
 Conventional commits. Never add `Co-Authored-By: Claude`, a "Generated with Claude Code" line, or any other AI-attribution marker to a commit message or PR body.
 
 **A PR shows the change it made.** A PR is completed work, so its body carries the
