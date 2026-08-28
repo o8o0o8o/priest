@@ -85,10 +85,14 @@ mk() { # id path confidence kind consume_at status suppressed retired
   mk f_supp     "src/a.ts"  exact    defect '["plan"]'               live  true  ""
   mk f_retired  "src/a.ts"  exact    defect '["plan"]'               live  false "resolved-upstream"
   mk f_other    "src/z.ts"  exact    defect '["plan"]'               live  false ""
+  # BOTH flags. This row is the regression fixture for the closure defect: the
+  # first version counted it under `suppressed` AND `retired`, so the withheld
+  # buckets summed to more than the store. The cascade puts it in exactly one.
+  mk f_both     "src/a.ts"  exact    defect '["plan"]'               live  true  "resolved-upstream"
 } > "$LEDGER/entries.jsonl"
 
 N_FIX="$(wc -l < "$LEDGER/entries.jsonl" | tr -d ' ')"
-check "fixture is non-empty before anything is asserted on it" "$N_FIX" "8"
+check "fixture is non-empty before anything is asserted on it" "$N_FIX" "9"
 if jq -e . "$LEDGER/entries.jsonl" >/dev/null 2>&1; then ok "fixture rows are valid JSON"
 else bad "fixture rows are not valid JSON"; fi
 
@@ -127,20 +131,22 @@ then ok "--serve --json emits parseable JSON"
 else bad "--serve --json emitted nothing parseable"; fi
 
 got_total="$(printf '%s' "$S" | jq -r '.counts.total')"
-check "the serving reports the whole store as its population" "$got_total" "8"
+check "the serving reports the whole store as its population" "$got_total" "9"
 
 # THE invariant. If this drifts, some row is outside every bucket.
 SUM="$(printf '%s' "$S" | jq -r '
   (.served | length) + .over_cap + .undistilled + .wrong_phase
   + .counts.excl_files + .counts.excl_suppressed + .counts.excl_retired + .counts.excl_status')"
-check "population closes: served + every withheld reason == store" "$SUM" "8"
+check "population closes: served + every withheld reason == store" "$SUM" "9"
 
 check "an undistilled row is withheld under its own reason" \
   "$(printf '%s' "$S" | jq -r '.undistilled')" "1"
 check "a row whose consume_at lacks the phase is withheld as wrong-phase" \
   "$(printf '%s' "$S" | jq -r '.wrong_phase')" "1"
+# 2, not 1: f_both lands here because the cascade tests `suppressed` first. The
+# point is that it lands in ONE bucket, which the closure assertion above proves.
 check "a suppressed row is withheld" \
-  "$(printf '%s' "$S" | jq -r '.counts.excl_suppressed')" "1"
+  "$(printf '%s' "$S" | jq -r '.counts.excl_suppressed')" "2"
 check "a resolved-upstream row is withheld" \
   "$(printf '%s' "$S" | jq -r '.counts.excl_retired')" "1"
 check "a row anchored outside --files is withheld" \
@@ -170,7 +176,7 @@ check "a different phase serves a different row" \
 SUM2="$(printf '%s' "$S2" | jq -r '
   (.served | length) + .over_cap + .undistilled + .wrong_phase
   + .counts.excl_files + .counts.excl_suppressed + .counts.excl_retired + .counts.excl_status')"
-check "population still closes at another phase" "$SUM2" "8"
+check "population still closes at another phase" "$SUM2" "9"
 
 # A file nobody is anchored to serves nothing and says so.
 S3="$("$LG" --ledger "$LEDGER" --serve --files "src/nobody.ts" --phase plan --json 2>/dev/null)"
@@ -182,10 +188,12 @@ check "an unmatched file serves nothing" \
 # is why it is asserted here too and not only on the served case.
 check "and withholds the rest as not-in-files, minus the rows already excluded" \
   "$(printf '%s' "$S3" | jq -r '.counts.excl_files')" "6"
+check "the both-flags row is counted once, not twice" \
+  "$(printf '%s' "$S3" | jq -r '.counts.excl_suppressed')" "2"
 SUM3="$(printf '%s' "$S3" | jq -r '
   (.served | length) + .over_cap + .undistilled + .wrong_phase
   + .counts.excl_files + .counts.excl_suppressed + .counts.excl_retired + .counts.excl_status')"
-check "population closes when nothing is served" "$SUM3" "8"
+check "population closes when nothing is served" "$SUM3" "9"
 
 # =========================================================================
 # 4. Feedback — the closed vocabulary and the required phase
@@ -238,21 +246,69 @@ check "already-fixed is stored" "$(printf '%s' "$M" | jq -r '.n')" "2"
 check "already-fixed enters no (kind, phase) cell" \
   "$(printf '%s' "$M" | jq -r '[.cells[] | .n] | add')" "1"
 
+# --- match quality outranks anchor confidence ------------------------------
+#
+# An `exact` anchor that matched only by basename is a different file with the
+# same name. Asserted with BOTH a path-match and a basename-match present: on a
+# single-element list any comparator passes.
+MQ="$TMP/mq"; mkdir -p "$MQ"
+{
+  mk f_pathmatch "deep/dir/b.ts" basename defect '["plan"]' live false ""
+  mk f_basematch "other/b.ts"    exact    defect '["plan"]' live false ""
+} > "$MQ/entries.jsonl"
+MQJ="$("$LG" --ledger "$MQ" --serve --files "deep/dir/b.ts" --phase plan --cap 5 --json 2>/dev/null)"
+check "the path-match ranks first even though its anchor is only basename" \
+  "$(printf '%s' "$MQJ" | jq -r '.served[0].id')" "f_pathmatch"
+check "and the exact-anchored basename-match ranks second" \
+  "$(printf '%s' "$MQJ" | jq -r '.served[1].id')" "f_basematch"
+check "the match quality is reported alongside the anchor confidence" \
+  "$(printf '%s' "$MQJ" | jq -r '.served[1].match')" "basename"
+if "$LG" --ledger "$MQ" --serve --files "deep/dir/b.ts" --phase plan 2>/dev/null | grep -q 'filename only'
+then ok "a basename-only match is flagged in the rendered output"
+else bad "a basename-only match is served with no warning"; fi
+
+# A TOP-LEVEL anchor carries no directory, so the suffix arm must not fire for
+# it. Without the `contains("/")` guard, `endswith("/" + path)` degenerates into
+# a basename test and `package.json` path-matches `vendor/sub/package.json` at
+# the top rank with no warning. The real store holds 14 such anchors — README.md,
+# package.json, CLAUDE.md — the filenames that repeat most in any tree. This
+# defect was introduced BY the fix for the basename demotion, which is the
+# round-N-fix-causes-round-N+1-finding shape PROCESS-RULES.md records.
+TOP="$TMP/top"; mkdir -p "$TOP"
+mk f_top "package.json" exact defect '["plan"]' live false "" > "$TOP/entries.jsonl"
+check "a slashless anchor matched in another directory is a basename match" \
+  "$("$LG" --ledger "$TOP" --serve --files "vendor/sub/package.json" --phase plan --json 2>/dev/null | jq -r '.served[0].match')" \
+  "basename"
+check "and the same anchor queried by its own path is a path match" \
+  "$("$LG" --ledger "$TOP" --serve --files "package.json" --phase plan --json 2>/dev/null | jq -r '.served[0].match')" \
+  "path"
+# The near-miss for the guard itself: a DIRECTORY-carrying anchor must still
+# suffix-match, or the guard has been over-applied and every anchor is basename.
+SFX="$TMP/sfx"; mkdir -p "$SFX"
+mk f_sfx "src/a/target.ts" exact defect '["plan"]' live false "" > "$SFX/entries.jsonl"
+check "a directory-carrying anchor still suffix-matches a longer path" \
+  "$("$LG" --ledger "$SFX" --serve --files "packages/app/src/a/target.ts" --phase plan --json 2>/dev/null | jq -r '.served[0].match')" \
+  "path"
+
 # =========================================================================
 # 5. The n floor (R8), from both sides
 # =========================================================================
 check "a cell below the floor prints no rate" \
   "$(printf '%s' "$M" | jq -r '.cells[0].rate')" "null"
-if "$LG" --ledger "$LEDGER" --metric 2>/dev/null | grep -q 'no rate below n='
+if "$LG" --ledger "$LEDGER" --metric 2>/dev/null | grep -q 'no rate below'
 then ok "the floor is printed as a refusal, not an omission"
 else bad "a suppressed rate is indistinguishable from a forgotten one"; fi
 
-for i in 1 2 3 4; do
-  "$LG" --ledger "$LEDGER" --feedback f_third --outcome not-useful --phase plan >/dev/null 2>&1
+# FOUR DISTINCT entries, not one entry four times. The floor is over distinct
+# entries, and the earlier version of this block reached n=5 by judging f_third
+# repeatedly — which is n=1 of information wearing n=5, and the defect the
+# duplicate guard now refuses.
+for e in f_third f_supp f_retired f_other; do
+  "$LG" --ledger "$LEDGER" --feedback "$e" --outcome not-useful --phase plan >/dev/null 2>&1
 done
 M2="$("$LG" --ledger "$LEDGER" --metric --json 2>/dev/null)"
 CELL="$(printf '%s' "$M2" | jq -c '.cells[] | select(.kind == "defect" and .phase == "plan")')"
-check "the cell reached the floor" "$(printf '%s' "$CELL" | jq -r '.n')" "5"
+check "the cell reached the floor on distinct entries" "$(printf '%s' "$CELL" | jq -r '.entries')" "5"
 check "and now prints a rate" "$(printf '%s' "$CELL" | jq -r '.rate')" "80"
 
 # n=0 is reported as n=0, never as 0%.
@@ -268,17 +324,83 @@ if "$LG" --ledger "$EMPTY" --metric 2>/dev/null | grep -qE '[0-9]+% not-useful'
 then bad "an empty feedback corpus printed a rate — that is a rate over nothing"
 else ok "and prints no rate at all, rather than 0%"; fi
 
+# --- the floor counts DISTINCT ENTRIES, not judgements --------------------
+#
+# The discriminating case, and it exists because a mutation survived without it:
+# swapping `.entries >= min_n` back to `.n >= min_n` left the whole suite green,
+# since the cell above happens to have one judgement per entry. Five judgements
+# of ONE finding must not publish a rate — that was measured driving a cell to
+# "100% not-useful — RETIRE" on a single finding.
+SOLO="$TMP/solo"; mkdir -p "$SOLO"
+mk f_solo "src/s.ts" exact defect '["plan"]' live false "" > "$SOLO/entries.jsonl"
+"$LG" --ledger "$SOLO" --feedback f_solo --outcome not-useful --phase plan >/dev/null 2>&1
+for i in 2 3 4 5; do
+  "$LG" --ledger "$SOLO" --feedback f_solo --outcome not-useful --phase plan --again >/dev/null 2>&1
+done
+SJ="$("$LG" --ledger "$SOLO" --metric --json 2>/dev/null)"
+check "five judgements of one entry is five rows" \
+  "$(printf '%s' "$SJ" | jq -r '.cells[0].n')" "5"
+check "but only one distinct entry" \
+  "$(printf '%s' "$SJ" | jq -r '.cells[0].entries')" "1"
+check "so no rate is published" \
+  "$(printf '%s' "$SJ" | jq -r '.cells[0].rate')" "null"
+if "$LG" --ledger "$SOLO" --metric 2>/dev/null | grep -qE '[0-9]+% not-useful'
+then bad "a rate was published from one entry judged five times"
+else ok "one entry judged five times publishes no rate"; fi
+
+# --- the duplicate guard --------------------------------------------------
+#
+# A repeat of the same judgement is a double-submit, not a second observation.
+# Both directions, because a guard that refused everything would also pass the
+# refusal half.
+if "$LG" --ledger "$LEDGER" --feedback f_exact --outcome acted --phase plan >/dev/null 2>&1
+then bad "a duplicate judgement was appended without --again"
+else ok "a repeat of the same judgement is refused"; fi
+BEFORE="$(wc -l < "$FB" | tr -d ' ')"
+if "$LG" --ledger "$LEDGER" --feedback f_exact --outcome acted --phase plan --again >/dev/null 2>&1
+then ok "--again records a genuine repeat"
+else bad "--again did not record a repeat"; fi
+check "and the repeat is actually appended" \
+  "$(( $(wc -l < "$FB" | tr -d ' ') - BEFORE ))" "1"
+# A DIFFERENT outcome on the same entry is not a duplicate — it is a change of
+# mind, and refusing it would make the store unable to record one.
+if "$LG" --ledger "$LEDGER" --feedback f_exact --outcome not-useful --phase plan >/dev/null 2>&1
+then ok "a different outcome on the same entry is not treated as a duplicate"
+else bad "a change of judgement was refused as a duplicate"; fi
+
 # =========================================================================
 # 6. Health — Step 3's readings exist and are honest about what they are not
 # =========================================================================
 H="$("$LG" --ledger "$LEDGER" --health --json 2>/dev/null)"
-check "health counts the store" "$(printf '%s' "$H" | jq -r '.n')" "8"
+check "health counts the store" "$(printf '%s' "$H" | jq -r '.n')" "9"
 check "health counts servable rows separately from total" \
-  "$(printf '%s' "$H" | jq -r '.servable')" "7"
+  "$(printf '%s' "$H" | jq -r '.servable')" "8"
 check "health counts pending distillation" \
   "$(printf '%s' "$H" | jq -r '.pending')" "1"
 check "health reports drifting pins (target 0)" \
   "$(printf '%s' "$H" | jq -r '.drifting')" "0"
+# The collision reading must separate "rows sharing an anchor" from "the same
+# finding twice". The fixture has seven rows on src/a.ts, and content_key is
+# per-id in mk(), so they do NOT collide — which is the near-miss: a reading that
+# counted rows-per-path would report 7 here.
+check "rows sharing a PATH are not counted as anchor collisions" \
+  "$(printf '%s' "$H" | jq -r '.collisions')" "0"
+check "and the group count agrees" \
+  "$(printf '%s' "$H" | jq -r '.collision_groups')" "0"
+# The match: two rows sharing repo_key + content_key + kind.
+COL="$TMP/col"; mkdir -p "$COL"
+{ mk f_c1 "src/c.ts" exact defect '["plan"]' live false ""
+  mk f_c2 "src/c.ts" exact defect '["plan"]' live false ""; } \
+  | jq -c '.anchor.content_key = "shared-ck"' > "$COL/entries.jsonl"
+CH="$("$LG" --ledger "$COL" --health --json 2>/dev/null)"
+check "two rows on one anchor are counted as a collision" \
+  "$(printf '%s' "$CH" | jq -r '.collisions')" "2"
+check "in one group" "$(printf '%s' "$CH" | jq -r '.collision_groups')" "1"
+check "and the group is reported as holding distinct notes" \
+  "$(printf '%s' "$CH" | jq -r '.collisions_distinct')" "1"
+if "$LG" --ledger "$COL" --health 2>/dev/null | grep -q 'Not duplicates'
+then ok "the reading says plainly that a collision is not a duplicate"
+else bad "the collision reading still reads as a duplicate count"; fi
 if "$LG" --ledger "$LEDGER" --health 2>/dev/null | grep -q 'unclaimable rate'
 then ok "health names the reading it cannot compute rather than omitting it"
 else bad "a reading absent from the store is silently missing from the report"; fi
