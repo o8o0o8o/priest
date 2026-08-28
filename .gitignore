@@ -30,3 +30,12 @@ final-review.jsonl
 # rule as the four above: docs/PIPELINE.md, Sensitivity. `.priest/` already
 # covers the default location; this names the artifact so the reason travels.
 .priest/context/
+
+# backups the store migration leaves behind (`priest-migrate-stores` renames a
+# source to `<name>.bak` rather than deleting it). They are byte copies of the
+# ledgers above, so the `.bak` suffix must not become the way identified content
+# reaches git — one was staged for commit once.
+*.bak
+# local scratch. Never part of the repo; named so a `git add -A` cannot sweep it
+# in and so it does not hold up a release by making the tree dirty.
+scratch_*
