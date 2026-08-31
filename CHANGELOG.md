@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-08-31
+
 ### Changed
 
 The findings of `docs/LEDGER-READINESS.md`, applied; the document is deleted, on the
@@ -66,6 +68,19 @@ is a second copy of the code with nothing holding it true.
 - `tests/ledger-serve.test.sh` covers both new modes in both directions, including the
   near-miss for `--promote`: a claim recurring inside **one** repo key clusters but is
   **not** a candidate, and the population still closes after a supersede.
+- **The serve ranking now explains itself the way it actually ranks.** `docs/RESEARCH.md`
+  records that ranking is hard on *how this query matched* before anchor confidence —
+  the code has done that since the demotion landed (`_mrank` sorts ahead of `_rank`) —
+  but the rank-order line `--serve` prints named only three properties and left the
+  leading one out. A reader was told the store ranks by anchor confidence when a
+  right-filename / wrong-file hit was in fact already being demoted. That is the
+  *obvious reasoning* requirement (Lewis et al. #2, "the burden of proof is always on
+  the tool to elucidate why") failing on the one line anyone reads.
+- **`LEDGER-SPEC.md` §4.3 was the stale side of two spec-vs-code divergences.** Step 7
+  omitted the match-quality key, and step 6 still read `retired_reason !=
+  resolved-upstream` — one value out of four — while the serve cascade has withheld on
+  **any** retirement since that fix. A spec the code cites may not describe a filter the
+  code stopped using.
 
 ### Not applied, and why
 

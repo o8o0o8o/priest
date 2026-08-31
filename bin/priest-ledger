@@ -77,8 +77,9 @@
 # reason**, and the serving reports it. A serving that can currently return
 # nothing reports that it returned nothing; it does not manufacture a hit rate.
 #
-# THE RANK ORDER IS THREE OBSERVED PROPERTIES, NEVER A SCORE (§4.3 step 7).
+# THE RANK ORDER IS FOUR OBSERVED PROPERTIES, NEVER A SCORE (§4.3 step 7).
 #
+#   match quality       whole path > basename only  — observed, per query
 #   anchor confidence   exact > basename > module   — observed at anchor time
 #   last_confirmed      fresher first               — observed
 #   acted_count         has helped before           — observed, from feedback
@@ -541,8 +542,11 @@ if [ "$MODE" = serve ]; then
           "  nobody established it was actionable.",
           ""
      else empty end),
-    "  Rank order: anchor confidence (exact > basename > module), then freshness,",
-    "  then prior acted count. Three observed properties; no model score.",
+    "  Rank order: how THIS query matched (whole path > basename only), then",
+    "  anchor confidence (exact > basename > module), then freshness, then prior",
+    "  acted count. Four observed properties; no model score. Match quality leads",
+    "  because an `exact` anchor that matched this query only by basename is a",
+    "  different file with the same name — the damaging hit under the best label.",
     "",
     "Reported only. Nothing was applied, and no run was touched."
   '

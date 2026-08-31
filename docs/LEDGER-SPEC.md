@@ -504,8 +504,13 @@ INPUT: repo_key, files[] (the blast radius — SUPPLIED, never derived), phase, 
 3. filter: phase ∈ tags.consume_at
 4. filter: anchor.path ∈ files[]  OR  anchor.glob matches any of files[]
 5. filter: NOT suppressed
-6. filter: retired_reason != resolved-upstream
-7. rank:  confidence exact > basename > module
+6. filter: retired_reason == null                (ANY retirement withholds, not
+                                                   only resolved-upstream — a
+                                                   delete path that served
+                                                   `not-useful` rows again is an
+                                                   add path wearing one's clothes)
+7. rank:  match quality of THIS query: whole path > basename only
+          then confidence exact > basename > module
           then last_confirmed descending          (fresher first)
           then acted_count descending             (has helped before)
    NEVER rank by a model confidence score.
@@ -515,8 +520,12 @@ INPUT: repo_key, files[] (the blast radius — SUPPLIED, never derived), phase, 
 10. print the withheld counts and the health readings
 ```
 
-Rank order is deliberate: anchor confidence is an observed property, freshness is
-observed, and prior usefulness is observed. None of the three is a self-report.
+Rank order is deliberate: how this query matched is observed, anchor confidence is
+an observed property, freshness is observed, and prior usefulness is observed. None
+of the four is a self-report. **Match quality leads confidence** because an `exact`
+anchor that matched this query only by basename is a different file with the same
+name — the plausibly-related-wrong hit, and ranking it first put the least
+trustworthy result under the most trustworthy label.
 
 ### 4.4 Backfill (Step 2, runs once)
 
