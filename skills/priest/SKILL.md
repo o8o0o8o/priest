@@ -196,6 +196,70 @@ asks about, because every other answer in it is conditional on proceeding at all
 A **pin-only** drift is still not a question (see above). Only a field check that
 actually drifted reaches the prompt.
 
+## Phase 0a — Attach, or open a dispatch
+
+**Before anything else in this protocol commits you to a new run, ask whether you
+are continuing an old one.**
+
+```bash
+priest-attach --repo <clone>
+```
+
+Read-only. It writes nothing, resumes nothing, and prints one block per dispatch:
+how far that invocation got, the run's branch if it reached handover, the run's
+own live `expected_next_action` read through the recorded worktree pointer, the
+decision rows already logged for it, the stage artifacts already produced, and
+whether it is attachable.
+
+**If a dispatch is attachable, attaching is the default and starting fresh is the
+exception.** This is the same sentence Phase 0's blocked-run check has always
+carried — *do not silently start a second run on top of a first one that is
+waiting on an answer* — with the half that was missing. That instruction had no
+path behind it: a session lost at a gate could see the block and could not
+continue it, so the only available move was the one the instruction forbids. The
+attach reading is that path.
+
+- **`attach: YES` with a run** → do not re-open Phase 1. Re-enter **Phase 2** at
+  the surface the run is actually paused at, and classify it fresh. Do **not**
+  replay a decision the `logged` line shows priest already recorded — a second
+  row for one gate is a fabricated second decision, and it lands in the corpus
+  every published agreement rate is computed over.
+- **`attach: YES` with no run** → the dispatch never reached handover. Re-enter
+  **Phase 0c/1** with the task **verbatim from the record**, and keep the stage
+  artifacts already listed rather than re-running those stages.
+- **`attach: no`** → the reason is printed. A dispatch at `done`, a pruned
+  worktree, or a run that is not paused each needs a different response and none
+  of them is "start over quietly".
+- **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
+  identical to no dispatch at all and means something quite different.
+
+**Carry the choice into Phase 0b rather than asking here**, the same rule every
+other Phase 0 finding follows.
+
+**If you are not attaching, open a dispatch now:**
+
+```bash
+priest-dispatch --open "<the task verbatim>" --repo <clone>   # prints the id
+```
+
+Then record each step as you reach it — `--phase`, `--run` and `--worktree` once
+Phase 1 has created the branch, and `--stage <name>=<status>[:<path>]` as each
+stage finishes:
+
+```bash
+priest-dispatch --record <id> --repo <clone> --phase 2 --run <branch> --worktree <path>
+```
+
+**A dispatch record is not a decision and not a fifth ledger.** Opening one
+answers nothing in a human's place, so it must never reach a `decisions.jsonl`
+row or any denominator (**R49**), and nothing sends it. It is a workspace note
+for one invocation, and the reason it can hold the task text and sit beside a
+context bundle is that it is gitignored under `.priest/` and stays on this
+machine.
+
+**Record the phase as you leave it, not at the end.** A record written only at
+Phase 3 is a record that exists for exactly the runs that did not need it.
+
 ## Phase 0b — The one prompt
 
 **Everything answerable before implementation is asked here, once, or not at all.**
@@ -317,10 +381,18 @@ Routing happens in order — first pattern to match wins.
 **Step 2: Invoke lurker with the routed sources.**
 
 1. `bin/priest-context --profiles` — ensure the profile is available.
-2. Invoke `skill:lurker --sources <routed-sources> --profile <primary-profile>`.
-   It emits a bundle, fetching fresh data from only those sources.
+2. Invoke `skill:lurker --sources <routed-sources> --profile <primary-profile>`,
+   telling it where to write:
+   `bin/priest-dispatch --path <id> --artifact bundle` is the path, and it is the
+   only one an attach can find. The bundle used to go to either of two places
+   `skills/lurker/SKILL.md` offered, which is why nothing could locate it.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
+4. Record the outcome, including a bad one:
+   `bin/priest-dispatch --record <id> --stage lurker=ok:<bundle>` — or
+   `lurker=invalid:<bundle>`, `lurker=skipped`, `lurker=failed`. An `invalid`
+   bundle recorded as such is a state an attach can see; a missing entry is
+   indistinguishable from a stage that never ran.
 
 **Step 3: Use the context.**
 
@@ -334,9 +406,14 @@ writing the task text, not a payload to inject into the workflow.
 
 ### ripper — if the task is too big
 
-1. Invoke `skill:ripper` with the task verbatim, and the bundle if there is one.
+1. Invoke `skill:ripper` with the task verbatim, and the bundle if there is one,
+   writing to `bin/priest-dispatch --path <id> --artifact decomposition`. Before
+   the dispatch store existed, a decomposition had no prescribed location at all
+   — the skill said "your output is a JSON file" and `--check` took whatever you
+   handed it, so an interrupted session lost the split entirely.
 2. `bin/priest-decompose --check <decomposition> [--bundle <bundle>]`.
    Exit 0 means **well-formed, not approved**.
+   Then `bin/priest-dispatch --record <id> --stage ripper=ok:<decomposition>`.
 3. **Present the split to the user and wait.** This gate has no exception rule,
    no confidence threshold and no timeout path. It is not a surface class, it is
    not classified, and it never reaches `classify.jq` — priest does not decide it
@@ -354,9 +431,13 @@ one run recorded as **one row per item** — the thing the run envelope could no
 carry, because `followups: 12` tells a reader how many issues a run produced and
 nothing about what any of them said.
 
-1. `bin/priest-report --repo <clone> --run <branch>` — one row per finding,
-   validated against `lib/schema/report.schema.json`.
+1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --artifact report)"`
+   — one row per finding, validated against `lib/schema/report.schema.json` on the
+   way out. `--out` took whatever the caller chose before the dispatch store
+   existed, so a report survived only as long as whoever ran it remembered where
+   it went.
 2. Invoke `skill:gleaner` to wrap and send it, if the user wants it sent.
+3. `bin/priest-dispatch --record <id> --stage gleaner=ok:<report>`.
 
 Read the `gleaner` key in Phase 0b like the other two: `off` (default) skips it,
 `ask` puts it in the one prompt, `on` runs it at Phase 3 without asking. Whether

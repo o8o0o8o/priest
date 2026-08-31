@@ -1,0 +1,332 @@
+#!/usr/bin/env bash
+# priest-dispatch — open and update the workspace record for one /priest run.
+#
+# WHAT THIS IS FOR. The /priest protocol was resumable in exactly one of its two
+# halves. The crusher run can be resumed — `priest-sustain` locates it and prints
+# the commands, and the plugin owns the resume itself. Priest's own position in
+# Phase 0 -> 2i lived only in the session driving it, so a session lost at a gate
+# left the next `/priest` able to see that a run was blocked and with no path to
+# continue it. SKILL.md says do not start a second run on top of a first one that
+# is waiting, which is a dead end unless something on disk records what the first
+# one had already done. This command writes that something; `priest-attach` reads
+# it.
+#
+# THIS IS NOT A FIFTH LEDGER. decisions.jsonl, retro.jsonl, final-review.jsonl
+# and operations.jsonl are append-only records of things that happened, read back
+# as corpora that every published rate is computed over. A dispatch record is a
+# mutable workspace note for one invocation. Opening one answers nothing in a
+# human's place, so it is not a decision and must not reach any denominator
+# (R49), and nothing sends it.
+#
+# IT KEYS ON A DISPATCH ID, NOT ON THE RUN, and that is an ordering fact rather
+# than a preference: lurker and ripper run at Phase 0c, BEFORE Phase 1 hands the
+# task over, so at the moment their artifacts exist there is no branch and no
+# STATE.json to key them on. `--run` fills the branch in once it exists.
+#
+# IT NEVER TOUCHES THE RUN. No STATE.json is read for writing, nothing is copied
+# into a worktree, and `--worktree` stores a POINTER. The run's own state stays
+# where the plugin puts it: relocating it under .priest/ would make
+# crusher-plugin depend on priest, which the invariants forbid outright.
+#
+# Usage:
+#   priest-dispatch --open <task> [--repo <clone>]     mint an id, write the record
+#   priest-dispatch --list [--repo <clone>]            every dispatch, newest first
+#   priest-dispatch --show <id>                        one record, plus what exists
+#   priest-dispatch --path <id> [--artifact <name>]    the canonical path to write to
+#   priest-dispatch --record <id> [--phase P] [--run B] [--worktree W]
+#                                 [--stage <name>=<status>[:<path>]] [--note T]
+#   priest-dispatch --validate <file>                  schema check, exit 2 if bad
+#
+# --artifact is one of: bundle (lurker), decomposition (ripper), report (gleaner).
+# Exit: 0 ok, 1 refusal, 2 malformed record or artifact.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
+[ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
+
+MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""
+STAGES=()
+
+set_mode() {
+  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --show, --path, --record or --validate"
+  MODE="$1"; ARG="${2:-}"
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --open)     shift; [ -n "${1:-}" ] || priest_die "--open needs the task text"; set_mode open "$1" ;;
+    --list)     set_mode list "" ;;
+    --show)     shift; [ -n "${1:-}" ] || priest_die "--show needs a dispatch id"; set_mode show "$1" ;;
+    --path)     shift; [ -n "${1:-}" ] || priest_die "--path needs a dispatch id"; set_mode path "$1" ;;
+    --record)   shift; [ -n "${1:-}" ] || priest_die "--record needs a dispatch id"; set_mode record "$1" ;;
+    --validate) shift; [ -n "${1:-}" ] || priest_die "--validate needs a file"; set_mode validate "$1" ;;
+    --repo)     shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"; REPO="$1" ;;
+    --phase)    shift; [ -n "${1:-}" ] || priest_die "--phase needs a value"; PHASE="$1" ;;
+    --run)      shift; [ -n "${1:-}" ] || priest_die "--run needs a branch"; RUN="$1" ;;
+    --worktree) shift; [ -n "${1:-}" ] || priest_die "--worktree needs a path"; WORKTREE="$1" ;;
+    --note)     shift; [ -n "${1:-}" ] || priest_die "--note needs text"; NOTE="$1" ;;
+    --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
+    --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
+    -h|--help)
+      sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0 ;;
+    *) priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+[ -n "$MODE" ] || { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+# The artifact vocabulary is CLOSED, and it lives in one place. A fourth stage
+# artifact means a value here, a default path in that stage's SKILL.md and a case
+# in tests/attach.test.sh, in one commit — the same rule operations.schema.json's
+# `op` vocabulary carries.
+artifact_file() {
+  case "$1" in
+    bundle)        printf 'bundle.json' ;;
+    decomposition) printf 'decomposition.json' ;;
+    report)        printf 'report.json' ;;
+    *) return 1 ;;
+  esac
+}
+
+# --- validate -----------------------------------------------------------------
+if [ "$MODE" = "validate" ]; then
+  F="$ARG"
+  [ -f "$F" ] || priest_die "no such file: $F"
+  jq -e . "$F" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$F"; exit 2; }
+  fail=0
+  say_bad() { printf '  INVALID %s\n' "$*"; fail=1; }
+
+  # Read the required list OUT OF THE SCHEMA rather than restating it here. A
+  # hardcoded list beside an unread `SCHEMA=` variable is finding 6 of the
+  # file-necessity audit, and tests/attach.test.sh holds the binding from the
+  # other side by adding a required field and requiring the refusal to move.
+  REQUIRED="$(jq -r '.required[]' "$SCHEMA" 2>/dev/null)"
+  [ -n "$REQUIRED" ] || priest_die "cannot read required fields from $SCHEMA"
+  while IFS= read -r req; do
+    [ -n "$req" ] || continue
+    jq -e "has(\"$req\")" "$F" >/dev/null 2>&1 || say_bad "missing required field: $req"
+  # A here-string, not a pipe: say_bad assigns `fail`, and a piped while runs in
+  # a subshell where that assignment is discarded.
+  done <<< "$REQUIRED"
+
+  [ "$(jq -r '.schema' "$F")" = "1" ] || say_bad "schema must be 1"
+
+  # Both vocabularies are read out of the schema too, for the same reason.
+  PH_OK="$(jq -r --arg v "$(jq -r '.phase // ""' "$F")" \
+    '(.properties.phase.enum // []) | index($v) | if . == null then "no" else "yes" end' "$SCHEMA")"
+  [ "$PH_OK" = "yes" ] || say_bad "phase is not in the schema vocabulary: $(jq -r '.phase // "(absent)"' "$F")"
+
+  ID="$(jq -r '.id // ""' "$F")"
+  PAT="$(jq -r '.properties.id.pattern' "$SCHEMA")"
+  jq -e --arg id "$ID" --arg p "$PAT" '$id | test($p)' "$SCHEMA" >/dev/null 2>&1 \
+    || say_bad "id does not match the schema pattern: $ID"
+
+  ST_BAD="$(jq -r --argjson allowed "$(jq -c '.["$defs"].stage.properties.status.enum' "$SCHEMA")" \
+    '[(.stages // {}) | to_entries[] | select(($allowed | index(.value.status // "")) == null) | .key] | join(", ")' "$F")"
+  [ -z "$ST_BAD" ] || say_bad "stages with an out-of-vocabulary status: $ST_BAD"
+
+  # A stage claiming `ok` with no artifact is the one internally inconsistent
+  # combination: `ok` means its own validator accepted an artifact, so there is
+  # a path. Left as INVALID rather than repaired, because guessing which of the
+  # two fields is wrong is exactly the confident-wrong reading priest avoids.
+  NOART="$(jq -r '[(.stages // {}) | to_entries[] | select(.value.status == "ok" and ((.value.artifact // "") == "")) | .key] | join(", ")' "$F")"
+  [ -z "$NOART" ] || say_bad "stages recorded ok with no artifact path: $NOART"
+
+  if [ "$fail" -eq 0 ]; then
+    printf 'VALID   %s (%s, phase %s)\n' "$F" "$ID" "$(jq -r '.phase' "$F")"
+    exit 0
+  fi
+  exit 2
+fi
+
+# --- everything else needs the store -----------------------------------------
+ROOT="$(priest_dispatch_root "$REPO")" || priest_die "cannot resolve dispatch_store — pass --repo <clone>"
+
+# --- list ---------------------------------------------------------------------
+if [ "$MODE" = "list" ]; then
+  if [ ! -d "$ROOT" ]; then
+    # An absent store is NOT an error and never created by a read. The same rule
+    # that keeps an absent findings log reading as opted_in:false.
+    printf 'no dispatches under %s\n' "$ROOT"
+    exit 0
+  fi
+  printf '%-46s %-6s %-28s %s\n' DISPATCH PHASE RUN STAGES
+  # Newest first, by id — the id ends in a UTC compact timestamp, so a plain
+  # reverse sort is chronological. That is the second reason the stamp is part
+  # of the id rather than a field beside it.
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    rec="$d/dispatch.json"
+    if [ ! -f "$rec" ] || ! jq -e . "$rec" >/dev/null 2>&1; then
+      # Reported rather than skipped: a dispatch directory whose record is gone
+      # or unreadable is precisely the state an attach must not silently miss.
+      printf '%-46s %-6s %-28s %s\n' "$(basename "$d")" '?' '-' 'UNREADABLE RECORD'
+      continue
+    fi
+    jq -r '[(.id), (.phase), (.run // "-"),
+            ((.stages // {}) | to_entries | map("\(.key):\(.value.status)") | join(",") | if . == "" then "-" else . end)]
+           | @tsv' "$rec" \
+      | while IFS=$'\t' read -r i p r s; do printf '%-46s %-6s %-28s %s\n' "$i" "$p" "$r" "$s"; done
+  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d | sort -r)
+  exit 0
+fi
+
+# --- open ---------------------------------------------------------------------
+if [ "$MODE" = "open" ]; then
+  TASK="$ARG"
+  ID="$(priest_dispatch_id "$TASK")"
+  DIR="$(priest_dispatch_dir "$ID" "$REPO")" || priest_die "cannot resolve a dispatch directory for id '$ID'"
+  # Refuse rather than overwrite, the property bin/priest-decide gives a
+  # snapshot filename: a second dispatch silently replacing a first one is how a
+  # run's own record of itself disappears.
+  [ ! -e "$DIR" ] || priest_die "dispatch already exists: $DIR"
+  mkdir -p "$DIR" || priest_die "cannot create $DIR"
+
+  RREPO=""
+  if [ -n "$REPO" ]; then
+    RREPO="$(cd "$REPO" 2>/dev/null && pwd)" || RREPO=""
+  else
+    RREPO="$(priest_run_repo_root "" 2>/dev/null || true)"
+  fi
+
+  jq -n \
+    --arg id "$ID" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    --arg task "$TASK" --arg repo "$RREPO" \
+    '{schema: 1, id: $id, opened_at: $at, updated_at: null,
+      task: $task, phase: "0",
+      repo: (if ($repo | length) > 0 then $repo else null end),
+      run: null, worktree: null, stages: {}, notes: null}' > "$DIR/dispatch.json" \
+    || priest_die "cannot write $DIR/dispatch.json"
+
+  printf '%s\n' "$ID"
+  printf 'dispatch opened: %s\n' "$DIR" >&2
+  exit 0
+fi
+
+# --- the three that address an existing dispatch ------------------------------
+DIR="$(priest_dispatch_dir "$ARG" "$REPO")" || priest_die "not a usable dispatch id: $ARG"
+REC="$DIR/dispatch.json"
+[ -d "$DIR" ] || priest_die "no such dispatch: $DIR"
+[ -f "$REC" ] || priest_die "dispatch has no record: $REC"
+jq -e . "$REC" >/dev/null 2>&1 || { printf 'INVALID — dispatch record is not JSON: %s\n' "$REC"; exit 2; }
+
+if [ "$MODE" = "path" ]; then
+  if [ -z "$ARTIFACT" ]; then printf '%s\n' "$DIR"; exit 0; fi
+  f="$(artifact_file "$ARTIFACT")" || priest_die "unknown artifact '$ARTIFACT' — one of: bundle, decomposition, report"
+  printf '%s/%s\n' "$DIR" "$f"
+  exit 0
+fi
+
+if [ "$MODE" = "show" ]; then
+  jq -r '
+    "dispatch : \(.id)",
+    "opened   : \(.opened_at)",
+    "updated  : \(.updated_at // "never — opened and not yet advanced")",
+    "phase    : \(.phase)",
+    "repo     : \(.repo // "(unrecorded)")",
+    "run      : \(.run // "(none yet — no branch exists, so this resumes at a stage)")",
+    "worktree : \(.worktree // "(none yet)")",
+    "task     : \(.task)",
+    "notes    : \(.notes // "-")"' "$REC"
+  printf 'stages   :\n'
+  if [ "$(jq -r '(.stages // {}) | length' "$REC")" = "0" ]; then
+    # ABSENT is not `skipped`. All three stages are off by default, so no entry
+    # means never run — a different claim from offered-and-declined, and the
+    # split priest draws everywhere else between not-measured and measured-zero.
+    printf '  none recorded — all three stages are off by default, so this means never run\n'
+  else
+    jq -r '(.stages // {}) | to_entries[] | "  \(.key)\t\(.value.status)\t\(.value.artifact // "-")"' "$REC" \
+      | while IFS=$'\t' read -r n s a; do
+          exists='-'
+          if [ "$a" != "-" ]; then
+            if [ -f "$a" ]; then exists='present'; else exists='MISSING ON DISK'; fi
+          fi
+          printf '  %-12s %-8s %-8s %s\n' "$n" "$s" "$exists" "$a"
+        done
+  fi
+  exit 0
+fi
+
+# --- record -------------------------------------------------------------------
+[ -n "$PHASE$RUN$WORKTREE$NOTE" ] || [ "${#STAGES[@]}" -gt 0 ] \
+  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage or --note"
+
+if [ -n "$PHASE" ]; then
+  jq -e --arg v "$PHASE" '(.properties.phase.enum // []) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
+    || priest_die "phase '$PHASE' is not in the vocabulary: $(jq -r '.properties.phase.enum | join(" ")' "$SCHEMA")"
+fi
+
+TMP="$(mktemp)" || priest_die "cannot create a temporary file"
+trap 'rm -f "$TMP"' EXIT
+cp "$REC" "$TMP" || priest_die "cannot read $REC"
+
+if [ -n "$PHASE" ]; then
+  jq --arg v "$PHASE" '.phase = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+if [ -n "$RUN" ]; then
+  jq --arg v "$RUN" '.run = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+if [ -n "$WORKTREE" ]; then
+  # Stored as given if it does not resolve, rather than dropped: a worktree that
+  # has been pruned is a fact an attach should report, and an absent field would
+  # read as "no run yet" instead.
+  W="$(cd "$WORKTREE" 2>/dev/null && pwd)" || W="$WORKTREE"
+  jq --arg v "$W" '.worktree = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+if [ -n "$NOTE" ]; then
+  jq --arg v "$NOTE" '.notes = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+
+for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
+  [ "${#STAGES[@]}" -gt 0 ] || break
+  spec="${STAGES[$i]}"
+  name="${spec%%=*}"; rest="${spec#*=}"
+  [ "$name" != "$spec" ] || priest_die "--stage wants <name>=<status>[:<path>], got: $spec"
+  status="${rest%%:*}"
+  path=""
+  case "$rest" in *:*) path="${rest#*:}" ;; esac
+  case "$name" in
+    lurker|ripper|gleaner) ;;
+    *) priest_die "unknown stage '$name' — one of: lurker, ripper, gleaner" ;;
+  esac
+  jq -e --arg v "$status" '(.["$defs"].stage.properties.status.enum) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
+    || priest_die "stage status '$status' is not in the vocabulary: $(jq -r '.["$defs"].stage.properties.status.enum | join(" ")' "$SCHEMA")"
+  [ "$status" != "ok" ] || [ -n "$path" ] \
+    || priest_die "stage $name=ok needs an artifact path (<name>=ok:<path>) — ok means its validator accepted one"
+  jq --arg n "$name" --arg s "$status" --arg p "$path" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at}})' \
+    "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+done
+
+jq --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" '.updated_at = $at' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+
+# Validate BEFORE replacing the record. A writer that emits a record its own
+# validator would refuse is how a store gains rows nobody declared.
+if ! "$0" --validate "$TMP" >/dev/null 2>&1; then
+  printf 'refusing to write — the updated record does not validate:\n' >&2
+  "$0" --validate "$TMP" >&2
+  exit 2
+fi
+
+priest_replace_file "$TMP" "$REC" || priest_die "cannot update $REC"
+printf 'recorded: %s\n' "$REC"
+exit 0

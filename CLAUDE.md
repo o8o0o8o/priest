@@ -273,6 +273,55 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
   decides nothing in a human's place, and rows that were never decisions inflate
   every agreement rate priest publishes.
 
+- `bin/priest-dispatch` and `bin/priest-attach` make a `/priest` invocation
+  **resumable**, which it was in exactly one of its two halves. The crusher run
+  could always be resumed — `priest-sustain` locates it and prints the commands,
+  and the plugin owns the resume. Priest's own position in Phase 0 → 2i lived
+  only in the session driving it, so a session lost at a gate left the next
+  `/priest` able to see a blocked run, instructed by `SKILL.md` not to start a
+  second one on top of it, and with **no path to continue the first**. That
+  instruction had no mechanism behind it; Phase 0a is the mechanism.
+
+  `priest-dispatch` writes one workspace record per invocation under
+  `dispatch_store` (default `<clone>/.priest/dispatch/<id>/`): the phase reached,
+  the run's branch and worktree **pointer**, and one entry per stage artifact.
+  `priest-attach` reads it, the run's own live `expected_next_action` through that
+  pointer, and the decision rows already logged, then names the phase to
+  re-enter — and **writes nothing at all**, because a resume is a human entering
+  the worktree.
+
+  **Not a fifth ledger, and this is the property that makes it safe.** The four
+  stores are append-only records of things that happened, read back as corpora
+  every published rate is computed over. A dispatch is a mutable note for one
+  invocation: opening one answers nothing in a human's place, so it reaches no
+  denominator (**R49**), and `tests/attach.test.sh` asserts both directions —
+  neither command contains an append to a decisions log, and `priest-send` never
+  learns to read this store.
+
+  **Three properties are load-bearing rather than incidental.** The key is a
+  *dispatch id*, not `(repo, state_sig)`, because of an ordering fact: `lurker`
+  and `ripper` run at Phase 0c, **before** Phase 1 hands over, so at the moment
+  their artifacts exist there is no branch and no `STATE.json` to key them on.
+  Resumability is **derived** at read time from the record plus the run's live
+  state, never stored — a stored flag is a claim about a run priest does not
+  control, made at a moment that has passed — and the four "no"s stay distinct: a
+  pruned worktree, a truncated `STATE.json`, a `done` dispatch and a run that is
+  not paused each need a different response, and `expected_next_action: null`
+  means *finished* or *a turn still in flight*, which are not guessed apart. And
+  the run's state is reached through a **pointer**: `.crusher/STATE.json` stays
+  where the plugin puts it, because copying it under `.priest/` would be
+  `crusher-plugin` depending on priest wearing a cache's clothes.
+
+  **The three stage artifacts now have one canonical location, and that was the
+  actual blocker.** A lurker bundle could go to either of two places
+  `skills/lurker/SKILL.md` offered; a ripper decomposition had no prescribed
+  location at all; a gleaner report went wherever `--out` pointed. So none of the
+  three was discoverable without being told, which is why a resume could not be
+  built rather than merely had not been. `priest-dispatch --path <id> --artifact
+  bundle|decomposition|report` is now the path, and each stage records its own
+  outcome — including `invalid`, because a stage that produced a bad artifact and
+  a stage that never ran are different claims.
+
 - `operations.jsonl` (under `repo_store`, default `.priest/`) holds **operator
   actions**, not decisions — an amendment directive emitted, a hold recorded. A
   fourth store for the reason the other three each state for themselves: an

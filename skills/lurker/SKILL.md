@@ -69,9 +69,20 @@ never true.
 bin/priest-context --validate <bundle.json> [--require-profile <name>]
 ```
 
-Write the bundle to `.priest/context/<slug>.json` (gitignored) or
-`~/.claude/priest/context/`. Exit 2 = malformed, 3 = profile mismatch. Fix rather
-than override; both refusals are about the two failure modes above.
+**Write the bundle where the caller told you to.** Under `/priest` that is the
+dispatch store, and the path is printed by
+`bin/priest-dispatch --path <id> --artifact bundle`. Two locations used to be
+offered here — `.priest/context/<slug>.json` or `~/.claude/priest/context/` — and
+offering two is why nothing could find a bundle without being told: a `/priest`
+session that died after this stage lost the bundle it had just paid for, because
+the next session had two places to look and no record of which was used. Invoked
+standalone with no path given, `.priest/context/<slug>.json` remains the fallback.
+
+Either way it is gitignored, and it must stay so: a bundle is the most identified
+artifact in this repo's orbit.
+
+Exit 2 = malformed, 3 = profile mismatch. Fix rather than override; both refusals
+are about the two failure modes above.
 
 ## What good looks like
 

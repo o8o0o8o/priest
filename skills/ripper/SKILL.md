@@ -157,8 +157,18 @@ not settle, instead of inferring it from a coverage hole that means something el
 
 ## Implementation
 
-Your output is a JSON file matching `lib/schema/decomposition.schema.json`. Here is
-the structure and how to fill each field:
+Your output is a JSON file matching `lib/schema/decomposition.schema.json`.
+
+**Write it where the caller told you to.** Under `/priest` that is the dispatch
+store, and the path is printed by
+`bin/priest-dispatch --path <id> --artifact decomposition`. This section used to
+name no location at all, and `bin/priest-decompose --check` takes whatever it is
+handed — so a session that died between this stage and its human gate lost the
+split, and the next one had nowhere to look for it. Invoked standalone with no
+path given, write beside the repo as `decomposition.json` and say where you put
+it.
+
+Here is the structure and how to fill each field:
 
 ### Schema structure (required fields)
 

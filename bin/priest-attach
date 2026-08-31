@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# priest-attach — where a /priest dispatch stands, and what it takes to continue.
+#
+# READ-ONLY. It writes nothing at all — not a decision row, not an operator row,
+# not the dispatch record it reads. It does not resume anything and cannot: a
+# resume means a human entering the worktree and starting the workflow, which is
+# `priest-sustain`'s reading and the reason that command is a locator rather than
+# a driver. Priest does not control the run.
+#
+# WHY IT EXISTS. The protocol was resumable in one of its two halves. The crusher
+# run can be resumed; priest's own position in Phase 0 -> 2i lived only in the
+# session driving it. A session lost at a gate left the next `/priest` able to see
+# that a run was blocked, told by SKILL.md not to start a second run on top of it,
+# and with no path to continue the first. This command is that path: it reads the
+# dispatch record, the stage artifacts beside it, and the run's own state through
+# the pointer the record holds, then names the phase to re-enter.
+#
+# WHAT IT REFUSES TO DO. It never states a next step it cannot derive from what is
+# on disk right now. A stored next-step goes stale the moment the run moves, so
+# the record holds how far the dispatch GOT and the step is computed here from
+# that plus the run's live `expected_next_action`. Where the two disagree, both
+# are printed and neither is preferred — priest does not know which of a human
+# and a run acted last, and guessing is the confident-wrong reading this repo is
+# built to avoid.
+#
+# Usage:
+#   priest-attach                       the open dispatches, and which is resumable
+#   priest-attach <dispatch-id>         the full reading for one
+#   priest-attach --repo <clone>        look in another clone
+#   priest-attach --json                machine-readable, same content
+#
+# Exit: 0 always when it could read the store — a dispatch with nothing to attach
+# to is an answer, not a failure. 1 only if the store or an id is unreadable.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+ID=""; REPO=""; JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"; REPO="$1" ;;
+    --json) JSON=1 ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) priest_die "unknown argument: $1" ;;
+    *)  [ -z "$ID" ] || priest_die "one dispatch id at a time"; ID="$1" ;;
+  esac
+  shift
+done
+
+ROOT="$(priest_dispatch_root "$REPO")" || priest_die "cannot resolve dispatch_store — pass --repo <clone>"
+
+# An absent store is not an error and is not created by a read — the same rule
+# that makes an absent findings log read as opted_in:false rather than failing.
+if [ ! -d "$ROOT" ]; then
+  if [ "$JSON" -eq 1 ]; then jq -n --arg r "$ROOT" '{store: $r, dispatches: []}'; else
+    printf 'No dispatch store at %s.\n' "$ROOT"
+    printf 'Nothing to attach to: no /priest invocation has recorded itself in this clone.\n'
+  fi
+  exit 0
+fi
+
+# --- the reading for one dispatch ---------------------------------------------
+#
+# Emitted as JSON first and rendered from it, so `--json` and the human output
+# cannot disagree about what was found. The two used to be separate renders in
+# an earlier draft of this file and that is exactly how a dashboard comes to
+# publish a number the terminal does not show.
+read_one() {
+  local dir="$1" rec
+  rec="$dir/dispatch.json"
+  if [ ! -f "$rec" ] || ! jq -e . "$rec" >/dev/null 2>&1; then
+    # Reported, never skipped. A dispatch directory whose record is gone or
+    # unreadable is the state an attach must not silently miss — it looks
+    # identical to "no dispatch" and means something quite different.
+    jq -n --arg id "$(basename "$dir")" --arg dir "$dir" \
+      '{id: $id, dir: $dir, readable: false, phase: null, run: null,
+        resumable: false, reason: "dispatch record is missing or unreadable",
+        stages: {}, state: null, decisions: null, next: null}'
+    return
+  fi
+
+  local run worktree state statejson decisions repo
+  run="$(jq -r '.run // ""' "$rec")"
+  worktree="$(jq -r '.worktree // ""' "$rec")"
+  repo="$(jq -r '.repo // ""' "$rec")"
+
+  # --- the run's own state, through the POINTER the record holds --------------
+  # Never a copy. `.crusher/STATE.json` belongs to the plugin and stays in the
+  # worktree; making crusher-plugin depend on priest is the design smell the
+  # invariants name outright, and a second copy of a run's state under .priest/
+  # would be that dependency wearing a cache's clothes.
+  statejson='null'
+  if [ -n "$worktree" ]; then
+    if [ ! -d "$worktree" ]; then
+      statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "worktree is gone — pruned, or moved"}')"
+    else
+      state="$worktree/.crusher/STATE.json"
+      if [ ! -f "$state" ]; then
+        statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "no .crusher/STATE.json in the worktree"}')"
+      elif ! jq -e . "$state" >/dev/null 2>&1; then
+        # A truncated STATE.json is a real corpus state, not a hypothetical.
+        statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "STATE.json is not valid JSON — truncated or mid-write"}')"
+      else
+        statejson="$(jq -c --arg w "$worktree" \
+          '{worktree: $w, present: true,
+            phase: (.phase // null),
+            expected_next_action: (.expected_next_action // null),
+            title: (.title // null)}' "$state")"
+      fi
+    fi
+  fi
+
+  # --- what priest already logged for this run --------------------------------
+  # Read, never written. It answers the question a fresh session most needs:
+  # which gates has priest already stood at, so an attach does not re-decide one.
+  decisions='null'
+  local log
+  log="$(priest_setting log "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/decisions.jsonl")"
+  if [ -n "$run" ] && [ -f "$log" ]; then
+    decisions="$(jq -s -c --arg run "$run" \
+      '[.[] | select((.run // "") == $run)]
+       | {n: length,
+          surfaces: ([.[].surface] | unique),
+          last: (if length > 0 then (.[-1] | {at: (.at // null), surface: (.surface // null), outcome: (.outcome // null)}) else null end)}' \
+      "$log" 2>/dev/null || echo 'null')"
+  fi
+
+  jq -n \
+    --slurpfile rec "$rec" \
+    --argjson state "$statejson" \
+    --argjson decisions "$decisions" \
+    --arg dir "$dir" \
+    '($rec[0]) as $r
+     | {id: $r.id, dir: $dir, readable: true,
+        task: $r.task, phase: $r.phase, run: $r.run, worktree: $r.worktree,
+        repo: $r.repo, opened_at: $r.opened_at, updated_at: $r.updated_at,
+        stages: ($r.stages // {}),
+        state: $state,
+        decisions: $decisions}
+     # RESUMABILITY IS DERIVED, NEVER STORED. A stored flag would be a claim about
+     # a run priest does not control, made at a moment that has passed.
+     | . + (
+         if .phase == "done" or .phase == "abandoned"
+           then {resumable: false, reason: "dispatch is \(.phase)", next: null}
+         elif .run == null
+           # No branch exists, so the dispatch never reached handover. It resumes
+           # at a STAGE, and the artifacts already beside it are what it keeps.
+           then {resumable: true,
+                 reason: "no run was created — this resumes before handover",
+                 next: (if (.stages | length) > 0
+                        then "re-enter Phase 0c: the stage artifacts below are already produced, then Phase 1 handover"
+                        else "re-enter Phase 0c/1 with the task verbatim" end)}
+         elif .state == null
+           then {resumable: false,
+                 reason: "a run branch is recorded but no worktree pointer is — priest cannot locate it",
+                 next: "find the worktree, then: priest-sustain \(.run)"}
+         elif (.state.present | not)
+           then {resumable: false, reason: .state.reason,
+                 next: "the run cannot be read; nothing to resume through this record"}
+         elif .state.expected_next_action == null
+           # `expected_next_action: null` is how priest-sustain reads "not
+           # paused" — either finished, or a turn still in flight. Those two are
+           # not distinguishable from state alone, and are not guessed apart.
+           then {resumable: false,
+                 reason: "the run is not paused (expected_next_action is null) — finished, or a turn is still in flight",
+                 next: "check with: priest-progress"}
+         else {resumable: true,
+               reason: "the run is paused at \(.state.expected_next_action)",
+               next: "re-enter Phase 2 at that surface. Locate it with: priest-sustain \(.run)"}
+         end)'
+}
+
+collect() {
+  local out=() d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    out+=("$(read_one "$d")")
+  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d | sort -r)
+  if [ "${#out[@]}" -eq 0 ]; then printf '[]'; return; fi
+  printf '%s\n' "${out[@]}" | jq -s -c .
+}
+
+if [ -n "$ID" ]; then
+  DIR="$(priest_dispatch_dir "$ID" "$REPO")" || priest_die "not a usable dispatch id: $ID"
+  [ -d "$DIR" ] || priest_die "no such dispatch: $DIR"
+  ALL="$(read_one "$DIR" | jq -s -c .)"
+else
+  ALL="$(collect)"
+fi
+
+if [ "$JSON" -eq 1 ]; then
+  jq -n --arg r "$ROOT" --argjson d "$ALL" '{store: $r, dispatches: $d}'
+  exit 0
+fi
+
+# --- the render ---------------------------------------------------------------
+N="$(printf '%s' "$ALL" | jq 'length')"
+if [ "$N" = "0" ]; then
+  printf 'No dispatches under %s.\n' "$ROOT"
+  printf 'Nothing to attach to.\n'
+  exit 0
+fi
+
+printf 'dispatch store: %s\n\n' "$ROOT"
+printf '%s' "$ALL" | jq -r '.[] |
+  "=== \(.id)",
+  (if .readable then
+     "  task      : \(.task)",
+     "  reached   : Phase \(.phase)   (opened \(.opened_at), updated \(.updated_at // "never"))",
+     "  run       : \(.run // "(none — never reached handover)")",
+     "  worktree  : \(.worktree // "(none)")",
+     (if .state != null and .state.present then
+        "  run state : phase \(.state.phase // "?"), expected_next_action \(.state.expected_next_action // "null")"
+      elif .state != null then
+        "  run state : NOT READABLE — \(.state.reason)"
+      else empty end),
+     (if .decisions != null and .decisions.n > 0 then
+        "  logged    : \(.decisions.n) decision row(s) for this run, surfaces: \(.decisions.surfaces | join(", "))",
+        "              last: \(.decisions.last.surface) -> \(.decisions.last.outcome) at \(.decisions.last.at)"
+      elif .run != null then
+        "  logged    : no decision rows for this run — priest stood at no gate, or stood at one and did not record it"
+      else empty end),
+     (if (.stages | length) > 0 then
+        "  stages    :", ((.stages | to_entries[] | "              \(.key) \(.value.status) \(.value.artifact // "-")"))
+      else
+        "  stages    : none recorded — all three are off by default, so this means never run" end),
+     "  attach    : \(if .resumable then "YES" else "no" end) — \(.reason)",
+     (if .next != null then "  next      : \(.next)" else empty end)
+   else
+     "  UNREADABLE — \(.reason)",
+     "  \(.dir)"
+   end),
+  ""'
+
+# The one thing this command must not be mistaken for. Printed every time rather
+# than once in the help, because the misreading is what a resume command would
+# have been for.
+printf 'This command wrote nothing and resumed nothing. A resume is a human entering\n'
+printf 'the worktree and starting the workflow; priest does not control the run.\n'
+exit 0

@@ -1390,3 +1390,69 @@ priest_record_operation() {
 
   printf '%s\n' "$row" >> "$store/operations.jsonl"
 }
+
+# --- the dispatch workspace ---------------------------------------------------
+#
+# A DISPATCH IS NOT A DECISION, and this is not a fifth ledger. The four stores
+# above are append-only records of things that happened, read back as corpora
+# every published rate is computed over; a dispatch record is a mutable
+# workspace note for one `/priest` invocation, holding where priest got to in
+# its own protocol and which stage artifacts it produced. Opening one answers
+# nothing in a human's place, so it must not reach any denominator (R49), and
+# nothing sends it.
+#
+# It is keyed on a DISPATCH ID rather than on `(repo, state_sig)` because of an
+# ordering fact rather than a preference: lurker and ripper run at Phase 0c,
+# before Phase 1 hands the task over, so at the moment their artifacts exist
+# there is no branch and no STATE.json to key them on. The run's branch is
+# recorded into the dispatch once it exists.
+
+# priest_dispatch_root [repo-hint]
+#
+# The directory holding every dispatch for one clone. Resolved exactly the way
+# priest_repo_store_dir resolves `repo_store`, and for the reason recorded
+# there: a relative store joined to nothing at all is resolved by the shell
+# against the process working directory, so the write and the read disagree the
+# moment the operator cd's somewhere else.
+priest_dispatch_root() {
+  local hint="${1:-}" store root
+  store="$(priest_setting dispatch_store .priest/dispatch)"
+  case "$store" in
+    /*) printf '%s' "$store" ;;
+    *)  root="$(priest_run_repo_root "$hint")" || return 1
+        printf '%s/%s' "$root" "$store" ;;
+  esac
+}
+
+# priest_dispatch_dir <id> [repo-hint]
+#
+# One dispatch's own directory. The id is validated here rather than at the call
+# site: it names a directory, so an id carrying a slash or a `..` is a path
+# traversal in a command that creates directories.
+priest_dispatch_dir() {
+  local id="${1:-}" root
+  case "$id" in
+    ''|*/*|*..*) return 1 ;;
+  esac
+  root="$(priest_dispatch_root "${2:-}")" || return 1
+  printf '%s/%s' "$root" "$id"
+}
+
+# priest_dispatch_id <task>
+#
+# `<task-slug>-<UTC compact timestamp>`. The timestamp is part of the id rather
+# than a field beside it so two dispatches of the same task text cannot collide
+# — the same property bin/priest-decide gives a snapshot filename.
+#
+# The slug is derived from the task's first words and is a CONVENIENCE for
+# reading `ls`; the task itself is stored verbatim in the record and nothing
+# reconstructs it from here.
+priest_dispatch_id() {
+  local task="${1:-}" slug
+  slug="$(printf '%s' "$task" \
+    | tr '[:upper:]' '[:lower:]' \
+    | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-*//' -e 's/-*$//' \
+    | cut -c1-40 | sed -e 's/-*$//')"
+  [ -n "$slug" ] || slug="dispatch"
+  printf '%s-%s' "$slug" "$(date -u +'%Y%m%dT%H%M%SZ')"
+}

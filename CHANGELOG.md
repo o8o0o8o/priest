@@ -8,6 +8,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.29.0] — 2026-08-31
 
+### Added
+
+- **A `/priest` invocation is resumable.** The protocol was resumable in exactly one
+  of its two halves: the crusher run could always be resumed — `priest-sustain`
+  locates it and prints the commands, and the plugin owns the resume — while
+  priest's own position in Phase 0 → 2i lived only in the session driving it. A
+  session lost at a gate left the next `/priest` able to see a blocked run,
+  instructed by `SKILL.md` not to start a second one on top of it, and with **no
+  path to continue the first**. That instruction had no mechanism behind it; the
+  only available move was the one it forbids.
+  - **`bin/priest-dispatch`** writes one workspace record per invocation under
+    `dispatch_store` (new setting, default `<clone>/.priest/dispatch/<id>/`): the
+    phase reached, the run's branch and worktree **pointer**, and one entry per
+    stage artifact. Pinned by `lib/schema/dispatch.schema.json`, with both
+    vocabularies closed and the required list read out of the schema rather than
+    restated in bash.
+  - **`bin/priest-attach`** reads that record, the run's own live
+    `expected_next_action` through the pointer, and the decision rows already
+    logged for the run, then names the phase to re-enter. It **writes nothing at
+    all** and resumes nothing — a resume is a human entering the worktree, which is
+    `priest-sustain`'s own reading of why that command is a locator.
+  - **`skills/priest/SKILL.md` gains Phase 0a**, ahead of the one prompt: attaching
+    is the default where a dispatch is attachable, with a distinct response per
+    verdict and an explicit ban on replaying a decision already logged — a second
+    row for one gate is a fabricated decision in the corpus every published
+    agreement rate is computed over.
+  - **The three stage artifacts now have one canonical location, and that was the
+    actual blocker.** A lurker bundle could go to either of two places
+    `skills/lurker/SKILL.md` offered, a ripper decomposition had no prescribed
+    location at all, and a gleaner report went wherever `--out` pointed — so none of
+    the three was discoverable without being told, which is why a resume could not
+    be built rather than merely had not been.
+    `priest-dispatch --path <id> --artifact bundle|decomposition|report` is the
+    path, and each stage records its own outcome including `invalid`: a stage that
+    produced a bad artifact and a stage that never ran are different claims.
+
+  Three properties are load-bearing. The key is a **dispatch id**, not
+  `(repo, state_sig)`, because `lurker` and `ripper` run at Phase 0c *before*
+  handover, so no branch and no `STATE.json` exist when their artifacts do.
+  Resumability is **derived** at read time and never stored — a stored flag is a
+  claim about a run priest does not control, made at a moment that has passed — and
+  the four negative answers stay distinct: a pruned worktree, a truncated
+  `STATE.json`, a `done` dispatch, and a run that is not paused, where
+  `expected_next_action: null` means *finished* or *a turn still in flight* and the
+  two are not guessed apart. And the run's state is reached through a **pointer**:
+  `.crusher/STATE.json` stays where the plugin puts it, because copying it under
+  `.priest/` would be `crusher-plugin` depending on priest wearing a cache's
+  clothes.
+
+  **It is not a fifth ledger, and that is what makes it safe to add.** The four
+  stores are append-only records of things that happened, read back as corpora every
+  published rate is computed over; a dispatch is a mutable note for one invocation.
+  Opening one answers nothing in a human's place, so it reaches no denominator
+  (**R49**). `tests/attach.test.sh` (55 assertions) holds both directions: neither
+  command contains an append to a decisions log, and `priest-send` never learns to
+  read this store.
+
 ### Changed
 
 The findings of `docs/LEDGER-READINESS.md`, applied; the document is deleted, on the

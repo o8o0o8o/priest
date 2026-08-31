@@ -60,6 +60,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `final_review_log` | _free-form_ | `(claude)/priest/final-review.jsonl` | The G7 final-review verdict store. Machine-wide, same reason. |
 | `corpus` | _free-form_ | `(claude)/priest/corpus` | The frozen run corpus the readings are computed over. |
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
+| `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the lurker bundle, the ripper decomposition and the gleaner report. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
 | `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
 | `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `(root)/.claude/sources-manifest.json` | The source-routing manifest. How to write one: "Configuring source routing" below. |
@@ -105,6 +106,11 @@ against runs in one repository and carries that repository's branch names, which
 is not calibration data and must not pool across projects. It stays relative — its
 fix was to anchor it to the clone the *run* lives in rather than to whatever
 directory the operator happened to be standing in.
+
+`dispatch_store` is repo-local for the same reason and one more of its own: the
+artifacts beside its record include a lurker context bundle, which is the most
+identified artifact in this repo's orbit — other people's message text, ticket
+titles, names. `.gitignore` already covers it through `.priest/`.
 
 ### The two with no default, on purpose
 

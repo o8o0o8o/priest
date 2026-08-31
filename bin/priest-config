@@ -69,6 +69,7 @@ final_review_log|*|(claude)/priest/final-review.jsonl|The G7 final-review verdic
 corpus|*|(claude)/priest/corpus|The frozen run corpus the readings are computed over.
 repo_store|*|.priest|The repo-local store the lifecycle commands write to, relative to the CLONE THE RUN LIVES IN — not to the process working directory, which is what it used to mean. NOT the corpus, and not machine-wide: it holds operator actions against runs in one clone, and carries the branch names of that clone.
 ledger|*|(claude)/priest/ledger|The findings ledger backfilled by priest-harvest.
+dispatch_store|*|.priest/dispatch|Where the workspace record for one /priest invocation and its stage artifacts live, relative to the CLONE being dispatched for. Holds dispatch.json plus the lurker bundle, the ripper decomposition and the gleaner report — none of which had a prescribed location before it, so nothing could find them without being told. NOT a ledger: a dispatch is not a decision (R49), it is never sent, and no published rate is computed over it.
 profile_dir|*|(claude)/priest/profiles|Where lurker source profiles live. No default profile exists, deliberately.
 sources_manifest|*|(root)/.claude/sources-manifest.json|The source-routing manifest.
 crash_stale_sec|*|600|Seconds of silence before an auto-continue run reads as crashed rather than in flight; also how far the run clock may lag the state file before priest-progress withholds the elapsed bar. Tuning it for one moves the other.|PRIEST_STALE_SEC

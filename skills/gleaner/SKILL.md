@@ -69,6 +69,12 @@ Omit `--run` to report every run in the clone. `--state <path>` reports one
 `STATE.json` directly, which is what a frozen corpus fixture needs. The command is
 read-only, registered nowhere, and touches no run.
 
+**`--out` under `/priest` is the dispatch store**, printed by
+`bin/priest-dispatch --path <id> --artifact report`. It used to be whatever the
+caller chose, so a report survived only as long as whoever ran it remembered where
+it went — and this stage runs at Phase 3, which is exactly where a session is most
+likely to have been resumed into and to have no memory of the earlier one.
+
 **2. Let it validate itself.** `--out` validates on the way out and exits 2 if the
 artifact is bad. Do not skip `--out` and eyeball the render instead: the render is
 a view, and the checks that matter are structural — `extracted > seen` is

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/dispatch.schema.json",
+  "title": "priest dispatch.json — one /priest invocation's workspace record",
+  "description": "ONE RECORD PER `/priest` INVOCATION, holding where priest is in its own protocol and which stage artifacts it has produced. It exists because the protocol was resumable in exactly one of its two halves: the crusher run itself can be resumed (bin/priest-sustain locates it and prints the commands, and the plugin owns the resume), while priest's position in Phase 0 -> 2i lived only in the session driving it. A session lost at a gate left `skills/priest/SKILL.md` with a run it could see was blocked and no path to continue it — the SKILL says do not start a second run on top of a first one that is waiting, which is a dead end unless something on disk says what the first one had already done.\n\nNOT A FIFTH LEDGER, and the distinction is the reason this shape is safe. decisions.jsonl, retro.jsonl, final-review.jsonl and operations.jsonl are append-only stores of things that HAPPENED and are read back as corpora — every published rate is computed over one of them. This is a mutable workspace record for one invocation, read by nothing that publishes a number, and it is never sent: bin/priest-send reads the decisions log, the run envelopes and the issue feed, and tests/attach.test.sh asserts it never learns to read this one. In particular a dispatch is not a decision (R49): nobody was absent and nothing was answered in a human's place by opening one, so it must not reach any denominator.\n\nKEYED ON A DISPATCH ID, NOT ON THE RUN. lurker and ripper run at Phase 0c, BEFORE Phase 1 hands the task over, so no branch and no STATE.json exist yet and `(repo, state_sig)` — the run identity everywhere else in priest — cannot name their artifacts. The id is minted at Phase 0 from a slug of the task plus a UTC timestamp, and `run` is filled in once Phase 1 creates the branch. That ordering is why the key is what it is; a run-keyed directory would have nowhere to put the two artifacts that exist before the run does.\n\nLives under `dispatch_store` (default `<clone>/.priest/dispatch/<id>/`), which `.gitignore` already covers via `.priest/`. It has to be gitignored: `task` is the user's text verbatim, the stage artifacts beside it include a lurker context bundle, and a bundle is the most identified artifact in this repo's orbit — other people's message text, ticket titles, names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "opened_at", "task", "phase"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Record schema version. Bump on any breaking shape change rather than reshaping records in place."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}-[0-9]{8}T[0-9]{6}Z$",
+      "description": "The dispatch id, and the name of the directory holding this record. `<task-slug>-<UTC compact timestamp>`. The timestamp is part of the id rather than a field beside it so two dispatches of the same task text cannot collide — the same reason bin/priest-decide scopes a snapshot filename by a repo digest and refuses to overwrite one."
+    },
+    "opened_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC, ISO 8601. When Phase 0 opened this dispatch."
+    },
+    "updated_at": {
+      "type": ["string", "null"],
+      "description": "UTC, ISO 8601. When a phase or stage was last recorded. Null on a record that has been opened and not yet advanced — which is a real state and reads differently from `opened_at` repeated into it."
+    },
+    "task": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The user's task text VERBATIM. Not rewritten and not summarised, the rule skills/ripper/SKILL.md already applies to the same string for the same reason: an attach that hands the run a paraphrase has silently changed the ask, and nothing downstream could tell."
+    },
+    "phase": {
+      "enum": ["0", "0b", "0c", "1", "2", "3", "done", "abandoned"],
+      "description": "The furthest phase of skills/priest/SKILL.md this dispatch reached. CLOSED vocabulary, and closed for the reason operations.schema.json's `op` is: an out-of-vocabulary value here would be an attach point nothing knows how to enter. It records how far the dispatch GOT, never what should happen next — the next step is derived by bin/priest-attach from this plus the run's own state, because a stored next-step goes stale the moment the run moves and priest does not control the run."
+    },
+    "repo": {
+      "type": ["string", "null"],
+      "description": "Absolute path of the clone this dispatch was opened against. Recorded even though the record already sits inside that clone: a dispatch directory copied or restored elsewhere is then legible as belonging somewhere else, rather than silently reading as local."
+    },
+    "run": {
+      "type": ["string", "null"],
+      "description": "The run's branch, once Phase 1 has created it. Null before that, and null is the load-bearing value: it is what tells an attach that no run exists yet and the dispatch resumes at a stage rather than at a gate. Never invented — priest does not create the branch, the plugin's workflow does."
+    },
+    "worktree": {
+      "type": ["string", "null"],
+      "description": "Absolute path of the run's worktree, once known. A POINTER, never a copy: the run's `.crusher/STATE.json` and `.crusher/findings.jsonl` stay where the plugin puts them. Relocating them under `.priest/` would make crusher-plugin depend on priest, which is the design smell CLAUDE.md names outright — so what lives here is the path, and the state is read through it."
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One entry per optional stage that ran. ABSENT means the stage was never run, which is the default (all three stages are off unless asked for) and is not the same claim as `skipped`. A stage that ran and produced nothing is recorded, because \"looked and found nothing\" and \"never looked\" are the split flags_raised: null already draws elsewhere in priest.",
+      "properties": {
+        "lurker": { "$ref": "#/$defs/stage" },
+        "ripper": { "$ref": "#/$defs/stage" },
+        "gleaner": { "$ref": "#/$defs/stage" }
+      }
+    },
+    "notes": {
+      "type": ["string", "null"],
+      "description": "Free text for the operator, advisory only. Nothing branches on it. It is not a second reason field: a dispatch has no decision in it to justify."
+    }
+  },
+  "$defs": {
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "enum": ["ok", "invalid", "skipped", "failed"],
+          "description": "CLOSED. `ok` — the stage emitted an artifact and its own validator accepted it. `invalid` — it emitted one the validator refused, which is a state an attach must be able to see rather than infer from a missing path. `skipped` — offered and declined. `failed` — it did not produce an artifact at all."
+        },
+        "artifact": {
+          "type": ["string", "null"],
+          "description": "Path to the artifact, canonically inside this dispatch directory. Null for `skipped` and `failed`. The point of the canonical location is discoverability: before this record existed, a lurker bundle could be in either of two places skills/lurker/SKILL.md offered, a ripper decomposition had no prescribed location at all, and a gleaner report went wherever `--out` pointed — so nothing could find any of the three without being told, which is why resume could not be built."
+        },
+        "at": {
+          "type": ["string", "null"],
+          "description": "UTC, ISO 8601. When the stage was recorded."
+        }
+      }
+    }
+  }
+}

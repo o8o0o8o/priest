@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# attach.test.sh — the dispatch workspace, and the resume path it makes possible.
+#
+# The defect this covers: `/priest` was resumable in exactly one of its two
+# halves. The crusher run can be resumed; priest's own position in Phase 0 -> 2i
+# lived only in the session driving it, so a lost session left the next `/priest`
+# able to see a blocked run, instructed not to start a second one on top of it,
+# and with no path to continue the first.
+#
+# What is asserted here, in four groups:
+#   1. the record's shape is READ OUT OF THE SCHEMA — add a required field and the
+#      refusal moves with no edit to the command (the binding tests/schema-binding
+#      holds for the other three schemas, for the reason recorded there);
+#   2. every closed vocabulary refuses an out-of-vocabulary value rather than
+#      storing it — the defect that put three undeclared surfaces into
+#      decisions.jsonl;
+#   3. `attach` derives resumability from what is on disk and never from a stored
+#      flag, including the four cases where the answer is "no" for four different
+#      reasons that must not collapse into one;
+#   4. the two invariants that make this safe to add at all: it writes NO decision
+#      row, and `priest-send` never learns to read it.
+#
+# Usage: bash tests/attach.test.sh
+
+set -uo pipefail
+
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+BIN="$REPO/bin"
+SCHEMA="$REPO/lib/schema/dispatch.schema.json"
+
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# The suite must not run through the real error log or the real decisions log —
+# both are instruments, and a test that provokes refusals into them measures the
+# test suite instead of the user. Same reason tests/run-all.sh diverts the first.
+export PRIEST_CONFIG=/dev/null
+export PRIEST_ERROR_LOG="$TMP/errors.jsonl"
+export PRIEST_LOG="$TMP/decisions.jsonl"
+
+pass=0; fail=0
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got '$2'"; fi; }
+
+CLONE="$TMP/clone"
+mkdir -p "$CLONE" && git -C "$CLONE" init -q . 2>/dev/null
+
+D() { "$BIN/priest-dispatch" --repo "$CLONE" "$@"; }
+A() { "$BIN/priest-attach" --repo "$CLONE" "$@"; }
+
+# --- 0. self-check: the extractions below are live ----------------------------
+# A drift test whose extraction has stopped matching compares empty against empty
+# and reports agreement it never checked. Same rule as tests/void-floor.test.sh.
+NREQ="$(jq -r '(.required // []) | length' "$SCHEMA")"
+check "self-check: the schema declares required fields" "$([ "$NREQ" -gt 0 ] && echo yes)" "yes"
+NPH="$(jq -r '(.properties.phase.enum // []) | length' "$SCHEMA")"
+check "self-check: the schema declares a phase vocabulary" "$([ "$NPH" -gt 0 ] && echo yes)" "yes"
+NST="$(jq -r '(.["$defs"].stage.properties.status.enum // []) | length' "$SCHEMA")"
+check "self-check: the schema declares a stage-status vocabulary" "$([ "$NST" -gt 0 ] && echo yes)" "yes"
+[ "$fail" -eq 0 ] || { printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1; }
+
+# --- 1. open, and the record it writes ---------------------------------------
+TASK='Make the runs resumable, "quoted" & odd$chars'
+ID="$(D --open "$TASK" 2>/dev/null)"
+check "--open prints a dispatch id" "$([ -n "$ID" ] && echo yes)" "yes"
+REC="$(D --path "$ID")/dispatch.json"
+check "--open writes a record" "$([ -f "$REC" ] && echo yes)" "yes"
+check "the record validates" "$(D --validate "$REC" >/dev/null 2>&1 && echo yes)" "yes"
+check "the task is stored VERBATIM, not slugged or rewritten" "$(jq -r '.task' "$REC")" "$TASK"
+check "a fresh dispatch has no run" "$(jq -r '.run // "null"' "$REC")" "null"
+check "a fresh dispatch has updated_at null, not opened_at repeated into it" \
+  "$(jq -r '.updated_at // "null"' "$REC")" "null"
+
+# The id carries a UTC stamp so two dispatches of the same task cannot collide,
+# and so a reverse sort of the directory is chronological.
+case "$ID" in
+  *-????????T??????Z) ok "the id ends in a UTC compact timestamp" ;;
+  *) bad "the id has no timestamp: $ID" ;;
+esac
+
+# REFUSE RATHER THAN OVERWRITE — the property priest-decide gives a snapshot
+# filename. A second dispatch silently replacing a first is how a run's own
+# record of itself disappears. The id is `<slug>-<UTC second>`, so re-opening the
+# same task text within the same second collides, and the collision is refused.
+# That refusal is the assertion; it is not a usability wart to be smoothed over,
+# because the alternative is a lost record.
+DIR="$(D --path "$ID")"
+touch "$DIR/.marker"
+check "re-opening a colliding dispatch is refused" \
+  "$(D --open "$TASK" >/dev/null 2>&1; echo $?)" "1"
+check "the first dispatch directory survives the refusal untouched" \
+  "$([ -f "$DIR/.marker" ] && echo yes)" "yes"
+check "and its record still validates" \
+  "$(D --validate "$REC" >/dev/null 2>&1 && echo yes)" "yes"
+
+# An id naming a path is a traversal in a command that creates directories.
+for evil in '../escape' 'a/b' '..'; do
+  check "--path refuses an id containing a path ('$evil')" \
+    "$(D --path "$evil" >/dev/null 2>&1; echo $?)" "1"
+done
+
+# --- 2. the schema binding ----------------------------------------------------
+# Add a required field to a COPY of the schema and point the command at it. If
+# the required list were restated in bash this would accept a record the schema
+# calls incomplete.
+jq '.required += ["invented_by_the_test"]' "$SCHEMA" > "$TMP/patched.schema.json"
+sed "s#SCHEMA=\"\$HERE/../lib/schema/dispatch.schema.json\"#SCHEMA=\"$TMP/patched.schema.json\"#" \
+  "$BIN/priest-dispatch" > "$TMP/dispatch-patched"
+out="$(bash "$TMP/dispatch-patched" --validate "$REC" 2>&1)"
+case "$out" in
+  *"missing required field: invented_by_the_test"*)
+    ok "the validator reads its required list FROM the schema" ;;
+  *) bad "the validator did not follow the schema's required list: $out" ;;
+esac
+
+# And every field the schema requires is actually refused when absent.
+for req in $(jq -r '.required[]' "$SCHEMA"); do
+  jq "del(.\"$req\")" "$REC" > "$TMP/less.json"
+  out="$("$BIN/priest-dispatch" --validate "$TMP/less.json" 2>&1)"
+  case "$out" in
+    *"missing required field: $req"*) ok "a record missing $req is refused" ;;
+    *) bad "a record missing $req was accepted" ;;
+  esac
+done
+
+# --- 3. the closed vocabularies -----------------------------------------------
+check "an out-of-vocabulary phase is refused" \
+  "$(D --record "$ID" --phase 7 >/dev/null 2>&1; echo $?)" "1"
+check "an out-of-vocabulary stage status is refused" \
+  "$(D --record "$ID" --stage 'lurker=maybe' >/dev/null 2>&1; echo $?)" "1"
+check "an unknown stage name is refused" \
+  "$(D --record "$ID" --stage 'gossiper=ok:/tmp/x' >/dev/null 2>&1; echo $?)" "1"
+check "an unknown artifact name is refused" \
+  "$(D --path "$ID" --artifact notes >/dev/null 2>&1; echo $?)" "1"
+# `ok` means the stage's own validator accepted an artifact, so there is a path.
+check "stage=ok with no artifact path is refused" \
+  "$(D --record "$ID" --stage 'lurker=ok' >/dev/null 2>&1; echo $?)" "1"
+# …and the record is untouched by every refusal above.
+check "the record still validates after five refusals" \
+  "$(D --validate "$REC" >/dev/null 2>&1 && echo yes)" "yes"
+check "no refusal advanced the phase" "$(jq -r '.phase' "$REC")" "0"
+
+# A stage that ran and produced a bad artifact is RECORDED, not dropped: absent
+# and invalid are different claims, and an attach must be able to see the second.
+B="$(D --path "$ID" --artifact bundle)"
+printf '{}\n' > "$B"
+D --record "$ID" --stage "lurker=invalid:$B" >/dev/null
+check "an invalid stage artifact is recordable" "$(jq -r '.stages.lurker.status' "$REC")" "invalid"
+check "recording a stage stamps updated_at" \
+  "$([ "$(jq -r '.updated_at // "null"' "$REC")" != "null" ] && echo yes)" "yes"
+
+# --- 4. attach with no run ----------------------------------------------------
+# The dispatch never reached handover, so it resumes at a STAGE. `run: null` is
+# the load-bearing value here.
+J="$(A "$ID" --json)"
+check "attach: a dispatch with no run is resumable" \
+  "$(printf '%s' "$J" | jq -r '.dispatches[0].resumable')" "true"
+case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
+  *"Phase 0c"*) ok "attach: it routes a run-less dispatch back to the stage phase" ;;
+  *) bad "attach: wrong next step for a run-less dispatch: $(printf '%s' "$J" | jq -r '.dispatches[0].next')" ;;
+esac
+
+# --- 5. attach with a paused run ----------------------------------------------
+WT="$TMP/wt"; mkdir -p "$WT/.crusher"
+cat > "$WT/.crusher/STATE.json" <<'JSON'
+{"phase": "3-verify", "expected_next_action": "user-approval", "title": "a run"}
+JSON
+D --record "$ID" --phase 2 --run 'priest/resume-path' --worktree "$WT" >/dev/null
+J="$(A "$ID" --json)"
+check "attach: a paused run is resumable" \
+  "$(printf '%s' "$J" | jq -r '.dispatches[0].resumable')" "true"
+check "attach: it reads the run's live expected_next_action through the pointer" \
+  "$(printf '%s' "$J" | jq -r '.dispatches[0].state.expected_next_action')" "user-approval"
+case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
+  *"Phase 2"*) ok "attach: it routes a paused run back to Phase 2" ;;
+  *) bad "attach: wrong next step for a paused run" ;;
+esac
+
+# THE POINTER IS A POINTER. Nothing copied the run's state under .priest/ —
+# doing so would make crusher-plugin's state depend on priest's store, which is
+# the design smell the invariants name outright.
+check "no copy of STATE.json was made under the dispatch store" \
+  "$(find "$CLONE/.priest" -name 'STATE.json' | wc -l | tr -d ' ')" "0"
+
+# --- 6. the four different "no"s ----------------------------------------------
+# Each needs its own response, and collapsing them into one is where a dropped
+# run hides.
+mv "$WT" "$WT.moved"
+check "attach: a pruned worktree is not resumable" \
+  "$(A "$ID" --json | jq -r '.dispatches[0].resumable')" "false"
+case "$(A "$ID" --json | jq -r '.dispatches[0].state.reason')" in
+  *"worktree is gone"*) ok "attach: it names the pruned worktree as the reason" ;;
+  *) bad "attach: it did not name the pruned worktree" ;;
+esac
+mv "$WT.moved" "$WT"
+
+# A run that is not paused: expected_next_action null means finished OR a turn
+# still in flight, and those two are NOT guessed apart.
+printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.crusher/STATE.json"
+r="$(A "$ID" --json | jq -r '.dispatches[0].reason')"
+check "attach: a run that is not paused is not resumable" \
+  "$(A "$ID" --json | jq -r '.dispatches[0].resumable')" "false"
+case "$r" in
+  *"finished, or a turn is still in flight"*) ok "attach: it declines to guess finished from in-flight" ;;
+  *) bad "attach: it collapsed finished and in-flight: $r" ;;
+esac
+
+# A truncated STATE.json is a real state, not a hypothetical.
+printf '{"phase":"3-ver\n' > "$WT/.crusher/STATE.json"
+case "$(A "$ID" --json | jq -r '.dispatches[0].state.reason')" in
+  *"not valid JSON"*) ok "attach: a truncated STATE.json is reported, not treated as absent" ;;
+  *) bad "attach: a truncated STATE.json was misreported" ;;
+esac
+
+# A dispatch directory whose record is gone looks identical to no dispatch and
+# means something quite different, so it is reported rather than skipped.
+mkdir -p "$CLONE/.priest/dispatch/ghost-20260101T000000Z"
+J="$(A --json)"
+check "attach: an unreadable dispatch is listed, not silently skipped" \
+  "$(printf '%s' "$J" | jq '[.dispatches[] | select(.readable == false)] | length')" "1"
+check "attach: an unreadable dispatch is not resumable" \
+  "$(printf '%s' "$J" | jq -r '[.dispatches[] | select(.readable == false)][0].resumable')" "false"
+
+# A finished dispatch stops being an attach point.
+D --record "$ID" --phase done >/dev/null
+check "attach: a dispatch at phase done is not resumable" \
+  "$(A "$ID" --json | jq -r '.dispatches[0].resumable')" "false"
+
+# --- 7. an absent store is an answer, not a failure --------------------------
+check "attach: an absent store exits 0" \
+  "$("$BIN/priest-attach" --repo "$TMP" >/dev/null 2>&1; echo $?)" "0"
+check "attach: a read does not create the store" \
+  "$([ ! -d "$TMP/.priest" ] && echo yes)" "yes"
+
+# --- 8. the two invariants that make this safe to add -----------------------
+#
+# R49. A dispatch is not a decision: nobody was absent and nothing was answered
+# in a human's place by opening one. A row here would inflate every published
+# agreement rate and the count that opens Step 1's exit gate.
+check "NO decision row was written by any of the above" \
+  "$([ ! -s "$TMP/decisions.jsonl" ] && echo yes)" "yes"
+
+# Asserted by content, not by trusting the run above: neither command may contain
+# a write to a decisions log at all. tests/lifecycle-skills.test.sh holds the same
+# property for every other command; this is the same check aimed at the two new
+# ones, so the assertion lands in the commit that adds them.
+for c in priest-dispatch priest-attach; do
+  if grep -nE '>>[[:space:]]*"?\$?[A-Za-z_/.{}$-]*decisions\.jsonl' "$BIN/$c" >/dev/null 2>&1; then
+    bad "$c appends to a decisions log"
+  else
+    ok "$c contains no append to a decisions log"
+  fi
+done
+
+# priest-send reads the decisions log, the run envelopes and the issue feed. It
+# must never learn to read this store — the record holds the user's task text
+# verbatim and sits beside a lurker bundle, the most identified artifact in this
+# repo's orbit. Same assertion operations.jsonl already earns for itself.
+if grep -nE 'dispatch_store|priest_dispatch_(root|dir|id)|dispatch\.json' "$BIN/priest-send" >/dev/null 2>&1; then
+  bad "priest-send has learned to read the dispatch store"
+else
+  ok "priest-send does not read the dispatch store"
+fi
+
+# attach must not write the record it reads, either. The clearest form of that
+# claim is a content check: no redirection into a dispatch record anywhere in it.
+if grep -nE '>[[:space:]]*"?[^|]*dispatch\.json' "$BIN/priest-attach" >/dev/null 2>&1; then
+  bad "priest-attach writes to a dispatch record"
+else
+  ok "priest-attach writes to no dispatch record"
+fi
+
+# --- 9. the vocabularies are single-sourced ----------------------------------
+# The artifact names the command accepts and the stage names it accepts must not
+# drift from the schema's own stage properties. Three copies of a vocabulary is
+# the drift this repo is built to avoid.
+SCH_STAGES="$(jq -r '.properties.stages.properties | keys_unsorted | join(" ")' "$SCHEMA")"
+for st in $SCH_STAGES; do
+  case "$(D --record "$ID" --stage "$st=skipped" >/dev/null 2>&1; echo $?)" in
+    0) ok "the command accepts the schema's stage '$st'" ;;
+    *) bad "the schema declares stage '$st' and the command refuses it" ;;
+  esac
+done
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
