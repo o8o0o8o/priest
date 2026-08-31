@@ -169,7 +169,7 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
 - `bin/priest-rework` reads **Q1** — did a later change modify the lines a run added.
   Content-addressed via blame of the parent, so file overlap is never mistaken for
   rework (**R48**). The independent quality signal the process readings need.
-  Baseline **16/45 = 35%** of runs that landed, 17 of 62 not measurable. Reproduced
+  Baseline **16/45 = 35%**, 95% CI [21.9%, 51.2%], of runs that landed, 17 of 62 not measurable. Reproduced
   with `--repo` over the twelve clones the frozen index names — **not** from the
   frozen corpus, which `git blame` cannot read. It is the one baseline
   `crusher-gc` can destroy; see `USE-CASES.md` §Q1.
@@ -187,7 +187,7 @@ Sibling repo: `../<sibling>`. Its `skills/crusher/SKILL.md` and `references/stat
   failed*. Its population is **closed**: `decomposable · undecomposable · clean ·
   no-entry` must sum to the runs seen, and the reading asserts it, because a rate
   over an unstated population is where a dropped run hides. Baseline **10/45
-  measurable = 22%** with a published readability rate of **45/59** (**R39**),
+  measurable = 22%**, 95% CI [11.2%, 37.1%] with a published readability rate of **45/59** (**R39**),
   reproduced with `--corpus ~/.claude/priest/corpus/state` and never with `--repo`. The
   plugin-specific half lives in `adapters/crusher/void-floor.jq`, which carries a
   second copy of the classifier's dimension vocabulary — a deliberate copy, because
@@ -343,7 +343,56 @@ not raise the finding. **R26** — a repo with nothing written down is
 are one-way: a quoted contradiction escalates an approval, nothing promotes a
 rejection.
 
-Step 1's exit criterion (≥20 decisions over ≥3 surface classes, with your answers recorded alongside) is **not yet met** — check with `bin/priest-shadow --stats`. Nothing from Step 2 onward may be built until it is.
+**Step 1's exit criterion is per class and stated as an interval, not as a count
+(R50).** It used to be *≥20 decisions over ≥3 surface classes with your answers
+recorded alongside*, and that could not license what **R19** asks for in either
+half. Aggregate is the wrong unit — a class is what gets promoted, and 20 labels
+over three classes is roughly seven each. And 20 is the wrong number: a *perfect*
+run to it licenses only "the true disagreement rate is probably under 13.9%",
+across all classes at once. So a class is licensed when the **95% one-sided upper
+bound on its own disagreement rate** is at or under `promotion_max_disagreement`
+(default 15% — a declared tolerance, not a measured threshold), which makes the
+required n fall out of the arithmetic and makes a class with disagreements pay for
+them in sample size. The old counts survive as an aggregate floor. It is **not yet
+met** — check with `bin/priest-shadow --stats`. Nothing from Step 2 onward may be
+built until it is.
+
+**And it cannot be met by waiting, because every human label in the corpus is
+`approve`.** With one label category the agreement rate is not weak evidence, it is
+no evidence: a constant classifier that reads none of its inputs scores 100%, and
+the chance-corrected statistic is exactly zero — so the corpus holds no example of
+the thing priest most needs to learn, a plan a human would reject. Labels are
+collected only where priest deferred and the human said go every time, which is a
+missing-not-at-random sample of one class. `--stats` names it (`RUBBER-STAMP`) and
+**blocks promotion on it** rather than annotating it, and the rubber-stamp reading
+in `GOALS.md` §F now watches the **assent rate** — `approve / labelled`, per class —
+rather than the escalation rate, which counts how often priest *asks* and was
+reading "healthy" at 51% escalation with 9 of 9 escalations answered `approve`.
+Getting a rejection into the corpus is an action someone has to take.
+
+**Every published rate carries a 95% exact-binomial interval (R51).** `$PRIEST_CI_JQ`
+in `lib/priest-lib.sh` is the one implementation — Clopper–Pearson rather than
+Wilson, because the readings that matter here sit at the edges (0-in-n, n-of-n)
+and Wilson understates the interval exactly there. `n` beside a point estimate is
+not the range the estimate is consistent with: Q1 35% is [21.9%, 51.2%], Q4 22% is
+[11.2%, 37.1%], agreement 88% is [51.8%, 99.7%]. `priest-estimator` deliberately
+computes none: it publishes cost *ratios*, and its `range lo-hi` already is the
+distribution-free interval for a median at its n floor of 5.
+
+**`decisions.jsonl` records which model judged (`judge_model`).** L7 — never judge
+a plan in the context that produced it, subagent, different model — was prose only:
+the instruction is executed by the very model it exists to exclude, and no field on
+a row could be checked for compliance. The field does not make L7 enforceable
+(nothing inside a row can prove the spawn honoured it); it makes non-compliance
+**findable**, and a `judge` row with a null there is reported as unaudited rather
+than assumed clean.
+
+**The suite runs in CI** (`.github/workflows/tests.yml`), because more than twenty
+"enforced by `tests/X`" claims in this file depended on a human remembering to
+type `bash tests/run-all.sh`. It runs the tests only — it dispatches no run and
+transmits nothing, so the invariant that priest never runs except when a human runs
+it is untouched. A CI job that ran priest *against a clone* would be the thing that
+invariant forbids.
 
 **Telemetry (`bin/priest-send`) is built, and is a command — never a hook.**
 It posts `decisions.jsonl` plus a per-run envelope to a dashboard route
@@ -520,11 +569,13 @@ When adding a surface class: add it to the adapter's classifier (`adapters/<name
 
 - **`priest` must never run except when a human runs it.** It is invoked by typing a command, and by nothing else. It ships **no** hook, no `hooks.json`, no settings fragment, no `SessionStart`/`Stop`/`PreToolUse` registration, no cron entry, no launch agent, and no shell-profile edit. It is never invoked from inside an `/crusher` run, and `install.sh` may only ever place executables on `PATH`.
 
+  **`.github/workflows/tests.yml` is the one piece of automation, and it is not an exception to this — it never invokes priest.** It runs `bash tests/run-all.sh` on a push, which dispatches no run, polls no state file and transmits nothing. The distinction is the whole invariant rather than a technicality, and it is one helpful two-line addition away from being lost, so `tests/no-silent-invocation.test.sh` now asserts it by content: no `schedule:` trigger in any workflow (a schedule is cron by another name), and no `priest-*` invocation in a non-comment line. A CI job that ran priest against a clone would be exactly the poller nobody chose.
+
   This is the other half of "optional", and the half that is easy to lose: a dispatcher that installs a trigger has stopped being optional no matter what its README says, because nobody chose it at the moment it acted. "Convenient" is not a reason — an automatic poll is indistinguishable from a dependency to the person whose run it touched. Enforced by `tests/no-silent-invocation.test.sh`, not by this paragraph.
 
 ## Design principles
 
-- **Route on surface class, not on a confidence score.** Model confidence is systematically miscalibrated; a stated 0.9 is worth roughly 0.75. Confidence may only downgrade an `answer` to an `escalate`, never the reverse.
+- **Route on surface class, not on a confidence score.** Model confidence is systematically miscalibrated, and that alone carries the rule. This used to add "a stated 0.9 is worth roughly 0.75", which is a dataset-specific figure quoted as a constant — and the strongest primary source cuts the other way, finding *verbalized* confidence better calibrated than the model's own conditional probabilities. The conclusion is unchanged and does not need the number: confidence may only downgrade an `answer` to an `escalate`, never the reverse. See `docs/RESEARCH.md`.
 - **`escalate` ≠ `park`.** Escalate blocks a human now; park blocks nobody. Conflating them produces a pager everyone mutes.
 - **An escalation blocks a run, never the queue.**
 - **Every decision made in a human's place lands in `assumptions[]`** so the human at the merge gate still sees it. Anything less breaks the plugin's invariant that optional plan-approval never means silently decided.

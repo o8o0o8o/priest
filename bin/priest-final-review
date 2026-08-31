@@ -193,7 +193,10 @@ if [ "$TALLY" -eq 1 ]; then
   printf '    unsure     : %s\n\n' "$(printf '%s' "$counts" | jq -r '.unsure')"
 
   if [ "${n:-0}" -ge "$MIN_N" ]; then
-    printf '%s' "$counts" | jq -r '"  Q3 rate      : \(.shortfall)/\(.n) shortfall  (\((.shortfall / .n * 100) | floor)% of recorded runs)"'
+    # The interval travels with the rate (R51). At the n floor of 5 this matters
+    # more than anywhere else: 0/5 shortfall is [0%, 52.2%], so a clean Q3 corpus
+    # at the smallest reportable size excludes almost nothing.
+    printf '%s' "$counts" | jq -r "$PRIEST_CI_JQ"'"  Q3 rate      : \(.shortfall)/\(.n) shortfall  (\((.shortfall / .n * 100) | floor)% of recorded runs  95% CI \(cp_ci(.shortfall; .n)))"'
     printf '\n'
   else
     # A printed refusal, not an omitted number. R8 forbids the mean, and a reader

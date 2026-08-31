@@ -610,6 +610,15 @@ Spawn the judge with:
 - **a different model** than this session (`model:` on the Agent call). Same-family
   is the practical floor; the fresh context is what removes the direct
   self-preference path, and a different model adds independence on top.
+- **and then record which model it was** — `priest-decide --judge-model <id>` on the
+  row you log for this gate. L7 ("never judge a plan in the context that produced
+  it — subagent, different model") was prose only until this field existed: the
+  instruction is executed by the very model it exists to exclude, and no row in the
+  corpus could be checked for compliance, ever. Recording it does not make L7
+  enforceable — nothing inside a row can prove the spawn honoured it — but it makes
+  non-compliance *findable*, which is the difference between an unmeasured invariant
+  and an unmeasurable one. A `judge` row with no model recorded is reported by
+  `priest-decide` as unaudited rather than assumed clean.
 - **only** the plan, the workflow's own critique of it, the risk block, and the
   repo's stated invariants (below). Not the conversation, not your opinion, not
   what you expect it to say.

@@ -446,6 +446,8 @@ if [ "$JSON" -eq 1 ]; then
 fi
 
 printf '%s' "$AGG" | jq -r '
+  '"$PRIEST_CI_JQ"'
+
   "REWORK (Q1) — did a later change modify the lines a run added",
   "",
   "  Content-addressed: for each hunk a later commit changed, the parent is blamed",
@@ -459,7 +461,10 @@ printf '%s' "$AGG" | jq -r '
   "",
   (if .rework_rate == null
    then "  rework rate  : n/a — no run has landed on a default branch, so nothing could be reworked there"
-   else "  rework rate  : \(.reworked)/\(.measurable) (\((.rework_rate * 100) | floor)%) of runs that landed" end),
+   # THE INTERVAL, NOT ONLY THE RATE (R51). 16/45 = 35% is [21.9%, 51.2%]: a
+   # 29-point span, which is wider than any difference anyone would act on. The
+   # published baseline reads as precise without it.
+   else "  rework rate  : \(.reworked)/\(.measurable) (\((.rework_rate * 100) | floor)%) of runs that landed  95% CI \(cp_ci(.reworked; .measurable))" end),
   (if (.latencies | length) > 0
    then "  latency      : observed \(.latencies | min)-\(.latencies | max) days, median \(.latencies | (if (length % 2) == 1 then .[(length-1)/2] else (.[(length/2)-1] + .[length/2]) / 2 end))  (observed, never a threshold — R7)"
    else empty end),

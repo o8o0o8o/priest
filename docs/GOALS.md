@@ -337,21 +337,39 @@ findings, suggested to a human, applied on a yes.**
 
 ## F. How we know it is working
 
-| Metric | Definition | Today |
+| Metric | Definition | Where the number comes from |
 |---|---|---|
-| **Coverage** | % of gates `priest` decided without a human | 0% |
-| **Agreement** | % of those a human would have decided the same way | unmeasured |
-| **Escalation rate** | % of gates handed back | n/a |
-| **Detection precision** | % of flagged abnormalities a human agreed were real | unmeasured |
+| **Coverage** | % of gates `priest` decided without a human | `bin/priest-shadow --stats` |
+| **Agreement** | % of those a human would have decided the same way | `bin/priest-shadow --stats` |
+| **Assent rate** | % of the decisions a human answered where the answer was `approve` | `bin/priest-shadow --stats` |
+| **Escalation rate** | % of gates handed back | `bin/priest-shadow --stats` |
+| **Detection precision** | % of flagged abnormalities a human agreed were real | unmeasured — a collection gap, see `bin/priest-report` |
 | **False-quiet rate** | runs that went wrong with nothing flagged | unmeasured |
 
-Two health readings, from the design:
+**The third column names the command, and no longer carries the figures.** It used
+to read `Coverage: 0%`, `Agreement: unmeasured`, `Escalation rate: n/a` — and while
+that sat here the log said coverage ≈32%, agreement 8/9, escalation ≈51%. The one
+table that answers "how do we know it is working" was the one place not updated from
+the ledger, which is the failure a doc-resident number produces every time. Every
+rate `--stats` prints now carries a **95% interval** beside it, because `n` beside a
+point estimate is not the same information as the range the estimate is consistent
+with: 8/9 = 88% spans [51.8%, 99.7%].
 
-- **escalation rate > ~40%** → the *task intake* is the problem, not the judge.
-  Under-specified work should be bounced before a run is spent on it.
-- **escalation rate ≈ 0%** → rubber-stamping. Cross-check against outcomes: if
-  auto-approved runs later produce merge-gate rejections or reverts, the judge is
-  confidently wrong.
+One health reading, and it watches the **answers**:
+
+- **assent rate at or near 100%** → rubber-stamping. This used to be stated as
+  *"escalation rate ≈ 0%"*, which is the wrong variable: escalation counts how often
+  `priest` **asks**, and rubber-stamping is a property of how often the human
+  **assents**. At 51% escalation the old reading said healthy while every escalation
+  ever labelled had come back `approve` — the pattern EU AI Act Art. 14(4)(b) names
+  as automation bias rather than oversight. `--stats` reports it per class and flags a
+  single-category label column, which also **blocks promotion** (**R50**): with one
+  category the agreement rate is not weak evidence, it is no evidence — a constant
+  classifier reading nothing scores 100% and the chance-corrected statistic is zero.
+- **the escalation rate is reported and not judged.** The `> ~40%` and `≈ 0%`
+  thresholds that stood here named no sample, and **R8** says a number with no
+  provenance gets deleted rather than debated. The measurement stays; the verdict
+  attached to it is gone until there is a distribution to set one from (**R7**).
 
 **Detection precision is the one to watch for the abnormality goals.** A detector
 nobody trusts gets muted, and a muted detector is worse than none because it

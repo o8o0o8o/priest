@@ -104,7 +104,13 @@ if [ "$STATS" -eq 1 ]; then
   # than to wherever you happen to be standing.
   printf 'log             : %s\n' "$LOG"
   [ -f "$LOG" ] || { printf 'no rows yet\n'; exit 0; }
-  jq -s -r '
+  # The promotion tolerance, resolved through the ONE chain (priest_setting).
+  # Not a measured threshold — see the registry entry in bin/priest-config.
+  MAXDIS="$(priest_setting promotion_max_disagreement 15)"
+  case "$MAXDIS" in ''|*[!0-9.]*) priest_die "promotion_max_disagreement must be a number, got '$MAXDIS'" ;; esac
+  jq -s -r --argjson maxdis "$MAXDIS" '
+    # Exact-binomial interval helpers, one definition, from lib/priest-lib.sh.
+    '"$PRIEST_CI_JQ"'
     # A decision is a row where priest committed to a route. `unparseable` is a
     # read failure, not a decision, and must not inflate progress toward an exit
     # criterion that is about decisions.
@@ -157,12 +163,52 @@ if [ "$STATS" -eq 1 ]; then
     | ($dv | map(select(.surface == "plan-approval-exception"))) as $pa_exc
     | ($d | map(select(.priest_version == null
                        and (.surface | startswith("plan-approval"))))) as $pa_pre
+    # --- what the labels themselves look like ------------------------------
+    #
+    # HOW OFTEN THE HUMAN ASSENTS, not how often priest asks. GOALS.md §F used to
+    # name rubber-stamping and then watch the escalation rate, which is the wrong
+    # variable: rubber-stamping is a property of the ANSWERS. At 55% escalation
+    # the old reading said "healthy" while every escalation ever labelled came
+    # back `approve`. The failure mode the EU AI Act Art. 14(4)(b) names —
+    # automation bias, the overseer who assents to everything — is invisible in a
+    # count of questions asked.
+    | ($labelled | map(.human) | group_by(.) | map({v: .[0], n: length})) as $hcats
+    | ($labelled | map(select(.human == "approve")) | length) as $assent
+    # Whether the label column carries any information at all. With one category
+    # the agreement rate is not a weak measurement, it is not a measurement: a
+    # constant classifier that reads none of its inputs scores 100%, and the Cohen
+    # kappa is exactly 0 because chance agreement equals observed
+    # agreement. Promotion is blocked on it (R50) rather than merely annotated,
+    # because the corpus then contains no example of the thing priest most needs
+    # to learn — a plan a human would reject.
+    | (($hcats | length) >= 2) as $has_variance
+    # The escalation rate, as a MEASUREMENT. It used to be compared against a
+    # `~40%` threshold that named no sample, which R8 says gets deleted rather
+    # than debated; the number is still worth printing, so it is printed with no
+    # verdict attached (R7).
+    | ($d | map(select(.outcome == "escalate")) | length) as $esc
     | "decisions       : \($d | length)",
       "surface classes : \($d | map(.surface) | unique | length)",
       "labelled        : \($labelled | length) of \($scorable | length) scorable",
       (if ($labelled | length) > 0
-       then "agreement       : \($agree | length)/\($labelled | length) (\((($agree | length) * 100 / ($labelled | length)) | floor)%)"
+       # THE INTERVAL, NOT ONLY THE POINT ESTIMATE. R8 makes the report name its
+       # sample; `n` beside a rate is not the same information as the range the
+       # rate is consistent with, and 8/9 = 88% spans [51.8%, 99.7%].
+       then "agreement       : \($agree | length)/\($labelled | length) (\((($agree | length) * 100 / ($labelled | length)) | floor)%)  95% CI \(cp_ci($agree | length; $labelled | length))"
        else "agreement       : n/a — no human labels recorded yet" end),
+      (if ($labelled | length) > 0
+       then "human labels    : \($hcats | map("\(.v) x\(.n)") | join(", "))",
+            "assent rate     : \($assent)/\($labelled | length) (\((($assent * 100) / ($labelled | length)) | floor)%)  95% CI \(cp_ci($assent; $labelled | length))"
+       else empty end),
+      (if ($labelled | length) > 0 and ($has_variance | not)
+       then (if ($hcats[0].v == "approve")
+             then "  RUBBER-STAMP  : every label is `approve`. This is the reading GOALS §F names, and it is about the ANSWERS rather than about how often priest asks."
+             else "  ONE CATEGORY  : every label is `\($hcats[0].v)`." end),
+            "  no variance   : a constant classifier reading nothing scores \($labelled | length)/\($labelled | length), so the agreement rate above carries no information and Cohen kappa is zero by construction. Promotion is blocked for every class until a label disagrees (R50)."
+       else empty end),
+      # No verdict attached, deliberately (R7): the `~40%` and `≈0%` thresholds
+      # this used to be read against named no sample, and R8 deletes those.
+      "escalation rate : \($esc)/\($d | length) (\((($esc * 100) / (if ($d | length) == 0 then 1 else ($d | length) end)) | floor)%)  95% CI \(cp_ci($esc; $d | length)) — reported, not judged: no threshold has a sample behind it yet (R7/R8)",
       (if ($held | length) > 0
        then "held out        : \($held | length) row(s) with no recommendation recorded — unscorable, not disagreements"
        else empty end),
@@ -181,11 +227,44 @@ if [ "$STATS" -eq 1 ]; then
        then "  excluded      : \($pa_pre | length) plan-gate row(s) classified before the exception rule existed — a different rule, not a 0% reading"
        else empty end),
       (if (($pa_judged | length) + ($pa_exc | length) + ($pa_pre | length)) > 0 then "" else empty end),
-      "exit criterion  : >=20 decisions across >=3 classes with human answers recorded",
-      (if ($d | length) >= 20
-          and ($d | map(.surface) | unique | length) >= 3
-          and ($labelled | length) >= 20
-       then "STATUS          : met" else "STATUS          : not met" end),
+      # THE GATE IS PER CLASS, BECAUSE R19 IS PER CLASS.
+      #
+      # It used to be `>=20 labelled rows in aggregate across >=3 classes`, and
+      # that cannot license what R19 requires in either half. Aggregate is the
+      # wrong unit: 20 labels spread over three classes is ~7 each, and a class
+      # is what gets promoted. And 20 is the wrong number — a PERFECT run to it
+      # licenses only "the true disagreement rate is probably under 13.9%", in
+      # aggregate. Split three ways it licenses nothing per class.
+      #
+      # So the count is replaced by the bound it was standing in for: a class is
+      # licensed when the 95% one-sided upper bound on ITS disagreement rate is
+      # at or under the declared tolerance. The required n then falls out of the
+      # arithmetic (0-in-9 → 28.3%, 0-in-20 → 13.9%, 0-in-30 → 9.5%) instead of
+      # being guessed, and a class with disagreements needs proportionally more.
+      #
+      # The aggregate floor is KEPT as a floor rather than dropped: ROADMAP Step 1
+      # states it, and a bound computed over a handful of classes that happen to
+      # be easy is not a reading of the system.
+      ($labelled | length) as $nl
+      | ($d | group_by(.surface)
+           | map(map(select(.human != null and .rec != null))
+                 | select(length > 0)
+                 | { surface: .[0].surface,
+                     n: length,
+                     dis: (map(select(.human != .rec)) | length) })
+           | map(. + { ub: (cp_upper95(.dis; .n) * 100) })) as $cls
+      | ($cls | map(select(.ub <= $maxdis))) as $licensed
+      | "exit criterion  : per class (R19) — the 95% one-sided upper bound on a disagreement rate at or under \($maxdis)%, over >=3 classes, with >=2 distinct human label categories in the corpus; aggregate floor >=20 decisions and >=20 labels",
+        "  licensed      : \($licensed | length) of \($cls | length) labelled class(es)\(if ($licensed | length) > 0 then " — \($licensed | map(.surface) | join(", "))" else "" end)",
+        (if ($has_variance | not) and $nl > 0
+         then "  blocked       : every label is one category, so no bound above is informative (R50)"
+         else empty end),
+        (if ($d | length) >= 20
+            and ($d | map(.surface) | unique | length) >= 3
+            and $nl >= 20
+            and $has_variance
+            and ($licensed | length) >= 3
+         then "STATUS          : met" else "STATUS          : not met" end),
       "",
       # Per class, because R19 grows coverage per class and never in aggregate.
       # A 90% overall number carried by one easy class promotes nothing.
@@ -201,7 +280,12 @@ if [ "$STATS" -eq 1 ]; then
              # `judge` versus `escalate` is exactly the distinction the plan-gate
              # exception rule and the Step 4 gate turn on.
              | (map(.outcome) | group_by(.) | map("\(.[0]) x\(length)") | join(", ")) as $outs
-             | "  \(.[0].surface): \(length) (\($outs))\(if $l > 0 then " — \($a)/\($l) agree" elif (map(select(.rec != null)) | length) > 0 then " — unlabelled" else " — no recommendation recorded" end)") end),
+             # The bound, not only the ratio: 3/3 agree reads as settled and is
+             # consistent with a true disagreement rate up to 63%.
+             | (if $l > 0 then " — \($a)/\($l) agree, disagreement <=\(((cp_upper95($l - $a; $l) * 1000) | round) / 10)% (95%)\(if (cp_upper95($l - $a; $l) * 100) <= $maxdis and $has_variance then " — licensed" else "" end)"
+                elif (map(select(.rec != null)) | length) > 0 then " — unlabelled"
+                else " — no recommendation recorded" end) as $tail
+             | "  \(.[0].surface): \(length) (\($outs))\($tail)") end),
       (if (map(select(.surface == "unparseable")) | length) > 0
        then "", "unreadable runs : \(map(select(.surface == "unparseable")) | length) (excluded from the counts above)"
        else empty end)

@@ -19,6 +19,7 @@
 #                                                           the classifier cannot read
 #                 [--snapshot <file>]      the decision's INPUTS, usually PLAN.md
 #                 [--confidence <0..1>] [--reason <text>] [--outcome <route>]
+#                 [--judge-model <id>]     which model judged (L7), on a judge row
 #                 [--mode act|shadow] [--log <path>] [--dry-run]
 #
 # It REFUSES to write a row it could never score. `outcome` records how a decision
@@ -60,7 +61,7 @@ priest_require jq shasum
 REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 ADAPTER="$(priest_setting adapter crusher)"
-STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"
+STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
 CAUSE=""
 
@@ -76,6 +77,7 @@ while [ $# -gt 0 ]; do
     --cause)      CAUSE="${2:?--cause needs a value}"; shift 2 ;;
     --snapshot)   SNAPSHOT="${2:?--snapshot needs a path}"; shift 2 ;;
     --confidence) CONFIDENCE="${2:?--confidence needs a number}"; shift 2 ;;
+    --judge-model) JUDGE_MODEL="${2:?--judge-model needs a model id}"; shift 2 ;;
     --reason)     REASON="${2:?--reason needs text}"; shift 2 ;;
     --outcome)    OUTCOME="${2:?--outcome needs a route}"; shift 2 ;;
     --mode)       MODE="${2:?--mode needs a value}"; shift 2 ;;
@@ -300,6 +302,7 @@ row="$(printf '%s' "$cls" | jq -c \
   --arg pv "$PV" --arg pc "$PC" --arg prv "$(priest_version)" --arg mode "$MODE" \
   --arg verdict "$VERDICT" --arg snap "$SNAP_REL" \
   --arg conf "$CONFIDENCE" --arg reason "$REASON" --arg outcome "$OUTCOME" \
+  --arg judge_model "$JUDGE_MODEL" \
   --arg cause "$eff_cause" \
   '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
     state_path:$sp, state_sig:$sig,
@@ -314,6 +317,11 @@ row="$(printf '%s' "$cls" | jq -c \
     reason:(if $reason == "" then .reason else $reason end),
     evidence:.evidence,
     confidence:(if $conf == "null" then null else ($conf | tonumber) end),
+    # Which model judged (L7). Recorded rather than asserted: nothing in a row can
+    # prove the spawn used a different model, but a null here says plainly that
+    # the independence of this judgement is unaudited, where before there was no
+    # field to be null.
+    judge_model:(if $judge_model == "" then null else $judge_model end),
     verdict:(if $verdict == "null" then null else $verdict end),
     snapshot:(if $snap == "null" then null else $snap end),
     human:null, human_reason:null,
@@ -333,6 +341,9 @@ printf '%s' "$row" | jq -r '
   "recorded \(.surface)/\(.outcome)\(if .verdict then " verdict=\(.verdict)" else "" end)  \(.state_sig)",
   (if .verdict == null and .outcome == "judge"
    then "  no verdict recorded — this row scores nothing. Pass --verdict."
+   else empty end),
+  (if .outcome == "judge" and .judge_model == null
+   then "  no judge model recorded — L7 compliance is unauditable for this row. Pass --judge-model."
    else empty end),
   (if .snapshot == null
    then "  no snapshot — cannot be labelled blind later (R28)."

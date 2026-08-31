@@ -1,0 +1,45 @@
+# Runs the suite on every push and pull request.
+#
+# WHY THIS FILE EXISTS. Every "enforced by `tests/X`" claim in CLAUDE.md — and
+# there are more than twenty — depended on a human remembering to type
+# `bash tests/run-all.sh`. That is not enforcement, it is a habit with a
+# footnote. The suite already passes; nothing here changes what is checked, only
+# whether the check happens without being asked.
+#
+# It is also the one automation this repo may add. The invariant is that *priest*
+# never runs except when a human runs it (no hook, no cron, no launch agent,
+# `tests/no-silent-invocation.test.sh`). This runs the TEST SUITE against the
+# repo on a push — it dispatches no run, polls no state file, and transmits
+# nothing: `priest-send` is the only command that transmits run data, and it is
+# not invoked here. A CI job that ran priest against a clone would be the thing
+# that invariant forbids.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # jq is the interpreter for half this repo — the classifier, the adapters,
+      # every reading. `shasum` comes with perl on the runner image. Both are
+      # what `priest_require` checks for at runtime.
+      - name: install jq
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq
+          jq --version
+
+      # The suite does not need the plugin checkout: the contract-drift check
+      # compares prose to prose unless `--scan <clone>` is passed, and says so.
+      # It DOES write an error log, which run-all.sh redirects itself.
+      - name: run the suite
+        run: bash tests/run-all.sh

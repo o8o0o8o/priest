@@ -193,8 +193,8 @@ It also makes "no human in almost all cases" measurable rather than aspirational
 
 ### Two health signals, from day one
 
-- **Escalation rate high (>~40%)** → the *task intake* is the problem, not the judge. Under-specified work should be bounced before a run is spent on it.
-- **Escalation rate near zero** → rubber-stamping. Cross-check against outcomes: if auto-approved runs later produce merge-gate rejections or reverts, the judge is confidently wrong and the threshold moves the other way.
+- **The escalation rate, reported and not judged.** It stood here as *"high (>~40%)* → the task intake is the problem, not the judge", and the `~40%` named no sample it came from. **R8** deletes a number with no provenance rather than debating it, so the number is gone and the measurement stays: `priest-shadow --stats` prints the rate with its 95% interval and attaches no verdict until there is a distribution to set one from (**R7**). The *reading* survives — under-specified work should be bounced before a run is spent on it — it just no longer claims to know where the line is.
+- **The assent rate → rubber-stamping.** This was *"escalation rate near zero"*, which watches the wrong variable: escalation counts how often `priest` **asks**, and rubber-stamping is a property of how often the human **assents**. The two came apart on the live corpus — 51% escalation, and 9 of 9 labelled escalations answered `approve`. So the signal is `approve / labelled`, per class, with 100% as the alarm rather than the goal, and a single-category label column blocking promotion outright (**R50**). The cross-check against outcomes still holds and is still worth doing: auto-approved runs that later produce merge-gate rejections or reverts mean the judge is confidently wrong.
 
 ---
 

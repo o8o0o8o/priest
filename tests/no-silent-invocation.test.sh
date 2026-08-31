@@ -510,6 +510,44 @@ done
 if [ -z "$hits" ]; then ok "only the two named read-only plugin paths are reached"
 else bad "another plugin hook is executed:$hits"; fi
 
+# --- 7. the CI workflow runs the SUITE, never priest -------------------------
+#
+# `.github/workflows/` is the one piece of automation this repo may add, and it is
+# one keystroke away from being the thing the whole file forbids. A job that ran
+# `priest-shadow` against a clone on a timer would be a poller with a YAML hat:
+# nobody chose it at the moment it acted, which is the entire argument. So the
+# workflow may run the tests and nothing else.
+#
+# Checked by content rather than trusted to the comment at the top of that file,
+# because the erosion path here is a helpful two-line addition to an existing job.
+WF_DIR="$REPO/.github/workflows"
+if [ -d "$WF_DIR" ]; then
+  wf_hits=""
+  for wf in "$WF_DIR"/*; do
+    [ -f "$wf" ] || continue
+    # A `schedule:` trigger is a cron entry by another name.
+    if grep -qE '^[[:space:]]*schedule:' "$wf"; then
+      wf_hits="$wf_hits
+  $(basename "$wf"): a schedule: trigger — that is cron"
+    fi
+    # Any invocation of a priest command other than the test runner. `bin/priest-*`
+    # and a bare `priest-*` are both matched; `tests/run-all.sh` is what is allowed.
+    # Comment lines excluded, exactly as section 5 does for priest-check-version:
+    # that file explains at length why it is not a poller, and naming the commands
+    # it is not allowed to call is part of the explanation.
+    inv="$(grep -vE '^[[:space:]]*#' "$wf" | grep -nE '(bin/)?priest-[a-z-]+' | grep -v 'priest-lib' || true)"
+    [ -z "$inv" ] || wf_hits="$wf_hits
+  $(basename "$wf"): invokes a priest command:$inv"
+  done
+  if [ -z "$wf_hits" ]; then
+    ok "the CI workflows run the suite only — no schedule, no priest invocation"
+  else
+    bad "a CI workflow has become an invoker:$wf_hits"
+  fi
+else
+  ok "no CI workflows to check"
+fi
+
 # --- the exit gate -----------------------------------------------------------
 # LAST LINE OF THE FILE, and it has to be. This gate used to sit above sections 5
 # and 6, so their `bad` calls printed FAIL and could not change the exit status —

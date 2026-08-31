@@ -1117,6 +1117,105 @@ priest_state_age_sec() {
 # so a plan-approval row labelled `approve` scored there as a disagreement.
 PRIEST_REC_JQ='if .outcome == "judge" or .outcome == "escalate" then .verdict else .outcome end'
 
+PRIEST_CI_JQ=$(cat <<'PRIEST_CI_JQ_EOF'
+# ---------------------------------------------------------------------------
+# Exact binomial (Clopper–Pearson) intervals, as jq defs. ONE definition.
+# ---------------------------------------------------------------------------
+#
+# WHY THIS EXISTS. Every rate this repo publishes was a bare point estimate.
+# R8 makes the report name the sample a number came from, and the sample size is
+# printed everywhere — but `n` beside a rate is not the same information as the
+# range the rate is consistent with, and a reader who is handed `35%` reads a
+# precision the data does not carry. Measured on the repo's own published
+# baselines: Q1 rework 16/45 = 35% is [21.9%, 51.2%], a 29-point span; Q4 void
+# floor 10/45 = 22% is [11.2%, 37.1%]; agreement 8/9 = 88% is [51.8%, 99.7%].
+# Three of those spans are wider than the difference anyone would act on.
+#
+# CLOPPER–PEARSON RATHER THAN WILSON, and the choice is load-bearing here. The
+# readings this repo needs most are at the edges — 0 disagreements out of n, or
+# n-of-n approvals — and Wilson's closed form understates the interval exactly
+# there: at k=n it returns an upper bound below 1 for a sample that cannot
+# exclude 1. The whole point of B2's arithmetic ("what does a clean run to the
+# exit gate actually license?") is the upper bound at k=0, so an approximation
+# that is wrong at the boundary is wrong where it is used.
+#
+# Implemented by bisection on the binomial CDF rather than via an incomplete-beta
+# routine, because jq has no gamma function. The CDF terms are generated
+# iteratively — t(0) = (1-p)^n, t(i+1) = t(i) * (n-i)/(i+1) * p/(1-p) — which
+# avoids computing a binomial coefficient that overflows for the n this corpus
+# will reach. 200 bisection steps is far past double precision; it is cheap and
+# the loop bound is what makes it obviously terminating.
+#
+# `p` is clamped away from 0 and 1 inside the CDF so the iterative ratio never
+# divides by zero; the bisection brackets are what carry the exact endpoints
+# (k=0 ⇒ lower is 0, k=n ⇒ upper is 1), which are returned directly rather than
+# converged to.
+def _binom_cdf(k; n; p):
+  (k) as $k | (n) as $n | (p) as $p
+  | if $p <= 0 then (if $k >= 0 then 1 else 0 end)
+  elif $p >= 1 then (if $k >= $n then 1 else 0 end)
+  else
+    ($p / (1 - $p)) as $r
+    | reduce range(0; $k + 1) as $i
+        ({ t: (pow(1 - $p; $n)), s: 0 };
+         { t: (.t * ($r * ($n - $i) / ($i + 1))), s: (.s + .t) })
+    | .s
+  end;
+
+# Lower endpoint of the 1-a two-sided exact interval. Solves
+# P(X >= k | p) = a/2 for p; that probability rises with p, so bisect upward.
+# k, n and a are BOUND TO VARIABLES FIRST, and that is not tidiness.
+# A jq def parameter is a closure re-evaluated against whatever `.` is at the
+# point of use, and the point of use here is inside a `reduce` whose `.` is the
+# bisection accumulator `{lo, hi}`. Passing `cp_upper95(.dis; .n)` from a
+# surface-group object therefore evaluated `.dis` against `{lo, hi}` and got
+# null — "null (null) number required", with the reading silently truncated.
+def cp_lower(k; n; a):
+  (k) as $k | (n) as $n | (a) as $a
+  | if $n <= 0 then null
+  elif $k <= 0 then 0
+  else
+    reduce range(0; 200) as $_ ({ lo: 0, hi: 1 };
+      (((.lo + .hi) / 2) as $m
+       | if (1 - _binom_cdf($k - 1; $n; $m)) > ($a / 2)
+         then .hi = $m else .lo = $m end))
+    | (.lo + .hi) / 2
+  end;
+
+# Upper endpoint. Solves P(X <= k | p) = a/2, which falls with p.
+def cp_upper(k; n; a):
+  (k) as $k | (n) as $n | (a) as $a
+  | if $n <= 0 then null
+  elif $k >= $n then 1
+  else
+    reduce range(0; 200) as $_ ({ lo: 0, hi: 1 };
+      (((.lo + .hi) / 2) as $m
+       | if _binom_cdf($k; $n; $m) > ($a / 2)
+         then .lo = $m else .hi = $m end))
+    | (.lo + .hi) / 2
+  end;
+
+# The ONE-SIDED 95% upper bound, which is the reading the promotion gate needs.
+#
+# The two-sided interval answers "what range is this rate consistent with"; the
+# gate asks only "how bad could the disagreement rate be, at worst" — nobody is
+# ever blocked by a class agreeing MORE than observed. Spending half the alpha on
+# a lower bound nobody reads makes the upper bound looser than the evidence
+# supports: from 0 disagreements in 9, the two-sided upper is 33.6% and the
+# one-sided is 28.3%.
+def cp_upper95(k; n): (k) as $k | (n) as $n | cp_upper($k; $n; 0.10);
+
+# The rendering, so the format cannot drift between call sites. An interval is
+# printed to one decimal place and never as a bare percentage: the brackets are
+# the signal that the point estimate is not the finding.
+def cp_ci(k; n):
+  (k) as $k | (n) as $n
+  | if $n <= 0 then "n=0 — no interval"
+    else "[\((cp_lower($k; $n; 0.05) * 1000 | round) / 10)%, \((cp_upper($k; $n; 0.05) * 1000 | round) / 10)%]"
+    end;
+PRIEST_CI_JQ_EOF
+)
+
 # A stable fingerprint of the routing-relevant slice of a run's state. Two reads
 # of the same undisturbed surface produce the same signature, which is what makes
 # the shadow log idempotent instead of one row per poll.

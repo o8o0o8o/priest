@@ -84,6 +84,47 @@ run mergegate
   || bad "the refusal is not a dry-run-only check (rc=$rc)"
 [ ! -s "$LOG" ] && ok "  and nothing reached the log" || bad "  and nothing reached the log"
 
+# --- judge_model: L7 becomes findable, not enforceable ---------------------
+#
+# L7 says "never judge a plan in the context that produced it — subagent,
+# DIFFERENT model". It was prose only: the instruction lives in SKILL.md, is
+# executed by the very model it exists to exclude, and no field on a decision row
+# recorded which model judged — so no row in the corpus could be checked, ever.
+# These assertions cover the field and the receipt, not compliance: nothing inside
+# a row can prove the spawn honoured the instruction. What they hold is that a
+# judge row with no model says so out loud instead of reading as clean.
+echo "== judge_model =="
+
+run planapproval --dry-run --verdict approve --judge-model some-other-model
+[ "$rc" -eq 0 ] && ok "a judge row accepts --judge-model" \
+  || bad "a judge row accepts --judge-model (rc=$rc; $err)"
+[ "$(jq -r '.judge_model' <<<"$out")" = "some-other-model" ] \
+  && ok "  and records it verbatim" || bad "  and records it verbatim ($(jq -r '.judge_model' <<<"$out"))"
+
+run planapproval --dry-run --verdict approve
+[ "$(jq -r '.judge_model | tostring' <<<"$out")" = "null" ] \
+  && ok "an omitted judge model is null, never an empty string" \
+  || bad "an omitted judge model is null ($(jq -c '.judge_model' <<<"$out"))"
+
+# The receipt, on a REAL write — a dry run prints the row and returns before the
+# receipt, so asserting it there would rehearse the wrong path (the same reason
+# the refusals above are checked outside --dry-run as well).
+: > "$LOG"
+run planapproval --verdict approve
+case "$out" in *"no judge model recorded"*)
+    ok "  and the receipt names the row as unaudited for L7" ;;
+  *) bad "  and the receipt names the row as unaudited for L7 (out: $out)" ;; esac
+run planapproval --verdict approve --judge-model some-other-model
+case "$out" in *"no judge model recorded"*)
+    bad "  the receipt warns even when a model WAS recorded" ;;
+  *) ok "  and stays quiet when a model was recorded" ;; esac
+: > "$LOG"
+
+run budgetack --dry-run --judge-model some-other-model
+[ "$(jq -r '.judge_model' <<<"$out")" = "some-other-model" ] \
+  && ok "the field is carried on a non-judge row too — the schema does not gate it" \
+  || bad "the field is dropped on a non-judge row"
+
 # --- the rows that need no verdict ----------------------------------------
 echo "== does not refuse where the route already carries the recommendation =="
 

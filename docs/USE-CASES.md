@@ -441,7 +441,7 @@ it is reported `null`.
 
 | # | Metric | Definition | Today |
 |---|---|---|---|
-| **Q1** | **Rework rate** | runs whose added lines a later change modified | **built** — `bin/priest-rework`. **16/45 = 35%** of runs that landed; 17 of 62 not measurable (never landed). Latency observed 0–12.1 days, median 4. Sample named below |
+| **Q1** | **Rework rate** | runs whose added lines a later change modified | **built** — `bin/priest-rework`. **16/45 = 35%**, 95% CI [21.9%, 51.2%], of runs that landed; 17 of 62 not measurable (never landed). Latency observed 0–12.1 days, median 4. Sample named below |
 | **Q2** | **Reversal rate** | changes-requested / merge-gate rejection / revert ÷ landed runs | unmeasured |
 | **Q3** | **G7 negative rate** | final reviews finding the diff does not deliver the ask | **built** — `bin/priest-final-review --tally`. Baseline **n=0**: no verdict has ever been persisted. Not `0%` — see below |
 | **Q4** | **Void-floor rate** | runs with `test-coverage = 2` ÷ runs | **built** — `bin/priest-void-floor`. **10/45 measurable = 22%**, readability **45/59 = 76%**. Sample named below |
@@ -453,8 +453,11 @@ below are reproducible rather than recalled. The clones are labelled `repo-A…L
 here: the readings are taken over real client checkouts, and the clone's name is
 not the measurement.
 
-**Q1 — 16/45 = 35%**, over the 12 clones the frozen corpus index names, 62 runs
-seen. Resolved by `direct` ×22, `squash` ×14, `merge` ×9. The earlier reading of
+**Q1 — 16/45 = 35%, 95% CI [21.9%, 51.2%]**, over the 12 clones the frozen corpus
+index names, 62 runs seen. **The interval is 29 points wide and is now printed by
+`bin/priest-rework` beside the rate (R51)**: `35%` on its own reads as a precision
+45 runs cannot carry, and the span is wider than any difference anyone would act
+on. Resolved by `direct` ×22, `squash` ×14, `merge` ×9. The earlier reading of
 11/33 stands as what it was — a smaller clone set — and the two are not a trend
 (**R12**); the rate moved 33% → 35% while the denominator grew by 12, which is what
 a stable rate looks like on a growing sample.
@@ -477,6 +480,26 @@ denominator permanently, and the rate over the survivors is not the rate over th
 corpus — pruning is not random with respect to outcome. A Q1 reading over a
 partial clone set must say which clones it saw; `35%` over four of them is a
 different claim wearing the same number.
+
+**Q1 IS NOT COMPARABLE TO ANY PUBLISHED CHURN BASELINE, and the reason is the
+unit rather than the method.** Rework as a quality signal is established in the
+industry as *code churn*, and the published series measures the **percentage of
+lines** revised within a **two-week window** — GitClear reports 3.3% pre-AI rising
+to 5.7% (2024) and 7.1% (2025). Q1 measures the **percentage of runs** whose added
+lines were **ever** touched again, with no time box and a run denominator. Those
+are three differences at once (unit, window, denominator), so `35%` may not be read
+against `7.1%` in either direction — the numbers are not large and small versions
+of the same quantity.
+
+This is a stated limit rather than a defect to be patched over. Re-uniting Q1 to
+lines-within-a-window would make it comparable, and would also **invalidate the
+baseline this section publishes and `tests/rework.test.sh` binds** — a different
+measurement needs a fresh reading over the twelve clones, not a re-labelled old
+one. Until someone takes that reading, the honest statement is that Q1 is a valid
+*internal* signal, tracked against its own history (**R7/R8**), and carries no
+external comparand. Whoever does re-unit it should keep both: the run-level rate
+is what an escalation policy can act on, and the line-level rate is what an
+outside baseline can be read against.
 
 *Validated by reproducing the `cdc` cluster, which is the one case §2.2 named and
 then disqualified — and that disqualification is the validation, not an obstacle to

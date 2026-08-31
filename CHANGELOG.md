@@ -6,6 +6,60 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+The findings of `docs/BENCHMARK.md`, applied; the document is deleted, on the same
+rule that removed `docs/FILE-REVIEW.md`, `docs/FLOW-REVIEW.md` and
+`docs/CODE-REVIEW.md` — an audit whose findings have landed is a second copy of the
+code with nothing holding it true.
+
+- **Step 1 exits per class, on an interval rather than a count (R50).** A surface
+  class is licensed when the 95% one-sided upper bound on its own disagreement rate
+  is at or under `promotion_max_disagreement` (new setting, default 15%, a declared
+  tolerance rather than a measured threshold). The old gate — 20 labelled rows in
+  aggregate across 3 classes — could not license what R19 requires in either half:
+  aggregate is the wrong unit, and a *perfect* run to 20 licenses only "disagreement
+  is probably under 13.9%" across every class at once. The counts survive as a floor.
+- **Promotion is blocked while every human label is one category (R50).** At one
+  category the agreement rate is not weak evidence: a constant classifier reading
+  none of its inputs scores 100%, and the chance-corrected statistic is exactly
+  zero. `--stats` names it and refuses to license anything on it.
+- **The rubber-stamp reading watches the assent rate, not the escalation rate.**
+  Escalation counts how often priest *asks*; rubber-stamping is a property of how
+  often the human *assents*. The two came apart on the live corpus — 51% escalation
+  with 9 of 9 labelled escalations answered `approve`.
+- **Every published proportion carries a 95% exact-binomial interval (R51).** One
+  implementation, `$PRIEST_CI_JQ` in `lib/priest-lib.sh`; Clopper–Pearson rather
+  than Wilson because the readings that matter sit at the edges. Applied in
+  `priest-shadow`, `priest-rework`, `priest-void-floor`, `priest-final-review`,
+  `priest-analyze` and `priest-ledger`. `priest-estimator` deliberately gets none —
+  it publishes cost ratios, not proportions.
+- **The `~40%` / `≈0%` escalation thresholds are deleted from `GOALS.md` §F and
+  `DESIGN.md` §5**, per R8: they named no sample. The measurement is still printed,
+  with no verdict attached (R7).
+- **`GOALS.md` §F no longer carries figures.** Its third column names the command.
+  It had read `Coverage: 0%` / `Agreement: unmeasured` while the log said ≈32% / 8-9.
+- **`decisions.jsonl` records `judge_model`.** L7 was prose only — the instruction to
+  use a different model is executed by the very model it excludes, and no row could
+  be checked. The field makes non-compliance findable, not L7 enforceable.
+- **`docs/RESEARCH.md`**: the self-preference argument is downgraded from "the single
+  load-bearing argument" with the 2025–26 work that complicates it; the `0.9 → 0.75`
+  confidence figure is marked dataset-specific rather than a constant; and two
+  sections are added — learning-to-defer / risk–coverage as the name for what priest
+  does, and EU AI Act Art. 14 automation bias as the grounding for the assent reading
+  and for "a timeout is not an approval".
+- **`docs/USE-CASES.md` §Q1**: Q1 is not comparable to any published churn baseline —
+  runs-ever versus GitClear's lines-in-two-weeks is three differences at once. Stated
+  as a limit rather than re-united, because re-uniting invalidates the baseline.
+
+### Added
+
+- **`.github/workflows/tests.yml`** — the suite runs in CI. Twenty-odd "enforced by
+  `tests/X`" claims depended on a human remembering to run it. It runs the tests
+  only; `tests/no-silent-invocation.test.sh` now asserts by content that no workflow
+  carries a `schedule:` trigger or invokes a priest command, because a CI job that
+  ran priest against a clone would be the poller nobody chose.
+
 ### Fixed
 
 The nineteen findings of `docs/CODE-REVIEW.md`, applied; the document is deleted,

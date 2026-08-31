@@ -250,6 +250,38 @@ it.
 | **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/crusher/classify.jq`; `tests/classify.test.sh` |
 | **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` |
 | **R49** | **Only a decision made in a human's place may enter `decisions.jsonl`, and only under a surface the schema declares.** An operator action has no absent human and no counterfactual answer to label against, so it is not scoreable and must not sit in the corpus every published rate is computed over. A command that changed nothing records nothing. | `tests/lifecycle-skills.test.sh` |
+| **R50** | **A class is licensed for auto-decide from the *interval* on its own disagreement rate, and never while every label in the corpus is one category.** A count promotes nothing: 20 labels in aggregate licenses "disagreement is probably under 13.9%" across all classes at once, and split three ways it licenses nothing per class. And with one label category the agreement rate is not weak evidence, it is no evidence — a constant classifier that reads none of its inputs scores 100% and the chance-corrected statistic is exactly zero, so the corpus holds no example of the thing priest most needs to learn. | `bin/priest-shadow --stats`; `tests/shadow.test.sh` |
+| **R51** | **Every published rate carries an interval, and every threshold compared against one is declared as a tolerance rather than derived from data.** `n` beside a point estimate is not the range the estimate is consistent with: 35% over 45 runs spans [21.9%, 51.2%]. R8 requires the sample be named; this requires the consequence of its size be shown. | `$PRIEST_CI_JQ` in `lib/priest-lib.sh`; `tests/shadow.test.sh` |
+
+### R50 makes the sample size fall out of the arithmetic
+
+The gate it replaces was `≥20` labelled rows in aggregate across `≥3` classes, and
+it cannot license what **R19** requires in either half — the unit is wrong and so is
+the number. Computed over the exact-binomial one-sided upper bound at zero observed
+disagreements, a *clean* run to any given count licenses:
+
+| labelled, clean | upper bound on the true disagreement rate |
+|---|---|
+| 9 | 28.3% |
+| 20 | **13.9%** |
+| 30 | 9.5% |
+| 50 | 5.8% |
+| 100 | 3.0% |
+| 300 | 1.0% |
+
+So the honest statement of the old gate was "disagreement is probably under 14%,
+somewhere in the aggregate". Stating a **tolerance** instead — `promotion_max_disagreement`,
+default 15%, documented in `docs/SETTINGS.md` as a declared risk appetite and not a
+measured threshold — makes the required n a consequence rather than a guess, and makes
+a class with observed disagreements pay for them in sample size automatically.
+
+The same arithmetic bounds how long the no-variance block can last. From 0
+rejections in 9 labels the reject rate is unknown within an order of magnitude
+(upper bound 28.3%), and the labels needed before ~5 rejections appear are ~16 if
+humans reject 30% of plans, ~50 at 10%, ~166 at 3%. **The block is not satisfied by
+waiting**: labels are collected only on cases priest deferred, and on every one of
+those so far the human said go, which is a missing-not-at-random sample of one class.
+Getting a rejection into the corpus is an action someone has to take.
 
 ### R49 was the missing half of R33, and three commands were in the gap
 
@@ -481,5 +513,9 @@ Deliberately absent, so their absence is not read as an oversight:
 
 - **No rule about being helpful, thorough, or diligent.** Unfalsifiable, so
   unenforceable, so noise.
-- **No rule setting a specific threshold.** That is **R7**'s whole point.
+- **No rule setting a specific threshold.** That is **R7**'s whole point. The one
+  number that survives, `promotion_max_disagreement`, is not one: it is a declared
+  tolerance for residual risk, compared against an interval computed from the data
+  rather than asserted about it (**R50**, **R51**). R7 governs numbers claimed *from*
+  observations; it has nothing to say about how much risk you announce you will run.
 - **No rule about tone.** The report's job is to be disputable, not pleasant.

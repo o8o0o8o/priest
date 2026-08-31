@@ -215,5 +215,106 @@ check "labelling does not change the row count" "$(wc -l < "$LOG" | tr -d ' ')" 
 check "an invalid label is rejected" \
   "$(PRIEST_LOG="$LOG" "$REPO/bin/priest-label" "$SIG" maybe >/dev/null 2>&1; echo $?)" "1"
 
+
+# --- --stats: the interval, the variance block, the per-class gate ---------
+#
+# R50/R51. The gate this exercises used to be `>=20 labelled rows in aggregate
+# across >=3 classes`, and every assertion below is about why that could not
+# license what R19 asks for. Hand-written rows rather than a poll, because the
+# question is arithmetic over a log and not classification.
+
+SLOG="$TMP/stats.jsonl"
+mkrow() { # mkrow <surface> <outcome> <verdict> <human>
+  jq -cn --arg s "$1" --arg o "$2" --arg v "$3" --arg h "$4" \
+    '{schema:1, at:"2026-08-28T00:00:00Z", run:"r", repo:"/x", phase:"define",
+      state_path:"/x/STATE.json", state_sig:"deadbeefdeadbeef",
+      surface:$s, outcome:$o, reason:"t", evidence:{},
+      confidence:null, verdict:(if $v == "" then null else $v end),
+      human:(if $h == "" then null else $h end), human_reason:null,
+      plugin_version:"1", plugin_commit:"c", priest_version:"9.9.9", mode:"shadow"}' \
+    >> "$SLOG"
+}
+stats() { PRIEST_LOG="$SLOG" "$REPO/bin/priest-shadow" --stats 2>/dev/null; }
+
+# 20 clean labels on one class, 2 each on two more: the OLD gate's exit criterion
+# satisfied in full — 24 decisions, 24 labels, 3 classes, every one agreeing.
+: > "$SLOG"
+i=0; while [ "$i" -lt 20 ]; do mkrow plan-approval-exception escalate approve approve; i=$((i+1)); done
+mkrow docs-ask     escalate approve approve
+mkrow docs-ask     escalate approve approve
+mkrow push-prompt  escalate approve approve
+mkrow push-prompt  escalate approve approve
+OUT="$(stats)"
+
+case "$OUT" in *"95% CI"*) ok "R51: the agreement rate carries an interval" ;;
+  *) bad "R51: no interval printed beside a rate" ;; esac
+case "$OUT" in *"RUBBER-STAMP"*) ok "the one-category label column is named as the rubber-stamp reading" ;;
+  *) bad "24 labels all 'approve' printed no rubber-stamp reading" ;; esac
+case "$OUT" in *"assent rate     : 24/24"*) ok "the assent rate is reported over the ANSWERS, not over how often priest asked" ;;
+  *) bad "no assent rate in: $OUT" ;; esac
+# The whole point of R50: this log satisfies the old gate exactly and licenses
+# nothing. A pass here would mean the old gate was reinstated by accident.
+check "R50: the old exit criterion, satisfied in full, is still not met" \
+  "$(printf '%s' "$OUT" | grep -c '^STATUS          : not met')" "1"
+case "$OUT" in *"blocked       : every label is one category"*) ok "R50: promotion is blocked on zero label variance, and says so" ;;
+  *) bad "no variance block in: $OUT" ;; esac
+
+# The escalation rate is a measurement with no verdict attached (R7/R8).
+case "$OUT" in *"escalation rate"*"reported, not judged"*) ok "R7/R8: the escalation rate is printed without a threshold" ;;
+  *) bad "the escalation rate carries a verdict, or is missing" ;; esac
+
+# --- the same corpus, with variance -----------------------------------------
+#
+# One disagreement of a DIFFERENT label category is all that separates a corpus
+# that licenses nothing from one that can license a class. That is the finding,
+# not a quirk of the fixture: with one category the agreement rate is not weak
+# evidence, it is no evidence.
+# The disagreement is placed on a DIFFERENT class than the 20-label one, and that
+# is the demonstration rather than convenience: the 20 clean labels then license
+# their own class at exactly the arithmetic the old gate quoted (0-in-20 → 13.9%,
+# under the 15% tolerance), while the class carrying the disagreement needs more
+# labels to pay for it and is correctly not licensed. Per class, not aggregate.
+mkrow docs-ask escalate approve reject
+OUT2="$(stats)"
+case "$OUT2" in *"blocked       : every label is one category"*) bad "the variance block survived a second label category" ;;
+  *) ok "a second label category clears the variance block" ;; esac
+case "$OUT2" in *"licensed      : 1 of 3"*) ok "R50: the 20-label clean class is licensed, the two 2-label classes are not" ;;
+  *) bad "wrong licensing: $(printf '%s' "$OUT2" | grep licensed)" ;; esac
+check "R50: the gate is met only once a class clears its own bound" \
+  "$(printf '%s' "$OUT2" | grep -c '^STATUS          : not met')" "1"
+
+# --- the arithmetic itself --------------------------------------------------
+#
+# Pinned against values computed independently (scipy / the exact formula
+# 1-(a)^(1/n) at k=0), because a bisection that silently converged to the wrong
+# root would still print a plausible-looking interval. The one-sided bound is
+# what the gate compares, the two-sided is what is published beside a rate.
+# shellcheck disable=SC2016
+CIOUT="$(. "$REPO/lib/priest-lib.sh" >/dev/null 2>&1; jq -n -r "$PRIEST_CI_JQ"'
+  "\(cp_ci(8;9))|\(cp_ci(16;45))|\(cp_ci(10;45))|\(cp_ci(0;5))|\((cp_upper95(0;20)*1000|round)/10)|\((cp_upper95(0;9)*1000|round)/10)"')"
+check "Clopper-Pearson 8/9"   "$(printf '%s' "$CIOUT" | cut -d'|' -f1)" "[51.8%, 99.7%]"
+check "Clopper-Pearson 16/45" "$(printf '%s' "$CIOUT" | cut -d'|' -f2)" "[21.9%, 51.2%]"
+check "Clopper-Pearson 10/45" "$(printf '%s' "$CIOUT" | cut -d'|' -f3)" "[11.2%, 37.1%]"
+check "Clopper-Pearson 0/5 — the n floor excludes almost nothing" \
+  "$(printf '%s' "$CIOUT" | cut -d'|' -f4)" "[0%, 52.2%]"
+check "one-sided bound at 0-in-20 — what the OLD gate actually licensed" \
+  "$(printf '%s' "$CIOUT" | cut -d'|' -f5)" "13.9"
+check "one-sided bound at 0-in-9" \
+  "$(printf '%s' "$CIOUT" | cut -d'|' -f6)" "28.3"
+
+# --- the deleted thresholds stay deleted (R8) ------------------------------
+#
+# `~40%` and `≈0%` escalation thresholds stood in GOALS.md §F and DESIGN.md §5
+# naming no sample they came from. R8 deletes a number with no provenance rather
+# than debating it, and nothing but a check keeps it deleted.
+for d in docs/GOALS.md docs/DESIGN.md; do
+  if grep -qE '(>~?40%|> ~40%|~40%)' "$REPO/$d" \
+     && ! grep -q 'named no sample' "$REPO/$d"; then
+    bad "R8: $d states a ~40% escalation threshold with no sample behind it"
+  else
+    ok "R8: $d states no unsourced escalation threshold"
+  fi
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

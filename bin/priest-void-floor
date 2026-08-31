@@ -283,6 +283,11 @@ if [ "$JSON" -eq 1 ]; then
 fi
 
 r() { printf '%s' "$SUMMARY" | jq -r "$1"; }
+# The same jq, with the interval defs in front of it. Every rate this command
+# prints carries its 95% exact-binomial interval (R51): 10/45 = 22% spans
+# [11.2%, 37.1%], and the point estimate alone reads as a precision the 45 runs
+# behind it do not carry.
+ci() { printf '%s' "$SUMMARY" | jq -r "$PRIEST_CI_JQ $1"; }
 
 printf 'VOID FLOOR (Q4) — could this run'"'"'s gates have failed at all\n\n'
 printf '  Not a verdict on a run. Q4 is the observation that a run cleared four gates\n'
@@ -339,15 +344,16 @@ printf '\n'
 # the refusal exists to prevent.
 printf '  readability       : %s/%s runs measurable' "$(r .measurable)" "$(r .runs)"
 if [ "$(r .readability_reported)" = "true" ]; then
-  printf '  (%s%%)' "$(r '(.readability * 100) | floor')"
+  printf '  (%s%%  95%% CI %s)' "$(r '(.readability * 100) | floor')" "$(ci 'cp_ci(.measurable; .runs)')"
 else
   printf '  (rate not reported — n=%s, below %s)' "$(r .runs)" "$MIN_N"
 fi
 printf '\n\n'
 
 if [ "$(r .rate_reported)" = "true" ]; then
-  printf '  Q4 rate           : %s/%s test-coverage=2  (%s%% of measurable runs)\n' \
-    "$(r .void_floor)" "$(r .measurable)" "$(r '(.rate * 100) | floor')"
+  printf '  Q4 rate           : %s/%s test-coverage=2  (%s%% of measurable runs  95%% CI %s)\n' \
+    "$(r .void_floor)" "$(r .measurable)" "$(r '(.rate * 100) | floor')" \
+    "$(ci 'cp_ci(.void_floor; .measurable)')"
 else
   # A printed refusal, not an omitted number. R8 forbids the mean, and a reader
   # cannot tell a suppressed rate from a forgotten one unless it says so.

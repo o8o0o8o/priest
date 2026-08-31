@@ -33,7 +33,11 @@ Two things learned in the building that were not in the design:
 
 You keep answering the gates yourself. During shadow, **you are the escalation path** — no notification channel is needed, which is why this step is cheap.
 
-**Exit criterion:** ≥20 logged decisions across ≥3 surface classes, with your actual answers recorded alongside (`bin/priest-shadow --stats` reports progress). Enough to compute a first agreement rate.
+**Exit criterion — per class, stated as an interval (R50).** A surface class is licensed when the **95% one-sided upper bound on its own disagreement rate** is at or under `promotion_max_disagreement` (default 15%), over **≥3 classes**, with the aggregate floor of **≥20 logged decisions and ≥20 labels** retained. `bin/priest-shadow --stats` reports each class, its bound, and whether it is licensed.
+
+It was `≥20 labelled rows in aggregate across ≥3 classes`, and that could not license what **R19** requires in either half. The unit was wrong — a class is what gets promoted, and 20 labels over three classes is ~7 each. And the number was wrong: a *perfect* run to 20 licenses only "the true disagreement rate is probably under 13.9%", across all classes at once. Stating a tolerance instead makes the required n a consequence of the arithmetic, and makes a class with observed disagreements pay for them in sample size.
+
+**And there is a second condition the old criterion had no way to express: the labels must carry ≥2 categories.** Every human label in the corpus is `approve`, and at one category the agreement rate is not a weak reading — a constant classifier that reads none of its inputs scores 100%, and the chance-corrected statistic is exactly zero. `--stats` blocks promotion on it. It is not satisfied by accumulating more of the same: getting a rejection into the corpus is an action someone has to take, deliberately.
 
 **Added to the exit criterion:** the sample must include the classes Step 2 is about to *act* on — specifically `gate-b-self-inflicted` and `convergence`. Both are listed in DESIGN §3 as needing no judgment, and neither has been shadowed. The very first real classification this poller produced was a `gate-b-self-inflicted` park on a run whose human had explicitly granted a bounded continuation — a disagreement, on n=1. A class Step 2 promotes to acting without shadow evidence is not a mechanical class, it is an unmeasured one.
 
@@ -45,7 +49,8 @@ You keep answering the gates yourself. During shadow, **you are the escalation p
 
 Not a step. It sits beside the ladder rather than on it, and it was built while
 Step 1's exit criterion was still unmet (`bin/priest-shadow --stats`: 5 decisions
-of 20). That needs justifying rather than assuming, because `CLAUDE.md` gates
+at the time, against an aggregate floor of 20 and, since R50, a per-class bound
+none of the classes clears). That needs justifying rather than assuming, because `CLAUDE.md` gates
 "Step 2 onward" on that criterion.
 
 **The gate protects one thing: `priest` deciding in a human's place before
@@ -147,7 +152,7 @@ four surviving signals (§2.2), the control group (§3), and the cohort definiti
 | **A0** — capture: `priest-decide` at **every** surface, escalations included, `--verdict` and `--cause` required; `priest-analyze` reports the miss as a number | *Exit:* H0a **and** H0b ≥ 95% over three dispatched runs — both, because one being high is how a half-captured corpus looks complete | no |
 | **A1** — free autonomy: the §5.2 read ladder, the normalised dimension vocabulary with escalating fall-through, a blind-spot ledger so each future one is a work item rather than a mood | **BUILT.** *Exit as written:* "the three fail-open runs escalate; H1 rises above 95% or the ladder is wrong." *Exit as measured:* **five bare-required runs escalate** (not three — that count was a 33-run reading and the frozen corpus is 60), and **H1 for the disclaimer field is 52/52 = 100%**, up from 47/52 = 90.3%. See [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1 | no |
 | **A2** — cheap autonomy: audit which **reversible** surfaces still resolve to `ask` (`push` alone is one gate per run on 28 of 36). **No new policy key for any irreversible surface, ever.** | *Exit:* A1 is a real number | no |
-| **A3** — the quality instrument: Q1 content-addressed from git, Q3 from the G7 verdict already produced, Q4 from `dimensions[]`; backfill over the corpus | **BUILT.** *Exit as written:* "Q1 reproduces the `cdc` cluster (**R21**); Q1/Q3/Q4 have baselines with named samples." *Exit as measured:* Q1 **16/45 = 35%**, Q4 **10/45 = 22%** with readability **45/59**, Q3 **n=0** — see below | no |
+| **A3** — the quality instrument: Q1 content-addressed from git, Q3 from the G7 verdict already produced, Q4 from `dimensions[]`; backfill over the corpus | **BUILT.** *Exit as written:* "Q1 reproduces the `cdc` cluster (**R21**); Q1/Q3/Q4 have baselines with named samples." *Exit as measured:* Q1 **16/45 = 35%** [21.9%, 51.2%], Q4 **10/45 = 22%** [11.2%, 37.1%] with readability **45/59**, Q3 **n=0** — see below | no |
 | **A4** — promotion with the hold-out: `policy/gate-matrix.json`, versioned, per-cell route + hold-out fraction; every change records the n, the agreement and the ΔQ that justified it; demotion automatic | *Entry:* Step 1's criterion met **and**, for the cell in question, grade ≤ G1 · Q baseline exists · feedback latency < review interval · hold-out wired. Never a whole column at once | **yes** |
 
 **A3's exit is met, and Q3's baseline is a zero sample rather than a zero rate.**

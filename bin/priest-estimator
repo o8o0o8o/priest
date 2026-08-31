@@ -41,6 +41,16 @@
 # n=1 is one run wearing a statistic's clothes. It exists so the tests can pin the
 # floor's behaviour from both sides. If you use it on real data, the number you get
 # is not quotable.
+
+# THE FLOOR OF 5 IS WEAKER THAN IT LOOKS, and the `range lo-hi` printed beside
+# every median is the reason it is printed. The distribution-free confidence
+# interval for a median at n=5 is the whole sample range: at that size the range
+# IS the interval, and the median is a location inside it rather than a summary
+# that excludes anything. So no interval is computed here — unlike the rates in
+# priest-shadow, priest-rework, priest-void-floor and priest-final-review, which
+# are proportions and carry an exact binomial interval (R51). A ratio of costs is
+# not a proportion, and bolting a binomial interval onto one would be a number
+# with no meaning rather than a missing one.
 #
 # Exit: 0 always. This is a report, not a gate.
 

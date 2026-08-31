@@ -53,6 +53,10 @@
       "type": "object",
       "description": "The state values the classification rested on. Free-shaped per surface — this is what an escalation payload and a later audit are both built from."
     },
+    "judge_model": {
+      "type": ["string", "null"],
+      "description": "WHICH MODEL JUDGED, when a judge ran. Set on surface=plan-approval; null everywhere else, and null on a plan-approval row whose judge model was not recorded. L7 — 'never judge a plan in the context that produced it: subagent, DIFFERENT MODEL' — was prose only: SKILL.md instructs the caller to pass `model:` on the Agent call, the instruction is executed by the very model it exists to exclude, and no field on this row could be checked for compliance. A judge row with a null here is a row whose independence is unaudited, which is a different claim from a row that violated L7 and is reported as such rather than assumed clean. This does not make L7 enforceable — nothing inside a row can prove the spawn honoured it — but it makes non-compliance FINDABLE, which is the difference between an unmeasured invariant and an unmeasurable one."
+    },
     "confidence": {
       "type": ["number", "null"],
       "minimum": 0,

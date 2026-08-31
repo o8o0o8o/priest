@@ -240,7 +240,11 @@ if [ "$MODE" = health ]; then
 
   printf 'LEDGER HEALTH — the store, not the findings\n\n'
   printf '%s' "$H" | jq -r --argjson min_n "$MIN_N" '
-    def pct($k; $n): if $n == 0 then "n/a" else "\((($k * 100) / $n) | floor)%" end;
+    '"$PRIEST_CI_JQ"'
+    # Every rate carries its interval (R51). One definition here, because these
+    # are all proportions over the same denominator and a per-line copy is where
+    # a format drifts.
+    def pct($k; $n): if $n == 0 then "n/a" else "\((($k * 100) / $n) | floor)%  95% CI \(cp_ci($k; $n))" end;
     .n as $n
     | "  ledger        : \($n) entries over \(.repos) repo key(s)",
       (if .skipped_lines > 0

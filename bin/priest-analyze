@@ -362,6 +362,8 @@ if [ "$JSON" -eq 1 ]; then
 fi
 
 printf '%s\n' "$ROWS" | jq -r '
+  '"$PRIEST_CI_JQ"'
+
   "═══ \(.run)\(if .title then " — \(.title)" else "" end)",
   "",
   "OUTCOME",
@@ -389,10 +391,14 @@ printf '%s\n' "$ROWS" | jq -r '
   (.capture as $c
    | (if $c.capture_rate == null
       then "  capture    : n/a — the run recorded no in-vocabulary dispatcher call, so there is nothing to have captured"
-      else "  capture    : \($c.matched)/\($c.recorded_in_vocab) (\(($c.capture_rate * 100) | floor)%) — calls the run recorded that priest also logged" end),
+      # Both readings carry their interval (R51). These are the two rates most
+      # likely to be read at a very small n — one run, a handful of calls — where
+      # a bare percentage is at its most misleading: 1/1 = 100% capture spans
+      # [2.5%, 100%].
+      else "  capture    : \($c.matched)/\($c.recorded_in_vocab) (\(($c.capture_rate * 100) | floor)%) 95% CI \(cp_ci($c.matched; $c.recorded_in_vocab)) — calls the run recorded that priest also logged" end),
      (if $c.disclosure_rate == null
       then "  disclosure : n/a — priest logged no decision it made in your place on this run"
-      else "  disclosure : \($c.matched)/\($c.logged_decided) (\(($c.disclosure_rate * 100) | floor)%) — decisions priest logged that the run also discloses to you" end),
+      else "  disclosure : \($c.matched)/\($c.logged_decided) (\(($c.disclosure_rate * 100) | floor)%) 95% CI \(cp_ci($c.matched; $c.logged_decided)) — decisions priest logged that the run also discloses to you" end),
      # Both surpluses, named by their fix. A per-surface line rather than a total:
      # which class lost the row is what decides whether 2f or the directive is at
      # fault, and an aggregate percentage cannot say.
