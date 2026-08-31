@@ -414,5 +414,149 @@ if grep -qE '(curl|wget|nc|telnet|ncat|socat)[[:space:]]|/dev/tcp/' "$LG"
 then bad "priest-ledger contains an egress mechanism"
 else ok "priest-ledger opens no socket"; fi
 
+# =========================================================================
+# 8. --supersede — the delete path, and whether it actually withholds
+#
+# CBR settled in 1995 that a store with an add path and no delete path is
+# broken, and `superseded_by` shipped as a field with no writer. Two properties
+# matter: the write lands on BOTH fields (a forwarding address that leaves the
+# row servable buys nothing), and a forwarding address that points nowhere is
+# refused — a reader following one cannot tell an absence from a typo.
+# =========================================================================
+SUP="$TMP/sup"; mkdir -p "$SUP"
+{ mk f_old "src/s.ts" exact defect '["plan"]' live false ""
+  mk f_new "src/s.ts" exact defect '["plan"]' live false ""
+  mk f_far "src/s.ts" exact defect '["plan"]' live false ""; } > "$SUP/entries.jsonl"
+check "supersede fixture is non-empty" "$(wc -l < "$SUP/entries.jsonl" | tr -d ' ')" "3"
+
+BEFORE="$("$LG" --ledger "$SUP" --serve --files "src/s.ts" --phase plan --cap 9 --json 2>/dev/null)"
+check "all three rows are served before any supersede" \
+  "$(printf '%s' "$BEFORE" | jq -r '.served | length')" "3"
+
+if "$LG" --ledger "$SUP" --supersede f_old --by f_nope >/dev/null 2>&1
+then bad "a forwarding address to a nonexistent id was accepted"
+else ok "--supersede refuses a --by that names no entry"; fi
+if "$LG" --ledger "$SUP" --supersede f_old --by f_old >/dev/null 2>&1
+then bad "an entry was superseded by itself"
+else ok "--supersede refuses a self-reference"; fi
+if "$LG" --ledger "$SUP" --supersede f_old >/dev/null 2>&1
+then bad "--supersede ran without --by"
+else ok "--supersede refuses without --by"; fi
+
+# --dry-run must not touch the store. Asserted on the bytes, not on the message.
+SUM_BEFORE="$(cksum < "$SUP/entries.jsonl")"
+"$LG" --ledger "$SUP" --supersede f_old --by f_new --dry-run >/dev/null 2>&1
+check "--dry-run leaves entries.jsonl byte-identical" \
+  "$(cksum < "$SUP/entries.jsonl")" "$SUM_BEFORE"
+
+"$LG" --ledger "$SUP" --supersede f_old --by f_new >/dev/null 2>&1
+check "--supersede exits 0 on the write" "$?" "0"
+check "row count is unchanged by the rewrite" "$(wc -l < "$SUP/entries.jsonl" | tr -d ' ')" "3"
+OLD_ROW="$(jq -c 'select(.id == "f_old")' "$SUP/entries.jsonl")"
+if [ -n "$OLD_ROW" ]; then ok "the superseded row is still in the store"
+else bad "the superseded row vanished — supersede is not deletion"; fi
+check "superseded_by names the replacement" \
+  "$(printf '%s' "$OLD_ROW" | jq -r '.superseded_by')" "f_new"
+# The second half of the write, and the one whose absence would be invisible: a
+# forwarding address on a row that is still served is a delete path in name only.
+check "retired_reason is set alongside it" \
+  "$(printf '%s' "$OLD_ROW" | jq -r '.retired_reason')" "superseded"
+
+AFTER="$("$LG" --ledger "$SUP" --serve --files "src/s.ts" --phase plan --cap 9 --json 2>/dev/null)"
+check "the superseded row is no longer served" \
+  "$(printf '%s' "$AFTER" | jq -r '[.served[].id] | index("f_old") | tostring')" "null"
+check "and it is counted under retired rather than dropped" \
+  "$(printf '%s' "$AFTER" | jq -r '.counts.excl_retired')" "1"
+# The population must still close with the new bucket in play.
+check "population still closes after a supersede" \
+  "$(printf '%s' "$AFTER" | jq -r '
+     (.eligible + .undistilled + .wrong_phase + .counts.excl_files
+      + .counts.excl_suppressed + .counts.excl_retired + .counts.excl_status)
+     == .counts.total | tostring')" "true"
+
+if "$LG" --ledger "$SUP" --supersede f_old --by f_far >/dev/null 2>&1
+then bad "a second forwarding address overwrote the first"
+else ok "--supersede refuses to overwrite an existing forwarding address"; fi
+if "$LG" --ledger "$SUP" --supersede f_new --by f_old >/dev/null 2>&1
+then bad "a supersede cycle was accepted"
+else ok "--supersede refuses a cycle (f_new is already the target of f_old)"; fi
+if "$LG" --ledger "$SUP" --supersede f_far --by f_old >/dev/null 2>&1
+then bad "a chain through an already-superseded row was accepted"
+else ok "--supersede refuses a chain onto a row that is itself superseded"; fi
+
+# =========================================================================
+# 9. --promote — the promotion ladder, and what it must NOT do
+#
+# The shape of this reading is the risk: it is one short step from becoming a
+# second retrieval path keyed on similarity, which is the axis with no
+# validation behind it. So both directions are asserted — a recurring claim
+# across two repo keys IS a candidate, and a claim recurring inside one repo is
+# NOT, because a repo-local finding is already where it belongs.
+# =========================================================================
+PRM="$TMP/prm"; mkdir -p "$PRM"
+mkrow() { # id repo_key claim scope
+  jq -n -c --arg id "$1" --arg rk "$2" --arg claim "$3" --arg scope "$4" '
+    { schema: 1, id: $id, status: "live", repo_key: $rk,
+      anchor: { path: ("src/" + $id + ".ts"), glob: null, module: null, line_hint: 3,
+                blame_sha: "deadbeef", blame_pin: "frozen-ts",
+                content_key: ("ck-" + $id), confidence: "exact", candidates: null },
+      claim: (if $claim == "" then null else $claim end),
+      raw_ref: ("r-" + $id), distil_hops: 1, distilled_by: "fixture",
+      pending_distillation: (if $claim == "" then true else false end),
+      tags: { kind: "defect", scope: $scope, consume_at: ["plan"], table_version: 1 },
+      origin: { run_branch: "fix/fixture", source_array: "followups",
+                source_label: "plan", at: "2026-01-01T00:00:00Z" },
+      first_seen: "2026-01-01T00:00:00Z", last_confirmed: "2026-01-01T00:00:00Z",
+      invalid_at: null, retired_reason: null, superseded_by: null,
+      served_count: 0, acted_count: 0, suppressed: false }'
+}
+{ mkrow p_tool1 repokey-aaaa "jq streaming aborts partway through an array on a type error" tool
+  mkrow p_tool2 repokey-bbbb "jq streaming aborts partway through an array on a type error" tool
+  mkrow p_same1 repokey-cccc "the hostname lookup returns the first match without asserting uniqueness" repo
+  mkrow p_same2 repokey-cccc "the hostname lookup returns the first match without asserting uniqueness" repo
+  mkrow p_lone  repokey-dddd "the release script tags before the changelog entry exists" repo
+  mkrow p_undis repokey-eeee "" repo; } > "$PRM/entries.jsonl"
+check "promote fixture is non-empty" "$(wc -l < "$PRM/entries.jsonl" | tr -d ' ')" "6"
+
+PR="$("$LG" --ledger "$PRM" --promote --json 2>/dev/null)"
+if [ -n "$PR" ]; then ok "--promote emits a reading"; else bad "--promote emitted nothing"; fi
+check "an undistilled row is unclusterable and counted, not clustered" \
+  "$(printf '%s' "$PR" | jq -r '.unclusterable')" "1"
+check "the clusterable population is the rest" \
+  "$(printf '%s' "$PR" | jq -r '.clusterable')" "5"
+check "one candidate — the claim recurring across two repo keys" \
+  "$(printf '%s' "$PR" | jq -r '.candidates | length')" "1"
+check "and it is proposed for the shell whose bar it could clear" \
+  "$(printf '%s' "$PR" | jq -r '.candidates[0].shell')" "PITFALLS.md"
+check "the candidate names its member ids" \
+  "$(printf '%s' "$PR" | jq -r '.candidates[0].ids | sort | join(",")')" "p_tool1,p_tool2"
+# THE NEAR-MISS THAT MATTERS. Two identical repo-scope claims inside ONE repo
+# key cluster, but must not be a candidate: a repo-local finding recurring in
+# its own repo is already where it belongs, and promoting it would move a
+# path-anchored finding into a file that cannot anchor it.
+check "a claim recurring inside one repo key clusters" \
+  "$(printf '%s' "$PR" | jq -r '[.clusters[] | select(.ids | index("p_same1"))] | length')" "1"
+check "but is NOT a promotion candidate" \
+  "$(printf '%s' "$PR" | jq -r '[.candidates[] | select(.ids | index("p_same1"))] | length')" "0"
+check "a claim appearing once is a singleton" \
+  "$(printf '%s' "$PR" | jq -r '.singletons')" "1"
+# A scope=process claim across two clones is PROCESS-RULES' bar, and scope
+# fails closed to `repo`, so this arm is only reachable when a human set it.
+{ mkrow p_proc1 repokey-aaaa "a review round that only adds evidence to an existing rule is not a new finding" process
+  mkrow p_proc2 repokey-bbbb "a review round that only adds evidence to an existing rule is not a new finding" process; } \
+  > "$PRM/entries.jsonl"
+check "a process-scope claim across two clones is proposed for PROCESS-RULES.md" \
+  "$("$LG" --ledger "$PRM" --promote --json 2>/dev/null | jq -r '.candidates[0].shell')" "PROCESS-RULES.md"
+
+if "$LG" --ledger "$PRM" --promote 2>/dev/null | grep -q 'It does not promote'
+then ok "--promote says plainly that it promotes nothing"
+else bad "--promote reads as if it applied something"; fi
+if "$LG" --ledger "$PRM" --promote 2>/dev/null | grep -q 'not a retrieval path'
+then ok "--promote states it is not a retrieval path"
+else bad "--promote does not disclaim being a retrieval path — the drift risk it carries"; fi
+SUM_PRM="$(cksum < "$PRM/entries.jsonl")"
+"$LG" --ledger "$PRM" --promote >/dev/null 2>&1
+check "--promote writes nothing" "$(cksum < "$PRM/entries.jsonl")" "$SUM_PRM"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

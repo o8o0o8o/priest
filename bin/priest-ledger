@@ -14,10 +14,39 @@
 #   priest-ledger --feedback <entry_id> --outcome acted|not-useful|already-fixed
 #                 --phase <phase> [--note <text>] [--run <branch>] [--dry-run] [--again]
 #   priest-ledger --metric [--json]
+#   priest-ledger --promote [--json]
+#   priest-ledger --supersede <old_id> --by <new_id> [--dry-run]
 #
 # `--again` records a repeat of a judgement already on file for the same entry and
 # phase. Refused without it, because the precision rate is computed over rows: a
 # repeated click moves a (kind, phase) cell twice on one human's opinion.
+#
+# WHY THERE IS A DELETE PATH AT ALL, AND WHY IT NEEDED A WRITER.
+#
+# Case-based reasoning settled this in 1995 (Smyth & Keane, and see
+# `docs/RESEARCH.md`): a store with an add path and no delete path is a
+# known-broken design, because the utility problem is paid in the same resource
+# as the reasoning. The ledger declared the whole lifecycle — `suppressed`,
+# `retired_reason`, `superseded_by` — and shipped writers for two of the three.
+# `superseded_by` existed as a field with no writer, so the store could record
+# that a finding was retired but never that a *later finding replaced it*, which
+# is the one retirement that leaves a forwarding address. `--supersede` is that
+# writer. It is a human's judgement, typed by hand, one pair at a time.
+#
+# WHAT `--promote` IS FOR, AND WHY IT IS NOT A RETRIEVAL PATH.
+#
+# The store has four shells around it, each with a written admission bar:
+# `entries.jsonl` (a finding with evidence and a resolvable anchor) → `LESSONS.md`
+# (a mechanically checkable TRIGGER plus its evidence) → `PITFALLS.md` (a runnable
+# reproducer) → `PROCESS-RULES.md` (recurred across several clones). Promotion
+# between them was entirely manual prose: nothing computed "this claim has now
+# appeared in four repositories, it belongs one shell inward."
+#
+# `--promote` computes exactly that and nothing else. It is NOT an index and it
+# does not serve — serving stays flat on `(repo_key, files[], phase)` ranked under
+# a cap of 3, because at this store size a score-and-rank beats a traversal and
+# the traversal would be paid in context. It proposes; a human writes the rule.
+# Nothing routes on its output and it writes nothing.
 #
 # WHY THE FILE LIST IS AN ARGUMENT AND NEVER DERIVED (LEDGER-SPEC §4.3).
 #
@@ -99,13 +128,20 @@ PROBATION_PCT=10
 RETIRE_PCT=25
 
 MODE=""; FILES=""; PHASE=""; CAP=3; JSON=0; DRY=0; AGAIN=0
-ENTRY_ID=""; OUTCOME=""; NOTE=""; RUN=""
+ENTRY_ID=""; OUTCOME=""; NOTE=""; RUN=""; BY_ID=""
 
-usage() { sed -n '2,66p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# How much two claims must overlap to be called the same claim. Jaccard over
+# content tokens, and a threshold rather than a similarity score in the output:
+# the command reports a cluster or it does not, because a printed 0.58 invites
+# someone to argue a rule into a shell it has not earned.
+PROMOTE_JACCARD=60
+
+usage() { sed -n '2,92p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 
+MODES="--health, --serve, --feedback, --metric, --promote, --supersede"
 set_mode() {
-  [ -z "$MODE" ] || priest_die "pick one of --health, --serve, --feedback, --metric (got $MODE and $1)"
+  [ -z "$MODE" ] || priest_die "pick one of $MODES (got $MODE and $1)"
   MODE="$1"
 }
 
@@ -114,6 +150,9 @@ while [ $# -gt 0 ]; do
     --health)   set_mode health; shift ;;
     --serve)    set_mode serve; shift ;;
     --metric)   set_mode metric; shift ;;
+    --promote)  set_mode promote; shift ;;
+    --supersede) set_mode supersede; ENTRY_ID="${2:?--supersede needs the entry id being replaced}"; shift 2 ;;
+    --by)       BY_ID="${2:?--by needs the entry id that replaces it}"; shift 2 ;;
     --feedback) set_mode feedback; ENTRY_ID="${2:?--feedback needs an entry id}"; shift 2 ;;
     --files)    FILES="${2:?--files needs a comma-separated list}"; shift 2 ;;
     --phase)    PHASE="${2:?--phase needs a phase}"; shift 2 ;;
@@ -130,7 +169,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$MODE" ] || priest_die "pick one of --health, --serve, --feedback, --metric"
+[ -n "$MODE" ] || priest_die "pick one of $MODES"
 case "$CAP" in ''|*[!0-9]*) priest_die "--cap needs a whole number, got: $CAP" ;; esac
 
 ENTRIES="$LEDGER/entries.jsonl"
@@ -402,7 +441,13 @@ if [ "$MODE" = serve ]; then
     | ($r | map(. + { _bucket:
           (if (.status != "live" and .status != "moved")           then "status"
            elif (.suppressed == true)                              then "suppressed"
-           elif (.retired_reason == "resolved-upstream")           then "retired"
+           # ANY retirement withholds, not only `resolved-upstream`. The
+           # vocabulary is four values and this arm named one of them, so a row
+           # retired as `not-useful` or `superseded` fell through to `eligible`
+           # and was served again — which is the add-path-only failure wearing a
+           # delete path as clothes. `anchor-gone` never reaches the store
+           # (harvest drops it), so this arm is reachable for three of the four.
+           elif (.retired_reason != null)                           then "retired"
            elif (._match == "none")                                then "not_in_files"
            elif (((.tags.consume_at // []) | length) == 0)          then "undistilled"
            elif ((.tags.consume_at | index($phase)) == null)        then "wrong_phase"
@@ -650,6 +695,203 @@ if [ "$MODE" = feedback ]; then
     printf '  kind  : %s\n' "$KIND"
   fi
   printf '  read  : priest-ledger --metric\n'
+  exit 0
+fi
+
+# =============================================================================
+# --promote — the promotion ladder, computed. Reports; promotes nothing.
+# =============================================================================
+if [ "$MODE" = promote ]; then
+  [ -f "$ENTRIES" ] || { printf 'priest-ledger: no entries at %s — run priest-harvest --from-corpus\n' "$ENTRIES" >&2; exit 1; }
+
+  P="$(read_store "$ENTRIES" | jq -c --argjson thr "$PROMOTE_JACCARD" '
+    # THE CLUSTER KEY IS THE DISTILLED CLAIM, AND NOTHING ELSE.
+    #
+    # A verbatim note is a reviewer sentence carrying round references, task
+    # numbers and this repo`s own identifiers, so token overlap between two of
+    # them measures shared boilerplate rather than a shared claim — which would
+    # manufacture cross-repo clusters out of the phrase "code review round 3".
+    # An undistilled row is therefore UNCLUSTERABLE and counted as such, with the
+    # rate published rather than the population quietly narrowed (R39).
+    def norm:
+      ascii_downcase | gsub("[^a-z0-9 ]"; " ") | split(" ")
+      | map(select(length > 3))
+      | map(select(. as $t | ["this","that","with","from","when","then","have",
+                             "does","will","also","been","into","only","which",
+                             "there","their","would","could","should","after",
+                             "before","because","while","where","these","those",
+                             "still","never","always","every","test","tests"]
+                   | index($t) | not))
+      | unique;
+    def jac($a; $b):
+      (($a + $b) | unique | length) as $u
+      | if $u == 0 then 0 else ((($a - ($a - $b)) | length) * 100 / $u) | floor end;
+
+    .rows as $all
+    | ($all | map(select(.claim != null and (.claim | type) == "string"))) as $c
+    | ($c | map({ id, repo_key, claim, scope: (.tags.scope // "repo"),
+                  kind: .tags.kind, path: .anchor.path,
+                  superseded_by,
+                  toks: (.claim | norm) })) as $c
+    # Single-link agglomeration, computed by repeated absorption. At this store
+    # size the pairwise comparison is trivially affordable, which is the same
+    # reason a graph index is not built.
+    | reduce $c[] as $row ([];
+        (. | map(select((.toks | length) > 0 and (jac($row.toks; .toks) >= $thr)))) as $hit
+        | if ($hit | length) > 0
+          then (map(if (.toks | length) > 0 and (jac($row.toks; .toks) >= $thr)
+                    then { members: (.members + [$row]),
+                           toks: ((.toks + $row.toks) | unique) }
+                    else . end))
+          else . + [{ members: [$row], toks: $row.toks }] end)
+    | map({ n: (.members | length),
+            repos: (.members | map(.repo_key) | unique | length),
+            scopes: (.members | map(.scope) | unique),
+            kinds: (.members | map(.kind) | unique),
+            claim: (.members[0].claim),
+            ids: (.members | map(.id)),
+            paths: (.members | map(.path) | unique) })
+    | map(. + { shell:
+          # THE ADMISSION BARS ARE THE SHELLS` OWN, QUOTED FROM THEIR HEADERS —
+          # so a candidate is proposed for the shell whose bar it could actually
+          # clear, and the bar it still has to clear is printed with it.
+          (if (.scopes | index("process")) != null and .repos >= 2 then "PROCESS-RULES.md"
+           elif (.scopes | index("tool")) != null then "PITFALLS.md"
+           elif .repos >= 2 then "LESSONS.md"
+           else null end) })
+    | { clusters: (map(select(.n > 1)) | sort_by([-.repos, -.n])),
+        candidates: (map(select(.n > 1 and .shell != null)) | sort_by([-.repos, -.n])),
+        singletons: (map(select(.n == 1)) | length),
+        clusterable: ($c | length),
+        unclusterable: (($all | length) - ($c | length)),
+        total: ($all | length),
+        superseded: ($all | map(select(.superseded_by != null)) | length) }' )"
+
+  if [ "$JSON" -eq 1 ]; then printf '%s\n' "$P"; exit 0; fi
+
+  printf 'LEDGER PROMOTION CANDIDATES — a claim that recurs belongs one shell inward\n\n'
+  printf '%s' "$P" | jq -r '
+    '"$PRIEST_CI_JQ"'
+    def pct($k; $n): if $n == 0 then "n/a" else "\((($k * 100) / $n) | floor)%  95% CI \(cp_ci($k; $n))" end;
+    "  store         : \(.total) entries",
+    "  clusterable   : \(.clusterable)/\(.total) (\(pct(.clusterable; .total))) carry a distilled claim",
+    "  unclusterable : \(.unclusterable) — undistilled, so the only text they carry is a",
+    "                  reviewer sentence full of round references and local identifiers.",
+    "                  Token overlap between two of those measures shared boilerplate,",
+    "                  not a shared claim, so they are counted rather than clustered.",
+    "",
+    (if .clusterable == 0
+     then "  Nothing to cluster. Distil first: priest-distil --next"
+     else "  clusters      : \(.clusters | length) claim(s) recur; \(.singletons) appear once" end),
+    "",
+    (if (.candidates | length) == 0
+     then "  CANDIDATES    : none",
+          "",
+          "  A cluster becomes a candidate only if it clears a shell it could enter:",
+          "    LESSONS.md       a claim recurring across >= 2 repo keys",
+          "    PITFALLS.md      a claim tagged scope=tool",
+          "    PROCESS-RULES.md a claim tagged scope=process across >= 2 clones",
+          "  `scope` fails closed to `repo`, and a repo-local claim recurring in one",
+          "  repo is already where it belongs — in the ledger, anchored to its file."
+     else "  CANDIDATES    : \(.candidates | length)",
+          (.candidates[] |
+            "",
+            "  ── \(.shell)  ·  \(.n) entr\(if .n == 1 then "y" else "ies" end) across \(.repos) repo key(s)",
+            "     \(.claim)",
+            "     scope \(.scopes | join("/"))  kind \(.kinds | map(. // "unassigned") | join("/"))",
+            "     ids  \(.ids | join(" "))",
+            "     paths \(.paths | map(. // "—") | join(" "))")
+     end),
+    "",
+    "  superseded    : \(.superseded) entr\(if .superseded == 1 then "y" else "ies" end) already carry a forwarding address",
+    "",
+    "WHAT THIS DOES NOT DO",
+    "  It does not promote. Each shell'"'"'s bar needs something no read can supply — a",
+    "  mechanically checkable TRIGGER for LESSONS.md, a RUNNABLE REPRODUCER for",
+    "  PITFALLS.md, a clone count stated with the rule for PROCESS-RULES.md. A human",
+    "  writes the rule; this names which claim has earned the argument.",
+    "  It is also not a retrieval path. Serving stays flat on (repo_key, files[],",
+    "  phase) under a cap of 3 — nothing here is read at a gate.",
+    "",
+    "Reported only. Nothing was applied, and no run was touched."
+  '
+  exit 0
+fi
+
+# =============================================================================
+# --supersede — the writer `superseded_by` never had
+# =============================================================================
+if [ "$MODE" = supersede ]; then
+  [ -f "$ENTRIES" ] || { printf 'priest-ledger: no entries at %s\n' "$ENTRIES" >&2; exit 1; }
+  [ -n "$BY_ID" ] || priest_die "--supersede needs --by <new_id> (the entry that replaces it)"
+  [ "$ENTRY_ID" != "$BY_ID" ] \
+    || priest_die "refusing to supersede $ENTRY_ID by itself"
+
+  OLD_ROW="$(jq -c --arg id "$ENTRY_ID" 'select(.id == $id)' "$ENTRIES" 2>/dev/null | head -1)"
+  [ -n "$OLD_ROW" ] || priest_die "no entry with id $ENTRY_ID in $ENTRIES"
+  NEW_ROW="$(jq -c --arg id "$BY_ID" 'select(.id == $id)' "$ENTRIES" 2>/dev/null | head -1)"
+  # The replacement must EXIST. A forwarding address to nothing is worse than no
+  # forwarding address: the reader that follows it finds an absence and cannot
+  # tell it from a typo.
+  [ -n "$NEW_ROW" ] || priest_die "no entry with id $BY_ID in $ENTRIES — a forwarding address must point somewhere"
+
+  # No cycles, and no chains through a retired row. Following `superseded_by`
+  # must terminate, and it must not terminate on something already withheld.
+  NEW_SUP="$(printf '%s' "$NEW_ROW" | jq -r '.superseded_by // ""')"
+  [ "$NEW_SUP" != "$ENTRY_ID" ] \
+    || priest_die "$BY_ID is already superseded by $ENTRY_ID — that would make a cycle"
+  [ -z "$NEW_SUP" ] \
+    || priest_die "$BY_ID is itself superseded by $NEW_SUP — supersede by that one instead"
+
+  ALREADY="$(printf '%s' "$OLD_ROW" | jq -r '.superseded_by // ""')"
+  if [ -n "$ALREADY" ]; then
+    printf 'priest-ledger: %s is already superseded by %s.\n' "$ENTRY_ID" "$ALREADY" >&2
+    printf '  Refusing to overwrite it. A second forwarding address loses the first,\n' >&2
+    printf '  and which one a reader followed is then unrecoverable.\n' >&2
+    exit 1
+  fi
+
+  NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # `retired_reason` is set alongside, because a superseded row that is still
+  # servable is a store with a delete path nothing uses — the 1995 defect. The
+  # serve cascade withholds on any non-null `retired_reason`, so this one write
+  # both records the replacement and stops the row being served again.
+  UPDATED="$(printf '%s' "$OLD_ROW" | jq -c --arg by "$BY_ID" --arg at "$NOW" '
+    .superseded_by = $by
+    | .retired_reason = "superseded"
+    | .last_confirmed = $at')"
+
+  if [ "$DRY" -eq 1 ]; then
+    printf 'dry run — would rewrite %s in %s:\n%s\n' "$ENTRY_ID" "$ENTRIES" "$UPDATED"
+    exit 0
+  fi
+
+  # Temp file + mv with a row-count guard, matching priest-distil. A
+  # truncate-then-copy leaves the store empty when the copy fails, and the copy
+  # is the step whose status the shell will not check for you.
+  TMPF="$(mktemp)" || priest_die "cannot create a temp file"
+  trap 'rm -f "$TMPF"' EXIT
+  jq -c --arg id "$ENTRY_ID" --argjson new "$UPDATED" \
+    'if .id == $id then $new else . end' "$ENTRIES" > "$TMPF" \
+    || priest_die "failed to rewrite $ENTRIES"
+  [ -s "$TMPF" ] || priest_die "refusing to write an empty $ENTRIES"
+  LINES_BEFORE="$(wc -l < "$ENTRIES" | tr -d ' ')"
+  LINES_AFTER="$(wc -l < "$TMPF" | tr -d ' ')"
+  [ "$LINES_BEFORE" = "$LINES_AFTER" ] \
+    || priest_die "refusing to write: $ENTRIES would go from $LINES_BEFORE to $LINES_AFTER rows"
+  chmod --reference="$ENTRIES" "$TMPF" 2>/dev/null || chmod 644 "$TMPF"
+  mv "$TMPF" "$ENTRIES" || priest_die "cannot move into place"
+  trap - EXIT
+
+  printf 'superseded %s → %s\n' "$ENTRY_ID" "$BY_ID"
+  printf '  retired_reason : superseded — the row is withheld from every serving now\n'
+  printf '  forwarding     : a reader following superseded_by lands on %s\n' "$BY_ID"
+  printf '  durability     : entries.jsonl is derived (LEDGER-SPEC 1.2), so a full\n'
+  printf '                   rebuild from the corpus drops this judgement — the same\n'
+  printf '                   exposure distillation has. feedback.jsonl is the only\n'
+  printf '                   irreplaceable store and this is deliberately not written there:\n'
+  printf '                   its vocabulary is closed and its rows drive the precision cells.\n'
+  printf '  read           : priest-ledger --health   (lifecycle counts)\n'
   exit 0
 fi
 

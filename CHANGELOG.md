@@ -4,6 +4,81 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+
+The findings of `docs/LEDGER-READINESS.md`, applied; the document is deleted, on the
+same rule that removed `docs/BENCHMARK.md`, `docs/FILE-REVIEW.md`,
+`docs/FLOW-REVIEW.md` and `docs/CODE-REVIEW.md` — a review whose findings have landed
+is a second copy of the code with nothing holding it true.
+
+- **`superseded_by` has a writer: `priest-ledger --supersede <old> --by <new>`.** The
+  field shipped as a declaration with no way to set it, so the store could record that
+  a finding was retired but never that a *later finding replaced it* — the one
+  retirement that leaves a forwarding address. The write lands on `superseded_by` **and**
+  `retired_reason` together, because a forwarding address on a row that is still served
+  is a delete path in name only. Refused: a `--by` naming no entry (a reader following a
+  dangling address cannot tell it from a typo), a self-reference, a cycle, a chain onto
+  an already-superseded row, and the overwrite of an existing address.
+- **The serve cascade withholds on any retirement, not on one named value.** It tested
+  `retired_reason == "resolved-upstream"` out of a four-value vocabulary, so a row
+  retired as `not-useful` or `superseded` fell through to `eligible` and was served
+  again. An add-path-only store wearing a delete path as clothes.
+- **`priest-ledger --promote` computes the promotion ladder.** `entries.jsonl` →
+  `LESSONS.md` → `PITFALLS.md` → `PROCESS-RULES.md` each carry a written admission bar,
+  and promotion between them was entirely manual prose: nothing computed "this claim has
+  appeared in four repositories, it belongs one shell inward." It clusters
+  near-identical **claims** across `repo_key` values and names the shell a recurrence
+  could enter, with the bar it still has to clear printed beside it. It clusters on the
+  distilled claim only — token overlap between two raw reviewer sentences measures
+  shared boilerplate, so it would manufacture cross-repo clusters out of "code review
+  round 3" — and an undistilled row is unclusterable and **counted**, rate published
+  (**R39**). It writes nothing and nothing routes on it. It is deliberately **not** a
+  second retrieval path: serving stays flat on `(repo_key, files[], phase)` under a cap
+  of 3, because at this store size a score-and-rank beats a traversal and the traversal
+  would be paid in the same resource as the reasoning.
+- **`priest-harvest` emits `superseded_by: null` on every row**, which the schema
+  declared and the writer omitted.
+- **`docs/RESEARCH.md` — four corrections and four additions, all from the reading.**
+  The **Reflexion citation was doing work it cannot bear**: it was recorded as evidence
+  that distilled memory transfers across runs, and its buffer is a retry mechanism over
+  the *same* task with a verifier in the loop — nothing in the paper shows a note from
+  task A helping task B. The cross-run claim now rests on ExpeL / AWM / MemGovern, with
+  their measured single-digit deltas, and Reflexion is cited only for the cap it
+  actually licenses. Added: the **case-based-reasoning frame** (Aamodt & Plaza's cycle,
+  the utility problem, and Smyth & Keane on competence-preserving deletion — which is
+  why the lifecycle above is a defect rather than a missing feature); **Kim et al.
+  (ICSE 2007)** and **Rahman et al. (FSE 2011)** as the validation *and* the refutation
+  of the retrieval key in use, together with cross-project defect prediction succeeding
+  in 21 of 622 project pairs; **Lewis et al. (ICSE 2013)**, the negative result that is
+  the closest analogue — three months of bug prediction across Google with no
+  identifiable change in developer behaviour — whose three extracted requirements
+  (actionable message, obvious reasoning, bias toward the new) are the acceptance test
+  for this whole feature; and **Tricorder's 10% effective-false-positive rule**, the
+  only operationalized threshold that exists, which `LEDGER-SPEC.md` §6.1 had already
+  adopted without citing.
+- **A run-type retrieval axis is still not added, and now says why in one place.** File
+  locality has two decades of validation; task-type keying has none, and no study pits
+  the two on the same corpus. If one is ever added it must key on what exists at
+  retrieval time — branch prefix, tier, risk band — and never on `work_type` or
+  `domain`, both post-hoc by design (**R44**; `domain` is typed `null`).
+- `tests/ledger-serve.test.sh` covers both new modes in both directions, including the
+  near-miss for `--promote`: a claim recurring inside **one** repo key clusters but is
+  **not** a candidate, and the population still closes after a supersede.
+
+### Not applied, and why
+
+- **Steps 5–7 of `docs/LEDGER-PLAN.md` stay open**, as the reading expected. Step 5 is
+  the plugin's write side and is not ours to schedule; Step 6 is delivery beyond plan
+  time; Step 7 corrects the routing table from the per-cell not-useful rate, which needs
+  judgements to exist first. `consume-at.json` still states for itself that its kinds
+  are evidence-backed and its **phases are a first cut and not validated**.
+- **The file list is still supplied, never derived.** The blast radius lives in
+  `PLAN.md` as prose and appears in no state field across 60 runs; **R45** forbids
+  priest injecting it through the handover. That is a property of the design, not a gap
+  to close.
+
 ## [0.28.0] — 2026-08-31
 
 ### Changed

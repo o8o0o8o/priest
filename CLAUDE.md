@@ -86,9 +86,22 @@ turning into invisibility:
   thing owes is the decision that is expensive to get wrong.
 - [`docs/LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) (the build order and exit
   criteria) and [`docs/LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) (paths, formats,
-  algorithms, failure policy) — the findings ledger. Steps 0–2 are done and
-  marked; `bin/priest-harvest` is the code. Read the PLAN for *what is next*,
-  the SPEC only when building it.
+  algorithms, failure policy) — the findings ledger. Steps 0–4 are done and
+  marked; `bin/priest-harvest` harvests, `bin/priest-distil` classifies and
+  `bin/priest-ledger` reads, serves and records feedback. Read the PLAN for
+  *what is next*, the SPEC only when building it. **The store has a delete path
+  and it is exercised, not declared** — `--supersede` writes `superseded_by`
+  together with `retired_reason`, and the serve cascade withholds on any
+  retirement rather than on one named value; a store with an add path and no
+  delete path has been a known-broken design since 1995, and the field shipped
+  with no writer. `--promote` is the *promotion* instrument, not a second
+  retrieval path: it clusters distilled claims across `repo_key` values and
+  names which shell a recurrence could enter, writes nothing, and nothing routes
+  on it. **The retrieval key stays `(repo_key, files[], phase)`** — file
+  locality has two decades of validation behind it, task-type keying has none,
+  and if a run-type axis is ever added it must key on what exists at retrieval
+  time and never on `work_type` or `domain`, which are post-hoc by design
+  (**R44**; `domain` is typed `null`).
 - [`docs/findings-ledger.html`](docs/findings-ledger.html) — the reasoning and
   the evidence behind those two. Corpus measured 2026-08-21 over 60 `STATE.json`
   files across 12 repositories. Read it when a ledger decision needs its *why*.

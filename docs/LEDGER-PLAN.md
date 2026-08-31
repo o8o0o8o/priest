@@ -308,6 +308,34 @@ the published reach 61.2% exactly" — but those were two fractions over differe
 (259/423 vs 301/492) agreeing only by rounding, leaned on as an independent cross-check it
 never was. Before quoting agreement as evidence, ask what input would make the check fail.
 
+### The lifecycle, and the promotion ladder
+
+Two things landed alongside Step 4 that the ladder has no step for, and both exist
+because a store that only grows is a known-broken design rather than an incomplete one
+(Smyth & Keane 1995; `docs/RESEARCH.md`).
+
+- **`priest-ledger --supersede <old> --by <new>`** — the writer `superseded_by` never
+  had. It sets `superseded_by` **and** `retired_reason: "superseded"`, because a
+  forwarding address on a row that is still served is a delete path in name only. It
+  refuses a target that does not exist, a self-reference, a cycle, a chain onto an
+  already-superseded row, and the overwrite of an existing forwarding address. The serve
+  cascade withholds on **any** non-null `retired_reason` — it previously named only
+  `resolved-upstream`, so a row retired as `not-useful` or `superseded` fell through to
+  `eligible` and was served again.
+- **`priest-ledger --promote`** — the shells around `entries.jsonl` (`LESSONS.md` →
+  `PITFALLS.md` → `PROCESS-RULES.md`) each carry a written admission bar, and promotion
+  between them was entirely manual prose. This clusters near-identical **claims** across
+  `repo_key` values and names which shell a recurrence could enter. It clusters on the
+  distilled claim only — token overlap between two raw reviewer sentences measures shared
+  boilerplate — so an undistilled row is unclusterable and **counted**, with the rate
+  published (**R39**). It writes nothing, promotes nothing, and is **not** a retrieval
+  path: serving stays flat on `(repo_key, files[], phase)` under a cap of 3.
+
+Both are held by `tests/ledger-serve.test.sh`, in both directions — including the
+near-miss that matters for `--promote`: a claim recurring inside **one** repo key
+clusters but is not a candidate, because a path-anchored repo-local finding is already
+where it belongs.
+
 ## Step 6 — Delivery beyond plan time
 
 Until this exists, plan is the only reachable moment and the routing table's `when` does

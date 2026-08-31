@@ -163,7 +163,8 @@ every row.
   "last_confirmed": "2026-08-21T05:36:09Z",
   "invalid_at": null,
   "retired_reason": null,      // anchor-gone | resolved-upstream | not-useful | superseded
-  "superseded_by": null,       // id, when a later finding replaces this one
+  "superseded_by": null,       // id, when a later finding replaces this one;
+                               // written by `priest-ledger --supersede <old> --by <new>`
 
   "served_count": 0,
   "acted_count": 0,
