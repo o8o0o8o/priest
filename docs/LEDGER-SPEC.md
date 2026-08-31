@@ -133,7 +133,7 @@ every row.
     "module": "src/models",    // coarse fallback when the file is renamed away
     "line_hint": 83,           // hint only; never matched on
     "blame_sha": "1b16e0c",
-    "blame_pin": "frozen-ts",  // frozen-ts | state-base | branch-head — see §4.2
+    "blame_pin": "frozen-ts",  // frozen-ts | state-base | branch-head | record-base — §4.2
     "content_key": "a4f1c39e…",// sha256 of the normalised anchored lines
     "confidence": "exact"      // exact | basename | module | none
   },
@@ -184,7 +184,7 @@ every row.
 | `anchor.glob` | string\|null | null iff `path` set; exactly one of the two is non-null |
 | `anchor.line_hint` | int\|null | informational; a reader that matches on it is a bug |
 | `anchor.content_key` | string\|null | null only when `confidence` is `none` |
-| `anchor.blame_pin` | `frozen-ts` \| `state-base` \| `branch-head` | which route produced `blame_sha` (§4.2). A `branch-head` row is anchored to a **drifting** ref and its `content_key` will re-key when that branch moves; a store carrying any is not reproducible |
+| `anchor.blame_pin` | `frozen-ts` \| `state-base` \| `branch-head` \| `record-base` | which route produced `blame_sha` (§4.2). A `branch-head` row is anchored to a **drifting** ref and its `content_key` will re-key when that branch moves; a store carrying any is not reproducible. `record-base` is the live path's route and is the **strongest** of the four: the run recorded the commit it was actually based on, so nothing is inferred from a tip and a timestamp. It is still validated as a resolvable 40-hex object before use — a base the clone can no longer resolve is counted `stale_base`, never guessed around |
 | `anchor.confidence` | enum | `exact` `basename` `module` `none` |
 | `claim` | string | 1–400 chars; a single assertion, present tense |
 | `raw_ref` | string | required, non-null; an entry without evidence is not storable |
@@ -593,11 +593,27 @@ Copies run state out of the worktrees; writes `state/NNN.STATE.json` and a
 
 ### `priest-harvest`
 ```
-priest-harvest --from-corpus [--dry-run] [--json]
-priest-harvest --from-findings <path>        # continuous, once Step 5 lands
+priest-harvest --from-corpus                   [--dry-run] [--json]
+priest-harvest --from-findings [--repo <path>] [--dry-run] [--json]   # continuous — built
 ```
 Appends to `entries.jsonl` and `raw.jsonl`. `--dry-run` prints the funnel and writes
 nothing. Idempotent: re-running produces no duplicate `id`.
+
+The two sources are **refused together**: one funnel over two populations with different
+refusal semantics is the unstated-population defect the funnel exists to prevent.
+`--from-findings` reads the log the plugin's `Stop` hook appends to, resolved **clone-wide**
+(the main working tree, never the linked worktree the command happens to run in) at the path
+the adapter declares. An absent log is the opt-in gate, not an error: it reports
+`opted_in: false` and exits 0.
+
+Two funnel classes exist only on the live path, and both sit **outside** the funnel's
+closure — they are rows refused before a finding was ever counted `in`, the same class as an
+unreadable state file:
+
+| class | what it is |
+|---|---|
+| `unreadable_rows` | a torn or malformed log line. **Normal on the LAST line** of a log a `Stop` hook is still writing, and therefore not corruption |
+| `stale_base` | the run recorded a commit this clone can no longer resolve (history rewritten, objects gone). Counted, never replaced with `HEAD` |
 
 ### `priest-prior-art` — exists, to be repointed
 ```
@@ -738,9 +754,16 @@ test goes red. A test a mutation does not fail is not a test.
 
 ---
 
-## 10. The plugin proposal (Step 5)
+## 10. The continuous write side (Step 5) — **built, fork-local**
 
-Argued on the plugin's own merits; priest is not mentioned.
+**This section was written as a proposal to a sibling repo, and that framing is now
+wrong.** `plugins/crusher/VENDORED` records the plugin as a **fork** whose upstream is
+deprecated and whose sibling checkout has been renamed away, so there is no third party
+whose merits had to be argued to and no acceptance to schedule. The design below is
+unchanged and is what was built; only the venue moved. The original framing is kept
+visible rather than edited away, because "argued on the plugin's own merits, priest
+unmentioned" is still the right discipline for the *content* of a plugin-side change —
+owning both halves is exactly when that discipline stops being enforced by anyone else.
 
 > **Before writing the reader, read `docs/LEDGER-PLAN.md` §"What Step 5 inherits from Step
 > 2".** Step 2 read a frozen corpus; Step 5 reads live state, so three defects Step 2 was
@@ -752,13 +775,28 @@ Argued on the plugin's own merits; priest is not mentioned.
 **Claim:** `outcomes.jsonl` records `"followups": 6` — how many findings a run parked — and
 discards which. `crusher-stats` can report a count it cannot explain.
 
-**Change surface:**
+**Change surface** (as built):
 
 - `hooks/record-outcome.sh` — one additional append, to `findings.jsonl`, resolved through
-  the existing `hooks/lib/clone-scope.sh`.
-- Same `Stop` event, same opt-in-by-existence gate, same fail-open policy, no network.
+  the existing `hooks/lib/clone-scope.sh` (`cs_findings_path`).
+- Same `Stop` event, same fail-open policy, same write-once sentinel, no network.
 - Row shape: the finding's text, its `kind` if the run knows it, the file and commit — all
   of which the run has at `Stop` and none of which needs a new field in `STATE.json`.
+
+**Its own opt-in gate, NOT the outcome ledger's.** `outcomes.jsonl` holds tallies; this
+holds reviewer prose about someone's code, which is categorically more identified. Each
+file's existence gates only itself. Sharing one gate — or worse, carrying the text as an
+array inside `outcomes.jsonl` — opts every existing outcomes user in retroactively without
+anyone choosing it. The first implementation shared the gate by accident, since the outcome
+ledger's gate returns above the point findings are written, and the feature was silently
+dead on every clone without `outcomes.jsonl`.
+
+**Ordering, and why a duplicate is the acceptable failure.** The findings append runs
+*before* the outcome append, and the one write-once sentinel is stamped only after the
+outcome row lands — so a failure there replays the findings block and can append a finding
+twice. That is the correct trade in this direction only: the consumer is content-addressed
+and reports a `duplicate` count, so a repeat collapses and is counted, whereas a withheld
+finding is unrecoverable.
 
 **What this buys the plugin**, independent of priest: exact anchors at zero cost (the run
 knows its own diff), real timestamps, one shape instead of six, and upstream resolution
@@ -813,12 +851,15 @@ Recorded so they are not re-opened without new evidence.
 | How is `repo_key` derived? | **The hash half of the plugin's `project_key()`** | It hashes the common-dir parent, so every worktree of one clone shares it. Drop the basename — it is an identity. §7.1 |
 | Can priest derive the blast radius? | **No** | It lives in `PLAN.md` as prose; no such array exists in any of 60 runs. The caller always supplies it. §4.3 |
 | Nested `CLAUDE.md` for delivery? | **Rejected** | Unmeasurable by construction; defeats E9 and E11. §11 |
+| Where does the live findings log live? | **The adapter declares it** | Plugin-specific knowledge, so `adapters/crusher/findings-log.json`, never `bin/` or `lib/`. The writer's copy is `CS_FINDINGS_BASENAME`; a test binds the two, because a rename on either side harvests nothing and reports a clean `opted_in: false` |
 | Is there a third requirement? | **No** | Confirmed. |
 
 ### Still genuinely open
 
 - **The routing table's *phases*.** The kinds are now evidence-backed; which phase each is
   best served at is not. Only the per-cell not-useful rate can settle it — Step 7.
-- **Whether the plugin accepts the write side.** Not ours to schedule.
+- ~~**Whether the plugin accepts the write side.** Not ours to schedule.~~ **Settled by
+  circumstance, not by agreement**: the plugin is a fork with a deprecated upstream, so
+  there is nobody to accept it and it was built locally. §10.
 - **Two ratified thresholds worth revisiting**: Tricorder's 10%/25% are calibrated on
   Google's volume, and the one-hop distillation rule rests substantially on a single ablation.

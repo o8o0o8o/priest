@@ -1855,5 +1855,223 @@ is="$(grep -c 'pr_url:' "$STATS_SH" 2>/dev/null || echo 0)"
 expect "lockstep: pr_url derived in both" "$([ "$ir" -ge 1 ] && [ "$is" -ge 1 ] && echo yes || echo no)" "yes"
 
 echo ""
+echo "================ Findings side-ledger ================"
+# outcomes.jsonl records `followups: 6` and discards WHICH. This is the half that
+# keeps the text. Two properties carry the whole design and both are asserted in
+# BOTH directions:
+#
+#   1. The two ledgers are SEPARATE CONSENTS. Findings carry reviewer prose about
+#      someone's code; outcomes carry tallies. Opting into one must never opt you
+#      into the other — and the first version of this coupled them by accident,
+#      because the outcome ledger's gate `exit 0`s above where findings are
+#      written, so the whole feature was silently dead without outcomes.jsonl.
+#   2. The finding's TEXT must survive jq's truth table. Only `false` and `null`
+#      are falsy there, so `""` is TRUTHY and `.note // .finding` does NOT fall
+#      through on an empty note — the finding is lost, from the evidence file too.
+
+FT="$(mktemp -d)"
+( cd "$FT" && git init -q && git checkout -q -b feat/find )
+FSD="$FT/.crusher/feat/find"; mkdir -p "$FSD"
+cat > "$FSD/STATE.json" <<'EOF'
+{"phase":"done","branch":"feat/find","base":"BASEF",
+ "followups":[
+   {"at":"2026-01-01T09:00:00Z","source":"review","note":"src/a.ts leaks a handle","location":"src/a.ts"},
+   {"note":"","finding":"README.md drifted from the flag list"},
+   "a bare string followup"
+ ],
+ "gates":{"code_review":{"deferred":[
+   {"label":"round-2","note":"","finding":"no fixture covers the empty case","resolved":""},
+   {"label":"round-3","note":"handled upstream","resolved":"fixed in #12"}
+ ]}},
+ "history":[
+   {"phase":"verify","result":"drift","summary":"plan said X, diff did Y","files":["src/a.ts"]},
+   {"phase":"verify","result":"fail","summary":"weakly-satisfied AC3","files":["src/a.ts",{"path":"src/b.ts"}]},
+   {"phase":"execute","result":"ok","summary":"not a finding"}
+ ]}
+EOF
+FLOG="$FT/.crusher/findings.jsonl"
+frows(){ [ -f "$FLOG" ] && grep -c . "$FLOG" | tr -d ' ' || echo 0; }
+fq(){ jq -r "$1" "$FLOG" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
+
+# --- opt-out: neither ledger ------------------------------------------------
+expect "findings opt-out: hook exits 0"        "$(rec "$FT")" "0"
+expect "findings opt-out: no findings file"    "$([ -f "$FLOG" ] && echo yes || echo no)" "no"
+expect "findings opt-out: hook creates neither ledger" "$(rows "$FT")" "0"
+
+# --- findings ONLY: the consent split -------------------------------------
+: > "$FLOG"
+expect "findings-only: hook exits 0"           "$(rec "$FT")" "0"
+expect "findings-only: rows written"           "$(frows)"     "7"
+expect "findings-only: outcomes ledger NOT created" \
+       "$([ -f "$FT/.crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
+expect "findings-only: hook prints nothing"    "$(rec_out "$FT")" ""
+
+# text recovery: an empty `note` must fall through to `finding` BY LENGTH
+expect_has "empty note falls through to finding (followups)" "$(fq '.text')" "README.md drifted from the flag list"
+expect_has "empty note falls through to finding (deferred)"  "$(fq '.text')" "no fixture covers the empty case"
+expect_has "a bare-string followup is kept"                  "$(fq '.text')" "a bare string followup"
+# NEAR-MISS: a finding with no text at all must be dropped, not stored empty.
+expect "no empty-text row is ever written" \
+       "$(jq -r 'select((.text|length) == 0) | .text' "$FLOG" 2>/dev/null | grep -c . | tr -d ' ')" "0"
+
+# `resolved` out of band, and jq's truth table
+expect "resolved:\"\" is NOT a resolution"     "$(jq -r 'select(.text|test("no fixture")) | .resolved' "$FLOG")" "false"
+expect "resolved:\"fixed in #12\" IS a resolution" "$(jq -r 'select(.text|test("handled upstream")) | .resolved' "$FLOG")" "true"
+expect "resolved is its own field, never inside text" \
+       "$(grep -c '__RESOLVED__' "$FLOG" | tr -d ' ')" "0"
+
+# A non-string files[] element must not abort the jq pass mid-array. The element is
+# an OBJECT deliberately: `join` stringifies NUMBERS happily (["a.ts",7] -> "a.ts 7"),
+# so a numeric fixture here asserts nothing — dropping the totalisation still passed
+# it, measured. `join` errors only on an object or an array, which is the shape that
+# actually makes jq emit what it has and abort, losing every later finding while the
+# funnel still reports closing.
+expect "an OBJECT files[] element is stringified, not fatal" \
+       "$(jq -r 'select(.text|test("weakly-satisfied")) | .loc' "$FLOG")" 'src/a.ts {"path":"src/b.ts"}'
+expect "the pass did not truncate (all three arrays present)" \
+       "$(jq -r '.source_array' "$FLOG" | sort -u | tr '\n' ',' )" "followups,gates.code_review.deferred,history,"
+
+# derived kinds, and the near-miss that they are not invented
+expect "history drift derives kind=drift"      "$(jq -r 'select(.text|test("plan said X")) | .kind' "$FLOG")" "drift"
+expect "weakly-satisfied derives kind=test-gap" "$(jq -r 'select(.text|test("weakly-satisfied")) | .kind' "$FLOG")" "test-gap"
+expect "an ordinary followup gets NO invented kind" \
+       "$(jq -r 'select(.text|test("leaks a handle")) | .kind' "$FLOG")" ""
+expect "a non-finding history result is not harvested" \
+       "$(grep -c 'not a finding' "$FLOG" | tr -d ' ')" "0"
+
+# the finding's own `at` is never backfilled from the hook clock
+expect "a finding with no timestamp keeps an empty at" \
+       "$(jq -r 'select(.text|test("bare string")) | .at' "$FLOG")" ""
+expect "a finding with a timestamp keeps its own" \
+       "$(jq -r 'select(.text|test("leaks a handle")) | .at' "$FLOG")" "2026-01-01T09:00:00Z"
+expect "recorded_at is carried separately and is set" \
+       "$(jq -r 'select(.text|test("leaks a handle")) | (.recorded_at|length > 0)' "$FLOG")" "true"
+
+# --- write-once, the storm guard -------------------------------------------
+rec "$FT" >/dev/null
+expect "second turn-end appends nothing (write-once)" "$(frows)" "7"
+expect "findings-only path still stamps the sentinel" \
+       "$([ -f "$FSD/.outcome-recorded" ] && echo yes || echo no)" "yes"
+
+# --- outcomes ONLY: the other direction of the consent split ---------------
+FT2="$(mktemp -d)"
+( cd "$FT2" && git init -q && git checkout -q -b feat/find )
+mkdir -p "$FT2/.crusher/feat/find"; cp "$FSD/STATE.json" "$FT2/.crusher/feat/find/STATE.json"
+: > "$FT2/.crusher/outcomes.jsonl"
+rec "$FT2" >/dev/null
+expect "outcomes-only: one outcome row"        "$(rows "$FT2")" "1"
+expect "outcomes-only: findings file NOT created" \
+       "$([ -f "$FT2/.crusher/findings.jsonl" ] && echo yes || echo no)" "no"
+expect "outcomes-only: the count is still recorded" \
+       "$(jq -r '.followups' "$FT2/.crusher/outcomes.jsonl")" "3"
+
+# --- both: they do not interfere -------------------------------------------
+FT3="$(mktemp -d)"
+( cd "$FT3" && git init -q && git checkout -q -b feat/find )
+mkdir -p "$FT3/.crusher/feat/find"; cp "$FSD/STATE.json" "$FT3/.crusher/feat/find/STATE.json"
+: > "$FT3/.crusher/outcomes.jsonl"; : > "$FT3/.crusher/findings.jsonl"
+rec "$FT3" >/dev/null
+expect "both opted in: one outcome row"        "$(rows "$FT3")" "1"
+expect "both opted in: seven finding rows"     "$(grep -c . "$FT3/.crusher/findings.jsonl" | tr -d ' ')" "7"
+# THE CLAIM THIS FEATURE EXISTS FOR: the count and the content disagree, because a
+# count of parked findings was never the same number as the findings themselves.
+expect "the tally cannot reconstruct the findings (3 != 7)" \
+       "$([ "$(jq -r '.followups' "$FT3/.crusher/outcomes.jsonl")" != "$(grep -c . "$FT3/.crusher/findings.jsonl" | tr -d ' ')" ] && echo differs || echo same)" "differs"
+
+# --- the findings write is not a PASSENGER on the outcome write --------------
+# Three separate ways the findings write used to inherit the outcome write's
+# failures. All three were silent, all three lost real findings, and the suite
+# above passed on every one of them — the extraction was tested, the ORDERING was
+# not. Each is asserted with a state the OUTCOME path cannot read and the FINDINGS
+# path can.
+mkfind(){  # <dir> <state-json>  — fresh repo opted into findings only
+  ( cd "$1" && git init -q && git checkout -q -b feat/find ) 2>/dev/null
+  mkdir -p "$1/.crusher/feat/find"
+  printf '%s' "$2" > "$1/.crusher/feat/find/STATE.json"
+  : > "$1/.crusher/findings.jsonl"
+}
+fcount(){ grep -c . "$1/.crusher/findings.jsonl" 2>/dev/null | tr -d ' '; }
+
+# (1) A state shape the OUTCOME derivation cannot read must not take the findings
+#     with it. `[ -n "$row" ] || exit 0` used to sit ABOVE the findings block, so
+#     any such state exited first — on a clone that never opted into outcomes.
+for badshape in '"effort":"heavy"' '"iteration":"none"' '"quality":{"diff":"big"}' '"external":"ok"'; do
+  FB="$(mktemp -d)"
+  mkfind "$FB" "{\"phase\":\"done\",\"base\":\"B1\",$badshape,\"followups\":[{\"note\":\"src/a.ts a real finding\"}]}"
+  rec "$FB" >/dev/null
+  expect "findings survive an unreadable outcome shape ($badshape)" "$(fcount "$FB")" "1"
+  rm -rf "$FB"
+done
+# NEAR-MISS: the outcome path itself must still refuse that state rather than
+# writing a malformed row — the fix decouples the two, it does not loosen either.
+FB="$(mktemp -d)"
+mkfind "$FB" '{"phase":"done","base":"B1","effort":"heavy","followups":[{"note":"src/a.ts x"}]}'
+: > "$FB/.crusher/outcomes.jsonl"
+rec "$FB" >/dev/null
+expect "an unreadable outcome shape still writes NO outcome row" "$(rows "$FB")" "0"
+expect "  ...while its findings are kept anyway"                 "$(fcount "$FB")" "1"
+rm -rf "$FB"
+
+# (2) One malformed source array must cost only itself. A single jq pass over all
+#     three aborts the whole program on a type error, so `"gates":"open"` beside a
+#     healthy `followups[]` lost the healthy findings too.
+FB="$(mktemp -d)"
+mkfind "$FB" '{"phase":"done","base":"B1","gates":"open","followups":[{"note":"src/a.ts healthy array"}],"history":[{"phase":"verify","result":"drift","summary":"also healthy"}]}'
+rec "$FB" >/dev/null
+expect "a malformed gates[] costs only itself (followups survive)" \
+       "$(jq -r 'select(.source_array=="followups") | .text' "$FB/.crusher/findings.jsonl" 2>/dev/null | grep -c .)" "1"
+expect "a malformed gates[] costs only itself (history survives)" \
+       "$(jq -r 'select(.source_array=="history") | .text' "$FB/.crusher/findings.jsonl" 2>/dev/null | grep -c .)" "1"
+rm -rf "$FB"
+# the mirror: a malformed followups[] must not cost the other two
+FB="$(mktemp -d)"
+mkfind "$FB" '{"phase":"done","base":"B1","followups":"not-an-array","history":[{"phase":"verify","result":"drift","summary":"still harvested"}]}'
+rec "$FB" >/dev/null
+expect "a malformed followups[] costs only itself" "$(fcount "$FB")" "1"
+rm -rf "$FB"
+
+# (3) A FAILED findings append must withhold the sentinel, so the next turn-end
+#     retries. Stamping it made the hook write-once over a write that never
+#     happened, and the finding was unrecoverable.
+FB="$(mktemp -d)"
+mkfind "$FB" '{"phase":"done","base":"B1","followups":[{"note":"src/a.ts must not be lost"}]}'
+chmod 400 "$FB/.crusher/findings.jsonl"
+rec "$FB" >/dev/null
+expect "a failed findings append withholds the sentinel" \
+       "$([ -f "$FB/.crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "withheld"
+chmod 600 "$FB/.crusher/findings.jsonl"
+rec "$FB" >/dev/null
+expect "  ...so the next turn-end recovers the finding" "$(fcount "$FB")" "1"
+expect "  ...and NOW the sentinel is stamped" \
+       "$([ -f "$FB/.crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "STAMPED"
+rm -rf "$FB"
+
+# The documented LIMIT of that withholding: with BOTH ledgers opted in the outcome
+# append owns the sentinel, so a findings failure must NOT withhold it — doing so
+# would re-append the outcome row every turn-end forever. A persistently unwritable
+# findings log costs that run's findings and leaves the outcome ledger intact.
+FB="$(mktemp -d)"
+mkfind "$FB" '{"phase":"done","base":"B1","followups":[{"note":"src/a.ts x"}]}'
+: > "$FB/.crusher/outcomes.jsonl"
+chmod 400 "$FB/.crusher/findings.jsonl"
+rec "$FB" >/dev/null; rec "$FB" >/dev/null; rec "$FB" >/dev/null
+expect "a failed findings append never storms the outcome ledger" "$(rows "$FB")" "1"
+chmod 600 "$FB/.crusher/findings.jsonl"
+rm -rf "$FB"
+
+# --- newline safety ---------------------------------------------------------
+FT4="$(mktemp -d)"
+( cd "$FT4" && git init -q && git checkout -q -b feat/find )
+mkdir -p "$FT4/.crusher/feat/find"; cp "$FSD/STATE.json" "$FT4/.crusher/feat/find/STATE.json"
+printf '{"schema":1,"text":"pre-existing unterminated row"}' > "$FT4/.crusher/findings.jsonl"
+rec "$FT4" >/dev/null
+expect "an unterminated last line is not glued onto" \
+       "$(grep -c '}{' "$FT4/.crusher/findings.jsonl" | tr -d ' ')" "0"
+expect "every line of the findings log parses" \
+       "$(while IFS= read -r l || [ -n "$l" ]; do printf '%s' "$l" | jq -e . >/dev/null 2>&1 || echo BAD; done < "$FT4/.crusher/findings.jsonl" | grep -c BAD | tr -d ' ')" "0"
+
+rm -rf "$FT" "$FT2" "$FT3" "$FT4"
+
+echo ""
 echo "================ SUMMARY: $PASS passed, $FAIL failed ================"
 [ "$FAIL" -eq 0 ]

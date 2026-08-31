@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# priest-harvest — backfill the findings ledger from the frozen run corpus.
+# priest-harvest — fill the findings ledger: once from the frozen run corpus, and
+# continuously from the findings runs record as they finish.
 #
 # WHAT THIS IS FOR. 423 findings across 60 runs in 12 repositories were written by
 # reviewers who had just read that code, parked as out of scope, and never read by
@@ -84,10 +85,29 @@
 # corpus happens to hold twice contributes its findings once.
 #
 # Usage:
-#   priest-harvest --from-corpus [--dry-run] [--json]
+#   priest-harvest --from-corpus            [--dry-run] [--json]
+#   priest-harvest --from-findings [--repo <path>] [--dry-run] [--json]
 #
 #   --dry-run   print the funnel, write nothing
 #   --json      the funnel as one JSON object
+#   --repo      which clone to read the findings log of (default: $PWD)
+#
+# TWO SOURCES, AND THE SECOND IS THE ONGOING ONE.
+#
+#   --from-corpus    the one-time backfill over the 60 frozen STATE.json files.
+#                    Runs once, by construction; the corpus does not grow.
+#   --from-findings  the continuous side, reading the findings log the plugin's
+#                    own Stop hook appends to as runs finish. This is what stops
+#                    the ledger being a fossil: without it every finding raised
+#                    after the freeze is the 423 again, in a new location.
+#
+# The frozen corpus and a live clone differ in ways that are NOT cosmetic, and the
+# reader is the same only because `emit` was already the whole of the shared part.
+# A live log is written by a process still running, so a torn final line is normal
+# rather than corruption; it names commits that may since have been rewritten; and
+# it is opt-in per clone, so its most honest first reading is how few clones have
+# one. Each of those is handled at the point it arises below and counted in the
+# funnel — never absorbed.
 #
 # Both paths are settings now, not test overrides: `corpus` and `ledger`. See
 # `priest-config keys`, or docs/SETTINGS.md.
@@ -128,10 +148,12 @@ CORPUS="$(priest_setting corpus "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/corp
 LEDGER="$(priest_setting ledger "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger")"
 TABLE="$ROOT/adapters/crusher/consume-at.json"
 
-FROM_CORPUS=0; DRY=0; JSON=0
+FROM_CORPUS=0; FROM_FINDINGS=0; REPO_ARG=""; DRY=0; JSON=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --from-corpus) FROM_CORPUS=1 ;;
+    --from-corpus)   FROM_CORPUS=1 ;;
+    --from-findings) FROM_FINDINGS=1 ;;
+    --repo)          shift; REPO_ARG="${1:-}"; [ -n "$REPO_ARG" ] || die "--repo needs a path" ;;
     --dry-run)     DRY=1 ;;
     --json)        JSON=1 ;;
     # Bounded by a sentinel, not by a line number. The old `2,50p` had already
@@ -142,8 +164,17 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ "$FROM_CORPUS" -eq 1 ] || die "--from-corpus is required (the only mode this step implements)"
-[ -d "$CORPUS/state" ] || die "no corpus at $CORPUS/state"
+# Exactly one source. Both at once would close ONE funnel over two populations
+# with different refusal semantics, which is the unstated-population defect the
+# whole funnel exists to prevent.
+if [ "$FROM_CORPUS" -eq 1 ] && [ "$FROM_FINDINGS" -eq 1 ]; then
+  die "--from-corpus and --from-findings are separate populations; run them separately"
+fi
+if [ "$FROM_CORPUS" -eq 0 ] && [ "$FROM_FINDINGS" -eq 0 ]; then
+  die "one of --from-corpus (one-time backfill) or --from-findings (ongoing) is required"
+fi
+[ "$FROM_FINDINGS" -eq 1 ] || [ -z "$REPO_ARG" ] || die "--repo applies only to --from-findings"
+[ "$FROM_CORPUS" -eq 0 ] || [ -d "$CORPUS/state" ] || die "no corpus at $CORPUS/state"
 [ -f "$TABLE" ] || die "routing table missing: $TABLE"
 
 # --- opt-in by existence (§7.3) ----------------------------------------------
@@ -219,6 +250,7 @@ consume_at_for() {  # <kind> -> JSON array; [] for a null/unknown kind
 }
 
 # --- funnel ------------------------------------------------------------------
+n_pin_record=0; n_bad_row=0; n_stale_base=0
 n_in=0; n_unclaimable=0; n_anchor_gone=0; n_resolved=0; n_stored=0; n_dup=0
 n_no_text=0; n_malformed_src=0; n_raw_dup=0; n_src_err=0
 n_pin_ts=0; n_pin_base=0; n_pin_head=0; n_entry_err=0
@@ -622,6 +654,7 @@ resolve_pin() {  # <repo> <branch> <state-file> <tip_ts> -> "<sha>\t<route>"
 }
 
 # --- walk the corpus ---------------------------------------------------------
+if [ "$FROM_CORPUS" -eq 1 ]; then
 for f_state in "$CORPUS"/state/*.json; do
   [ -f "$f_state" ] || continue
   jq -e . "$f_state" >/dev/null 2>&1 || { n_malformed_src=$((n_malformed_src+1)); continue; }
@@ -652,6 +685,104 @@ for f_state in "$CORPUS"/state/*.json; do
   # the array a regression would silently drop.
   drain "$f_state" "$F_HISTORY" "history"
 done
+fi
+
+# --- walk the live findings log ----------------------------------------------
+# Every row already carries what the corpus walk had to RECONSTRUCT: the finding's
+# text, its file, its source array, and the base commit of the run that raised it.
+# The run knew its own diff; nothing here has to guess, which is the whole argument
+# for collecting at Stop rather than archaeologically afterwards.
+if [ "$FROM_FINDINGS" -eq 1 ]; then
+  repo_in="${REPO_ARG:-$PWD}"
+  [ -d "$repo_in" ] || die "no such directory: $repo_in"
+  repo="$(gitro -C "$repo_in" rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$repo" ] || die "not a git repository: $repo_in"
+
+  # CLONE-WIDE, never the linked worktree this happens to be run from. The writer
+  # resolves the same way (hooks/lib/clone-scope.sh); resolving it per worktree
+  # here would read an empty path on every clone that has ever run a worktree-
+  # isolated run, which is all of them, and report a clean `in: 0`.
+  common="$(gitro -C "$repo" rev-parse --git-common-dir 2>/dev/null || true)"
+  case "$common" in
+    ''|/*) : ;;
+    *) common="$repo/$common" ;;
+  esac
+  if [ -n "$common" ]; then
+    main_wt="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
+    [ -n "$main_wt" ] && repo="$main_wt"
+  fi
+
+  # The log's location is PLUGIN-SPECIFIC and therefore the adapter's, not this
+  # command's. Hardcoding `.crusher/findings.jsonl` here is the design smell
+  # CLAUDE.md names: core knows nothing about any particular plugin.
+  FLOG_REL="$(jq -r '.path // empty' "$ROOT/adapters/crusher/findings-log.json" 2>/dev/null || true)"
+  [ -n "$FLOG_REL" ] || die "adapter declares no findings-log path"
+  FLOG="$repo/$FLOG_REL"
+
+  # Absent is not an error and must not read as one: it is the opt-in gate, and
+  # the honest first reading of any new ledger is its opt-in rate (SPEC 10).
+  if [ ! -f "$FLOG" ]; then
+    if [ "$JSON" -eq 0 ]; then
+      printf '\npriest-harvest — no findings log at %s\n' "$FLOG"
+      printf '  This clone has not opted in. The plugin writes findings only when\n'
+      printf '  the file already exists:  : > %s\n\n' "$FLOG"
+    else
+      jq -nc --arg f "$FLOG" '{source:"findings",log:$f,opted_in:false,funnel:{in:0}}'
+    fi
+    exit 0
+  fi
+
+  # `|| [ -n "$fline" ]` is load-bearing, not defensive habit. A bare
+  # `while read` returns non-zero on a final line with NO trailing newline and
+  # DISCARDS it — and an unterminated final line is the normal steady state of a
+  # log a Stop hook is still appending to. Measured: the torn line this reader
+  # exists to count was itself dropped uncounted, so the funnel closed over a
+  # denominator that had silently lost a row.
+  while IFS= read -r fline || [ -n "$fline" ]; do
+    [ -n "$fline" ] || continue
+    # A LIVE log can end mid-write — the writer is a Stop hook that may be killed
+    # between its two `printf` bytes. A malformed line is COUNTED, never skipped
+    # silently and never fatal: the frozen corpus could treat unparseable input as
+    # corruption, and here it is the expected steady state of the last line.
+    if ! printf '%s' "$fline" | jq -e . >/dev/null 2>&1; then
+      n_bad_row=$((n_bad_row+1)); continue
+    fi
+    frow="$fline"
+    f_branch="$(printf '%s' "$frow" | jq -r '.run_branch // ""')"
+    f_base="$(printf '%s'   "$frow" | jq -r '.base // ""')"
+    f_arr="$(printf '%s'    "$frow" | jq -r '.source_array // ""')"
+    f_label="$(printf '%s'  "$frow" | jq -r '.source_label // ""')"
+    f_at="$(printf '%s'     "$frow" | jq -r '.at // ""')"
+    f_kind="$(printf '%s'   "$frow" | jq -r '.kind // ""')"
+    f_text="$(printf '%s'   "$frow" | jq -r '.text // ""')"
+    f_loc="$(printf '%s'    "$frow" | jq -r '.loc // ""')"
+    f_src="$(printf '%s'    "$frow" | jq -c '.source_element // null')"
+    f_res="$(printf '%s'    "$frow" | jq -r 'if .resolved == true then "1" else "" end')"
+
+    # THE PIN. The run recorded the commit it was based on, which is strictly
+    # better than every route the corpus walk has: it is what the finding was
+    # actually written against, not an inference from a branch tip and a
+    # timestamp. It is still VALIDATED before git is allowed to interpret it —
+    # `rev-parse "<garbage>^{commit}"` is the failure mode that made a corpus
+    # measurement unable to fail. A base that no longer resolves (history
+    # rewritten, branch pruned) is counted, not guessed around.
+    case "$f_base" in
+      ''|*[!0-9a-fA-F]*) f_base="" ;;
+      *) [ "${#f_base}" -eq 40 ] || f_base="" ;;
+    esac
+    f_tip=""
+    [ -n "$f_base" ] && f_tip="$(gitro -C "$repo" rev-parse --verify -q "${f_base}^{commit}" 2>/dev/null || true)"
+    if [ -z "$f_tip" ]; then n_stale_base=$((n_stale_base+1)); continue; fi
+    n_pin_record=$((n_pin_record+1))
+    # `emit` reads the pin route from this global. Leaving it unset recorded every
+    # live row as `blame_pin: "unknown"` — indistinguishable from a fallback, and
+    # 6.2's drifting-anchor reading is computed from exactly this field.
+    pin_route="record-base"
+
+    emit "$repo" "$f_branch" "$f_tip" "$f_arr" "$f_label" "$f_at" \
+         "$f_kind" "$f_text" "$f_loc" "$f_src" "$f_res"
+  done < "$FLOG"
+fi
 
 # --- write, unless this is a dry run ----------------------------------------
 # The counts come from the append SUCCEEDING, not from the temp file's size: an
@@ -683,18 +814,25 @@ if [ "$JSON" -eq 1 ]; then
          --argjson rd "$n_raw_dup" --argjson se "$n_src_err" \
          --argjson pt "$n_pin_ts" --argjson pb "$n_pin_base" --argjson ph "$n_pin_head" \
          --argjson ee "$n_entry_err" \
+         --argjson pr "$n_pin_record" --argjson br "$n_bad_row" --argjson sb "$n_stale_base" \
+         --arg src "$([ "$FROM_FINDINGS" -eq 1 ] && printf findings || printf corpus)" \
          --argjson wr "${wrote_raw:-0}" --argjson dry "$DRY" \
          --arg ledger "$LEDGER" --arg corpus "$CORPUS" \
-    '{corpus:$corpus,ledger:$ledger,dry_run:($dry==1),
+    '{source:$src,corpus:$corpus,ledger:$ledger,dry_run:($dry==1),
       funnel:{in:$i,"no-text":$nt,unclaimable:$u,"anchor-gone":$a,
               "already-resolved":$r,stored:$s,duplicate:$d,
               unreadable_state_files:$m,unreadable_source_arrays:$se,
+              unreadable_rows:$br,stale_base:$sb,
               raw_already_present:$rd,raw_written:$wr,entry_write_errors:$ee},
-      pins:{"frozen-ts":$pt,"state-base":$pb,"branch-head":$ph},
+      pins:{"frozen-ts":$pt,"state-base":$pb,"branch-head":$ph,"record-base":$pr},
       closes:(($nt+$u+$a+$r+$s+$d)==$i),
       raw_closes:(if $dry==1 then ($rd<=$i) else (($wr+$rd)==$i) end)}'
 else
-  printf '\npriest-harvest — backfill from %s\n' "$CORPUS"
+  if [ "$FROM_FINDINGS" -eq 1 ]; then
+    printf '\npriest-harvest — findings log of %s\n' "$repo"
+  else
+    printf '\npriest-harvest — backfill from %s\n' "$CORPUS"
+  fi
   printf 'ledger  : %s%s\n\n' "$LEDGER" "$([ "$DRY" -eq 1 ] && printf '   (dry run — nothing written)')"
   printf '  in              : %d\n' "$n_in"
   printf '  no-text         : %d   (recorded, but carries no text to anchor)\n' "$n_no_text"
@@ -707,8 +845,14 @@ else
   [ "$n_malformed_src" -gt 0 ] && printf '  unreadable      : %d state file(s) skipped\n' "$n_malformed_src"
   [ "$n_src_err" -gt 0 ] && printf '  *** %d source array(s) FAILED TO READ — findings after the error were lost\n' "$n_src_err"
   [ "$n_entry_err" -gt 0 ] && printf '  *** %d entry/entries could not be written\n' "$n_entry_err"
-  printf '\n  blame pins      : %d frozen-ts, %d state-base, %d branch-head\n' \
-    "$n_pin_ts" "$n_pin_base" "$n_pin_head"
+  # Both sit OUTSIDE the funnel's closure on purpose: they are rows refused before
+  # a finding was ever counted `in`, the same class as an unreadable state file.
+  # Folding them into `in` would let a torn write inflate the denominator every
+  # reading; leaving them unprinted is the shrinking denominator this file forbids.
+  [ "$n_bad_row" -gt 0 ] && printf '  unreadable rows : %d   (torn or malformed log line — normal on the LAST line of a live log)\n' "$n_bad_row"
+  [ "$n_stale_base" -gt 0 ] && printf '  stale base      : %d   (the run recorded a commit this clone can no longer resolve)\n' "$n_stale_base"
+  printf '\n  blame pins      : %d frozen-ts, %d state-base, %d branch-head, %d record-base\n' \
+    "$n_pin_ts" "$n_pin_base" "$n_pin_head" "$n_pin_record"
   [ "$n_pin_head" -gt 0 ] && printf '                    (a branch-head pin DRIFTS — those anchors re-key when the branch moves)\n'
   if [ $((n_no_text + n_unclaimable + n_anchor_gone + n_resolved + n_stored + n_dup)) -eq "$n_in" ]; then
     printf '\n  funnel closes: %d + %d + %d + %d + %d + %d = %d\n' \
@@ -730,5 +874,10 @@ else
   printf '  empty by design. The verbatim note is in raw.jsonl, reachable by raw_ref,\n'
   printf '  alongside the whole source element the note was extracted from.\n'
   printf '  Nothing here is servable yet — that is a later step.\n\n'
+  if [ "$FROM_FINDINGS" -eq 1 ]; then
+    printf '  This log is the ONGOING source and is safe to re-read: identity is\n'
+    printf '  content-addressed, so a row the plugin appended twice collapses into the\n'
+    printf '  `duplicate` count above rather than into a second entry.\n\n'
+  fi
 fi
 exit 0

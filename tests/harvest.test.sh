@@ -1038,6 +1038,165 @@ mk_corpus "$D" '{"branch":"feat/fixture","base":"HEAD","followups":[],
 J="$(harvest_json "$D")"
 truthy "resolved:true IS a resolution" '.funnel["already-resolved"] == 1' "$J"
 
+# ===========================================================================
+# --from-findings — the ONGOING source (Step 5)
+#
+# Everything above reads a FROZEN corpus. This reads a log a Stop hook is still
+# appending to, and the difference is not cosmetic: the last line can be torn
+# mid-write, a recorded base commit can stop resolving, and the whole file is
+# opt-in per clone. Each of those is asserted here in BOTH directions, because
+# every one of them fails as a silently smaller denominator rather than as a
+# crash — the failure mode this suite's header exists for.
+# ===========================================================================
+FREPO="$WORK/live"
+mkdir -p "$FREPO/src"
+( cd "$FREPO" && git init -q . \
+  && git config user.email t@example.invalid && git config user.name t \
+  && printf 'export function live() {\n  return 1;\n}\n' > src/live.ts \
+  && printf '# doc\n' > NOTES.md \
+  && git add -A && git commit -qm init ) >/dev/null 2>&1
+FBASE="$(git -C "$FREPO" rev-parse HEAD)"
+
+FLOG="$FREPO/.crusher/findings.jsonl"
+mkdir -p "$FREPO/.crusher"
+
+frow() {  # <text> <loc> <kind> <base> [resolved]
+  jq -nc --arg t "$1" --arg l "$2" --arg k "$3" --arg b "$4" \
+         --argjson r "${5:-false}" \
+    '{schema:1,at:"",recorded_at:"",run_branch:"feat/live",base:$b,
+      source_array:"followups",source_label:"review",
+      text:$t,kind:$k,loc:$l,resolved:$r,source_element:{note:$t}}'
+}
+
+fharvest() {  # [extra args] -> the --json funnel
+  local l="$WORK/live-ledger"; mkdir -p "$l"
+  PRIEST_LEDGER="$l" bash "$HARVEST" --from-findings --repo "$FREPO" --json "$@" 2>/dev/null
+}
+freset() { rm -rf "$WORK/live-ledger"; : > "$FLOG"; }
+
+# --- the opt-in gate, in both directions -----------------------------------
+# Absent log is NOT an error and must not report as one. The opt-in gate is the
+# same gate that makes the store empty, so its first honest reading is the rate.
+rm -f "$FLOG"
+J="$(fharvest)"
+truthy "no findings log: reports opted_in false, not an error" '.opted_in == false' "$J"
+truthy "no findings log: in == 0"                              '.funnel.in == 0'    "$J"
+eq     "no findings log: still exits 0" "0" \
+       "$(PRIEST_LEDGER="$WORK/live-ledger" bash "$HARVEST" --from-findings --repo "$FREPO" --json >/dev/null 2>&1; printf '%s' $?)"
+
+freset
+frow "src/live.ts leaks a handle" "src/live.ts" "" "$FBASE" >> "$FLOG"
+J="$(fharvest)"
+truthy "findings log present: in == 1"      '.funnel.in == 1'     "$J"
+truthy "findings log present: stored == 1"  '.funnel.stored == 1' "$J"
+truthy "findings log present: funnel closes on a POSITIVE in" \
+       '.closes == true and .funnel.in > 0' "$J"
+truthy "live rows are pinned record-base"   '.pins["record-base"] == 1' "$J"
+truthy "live rows use NO drifting pin"      '.pins["branch-head"] == 0' "$J"
+truthy "source is labelled findings, not corpus" '.source == "findings"' "$J"
+
+# --- a torn final line is COUNTED, never dropped ---------------------------
+# `while read` returns non-zero on a final line with no trailing newline and
+# discards it. An unterminated last line is the NORMAL state of a log a Stop hook
+# is still writing, so the drop is the steady state, not an edge case — measured:
+# the torn line this reader exists to count was itself lost, and the funnel still
+# closed over the shrunken denominator.
+freset
+frow "src/live.ts first finding" "src/live.ts" "" "$FBASE" >> "$FLOG"
+printf '{"schema":1,"text":"torn' >> "$FLOG"        # NO trailing newline, on purpose
+J="$(fharvest)"
+truthy "torn final line is counted unreadable" '.funnel.unreadable_rows == 1' "$J"
+truthy "torn final line does not eat the good row" '.funnel.in == 1 and .funnel.stored == 1' "$J"
+
+# NEAR-MISS: a well-formed log must report ZERO unreadable rows. Without this the
+# assertion above passes just as happily on a reader that calls everything torn.
+freset
+frow "src/live.ts second finding" "src/live.ts" "" "$FBASE" >> "$FLOG"
+J="$(fharvest)"
+truthy "a clean log reports no unreadable rows" '.funnel.unreadable_rows == 0' "$J"
+
+# --- a base this clone cannot resolve is counted, never guessed around ------
+# `git rev-parse "<garbage>^{commit}"` is the call that made a published corpus
+# measurement unable to fail: for some inputs it succeeds and hands back a commit
+# that MOVES. So the base is validated as 40-hex AND resolved, and a miss is a
+# counted refusal rather than a fallback to whatever HEAD happens to be.
+freset
+frow "src/live.ts stale" "src/live.ts" "" "0000000000000000000000000000000000000000" >> "$FLOG"
+J="$(fharvest)"
+truthy "unresolvable base is counted stale"   '.funnel.stale_base == 1' "$J"
+truthy "unresolvable base stores nothing"     '.funnel.stored == 0'     "$J"
+truthy "unresolvable base does not fall back to HEAD" '.pins["record-base"] == 0' "$J"
+
+freset
+frow "src/live.ts fine" "src/live.ts" "" "$FBASE" >> "$FLOG"
+J="$(fharvest)"
+truthy "a resolvable base is NOT counted stale" '.funnel.stale_base == 0' "$J"
+
+# --- re-reading a live log is idempotent -----------------------------------
+# The corpus is read once by construction; this log is re-read forever. Identity
+# is content-addressed, so a re-read must collapse into `duplicate` rather than
+# into a second entry — and BOTH invariants must still close.
+freset
+frow "src/live.ts repeated" "src/live.ts" "" "$FBASE" >> "$FLOG"
+fharvest >/dev/null
+J="$(fharvest)"
+truthy "re-read stores nothing new"        '.funnel.stored == 0'    "$J"
+truthy "re-read counts the row duplicate"  '.funnel.duplicate == 1' "$J"
+truthy "re-read closes both invariants"    '.closes == true and .raw_closes == true' "$J"
+
+# --- a kind the run already derived survives the trip ----------------------
+freset
+frow "plan said X, diff did Y" "src/live.ts" "drift" "$FBASE" >> "$FLOG"
+fharvest >/dev/null
+truthy_all "a derived kind reaches the ledger with its consume_at routed" \
+  'map(select(.tags.kind == "drift" and (.tags.consume_at | length) > 0)) | length == 1' \
+  "$WORK/live-ledger/entries.jsonl"
+
+# NEAR-MISS: an EMPTY kind must stay null and unservable, not be invented.
+freset
+frow "src/live.ts untyped note" "src/live.ts" "" "$FBASE" >> "$FLOG"
+fharvest >/dev/null
+truthy_all "an undistilled row stays null-kind and unservable" \
+  'map(select(.tags.kind == null and (.tags.consume_at | length) == 0)) | length == 1' \
+  "$WORK/live-ledger/entries.jsonl"
+
+# --- resolved travels out of band ------------------------------------------
+freset
+frow "src/live.ts closed by the run" "src/live.ts" "" "$FBASE" true >> "$FLOG"
+J="$(fharvest)"
+truthy "resolved:true is a resolution"  '.funnel["already-resolved"] == 1' "$J"
+freset
+frow "src/live.ts still open" "src/live.ts" "" "$FBASE" false >> "$FLOG"
+J="$(fharvest)"
+truthy "resolved:false is not a resolution" '.funnel["already-resolved"] == 0' "$J"
+
+# --- the two modes are separate populations --------------------------------
+# One funnel over two populations with different refusal semantics is the
+# unstated-population defect the funnel exists to prevent.
+out="$(bash "$HARVEST" --from-corpus --from-findings 2>&1 || true)"
+case "$out" in *"separate populations"*) ok "both sources at once is refused" ;;
+  *) bad "both sources at once is refused" "got: $out" ;; esac
+out="$(bash "$HARVEST" 2>&1 || true)"
+case "$out" in *"is required"*) ok "no source at all is refused" ;;
+  *) bad "no source at all is refused" "got: $out" ;; esac
+out="$(bash "$HARVEST" --from-corpus --repo /tmp 2>&1 || true)"
+case "$out" in *"applies only to --from-findings"*) ok "--repo is refused on the corpus path" ;;
+  *) bad "--repo is refused on the corpus path" "got: $out" ;; esac
+
+# --- the writer and the reader agree on WHERE the log lives ----------------
+# Two copies of one path, in two repos, that must never drift: the adapter
+# declares it for the reader, hooks/lib/clone-scope.sh for the writer. A rename
+# on either side would make this command harvest nothing and report a clean
+# `opted_in: false` — a silence indistinguishable from nobody having opted in.
+ADAPTER_PATH="$(jq -r '.path' "$HERE/../adapters/crusher/findings-log.json" 2>/dev/null || true)"
+eq "the adapter declares the findings-log path" ".crusher/findings.jsonl" "${ADAPTER_PATH:-<none>}"
+CS="$HERE/../plugins/crusher/hooks/lib/clone-scope.sh"
+if [ -f "$CS" ]; then
+  WRITER_BASE="$(grep -oE '^CS_FINDINGS_BASENAME="[^"]+"' "$CS" | sed 's/.*="//;s/"//' || true)"
+  eq "the writer's basename matches the adapter's declared path" \
+     "$(basename "$ADAPTER_PATH")" "${WRITER_BASE:-<none>}"
+fi
+
 # ---------------------------------------------------------------------------
 # The suite checks the DOC's claim about the suite. LEDGER-PLAN.md states this
 # file's assertion count, and that number went stale twice in two review rounds

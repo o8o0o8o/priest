@@ -85,7 +85,24 @@ if [ -f "$SCRIPT_DIR/lib/clone-scope.sh" ]; then
   fi
 fi
 [ -n "$ledger" ] || ledger="$project_dir/.crusher/outcomes.jsonl"
-[ -f "$ledger" ] || exit 0   # not opted in → silent no-op
+
+# The findings side-ledger, resolved HERE beside its sibling because the gate
+# below needs it. Separate file, separate opt-in — see cs_findings_path. No
+# fallback path when the helper cannot resolve one: the outcome ledger falls back
+# to a per-tree path for backward compatibility with rows already written there,
+# and this file has no history to be compatible with.
+findings_log=""
+if command -v cs_findings_path >/dev/null 2>&1; then
+  findings_log="$(cs_findings_path "$project_dir" 2>/dev/null || true)"
+fi
+
+# EITHER opt-in is enough to keep going. This gate used to be the outcome ledger
+# alone, which silently made findings collection depend on consenting to outcome
+# collection — the coupling the two-file split exists to prevent. Opted into
+# neither ⇒ silent no-op, exactly as before.
+if [ ! -f "$ledger" ] && { [ -z "$findings_log" ] || [ ! -f "$findings_log" ]; }; then
+  exit 0
+fi
 
 # --- jq required (fail open) --------------------------------------------------
 command -v jq >/dev/null 2>&1 || exit 0
@@ -208,6 +225,173 @@ fi
 # started before the upgrade and completed after it from a current one — only the
 # marker can. Field-absence still identifies rows written by the OLD builder,
 # which predate the marker; the reader checks both.
+# --- Findings side-ledger (opt-in, separate consent) --------------------------
+# outcomes.jsonl records `followups: 6` and discards WHICH. A count nothing can
+# explain is the reason this exists: the run knows its own diff at Stop, so the
+# finding's text, its file and its base commit are all in hand here and nowhere
+# else. Anchoring them later from archived state is guesswork against a moved tree.
+#
+# SEPARATE FILE, SEPARATE OPT-IN. This carries reviewer prose, not tallies — see
+# the rationale on cs_findings_path. Absent file ⇒ silent no-op, exactly like the
+# outcome ledger's gate.
+#
+# ORDERED BEFORE THE OUTCOME ROW IS EVEN DERIVED, and that is a correctness
+# requirement rather than a preference. The derivation below ends in
+# `[ -n "$row" ] || exit 0`, so ANY state shape it cannot read — measured:
+# `effort`, `iteration`, `gates`, `quality` or `external` carrying the wrong type —
+# used to exit before this block and take every finding with it, silently, on a
+# clone that never asked for outcome collection at all. That is the same coupling
+# the two-file opt-in split exists to prevent, one layer deeper. The findings pass
+# reads three arrays the outcome pass does not need; neither may gate the other.
+#
+# The one sentinel still covers both, and it is stamped only after BOTH have had
+# their turn, so a failure in either replays this block and can append a finding
+# twice. That is the correct trade in this direction only: the consumer is
+# content-addressed (a finding's id is a hash of repo, anchor and text) and reports
+# a `duplicate` count, so a repeat collapses and is COUNTED. Withholding a finding
+# is unrecoverable; repeating one is arithmetic.
+#
+# Everything here is best-effort and must never change this hook's exit status.
+_ro_findings_failed=0
+if [ -n "$findings_log" ] && [ -f "$findings_log" ]; then
+  # ONE pass, materialised to a variable and status-checked. jq truncates
+  # mid-array on a type error — it emits what it already produced, then aborts —
+  # so a partial result must be detectable rather than silently short. Every
+  # concatenation is totalised with `tostring`; a numeric `phase` and a non-string
+  # `files[]` element are both observed in real state.
+  #
+  # TEXT IS TESTED BY LENGTH, NEVER BY `//` OR BARE TRUTHINESS. In jq only `false`
+  # and `null` are falsy, so `""` is TRUTHY: `.note // .finding` does NOT fall
+  # through when `.note` is the empty string, and the finding's real text is lost.
+  # Same reason `resolved` is tested for `true` or a NON-EMPTY string.
+  #
+  # `resolved` travels as its OWN field. It must never be smuggled into a field
+  # that also carries prose — a sentinel sharing a field with free text is
+  # indistinguishable from that text by construction.
+  # ONE PASS PER ARRAY, NOT ONE PASS FOR ALL THREE. jq aborts the whole program on
+  # a type error, so a single pass means one malformed array destroys the others:
+  # measured, `"gates":"open"` beside a perfectly well-formed `followups[]` emitted
+  # `Cannot index string with string "code_review"` and lost the healthy findings
+  # too. Draining each array separately is what the corpus reader already does, and
+  # for this reason. Each pass is materialised and status-checked; a failure is
+  # ISOLATED, so a broken array costs only itself. It is deliberately not COUNTED
+  # anywhere: this is a silent Stop hook with no channel to report a count on, and a
+  # counter nothing ever reads buys a claim rather than a guarantee. Isolation is the
+  # guarantee that is actually deliverable here; the reader publishes its own
+  # `unreadable_rows` over what does arrive.
+  #
+  # Every concatenation is totalised with `tostring`; a numeric `phase` and a
+  # non-string `files[]` element are both observed in real state. `join` is not the
+  # hazard people assume — it stringifies numbers happily and errors only on an
+  # object or array element, which is the shape that actually aborts a pass.
+  #
+  # TEXT IS TESTED BY LENGTH, NEVER BY `//` OR BARE TRUTHINESS. In jq only `false`
+  # and `null` are falsy, so `""` is TRUTHY: `.note // .finding` does NOT fall
+  # through when `.note` is the empty string, and the finding's real text is lost.
+  # Same reason `resolved` is tested for `true` or a NON-EMPTY string.
+  #
+  # `resolved` travels as its OWN field. It must never be smuggled into a field
+  # that also carries prose — a sentinel sharing a field with free text is
+  # indistinguishable from that text by construction.
+  _ro_prelude='
+    def s0: if . == null then "" else tostring end;
+    # `at` is the timestamp the FINDING carries where it has one, and empty
+    # otherwise — never silently backfilled from the hook clock, which would date a
+    # finding to when the run ended rather than to when it was raised. The hook
+    # clock is carried separately as `recorded_at`, so the two cannot be confused.
+    def row($arr; $label; $text; $kind; $loc; $res; $el):
+      { schema:1,
+        at:(if ($el|type) == "object" then ($el.at | s0) else "" end),
+        recorded_at:$now,
+        run_branch:$br, base:$base, plugin_version:$pv,
+        source_array:$arr, source_label:($label|s0), text:($text|s0),
+        kind:($kind|s0), loc:($loc|s0), resolved:$res, source_element:$el };
+    # A finding with no text cannot be anchored and cannot be read. Dropped by
+    # explicit length, at the end of every pass.
+    def keep: select((.text | length) > 0);
+  '
+  _ro_f_followups='
+    if (.followups | type) != "array" then empty
+    else .followups[]
+      | if type == "string" then row("followups"; ""; .; ""; ""; false; .)
+        elif type == "object" then
+          row("followups"; .source; (if (.note|s0|length) > 0 then .note else .finding end);
+              ""; .location; false; .)
+        else empty end
+      | keep end'
+  _ro_f_deferred='
+    if (.gates? | type) != "object" then empty
+    elif (.gates.code_review? | type) != "object" then empty
+    elif (.gates.code_review.deferred | type) != "array" then empty
+    else .gates.code_review.deferred[]
+      | if type == "string" then row("gates.code_review.deferred"; "deferred"; .; ""; ""; false; .)
+        elif type == "object" then
+          row("gates.code_review.deferred"; (if (.label|s0|length) > 0 then .label else "deferred" end);
+              (if (.note|s0|length) > 0 then .note else .finding end);
+              ""; .location;
+              ((.resolved == true) or ((.resolved|type) == "string" and (.resolved|length) > 0));
+              .)
+        else empty end
+      | keep end'
+  _ro_f_history='
+    if (.history | type) != "array" then empty
+    else .history[]
+      | select(type == "object")
+      | select(.result == "fail" or .result == "drift" or .result == "reopened")
+      | row("history";
+            ((.phase|s0) + ":" + (.result|s0));
+            .summary;
+            (if .result == "drift" then "drift"
+             elif ((.summary|s0) | test("weakly-satisfied")) then "test-gap"
+             else "" end);
+            ((.files // []) | if type == "array" then (map(s0) | join(" ")) else s0 end);
+            false; .)
+      | keep end'
+
+  _ro_findings=""
+  _ro_now="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")"
+  for _ro_filter in "$_ro_f_followups" "$_ro_f_deferred" "$_ro_f_history"; do
+    _ro_part="$(jq -c \
+      --arg br "$branch" --arg base "$base" --arg pv "$plugin_version" \
+      --arg now "$_ro_now" \
+      "$_ro_prelude $_ro_filter" "$state" 2>/dev/null)" || _ro_part=""
+    [ -n "$_ro_part" ] || continue
+    if [ -n "$_ro_findings" ]; then _ro_findings="$_ro_findings
+$_ro_part"; else _ro_findings="$_ro_part"; fi
+  done
+
+  if [ -n "$_ro_findings" ]; then
+    # Same redirection ORDER as the outcome append below: `2>/dev/null` before
+    # `>>`, so a failure to OPEN the log is suppressed rather than reported open.
+    # Leading newline only when the log does not already end in one — an append to
+    # a file whose last line is unterminated would otherwise splice two rows.
+    _ro_flead=""
+    if [ -s "$findings_log" ] && [ -n "$(tail -c 1 "$findings_log" 2>/dev/null)" ]; then
+      _ro_flead=$'\n'
+    fi
+    # A FAILED APPEND WITHHOLDS THE SENTINEL, exactly as the outcome append below
+    # does. Stamping it anyway makes this hook write-once over a write that never
+    # happened: measured on a read-only log, the append failed, the sentinel was
+    # stamped, and restoring write permission retried nothing — the finding was gone
+    # for good. `|| true` keeps the hook fail-open; the flag is what keeps the data
+    # recoverable.
+    #
+    # THE WITHHOLDING APPLIES ONLY WHEN FINDINGS ARE THE SOLE OPT-IN, and that limit
+    # is a decision rather than an oversight. With BOTH ledgers opted in, the outcome
+    # append owns the sentinel, and withholding it on a findings failure would make
+    # the OUTCOME row re-append on every turn-end for as long as the run stays `done`
+    # — the unbounded duplicate storm guard 3 exists to prevent, corrupting a second
+    # ledger to protect the first. So a persistently unwritable findings log costs
+    # that run's findings and leaves the outcome ledger intact: measured, three
+    # turn-ends against a read-only findings log leave exactly one outcome row.
+    if ! printf '%s%s\n' "$_ro_flead" "$_ro_findings" 2>/dev/null >> "$findings_log"; then
+      _ro_findings_failed=1
+    fi
+  fi
+fi
+
+
+# --- Derive the outcome row ---------------------------------------------------
 row="$(jq -c \
   --arg plugin_version "$plugin_version" \
   --argjson clock_dur "$clock_dur" \
@@ -353,6 +537,22 @@ row="$(jq -c \
 # A malformed/empty derivation must not corrupt the ledger — skip silently.
 [ -n "$row" ] || exit 0
 printf '%s' "$row" | jq empty 2>/dev/null || exit 0
+
+# Opted into findings but NOT outcomes: there is no outcome row to append, so the
+# rest of this hook has nothing to do. The sentinel is stamped anyway — it is what
+# makes this hook write-once per run, and leaving it unstamped would re-append
+# every finding on every subsequent turn-end for as long as the run stays `done`.
+# That is the unbounded duplicate storm guard 3 below exists to prevent, and the
+# findings log is subject to it just as much as the outcome ledger.
+if [ ! -f "$ledger" ]; then
+  # ...but only when the findings actually landed. See the withholding note above:
+  # an unstamped sentinel means the next turn-end retries while the run stays
+  # `done`, which is the whole recovery mechanism.
+  if [ "$_ro_findings_failed" -eq 0 ]; then
+    printf '%s' "$base" 2>/dev/null > "$sentinel" || true
+  fi
+  exit 0
+fi
 
 # --- Append + stamp the run-scoped sentinel -----------------------------------
 # Three guards, because the ledger is clone-wide and therefore multi-writer:

@@ -22,9 +22,10 @@ Read the two rules that set the order before the steps:
 | **2** | Backfill from the frozen corpus | 1 | `entries.jsonl` + `raw.jsonl` built from 423 findings; funnel counts published |
 | **3** | Health readings | 2 | ✅ **done** — `--health` reports anchor resolution, collisions, age; baseline recorded below |
 | **4** | Serving + feedback in one step | 1, 2, 3 | ✅ **done** (see below; the *tagged* half awaits distillation) — a serving prints ≤3 tagged, scoped entries and the withheld count; every serving is recordable as acted / not-useful / already-fixed. **Caller supplies the file list** — see spec §4.3 |
-| **5** | Propose `findings.jsonl` to the plugin | 1 | proposal opened on the plugin's own merits; **start in parallel with 2–4** |
-| **6** | Delivery beyond plan time | 4, 5 | a phase other than plan receives its tagged entries via `UserPromptSubmit` |
-| **7** | Correct the routing table from measurement | 4 + volume | not-useful rate reported per `(kind, phase)`; at least one cell changed or confirmed on evidence |
+| **4b** | **Distillation** — assign `kind` and `claim` | 2 | ⏳ **instrument built, corpus 11/147** — `bin/priest-distil`. The step this ladder did not have; see below |
+| **5** | **The continuous write side** (was: propose to the plugin) | 1 | ✅ **done, fork-local** — runs append their findings at `Stop`; `priest-harvest --from-findings` reads them. Premise changed: see below |
+| **6** | Delivery beyond plan time | 4, 4b, 5 | ⛔ **blocked on 4b, not on effort** — a phase other than plan receives its tagged entries via `UserPromptSubmit`. Serving 11 rows to a second delivery point is a channel with nothing to carry |
+| **7** | Correct the routing table from measurement | 4 + volume | ⛔ **blocked on volume** — not-useful rate reported per `(kind, phase)`; at least one cell changed or confirmed on evidence. **n=1 judgement today**; the R8 floor is 5 distinct entries per cell |
 
 ---
 
@@ -97,7 +98,7 @@ never silently dropped.
 
 ### Step 2 — measured (**done**, landed in v0.8.0 as `5455e0a`)
 
-`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 159 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
+`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 187 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
 
 | | |
 |---|---|
@@ -162,7 +163,7 @@ both directions. Reproduce with `priest-ledger --health` after
 | drifting anchors (`branch-head` pins) | **0** — the target, and it must stay 0 |
 | anchor collisions | **21 rows across 10 groups**, and **10 of 10** hold distinct notes |
 | pending distillation | **147/147 = 100%** |
-| servable (non-empty `consume_at`) | **8/147 = 5%** — `drift` ×6, `test-gap` ×2 |
+| servable (non-empty `consume_at`) | **8/147 = 5%** at the time this baseline was taken — `drift` ×6, `test-gap` ×2. Now **11/147**, the difference being distillation (Step 4b), not a second harvest |
 | phase normalisation | **47/147 = 31%** across **41** distinct `source_label` values |
 | suppressed · retired | 0 · 0 |
 
@@ -183,9 +184,11 @@ duplicate guard and `priest-harvest` reports it as `duplicate: 0`. The target of
 becomes meaningful only once distillation assigns `kind`.
 
 **`servable: 8/147` is the finding that matters**, and it is why Step 4 can be built and
-still serve almost nothing — see the note below.
+still serve almost nothing — see the note below. It is **11/147** as of this writing;
+read the current figure with `priest-distil --status` rather than from this line, which
+is a baseline and will keep going stale by design.
 
-### The step this plan does not have: distillation
+### Step 4b — distillation (the step this plan did not have)
 
 Step 2 stores every row `pending_distillation: true`. Step 4 can only serve a row whose
 `consume_at` is non-empty, and `consume_at` is derived from `tags.kind`. Nothing between
@@ -198,6 +201,25 @@ the prompt in full and has no step number here.
 
 That is not a missing exit criterion; it is a missing step, and it sits exactly where the
 value is.
+
+**The instrument now exists: `bin/priest-distil`.** It is the deterministic half of
+§4.1 — it hands out one raw record at a time (`--next`, `--show`) and records the
+judgement back (`--apply --kind --claim`, or `--refuse`). It does not judge; a model or a
+human does, which is why the step is a command rather than a batch job.
+
+`distil_hops` is 1 and stays 1, so `--apply` **refuses a row that already carries a
+judgement**. Re-distilling is how a claim drifts from the finding it came from, and the
+one-hop rule is the only thing standing between the two.
+
+**Exit:** distillation is *not* a step that finishes, so its criterion is a rate rather
+than a state — **servable ≥ 60% of live entries**, which is the point at which Step 6 has
+something to deliver and Step 7 can reach the R8 floor of 5 distinct entries in more than
+one `(kind, phase)` cell. **Today: 11/147 = 7%.** Read it with `priest-distil --status`.
+
+A refusal is a first-class outcome here and is counted, never dropped: a raw record that
+is not a claim about code (a status note, a question, a duplicate of the run's own
+summary) is suppressed with its evidence kept. A distillation pass that could only ever
+apply would report a clean rate over a population it had quietly filtered.
 
 ## Step 4 — Serving and feedback, together
 
@@ -252,22 +274,121 @@ review rather than the design:
 **Baseline: n=0.** The instrument exists and its feedback corpus is empty. Reported as
 n=0, never as 0%.
 
-## Step 5 — Propose `findings.jsonl` to the plugin
+## Step 5 — The continuous write side ✅
 
-The write side. Argued entirely on the plugin's own merits: its outcome ledger already
-records how many findings a run parked and discards which. Same `Stop` hook, same
-clone-wide path, same opt-in gate, same fail-open policy.
+**Done.** The step's *premise* changed before its content did, and the change is worth
+recording because it is the kind that silently strands a ladder rung forever.
 
-Long-lead, because it is a change to a sibling repo. **Start it alongside Steps 2–4** —
-the backfill gives the read side something to work against while this lands.
+### What changed, and why the original exit could never be met
 
-**Exit:** the proposal is opened. Acceptance is not ours to schedule.
+This was written as **"propose `findings.jsonl` to the plugin"**, exit **"the proposal is
+opened; acceptance is not ours to schedule"** — a long-lead change to a sibling repo,
+argued on that repo's own merits with priest unmentioned.
 
-### What Step 5 inherits from Step 2, and must not repeat
+**There is no longer a sibling to propose to.** `plugins/crusher/VENDORED` records it:
+`forked: true`, `vendored_from: "a sibling checkout, since renamed away"`, upstream
+deprecated at the commit it was forked from. The exit criterion was not *unmet*; it had
+become **unmeetable**, and a rung whose exit no input can satisfy reads exactly like a rung
+nobody got to. That is the failure mode to watch for on 6 and 7 below, which are blocked on
+inputs that *can* arrive.
+
+So the work is the same and the venue is ours: it is built **in the fork**, and the parts
+of the original argument that were about the plugin's own merits still hold, because we now
+own both halves.
+
+### The claim, unchanged
+
+`outcomes.jsonl` records `"followups": 6` — how many findings a run parked — and discards
+**which**. `crusher-stats` can report a count it cannot explain. Measured on the test
+fixture: the tally says **3**, the findings are **7**. The two numbers are not the same
+measurement and never were, because one array is not the only place a run parks a finding.
+
+### What was built
+
+**Writer** — `plugins/crusher/hooks/record-outcome.sh`, one append at the same `Stop`
+event, resolved clone-wide through `hooks/lib/clone-scope.sh` (`cs_findings_path`). Same
+fail-open policy, same write-once sentinel, no network. The row carries the finding's text,
+its `kind` where the run *derived* one, its file, and the base commit — all of which the run
+has at `Stop` and none of which needs a new field in `STATE.json`.
+
+**Reader** — `priest-harvest --from-findings [--repo <path>]`, the ongoing counterpart to
+`--from-corpus`. The two are refused together: one funnel over two populations with
+different refusal semantics is the unstated-population defect the funnel exists to prevent.
+
+Four properties are load-bearing rather than incidental, and each was a defect first.
+
+- **A second file, and therefore a second consent.** `outcomes.jsonl` holds tallies;
+  this holds reviewer prose about someone's code. Consenting to run counts must not
+  silently consent to that, so existence gates each file independently. The first version
+  got this wrong in the most invisible possible way — the outcome ledger's opt-in gate
+  `exit 0`s *above* where findings are written, so the whole feature was dead on any clone
+  without `outcomes.jsonl` and reported nothing at all. Folding the text into
+  `outcomes.jsonl` as an array would have been worse: it opts every existing user in
+  retroactively, without anyone choosing it.
+- **The pin is `record-base`, and it is the strongest of the four routes.** The run records
+  the commit it was actually based on, so nothing is inferred from a branch tip and a
+  timestamp. It is still validated as a resolvable 40-hex object before git interprets it —
+  `rev-parse "<garbage>^{commit}"` is the call that made a published Step 2 measurement
+  unable to fail. A base the clone can no longer resolve is counted `stale_base`, never
+  quietly replaced with `HEAD`.
+- **A torn final line is counted, not dropped.** A live log is written by a process that
+  can be killed between two bytes, so an unterminated last line is its *normal* steady
+  state rather than corruption. `while read` returns non-zero on such a line and
+  **discards** it — measured here: the torn line the reader exists to count was itself lost
+  and the funnel still closed, over a denominator that had silently shrunk by one.
+- **The findings write is not a passenger on the outcome write**, and it took three
+  separate fixes to actually mean that. The opt-in gate was shared (fixed first). Then the
+  outcome row's *derivation* still gated it — `[ -n "$row" ] || exit 0` sat above the
+  findings block, so any state shape the outcome pass could not read exited first and took
+  every finding with it: measured, `effort`, `iteration`, `gates`, `quality` or `external`
+  carrying the wrong type each lost the lot, on clones that never opted into outcome
+  collection at all. And a **failed** findings append still stamped the write-once
+  sentinel, so the next turn-end retried nothing — measured against a read-only log, the
+  finding was unrecoverable. Each of the three was silent, and the suite passed on all
+  three: the extraction was tested, the **ordering** was not.
+- **One jq pass per source array, not one for all three.** jq aborts the whole program on a
+  type error, so a single pass lets one malformed array destroy the others — measured,
+  `"gates":"open"` beside a perfectly well-formed `followups[]` emitted `Cannot index
+  string with string "code_review"` and lost the healthy findings too. The corpus reader
+  already drained each array separately for exactly this reason; the advice in this file's
+  own inherited-defects section says to materialise **each pass**, and only the totalising
+  half of it was followed the first time.
+- **Re-reading is idempotent.** The corpus is read once by construction; this log is
+  re-read forever, and the writer can legitimately append a finding twice when an outcome
+  append fails between the two. Identity is content-addressed, so a repeat collapses into
+  `duplicate` and is **counted**. Withholding a finding is unrecoverable; repeating one is
+  arithmetic.
+
+**Opt-in is the first honest reading, and it is deliberately not pre-answered.** The gate
+that makes this privacy-respecting is the same gate that makes it empty: a clone with no
+`findings.jsonl` harvests nothing and reports `opted_in: false` rather than an error.
+Nothing in priest creates that file — opting in is `: > .crusher/findings.jsonl`, typed by
+a human, which is the same rule that keeps `telemetry_endpoint` unset.
+
+**This ships no new hook and registers nothing.** It is one append inside a hook the
+plugin already runs on an event it already handles, and it never invokes any `priest-*`
+command — the write side must not become the trigger the dispatcher is forbidden to
+install. `tests/no-silent-invocation.test.sh` still holds that in both directions.
+
+Held by `tests/harvest.test.sh` (reader) and
+`plugins/crusher/tests/record-outcome.test.sh` (writer), each shape with its near-miss,
+and mutation-verified in ten places — including the pair that only shows when **both**
+guards are removed together, because per-array isolation and the type guards each cover
+the malformed-array case alone. One of those near-misses was itself wrong and is
+worth keeping as a warning: a `files[]` fixture using a **number** asserts nothing, because
+`join` stringifies numbers happily — dropping the totalisation still passed it. Only an
+**object** element reproduces the mid-array abort. The measurement note at the end of this
+file said so already; the test was written anyway.
+
+**Exit:** met. A run's findings reach the ledger without a human transcribing them.
+
+### What Step 5 inherited from Step 2, and had to not repeat
 
 Step 2 read a **frozen** corpus. Step 5 reads **live** state, so three defects Step 2 could
-park become reachable there. Written down now because the reasoning was expensive and will
-not survive in anyone's head.
+park became reachable there. Written down before the work because the reasoning was
+expensive and would not have survived in anyone's head; **all three are now handled at the
+point they arise, and each has a test that fails when the handling is removed.** Kept in
+full, because the next reader of live foreign data inherits them again.
 
 **1. `jq`'s truth table is not the one you expect, and this cost three defects.** Only
 `false` and `null` are falsy — `""` and `0` are **truthy**. So:
@@ -277,7 +398,9 @@ if .resolved then …        # "" is RESOLVED. Almost never what you meant.
 .note // .finding          # does NOT fall through when .note is ""
 ```
 
-That second one is **parked, not fixed**, in `bin/priest-harvest`. It is unreachable there
+That second one was **parked, not fixed**, in `bin/priest-harvest`, and the live writer is
+where it had to be fixed — it tests `(.note|length) > 0` explicitly and falls through to
+`.finding` only then. It is unreachable there
 only because the corpus is frozen and verified to hold **0** elements carrying both keys — an
 argument that evaporates the moment a reader is live. An element with `note: ""` and a
 populated `finding` yields empty text, is counted `no-text`, and the content is lost **from
@@ -336,18 +459,42 @@ near-miss that matters for `--promote`: a claim recurring inside **one** repo ke
 clusters but is not a candidate, because a path-anchored repo-local finding is already
 where it belongs.
 
-## Step 6 — Delivery beyond plan time
+## Step 6 — Delivery beyond plan time ⛔ blocked on 4b
 
 Until this exists, plan is the only reachable moment and the routing table's `when` does
-no work. Follow `inject-history-reminder.sh`: opt-in, settings-gated, off by default,
-stdout injected into context.
+no work. Follow `inject-history-reminder.sh` — which is in the fork, so this is now a
+local change like Step 5: opt-in, settings-gated, off by default, stdout injected into
+context.
+
+**Blocked on distillation, not on effort.** A second delivery point is a channel, and
+today there is almost nothing to put through it: 11 servable rows of 147, whose
+`consume_at` sets are dominated by `plan` — the moment that is *already* reachable. Built
+now, it would deliver approximately zero entries at approximately every phase, and the
+first thing anyone measured about it would be a not-useful rate over n≈0. Step 4b's exit
+rate is what unblocks it.
 
 **Exit:** a non-plan phase receives its tagged entries, and the opt-in default is off.
 
-## Step 7 — Correct the routing table
+## Step 7 — Correct the routing table ⛔ blocked on volume
 
 The table is a first cut. Nothing in the research says a test-gap is best surfaced at
 plan rather than verify. The not-useful rate per `(kind, phase)` cell is what corrects it.
+
+**The instrument is built and its corpus is n=1.** `priest-ledger --metric` reports the
+per-cell breakdown today, and today it reports one judgement in one cell (`drift / plan`),
+suppressed under the **R8 floor of 5 distinct entries**. There is no code to write here.
+
+**This is the one step no amount of work closes**, and that is worth stating plainly rather
+than leaving as an absence: judgements arrive only from real servings that a human actually
+read and marked. Manufacturing feedback rows to reach the floor would corrupt the single
+corpus the metric reads, which is a strictly worse outcome than an honest n=1 — and the
+floor exists precisely because five judgements of one finding is n=1 of information wearing
+n=5.
+
+Note also that this sits one judgement away from the fourth stop condition below. It is not
+tripped — something *was* judged — but "1 row, no rate reportable" and "nothing was ever
+judged" are close enough that the distinction should be re-read, not assumed, the next time
+anyone looks.
 
 **Exit:** the breakdown is reported, and at least one cell is changed or explicitly
 confirmed against evidence. A table never revisited has become folklore.
@@ -372,4 +519,10 @@ Stop and reconsider rather than pressing on if any of these appear:
 - Step 4's not-useful rate exceeds 25% once there are enough judged items to mean
   anything — that is the retire threshold, and it applies to us too.
 - Step 7 cannot be run because nothing was ever judged. An unjudged store is not a
-  measured one.
+  measured one. **Nearest to firing**: one judgement exists, so it is technically not
+  tripped — re-read it rather than assuming, and see Step 7.
+- **The findings log's opt-in rate stays at zero.** Step 5 built the write side; a write
+  side nobody opts into collects nothing, and the failure is silent by design because an
+  absent log is not an error. It is the same shape as the 423 parked followups with 0
+  reads, one layer further out, and the same thing fixes it: somebody has to take an
+  action. Check with `priest-harvest --from-findings`.

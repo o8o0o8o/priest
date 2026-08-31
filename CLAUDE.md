@@ -86,10 +86,34 @@ turning into invisibility:
   thing owes is the decision that is expensive to get wrong.
 - [`docs/LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) (the build order and exit
   criteria) and [`docs/LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) (paths, formats,
-  algorithms, failure policy) — the findings ledger. Steps 0–4 are done and
+  algorithms, failure policy) — the findings ledger. Steps 0–5 are done and
   marked; `bin/priest-harvest` harvests, `bin/priest-distil` classifies and
   `bin/priest-ledger` reads, serves and records feedback. Read the PLAN for
-  *what is next*, the SPEC only when building it. **The store has a delete path
+  *what is next*, the SPEC only when building it.
+
+  **The two remaining steps are blocked on inputs, not on effort, and the PLAN
+  now says which.** Step 6 (delivery beyond plan time) waits on distillation —
+  11 servable rows of 147 is a channel with nothing to carry; Step 7 (correcting
+  the routing table) waits on judged servings, and at n=1 no cell reaches the R8
+  floor of 5. Manufacturing rows to clear either would corrupt the one corpus
+  that measures it. **Step 5's premise changed rather than its content**: it was
+  "propose `findings.jsonl` to the plugin", and there is no longer a sibling to
+  propose to (`VENDORED`: forked, upstream deprecated, sibling renamed away), so
+  the same write side was built in the fork. A rung whose exit no input can
+  satisfy reads exactly like a rung nobody got to, which is why that is recorded
+  rather than quietly re-scoped.
+
+  **Findings now reach the ledger continuously, not only from the frozen
+  corpus.** The plugin's `Stop` hook appends each run's parked findings to
+  `.crusher/findings.jsonl` and `priest-harvest --from-findings` reads them —
+  because `outcomes.jsonl` records `followups: 6` and discards *which*, so
+  `crusher-stats` could report a count it could not explain. It is a **second
+  file with a second opt-in**: tallies and reviewer prose are not the same
+  disclosure, and consenting to one must not silently consent to the other.
+  Absent log ⇒ `opted_in: false`, never an error, and nothing in priest creates
+  it — the same rule that keeps `telemetry_endpoint` unset. It ships **no new
+  hook and registers nothing**: one append inside an event the plugin already
+  handles, invoking no `priest-*` command. **The store has a delete path
   and it is exercised, not declared** — `--supersede` writes `superseded_by`
   together with `retired_reason`, and the serve cascade withholds on any
   retirement rather than on one named value; a store with an add path and no

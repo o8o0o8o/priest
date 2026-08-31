@@ -67,6 +67,7 @@
 # The basename of the cross-run outcome ledger, relative to a `.crusher/` root.
 # Named once so the writer, the reader and the tests cannot disagree on it.
 CS_LEDGER_BASENAME="outcomes.jsonl"
+CS_FINDINGS_BASENAME="findings.jsonl"
 
 # _cs_git <start_dir> <git args...>
 #   Run git inside <start_dir>, swallowing all diagnostics. Echoes nothing on any
@@ -206,6 +207,31 @@ cs_ledger_path() {
   main="$(cs_main_worktree "${1:-$PWD}")"
   [ -n "$main" ] || return 0
   printf '%s/.crusher/%s\n' "$main" "$CS_LEDGER_BASENAME"
+}
+
+# cs_findings_path [start_dir]
+#   Echoes the ONE canonical cross-run FINDINGS path for this clone:
+#   <main worktree>/.crusher/findings.jsonl. Echoes nothing when the main worktree
+#   is unresolvable. Same clone-wide rationale as cs_ledger_path — a findings log
+#   resolved per worktree fragments into one file per branch folder, which is the
+#   exact defect that file's header records.
+#
+#   A SECOND FILE, AND A SECOND OPT-IN, DELIBERATELY. outcomes.jsonl records
+#   COUNTS ("followups: 6"); this records the findings' TEXT. That text is reviewer
+#   prose about someone's code — categorically more identified than a tally — so
+#   consenting to run counts must not silently consent to it. Existence is the
+#   opt-in signal for both, and keeping them separate files is what keeps the two
+#   consents separate. Merging the finding text into outcomes.jsonl as an array
+#   would opt every existing outcomes user in retroactively, without anyone
+#   choosing it.
+#
+#   As with cs_ledger_path this returns the path whether or not the file exists;
+#   existence is the caller's gate.
+cs_findings_path() {
+  local main
+  main="$(cs_main_worktree "${1:-$PWD}")"
+  [ -n "$main" ] || return 0
+  printf '%s/.crusher/%s\n' "$main" "$CS_FINDINGS_BASENAME"
 }
 
 # cs_worktree_paths [start_dir]
