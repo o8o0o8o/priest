@@ -87,13 +87,48 @@ esac
 # same task text within the same second collides, and the collision is refused.
 # That refusal is the assertion; it is not a usability wart to be smoothed over,
 # because the alternative is a lost record.
-DIR="$(D --path "$ID")"
-touch "$DIR/.marker"
+# THE CLOCK IS PINNED FOR THIS CASE, and it has to be. The id is
+# `<slug>-<UTC second>`, so two --open calls collide only when both land inside the
+# same wall-clock second. Under a full suite run they routinely do not, which made
+# this case FLAKY rather than wrong — observed pass/fail/fail across three
+# consecutive `bash tests/run-all.sh` runs, and it is what blocked a release, since
+# priest-release refuses to tag a tree whose suite fails.
+#
+# A stub `date` earlier on PATH makes the collision certain. Test-only on purpose:
+# a production clock seam would be a new public surface added for one assertion,
+# and this needs none. The stub answers ONLY the two UTC forms priest-dispatch
+# asks for and delegates everything else to the real `date`, so it cannot silently
+# change behaviour it was not written to pin.
+STUBBIN="$TMP/stubbin"; mkdir -p "$STUBBIN"
+cat > "$STUBBIN/date" <<'STUBDATE'
+#!/bin/sh
+case "$*" in
+  "-u +%Y%m%dT%H%M%SZ")     echo "20260831T121212Z" ;;
+  "-u +%Y-%m-%dT%H:%M:%SZ") echo "2026-08-31T12:12:12Z" ;;
+  *) exec /bin/date "$@" ;;
+esac
+STUBDATE
+chmod +x "$STUBBIN/date"
+pinned() { PATH="$STUBBIN:$PATH" D "$@"; }
+
+# A task of its own, so the refusal cannot disturb $ID/$REC — which later cases
+# assert are untouched, including that no refusal advanced the phase.
+CTASK="a task opened twice inside one second"
+CID="$(pinned --open "$CTASK" 2>/dev/null)"
+check "the pinned dispatch opened" "$([ -n "$CID" ] && echo yes)" "yes"
+CDIR="$(D --path "$CID")"
+touch "$CDIR/.marker"
 check "re-opening a colliding dispatch is refused" \
-  "$(D --open "$TASK" >/dev/null 2>&1; echo $?)" "1"
+  "$(pinned --open "$CTASK" >/dev/null 2>&1; echo $?)" "1"
 check "the first dispatch directory survives the refusal untouched" \
-  "$([ -f "$DIR/.marker" ] && echo yes)" "yes"
+  "$([ -f "$CDIR/.marker" ] && echo yes)" "yes"
 check "and its record still validates" \
+  "$(D --validate "$CDIR/dispatch.json" >/dev/null 2>&1 && echo yes)" "yes"
+
+# And the original dispatch is still intact — the refusal above touched nothing
+# belonging to it. Asserted separately because the case above now uses its own id,
+# so this is no longer implied by it.
+check "the unrelated first dispatch still validates" \
   "$(D --validate "$REC" >/dev/null 2>&1 && echo yes)" "yes"
 
 # An id naming a path is a traversal in a command that creates directories.

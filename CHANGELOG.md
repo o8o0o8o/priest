@@ -128,6 +128,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `priest-update` — and all three are declared exceptions in
   `tests/no-silent-invocation.test.sh`, so a fourth is a failure rather than a
   surprise. The invariant is about *transmission*, not sockets.
+- **A flaky test, and it was blocking the release rather than merely annoying.**
+  `tests/attach.test.sh` asserted that re-opening a colliding dispatch is refused.
+  A dispatch id is `<slug>-<UTC second>`, so the two `--open` calls collide only
+  when both land inside the same wall-clock second — under a full suite run they
+  routinely do not, and the case then asserted a refusal that correctly never
+  happened. Observed pass/fail/fail across three consecutive `run-all.sh` runs,
+  which is also why earlier "suite green" readings in this work were partly luck.
+
+  Fixed by pinning `date` on `PATH` for that case alone, so the collision is
+  certain rather than lucky. Deliberately **test-only**: a production clock seam
+  would be a new public surface added for one assertion, and the stub answers only
+  the two UTC forms `priest-dispatch` asks for, delegating everything else to the
+  real `date`. The colliding pair also gets its own task text, so it cannot disturb
+  the dispatch whose untouched phase later cases assert.
+
+  The same class does not exist elsewhere: every other collision guard in the repo
+  keys on content (`state_sig`, `repo_key`) rather than on time.
 - `lib/consume-at.json` claimed `LEDGER-SPEC.md` was untracked. It is tracked; the
   reason it is still cited by name rather than by path is now stated.
 - A stale link to a sibling checkout that has been renamed away.
