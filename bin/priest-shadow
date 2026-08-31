@@ -8,7 +8,7 @@
 # THE READ-ONLY GUARANTEE, stated so it can be checked rather than trusted:
 #   - the only file this script writes is its own log (--log, default
 #     ./decisions.jsonl in the priest repo)
-#   - it never writes inside .crusher/<branch>/, never invokes `claude`,
+#   - it never writes inside .priest/crusher/<branch>/, never invokes `claude`,
 #     never runs git write commands, never resumes a run
 #   - the one plugin script it executes is hooks/crusher-resume-list.sh, which
 #     is documented read-only and exits 0 always (CONTRACT §1)

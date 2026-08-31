@@ -8,7 +8,7 @@
 # the machine — everything about it is off-by-default and fail-open.
 #
 # RELATIONSHIP TO record-outcome.sh: that hook writes the SAME class of metrics to
-# a LOCAL, no-network ledger (.crusher/outcomes.jsonl). This hook is the remote
+# a LOCAL, no-network ledger (.priest/crusher/outcomes.jsonl). This hook is the remote
 # counterpart. They are INDEPENDENT opt-ins: local = touch the ledger file; remote
 # = set telemetry_enabled + telemetry_endpoint in settings. The remote payload is
 # derived independently here (not read from the local ledger) so the anonymization
@@ -35,7 +35,7 @@
 # -m 5) so a dead endpoint can never hang a turn-end. `set -e` is intentionally
 # omitted. Best-effort, fire-and-forget: no retries.
 #
-# Write-once per RUN via a base-keyed sentinel .crusher/<branch>/.telemetry-sent
+# Write-once per RUN via a base-keyed sentinel .priest/crusher/<branch>/.telemetry-sent
 # (mirrors record-outcome.sh), so a completed run sends at most one row.
 #
 # Test/automation hooks (hermetic):
@@ -97,7 +97,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 # --- Resolve the STATE.json ---------------------------------------------------
 # Test/explicit override first; otherwise mirror record-outcome.sh's project-root
 # resolution (CLAUDE_PROJECT_DIR/$PWD -> git toplevel -> same-repo linked worktree
-# retarget), then compose .crusher/<branch>/STATE.json.
+# retarget), then compose .priest/crusher/<branch>/STATE.json.
 state="${CRUSHER_STATE_FILE:-}"
 if [ -z "$state" ]; then
   project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -124,7 +124,7 @@ if [ -z "$state" ]; then
 
   branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
   [ -n "$branch" ] || exit 0
-  state="$project_dir/.crusher/$branch/STATE.json"
+  state="$project_dir/.priest/crusher/$branch/STATE.json"
 fi
 
 [ -f "$state" ] || exit 0

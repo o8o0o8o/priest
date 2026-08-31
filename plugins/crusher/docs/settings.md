@@ -154,7 +154,7 @@ Both modes run the same skill on the same diff and record the same `gates.code_r
 
 **On the `true` path only**, round 1 reviews the full working-tree diff and every later round only the **delta** since the previous round's recorded boundary (`rounds[n-1].diff_sha`). That is what keeps the cost near half of a full re-review rather than doubling it. `false` reviews the full diff every round.
 
-The agent's prompt forbids edits and forbids writing anything under `.crusher/` — it reports, the orchestrator fixes. A failed spawn or a malformed report falls back to the inline call after one retry, so the setting can never deadlock a run.
+The agent's prompt forbids edits and forbids writing anything under `.priest/crusher/` — it reports, the orchestrator fixes. A failed spawn or a malformed report falls back to the inline call after one retry, so the setting can never deadlock a run.
 
 **On `shadow_review`.** When `true`, one fresh-context agent re-reviews the diff once per run, right after Phase 4 goes clean, by invoking the `crusher-code-review` skill — never a hand-rolled prompt. It sets no gate, reopens no round, and blocks nothing. It records what the self-review missed into `state.shadow_review.missed[]`, each entry graded by Phase 4's own Step-A test, so you can tell a missed AC breach from a missed README nit.
 
@@ -220,4 +220,4 @@ Full behavior: [Optional features → Worktree space control](optional-features.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `history_reminder_enabled` | `false` | Opt-in `UserPromptSubmit` hook that tells non-bundled tools an `.crusher/<branch>/` history folder exists for the current branch. Wired in every install but OFF by default. Emits nothing outside crusher branches. |
+| `history_reminder_enabled` | `false` | Opt-in `UserPromptSubmit` hook that tells non-bundled tools an `.priest/crusher/<branch>/` history folder exists for the current branch. Wired in every install but OFF by default. Emits nothing outside crusher branches. |

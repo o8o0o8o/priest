@@ -26,7 +26,7 @@ Headless `claude -p` is **single-turn and exits**. It is not a daemon. Anything 
 ```bash
 while :; do
   claude -p "$MSG" --output-format stream-json --permission-mode acceptEdits
-  S=".crusher/$BRANCH/STATE.json"
+  S=".priest/crusher/$BRANCH/STATE.json"
   phase=$(jq -r .phase "$S")
   ena=$(jq -r .expected_next_action "$S")
 

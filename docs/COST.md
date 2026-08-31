@@ -101,7 +101,7 @@ printing a mean:
 Snapshot of `bin/priest-estimator --repo <clone>`, taken 2026-08-25 over 8 runs.
 **Re-run it rather than trusting this block** — the population moves every time a run
 lands, so a pasted reading goes stale by design. Full capture:
-`.crusher/fix/cost-md-ranked-followups/artifacts/estimator-snapshot.txt`.
+`.priest/crusher/fix/cost-md-ranked-followups/artifacts/estimator-snapshot.txt`.
 
 ```
 ── output tokens — 3 of 8 runs carry both an estimate and an actual

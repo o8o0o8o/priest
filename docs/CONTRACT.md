@@ -28,14 +28,14 @@ bin/priest-contract-drift          # exits 3 when the pin is stale
 
 When the pin is stale, re-verify the field claims below against the plugin **before** trusting them. CLAUDE.md's rule stands: when the plugin and this document disagree, the plugin wins and this document is stale.
 
-> **Rule 0 — the plugin does not know `priest` exists.** No change to `crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
+> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `crusher` is vendored at `plugins/crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. What it may never require is a **dispatched** run: `/crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
 
 ---
 
 ## 1. Where a run lives
 
 ```
-<worktree>/.crusher/<branch>/
+<worktree>/.priest/crusher/<branch>/
   STATE.json          # machine-readable run state — the interface
   PLAN.md             # the approved contract: task breakdown + Acceptance Criteria table
   CONTEXT.md          # the task's gathered context
@@ -47,7 +47,19 @@ When the pin is stale, re-verify the field claims below against the plugin **bef
   .stall-block-count  # Stop-hook block counter
 ```
 
-`<branch>` keeps its slashes literally: branch `fix/auth-bug` → `.crusher/fix/auth-bug/`. It must match `git branch --show-current` verbatim, because the hooks resolve state from it.
+`<branch>` keeps its slashes literally: branch `fix/auth-bug` → `.priest/crusher/fix/auth-bug/`. It must match `git branch --show-current` verbatim, because the hooks resolve state from it.
+
+**The root moved, and the legacy one is still readable.** Runs used to live at
+`<worktree>/.crusher/<branch>/`; they live under `.priest/crusher/` now, because
+`crusher` is part of `priest` and is never distributed alone — one gitignored
+directory holds both halves' state instead of two kept in sync. The root is named
+in exactly two places, one per side: `crusher_run_root` in
+`plugins/crusher/hooks/lib/run-root.sh` and `priest_run_root` /
+`priest_state_path` in `lib/priest-lib.sh`. Both prefer `.priest/crusher/` and
+fall back to `.crusher/` **only when a clone has the old directory and not the
+new one** — that is for runs already on disk at the moment of the move, not a
+supported second layout. Nothing migrates a run automatically; a run in flight
+finishes where it started.
 
 ### `.run-clock.json` — the sidecar's own field shape
 
@@ -68,7 +80,7 @@ Runs live in **per-branch git worktrees**. One clone can hold many in flight sim
 The clone-wide terminal ledger is separate:
 
 ```
-<clone>/.crusher/outcomes.jsonl   # append-only, one row per run that reached phase: "done"
+<clone>/.priest/crusher/outcomes.jsonl   # append-only, one row per run that reached phase: "done"
 ```
 
 It is **opt-in** — `hooks/record-outcome.sh` is a silent no-op unless the file already exists (`touch` to enable; `record-outcome.sh:88`). Multi-writer, lock-protected. It fires only at `phase: "done"`. Rows carry the run's terminal shape across 36 fields: `terminal_state`, `tier`/`tier_initial`, `fix_iterations`, `review_iterations`, `gate_b`, `defects_early`/`defects_late`, `first_pass_ac`, `flaky`, `test_integrity_fail`, `diff_loc`, `merge_gate_required`/`_acked`, `external_status`, `plugin_version`, est/act token+duration pairs.
@@ -410,7 +422,7 @@ because this is the document that owns the interface.
 | # | What `priest` needs | This plugin's answer |
 |---|---|---|
 | 1 | **Invoke** — how to start the workflow | invoke the `crusher` skill with the task description |
-| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/crusher-resume-list.sh --json` |
+| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.priest/crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/crusher-resume-list.sh --json` |
 | 3 | **Detect a yield** — how to tell it stopped, and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `awaiting-agent` \| `null`. See §1 for what separates `awaiting-agent` from `auto-continue` |
 | 4 | **Classify** — map a stop to a surface class and a route | `lib/classify.jq` |
 | 5 | **Record** — where a decision made in a human's place is surfaced back | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |
@@ -418,7 +430,7 @@ because this is the document that owns the interface.
 **Rows 1 and 2 are not read from anywhere — they are prose here, as they were prose
 before.** Collapsing the adapter layer neither created that problem nor fixed it; it
 removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the hook
-script named in row 2, sixteen commands spell the row-2 path out as a literal,
+script named in row 2, ten commands still spell the row-2 path out as a literal (down from sixteen, now that `priest_state_path` exists),
 and `tests/plugin-knowledge.test.sh` holds that set as a ratchet so it cannot grow
 without someone declaring it.
 

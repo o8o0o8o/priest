@@ -2,7 +2,7 @@
 
 **An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end.
 
-It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in five `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in sixteen commands, and [`tests/plugin-knowledge.test.sh`](tests/plugin-knowledge.test.sh) holds that set as a ratchet so it cannot grow quietly. See [`docs/VISION.md`](docs/VISION.md) V3a.
+It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in five `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in ten commands, and [`tests/plugin-knowledge.test.sh`](tests/plugin-knowledge.test.sh) holds that set as a ratchet so it cannot grow quietly. See [`docs/VISION.md`](docs/VISION.md) V3a.
 
 **Where it is going:** `priest` **owns the task**, dispatches more than one kind of it (code review only, docs, refactor), and starts a run knowing what earlier runs found out. [`docs/VISION.md`](docs/VISION.md) is the one document that speaks about the future, and every statement in it carries a status — `built` / `decided, unbuilt` / `blocked` / `open` — so nothing there can be mistaken for something that works. What is described below is what works.
 
@@ -83,7 +83,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 - **escalate** — a human is blocked-on now. Notify, keep the run warm, wait.
 - **park** — stop this run, block nobody, leave it in the resume list.
 
-It is **optional**: `/crusher` works exactly as it does today with no dispatcher attached. `priest` is a caller, not a dependency. Nothing in `crusher-plugin` may be made to require it.
+It is **optional at the moment of use**: `/crusher` typed directly works exactly as it does with a dispatcher attached, and `priest` is a caller rather than a driver. The two do *ship* together — the fork is vendored at `plugins/crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `crusher-plugin` may be made to require a **dispatched** run.
 
 ## What it is not
 

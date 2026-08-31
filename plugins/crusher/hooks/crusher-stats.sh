@@ -5,9 +5,9 @@
 # that answers: what is crusher's completion rate, and where do runs stall?
 #
 # It reads two sources and merges them:
-#   1. .crusher/outcomes.jsonl  — the append-only archive of COMPLETED runs
+#   1. .priest/crusher/outcomes.jsonl  — the append-only archive of COMPLETED runs
 #      (written by the record-outcome.sh Stop hook; survives folder pruning).
-#   2. every live .crusher/*/STATE.json on disk — so in-flight and stalled runs
+#   2. every live .priest/crusher/*/STATE.json on disk — so in-flight and stalled runs
 #      (which never reach the archive) are still counted, and a just-completed
 #      run that predates opt-in is picked up.
 #
@@ -137,14 +137,14 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 
-# Resolve the project root that owns .crusher/.
+# Resolve the project root that owns .priest/crusher/.
 project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
 project_dir="$(cd "$project_dir_base" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)"
 [ -n "$project_dir" ] || project_dir="$project_dir_base"
 
-AT="$project_dir/.crusher"
+AT="$project_dir/.priest/crusher"
 
-# --- Clone-wide resolution (ledger + every worktree's .crusher root) --------
+# --- Clone-wide resolution (ledger + every worktree's .priest/crusher root) --------
 # crusher isolates each run in its own linked worktree, so BOTH halves of this
 # reader have to look clone-wide or they see almost nothing:
 #   * the ledger is written to the MAIN working tree (hooks/lib/clone-scope.sh),
@@ -169,9 +169,9 @@ fi
 [ -n "$ledger" ] || ledger="$AT/outcomes.jsonl"
 [ -n "$scan_roots" ] || scan_roots="$AT"
 
-# Nothing to report only when there is NO ledger AND no .crusher root that actually
+# Nothing to report only when there is NO ledger AND no .priest/crusher root that actually
 # EXISTS anywhere in the clone. Keying this on `$AT` alone was wrong once the other
-# two are clone-wide: invoked from a worktree with no .crusher/ of its own, it would
+# two are clone-wide: invoked from a worktree with no .priest/crusher/ of its own, it would
 # bail while a populated ledger and other worktrees' runs sat right there.
 #
 # Test each root for existence rather than testing `$scan_roots` for emptiness: the
@@ -185,7 +185,7 @@ done <<EOF
 $scan_roots
 EOF
 if [ ! -f "$ledger" ] && [ "$_any_root" -eq 0 ]; then
-  echo "crusher-stats: no .crusher/ directory in this clone — nothing to report."
+  echo "crusher-stats: no .priest/crusher/ directory in this clone — nothing to report."
   exit 0
 fi
 
@@ -406,11 +406,11 @@ while IFS= read -r sf; do
   # completed run, so it is COUNTED and named rather than vanishing — the same promise
   # skipped_live makes for unreadable and underivable files.
   if [ -n "$br" ]; then
-    _rel="${sf##*/.crusher/}"; _pb="${_rel%/STATE.json}"
+    _rel="${sf##*/.priest/crusher/}"; _pb="${_rel%/STATE.json}"
     # Compare by FILE IDENTITY, not by string. A byte compare of a git ref name against a
     # path component is wrong on a case-insensitive filesystem — macOS APFS by default, and
     # Windows. Measured: `git checkout -b Feat/b` reports `Feat/b`, but `mkdir -p
-    # .crusher/Feat/b` beside an existing `.crusher/feat/` yields `feat/b` on disk, so
+    # .priest/crusher/Feat/b` beside an existing `.priest/crusher/feat/` yields `feat/b` on disk, so
     # `find` hands back `feat/b/STATE.json` while `.branch` says `Feat/b`. The string
     # compare then failed and DROPPED a completed run — a regression against base, which
     # counted it — while also misreporting it as unreadable. `-ef` compares device+inode, so
@@ -421,8 +421,8 @@ while IFS= read -r sf; do
     if [ "$_pb" = "$br" ]; then
       _match=1
     else
-      _root_pfx="${sf%"/.crusher/$_rel"}"
-      _expect="$_root_pfx/.crusher/$br/STATE.json"
+      _root_pfx="${sf%"/.priest/crusher/$_rel"}"
+      _expect="$_root_pfx/.priest/crusher/$br/STATE.json"
       [ -e "$_expect" ] && [ "$sf" -ef "$_expect" ] && _match=1
     fi
     if [ "$_match" -eq 0 ]; then

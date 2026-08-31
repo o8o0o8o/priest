@@ -391,7 +391,7 @@ bucket in state).
 |---|---|
 | **AP1** | Out of band. Never inside `/priest`, never with a run in flight. |
 | **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. A prompt/hook change that regresses the verifier is not an improvement. |
-| **AP3** | The plugin must still work with `priest` deleted. No behaviour may come to depend on a dispatcher reading a field. |
+| **AP3** | The plugin must still work when a human invokes `/crusher` **directly**, with no `/priest` in the loop. The two are distributed together, so calling an installed `priest-*` command is allowed; requiring a *dispatched* run is not, and no behaviour may come to depend on a dispatcher reading a field. |
 | **AP4** | One suggestion, one change, one approval. No batching an approved fix with an unapproved one. |
 | **AP5** | Prune, don't only append. Accumulated prompt patches become scar tissue that degrades the thing they were meant to improve — the plugin's `SKILL.md` is already 100k+. A change that only adds text needs a reason why nothing can come out. |
 

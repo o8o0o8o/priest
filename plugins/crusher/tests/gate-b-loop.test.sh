@@ -1542,9 +1542,9 @@ expect "step0: ...and the widened sweep trips on the retired phrasing" \
 expect "step0: ...and the diff bytes are written at SPAWN time" \
   "$(printf '%s' "$S0" | grep -c 'artifacts/review-<n>.diff` at \*\*spawn\*\* time' | tr -d ' ')"  "1"
 # The three bookkeeping clauses. Each closes a hole the edit-prohibition cannot reach,
-# because `.crusher/` is excluded from git and therefore invisible to the sha check.
-expect "step0: reviewer writes nothing under .crusher/" \
-  "$(printf '%s' "$S0" | grep -c 'The reviewer writes nothing under `.crusher/`' | tr -d ' ')"   "1"
+# because `.priest/crusher/` is excluded from git and therefore invisible to the sha check.
+expect "step0: reviewer writes nothing under .priest/crusher/" \
+  "$(printf '%s' "$S0" | grep -c 'The reviewer writes nothing under `.priest/crusher/`' | tr -d ' ')"   "1"
 expect "step0: ...and says the sha check cannot catch that" \
   "$(printf '%s' "$S0" | grep -c 'never moves the diff hash' | tr -d ' ')"                         "1"
 expect "step0: agent is told it runs under /crusher orchestration" \
@@ -1758,7 +1758,7 @@ expect "ladder prose: subagent disabled for the rest of the run" \
 expect "ladder prose: explicitly refuses to auto-revert" \
   "$(printf '%s' "$L0" | grep -c 'Do NOT automatically revert' | tr -d ' ')"                       "1"
 expect "ladder prose: the detector's blind spot is stated, not implied" \
-  "$(printf '%s' "$L0" | grep -c 'It is blind to `.crusher/`' | tr -d ' ')"                      "1"
+  "$(printf '%s' "$L0" | grep -c 'It is blind to `.priest/crusher/`' | tr -d ' ')"                      "1"
 expect "ladder prose: tool literal holds on every degraded path" \
   "$(printf '%s' "$L0" | grep -c 'still reads `skill:crusher-code-review`' | tr -d ' ')"         "1"
 

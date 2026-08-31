@@ -390,7 +390,7 @@ if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
 else
   export PRIEST_PLUGIN_ROOT
   CLONE="$TMP/clone"
-  mkdir -p "$CLONE/.crusher/fix/sendable"
+  mkdir -p "$CLONE/.priest/crusher/fix/sendable"
   # A REAL git repo, because the enumerator walks `git worktree list` — a bare
   # directory holding a STATE.json enumerates as nothing, and the send cases then
   # fail for a reason that has nothing to do with what they test.
@@ -401,7 +401,7 @@ else
   # boundary treats them differently on purpose and the difference is the whole
   # claim: an absolute path names the machine, the account and the clone in one
   # token and undoes the repo pseudonym by itself.
-  cat > "$CLONE/.crusher/fix/sendable/STATE.json" <<'JSON'
+  cat > "$CLONE/.priest/crusher/fix/sendable/STATE.json" <<'JSON'
 { "branch": "fix/sendable", "title": "a sendable run", "phase": "done",
   "followups": [ { "source": "code-review-round-2",
                    "note": "src/components/Hero.tsx:42 duplicates the guard in /Users/someone/project/aclient/src/lib/x.ts",

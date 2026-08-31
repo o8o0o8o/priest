@@ -146,10 +146,11 @@ fi
 # Find the run's STATE.json
 STATE_FILE=""
 if [ -n "$WORKTREE_PATH" ]; then
-  STATE_FILE="$WORKTREE_PATH/.crusher/$RUN_ID/STATE.json"
+  STATE_FILE="$(priest_state_path "$WORKTREE_PATH" "$RUN_ID")"
 else
-  if [ -f ".crusher/$RUN_ID/STATE.json" ]; then
-    STATE_FILE=".crusher/$RUN_ID/STATE.json"
+  STATE_CANDIDATE="$(priest_state_path "." "$RUN_ID")"
+  if [ -f "$STATE_CANDIDATE" ]; then
+    STATE_FILE="$STATE_CANDIDATE"
   else
     priest_die "Run not found: $RUN_ID. Use --worktree to specify the worktree path."
   fi

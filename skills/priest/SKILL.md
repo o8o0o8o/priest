@@ -911,7 +911,7 @@ Also log it for calibration — **before you resume, never after.**
 
 ```bash
 bin/priest-decide --repo <clone> --state <state_path> \
-  --verdict approve --snapshot <worktree>/.crusher/<branch>/PLAN.md \
+  --verdict approve --snapshot <worktree>/.priest/crusher/<branch>/PLAN.md \
   [--cause constitutional|blind|unproven] \
   [--confidence 0.8] [--reason "..."]
 ```
@@ -1162,7 +1162,7 @@ and a count you narrate is a different measurement from a count you read.
 **Record it with the recorder, not by hand:**
 
 ```bash
-bin/priest-retro --repo <clone> --state <worktree>/.crusher/<branch>/STATE.json \
+bin/priest-retro --repo <clone> --state <worktree>/.priest/crusher/<branch>/STATE.json \
   --loop-cause <one of the six> [--work-type <one of the five>] \
   [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...] \
   [--no-context-gaps]
@@ -1193,7 +1193,7 @@ every one of them.
 
 **Where the context goes** (**R45**). Into the plugin's own Phase 1, or into the
 human's hands, and never into your handover. C1 — prior-run followups for the
-blast radius — belongs in `crusher` itself, reading its own `.crusher/`
+blast radius — belongs in `crusher` itself, reading its own `.priest/crusher/`
 directory; what you contribute is the evidence for that proposal, not the code.
 Everything else is printed as a paste-ready block the user may choose to include
 in the next task. Seeding a plan you will later judge at 2e leaves no second
@@ -1320,7 +1320,7 @@ find" is that yes handed over in advance. `priest-config` refuses it.
 |---|---|
 | **AP1** | Out of band. The run is over; never with a run in flight. |
 | **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. |
-| **AP3** | The plugin must still work with `priest` deleted. |
+| **AP3** | The plugin must still work when `/crusher` is invoked directly, with no `/priest` in the loop. They ship together; requiring a *dispatched* run is the thing forbidden. |
 | **AP4** | One suggestion, one change, one approval. Never batch an approved fix with an unapproved one. |
 | **AP5** | Prune, don't only append. A change that only adds text states why nothing can come out. |
 

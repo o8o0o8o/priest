@@ -119,8 +119,9 @@ fi
 
 # Find STATE.json
 STATE_FILE=""
-if [ -f ".crusher/$RUN_ID/STATE.json" ]; then
-  STATE_FILE=".crusher/$RUN_ID/STATE.json"
+STATE_CANDIDATE="$(priest_state_path "." "$RUN_ID")"
+if [ -f "$STATE_CANDIDATE" ]; then
+  STATE_FILE="$STATE_CANDIDATE"
 else
   priest_die "Run not found: $RUN_ID"
 fi

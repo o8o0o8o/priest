@@ -167,7 +167,7 @@ Partial multi-action failures stop and surface with per-action rollback steps. R
 
 ## Worktree space control (`/crusher-gc`)
 
-Each `/crusher` run creates a git worktree under `.claude/worktrees/<type>-<slug>` and **keeps it**, so its branch and `.crusher/<branch>/` history stay available. Because every worktree carries a full working tree — often a multi-GB `node_modules` — they accumulate. A busy repo can reach tens of GB.
+Each `/crusher` run creates a git worktree under `.claude/worktrees/<type>-<slug>` and **keeps it**, so its branch and `.priest/crusher/<branch>/` history stay available. Because every worktree carries a full working tree — often a multi-GB `node_modules` — they accumulate. A busy repo can reach tens of GB.
 
 Two pieces keep that in check, and **nothing deletes without you asking**.
 
@@ -190,7 +190,7 @@ The on-demand tool:
 
 The report lists each worktree's size (`du`), age, type, and merge status — using local ancestry **and** `gh`, so squash-merged PRs are detected.
 
-**Removal preserves the branch ref.** Committed work is recoverable with `git worktree add <path> <branch>`. The matching `.crusher/<branch>/` is pruned alongside.
+**Removal preserves the branch ref.** Committed work is recoverable with `git worktree add <path> <branch>`. The matching `.priest/crusher/<branch>/` is pruned alongside.
 
 Dirty worktrees are kept unless `worktree_cleanup_prune_dirty: true`, in which case their work is WIP-committed first. The current and main worktrees are never removed.
 
@@ -206,12 +206,12 @@ See [Settings → Worktree retention](settings.md#worktree-retention) for the fu
 
 ### Pruning history without the worktree
 
-Per-branch folders under `.crusher/` never auto-prune during a run. `/crusher-gc` removes reclaimable worktrees and prunes their matching `.crusher/<branch>/` in one pass.
+Per-branch folders under `.priest/crusher/` never auto-prune during a run. `/crusher-gc` removes reclaimable worktrees and prunes their matching `.priest/crusher/<branch>/` in one pass.
 
-For a `.crusher/<branch>/` folder that has no worktree, remove it by hand:
+For a `.priest/crusher/<branch>/` folder that has no worktree, remove it by hand:
 
 ```sh
-rm -rf .crusher/<old-branch>/
+rm -rf .priest/crusher/<old-branch>/
 ```
 
 Nothing in the plugin depends on stale folders being present.

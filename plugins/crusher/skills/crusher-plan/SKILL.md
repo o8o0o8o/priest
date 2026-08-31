@@ -9,9 +9,9 @@ metadata:
 
 # Plan
 
-Create a structured implementation plan from requirements. Produces `.crusher/<branch>/PLAN.md` with numbered tasks and checkboxes.
+Create a structured implementation plan from requirements. Produces `.priest/crusher/<branch>/PLAN.md` with numbered tasks and checkboxes.
 
-> **Working directory.** Plan, state, and run history live under the gitignored `.crusher/<branch>/` root, where `<branch>` is the current git branch (`git branch --show-current`; if detached or not in a repo, fall back to a flat `.crusher/`). When invoked inside an `/crusher` run, the orchestrator owns this directory — write to the exact path it references. **Never commit anything under `.crusher/`** (it is added to the common-dir exclude, `$(git rev-parse --git-common-dir)/info/exclude`, per-clone).
+> **Working directory.** Plan, state, and run history live under the gitignored `.priest/crusher/<branch>/` root, where `<branch>` is the current git branch (`git branch --show-current`; if detached or not in a repo, fall back to a flat `.priest/crusher/`). When invoked inside an `/crusher` run, the orchestrator owns this directory — write to the exact path it references. **Never commit anything under `.priest/crusher/`** (it is added to the common-dir exclude, `$(git rev-parse --git-common-dir)/info/exclude`, per-clone).
 
 > **Caller note (do not strip):** When invoked from an orchestration protocol (e.g. `/crusher` Phase 1), the caller has already run its own clarifying-questions gate, reconnaissance, and approach selection. If the caller has written an `## Approach` section to `PLAN.md`, break down ONLY the chosen approach — do not re-litigate the alternatives. Do NOT run a second `AskUserQuestion` round and do NOT present the plan for approval — write `PLAN.md` to the path the caller specifies and return. The caller appends Acceptance Criteria / Critique / AC pre-flight and owns the single approval gate. When a human runs `/crusher-plan` directly, gather requirements and present the plan as described below.
 
@@ -31,12 +31,12 @@ Create a structured implementation plan from requirements. Produces `.crusher/<b
 
 ### 3. Check for past lessons
 
-- If `.crusher/<branch>/fixes/` exists, read its `.md` files for past bug fixes and lessons learned on this branch.
+- If `.priest/crusher/<branch>/fixes/` exists, read its `.md` files for past bug fixes and lessons learned on this branch.
 - Note any relevant patterns or warnings in the plan's Context section.
 
 ### 4. Write the plan
 
-Ensure the `.crusher/<branch>/` directory exists (create it if needed). Write `.crusher/<branch>/PLAN.md`:
+Ensure the `.priest/crusher/<branch>/` directory exists (create it if needed). Write `.priest/crusher/<branch>/PLAN.md`:
 
 ```markdown
 # Plan: <title>
@@ -77,4 +77,4 @@ Show the user the plan summary and tell them to run `/crusher-implement` when re
 - For plans with 5+ tasks, insert `<!-- DRIFT CHECKPOINT -->` lines at logical boundaries (every 3-5 tasks).
 - Order tasks by dependency -- things that must happen first come first.
 - Do NOT start implementation. Planning only.
-- If a `.crusher/<branch>/PLAN.md` already exists, ask the user whether to replace it or work on the existing one.
+- If a `.priest/crusher/<branch>/PLAN.md` already exists, ask the user whether to replace it or work on the existing one.

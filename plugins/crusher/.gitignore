@@ -1,5 +1,5 @@
 # Crusher local history (never committed; per the skill's own contract).
-.crusher/
+.priest/crusher/
 
 # Editor / OS noise
 .DS_Store

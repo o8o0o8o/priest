@@ -7,13 +7,13 @@
 # without knowing which worktree/branch it lives in.
 #
 # WHY IT EXISTS: an crusher run lives in its own git worktree keyed to a branch
-# (.crusher/<branch>/STATE.json inside that worktree). `claude --resume` resumes
+# (.priest/crusher/<branch>/STATE.json inside that worktree). `claude --resume` resumes
 # a conversation, not a run, and bare `/crusher` only sees the current branch's
 # state — so runs in other worktrees are invisible. This engine makes them visible.
 #
 # ENUMERATION: a run is marked by a STATE.json file — NEVER by a bare worktree.
 # We scan every `git worktree list` path (incl. the main tree) for
-# .crusher/**/STATE.json, de-duplicated by absolute path. A worktree with no
+# .priest/crusher/**/STATE.json, de-duplicated by absolute path. A worktree with no
 # STATE.json is never surfaced as a run.
 #
 # ROBUSTNESS: every STATE.json is parsed defensively. Missing/renamed fields fall
@@ -102,14 +102,14 @@ done
 declare -a STATE_FILES=()
 seen=" "
 for p in ${wt_paths[@]+"${wt_paths[@]}"}; do
-  [ -d "$p/.crusher" ] || continue
+  [ -d "$p/.priest/crusher" ] || continue
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     af="$(cd "$(dirname "$f")" 2>/dev/null && pwd -P)/$(basename "$f")"
     case "$seen" in *" $af "*) continue ;; esac
     seen="${seen}${af} "
     STATE_FILES+=("$af")
-  done < <(find "$p/.crusher" -maxdepth 4 -name STATE.json 2>/dev/null)
+  done < <(find "$p/.priest/crusher" -maxdepth 4 -name STATE.json 2>/dev/null)
 done
 
 # --- build one JSON object per run -------------------------------------------
@@ -157,8 +157,8 @@ for f in ${STATE_FILES[@]+"${STATE_FILES[@]}"}; do
   for p in ${wt_paths[@]+"${wt_paths[@]}"}; do
     case "$f" in "$p"/*) if [ "${#p}" -gt "$best" ]; then best="${#p}"; owner="$p"; fi ;; esac
   done
-  # branch from path: strip "<owner>/.crusher/" and "/STATE.json"
-  rel="${f#"$owner"/.crusher/}"; bfp="${rel%/STATE.json}"
+  # branch from path: strip "<owner>/.priest/crusher/" and "/STATE.json"
+  rel="${f#"$owner"/.priest/crusher/}"; bfp="${rel%/STATE.json}"
   # parsed branch (fallback bfp), and whether that branch has a live worktree
   sbranch="$(jq -r '.branch // empty' "$f" 2>/dev/null)"; [ -n "$sbranch" ] || sbranch="$bfp"
   if branch_has_worktree "$sbranch"; then wtp="true"; else wtp="false"; fi

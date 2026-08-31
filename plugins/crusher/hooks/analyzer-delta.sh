@@ -104,7 +104,7 @@ git rev-parse --verify --quiet "${base}^{commit}" >/dev/null 2>&1 || emit_skip "
 # each token earns its place:
 #   `CDPATH=''` — a bare `cd` consults $CDPATH for any operand not starting with `/`, `./` or
 #                `../`, and ECHOES the resolved directory to stdout when it matches. The
-#                prescribed `--cache .crusher/<branch>/artifacts` is exactly that operand
+#                prescribed `--cache .priest/crusher/<branch>/artifacts` is exactly that operand
 #                shape. Measured: `CDPATH=.` — an ordinary convenience setting — made this
 #                function return a TWO-LINE value, and a decoy entry made it return the
 #                WRONG directory. Both then became the slot path, i.e. awk's `root`.
@@ -133,10 +133,10 @@ repo_root="$(canon_dir "$repo_root")" || emit_skip "cannot resolve repo root"
 # Default the cache beside the run's own state when the caller did not name one.
 if [ -z "$cache" ]; then
   branch="$(git branch --show-current 2>/dev/null || true)"
-  if [ -n "$branch" ] && [ -d "$repo_root/.crusher/$branch" ]; then
-    cache="$repo_root/.crusher/$branch/artifacts"
+  if [ -n "$branch" ] && [ -d "$repo_root/.priest/crusher/$branch" ]; then
+    cache="$repo_root/.priest/crusher/$branch/artifacts"
   else
-    cache="$repo_root/.crusher/.analyzer-cache"
+    cache="$repo_root/.priest/crusher/.analyzer-cache"
   fi
 fi
 mkdir -p "$cache" 2>/dev/null || emit_skip "cannot create cache dir: $cache"
@@ -150,7 +150,7 @@ mkdir -p "$cache" 2>/dev/null || emit_skip "cannot create cache dir: $cache"
 #   relative vs absolute  — absolute 0 introduced / 0 resolved, relative 1 / 1
 #   logical vs physical   — plain 1 / 0, same dir via a symlink 2 / 1
 # The first was reachable on the PRESCRIBED path (`phase-3-gates.md` documents
-# `--cache .crusher/<branch>/artifacts`, relative) while the built-in default above is
+# `--cache .priest/crusher/<branch>/artifacts`, relative) while the built-in default above is
 # absolute, which is why the default never showed it. The second is reachable wherever a
 # path component is a symlink — on macOS that is `/tmp`, `/var` and `$TMPDIR`, so the test
 # suite runs inside the hazard and still could not see it.
@@ -730,7 +730,7 @@ else
     # age leg is the backstop for a RECYCLED pid, where `kill -0` succeeds for an
     # unrelated live process and the slot would otherwise leak forever.
     # (`kill -0` also fails with EPERM for another user's live process, which reads as
-    # dead. Not reachable here: the slot lives under this run own `.crusher/` cache
+    # dead. Not reachable here: the slot lives under this run own `.priest/crusher/` cache
     # dir, so another user does not own one.)
     if kill -0 "$opid" 2>/dev/null; then
       [ -n "$(find "$old" -maxdepth 0 -mmin +60 2>/dev/null)" ] || continue   # alive and fresh

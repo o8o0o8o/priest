@@ -92,14 +92,14 @@ Step 5 stays yours. An unbalanced fence is the one shape nothing can catch.
 
 ## Pruning history & worktrees
 
-Per-branch folders under `.crusher/` never auto-prune during a run.
+Per-branch folders under `.priest/crusher/` never auto-prune during a run.
 
-Reclaim them — and the far larger worktree checkouts — with **`/crusher-gc`**, which removes reclaimable worktrees and prunes their matching `.crusher/<branch>/` in one pass. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc).
+Reclaim them — and the far larger worktree checkouts — with **`/crusher-gc`**, which removes reclaimable worktrees and prunes their matching `.priest/crusher/<branch>/` in one pass. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc).
 
-For a `.crusher/<branch>/` folder that has no worktree, remove it by hand:
+For a `.priest/crusher/<branch>/` folder that has no worktree, remove it by hand:
 
 ```sh
-rm -rf .crusher/<old-branch>/
+rm -rf .priest/crusher/<old-branch>/
 ```
 
 Nothing in the plugin depends on stale folders being present.

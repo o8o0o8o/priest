@@ -581,7 +581,7 @@ Two ledgers, two different populations, and neither substitutes for the other.
 (b) PRIEST'S OWN LEDGER — so agreement can be measured later
     RUN    bin/priest-decide --repo <clone> --state <state_path> \
              --verdict approve|reject|descope \
-             --snapshot <worktree>/.crusher/<branch>/PLAN.md \
+             --snapshot <worktree>/.priest/crusher/<branch>/PLAN.md \
              [--cause constitutional|blind|unproven] [--confidence 0.8] [--reason "..."]
     WHEN   at EVERY surface, not only the plan gate. An escalation is a decision
            too — the decision to hand it back — and it is the row the corpus most
@@ -725,7 +725,7 @@ READS  gates.code_review.rounds[] (n, required, blockers, reopened, files) ·
        the TRACE entries for the review phase · 12a's verdict
        Nothing new is fetched, and IT DOES NOT RE-READ THE DIFF — a third read of
        the diff is a third review; this is an analysis of the loop.
-RUN    bin/priest-retro --repo <clone> --state <worktree>/.crusher/<branch>/STATE.json \
+RUN    bin/priest-retro --repo <clone> --state <worktree>/.priest/crusher/<branch>/STATE.json \
          --loop-cause <one of six> [--work-type <one of five>] \
          [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...]
        3 fields JUDGED (by 12a's reviewer) + 3 DERIVED (rounds, cohort, confidence).
@@ -800,7 +800,8 @@ IF     no explicit yes → APPLY NOTHING (L5). Silence is not approval, and
 ON approval:
   AP1  out of band. The run is over; never with a run in flight.
   AP2  must pass the plugin's own eval/verifier-eval.js before landing.
-  AP3  the plugin must still work with priest DELETED.
+  AP3  the plugin must still work when /crusher is invoked DIRECTLY, with no
+       /priest in the loop. They ship together; a DISPATCHED run may not be required.
   AP4  one suggestion, one change, one approval. Never batch an approved fix with
        an unapproved one.
   AP5  prune, don't only append. A change that only adds text states why nothing

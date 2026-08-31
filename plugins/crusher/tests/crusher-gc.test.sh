@@ -4,7 +4,7 @@
 # Asserts: bash -n clean; report mode lists worktrees + a totals line and is
 # read-only (AC#7); `--prune` WITHOUT `--yes` is a dry-run that deletes nothing
 # (AC#9 engine guard); `--prune --yes` removes a merged+clean worktree, PRESERVES
-# its branch ref, prunes the matching main-tree .crusher/<branch>/ + empty
+# its branch ref, prunes the matching main-tree .priest/crusher/<branch>/ + empty
 # parents, and KEEPS a dirty worktree by default (AC#8); with
 # worktree_cleanup_prune_dirty=true it WIP-commits a dirty worktree (BOTH a
 # tracked edit AND an untracked file) then removes it, WIP retrievable on the
@@ -46,17 +46,17 @@ mkbase(){ # $1=dir
 
 # ---- report + dry-run guard (AC#7, AC#9-engine) ----
 R="$T/r1"; mkbase "$R"
-# real-world: crusher ignores .crusher/ via the common-dir info/exclude, and an
-# auto-created worktree carries its own .crusher/<branch>/ inside it. Reproduce
+# real-world: crusher ignores .priest/crusher/ via the common-dir info/exclude, and an
+# auto-created worktree carries its own .priest/crusher/<branch>/ inside it. Reproduce
 # that so the prune path is exercised as it runs in production (ignored files must
 # NOT block `git worktree remove`).
-echo '.crusher/' >> "$R/.git/info/exclude"
+echo '.priest/crusher/' >> "$R/.git/info/exclude"
 git -C "$R" worktree add -q .claude/worktrees/chore-done -b chore/done main >/dev/null 2>&1  # merged+clean
-mkdir -p "$R/.claude/worktrees/chore-done/.crusher/chore/done"                              # ignored, inside the worktree
-echo instate > "$R/.claude/worktrees/chore-done/.crusher/chore/done/STATE.json"
-mkdir -p "$R/.crusher/chore/done"; echo x > "$R/.crusher/chore/done/STATE.json"          # main-tree history copy
-# the engine's clean-check must read this worktree as CLEAN despite the .crusher/ dir
-ok "worktree w/ ignored .crusher reads clean" \
+mkdir -p "$R/.claude/worktrees/chore-done/.priest/crusher/chore/done"                              # ignored, inside the worktree
+echo instate > "$R/.claude/worktrees/chore-done/.priest/crusher/chore/done/STATE.json"
+mkdir -p "$R/.priest/crusher/chore/done"; echo x > "$R/.priest/crusher/chore/done/STATE.json"          # main-tree history copy
+# the engine's clean-check must read this worktree as CLEAN despite the .priest/crusher/ dir
+ok "worktree w/ ignored .priest/crusher reads clean" \
   "$(git -C "$R/.claude/worktrees/chore-done" ls-files --others --exclude-standard | head -1)" ""
 
 n0="$(wtcount "$R")"
@@ -69,15 +69,15 @@ dry="$(cd "$R" && bash "$SH" --prune 2>/dev/null)"
 contains "prune w/o --yes: DRY-RUN" "$dry" "DRY-RUN"
 ok "prune w/o --yes: deletes nothing" "$(wtcount "$R")" "$n0"
 
-# ---- prune --yes: merged removed, branch preserved, .crusher pruned, dirty kept (AC#8) ----
+# ---- prune --yes: merged removed, branch preserved, .priest/crusher pruned, dirty kept (AC#8) ----
 git -C "$R" worktree add -q .claude/worktrees/chore-dirty -b chore/dirty main >/dev/null 2>&1
 ( cd "$R/.claude/worktrees/chore-dirty" && echo dirty >> f )   # uncommitted -> dirty (merged branch)
 n1="$(wtcount "$R")"
 out="$(cd "$R" && bash "$SH" --prune --yes 2>/dev/null)"
 ok "prune: merged worktree gone" "$([ -d "$R/.claude/worktrees/chore-done" ] && echo yes || echo no)" "no"
 ok "prune: branch ref preserved" "$(git -C "$R" rev-parse --verify --quiet chore/done >/dev/null 2>&1 && echo yes || echo no)" "yes"
-ok "prune: .crusher/<branch> pruned" "$([ -d "$R/.crusher/chore/done" ] && echo yes || echo no)" "no"
-ok "prune: empty parent pruned" "$([ -d "$R/.crusher/chore" ] && echo yes || echo no)" "no"
+ok "prune: .priest/crusher/<branch> pruned" "$([ -d "$R/.priest/crusher/chore/done" ] && echo yes || echo no)" "no"
+ok "prune: empty parent pruned" "$([ -d "$R/.priest/crusher/chore" ] && echo yes || echo no)" "no"
 ok "prune: dirty worktree KEPT (default)" "$([ -d "$R/.claude/worktrees/chore-dirty" ] && echo yes || echo no)" "yes"
 
 # ---- current worktree never removed ----

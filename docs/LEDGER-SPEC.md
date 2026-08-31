@@ -17,7 +17,7 @@ design page.
 **The problem.** 60 finished crusher runs across 12 repos wrote **423 defect findings**
 (407 `followups[]` + 16 `gates.code_review.deferred[]`) and parked them as out of scope.
 **No run has ever read one.** Three runs reworked the same file in seven days with each
-one's notes sitting unread in `.crusher/`.
+one's notes sitting unread in `.priest/crusher/`.
 
 **Why they went unread — the load-bearing finding.** Not storage, not search. The findings
 were on disk, structured, keyed by branch. The failure is *timing*. Meta deployed Infer with
@@ -83,8 +83,8 @@ ledger is advisory by construction.
 
 | Path | Owner | Lifetime | In git |
 |---|---|---|---|
-| `<main-tree>/.crusher/findings.jsonl` | **plugin** (proposed) | clone-lifetime; `gc` does not touch it | no |
-| `<main-tree>/.crusher/outcomes.jsonl` | plugin (exists) | clone-lifetime | no |
+| `<main-tree>/.priest/crusher/findings.jsonl` | **plugin** (proposed) | clone-lifetime; `gc` does not touch it | no |
+| `<main-tree>/.priest/crusher/outcomes.jsonl` | plugin (exists) | clone-lifetime | no |
 | `~/.claude/priest/corpus/` | priest | permanent; the frozen backfill source | no |
 | `~/.claude/priest/ledger/entries.jsonl` | priest | derived, rebuildable | no |
 | `~/.claude/priest/ledger/raw.jsonl` | priest | derived, rebuildable | no |

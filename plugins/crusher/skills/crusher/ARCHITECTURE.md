@@ -10,7 +10,7 @@ This document is a map of the moving parts: the pipeline phases, the artifacts o
 
 ```mermaid
 flowchart TD
-    Start([/crusher &lt;description&gt;]) --> P1Setup[Phase 1 — Branch setup<br/>every run: fork feat|fix|chore/&lt;slug&gt; from fresh default branch<br/>git worktree add + EnterWorktree; fallback git switch -c<br/>already inside a worktree → run in place<br/>append .crusher/ to git-common-dir/info/exclude<br/>init .crusher/&lt;branch&gt;/STATE.json]
+    Start([/crusher &lt;description&gt;]) --> P1Setup[Phase 1 — Branch setup<br/>every run: fork feat|fix|chore/&lt;slug&gt; from fresh default branch<br/>git worktree add + EnterWorktree; fallback git switch -c<br/>already inside a worktree → run in place<br/>append .priest/crusher/ to git-common-dir/info/exclude<br/>init .priest/crusher/&lt;branch&gt;/STATE.json]
     P1Setup --> Recon{Recon trigger?<br/>UI / runtime / external lib /<br/>Figma / Notion / etc.}
     Recon -- yes --> ReconDo[MCP recon, read-only<br/>any MCP if necessary<br/>playwright / context7 / figma /<br/>notion / drive / slack / ide / ...]
     Recon -- no --> Approach
@@ -70,7 +70,7 @@ flowchart TD
     P5DocsAsk -- no --> P5Stage
     P5DocsAsk -- yes --> P5DocsGate[re-verify + re-crusher-code-review<br/>refresh reviewed_diff_sha<br/>reset + re-run Gate B on STANDARD/HEAVY]
     P5DocsRun -- "always + findings" --> P5DocsGate
-    P5DocsGate --> P5Stage[git restore --staged .crusher/<br/>git add &lt;planned files only&gt;<br/>confirm no .crusher/ in index]
+    P5DocsGate --> P5Stage[git restore --staged .priest/crusher/<br/>git add &lt;planned files only&gt;<br/>confirm no .priest/crusher/ in index]
     P5Stage --> P5Commit[skill: crusher-commit<br/>pre-commit hook validates gates]
     P5Commit --> P5Push{push?<br/>2nd of at most 2 Phase-5 prompts}
     P5Push -- yes --> P5PR[git push -u origin HEAD<br/>gh pr create]
@@ -152,7 +152,7 @@ Tier can only **escalate** — never auto-de-escalate. Every change is logged to
 
 ---
 
-## State file — `.crusher/<branch>/STATE.json`
+## State file — `.priest/crusher/<branch>/STATE.json`
 
 The pipeline is fully resumable. State is updated at every phase transition and every loop iteration. `<branch>` mirrors `git branch --show-current` verbatim (slashes preserved), so the gate and Stop hooks resolve the same path.
 
@@ -189,13 +189,13 @@ The block below is **abridged** for readability — the full JSON schema (includ
 }
 ```
 
-`.crusher/` is **never committed**. Its root is added to the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude` — that is `.git/info/exclude` in a normal checkout and the shared common dir from any linked worktree; per-clone, never to the repo's `.gitignore`) and pre-stage-cleaned before every commit.
+`.priest/crusher/` is **never committed**. Its root is added to the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude` — that is `.git/info/exclude` in a normal checkout and the shared common dir from any linked worktree; per-clone, never to the repo's `.gitignore`) and pre-stage-cleaned before every commit.
 
-### `.crusher/<branch>/` layout during a run
+### `.priest/crusher/<branch>/` layout during a run
 
 ```
-.crusher/
-└── <branch>/                 # branch path preserved verbatim (fix/foo → .crusher/fix/foo/)
+.priest/crusher/
+└── <branch>/                 # branch path preserved verbatim (fix/foo → .priest/crusher/fix/foo/)
     ├── STATE.json            # state machine (see above)
     ├── PLAN.md               # plan + Approach + Critique + Acceptance Criteria + Pre-flight + Recon
     ├── CONTEXT.md            # Phase 5 handover artifact (regenerated each Phase 5)
@@ -209,7 +209,7 @@ The block below is **abridged** for readability — the full JSON schema (includ
 
 ## Acceptance Criteria contract
 
-Phase 1 cannot complete without an `## Acceptance Criteria` table in `.crusher/<branch>/PLAN.md`. Every row must be:
+Phase 1 cannot complete without an `## Acceptance Criteria` table in `.priest/crusher/<branch>/PLAN.md`. Every row must be:
 
 1. **Observable** — third-party-witnessable outcome, not "auth works correctly".
 2. **Bound to a check** — concrete command/assertion/observation, not "manually check".
@@ -281,7 +281,7 @@ action: exit 2 with explanation pointing at ~/.claude/CLAUDE.md
 
 Runs only when:
 - the command is a `git commit` (regex-matched at line/pipe boundaries),
-- `.crusher/<branch>/STATE.json` exists (branch from `git branch --show-current`),
+- `.priest/crusher/<branch>/STATE.json` exists (branch from `git branch --show-current`),
 - `approved === true`,
 - `phase !== "done"`.
 
@@ -299,11 +299,11 @@ Then it reads the state file and **blocks the commit** unless ALL of:
 
 The first four bind to a single code-review pass, and the `reviewed_diff_sha` row additionally proves the committed diff is the one that was reviewed — code edited after the gate went clean produces a hash mismatch and is blocked. The **diff-hygiene row is orthogonal in a different direction**: those five rows all ask *"was the review performed, and does it cover these bytes?"* — a question answered entirely by fields the model wrote — while hygiene asks *"what do these bytes actually contain?"*, and answers it deterministically without trusting the model at all. It is placed after them deliberately: a run whose review has not passed hears that first (it is still legitimately working), and content hygiene outranks a volume check. The **loop-budget row is orthogonal** to all of that: it bounds review *volume* rather than review quality, and is the anti-churn counterpart to the anti-stall Stop hook, added because the tier caps had been documented but never enforced. The hook is the single point of mechanical enforcement that makes the **single-commit rule** real. Bypassing it (e.g., `--no-verify`) is forbidden by global rules.
 
-This hook also carries the **checkout-drift block**: when the command is a `git commit` but there is NO state for the current branch, it scans this working tree's `.crusher/` and — if an active run (`approved && phase !== "done"`) exists on a *different* branch — blocks with `exit 2` (switch back or clear the abandoned run). This closes the previous silent fail-open where a checkout moved off an in-place run's branch and let an ungated commit land on the wrong branch. Requires `jq` (without it, drift cannot be proven, so no block is manufactured); scope is the current working tree only, so a parallel run in another worktree can never trigger it.
+This hook also carries the **checkout-drift block**: when the command is a `git commit` but there is NO state for the current branch, it scans this working tree's `.priest/crusher/` and — if an active run (`approved && phase !== "done"`) exists on a *different* branch — blocks with `exit 2` (switch back or clear the abandoned run). This closes the previous silent fail-open where a checkout moved off an in-place run's branch and let an ungated commit land on the wrong branch. Requires `jq` (without it, drift cannot be proven, so no block is manufactured); scope is the current working tree only, so a parallel run in another worktree can never trigger it.
 
 ### Hook 3 — warn on checkout drift
 
-The informational, never-blocking counterpart to the drift block above. Fires on every Bash command; when the current branch owns no active run yet another branch in this working tree does, it warns (via PreToolUse `additionalContext` + stderr) that the checkout drifted and that commits are hard-blocked until the user switches back or clears the abandoned run. Cheap early exits (not a repo / no `.crusher/` dir / `jq` absent) keep non-crusher sessions silent and near-free. Mirrors `inject-history-reminder`'s "informational, always `exit 0`" contract — of the PreToolUse hooks only the enforce-gates commit gate blocks. (The Stop hook `prevent-mid-protocol-stall.sh` blocks too, but a turn-end rather than a command — and since the loop-budget gate it also *releases* one turn-end per over-budget iteration so the run can surface its check-in. It releases in one further case: `expected_next_action: "awaiting-agent"`, when a spawned Agent's report is still in flight and yielding is the only way the harness can deliver it. That release is capped at `CRUSHER_AGENT_WAIT_LIMIT` consecutive turn-ends in an unchanged state, because no hook can observe an `Agent` spawn — `PreToolUse` is registered for the `Bash` matcher only — so an uncapped release would be an unbounded stall hatch. The primary fix is a synchronous spawn (`run_in_background: false`); this is the backstop for a harness that backgrounds it anyway.)
+The informational, never-blocking counterpart to the drift block above. Fires on every Bash command; when the current branch owns no active run yet another branch in this working tree does, it warns (via PreToolUse `additionalContext` + stderr) that the checkout drifted and that commits are hard-blocked until the user switches back or clears the abandoned run. Cheap early exits (not a repo / no `.priest/crusher/` dir / `jq` absent) keep non-crusher sessions silent and near-free. Mirrors `inject-history-reminder`'s "informational, always `exit 0`" contract — of the PreToolUse hooks only the enforce-gates commit gate blocks. (The Stop hook `prevent-mid-protocol-stall.sh` blocks too, but a turn-end rather than a command — and since the loop-budget gate it also *releases* one turn-end per over-budget iteration so the run can surface its check-in. It releases in one further case: `expected_next_action: "awaiting-agent"`, when a spawned Agent's report is still in flight and yielding is the only way the harness can deliver it. That release is capped at `CRUSHER_AGENT_WAIT_LIMIT` consecutive turn-ends in an unchanged state, because no hook can observe an `Agent` spawn — `PreToolUse` is registered for the `Bash` matcher only — so an uncapped release would be an unbounded stall hatch. The primary fix is a synchronous spawn (`run_in_background: false`); this is the backstop for a harness that backgrounds it anyway.)
 
 ### Recommended permissions (NOT shipped by the plugin — opt-in)
 
@@ -347,11 +347,11 @@ State is saved. The user gets a short status message: **why stopped** + **what's
 ## Invariants (the contract)
 
 - **Single authored commit (+ documented exceptions).** Phase 5 produces the one authored commit — guaranteed by the pre-commit hook + the skill's per-phase "NO COMMIT" rule. The only additional commits permitted are the main-sync merge commit and (opt-in) the Phase-6 bot-fix commits, each of which is individually gate-reviewed before it lands.
-- **`.crusher/` never committed.** Excluded via the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude`), pre-stage-cleaned at every commit. A leaked commit means a bug — surface, do not silently rewrite history.
+- **`.priest/crusher/` never committed.** Excluded via the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude`), pre-stage-cleaned at every commit. A leaked commit means a bug — surface, do not silently rewrite history.
 - **One human gate** between approval and PR. Plus one allowed prompt in Phase 5 (push/PR/hold). When a push happens, the post-PR phases may legitimately surface as documented yields (a Phase-6 bot-flagged blocker, or a Phase-7 preview handoff/timeout where verification is still owed) — these are yields, not new gates.
 - **Acceptance Criteria are load-bearing.** No gate can pass without literal execution of its bound AC rows.
 - **The reviewed diff is the committed diff.** The code-review gate records a hash of `git diff <base>`; the commit is blocked unless the diff still hashes identically, so post-review edits can't sneak in uncommitted-by-review.
-- **Effort can only escalate.** Manual de-escalation requires editing `Effort:` in `.crusher/<branch>/PLAN.md`.
+- **Effort can only escalate.** Manual de-escalation requires editing `Effort:` in `.priest/crusher/<branch>/PLAN.md`.
 - **Fresh-context agents.** Both `task-execution-verifier` spawns receive only `{ diff, AC }` — never conversation history.
 - **Pre-existing user work is preserved.** Pre-staged files at run start are recorded as baseline and excluded from every crusher commit.
 
@@ -359,7 +359,7 @@ State is saved. The user gets a short status message: **why stopped** + **what's
 
 ## Parallel runs (automatic worktree isolation)
 
-Run state is keyed by branch under `.crusher/<branch>/`, and the gate + Stop hooks resolve their project dir from `git rev-parse --show-toplevel` (the working tree the command actually runs in), so each linked git worktree is a fully isolated run:
+Run state is keyed by branch under `.priest/crusher/<branch>/`, and the gate + Stop hooks resolve their project dir from `git rev-parse --show-toplevel` (the working tree the command actually runs in), so each linked git worktree is a fully isolated run:
 
 - **Automatic on every run, from any branch.** Phase 1 no longer `git switch -c`s the shared checkout. For every new-description run it forks a fresh `<type>/<slug>` branch **from the repo's default branch** (`main`/`master`, best-effort fetched first) and creates it in its own worktree — `git worktree add .claude/worktrees/<type>-<slug> -b <branch> <default-ref>` — then relocates the session in via the `EnterWorktree` tool. This happens regardless of what branch you are currently on: nothing to set up, and it never matters what the shared checkout is doing. The worktree is kept on disk after the run (prune manually with `git worktree remove`).
 - **Based on the default branch, not the current HEAD.** Every run starts from a clean, current default base, so it never inherits the current checkout's branch identity or uncommitted WIP. Consequence: a run started while on a feature branch forks fresh from the default rather than continuing that branch. To base a run on specific work, prepare a worktree for it by hand and run `/crusher` inside it.
@@ -385,6 +385,6 @@ Run state is keyed by branch under `.crusher/<branch>/`, and the gate + Stop hoo
 | `~/.claude/skills/crusher-release/SKILL.md` | **Optional**, composed by Phase 9 when `release_mode` is `always`/`ask` |
 | `~/.claude/CLAUDE.md` | Global rules: commit-message ban, code-review-skill rule, non-yielding, DoD |
 | `~/.claude/settings.json` | Where the hooks are wired on the `install.sh`/manual fallback (marketplace installs use `hooks/hooks.json`): gate enforcement, AI-attribution ban, anti-stall, checkout-drift. The `git push` deny / `gh pr create` ask permissions are **opt-in, not shipped** (see "Recommended permissions"). |
-| `<project>/.crusher/<branch>/STATE.json` | Per-run state machine (resumable) |
-| `<project>/.crusher/<branch>/PLAN.md` | Per-run plan + Approach + AC + Effort + Critique |
-| `<git-common-dir>/info/exclude` | Per-clone `.crusher/` exclusion — `.git/info/exclude` in a normal checkout, the shared common dir from any worktree (never modifies repo `.gitignore`) |
+| `<project>/.priest/crusher/<branch>/STATE.json` | Per-run state machine (resumable) |
+| `<project>/.priest/crusher/<branch>/PLAN.md` | Per-run plan + Approach + AC + Effort + Critique |
+| `<git-common-dir>/info/exclude` | Per-clone `.priest/crusher/` exclusion — `.git/info/exclude` in a normal checkout, the shared common dir from any worktree (never modifies repo `.gitignore`) |

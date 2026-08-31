@@ -25,8 +25,9 @@
 #
 # IT NEVER TOUCHES THE RUN. No STATE.json is read for writing, nothing is copied
 # into a worktree, and `--worktree` stores a POINTER. The run's own state stays
-# where the plugin puts it: relocating it under .priest/ would make
-# crusher-plugin depend on priest, which the invariants forbid outright.
+# where the plugin puts it: relocating it under .priest/ would make crusher-plugin
+# depend on being DISPATCHED — a plain /crusher run has no dispatch store — which
+# the invariants forbid outright.
 #
 # Usage:
 #   priest-dispatch --open <task> [--repo <clone>]     mint an id, write the record

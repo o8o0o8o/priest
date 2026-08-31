@@ -125,9 +125,9 @@ test_inquest_all() {
   # One terminal run, in the shape the plugin actually writes: phase done and
   # expected_next_action NULL. That is a HEALTHY run — `.phase and .ena` read it
   # as corrupt, which is the false positive this fixture pins.
-  mkdir -p "$dir/.crusher/fix/x"
+  mkdir -p "$dir/.priest/crusher/fix/x"
   printf '%s\n' '{"branch":"fix/x","phase":"done","expected_next_action":null}' \
-    > "$dir/.crusher/fix/x/STATE.json"
+    > "$dir/.priest/crusher/fix/x/STATE.json"
   printf '%s\n' '{"schema":1,"at":"2026-08-01T00:00:00Z","run":"fix/x","repo":"'"$dir"'","surface":"plan-approval","outcome":"judge"}' \
     > "$dir/decisions.jsonl"
 
@@ -150,8 +150,8 @@ test_inquest_all() {
 test_inquest_reports_real_corruption() {
   local dir out rc
   dir="$(mktemp -d)"
-  mkdir -p "$dir/.crusher/fix/y"
-  printf '%s\n' 'this is not json' > "$dir/.crusher/fix/y/STATE.json"
+  mkdir -p "$dir/.priest/crusher/fix/y"
+  printf '%s\n' 'this is not json' > "$dir/.priest/crusher/fix/y/STATE.json"
   printf '%s\n' '{"schema":1,"at":"2026-08-01T00:00:00Z","run":"fix/y","repo":"'"$dir"'","surface":"plan-approval","outcome":"judge"}' \
     > "$dir/decisions.jsonl"
 
@@ -211,7 +211,7 @@ test_extraction_finds_state_writes() {
     'cp "$AMENDED_FILE" "$STATE_FILE" || die' \
     'mv "$STATE_FILE.tmp" "$STATE_FILE" || die' \
     'jq . x > "$STATE_FILE"' \
-    'cp new .crusher/fix/x/STATE.json' \
+    'cp new .priest/crusher/fix/x/STATE.json' \
     'jq . x > "$SOME_OTHER_NAME/STATE.json"' > "$sample"
   n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
   rm -f "$sample"
@@ -225,7 +225,7 @@ test_extraction_ignores_comments() {
   sample="$(mktemp)"
   printf '%s\n' \
     '# priest-report --state <path>   report one STATE.json directly' \
-    '#   `<clone>/.crusher/<branch>/STATE.json`, possibly under a worktree' > "$sample"
+    '#   `<clone>/.priest/crusher/<branch>/STATE.json`, possibly under a worktree' > "$sample"
   n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
   rm -f "$sample"
   [ "$n" -eq 0 ]
@@ -406,14 +406,14 @@ test_scan_covers_lib() {
 FIXTURE=""
 mkfixture() {
   FIXTURE="$(mktemp -d)"
-  mkdir -p "$FIXTURE/.crusher/fix/demo"
-  cat > "$FIXTURE/.crusher/fix/demo/STATE.json" <<'JSON'
+  mkdir -p "$FIXTURE/.priest/crusher/fix/demo"
+  cat > "$FIXTURE/.priest/crusher/fix/demo/STATE.json" <<'JSON'
 {"branch":"fix/demo","title":"a demo run","phase":"execute",
  "expected_next_action":"continue","iteration":{"fix":1,"review":0},
  "gates":{"code_review":{"reviewed_diff_sha":"abc123","passed":false}}}
 JSON
   jq '.phase="review" | .iteration.fix=2' \
-    "$FIXTURE/.crusher/fix/demo/STATE.json" > "$FIXTURE/amended.json"
+    "$FIXTURE/.priest/crusher/fix/demo/STATE.json" > "$FIXTURE/amended.json"
 }
 rmfixture() { [ -n "$FIXTURE" ] && rm -rf "$FIXTURE"; FIXTURE=""; }
 
@@ -424,7 +424,7 @@ sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 test_amend_does_not_write_state() {
   mkfixture
   local st before after rc
-  st="$FIXTURE/.crusher/fix/demo/STATE.json"
+  st="$FIXTURE/.priest/crusher/fix/demo/STATE.json"
   before="$(sha_of "$st")"
   ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$AMEND_BIN" fix/demo "$FIXTURE/amended.json" ) >/dev/null 2>&1
   rc=$?
@@ -458,10 +458,10 @@ test_amend_names_changed_fields() {
 test_amend_field_names_survive_spaces_and_globs() {
   local dir out
   dir="$(mktemp -d)"
-  mkdir -p "$dir/.crusher/fix/k"
+  mkdir -p "$dir/.priest/crusher/fix/k"
   printf '%s\n' '{"phase":"execute","expected_next_action":"go","my field":1,"star*key":1}' \
-    > "$dir/.crusher/fix/k/STATE.json"
-  jq '.["my field"]=2 | .["star*key"]=2' "$dir/.crusher/fix/k/STATE.json" > "$dir/am.json"
+    > "$dir/.priest/crusher/fix/k/STATE.json"
+  jq '.["my field"]=2 | .["star*key"]=2' "$dir/.priest/crusher/fix/k/STATE.json" > "$dir/am.json"
   # A file the glob would match if expansion were live.
   touch "$dir/starXkey"
   out="$( cd "$dir" && PRIEST_CONFIG=/dev/null "$AMEND_BIN" fix/k "$dir/am.json" 2>&1 )"
@@ -474,7 +474,7 @@ test_amend_field_names_survive_spaces_and_globs() {
 test_withhold_does_not_write_state() {
   mkfixture
   local st before after rc
-  st="$FIXTURE/.crusher/fix/demo/STATE.json"
+  st="$FIXTURE/.priest/crusher/fix/demo/STATE.json"
   before="$(sha_of "$st")"
   ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$WITHHOLD_BIN" fix/demo "holding for a test" ) >/dev/null 2>&1
   rc=$?
@@ -495,7 +495,7 @@ test_withhold_adds_no_state_field() {
   mkfixture
   ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$WITHHOLD_BIN" fix/demo "holding" ) >/dev/null 2>&1
   local has
-  has="$(jq -r 'has("withhold")' "$FIXTURE/.crusher/fix/demo/STATE.json")"
+  has="$(jq -r 'has("withhold")' "$FIXTURE/.priest/crusher/fix/demo/STATE.json")"
   rmfixture
   [ "$has" = "false" ]
 }
@@ -505,7 +505,7 @@ test_withhold_adds_no_state_field() {
 test_reconcile_refuses_and_writes_nothing() {
   mkfixture
   local rc st before after
-  st="$FIXTURE/.crusher/fix/demo/STATE.json"
+  st="$FIXTURE/.priest/crusher/fix/demo/STATE.json"
   before="$(sha_of "$st")"
   ( cd "$FIXTURE" && PRIEST_CONFIG=/dev/null "$RECONCILE_BIN" fix/demo gate-a </dev/null ) >/dev/null 2>&1
   rc=$?
@@ -513,7 +513,7 @@ test_reconcile_refuses_and_writes_nothing() {
   local clean=0
   [ -f "$FIXTURE/.priest/decisions.jsonl" ] && clean=1
   [ -f "$FIXTURE/.priest/operations.jsonl" ] && clean=1
-  [ "$(find "$FIXTURE/.crusher/fix/demo" -name 'STATE.json.*' | wc -l | tr -d ' ')" -eq 0 ] || clean=1
+  [ "$(find "$FIXTURE/.priest/crusher/fix/demo" -name 'STATE.json.*' | wc -l | tr -d ' ')" -eq 0 ] || clean=1
   rmfixture
   [ "$rc" -ne 0 ] && [ "$before" = "$after" ] && [ "$clean" -eq 0 ]
 }
@@ -649,74 +649,74 @@ test_unresolvable_hint_refuses_rather_than_falling_back() {
 
 # The same at the library level, so the guarantee does not depend on one
 # command's argument parsing.
-# A CLONE WHOSE OWN ROOT IS NAMED `.crusher` must resolve to itself.
+# A CLONE WHOSE OWN ROOT IS NAMED `.priest/crusher` must resolve to itself.
 #
-# The `.crusher` strip exists to turn a state path
-# (`<repo>/.crusher/<branch>/STATE.json`) into `<repo>`. A bare trailing
-# `/.crusher` was stripped too, so a clone literally named `.crusher` had its
+# The `.priest/crusher` strip exists to turn a state path
+# (`<repo>/.priest/crusher/<branch>/STATE.json`) into `<repo>`. A bare trailing
+# `/.priest/crusher` was stripped too, so a clone literally named `.priest/crusher` had its
 # PARENT returned — filing operations.jsonl one level up, possibly into an
 # unrelated sibling directory. The heuristic meant to prevent misattribution
 # caused it. Found by Gate B; no fixture had ever used that directory name.
 test_clone_named_dot_crusher_resolves_to_itself() {
   local base got
   base="$(mktemp -d)"
-  mkdir -p "$base/outer/.crusher"
+  mkdir -p "$base/outer/.priest/crusher"
   # A REAL clone, `git init`ed. The first version of this test did not, so it
   # only ever exercised the not-a-clone fallback and proved nothing about the
   # git branch — which is the branch that actually resolves this in production.
   # Gate B pointed that out and closed the gap by hand; closing it here means the
   # suite holds it.
-  git -C "$base/outer/.crusher" init -q
+  git -C "$base/outer/.priest/crusher" init -q
   got="$( cd "$REPO_ROOT" && bash -c '
     . lib/priest-lib.sh
-    priest_run_repo_root "'"$base"'/outer/.crusher"' )"
+    priest_run_repo_root "'"$base"'/outer/.priest/crusher"' )"
   rm -rf "$base"
   # Must be the clone itself, not its parent.
   case "$got" in
-    */outer/.crusher) return 0 ;;
-    *) printf '    resolved to %s, expected .../outer/.crusher\n' "$got" >&2; return 1 ;;
+    */outer/.priest/crusher) return 0 ;;
+    *) printf '    resolved to %s, expected .../outer/.priest/crusher\n' "$got" >&2; return 1 ;;
   esac
 }
 
-# The nastier shape Gate B found on its second pass: a clone named `.crusher`
+# The nastier shape Gate B found on its second pass: a clone named `.priest/crusher`
 # that ALSO has a run dispatched from it, so the state path carries two
-# `/.crusher/` components. No choice of `%%` (cut at the first) or `%` (cut at
-# the last) is right for both this and a branch named `.crusher` — which is why
+# `/.priest/crusher/` components. No choice of `%%` (cut at the first) or `%` (cut at
+# the last) is right for both this and a branch named `.priest/crusher` — which is why
 # git is now asked before any string surgery happens at all.
 test_dot_crusher_clone_with_a_run_in_it() {
   local base got
   base="$(mktemp -d)"
-  mkdir -p "$base/outer/.crusher/.crusher/fix/demo"
-  git -C "$base/outer/.crusher" init -q
-  printf '{}\n' > "$base/outer/.crusher/.crusher/fix/demo/STATE.json"
+  mkdir -p "$base/outer/.priest/crusher/.priest/crusher/fix/demo"
+  git -C "$base/outer/.priest/crusher" init -q
+  printf '{}\n' > "$base/outer/.priest/crusher/.priest/crusher/fix/demo/STATE.json"
   got="$( cd "$REPO_ROOT" && bash -c '
     . lib/priest-lib.sh
-    priest_run_repo_root "'"$base"'/outer/.crusher/.crusher/fix/demo/STATE.json"' )"
+    priest_run_repo_root "'"$base"'/outer/.priest/crusher/.priest/crusher/fix/demo/STATE.json"' )"
   rm -rf "$base"
   case "$got" in
-    */outer/.crusher) return 0 ;;
-    *) printf '    resolved to %s, expected .../outer/.crusher\n' "$got" >&2; return 1 ;;
+    */outer/.priest/crusher) return 0 ;;
+    *) printf '    resolved to %s, expected .../outer/.priest/crusher\n' "$got" >&2; return 1 ;;
   esac
 }
 
 # A NESTED GIT REPO INSIDE A RUN'S HISTORY FOLDER must not capture the answer.
 #
-# The fix for the case above asked git before stripping `/.crusher/`, and that
-# was wrong whenever something inside `.crusher/<branch>/` is itself a repo — a
+# The fix for the case above asked git before stripping `/.priest/crusher/`, and that
+# was wrong whenever something inside `.priest/crusher/<branch>/` is itself a repo — a
 # scratch clone under `recon/` is exactly the kind of thing that ends up there.
 # git answered with the nested repo and the operator log would have landed in an
 # unrelated project. Found by Gate B pass 3, self-inflicted by the pass-2 fix.
-# The resolution now strips at the LAST `/.crusher/` first, so the run's own
+# The resolution now strips at the LAST `/.priest/crusher/` first, so the run's own
 # clone wins.
 test_nested_repo_under_crusher_does_not_capture() {
   local base got
   base="$(mktemp -d)"
-  mkdir -p "$base/outer/.crusher/fix-demo/recon/scratch-clone/subdir"
+  mkdir -p "$base/outer/.priest/crusher/fix-demo/recon/scratch-clone/subdir"
   git -C "$base/outer" init -q
-  git -C "$base/outer/.crusher/fix-demo/recon/scratch-clone" init -q
+  git -C "$base/outer/.priest/crusher/fix-demo/recon/scratch-clone" init -q
   got="$( cd "$REPO_ROOT" && bash -c '
     . lib/priest-lib.sh
-    priest_run_repo_root "'"$base"'/outer/.crusher/fix-demo/recon/scratch-clone/subdir"' )"
+    priest_run_repo_root "'"$base"'/outer/.priest/crusher/fix-demo/recon/scratch-clone/subdir"' )"
   rm -rf "$base"
   case "$got" in
     */outer) return 0 ;;
@@ -773,12 +773,12 @@ test_priest_op_ignores_an_inherited_git_dir() {
 test_state_path_in_a_real_clone_resolves_via_git() {
   local base got
   base="$(mktemp -d)"
-  mkdir -p "$base/repo/.crusher/fix/demo"
+  mkdir -p "$base/repo/.priest/crusher/fix/demo"
   git -C "$base/repo" init -q
-  printf '{}\n' > "$base/repo/.crusher/fix/demo/STATE.json"
+  printf '{}\n' > "$base/repo/.priest/crusher/fix/demo/STATE.json"
   got="$( cd "$REPO_ROOT" && bash -c '
     . lib/priest-lib.sh
-    priest_run_repo_root "'"$base"'/repo/.crusher/fix/demo/STATE.json"' )"
+    priest_run_repo_root "'"$base"'/repo/.priest/crusher/fix/demo/STATE.json"' )"
   rm -rf "$base"
   case "$got" in
     */repo) return 0 ;;
@@ -790,11 +790,11 @@ test_state_path_in_a_real_clone_resolves_via_git() {
 test_state_path_still_strips_to_the_repo() {
   local base got
   base="$(mktemp -d)"
-  mkdir -p "$base/repo/.crusher/fix/demo"
-  printf '{}\n' > "$base/repo/.crusher/fix/demo/STATE.json"
+  mkdir -p "$base/repo/.priest/crusher/fix/demo"
+  printf '{}\n' > "$base/repo/.priest/crusher/fix/demo/STATE.json"
   got="$( cd "$REPO_ROOT" && bash -c '
     . lib/priest-lib.sh
-    priest_run_repo_root "'"$base"'/repo/.crusher/fix/demo/STATE.json"' )"
+    priest_run_repo_root "'"$base"'/repo/.priest/crusher/fix/demo/STATE.json"' )"
   rm -rf "$base"
   case "$got" in
     */repo) return 0 ;;
@@ -901,11 +901,11 @@ run_test "priest-op refuses a row with no reason" test_priest_op_requires_a_reas
 run_test "an operator action lands in the run's clone, not the CWD" test_operation_lands_in_the_run_clone_not_the_cwd
 run_test "an unresolvable --repo refuses instead of writing to the CWD" test_unresolvable_hint_refuses_rather_than_falling_back
 run_test "priest_run_repo_root returns non-zero on an unresolvable hint" test_run_repo_root_refuses_an_unresolvable_hint
-run_test "a clone named .crusher resolves to itself, not its parent" test_clone_named_dot_crusher_resolves_to_itself
+run_test "a clone named .priest/crusher resolves to itself, not its parent" test_clone_named_dot_crusher_resolves_to_itself
 run_test "a state path still strips to the repo it lives in" test_state_path_still_strips_to_the_repo
-run_test "a .crusher-named clone WITH a run in it resolves to the clone" test_dot_crusher_clone_with_a_run_in_it
+run_test "a .priest/crusher-named clone WITH a run in it resolves to the clone" test_dot_crusher_clone_with_a_run_in_it
 run_test "a state path inside a real clone resolves via git, no strip needed" test_state_path_in_a_real_clone_resolves_via_git
-run_test "a nested repo under .crusher/ does not capture the answer" test_nested_repo_under_crusher_does_not_capture
+run_test "a nested repo under .priest/crusher/ does not capture the answer" test_nested_repo_under_crusher_does_not_capture
 run_test "an inherited GIT_DIR does not override the hint" test_inherited_git_dir_does_not_override_the_hint
 run_test "priest-op ignores an inherited GIT_DIR" test_priest_op_ignores_an_inherited_git_dir
 run_test "absent \$USER records null, not \"unknown\"" test_operator_absence_is_null

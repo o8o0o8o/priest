@@ -96,7 +96,7 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 - **`lib/priest-lib.sh` knows the plugin by name.** It resolves the plugin root by
   looking for a crusher-named hook script, and the run enumerator executes that
   script.
-- **The state path is a literal in sixteen `bin/` commands** rather than read from
+- **The state path is still a literal in ten `bin/` commands** rather than read from
   a module.
 
 `tests/plugin-knowledge.test.sh` pins that set as a ratchet, so it cannot grow
@@ -110,10 +110,15 @@ names the route, and `priest` never infers one from the task text — the same r
 **R44** arriving from the other side, where the human names what is *chosen* and the
 diff names what is *observed*.
 
-**The dependency also runs the wrong way once, and it is owed.** The vendored fork's
-own Phase 1 invokes a `priest-*` command unconditionally, with no guard and no
-fallback, so the plugin does not currently work with `priest` deleted — which the
-invariant below forbids outright and `GOALS.md` **AP3** restates. V3b.
+**`crusher` ships as part of `priest`, and is never distributed alone.** The
+vendored fork at `plugins/crusher/` lives in this repo and is released with it;
+there is no build in which one exists without the other. So the fork's Phase 1
+calling a `priest-*` command unconditionally is not a defect — the command is
+always installed. What that decision does *not* buy is a licence to make the
+plugin require a *dispatched* run: `/crusher` typed directly by a human, with no
+`/priest` in the loop, must still work end to end. That is what **AP3** now says
+and what the invariant below holds. V3b is withdrawn — `docs/VISION.md` records
+why.
 
 ## Read before writing any code
 
@@ -183,7 +188,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 - **Never flip `autonomy` to `autonomous`** to dodge a gate `priest` doesn't want to answer. Declining to answer is `park`.
 - **Never let a timeout stand in for an approval.** A timed-out escalation degrades to `park`. Silence is not consent.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
-- **`crusher-plugin` must never be made to depend on `priest`.** A field added to the plugin "for the dispatcher" is a design smell. If something is unreadable, read something else — or propose the addition on its own independent merits.
+- **`crusher-plugin` must never be made to depend on being *dispatched*.** The two ship together, so calling an installed `priest-*` command is fine; requiring a `/priest` run around it is not. A human typing `/crusher` with no dispatcher in the loop must get every phase. The corollaries are the ones that were already being enforced: a run's state belongs to the plugin and `priest` reads it through a **pointer**, never a copy under `.priest/` and never a write; and a field added to the plugin "for the dispatcher" is still a design smell if nothing in the direct-invocation path reads it — propose it on its own independent merits.
 - **Never commit another project's identity.** Measurements come from real clones, and
   the clone's name is not the measurement. Repo names, client names, and branch names
   that carry either one are replaced with stable neutral labels (`repo-A`, `repo-B`, …)

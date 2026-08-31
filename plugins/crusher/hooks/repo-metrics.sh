@@ -91,7 +91,7 @@ fi
 # Numbers only; the paths are used locally for churn and then discarded.
 changed=""
 if [ -n "$base" ] && git -C "$repo" rev-parse -q --verify "$base" >/dev/null 2>&1; then
-  changed="$(git -C "$repo" diff --name-only "$base" HEAD 2>/dev/null | grep -v '^\.crusher/' || true)"
+  changed="$(git -C "$repo" diff --name-only "$base" HEAD 2>/dev/null | grep -v '^\.priest/crusher/' || true)"
 fi
 
 churn_ratio="null"; concentration="null"; dirs_touched="null"; max_depth="null"
@@ -131,7 +131,7 @@ EOF
   fi
 
   # --- hotspot concentration: biggest-file share of changed lines ------------
-  numstat="$(git -C "$repo" diff --numstat "$base" HEAD 2>/dev/null | grep -v '	\.crusher/' || true)"
+  numstat="$(git -C "$repo" diff --numstat "$base" HEAD 2>/dev/null | grep -v '	\.priest/crusher/' || true)"
   if [ -n "$numstat" ]; then
     concentration="$(printf '%s\n' "$numstat" | awk '
       { a=$1; b=$2; if (a=="-") a=0; if (b=="-") b=0; loc=a+b; tot+=loc; if (loc>mx) mx=loc }

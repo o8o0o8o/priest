@@ -37,13 +37,13 @@ now_iso(){ date -u +%Y-%m-%dT%H:%M:%SZ; }
 rec(){ printf '{"cwd":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$1" bash "$REC"; echo $?; }
 # rec_out: capture the archiver's stdout (must stay empty — it never emits a block).
 rec_out(){ printf '{"cwd":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$1" bash "$REC" 2>/dev/null; }
-rows(){ [ -f "$1/.crusher/outcomes.jsonl" ] && wc -l < "$1/.crusher/outcomes.jsonl" | tr -d ' ' || echo 0; }
+rows(){ [ -f "$1/.priest/crusher/outcomes.jsonl" ] && wc -l < "$1/.priest/crusher/outcomes.jsonl" | tr -d ' ' || echo 0; }
 
 echo "================ Archiver: record-outcome.sh ================"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T" "$T2" "$T3"' EXIT
 ( cd "$T" && git init -q && git checkout -q -b feat/widget )
-SD="$T/.crusher/feat/widget"; mkdir -p "$SD"
+SD="$T/.priest/crusher/feat/widget"; mkdir -p "$SD"
 T0="$(days_ago 1)"; T0="${T0%T*}T10:00:00Z"     # a fixed start
 # done-state fixture: tier escalated light->standard, fix=3 review=2, gate_b passed,
 # a gate-b findings history entry, 2 followups, history spanning 27 minutes.
@@ -65,14 +65,14 @@ expect "opt-out: no row written"                     "$(rows "$T")"             
 expect "opt-out: no sentinel"                        "$([ -f "$SD/.outcome-recorded" ] && echo yes || echo no)" "no"
 
 # (a)(e) opt-IN: ledger exists → exactly one row, sentinel created, exit 0.
-: > "$T/.crusher/outcomes.jsonl"
+: > "$T/.priest/crusher/outcomes.jsonl"
 expect "opt-in done: hook exits 0 (never blocks)"    "$(rec "$T")"                  "0"
 expect "opt-in done: exactly one row"                "$(rows "$T")"                 "1"
 expect "opt-in done: sentinel == base"               "$(cat "$SD/.outcome-recorded" 2>/dev/null)" "BASE1"
 expect "opt-in done: no block emitted on stdout"     "$(rec_out "$T" | grep -c block)" "0"
 
 # (f) field correctness on the one row.
-ROW="$(head -1 "$T/.crusher/outcomes.jsonl")"
+ROW="$(head -1 "$T/.priest/crusher/outcomes.jsonl")"
 expect "row.terminal_state"    "$(printf '%s' "$ROW" | jq -r '.terminal_state')"   "done"
 expect "row.branch"            "$(printf '%s' "$ROW" | jq -r '.branch')"           "feat/widget"
 expect "row.base"              "$(printf '%s' "$ROW" | jq -r '.base')"             "BASE1"
@@ -135,7 +135,7 @@ expect "non-done: no new row"                        "$(rows "$T")"             
 # records once, then presence-dedups (regression: previously appended a
 # duplicate row on every turn-end because the base-match guard was always false).
 TE="$(mktemp -d)"; ( cd "$TE" && git init -q && git checkout -q -b feat/nobase )
-SDE="$TE/.crusher/feat/nobase"; mkdir -p "$SDE"; : > "$TE/.crusher/outcomes.jsonl"
+SDE="$TE/.priest/crusher/feat/nobase"; mkdir -p "$SDE"; : > "$TE/.priest/crusher/outcomes.jsonl"
 cat > "$SDE/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/nobase","description":"legacy state with no base field",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
@@ -145,7 +145,7 @@ EOF
 expect "empty-base: first run records"               "$(rec "$TE"; rows "$TE")"     "$(printf '0\n1')"
 expect "empty-base: rerun does NOT duplicate"        "$(rec "$TE"; rec "$TE"; rows "$TE")" "$(printf '0\n0\n1')"
 # forward-compat: a legacy STATE without pr_url yields pr_url null (never errors).
-expect "empty-base row.pr_url defaults null"         "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.pr_url')" "null"
+expect "empty-base row.pr_url defaults null"         "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.pr_url')" "null"
 # [v7] THE DISCRIMINATOR IS THE `rounds` KEY, and this trio is the whole contract.
 #
 # CODE-REVIEW ROUND-1 FINDING. The first version keyed on `gates.code_review` and
@@ -160,20 +160,20 @@ expect "empty-base row.pr_url defaults null"         "$(head -1 "$TE/.crusher/ou
 # The state skeleton initializes `rounds: []`, so a post-0.30.0 run that never reached
 # Phase 4 still HAS the key and still reads 0. Only a state lacking it is null.
 expect "no code_review at all -> null (unmeasurable)" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
-expect "review_rounds key always present"            "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r 'has("review_rounds")')" "true"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
+expect "review_rounds key always present"            "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r 'has("review_rounds")')" "true"
 # gates.code_review present but WITHOUT `rounds` — the literal pre-0.30.0 shape.
 jq '.gates.code_review = {"passed":true,"tool":"skill:crusher-code-review"} | .base="LEGACYSHAPE"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.priest/crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "pre-rounds[] shape -> null, NOT a measured 0" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
 # ...and the positive control: an EMPTY rounds[] is a real measured zero.
 jq '.gates.code_review.rounds = [] | .base="EMPTYROUNDS"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.priest/crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "empty rounds[] -> 0, a real measurement" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "0"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds')" "0"
 
 # --- review_rounds_independent: two different unknowns, resolved differently ----------
 # Independence is derived from each row's `via`. The whole reason the field exists is that
@@ -186,36 +186,36 @@ expect "empty rounds[] -> 0, a real measurement" \
 # each case sets its own `rounds` explicitly rather than inheriting.
 jq '.gates.code_review.rounds = [{"n":1,"via":"subagent"},{"n":2,"via":"inline"},{"n":3,"via":"subagent"}] | .base="MIXEDVIA"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.priest/crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: 2 subagent + 1 inline -> 2" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
 expect "indep: ...while review_rounds still counts all 3 rows" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "3"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds')" "3"
 # A row that OMITS via is not independent — the AC-10 case. Same three rows, but the
 # middle one has no via key at all rather than an explicit `inline`.
 jq '.gates.code_review.rounds = [{"n":1,"via":"subagent"},{"n":2},{"n":3,"via":"subagent"}] | .base="MISSINGVIA"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.priest/crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: a row with NO via is not counted (2, never 3)" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "2"
 # inline-fallback is not independent either — it is the degraded path by definition.
 jq '.gates.code_review.rounds = [{"n":1,"via":"inline-fallback"},{"n":2,"via":"inline"}] | .base="NOINDEP"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.priest/crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: inline + inline-fallback -> 0, a real measured zero" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "0"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "0"
 # ...and the OTHER unknown: no `rounds` key at all is null, not 0. This is the append-only
 # hazard — a fabricated 0 here could never be repaired in a written row.
 jq '.gates.code_review = {"passed":true,"tool":"skill:crusher-code-review"} | .base="NOROUNDSKEY"' \
   "$SDE/STATE.json" > "$SDE/STATE.json.tmp" && mv "$SDE/STATE.json.tmp" "$SDE/STATE.json"
-: > "$TE/.crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
+: > "$TE/.priest/crusher/outcomes.jsonl"; rm -f "$SDE/.outcome-recorded"; rec "$TE" >/dev/null
 expect "indep: no rounds key -> null, NOT a fabricated 0" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "null"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds_independent')" "null"
 expect "indep: the key is always present, even when null" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r 'has("review_rounds_independent")')" "true"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r 'has("review_rounds_independent")')" "true"
 # The two fields must not be confused for one another: same state, different answers.
 expect "indep: null while review_rounds is also null (same discriminator)" \
-  "$(head -1 "$TE/.crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
+  "$(head -1 "$TE/.priest/crusher/outcomes.jsonl" | jq -r '.review_rounds')" "null"
 rm -rf "$TE"
 
 echo ""
@@ -233,7 +233,7 @@ echo "================ Duration: MEASURED from the run clock ================"
 # verdict is actually branching on the state.
 TC="$(mktemp -d)"
 ( cd "$TC" && { git init -q -b feat/clocked . 2>/dev/null || { git init -q .; git symbolic-ref HEAD refs/heads/feat/clocked; }; } )
-CD="$TC/.crusher/feat/clocked"; mkdir -p "$CD"
+CD="$TC/.priest/crusher/feat/clocked"; mkdir -p "$CD"
 cat > "$CD/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/clocked","base":"CLK","description":"d",
  "effort":{"tier":"standard","history":[]},"iteration":{"fix":0,"review":1},
@@ -243,7 +243,7 @@ cat > "$CD/STATE.json" <<'EOF'
 EOF
 # Re-run the archiver from a clean ledger + sentinel and read back one field.
 clk(){ # <minutes-wide | "none"> <jq field>
-  rm -f "$CD/.outcome-recorded"; : > "$TC/.crusher/outcomes.jsonl"
+  rm -f "$CD/.outcome-recorded"; : > "$TC/.priest/crusher/outcomes.jsonl"
   if [ "$1" = "none" ]; then rm -f "$CD/.run-clock.json"
   elif [ "$1" = "corrupt" ]; then printf 'not json\n' > "$CD/.run-clock.json"
   else
@@ -251,9 +251,9 @@ clk(){ # <minutes-wide | "none"> <jq field>
       updated_at:("2026-03-01T00:00:00Z"|fromdateiso8601|.+($m*60)|todateiso8601),base:"CLK",sealed:true}' > "$CD/.run-clock.json"
   fi
   rec "$TC" >/dev/null
-  head -1 "$TC/.crusher/outcomes.jsonl" | jq -r "$2"
+  head -1 "$TC/.priest/crusher/outcomes.jsonl" | jq -r "$2"
 }
-: > "$TC/.crusher/outcomes.jsonl"
+: > "$TC/.priest/crusher/outcomes.jsonl"
 
 expect "no clock: duration falls back to history"  "$(clk none .duration_min)"           "5"
 expect "no clock: act falls back to actuals"       "$(clk none .act_duration_min)"       "7"
@@ -282,16 +282,16 @@ expect "corrupt clock: falls back, not rejected"   "$(clk corrupt .duration_min)
 # in parallel, so the archiver cannot depend on the Stop stamper winning the race).
 ago(){ date -u -v-"$1"M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%SZ; }
 C45="$(ago 45)"
-rm -f "$CD/.outcome-recorded"; : > "$TC/.crusher/outcomes.jsonl"
+rm -f "$CD/.outcome-recorded"; : > "$TC/.priest/crusher/outcomes.jsonl"
 jq -n --arg c "$C45" '{created_at:$c,updated_at:$c,base:"CLK",sealed:false}' > "$CD/.run-clock.json"
 rec "$TC" >/dev/null
-D_STAMPED="$(head -1 "$TC/.crusher/outcomes.jsonl" | jq -r '.duration_min')"
+D_STAMPED="$(head -1 "$TC/.priest/crusher/outcomes.jsonl" | jq -r '.duration_min')"
 expect "unsealed clock: archiver stamped before reading (~45, not 0)" \
   "$([ "$D_STAMPED" -ge 44 ] && [ "$D_STAMPED" -le 46 ] && echo yes || echo "no($D_STAMPED)")" "yes"
 expect "the self-stamp also sealed the clock"      "$(jq -r '.sealed' "$CD/.run-clock.json")" "true"
 expect "the self-stamp preserved created_at"       "$(jq -r '.created_at' "$CD/.run-clock.json")" "$C45"
 # The archiver never blocks or leaks on a rejection.
-rm -f "$CD/.outcome-recorded"; : > "$TC/.crusher/outcomes.jsonl"
+rm -f "$CD/.outcome-recorded"; : > "$TC/.priest/crusher/outcomes.jsonl"
 jq -n '{created_at:"2026-03-01T12:00:00Z",updated_at:"2026-03-01T00:00:00Z",base:"CLK",sealed:true}' > "$CD/.run-clock.json"
 expect "rejection: hook still exits 0"             "$(rec "$TC")"                        "0"
 expect "rejection: nothing on stdout"              "$(rec_out "$TC" | wc -c | tr -d ' ')" "0"
@@ -301,22 +301,22 @@ echo "================ Reader: crusher-stats.sh ================"
 
 T2="$(mktemp -d)"
 ( cd "$T2" && git init -q && git checkout -q -b main )
-mkdir -p "$T2/.crusher"
+mkdir -p "$T2/.priest/crusher"
 # archived ledger: light / standard / heavy. These rows deliberately carry a
 # legacy `gate_b_bounced` field the current archiver no longer emits — a
 # forward-compat regression guard: the reader must tolerate old-schema rows
 # (it reads every field via `// default`) and ignore the removed one.
-cat > "$T2/.crusher/outcomes.jsonl" <<'EOF'
+cat > "$T2/.priest/crusher/outcomes.jsonl" <<'EOF'
 {"at":"2026-02-01T10:00:00Z","branch":"feat/a","base":"AAA","terminal_state":"done","tier":"light","tier_initial":"light","escalations":0,"fix_iterations":0,"review_iterations":1,"gate_b":"tier=light","gate_b_bounced":0,"followups":0,"duration_min":12,"pr_url":"https://github.com/x/y/pull/5"}
 {"at":"2026-02-02T10:00:00Z","branch":"feat/b","base":"BBB","terminal_state":"done","tier":"standard","tier_initial":"light","escalations":1,"fix_iterations":2,"review_iterations":2,"gate_b":"passed","gate_b_bounced":1,"followups":3,"duration_min":40,"pr_url":"https://github.com/x/y/pull/7"}
 {"at":"2026-02-03T10:00:00Z","branch":"feat/c","base":"CCC","terminal_state":"done","tier":"heavy","tier_initial":"heavy","escalations":0,"fix_iterations":4,"review_iterations":3,"gate_b":"passed","gate_b_bounced":0,"followups":1,"duration_min":95,"pr_url":"https://github.com/x/y/pull/8"}
 EOF
 # live in-flight (recent history) and stalled (old history)
-mkdir -p "$T2/.crusher/feat/inflight" "$T2/.crusher/feat/stalled"
-cat > "$T2/.crusher/feat/inflight/STATE.json" <<EOF
+mkdir -p "$T2/.priest/crusher/feat/inflight" "$T2/.priest/crusher/feat/stalled"
+cat > "$T2/.priest/crusher/feat/inflight/STATE.json" <<EOF
 {"phase":"execute","approved":true,"branch":"feat/inflight","base":"IFL","history":[{"phase":"execute","result":"ok","at":"$(now_iso)"}]}
 EOF
-cat > "$T2/.crusher/feat/stalled/STATE.json" <<EOF
+cat > "$T2/.priest/crusher/feat/stalled/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/stalled","base":"STL","history":[{"phase":"review","result":"no-progress","summary":"stuck on flaky test","at":"$(days_ago 30)"}]}
 EOF
 
@@ -339,14 +339,14 @@ expect_has "reader: stalled reason surfaced"         "$OUT" "flaky test"
 expect_has "reader: follow-up debt line"             "$OUT" "Follow-up debt"
 
 # (i) dedup on branch+base: a live done matching an archived row counts ONCE.
-mkdir -p "$T2/.crusher/feat/b"
-cat > "$T2/.crusher/feat/b/STATE.json" <<'EOF'
+mkdir -p "$T2/.priest/crusher/feat/b"
+cat > "$T2/.priest/crusher/feat/b/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/b","base":"BBB","effort":{"tier":"standard","history":[]},"iteration":{"fix":0,"review":0},"history":[{"phase":"handover","result":"done","at":"2026-02-02T10:00:00Z"}],"gates":{"gate_b":{"passed":true}},"followups":[]}
 EOF
 OUT2="$(CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
 expect_has "dedup match: still 3 done (ledger wins)" "$OUT2" "3 done"
 # same branch, DIFFERENT base → counts separately (branch-reuse not collapsed).
-tmpjson="$(jq '.base="BBB2"' "$T2/.crusher/feat/b/STATE.json")"; printf '%s' "$tmpjson" > "$T2/.crusher/feat/b/STATE.json"
+tmpjson="$(jq '.base="BBB2"' "$T2/.priest/crusher/feat/b/STATE.json")"; printf '%s' "$tmpjson" > "$T2/.priest/crusher/feat/b/STATE.json"
 OUT3="$(CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$T2" bash "$STATS" 2>/dev/null)"
 expect_has "dedup base-change: now 4 done (rerun counts)" "$OUT3" "4 done"
 
@@ -371,7 +371,7 @@ expect_has "reader: merge-acceptance rate 50%"       "$OUTPR" "Merge-acceptance 
 # (j) empty-ledger guard: touched but empty, no live runs → friendly message, no crash.
 T3="$(mktemp -d)"
 ( cd "$T3" && git init -q && git checkout -q -b main )
-mkdir -p "$T3/.crusher"; : > "$T3/.crusher/outcomes.jsonl"
+mkdir -p "$T3/.priest/crusher"; : > "$T3/.priest/crusher/outcomes.jsonl"
 OUTE="$(CLAUDE_PROJECT_DIR="$T3" bash "$STATS"; echo "EXIT=$?")"
 expect_has "empty ledger: friendly no-runs message"  "$OUTE" "No runs recorded yet"
 expect_has "empty ledger: exit 0"                    "$OUTE" "EXIT=0"
@@ -407,8 +407,8 @@ mkwt(){
     && git commit -q --allow-empty -m init )
   wt="$root/wt"
   ( cd "$main" && git worktree add -q "$wt" -b "$1" >/dev/null 2>&1 )
-  mkdir -p "$wt/.crusher/$1"
-  cat > "$wt/.crusher/$1/STATE.json" <<EOF
+  mkdir -p "$wt/.priest/crusher/$1"
+  cat > "$wt/.priest/crusher/$1/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$1","base":"$2","pr_url":null,
  "description":"a worktree-isolated run","effort":{"tier":"standard","history":[]},
  "iteration":{"review":1,"fix":0},
@@ -448,14 +448,14 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   use_wt feat/resolve RESOLVE1; WMAIN="$WT_MAIN"; WWT="$WT_WT"
   wt_track "$(dirname "$WMAIN")"
   expect "resolver: ledger from the worktree == main's" \
-    "$(cs_ledger_path "$WWT")" "$WMAIN/.crusher/outcomes.jsonl"
+    "$(cs_ledger_path "$WWT")" "$WMAIN/.priest/crusher/outcomes.jsonl"
   expect "resolver: ledger from main == the same path" \
-    "$(cs_ledger_path "$WMAIN")" "$WMAIN/.crusher/outcomes.jsonl"
+    "$(cs_ledger_path "$WMAIN")" "$WMAIN/.priest/crusher/outcomes.jsonl"
   expect "resolver: main worktree resolved from the worktree" \
     "$(cs_main_worktree "$WWT")" "$WMAIN"
   # Roots must be de-duplicated — callers tally runs under them, so a repeat would
-  # double-count. Two worktrees here, but only ones with an existing .crusher/.
-  mkdir -p "$WMAIN/.crusher"
+  # double-count. Two worktrees here, but only ones with an existing .priest/crusher/.
+  mkdir -p "$WMAIN/.priest/crusher"
   expect "resolver: roots de-duplicated" \
     "$(cs_crusher_roots "$WWT" | sort | uniq -d | wc -l | tr -d ' ')" "0"
   expect "resolver: roots cover both trees" \
@@ -463,7 +463,7 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   # Fail-open: outside a repo there is no honest answer, so the answer is EMPTY —
   # never a guess. Callers detect this and keep their prior behavior.
   expect "resolver: empty outside a repo"  "$(cs_ledger_path /tmp)" ""
-  # A BARE repo has no working tree, so `.crusher/` under it is meaningless. Note a
+  # A BARE repo has no working tree, so `.priest/crusher/` under it is meaningless. Note a
   # bare `foo.git` IS a real directory, so an `[ -d ]` test alone wrongly accepts it —
   # this asserts the dedicated bare check, which is the documented mitigation.
   BARE="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$BARE"
@@ -476,7 +476,7 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   # --- `--separate-git-dir`: the git dir is NOT a working tree ------------------
   # `git worktree list --porcelain`'s FIRST entry here is the GIT DIR, not the
   # working tree (measured on git 2.44). Taking it positionally resolved the ledger
-  # to `<git-dir>/.crusher/outcomes.jsonl`, so the opt-in gate tested a path inside
+  # to `<git-dir>/.priest/crusher/outcomes.jsonl`, so the opt-in gate tested a path inside
   # the git dir and silently recorded nothing — a REGRESSION against the pre-change
   # behavior, which recorded fine here. The resolver must return the WORKING tree.
   SGD="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$SGD"
@@ -485,7 +485,7 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   expect "separate-git-dir: resolver returns the WORKING tree" \
     "$(cs_main_worktree "$SGD/work")" "$SGD/work"
   expect "separate-git-dir: ledger is under the working tree" \
-    "$(cs_ledger_path "$SGD/work")" "$SGD/work/.crusher/outcomes.jsonl"
+    "$(cs_ledger_path "$SGD/work")" "$SGD/work/.priest/crusher/outcomes.jsonl"
   expect "separate-git-dir: git dir is never named as a worktree" \
     "$(cs_worktree_paths "$SGD/work" | grep -c 'repo\.git')" "0"
 
@@ -506,8 +506,8 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
   # --- the single-tree regression, end to end through the WRITER ----------------
   # The resolver assertions above are necessary but not sufficient: what actually
   # regressed was a recorded row. Assert the row, not just the path.
-  mkdir -p "$SGD/work/.crusher/feat/sgd"
-  cat > "$SGD/work/.crusher/feat/sgd/STATE.json" <<'EOF'
+  mkdir -p "$SGD/work/.priest/crusher/feat/sgd"
+  cat > "$SGD/work/.priest/crusher/feat/sgd/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/sgd","base":"SGD1","pr_url":null,
  "description":"separate-git-dir single tree","effort":{"tier":"light","history":[]},
  "iteration":{"review":0,"fix":0},
@@ -515,11 +515,11 @@ if [ -f "$HOOKS/lib/clone-scope.sh" ] && . "$HOOKS/lib/clone-scope.sh" 2>/dev/nu
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
   ( cd "$SGD/work" && git checkout -q -b feat/sgd ) >/dev/null 2>&1
-  : > "$SGD/work/.crusher/outcomes.jsonl"
+  : > "$SGD/work/.priest/crusher/outcomes.jsonl"
   expect "separate-git-dir: writer records the row (was a regression)" \
     "$(printf '{"cwd":"%s"}' "$SGD/work" | CLAUDE_PROJECT_DIR="$SGD/work" bash "$REC" >/dev/null; rows "$SGD/work")" "1"
   expect "separate-git-dir: sentinel stamped" \
-    "$(cat "$SGD/work/.crusher/feat/sgd/.outcome-recorded" 2>/dev/null)" "SGD1"
+    "$(cat "$SGD/work/.priest/crusher/feat/sgd/.outcome-recorded" 2>/dev/null)" "SGD1"
 
   # --- The main tree must be PRESENT in the roots, not merely un-corrupted ------
   # Rejecting the git-dir entry is only half the job. Once a LINKED worktree exists
@@ -581,7 +581,7 @@ fi
 
 # --- AC7: opt-out still costs nothing, in a worktree too -----------------------
 use_wt feat/optout OPTOUT1; WMAIN="$WT_MAIN"; WWT="$WT_WT"
-WSD="$WWT/.crusher/feat/optout"
+WSD="$WWT/.priest/crusher/feat/optout"
 expect "wt opt-out: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC"; echo $?)" "0"
 expect "wt opt-out: no row at main"      "$(rows "$WMAIN")" "0"
@@ -590,7 +590,7 @@ expect "wt opt-out: no sentinel"         "$([ -f "$WSD/.outcome-recorded" ] && e
 
 # --- AC2: opt in at MAIN, run lives in the WORKTREE → row lands at MAIN --------
 # The headline regression. Pre-fix this wrote 0 rows and no sentinel.
-mkdir -p "$WMAIN/.crusher"; : > "$WMAIN/.crusher/outcomes.jsonl"
+mkdir -p "$WMAIN/.priest/crusher"; : > "$WMAIN/.priest/crusher/outcomes.jsonl"
 expect "wt opt-in: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC"; echo $?)" "0"
 expect "wt opt-in: exactly one row in MAIN's ledger" "$(rows "$WMAIN")" "1"
@@ -598,7 +598,7 @@ expect "wt opt-in: no stray worktree ledger created" "$(rows "$WWT")"   "0"
 expect "wt opt-in: sentinel written in the WORKTREE" \
   "$(cat "$WSD/.outcome-recorded" 2>/dev/null)" "OPTOUT1"
 expect "wt opt-in: row carries the worktree run's branch" \
-  "$(head -1 "$WMAIN/.crusher/outcomes.jsonl" | jq -r '.branch')" "feat/optout"
+  "$(head -1 "$WMAIN/.priest/crusher/outcomes.jsonl" | jq -r '.branch')" "feat/optout"
 # AC10: still a silent, non-blocking Stop hook on the new path.
 expect "wt opt-in: nothing on stdout" \
   "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC" 2>/dev/null | wc -c | tr -d ' ')" "0"
@@ -623,8 +623,8 @@ OUTL="$(cd "$LMAIN" && CLAUDE_PROJECT_DIR="$LMAIN" bash "$STATS" 2>&1; echo "EXI
 expect_has "main reader: exit 0"                          "$OUTL" "EXIT=0"
 expect_has "main reader: counts the worktree's done run"  "$OUTL" "1 runs on record — 1 done"
 # Same run reachable from BOTH roots must still count once (branch+base dedup).
-mkdir -p "$LMAIN/.crusher/feat/livewt"
-cp "$LWT/.crusher/feat/livewt/STATE.json" "$LMAIN/.crusher/feat/livewt/STATE.json"
+mkdir -p "$LMAIN/.priest/crusher/feat/livewt"
+cp "$LWT/.priest/crusher/feat/livewt/STATE.json" "$LMAIN/.priest/crusher/feat/livewt/STATE.json"
 OUTD="$(cd "$LMAIN" && CLAUDE_PROJECT_DIR="$LMAIN" bash "$STATS" 2>&1)"
 expect_has "main reader: no double-count across roots"   "$OUTD" "1 runs on record — 1 done"
 
@@ -632,7 +632,7 @@ expect_has "main reader: no double-count across roots"   "$OUTD" "1 runs on reco
 # These tallies had no dedup at all before, because one root guaranteed one sighting.
 use_wt feat/inflight INFL1; IMAIN="$WT_MAIN"; IWT="$WT_WT"
 NOWI="$(now_iso)"
-for d in "$IWT/.crusher/feat/inflight" "$IMAIN/.crusher/feat/inflight"; do
+for d in "$IWT/.priest/crusher/feat/inflight" "$IMAIN/.priest/crusher/feat/inflight"; do
   mkdir -p "$d"
   cat > "$d/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/inflight","base":"INFL1",
@@ -655,14 +655,14 @@ expect_has "live dedup: in-flight counted exactly once"  "$OUTI" "1 runs on reco
 # So the non-terminal copy goes at MAIN and the `done` copy in the WORKTREE, which is
 # also the shape a real crusher clone has (runs live in worktrees). The done run must
 # still be counted.
-mkdir -p "$IMAIN/.crusher/feat/mixed" "$IWT/.crusher/feat/mixed"
-cat > "$IMAIN/.crusher/feat/mixed/STATE.json" <<EOF
+mkdir -p "$IMAIN/.priest/crusher/feat/mixed" "$IWT/.priest/crusher/feat/mixed"
+cat > "$IMAIN/.priest/crusher/feat/mixed/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/mixed","base":"MIX1",
  "effort":{"tier":"light","history":[]},"iteration":{"review":1,"fix":0},
  "history":[{"phase":"review","result":"ok","at":"$NOWI"}],
  "gates":{},"followups":[]}
 EOF
-cat > "$IWT/.crusher/feat/mixed/STATE.json" <<EOF
+cat > "$IWT/.priest/crusher/feat/mixed/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"feat/mixed","base":"MIX1","pr_url":null,
  "description":"done in the worktree","effort":{"tier":"light","history":[]},
  "iteration":{"review":0,"fix":0},
@@ -687,8 +687,8 @@ CMAIN="$CROOT/main"; mkdir -p "$CMAIN"
   && git commit -q --allow-empty -m init )
 for i in 1 2; do
   ( cd "$CMAIN" && git worktree add -q "$CROOT/wt$i" -b "feat/conc$i" >/dev/null 2>&1 )
-  mkdir -p "$CROOT/wt$i/.crusher/feat/conc$i"
-  cat > "$CROOT/wt$i/.crusher/feat/conc$i/STATE.json" <<EOF
+  mkdir -p "$CROOT/wt$i/.priest/crusher/feat/conc$i"
+  cat > "$CROOT/wt$i/.priest/crusher/feat/conc$i/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"feat/conc$i","base":"CONC$i","pr_url":null,
  "description":"concurrent completion $i","effort":{"tier":"standard","history":[]},
  "iteration":{"review":1,"fix":0},
@@ -696,7 +696,7 @@ for i in 1 2; do
  "gates":{"gate_b":{"passed":true}},"followups":[]}
 EOF
 done
-mkdir -p "$CMAIN/.crusher"; : > "$CMAIN/.crusher/outcomes.jsonl"
+mkdir -p "$CMAIN/.priest/crusher"; : > "$CMAIN/.priest/crusher/outcomes.jsonl"
 for i in 1 2; do
   printf '{"cwd":"%s"}' "$CROOT/wt$i" | CLAUDE_PROJECT_DIR="$CMAIN" bash "$REC" >/dev/null 2>&1 &
 done
@@ -706,12 +706,12 @@ CBAD=0
 while IFS= read -r cl || [ -n "$cl" ]; do
   [ -n "$cl" ] || continue
   printf '%s' "$cl" | jq empty 2>/dev/null || CBAD=$((CBAD+1))
-done < "$CMAIN/.crusher/outcomes.jsonl"
+done < "$CMAIN/.priest/crusher/outcomes.jsonl"
 expect "concurrent: every row is valid JSON (none torn)" "$CBAD" "0"
 expect "concurrent: both branches recorded" \
-  "$(jq -r '.branch' < "$CMAIN/.crusher/outcomes.jsonl" | sort | tr '\n' ' ')" "feat/conc1 feat/conc2 "
+  "$(jq -r '.branch' < "$CMAIN/.priest/crusher/outcomes.jsonl" | sort | tr '\n' ' ')" "feat/conc1 feat/conc2 "
 expect "concurrent: no lock dir left behind" \
-  "$([ -d "$CMAIN/.crusher/outcomes.jsonl.lock" ] && echo yes || echo no)" "no"
+  "$([ -d "$CMAIN/.priest/crusher/outcomes.jsonl.lock" ] && echo yes || echo no)" "no"
 
 # --- The mutex must be BOUNDED even when a stale lock cannot be removed --------
 # This is the assertion the concurrency block was missing: "no lock dir left behind"
@@ -728,9 +728,9 @@ run_bounded(){ # run_bounded <seconds> <cmd...> → echoes the exit code (142 = 
   echo $?
 }
 use_wt feat/stalelock STALE1; SMAIN="$WT_MAIN"; SWT="$WT_WT"
-SSD="$SWT/.crusher/feat/stalelock"
-mkdir -p "$SMAIN/.crusher"; : > "$SMAIN/.crusher/outcomes.jsonl"
-SLOCK="$SMAIN/.crusher/outcomes.jsonl.lock"
+SSD="$SWT/.priest/crusher/feat/stalelock"
+mkdir -p "$SMAIN/.priest/crusher"; : > "$SMAIN/.priest/crusher/outcomes.jsonl"
+SLOCK="$SMAIN/.priest/crusher/outcomes.jsonl.lock"
 mkdir -p "$SLOCK"
 touch -t 202001010000 "$SLOCK" 2>/dev/null || true   # stale…
 # …and genuinely UN-REMOVABLE: a read-only parent makes both the reclaim and a fresh
@@ -739,14 +739,14 @@ touch -t 202001010000 "$SLOCK" 2>/dev/null || true   # stale…
 # legitimately-held lock now contains its owner's token file.) Appending to the
 # already-existing ledger still works, because that needs write on the FILE, not on
 # the directory — which is what makes this a clean test of the lock path alone.
-chmod 500 "$SMAIN/.crusher"
+chmod 500 "$SMAIN/.priest/crusher"
 SEC="$(printf '{"cwd":"%s"}' "$SWT" > "$SWT/.payload"; \
   run_bounded 12 bash -c "cat '$SWT/.payload' | CLAUDE_PROJECT_DIR='$SMAIN' bash '$REC'")"
 expect "stale lock: writer returns (does NOT hang)" "$SEC" "0"
 # Fail-open: unable to lock is not a reason to skip the row.
 expect "stale lock: row still recorded (fail-open)"  "$(rows "$SMAIN")" "1"
 expect "stale lock: sentinel still stamped"          "$(cat "$SSD/.outcome-recorded" 2>/dev/null)" "STALE1"
-chmod 700 "$SMAIN/.crusher"
+chmod 700 "$SMAIN/.priest/crusher"
 rm -rf "$SLOCK"
 
 # --- Lock OWNERSHIP: never remove a lock we do not own ------------------------
@@ -759,8 +759,8 @@ rm -rf "$SLOCK"
 # only entry point — a single turn-end invocation — so what is testable is the
 # ownership rule the fix rests on, plus the no-orphan guarantees around it.)
 use_wt feat/lockown OWN1; KMAIN="$WT_MAIN"; KWT="$WT_WT"
-mkdir -p "$KMAIN/.crusher"; : > "$KMAIN/.crusher/outcomes.jsonl"
-KLOCK="$KMAIN/.crusher/outcomes.jsonl.lock"
+mkdir -p "$KMAIN/.priest/crusher"; : > "$KMAIN/.priest/crusher/outcomes.jsonl"
+KLOCK="$KMAIN/.priest/crusher/outcomes.jsonl.lock"
 # A FRESH lock owned by someone else: we must fail-open (still record) and must NOT
 # touch their lock or their token.
 mkdir -p "$KLOCK"; printf 'someone-else-99999' > "$KLOCK/owner"
@@ -774,8 +774,8 @@ expect "foreign fresh lock: their token is untouched" \
 # Now make that same foreign lock STALE: it must be reclaimed AND fully released,
 # leaving neither an orphan dir nor a leftover token.
 touch -t 202001010000 "$KLOCK" 2>/dev/null || true
-rm -f "$KMAIN/.crusher/outcomes.jsonl"; : > "$KMAIN/.crusher/outcomes.jsonl"
-rm -f "$KWT/.crusher/feat/lockown/.outcome-recorded"
+rm -f "$KMAIN/.priest/crusher/outcomes.jsonl"; : > "$KMAIN/.priest/crusher/outcomes.jsonl"
+rm -f "$KWT/.priest/crusher/feat/lockown/.outcome-recorded"
 expect "foreign stale lock: reclaimed and row recorded" \
   "$(printf '{"cwd":"%s"}' "$KWT" | CLAUDE_PROJECT_DIR="$KMAIN" bash "$REC" >/dev/null; rows "$KMAIN")" "1"
 expect "foreign stale lock: no orphan lock dir left" \
@@ -881,18 +881,18 @@ expect "staleness: mtime IS measurable on this platform" "$(mtime_is_measurable)
 # --- The sentinel write must not leak stderr or storm duplicates ---------------
 # Same redirection-order rule as the append; this instance sat two lines away.
 use_wt feat/sentfail SENT1; PMAIN="$WT_MAIN"; PWT="$WT_WT"
-mkdir -p "$PMAIN/.crusher"; : > "$PMAIN/.crusher/outcomes.jsonl"
-chmod 500 "$PWT/.crusher/feat/sentfail"      # STATE.json readable, sentinel unwritable
+mkdir -p "$PMAIN/.priest/crusher"; : > "$PMAIN/.priest/crusher/outcomes.jsonl"
+chmod 500 "$PWT/.priest/crusher/feat/sentfail"      # STATE.json readable, sentinel unwritable
 SOUT="$(printf '{"cwd":"%s"}' "$PWT" | CLAUDE_PROJECT_DIR="$PMAIN" bash "$REC" 2>&1; echo "EXIT=$?")"
 expect_has "unwritable sentinel: exit 0"  "$SOUT" "EXIT=0"
 expect "unwritable sentinel: emits nothing (stdout+stderr)" \
   "$(printf '%s' "$SOUT" | sed 's/EXIT=0//' | tr -d '[:space:]' | wc -c | tr -d ' ')" "0"
-chmod 700 "$PWT/.crusher/feat/sentfail"
+chmod 700 "$PWT/.priest/crusher/feat/sentfail"
 
 # --- A REMOVABLE stale lock is reclaimed, not merely waited out ---------------
 use_wt feat/oldlock OLD1; OMAIN="$WT_MAIN"; OWT="$WT_WT"
-mkdir -p "$OMAIN/.crusher"; : > "$OMAIN/.crusher/outcomes.jsonl"
-OLOCK="$OMAIN/.crusher/outcomes.jsonl.lock"
+mkdir -p "$OMAIN/.priest/crusher"; : > "$OMAIN/.priest/crusher/outcomes.jsonl"
+OLOCK="$OMAIN/.priest/crusher/outcomes.jsonl.lock"
 mkdir -p "$OLOCK"; touch -t 202001010000 "$OLOCK" 2>/dev/null || true
 expect "old lock: reclaimed and row recorded" \
   "$(printf '{"cwd":"%s"}' "$OWT" | CLAUDE_PROJECT_DIR="$OMAIN" bash "$REC" >/dev/null; rows "$OMAIN")" "1"
@@ -905,33 +905,33 @@ expect "old lock: lock released afterwards" \
 # the file, so the sentinel must NOT be stamped. Simulated by making the ledger a
 # symlink to /dev/null — writes succeed, reads never contain the row.
 use_wt feat/detect DETECT1; DMAIN="$WT_MAIN"; DWT="$WT_WT"
-DSD="$DWT/.crusher/feat/detect"
-mkdir -p "$DMAIN/.crusher"
-ln -sf /dev/null "$DMAIN/.crusher/outcomes.jsonl"
+DSD="$DWT/.priest/crusher/feat/detect"
+mkdir -p "$DMAIN/.priest/crusher"
+ln -sf /dev/null "$DMAIN/.priest/crusher/outcomes.jsonl"
 expect "detect guard: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$DWT" | CLAUDE_PROJECT_DIR="$DMAIN" bash "$REC"; echo $?)" "0"
 expect "detect guard: row absent → sentinel NOT stamped" \
   "$([ -f "$DSD/.outcome-recorded" ] && echo yes || echo no)" "no"
-rm -f "$DMAIN/.crusher/outcomes.jsonl"
+rm -f "$DMAIN/.priest/crusher/outcomes.jsonl"
 
 # --- An appendable-but-UNREADABLE ledger must not cause a duplicate storm ------
 # grep exits >1 when it cannot read the file. Treating that as "row absent" would
 # withhold the sentinel forever, appending a fresh copy every single turn-end.
 # "Cannot verify" must fall back to trusting the append, not to infinite retry.
 use_wt feat/noread NOREAD1; NMAIN="$WT_MAIN"; NWT="$WT_WT"
-NSD="$NWT/.crusher/feat/noread"
-mkdir -p "$NMAIN/.crusher"; : > "$NMAIN/.crusher/outcomes.jsonl"
-chmod 200 "$NMAIN/.crusher/outcomes.jsonl"    # write-only: appendable, unreadable
+NSD="$NWT/.priest/crusher/feat/noread"
+mkdir -p "$NMAIN/.priest/crusher"; : > "$NMAIN/.priest/crusher/outcomes.jsonl"
+chmod 200 "$NMAIN/.priest/crusher/outcomes.jsonl"    # write-only: appendable, unreadable
 printf '{"cwd":"%s"}' "$NWT" | CLAUDE_PROJECT_DIR="$NMAIN" bash "$REC" >/dev/null 2>&1
 expect "unreadable ledger: sentinel stamped (no retry storm)" \
   "$(cat "$NSD/.outcome-recorded" 2>/dev/null)" "NOREAD1"
 printf '{"cwd":"%s"}' "$NWT" | CLAUDE_PROJECT_DIR="$NMAIN" bash "$REC" >/dev/null 2>&1
-chmod 644 "$NMAIN/.crusher/outcomes.jsonl"
+chmod 644 "$NMAIN/.priest/crusher/outcomes.jsonl"
 expect "unreadable ledger: exactly one row after two calls" "$(rows "$NMAIN")" "1"
 
 # --- Degraded environments: no git, no jq (writer must stay silent + exit 0) ---
 use_wt feat/degraded DEG1; GMAIN="$WT_MAIN"; GWT="$WT_WT"
-mkdir -p "$GMAIN/.crusher"; : > "$GMAIN/.crusher/outcomes.jsonl"
+mkdir -p "$GMAIN/.priest/crusher"; : > "$GMAIN/.priest/crusher/outcomes.jsonl"
 STUBBIN="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$STUBBIN"
 # Everything the hook may legitimately need EXCEPT the tool under test. `bash` is
 # deliberately NOT stubbed in — it is invoked by absolute path below, so the stub
@@ -967,14 +967,14 @@ expect_has "no jq: reader explains why"       "$OUTRJ" "jq is not installed"
 # The critical honesty property: printf reports success on a torn write, so if the
 # sentinel were stamped unconditionally the run's telemetry would be lost forever.
 use_wt feat/retry RETRY1; RMAIN="$WT_MAIN"; RWT="$WT_WT"
-RSD="$RWT/.crusher/feat/retry"
-mkdir -p "$RMAIN/.crusher"; : > "$RMAIN/.crusher/outcomes.jsonl"
-chmod 444 "$RMAIN/.crusher/outcomes.jsonl"
+RSD="$RWT/.priest/crusher/feat/retry"
+mkdir -p "$RMAIN/.priest/crusher"; : > "$RMAIN/.priest/crusher/outcomes.jsonl"
+chmod 444 "$RMAIN/.priest/crusher/outcomes.jsonl"
 expect "failed append: hook still exits 0" \
   "$(printf '{"cwd":"%s"}' "$RWT" | CLAUDE_PROJECT_DIR="$RMAIN" bash "$REC"; echo $?)" "0"
 expect "failed append: sentinel NOT written (stays retryable)" \
   "$([ -f "$RSD/.outcome-recorded" ] && echo yes || echo no)" "no"
-chmod 644 "$RMAIN/.crusher/outcomes.jsonl"
+chmod 644 "$RMAIN/.priest/crusher/outcomes.jsonl"
 expect "failed append: retry now records the row" \
   "$(printf '{"cwd":"%s"}' "$RWT" | CLAUDE_PROJECT_DIR="$RMAIN" bash "$REC" >/dev/null; rows "$RMAIN")" "1"
 expect "failed append: retry stamps the sentinel" \
@@ -982,10 +982,10 @@ expect "failed append: retry stamps the sentinel" \
 
 # --- AC14b: the reader COUNTS and REPORTS unparseable rows ---------------------
 use_wt feat/torn TORN1; TMAIN="$WT_MAIN"; TWT="$WT_WT"
-mkdir -p "$TMAIN/.crusher"
+mkdir -p "$TMAIN/.priest/crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/ok","base":"OK1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":30,"fix_iterations":0,"review_iterations":1,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
-  printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n'; } > "$TMAIN/.crusher/outcomes.jsonl"
-rm -rf "$TWT/.crusher"   # isolate: only the ledger is in play
+  printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n'; } > "$TMAIN/.priest/crusher/outcomes.jsonl"
+rm -rf "$TWT/.priest/crusher"   # isolate: only the ledger is in play
 OUTT="$(cd "$TMAIN" && CLAUDE_PROJECT_DIR="$TMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "torn row: reader exits 0"                    "$OUTT" "EXIT=0"
 expect_has "torn row: skip is reported, not silent"      "$OUTT" "1 unparseable ledger row(s) skipped"
@@ -998,9 +998,9 @@ expect_has "torn row: the valid run is still counted"    "$OUTT" "1 runs on reco
 # is empty and tell the user to go complete a run — that is the silent data loss this
 # notice exists to prevent, in its most misleading form.
 use_wt feat/alltorn ALLTORN1; AMAIN="$WT_MAIN"; AWT="$WT_WT"
-rm -rf "$AWT/.crusher"
-mkdir -p "$AMAIN/.crusher"
-printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n' > "$AMAIN/.crusher/outcomes.jsonl"
+rm -rf "$AWT/.priest/crusher"
+mkdir -p "$AMAIN/.priest/crusher"
+printf '{"at":"2026-05-01T11:00:00Z","branch":"feat/tor\n' > "$AMAIN/.priest/crusher/outcomes.jsonl"
 OUTA="$(cd "$AMAIN" && CLAUDE_PROJECT_DIR="$AMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "all-torn: reader exits 0"                  "$OUTA" "EXIT=0"
 expect_has "all-torn: the skip is still reported"      "$OUTA" "1 unparseable ledger row(s) skipped"
@@ -1018,19 +1018,19 @@ fi
 NR="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$NR"
 ( cd "$NR" && git init -q && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
 OUTNR="$(cd "$NR" && CLAUDE_PROJECT_DIR="$NR" bash "$STATS" 2>&1; echo "EXIT=$?")"
-expect_has "no .crusher anywhere: nothing-to-report message" "$OUTNR" "nothing to report"
-expect_has "no .crusher anywhere: exit 0"                    "$OUTNR" "EXIT=0"
+expect_has "no .priest/crusher anywhere: nothing-to-report message" "$OUTNR" "nothing to report"
+expect_has "no .priest/crusher anywhere: exit 0"                    "$OUTNR" "EXIT=0"
 
 # --- A ledger with NO trailing newline must not glue rows together -------------
 # `jq empty` accepts a STREAM, so a glued `{…}{…}` line passes per-line validation:
 # the previously-valid row is destroyed, the skipped-row counter stays 0, and the
 # headline (`wc -l`) disagrees with the `jq -s` aggregation. The documented stray-
-# ledger migration (`cat <worktree>/… >> .crusher/outcomes.jsonl`) produces exactly
+# ledger migration (`cat <worktree>/… >> .priest/crusher/outcomes.jsonl`) produces exactly
 # this shape whenever the source lacks a trailing newline.
 use_wt feat/nonl NONL1; NLMAIN="$WT_MAIN"; NLWT="$WT_WT"
-mkdir -p "$NLMAIN/.crusher"
+mkdir -p "$NLMAIN/.priest/crusher"
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/old","base":"OLD","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}' \
-  > "$NLMAIN/.crusher/outcomes.jsonl"    # deliberately NO trailing newline
+  > "$NLMAIN/.priest/crusher/outcomes.jsonl"    # deliberately NO trailing newline
 printf '{"cwd":"%s"}' "$NLWT" | CLAUDE_PROJECT_DIR="$NLMAIN" bash "$REC" >/dev/null 2>&1
 expect "no-trailing-newline: two separate rows, not one glued" "$(rows "$NLMAIN")" "2"
 count_multi(){ # lines that are not EXACTLY one JSON value
@@ -1043,9 +1043,9 @@ count_multi(){ # lines that are not EXACTLY one JSON value
   echo "$bad"
 }
 expect "no-trailing-newline: no glued/multi-value line exists" \
-  "$(count_multi "$NLMAIN/.crusher/outcomes.jsonl")" "0"
+  "$(count_multi "$NLMAIN/.priest/crusher/outcomes.jsonl")" "0"
 expect "no-trailing-newline: the pre-existing row survived" \
-  "$(jq -r '.branch' < "$NLMAIN/.crusher/outcomes.jsonl" | grep -cxF 'feat/old')" "1"
+  "$(jq -r '.branch' < "$NLMAIN/.priest/crusher/outcomes.jsonl" | grep -cxF 'feat/old')" "1"
 OUTNL="$(cd "$NLMAIN" && CLAUDE_PROJECT_DIR="$NLMAIN" bash "$STATS" 2>&1)"
 expect_has "no-trailing-newline: headline counts both runs" "$OUTNL" "2 runs on record — 2 done"
 expect "no-trailing-newline: no spurious skipped-row notice" \
@@ -1053,11 +1053,11 @@ expect "no-trailing-newline: no spurious skipped-row notice" \
 
 # --- A ledger that ALREADY contains a glued line must be reported, not swallowed --
 use_wt feat/glued GLUED1; GMAIN2="$WT_MAIN"; GWT2="$WT_WT"
-rm -rf "$GWT2/.crusher"
-mkdir -p "$GMAIN2/.crusher"
+rm -rf "$GWT2/.priest/crusher"
+mkdir -p "$GMAIN2/.priest/crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/a","base":"A","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}'
   printf '{"at":"2026-05-02T10:00:00Z","branch":"feat/b","base":"B","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } \
-  > "$GMAIN2/.crusher/outcomes.jsonl"    # two values on ONE line
+  > "$GMAIN2/.priest/crusher/outcomes.jsonl"    # two values on ONE line
 OUTG2="$(cd "$GMAIN2" && CLAUDE_PROJECT_DIR="$GMAIN2" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "glued line: reader exits 0"                   "$OUTG2" "EXIT=0"
 expect_has "glued line: reported as unparseable"          "$OUTG2" "1 unparseable ledger row(s) skipped"
@@ -1077,19 +1077,19 @@ write_live(){ # write_live <dir> <phase> <at>
  "history":[{"phase":"$2","result":"ok","at":"$3"}],"gates":{},"followups":[]}
 EOF
 }
-write_live "$FMAIN/.crusher/feat/fresh" execute "$OLDI"        # stale at main
-write_live "$FWT/.crusher/feat/fresh"   review  "$(now_iso)"   # live in worktree
+write_live "$FMAIN/.priest/crusher/feat/fresh" execute "$OLDI"        # stale at main
+write_live "$FWT/.priest/crusher/feat/fresh"   review  "$(now_iso)"   # live in worktree
 OUTF1="$(cd "$FMAIN" && CLAUDE_PROJECT_DIR="$FMAIN" bash "$STATS" 2>&1)"
 expect_has "freshness: live-in-worktree beats stale-at-main" \
   "$OUTF1" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
-write_live "$FMAIN/.crusher/feat/fresh" review  "$(now_iso)"   # now reversed
-write_live "$FWT/.crusher/feat/fresh"   execute "$OLDI"
+write_live "$FMAIN/.priest/crusher/feat/fresh" review  "$(now_iso)"   # now reversed
+write_live "$FWT/.priest/crusher/feat/fresh"   execute "$OLDI"
 OUTF2="$(cd "$FMAIN" && CLAUDE_PROJECT_DIR="$FMAIN" bash "$STATS" 2>&1)"
 expect_has "freshness: verdict is identical with the roots reversed" \
   "$OUTF2" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
 # And a genuinely stale run (every sighting old) must still report as stalled.
-write_live "$FMAIN/.crusher/feat/fresh" execute "$OLDI"
-write_live "$FWT/.crusher/feat/fresh"   execute "$OLDI"
+write_live "$FMAIN/.priest/crusher/feat/fresh" execute "$OLDI"
+write_live "$FWT/.priest/crusher/feat/fresh"   execute "$OLDI"
 OUTF3="$(cd "$FMAIN" && CLAUDE_PROJECT_DIR="$FMAIN" bash "$STATS" 2>&1)"
 expect_has "freshness: an all-stale run is still stalled" \
   "$OUTF3" "1 runs on record — 0 done, 1 stalled, 0 in-flight"
@@ -1102,11 +1102,11 @@ expect_has "freshness: an all-stale run is still stalled" \
 # model-written summary into a real newline, splitting one record into two — the
 # continuation is then counted as an extra run.
 use_wt feat/fieldint FI1; QMAIN="$WT_MAIN"; QWT="$WT_WT"
-rm -rf "$QWT/.crusher"
+rm -rf "$QWT/.priest/crusher"
 NOWQ="$(now_iso)"
-mkdir -p "$QMAIN/.crusher/feat/nobase2"
+mkdir -p "$QMAIN/.priest/crusher/feat/nobase2"
 # No `base` at all -> an empty field in the middle of the record.
-cat > "$QMAIN/.crusher/feat/nobase2/STATE.json" <<EOF
+cat > "$QMAIN/.priest/crusher/feat/nobase2/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/nobase2",
  "effort":{"tier":"light","history":[]},"iteration":{"review":1,"fix":0},
  "history":[{"phase":"review","result":"ok","at":"$NOWQ"}],"gates":{},"followups":[]}
@@ -1115,9 +1115,9 @@ OUTQ1="$(cd "$QMAIN" && CLAUDE_PROJECT_DIR="$QMAIN" bash "$STATS" 2>&1)"
 expect_has "field integrity: a run with no base is in-flight, not stalled" \
   "$OUTQ1" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
 # A summary containing an escaped newline and tab -> must stay ONE record.
-rm -rf "$QMAIN/.crusher/feat/nobase2"
-mkdir -p "$QMAIN/.crusher/feat/multiline"
-cat > "$QMAIN/.crusher/feat/multiline/STATE.json" <<EOF
+rm -rf "$QMAIN/.priest/crusher/feat/nobase2"
+mkdir -p "$QMAIN/.priest/crusher/feat/multiline"
+cat > "$QMAIN/.priest/crusher/feat/multiline/STATE.json" <<EOF
 {"phase":"review","approved":true,"branch":"feat/multiline","base":"ML1",
  "effort":{"tier":"light","history":[]},"iteration":{"review":1,"fix":0},
  "history":[{"phase":"review","result":"ok","summary":"first line\\nsecond line\\twith tab","at":"$NOWQ"}],
@@ -1127,7 +1127,7 @@ OUTQ2="$(cd "$QMAIN" && CLAUDE_PROJECT_DIR="$QMAIN" bash "$STATS" 2>&1)"
 expect_has "field integrity: a multi-line summary yields exactly one run" \
   "$OUTQ2" "1 runs on record — 0 done, 0 stalled, 1 in-flight"
 # Same, but stale, so it reaches the stalled list where the summary is printed.
-cat > "$QMAIN/.crusher/feat/multiline/STATE.json" <<EOF
+cat > "$QMAIN/.priest/crusher/feat/multiline/STATE.json" <<EOF
 {"phase":"execute","approved":true,"branch":"feat/multiline","base":"ML1",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"execute","result":"ok","summary":"first line\\nsecond line","at":"$(days_ago 30)"}],
@@ -1176,8 +1176,8 @@ expect "harness: accumulator is newline-delimited, not space" \
 # rather than one metric. Measured on a real 9-run clone: all quality rates read
 # `n=0 (no data)`, the By-tier table printed empty, Gate-B coverage `0/0`.
 use_wt feat/fpac FPAC1; PMAIN2="$WT_MAIN"; PWT2="$WT_WT"
-rm -rf "$PWT2/.crusher"
-mkdir -p "$PMAIN2/.crusher"
+rm -rf "$PWT2/.priest/crusher"
+mkdir -p "$PMAIN2/.priest/crusher"
 mk_done_row(){ # mk_done_row <dir> <branch> <base> <first_pass_ac literal>
   mkdir -p "$1"
   cat > "$1/STATE.json" <<EOF
@@ -1190,9 +1190,9 @@ mk_done_row(){ # mk_done_row <dir> <branch> <base> <first_pass_ac literal>
  "followups":[]}
 EOF
 }
-mk_done_row "$PMAIN2/.crusher/feat/num"  feat/num  N1 '0.9'
-mk_done_row "$PMAIN2/.crusher/feat/str"  feat/str  S1 '"6/6 self-verify ACs green on the first pass"'
-mk_done_row "$PMAIN2/.crusher/feat/bool" feat/bool B1 'false'
+mk_done_row "$PMAIN2/.priest/crusher/feat/num"  feat/num  N1 '0.9'
+mk_done_row "$PMAIN2/.priest/crusher/feat/str"  feat/str  S1 '"6/6 self-verify ACs green on the first pass"'
+mk_done_row "$PMAIN2/.priest/crusher/feat/bool" feat/bool B1 'false'
 OUTFP="$(cd "$PMAIN2" && CLAUDE_PROJECT_DIR="$PMAIN2" bash "$STATS" 2>&1)"
 expect_has "mixed first_pass_ac: all three runs counted"      "$OUTFP" "3 runs on record — 3 done"
 # The load-bearing part: the aggregate sections must carry REAL numbers, not blanks.
@@ -1208,8 +1208,8 @@ expect_has "mixed first_pass_ac: mean over the numeric row only" "$OUTFP" "First
 # NOT exclude a string (jq sorts strings after numbers, so "40" > 0 is true and the
 # value flows straight into the division). One fatal error blanks the whole report, so
 # this fixture makes EVERY numeric field a string at once and demands a real report.
-mkdir -p "$PMAIN2/.crusher/feat/allstr"
-cat > "$PMAIN2/.crusher/feat/allstr/STATE.json" <<'EOF'
+mkdir -p "$PMAIN2/.priest/crusher/feat/allstr"
+cat > "$PMAIN2/.priest/crusher/feat/allstr/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/allstr","base":"AS1","pr_url":null,"description":"d",
  "effort":{"tier":"standard","history":[]},
  "iteration":{"review":"two","fix":"one"},
@@ -1234,11 +1234,11 @@ expect_has "all-string fields: Gate B coverage still real"    "$OUTAS" "ran on 4
 expect "all-string fields: no bogus duration ratio" \
   "$(printf '%s' "$OUTAS" | grep -c 'time:.*actual/est')" "0"
 # And the writer must produce a row whose numeric fields are numbers or null.
-mkdir -p "$PMAIN2/.crusher" && : > "$PMAIN2/.crusher/outcomes.jsonl"
+mkdir -p "$PMAIN2/.priest/crusher" && : > "$PMAIN2/.priest/crusher/outcomes.jsonl"
 ( cd "$PMAIN2" && git checkout -q -b feat/allstr 2>/dev/null || true )
 printf '{"cwd":"%s"}' "$PMAIN2" | CLAUDE_PROJECT_DIR="$PMAIN2" bash "$REC" >/dev/null 2>&1
 if [ "$(rows "$PMAIN2")" = "1" ]; then
-  BADT="$(head -1 "$PMAIN2/.crusher/outcomes.jsonl" | jq -r '
+  BADT="$(head -1 "$PMAIN2/.priest/crusher/outcomes.jsonl" | jq -r '
     [ .fix_iterations, .review_iterations, .defects_early, .defects_late, .diff_loc,
       .est_duration_min, .est_tokens, .act_tokens, .act_tokens_output, .first_pass_ac ]
     | map(select(. != null and (type != "number"))) | length')"
@@ -1252,8 +1252,8 @@ fi
 # guard layers — so a numeric effort.tier rendered the whole section as headers with no
 # rows, losing the well-formed rows too, with no skip counter touched.
 use_wt feat/tiertype TT1; YMAIN="$WT_MAIN"; YWT="$WT_WT"
-rm -rf "$YWT/.crusher"
-mkdir -p "$YMAIN/.crusher"
+rm -rf "$YWT/.priest/crusher"
+mkdir -p "$YMAIN/.priest/crusher"
 mk_tier_row(){ # mk_tier_row <dir> <branch> <base> <tier literal>
   mkdir -p "$1"
   cat > "$1/STATE.json" <<EOF
@@ -1266,9 +1266,9 @@ mk_tier_row(){ # mk_tier_row <dir> <branch> <base> <tier literal>
  "followups":[]}
 EOF
 }
-mk_tier_row "$YMAIN/.crusher/feat/goodtier" feat/goodtier GT1 '"standard"'
-mk_tier_row "$YMAIN/.crusher/feat/numtier"  feat/numtier  NT1 '7'
-mk_tier_row "$YMAIN/.crusher/feat/booltier" feat/booltier BT2 'true'
+mk_tier_row "$YMAIN/.priest/crusher/feat/goodtier" feat/goodtier GT1 '"standard"'
+mk_tier_row "$YMAIN/.priest/crusher/feat/numtier"  feat/numtier  NT1 '7'
+mk_tier_row "$YMAIN/.priest/crusher/feat/booltier" feat/booltier BT2 'true'
 OUTTT="$(cd "$YMAIN" && CLAUDE_PROJECT_DIR="$YMAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "non-string tier: reader exits 0"                 "$OUTTT" "EXIT=0"
 expect_has "non-string tier: all three runs counted"         "$OUTTT" "3 runs on record — 3 done"
@@ -1282,9 +1282,9 @@ expect "non-string tier: By-tier table is not empty" \
 # the shape — the counter printed, then "no live runs are on disk / complete a run to
 # populate it" denied it, telling the maintainer to redo a run that had completed.
 use_wt feat/contra CT1; CMAIN2="$WT_MAIN"; CWT2="$WT_WT"
-rm -rf "$CWT2/.crusher"
-mkdir -p "$CMAIN2/.crusher/feat/broken"; : > "$CMAIN2/.crusher/outcomes.jsonl"
-cat > "$CMAIN2/.crusher/feat/broken/STATE.json" <<'EOF'
+rm -rf "$CWT2/.priest/crusher"
+mkdir -p "$CMAIN2/.priest/crusher/feat/broken"; : > "$CMAIN2/.priest/crusher/outcomes.jsonl"
+cat > "$CMAIN2/.priest/crusher/feat/broken/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/broken","base":"BRK1","pr_url":null,
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":"this should be an array","gates":{},"followups":[]}
@@ -1310,7 +1310,7 @@ else
 fi
 # An UNPARSEABLE state file must be counted too, not dropped in silence.
 printf '{"phase":"done","approved":true,"branch":"feat/trunc","base":"TR1","effort":{"tier":"lig' \
-  > "$CMAIN2/.crusher/feat/broken/STATE.json"
+  > "$CMAIN2/.priest/crusher/feat/broken/STATE.json"
 OUTTR="$(cd "$CMAIN2" && CLAUDE_PROJECT_DIR="$CMAIN2" bash "$STATS" 2>&1)"
 expect_has "truncated state file: counted, not silently dropped" "$OUTTR" "live STATE.json file(s) skipped"
 
@@ -1318,20 +1318,20 @@ expect_has "truncated state file: counted, not silently dropped" "$OUTTR" "live 
 # The two things are independent: the opt-in state is worth reporting regardless of any
 # skip. An if/elif chain let a non-zero skip count hide the only actionable line in this
 # whole path — `touch <canonical path>` — from a clone that had never opted in.
-rm -f "$CMAIN2/.crusher/outcomes.jsonl"
+rm -f "$CMAIN2/.priest/crusher/outcomes.jsonl"
 OUTSH="$(cd "$CMAIN2" && CLAUDE_PROJECT_DIR="$CMAIN2" bash "$STATS" 2>&1)"
 expect_has "skip + no ledger: the skip is still reported" "$OUTSH" "live STATE.json file(s) skipped"
 expect_has "skip + no ledger: the opt-in hint is NOT shadowed" "$OUTSH" "Opt in with:  touch"
 expect "skip + no ledger: the hint names the canonical path" \
-  "$(printf '%s' "$OUTSH" | grep -c "$CMAIN2/.crusher/outcomes.jsonl")" "1"
+  "$(printf '%s' "$OUTSH" | grep -c "$CMAIN2/.priest/crusher/outcomes.jsonl")" "1"
 
 # --- The NORMAL report path must also name its skipped files ----------------------
 # There are two copies of the naming block: the total==0 one and the normal-report one.
 # Only the first was pinned, because every skip fixture so far had total==0. This one has
 # a real counted run ALONGSIDE a broken file, so the normal report is what renders.
 use_wt feat/namenorm NN1; NN_MAIN="$WT_MAIN"; NN_WT="$WT_WT"
-mkdir -p "$NN_MAIN/.crusher/feat/alsobroken"
-cat > "$NN_MAIN/.crusher/feat/alsobroken/STATE.json" <<'EOF'
+mkdir -p "$NN_MAIN/.priest/crusher/feat/alsobroken"
+cat > "$NN_MAIN/.priest/crusher/feat/alsobroken/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/alsobroken","base":"AB1","pr_url":null,
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":"this should be an array","gates":{},"followups":[]}
@@ -1347,10 +1347,10 @@ expect "normal report: the skipped file is NAMED here too" \
 # grep parses the key as an option, is left with no file operand, and reads the ENCLOSING
 # LOOP's stdin — swallowing every remaining ledger row with no counter touched.
 use_wt feat/dashkey DK1; DK_MAIN="$WT_MAIN"; DK_WT="$WT_WT"
-rm -rf "$DK_WT/.crusher"
-mkdir -p "$DK_MAIN/.crusher"
+rm -rf "$DK_WT/.priest/crusher"
+mkdir -p "$DK_MAIN/.priest/crusher"
 emit_dash(){ printf '{"at":"2026-05-0%sT10:00:00Z","branch":"%s","base":"D%s","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$1" "$2" "$1"; }
-{ emit_dash 1 '-x'; emit_dash 2 'feat/second'; emit_dash 3 'feat/third'; } > "$DK_MAIN/.crusher/outcomes.jsonl"
+{ emit_dash 1 '-x'; emit_dash 2 'feat/second'; emit_dash 3 'feat/third'; } > "$DK_MAIN/.priest/crusher/outcomes.jsonl"
 OUTDK="$(cd "$DK_MAIN" && CLAUDE_PROJECT_DIR="$DK_MAIN" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "dash branch: reader exits 0"                        "$OUTDK" "EXIT=0"
 expect_has "dash branch: all three rows survive the dedup scan" "$OUTDK" "3 runs on record — 3 done"
@@ -1359,7 +1359,7 @@ expect_has "dash branch: all three rows survive the dedup scan" "$OUTDK" "3 runs
 # duplicated row is counted twice. (On a grep that parses the options and then finds no
 # file operand, the same missing `--` makes it read the enclosing loop's stdin instead —
 # same root cause, worse symptom. `--` is correct on both.)
-{ emit_dash 1 '-x'; emit_dash 1 '-x'; } > "$DK_MAIN/.crusher/outcomes.jsonl"
+{ emit_dash 1 '-x'; emit_dash 1 '-x'; } > "$DK_MAIN/.priest/crusher/outcomes.jsonl"
 OUTDK2="$(cd "$DK_MAIN" && CLAUDE_PROJECT_DIR="$DK_MAIN" bash "$STATS" 2>&1)"
 expect_has "dash branch: a duplicated '-'-leading key still dedups to one run" \
   "$OUTDK2" "1 runs on record — 1 done"
@@ -1368,10 +1368,10 @@ expect_has "dash branch: a duplicated '-'-leading key still dedups to one run" \
 # unpinned even though the code change landed at both. Same run sighted under two roots:
 # without `--` the cross-root dedup is dead and it counts twice.
 use_wt chore/dashlive DL1; DL_MAIN="$WT_MAIN"; DL_WT="$WT_WT"
-rm -rf "$DL_WT/.crusher"
+rm -rf "$DL_WT/.priest/crusher"
 for _r in "$DL_MAIN" "$DL_WT"; do
-  mkdir -p "$_r/.crusher/-x"
-  cat > "$_r/.crusher/-x/STATE.json" <<'EOF'
+  mkdir -p "$_r/.priest/crusher/-x"
+  cat > "$_r/.priest/crusher/-x/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"-x","base":"DX1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1389,11 +1389,11 @@ expect_has "dash branch: a '-'-leading LIVE run at two roots dedups to one" \
 # This seeds such a row directly (every arithmetic field a string) and demands a real
 # report; without the agg guards the whole thing blanks.
 use_wt feat/legacyrow LR1; LMAIN2="$WT_MAIN"; LWT2="$WT_WT"
-rm -rf "$LWT2/.crusher"
-mkdir -p "$LMAIN2/.crusher"
+rm -rf "$LWT2/.priest/crusher"
+mkdir -p "$LMAIN2/.priest/crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/good","base":"G1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":2,"defects_late":0,"defects_early":3,"flaky":false,"tests_added":true,"duration_min":30,"est_duration_min":40,"act_duration_min":52,"est_tokens":900000,"act_tokens_output":1000000,"est_tokens_scale":"output","first_pass_ac":0.9,"diff_loc":12,"fix_iterations":1,"review_iterations":2,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
   printf '{"at":"2026-05-02T10:00:00Z","branch":"feat/legacy","base":"L1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":"two","defects_late":"none","defects_early":"several","flaky":false,"tests_added":true,"duration_min":"30","est_duration_min":"40","act_duration_min":"52","est_tokens":"900000","act_tokens_output":"1000000","est_tokens_scale":"output","first_pass_ac":"most","diff_loc":"12","fix_iterations":"one","review_iterations":"two","escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } \
-  > "$LMAIN2/.crusher/outcomes.jsonl"
+  > "$LMAIN2/.priest/crusher/outcomes.jsonl"
 OUTLR="$(cd "$LMAIN2" && CLAUDE_PROJECT_DIR="$LMAIN2" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "legacy ledger row: reader exits 0"                 "$OUTLR" "EXIT=0"
 expect_has "legacy ledger row: both rows counted"              "$OUTLR" "2 runs on record — 2 done"
@@ -1424,8 +1424,8 @@ expect "legacy ledger row: the token ratio is a real multiplier" \
 # R11 was written to close. Driven here by PATH-shadowing `grep` so `-qxF` reports
 # not-found while the real append succeeds.
 use_wt feat/g2absent G2A; QA_MAIN="$WT_MAIN"; QA_WT="$WT_WT"
-QA_SD="$QA_WT/.crusher/feat/g2absent"
-mkdir -p "$QA_MAIN/.crusher"; : > "$QA_MAIN/.crusher/outcomes.jsonl"
+QA_SD="$QA_WT/.priest/crusher/feat/g2absent"
+mkdir -p "$QA_MAIN/.priest/crusher"; : > "$QA_MAIN/.priest/crusher/outcomes.jsonl"
 QA_BIN="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$QA_BIN"
 REAL_GREP="$(command -v grep)"
 cat > "$QA_BIN/grep" <<EOS
@@ -1447,7 +1447,7 @@ expect "guard 2 absent: retry stamps the sentinel"        "$(cat "$QA_SD/.outcom
 # The live-state fixtures cannot pin these: the READER's DERIVE coercion neutralises a
 # bad type before the report is reached, so only the written row proves the writer half.
 use_wt feat/wstr WS1; WS_MAIN="$WT_MAIN"; WS_WT="$WT_WT"
-WS_SD="$WS_WT/.crusher/feat/wstr"
+WS_SD="$WS_WT/.priest/crusher/feat/wstr"
 cat > "$WS_SD/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/wstr","base":"WS1","pr_url":null,
  "description":{"not":"a string"},
@@ -1455,10 +1455,10 @@ cat > "$WS_SD/STATE.json" <<'EOF'
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
  "gates":{"gate_b":{"passed":false,"skipped_reason":["not","a","string"]}},"followups":[]}
 EOF
-mkdir -p "$WS_MAIN/.crusher"; : > "$WS_MAIN/.crusher/outcomes.jsonl"
+mkdir -p "$WS_MAIN/.priest/crusher"; : > "$WS_MAIN/.priest/crusher/outcomes.jsonl"
 printf '{"cwd":"%s"}' "$WS_WT" | CLAUDE_PROJECT_DIR="$WS_MAIN" bash "$REC" >/dev/null 2>&1
 expect "writer str0: a row was written despite non-string fields" "$(rows "$WS_MAIN")" "1"
-WSROW="$(head -1 "$WS_MAIN/.crusher/outcomes.jsonl" 2>/dev/null || echo '{}')"
+WSROW="$(head -1 "$WS_MAIN/.priest/crusher/outcomes.jsonl" 2>/dev/null || echo '{}')"
 expect "writer str0: task is a string"    "$(printf '%s' "$WSROW" | jq -r '.task | type')"    "string"
 expect "writer str0: tier is a string"    "$(printf '%s' "$WSROW" | jq -r '.tier | type')"    "string"
 expect "writer str0: tier_initial is a string" "$(printf '%s' "$WSROW" | jq -r '.tier_initial | type')" "string"
@@ -1469,9 +1469,9 @@ expect "writer str0: gate_b is a string"  "$(printf '%s' "$WSROW" | jq -r '.gate
 # DERIVE first), so it needs a seeded row — and a whitespace-bearing one, because the
 # column read must not split on it.
 use_wt feat/rdstr RS1; RS_MAIN="$WT_MAIN"; RS_WT="$WT_WT"
-rm -rf "$RS_WT/.crusher"
-mkdir -p "$RS_MAIN/.crusher/feat/rdgate"
-cat > "$RS_MAIN/.crusher/feat/rdgate/STATE.json" <<'EOF'
+rm -rf "$RS_WT/.priest/crusher"
+mkdir -p "$RS_MAIN/.priest/crusher/feat/rdgate"
+cat > "$RS_MAIN/.priest/crusher/feat/rdgate/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/rdgate","base":"RG1","pr_url":null,"description":"d",
  "effort":{"tier":"standard","history":[]},"iteration":{"review":1,"fix":1},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1492,17 +1492,17 @@ expect_has "reader str0: reader exits 0"                                      "$
 # load-bearing for a tier containing WHITESPACE. And the oracle must be anchored to the
 # FRONT of the row: a whitespace split shifts fields in from the left, so a window measured
 # from NF is identical either way and cannot fail.
-rm -rf "$RS_MAIN/.crusher/feat/rdgate"
+rm -rf "$RS_MAIN/.priest/crusher/feat/rdgate"
 # (i) a NUMBER tier — pins the type guard (without it the whole table renders empty).
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/nt","base":"NT9","plugin_version":"0.28.0","terminal_state":"done","tier":5,"gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":3,"review_iterations":4,"checks_run":1,"checks_failed":0,"pr_url":null}\n' \
-  > "$RS_MAIN/.crusher/outcomes.jsonl"
+  > "$RS_MAIN/.priest/crusher/outcomes.jsonl"
 OUTNT="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 expect_has "report tier guard: a numeric tier still counts as a run" "$OUTNT" "1 runs on record — 1 done"
 expect "report tier guard: a numeric tier still renders a By-tier ROW" \
   "$(printf '%s' "$OUTNT" | awk '/^By tier/{f=1;next} /^$/{f=0} f&&!/^  tier/{c++} END{print c+0}')" "1"
 # (ii) a WHITESPACE-bearing tier — pins the \037 read. Oracle anchored to the FRONT.
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/lt","base":"LT1","plugin_version":"0.28.0","terminal_state":"done","tier":"std heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":3,"review_iterations":4,"checks_run":1,"checks_failed":0,"pr_url":null}\n' \
-  > "$RS_MAIN/.crusher/outcomes.jsonl"
+  > "$RS_MAIN/.priest/crusher/outcomes.jsonl"
 OUTLT="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 expect_has "report tier guard: the By-tier row renders at all" "$OUTLT" "1 runs on record — 1 done"
 LTROW="$(printf '%s' "$OUTLT" | awk '/^By tier/{f=1;next} /^$/{f=0} f&&!/^  tier/{print; exit}')"
@@ -1513,7 +1513,7 @@ expect "column read: #done is #done, not a fragment of the tier" \
 
 # --- median must not be poisoned by a string iteration count ---------------------
 printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/mn","base":"MN1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":"three","review_iterations":"four","checks_run":1,"checks_failed":0,"pr_url":null}\n' \
-  > "$RS_MAIN/.crusher/outcomes.jsonl"
+  > "$RS_MAIN/.priest/crusher/outcomes.jsonl"
 OUTMN="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 MNROW="$(printf '%s' "$OUTMN" | awk '/^By tier/{f=1;next} /^$/{f=0} f&&!/^  tier/{print; exit}')"
 expect "median n0: a string iteration count reads as 0, not as the string" \
@@ -1525,7 +1525,7 @@ expect "median n0: a string iteration count reads as 0, not as the string" \
 # notice than a blank.
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/p1","base":"P1","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"escalations":0,"fix_iterations":1,"review_iterations":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
   printf '{"at":"2026-05-02T10:00:00Z","branch":"feat/p2","base":"P2","plugin_version":"0.28.0","terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":"none","defects_early":1,"flaky":false,"tests_added":true,"escalations":"none","fix_iterations":1,"review_iterations":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } \
-  > "$RS_MAIN/.crusher/outcomes.jsonl"
+  > "$RS_MAIN/.priest/crusher/outcomes.jsonl"
 OUTPOS="$(cd "$RS_MAIN" && CLAUDE_PROJECT_DIR="$RS_MAIN" bash "$STATS" 2>&1)"
 expect_has "pos predicate: both rows counted"                    "$OUTPOS" "2 runs on record — 2 done"
 expect_has "pos predicate: a string defect count is NOT a defect" "$OUTPOS" "Late-defect rate       0%"
@@ -1534,7 +1534,7 @@ expect_has "pos predicate: a string escalation is NOT an escalation" "$OUTPOS" "
 # two are the PER-VERSION late rate (which feeds regression.flags, so a malformed row there
 # fabricates a regression alarm — worse than a wrong headline) and the By-tier `escalated`
 # column. Both need ≥2 versions × ≥10 rows to become visible, so build that population.
-POSV="$RS_MAIN/.crusher/outcomes.jsonl"; : > "$POSV"
+POSV="$RS_MAIN/.priest/crusher/outcomes.jsonl"; : > "$POSV"
 emit_pos(){ # emit_pos <version> <n> <defects_late literal> <escalations literal>
   local v="$1" n="$2" dl="$3" es="$4" i=1
   while [ "$i" -le "$n" ]; do
@@ -1566,16 +1566,16 @@ expect "pos per-version: the By-tier escalated column is 0%" \
 # real runs on multi-segment branches; a `! -path` exclusion dropped every run in a clone
 # living under a dir named artifacts/recon/fixes).
 use_wt feat/depth DP1; DP_MAIN="$WT_MAIN"; DP_WT="$WT_WT"
-mkdir -p "$DP_WT/.crusher/feat/depth/artifacts/snapshot"
+mkdir -p "$DP_WT/.priest/crusher/feat/depth/artifacts/snapshot"
 sed 's/"base":"DP1"/"base":"DP2"/; s|"branch":"feat/depth"|"branch":"feat/snap"|' \
-  "$DP_WT/.crusher/feat/depth/STATE.json" > "$DP_WT/.crusher/feat/depth/artifacts/snapshot/STATE.json"
+  "$DP_WT/.priest/crusher/feat/depth/STATE.json" > "$DP_WT/.priest/crusher/feat/depth/artifacts/snapshot/STATE.json"
 OUTDP="$(cd "$DP_MAIN" && CLAUDE_PROJECT_DIR="$DP_MAIN" bash "$STATS" 2>&1)"
 expect_has "sub-folder filter: the artifact snapshot is not a phantom run" "$OUTDP" "1 runs on record — 1 done"
 # recon/ and fixes/ are NOT special-cased anywhere — they are excluded for exactly the same
 # reason as any other sub-folder: their path is below the branch's own folder.
-mkdir -p "$DP_WT/.crusher/feat/depth/recon" "$DP_WT/.crusher/feat/depth/fixes"
-sed 's/"base":"DP1"/"base":"DP3"/' "$DP_WT/.crusher/feat/depth/STATE.json" > "$DP_WT/.crusher/feat/depth/recon/STATE.json"
-sed 's/"base":"DP1"/"base":"DP4"/' "$DP_WT/.crusher/feat/depth/STATE.json" > "$DP_WT/.crusher/feat/depth/fixes/STATE.json"
+mkdir -p "$DP_WT/.priest/crusher/feat/depth/recon" "$DP_WT/.priest/crusher/feat/depth/fixes"
+sed 's/"base":"DP1"/"base":"DP3"/' "$DP_WT/.priest/crusher/feat/depth/STATE.json" > "$DP_WT/.priest/crusher/feat/depth/recon/STATE.json"
+sed 's/"base":"DP1"/"base":"DP4"/' "$DP_WT/.priest/crusher/feat/depth/STATE.json" > "$DP_WT/.priest/crusher/feat/depth/fixes/STATE.json"
 OUTDP2="$(cd "$DP_MAIN" && CLAUDE_PROJECT_DIR="$DP_MAIN" bash "$STATS" 2>&1)"
 expect_has "sub-folder filter: recon/ and fixes/ snapshots excluded too" "$OUTDP2" "1 runs on record — 1 done"
 # THE OTHER HALF, and the reason the discriminator is branch-vs-path rather than anything
@@ -1583,10 +1583,10 @@ expect_has "sub-folder filter: recon/ and fixes/ snapshots excluded too" "$OUTDP
 # deeper than a two-segment one. Any depth cap tight enough to exclude <branch>/artifacts/
 # also drops these real runs.
 use_wt feat/deep DEEP1; DE_MAIN="$WT_MAIN"; DE_WT="$WT_WT"
-rm -rf "$DE_WT/.crusher/feat/deep"
+rm -rf "$DE_WT/.priest/crusher/feat/deep"
 for b in "feature/JIRA-123/foo" "a/b/c/d"; do
-  mkdir -p "$DE_WT/.crusher/$b"
-  cat > "$DE_WT/.crusher/$b/STATE.json" <<EOF
+  mkdir -p "$DE_WT/.priest/crusher/$b"
+  cat > "$DE_WT/.priest/crusher/$b/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$b","base":"$(printf '%s' "$b" | tr -d '/-')","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1604,9 +1604,9 @@ expect_has "deep branch names: 3- and 4-segment branches are still counted" \
 # every run in any clone that merely LIVES under a directory called artifacts/recon/fixes.
 for _b in fixes/typo feat/artifacts recon/notes; do
   use_wt "chore/seg-$(printf '%s' "$_b" | tr '/' '-')" "SEG1"; SG_MAIN="$WT_MAIN"; SG_WT="$WT_WT"
-  rm -rf "$SG_WT/.crusher"
-  mkdir -p "$SG_MAIN/.crusher/$_b"
-  cat > "$SG_MAIN/.crusher/$_b/STATE.json" <<EOF
+  rm -rf "$SG_WT/.priest/crusher"
+  mkdir -p "$SG_MAIN/.priest/crusher/$_b"
+  cat > "$SG_MAIN/.priest/crusher/$_b/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$_b","base":"SEGB","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1617,9 +1617,9 @@ EOF
 done
 # And the severe shape: a CLONE whose own path contains such a segment.
 CLOC="$(cd "$(mktemp -d)" && pwd -P)/fixes"; wt_track "$(dirname "$CLOC")"
-mkdir -p "$CLOC/repo/.crusher/feat/widget"
+mkdir -p "$CLOC/repo/.priest/crusher/feat/widget"
 ( cd "$CLOC/repo" && git init -q && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
-cat > "$CLOC/repo/.crusher/feat/widget/STATE.json" <<'EOF'
+cat > "$CLOC/repo/.priest/crusher/feat/widget/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/widget","base":"CLW1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1636,24 +1636,24 @@ expect_has "a clone living under a dir named 'fixes' still sees its runs" \
 # .branch) may well be a real completed run, so it must be counted and named rather than
 # vanishing — the same promise skipped_live makes for unreadable and underivable files.
 use_wt chore/mismatch MM1; MM_MAIN="$WT_MAIN"; MM_WT="$WT_WT"
-rm -rf "$MM_WT/.crusher"
-mkdir -p "$MM_MAIN/.crusher/feat/real/artifacts/snap"
-cat > "$MM_MAIN/.crusher/feat/real/STATE.json" <<'EOF'
+rm -rf "$MM_WT/.priest/crusher"
+mkdir -p "$MM_MAIN/.priest/crusher/feat/real/artifacts/snap"
+cat > "$MM_MAIN/.priest/crusher/feat/real/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/real","base":"MMR1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
-sed 's/"base":"MMR1"/"base":"MMR2"/' "$MM_MAIN/.crusher/feat/real/STATE.json" \
-  > "$MM_MAIN/.crusher/feat/real/artifacts/snap/STATE.json"
+sed 's/"base":"MMR1"/"base":"MMR2"/' "$MM_MAIN/.priest/crusher/feat/real/STATE.json" \
+  > "$MM_MAIN/.priest/crusher/feat/real/artifacts/snap/STATE.json"
 OUTMM1="$(cd "$MM_MAIN" && CLAUDE_PROJECT_DIR="$MM_MAIN" bash "$STATS" 2>&1)"
 expect_has "snapshot: the real run is counted once"  "$OUTMM1" "1 runs on record — 1 done"
 expect "snapshot: skipped QUIETLY (no skip notice)" \
   "$(printf '%s' "$OUTMM1" | grep -c 'live STATE.json file(s) skipped')" "0"
 # Now a genuine mismatch: the folder says old/name, the file declares new/name.
-rm -rf "$MM_MAIN/.crusher/feat/real"
-mkdir -p "$MM_MAIN/.crusher/old/name"
-cat > "$MM_MAIN/.crusher/old/name/STATE.json" <<'EOF'
+rm -rf "$MM_MAIN/.priest/crusher/feat/real"
+mkdir -p "$MM_MAIN/.priest/crusher/old/name"
+cat > "$MM_MAIN/.priest/crusher/old/name/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"new/name","base":"MMX1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1677,9 +1677,9 @@ expect_has "mismatch: the notice admits the location cause" "$OUTMM2" "not where
 CIP="$(cd "$(mktemp -d)" && pwd -P)"; wt_track "$CIP"
 : > "$CIP/casetest"
 if [ -e "$CIP/CASETEST" ]; then
-  mkdir -p "$CIP/repo/.crusher/feat/a"
+  mkdir -p "$CIP/repo/.priest/crusher/feat/a"
   ( cd "$CIP/repo" && git init -q && git config user.email t@t && git config user.name t ) >/dev/null 2>&1
-  mk_case(){ mkdir -p "$CIP/repo/.crusher/$1"; cat > "$CIP/repo/.crusher/$1/STATE.json" <<EOF
+  mk_case(){ mkdir -p "$CIP/repo/.priest/crusher/$1"; cat > "$CIP/repo/.priest/crusher/$1/STATE.json" <<EOF
 {"phase":"done","approved":true,"branch":"$2","base":"$3","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
@@ -1701,10 +1701,10 @@ fi
 # `jq -s length == 1` alone admits `123`/`null`/`[]`, which would then be counted as a
 # done run and kill the aggregation on the first `.plugin_version` lookup.
 use_wt feat/scalar SCAL1; SMAIN2="$WT_MAIN"; SWT2="$WT_WT"
-rm -rf "$SWT2/.crusher"
-mkdir -p "$SMAIN2/.crusher"
+rm -rf "$SWT2/.priest/crusher"
+mkdir -p "$SMAIN2/.priest/crusher"
 { printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/ok2","base":"OK2","plugin_version":"0.28.0","terminal_state":"done","tier":"light","gate_b":"passed","followups":0,"defects_late":0,"defects_early":0,"flaky":false,"tests_added":true,"duration_min":10,"fix_iterations":0,"review_iterations":0,"escalations":0,"checks_run":1,"checks_failed":0,"pr_url":null}\n'
-  printf '123\n'; } > "$SMAIN2/.crusher/outcomes.jsonl"
+  printf '123\n'; } > "$SMAIN2/.priest/crusher/outcomes.jsonl"
 OUTSC="$(cd "$SMAIN2" && CLAUDE_PROJECT_DIR="$SMAIN2" bash "$STATS" 2>&1; echo "EXIT=$?")"
 expect_has "scalar ledger line: exits 0"                  "$OUTSC" "EXIT=0"
 expect_has "scalar ledger line: reported as unparseable"  "$OUTSC" "1 unparseable ledger row(s) skipped"
@@ -1719,15 +1719,15 @@ expect_has "scalar ledger line: only the real run counted" "$OUTSC" "1 runs on r
 use_wt feat/badtype BT1; TMAIN2="$WT_MAIN"; TWT2="$WT_WT"
 # Drop mkwt's own run so the tally isolates exactly the identity under test: one run
 # (feat/bad / BAD1) sighted twice — broken at main, well-formed in the worktree.
-rm -rf "$TWT2/.crusher/feat/badtype"
-mkdir -p "$TMAIN2/.crusher/feat/bad" "$TWT2/.crusher/feat/bad"
-cat > "$TMAIN2/.crusher/feat/bad/STATE.json" <<'EOF'
+rm -rf "$TWT2/.priest/crusher/feat/badtype"
+mkdir -p "$TMAIN2/.priest/crusher/feat/bad" "$TWT2/.priest/crusher/feat/bad"
+cat > "$TMAIN2/.priest/crusher/feat/bad/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/bad","base":"BAD1","pr_url":null,"description":"d",
  "effort":{"tier":"light","history":[]},"iteration":{"review":0,"fix":0},
  "history":"this should be an array",
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
-mk_done_row "$TWT2/.crusher/feat/bad" feat/bad BAD1 '1'   # well-formed copy, same identity
+mk_done_row "$TWT2/.priest/crusher/feat/bad" feat/bad BAD1 '1'   # well-formed copy, same identity
 OUTBT="$(cd "$TMAIN2" && CLAUDE_PROJECT_DIR="$TMAIN2" bash "$STATS" 2>&1)"
 expect_has "bad-typed live row: the good copy is still counted" "$OUTBT" "1 runs on record — 1 done"
 expect_has "bad-typed live row: the failure is reported"        "$OUTBT" "live STATE.json file(s) skipped"
@@ -1740,15 +1740,15 @@ rm -f "$NOLIB/hooks/lib/clone-scope.sh"
 NLP="$NOLIB/proj"; mkdir -p "$NLP"
 ( cd "$NLP" && git init -q && git config user.email t@t && git config user.name t \
   && git commit -q --allow-empty -m init && git checkout -q -b feat/nolib )
-mkdir -p "$NLP/.crusher/feat/nolib"
-cat > "$NLP/.crusher/feat/nolib/STATE.json" <<'EOF'
+mkdir -p "$NLP/.priest/crusher/feat/nolib"
+cat > "$NLP/.priest/crusher/feat/nolib/STATE.json" <<'EOF'
 {"phase":"done","approved":true,"branch":"feat/nolib","base":"NOLIB1","pr_url":null,
  "description":"lib-absent fallback","effort":{"tier":"light","history":[]},
  "iteration":{"review":0,"fix":0},
  "history":[{"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
  "gates":{"gate_b":{"skipped_reason":"tier=light"}},"followups":[]}
 EOF
-mkdir -p "$NLP/.crusher"; : > "$NLP/.crusher/outcomes.jsonl"
+mkdir -p "$NLP/.priest/crusher"; : > "$NLP/.priest/crusher/outcomes.jsonl"
 expect "no-lib: hook exits 0" \
   "$(printf '{"cwd":"%s"}' "$NLP" | CLAUDE_PROJECT_DIR="$NLP" bash "$NOLIB/hooks/record-outcome.sh"; echo $?)" "0"
 expect "no-lib: same-tree row still recorded"  "$(rows "$NLP")" "1"
@@ -1871,7 +1871,7 @@ echo "================ Findings side-ledger ================"
 
 FT="$(mktemp -d)"
 ( cd "$FT" && git init -q && git checkout -q -b feat/find )
-FSD="$FT/.crusher/feat/find"; mkdir -p "$FSD"
+FSD="$FT/.priest/crusher/feat/find"; mkdir -p "$FSD"
 cat > "$FSD/STATE.json" <<'EOF'
 {"phase":"done","branch":"feat/find","base":"BASEF",
  "followups":[
@@ -1889,7 +1889,7 @@ cat > "$FSD/STATE.json" <<'EOF'
    {"phase":"execute","result":"ok","summary":"not a finding"}
  ]}
 EOF
-FLOG="$FT/.crusher/findings.jsonl"
+FLOG="$FT/.priest/crusher/findings.jsonl"
 frows(){ [ -f "$FLOG" ] && grep -c . "$FLOG" | tr -d ' ' || echo 0; }
 fq(){ jq -r "$1" "$FLOG" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 
@@ -1903,7 +1903,7 @@ expect "findings opt-out: hook creates neither ledger" "$(rows "$FT")" "0"
 expect "findings-only: hook exits 0"           "$(rec "$FT")" "0"
 expect "findings-only: rows written"           "$(frows)"     "7"
 expect "findings-only: outcomes ledger NOT created" \
-       "$([ -f "$FT/.crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
+       "$([ -f "$FT/.priest/crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
 expect "findings-only: hook prints nothing"    "$(rec_out "$FT")" ""
 
 # text recovery: an empty `note` must fall through to `finding` BY LENGTH
@@ -1956,27 +1956,27 @@ expect "findings-only path still stamps the sentinel" \
 # --- outcomes ONLY: the other direction of the consent split ---------------
 FT2="$(mktemp -d)"
 ( cd "$FT2" && git init -q && git checkout -q -b feat/find )
-mkdir -p "$FT2/.crusher/feat/find"; cp "$FSD/STATE.json" "$FT2/.crusher/feat/find/STATE.json"
-: > "$FT2/.crusher/outcomes.jsonl"
+mkdir -p "$FT2/.priest/crusher/feat/find"; cp "$FSD/STATE.json" "$FT2/.priest/crusher/feat/find/STATE.json"
+: > "$FT2/.priest/crusher/outcomes.jsonl"
 rec "$FT2" >/dev/null
 expect "outcomes-only: one outcome row"        "$(rows "$FT2")" "1"
 expect "outcomes-only: findings file NOT created" \
-       "$([ -f "$FT2/.crusher/findings.jsonl" ] && echo yes || echo no)" "no"
+       "$([ -f "$FT2/.priest/crusher/findings.jsonl" ] && echo yes || echo no)" "no"
 expect "outcomes-only: the count is still recorded" \
-       "$(jq -r '.followups' "$FT2/.crusher/outcomes.jsonl")" "3"
+       "$(jq -r '.followups' "$FT2/.priest/crusher/outcomes.jsonl")" "3"
 
 # --- both: they do not interfere -------------------------------------------
 FT3="$(mktemp -d)"
 ( cd "$FT3" && git init -q && git checkout -q -b feat/find )
-mkdir -p "$FT3/.crusher/feat/find"; cp "$FSD/STATE.json" "$FT3/.crusher/feat/find/STATE.json"
-: > "$FT3/.crusher/outcomes.jsonl"; : > "$FT3/.crusher/findings.jsonl"
+mkdir -p "$FT3/.priest/crusher/feat/find"; cp "$FSD/STATE.json" "$FT3/.priest/crusher/feat/find/STATE.json"
+: > "$FT3/.priest/crusher/outcomes.jsonl"; : > "$FT3/.priest/crusher/findings.jsonl"
 rec "$FT3" >/dev/null
 expect "both opted in: one outcome row"        "$(rows "$FT3")" "1"
-expect "both opted in: seven finding rows"     "$(grep -c . "$FT3/.crusher/findings.jsonl" | tr -d ' ')" "7"
+expect "both opted in: seven finding rows"     "$(grep -c . "$FT3/.priest/crusher/findings.jsonl" | tr -d ' ')" "7"
 # THE CLAIM THIS FEATURE EXISTS FOR: the count and the content disagree, because a
 # count of parked findings was never the same number as the findings themselves.
 expect "the tally cannot reconstruct the findings (3 != 7)" \
-       "$([ "$(jq -r '.followups' "$FT3/.crusher/outcomes.jsonl")" != "$(grep -c . "$FT3/.crusher/findings.jsonl" | tr -d ' ')" ] && echo differs || echo same)" "differs"
+       "$([ "$(jq -r '.followups' "$FT3/.priest/crusher/outcomes.jsonl")" != "$(grep -c . "$FT3/.priest/crusher/findings.jsonl" | tr -d ' ')" ] && echo differs || echo same)" "differs"
 
 # --- the findings write is not a PASSENGER on the outcome write --------------
 # Three separate ways the findings write used to inherit the outcome write's
@@ -1986,11 +1986,11 @@ expect "the tally cannot reconstruct the findings (3 != 7)" \
 # path can.
 mkfind(){  # <dir> <state-json>  — fresh repo opted into findings only
   ( cd "$1" && git init -q && git checkout -q -b feat/find ) 2>/dev/null
-  mkdir -p "$1/.crusher/feat/find"
-  printf '%s' "$2" > "$1/.crusher/feat/find/STATE.json"
-  : > "$1/.crusher/findings.jsonl"
+  mkdir -p "$1/.priest/crusher/feat/find"
+  printf '%s' "$2" > "$1/.priest/crusher/feat/find/STATE.json"
+  : > "$1/.priest/crusher/findings.jsonl"
 }
-fcount(){ grep -c . "$1/.crusher/findings.jsonl" 2>/dev/null | tr -d ' '; }
+fcount(){ grep -c . "$1/.priest/crusher/findings.jsonl" 2>/dev/null | tr -d ' '; }
 
 # (1) A state shape the OUTCOME derivation cannot read must not take the findings
 #     with it. `[ -n "$row" ] || exit 0` used to sit ABOVE the findings block, so
@@ -2006,7 +2006,7 @@ done
 # writing a malformed row — the fix decouples the two, it does not loosen either.
 FB="$(mktemp -d)"
 mkfind "$FB" '{"phase":"done","base":"B1","effort":"heavy","followups":[{"note":"src/a.ts x"}]}'
-: > "$FB/.crusher/outcomes.jsonl"
+: > "$FB/.priest/crusher/outcomes.jsonl"
 rec "$FB" >/dev/null
 expect "an unreadable outcome shape still writes NO outcome row" "$(rows "$FB")" "0"
 expect "  ...while its findings are kept anyway"                 "$(fcount "$FB")" "1"
@@ -2019,9 +2019,9 @@ FB="$(mktemp -d)"
 mkfind "$FB" '{"phase":"done","base":"B1","gates":"open","followups":[{"note":"src/a.ts healthy array"}],"history":[{"phase":"verify","result":"drift","summary":"also healthy"}]}'
 rec "$FB" >/dev/null
 expect "a malformed gates[] costs only itself (followups survive)" \
-       "$(jq -r 'select(.source_array=="followups") | .text' "$FB/.crusher/findings.jsonl" 2>/dev/null | grep -c .)" "1"
+       "$(jq -r 'select(.source_array=="followups") | .text' "$FB/.priest/crusher/findings.jsonl" 2>/dev/null | grep -c .)" "1"
 expect "a malformed gates[] costs only itself (history survives)" \
-       "$(jq -r 'select(.source_array=="history") | .text' "$FB/.crusher/findings.jsonl" 2>/dev/null | grep -c .)" "1"
+       "$(jq -r 'select(.source_array=="history") | .text' "$FB/.priest/crusher/findings.jsonl" 2>/dev/null | grep -c .)" "1"
 rm -rf "$FB"
 # the mirror: a malformed followups[] must not cost the other two
 FB="$(mktemp -d)"
@@ -2035,15 +2035,15 @@ rm -rf "$FB"
 #     happened, and the finding was unrecoverable.
 FB="$(mktemp -d)"
 mkfind "$FB" '{"phase":"done","base":"B1","followups":[{"note":"src/a.ts must not be lost"}]}'
-chmod 400 "$FB/.crusher/findings.jsonl"
+chmod 400 "$FB/.priest/crusher/findings.jsonl"
 rec "$FB" >/dev/null
 expect "a failed findings append withholds the sentinel" \
-       "$([ -f "$FB/.crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "withheld"
-chmod 600 "$FB/.crusher/findings.jsonl"
+       "$([ -f "$FB/.priest/crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "withheld"
+chmod 600 "$FB/.priest/crusher/findings.jsonl"
 rec "$FB" >/dev/null
 expect "  ...so the next turn-end recovers the finding" "$(fcount "$FB")" "1"
 expect "  ...and NOW the sentinel is stamped" \
-       "$([ -f "$FB/.crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "STAMPED"
+       "$([ -f "$FB/.priest/crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "STAMPED"
 rm -rf "$FB"
 
 # The documented LIMIT of that withholding: with BOTH ledgers opted in the outcome
@@ -2052,23 +2052,23 @@ rm -rf "$FB"
 # findings log costs that run's findings and leaves the outcome ledger intact.
 FB="$(mktemp -d)"
 mkfind "$FB" '{"phase":"done","base":"B1","followups":[{"note":"src/a.ts x"}]}'
-: > "$FB/.crusher/outcomes.jsonl"
-chmod 400 "$FB/.crusher/findings.jsonl"
+: > "$FB/.priest/crusher/outcomes.jsonl"
+chmod 400 "$FB/.priest/crusher/findings.jsonl"
 rec "$FB" >/dev/null; rec "$FB" >/dev/null; rec "$FB" >/dev/null
 expect "a failed findings append never storms the outcome ledger" "$(rows "$FB")" "1"
-chmod 600 "$FB/.crusher/findings.jsonl"
+chmod 600 "$FB/.priest/crusher/findings.jsonl"
 rm -rf "$FB"
 
 # --- newline safety ---------------------------------------------------------
 FT4="$(mktemp -d)"
 ( cd "$FT4" && git init -q && git checkout -q -b feat/find )
-mkdir -p "$FT4/.crusher/feat/find"; cp "$FSD/STATE.json" "$FT4/.crusher/feat/find/STATE.json"
-printf '{"schema":1,"text":"pre-existing unterminated row"}' > "$FT4/.crusher/findings.jsonl"
+mkdir -p "$FT4/.priest/crusher/feat/find"; cp "$FSD/STATE.json" "$FT4/.priest/crusher/feat/find/STATE.json"
+printf '{"schema":1,"text":"pre-existing unterminated row"}' > "$FT4/.priest/crusher/findings.jsonl"
 rec "$FT4" >/dev/null
 expect "an unterminated last line is not glued onto" \
-       "$(grep -c '}{' "$FT4/.crusher/findings.jsonl" | tr -d ' ')" "0"
+       "$(grep -c '}{' "$FT4/.priest/crusher/findings.jsonl" | tr -d ' ')" "0"
 expect "every line of the findings log parses" \
-       "$(while IFS= read -r l || [ -n "$l" ]; do printf '%s' "$l" | jq -e . >/dev/null 2>&1 || echo BAD; done < "$FT4/.crusher/findings.jsonl" | grep -c BAD | tr -d ' ')" "0"
+       "$(while IFS= read -r l || [ -n "$l" ]; do printf '%s' "$l" | jq -e . >/dev/null 2>&1 || echo BAD; done < "$FT4/.priest/crusher/findings.jsonl" | grep -c BAD | tr -d ' ')" "0"
 
 rm -rf "$FT" "$FT2" "$FT3" "$FT4"
 

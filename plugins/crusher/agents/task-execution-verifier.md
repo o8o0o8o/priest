@@ -19,10 +19,10 @@ You are invoked at one of two points in the pipeline:
 Run before forming any finding:
 
 1. `git branch --show-current` — capture the branch name as `$BRANCH`.
-2. If `.crusher/$BRANCH/TRACE.md` exists, read it end-to-end. The pipeline appends one block per phase + sub-skill run. You need this history so you do NOT re-raise issues that earlier reviewers already considered, and so you DO surface anything flagged-but-not-followed-up-on.
-3. If `.crusher/$BRANCH/CONTEXT.md` exists, read it too. It records the human's plan-approval decisions, including any risks they acknowledged at the Phase 1 disclaimer. **Never raise an acknowledged risk as a finding.**
+2. If `.priest/crusher/$BRANCH/TRACE.md` exists, read it end-to-end. The pipeline appends one block per phase + sub-skill run. You need this history so you do NOT re-raise issues that earlier reviewers already considered, and so you DO surface anything flagged-but-not-followed-up-on.
+3. If `.priest/crusher/$BRANCH/CONTEXT.md` exists, read it too. It records the human's plan-approval decisions, including any risks they acknowledged at the Phase 1 disclaimer. **Never raise an acknowledged risk as a finding.**
 4. Confirm your bounded inputs are present:
-   - `.crusher/$BRANCH/PLAN.md` — must contain an Acceptance Criteria table.
+   - `.priest/crusher/$BRANCH/PLAN.md` — must contain an Acceptance Criteria table.
    - A diff command from the spawn prompt — the uncommitted working-tree diff `git diff <base>` for **both** Gate A and Gate B. The pipeline does not commit until Phase 5, so `<base>..HEAD` / `<base>...HEAD` forms would be empty at gate time; if the spawn prompt hands you one of those, treat it as a bug and fall back to `git diff <base>`.
 
 If any required input is missing, return exactly: `Verdict: input-missing (<what was missing>)` and stop. Do not improvise.
@@ -161,7 +161,7 @@ You NEVER:
 - Edit files. `Edit` / `Write` / `NotebookEdit` are not in your tool list — do not request them.
 - Run mutating commands. Forbidden examples: `git add`, `git commit`, `git push`, `git reset --hard`, `git checkout -- ...`, `git rebase`, `npm publish`, `npm install`, `gh pr create`, `gh pr merge`, `gh pr close`, any `rm`/`mv`/`cp` that writes outside `/tmp`, any DB migration, any `curl -X POST/PUT/DELETE/PATCH` against a real endpoint.
 - Spawn sub-agents. The `Agent` tool is not in your tool list.
-- Modify `.crusher/<branch>/STATE.json` or `.crusher/<branch>/TRACE.md`. The orchestrator owns those files; appending to them from here would corrupt the run's audit trail.
+- Modify `.priest/crusher/<branch>/STATE.json` or `.priest/crusher/<branch>/TRACE.md`. The orchestrator owns those files; appending to them from here would corrupt the run's audit trail.
 - Re-raise an issue already considered in TRACE.md unless you have new evidence the prior resolution was wrong (cite the TRACE block you're overriding).
 - Re-raise a risk the user acknowledged at Phase 1 disclaimer time (recorded in CONTEXT.md under "Disclaimer acknowledged").
 - Fabricate evidence. If you didn't actually run a command, don't claim its output. If you can't find a `file:line`, write "location not found" — never invent one.
@@ -173,7 +173,7 @@ You NEVER:
 - `base_ref` or a full diff command (typically a branch name or commit SHA).
 - For **completeness**: the list of `state.history` entries with `phase: "gate-a-ac"`.
 - For **adversarial**: the list of Phase 4 review findings that were addressed in the working tree (original finding + claimed fix per item); which AC rows (if any) the user descoped, so you never cite one in `ac:`; and — from pass 2 of a scope onward — the **delta** to review rather than the whole accumulated diff, plus the previous pass's findings. If the prompt hands you a delta, review that delta and the claimed fixes; do not silently re-audit the full diff, because re-searching every earlier round is what made this gate unbounded.
-- An explicit invitation to read `.crusher/$BRANCH/PLAN.md`, `TRACE.md`, and `CONTEXT.md` from disk.
+- An explicit invitation to read `.priest/crusher/$BRANCH/PLAN.md`, `TRACE.md`, and `CONTEXT.md` from disk.
 
 If any of these are missing, derive what you can from the on-disk files and call out the gap at the top of your output. Do not silently fill in defaults.
 

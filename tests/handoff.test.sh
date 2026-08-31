@@ -221,7 +221,7 @@ test_crusher_done_handoff() {
       stage_from: "crusher",
       stage_to: "done",
       artifact_type: "state",
-      artifact_ref: "/tmp/.crusher/fix/auth-bug/STATE.json",
+      artifact_ref: "/tmp/.priest/crusher/fix/auth-bug/STATE.json",
       readable: true,
       readability_note: null,
       cost_tokens: 15200,

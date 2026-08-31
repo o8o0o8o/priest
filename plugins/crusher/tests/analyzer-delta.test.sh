@@ -623,7 +623,7 @@ done
 # prefix strip therefore succeeded on one side and failed on the other, keys went fully
 # disjoint, and EVERY pre-existing finding reported as both introduced and resolved — with
 # the slot path leaking into the payload. Reachable on the PRESCRIBED path:
-# `phase-3-gates.md` documents `--cache .crusher/<branch>/artifacts`, which is relative.
+# `phase-3-gates.md` documents `--cache .priest/crusher/<branch>/artifacts`, which is relative.
 #
 # Needs an ABSOLUTE-path analyzer, since the strip only matters for that shape.
 # Emits `pwd -P`, i.e. the PHYSICAL cwd — what `path.resolve` (eslint), `os.getcwd()`

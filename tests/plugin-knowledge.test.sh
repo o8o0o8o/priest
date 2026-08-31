@@ -13,7 +13,7 @@
 # The seam was worth something measurable, so it is worth replacing rather than
 # mourning. At the moment of the collapse the numbers were:
 #
-#   commands WITH a stub-adapter test : 1  — and 0 of them held a `.crusher/` literal
+#   commands WITH a stub-adapter test : 1  — and 0 of them held a `.priest/crusher/` literal
 #   commands WITHOUT one              : 13 — and 13 of them did
 #
 # One command on the clean side is a hypothesis, not a proof (docs/RULES.md R12).
@@ -58,11 +58,11 @@ bad() { printf '  FAIL %s\n' "$1"; fail=$((fail+1)); }
 
 # The literals that constitute "knowing crusher". Not a guess: each is a string
 # only this plugin's layout produces.
-#   .crusher/               its state directory
+#   .priest/crusher/               its state directory
 #   crusher-resume-list.sh  its read-only run enumerator
 #   plugins/crusher         the vendored fork's path
 #   skill:crusher           how its workflow is invoked
-LITERALS='\.crusher/|crusher-resume-list\.sh|plugins/crusher|skill:crusher'
+LITERALS='\.priest/crusher/|crusher-resume-list\.sh|plugins/crusher|skill:crusher'
 
 # ---------------------------------------------------------------------------
 # The declaration. One line each, and the reason is not decoration — it is what
@@ -75,8 +75,7 @@ LITERALS='\.crusher/|crusher-resume-list\.sh|plugins/crusher|skill:crusher'
 # One line each, and the reason is not decoration: it is what a future reader
 # needs in order to decide whether the entry may be removed.
 DECLARED='
-lib/priest-lib.sh|LEAK: plugin-root discovery, run enumeration, state-path strip. VISION.md V3a
-bin/priest-amend|LEAK: locates STATE.json by literal path
+lib/priest-lib.sh|LEAK: plugin-root discovery, run enumeration, state-path strip, and priest_run_root/priest_state_path — the ONE place the run root is named on this side. VISION.md V3a
 bin/priest-attach|LEAK: locates STATE.json by literal path
 bin/priest-decide|LEAK: locates STATE.json by literal path
 bin/priest-harvest|LEAK: reads the findings side-log by literal path
@@ -84,12 +83,9 @@ bin/priest-inquest|LEAK: locates STATE.json by literal path
 bin/priest-pending|LEAK: strips the state dir out of a path for display
 bin/priest-plan-summary|LEAK: default PLAN.md argument
 bin/priest-prior-art|LEAK: reads parked followups by literal path
-bin/priest-reconcile|LEAK: locates STATE.json by literal path
 bin/priest-report|LEAK: derives the clone root from the state path
 bin/priest-retro|LEAK: locates STATE.json by literal path
 bin/priest-shadow|LEAK: literal path plus the plugin'"'"'s enumerator
-bin/priest-sustain|LEAK: locates STATE.json by literal path
-bin/priest-withhold|LEAK: locates STATE.json by literal path
 bin/priest-contract-drift|by design: it checks priest'"'"'s claims against this plugin
 bin/priest-void-floor|LEAK: reaches the enumerator directly
 '

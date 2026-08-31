@@ -713,7 +713,7 @@ if [ "$FROM_FINDINGS" -eq 1 ]; then
   fi
 
   # The log's location is PLUGIN-SPECIFIC and therefore the adapter's, not this
-  # command's. Hardcoding `.crusher/findings.jsonl` here is the design smell
+  # command's. Hardcoding `.priest/crusher/findings.jsonl` here is the design smell
   # CLAUDE.md names: core knows nothing about any particular plugin.
   FLOG_REL="$(jq -r '.path // empty' "$ROOT/lib/findings-log.json" 2>/dev/null || true)"
   [ -n "$FLOG_REL" ] || die "adapter declares no findings-log path"

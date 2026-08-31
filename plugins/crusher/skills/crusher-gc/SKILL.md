@@ -17,7 +17,7 @@ It runs the bundled `hooks/crusher-gc.sh` engine. **Reporting is read-only. Dele
 - **Dirty** worktrees (uncommitted work) — **kept** by default. Only when `worktree_cleanup_prune_dirty=true` does `--prune --yes` WIP-commit the dirty tree (tracked + untracked, via `git add -A`) to its branch *before* removal.
 - The **current** worktree and the **main** working tree are never removed.
 
-Removal always **preserves the branch ref** (committed work is recoverable with `git worktree add <path> <branch>`) and prunes the matching `.crusher/<branch>/` history folder. **Caveat:** removing a worktree deletes its whole directory, so any **gitignored** files inside it go too — that's the point for `node_modules`, but it also means a local `.env` or other ignored scratch in a worktree is removed and is *not* captured by the dirty WIP-commit (`git add -A` never stages ignored paths). Always run the report first (it lists exactly which worktrees will be removed) so nothing you rely on is a surprise. Change any threshold with `bash hooks/settings.sh set worktree_stale_days_feat 45` (or edit the settings file); see `hooks/settings.sh` for the full key list.
+Removal always **preserves the branch ref** (committed work is recoverable with `git worktree add <path> <branch>`) and prunes the matching `.priest/crusher/<branch>/` history folder. **Caveat:** removing a worktree deletes its whole directory, so any **gitignored** files inside it go too — that's the point for `node_modules`, but it also means a local `.env` or other ignored scratch in a worktree is removed and is *not* captured by the dirty WIP-commit (`git add -A` never stages ignored paths). Always run the report first (it lists exactly which worktrees will be removed) so nothing you rely on is a surprise. Change any threshold with `bash hooks/settings.sh set worktree_stale_days_feat 45` (or edit the settings file); see `hooks/settings.sh` for the full key list.
 
 ## Usage
 
@@ -66,6 +66,6 @@ Removal always **preserves the branch ref** (committed work is recoverable with 
 ## Rules
 
 - **Report is read-only; prune requires confirmation.** Never run `--prune --yes` before showing the plan and getting the user's go-ahead.
-- Removal preserves branch refs and prunes only the matching `.crusher/<branch>/`. Committed work is always recoverable.
+- Removal preserves branch refs and prunes only the matching `.priest/crusher/<branch>/`. Committed work is always recoverable.
 - Dirty worktrees are protected: kept by default; only WIP-committed-then-removed when `worktree_cleanup_prune_dirty=true`, and if the WIP commit fails the worktree is kept, never force-removed. Tracked and untracked-non-ignored work is preserved; **gitignored** files inside a removed worktree are deleted with it (not WIP-committed) — surface this if the user might have ignored scratch (a local `.env`) in a worktree slated for removal.
 - This skill never edits pipeline files, `STATE.json`, or settings (except when the user explicitly asks to change a retention setting via `settings.sh set`).

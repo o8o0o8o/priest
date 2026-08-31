@@ -145,7 +145,7 @@ hold-out. Spending the first as evidence for the second is the failure.
 R45 resolves a collision rather than adding a preference. Phase 1 forbids priest
 passing hints into the workflow, and the context items R42 produces are hints by
 any reading. The resolution is that they are not priest's to deliver: C1 belongs
-in `crusher`'s own Phase 1, reading its own `.crusher/` followups for the
+in `crusher`'s own Phase 1, reading its own `.priest/crusher/` followups for the
 blast radius it just computed — Rule 0 clean, no dependency on priest, proposed
 on its own merits — and everything else reaches a run because a human chose to
 include it. The route R45 closes is the convenient one, and it fails invisibly:

@@ -152,7 +152,7 @@ carry the candidate list instead of a confident answer. Both belong in the R4
 proposal as limits, not footnotes. The `cdc` chain in
 `USE-CASES.md` §2.2 is the same corpus seen from the quality side: three runs
 reworked `cdc/consumer.ts` in seven days, and the parked notes from each were
-sitting in `.crusher/` when the next one planned.
+sitting in `.priest/crusher/` when the next one planned.
 
 This is the single largest pre-run context item available, and it costs nothing
 to collect: it is a read of state files `priest` already reads, keyed by file
@@ -260,7 +260,7 @@ other is `bin/priest-retro`, which records the three judgment fields below.
 bin/priest-prior-art --repo <clone> --files <path>[,<path>…]
 ```
 
-Read-only. Globs the clone's `.crusher/*/*/STATE.json` (including archived and
+Read-only. Globs the clone's `.priest/crusher/*/*/STATE.json` (including archived and
 worktree copies), pulls `followups[]` and `gates.code_review.deferred[]`, and
 keys each entry by the file paths named inside it. Its honest limitation is in
 that last clause: **followup notes are prose, and the paths are extracted by
@@ -311,7 +311,7 @@ C1–C5 are, mechanically, hints passed into a plan. Three routes exist and only
 two are legitimate.
 
 - **Route A — the plugin, on its own merits. This is the right home for C1.**
-  `crusher`'s own Phase 1 reads the prior followups in *its own* `.crusher/`
+  `crusher`'s own Phase 1 reads the prior followups in *its own* `.priest/crusher/`
   directory for the blast radius it just computed. That is the plugin reading its
   own data about its own repo; it involves `priest` nowhere and creates no
   dependency (non-negotiable #7). What `priest` contributes is the *evidence* for

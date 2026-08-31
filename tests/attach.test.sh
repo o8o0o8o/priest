@@ -199,8 +199,8 @@ case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
 esac
 
 # --- 5. attach with a paused run ----------------------------------------------
-WT="$TMP/wt"; mkdir -p "$WT/.crusher"
-cat > "$WT/.crusher/STATE.json" <<'JSON'
+WT="$TMP/wt"; mkdir -p "$WT/.priest/crusher"
+cat > "$WT/.priest/crusher/STATE.json" <<'JSON'
 {"phase": "3-verify", "expected_next_action": "user-approval", "title": "a run"}
 JSON
 D --record "$ID" --phase 2 --run 'priest/resume-path' --worktree "$WT" >/dev/null
@@ -215,8 +215,9 @@ case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
 esac
 
 # THE POINTER IS A POINTER. Nothing copied the run's state under .priest/ —
-# doing so would make crusher-plugin's state depend on priest's store, which is
-# the design smell the invariants name outright.
+# doing so would make crusher-plugin's state depend on a dispatch store that a
+# plain /crusher run never creates, which is the design smell the invariants name
+# outright.
 check "no copy of STATE.json was made under the dispatch store" \
   "$(find "$CLONE/.priest" -name 'STATE.json' | wc -l | tr -d ' ')" "0"
 
@@ -234,7 +235,7 @@ mv "$WT.moved" "$WT"
 
 # A run that is not paused: expected_next_action null means finished OR a turn
 # still in flight, and those two are NOT guessed apart.
-printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.crusher/STATE.json"
+printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.priest/crusher/STATE.json"
 r="$(A "$ID" --json | jq -r '.dispatches[0].reason')"
 check "attach: a run that is not paused is not resumable" \
   "$(A "$ID" --json | jq -r '.dispatches[0].resumable')" "false"
@@ -244,7 +245,7 @@ case "$r" in
 esac
 
 # A truncated STATE.json is a real state, not a hypothetical.
-printf '{"phase":"3-ver\n' > "$WT/.crusher/STATE.json"
+printf '{"phase":"3-ver\n' > "$WT/.priest/crusher/STATE.json"
 case "$(A "$ID" --json | jq -r '.dispatches[0].state.reason')" in
   *"not valid JSON"*) ok "attach: a truncated STATE.json is reported, not treated as absent" ;;
   *) bad "attach: a truncated STATE.json was misreported" ;;

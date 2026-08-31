@@ -32,7 +32,7 @@ echo "================ metrics data path: record-outcome ================"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 ( cd "$T" && git init -q && git checkout -q -b feat/metrics )
-SD="$T/.crusher/feat/metrics"; mkdir -p "$SD"
+SD="$T/.priest/crusher/feat/metrics"; mkdir -p "$SD"
 # Full-metrics done fixture. OUTPUT tokens actual/est = 2.0 (2,000,000 / 1,000,000) ;
 # duration actual/est = 1.2. actuals.tokens_total is set to a realistic
 # cache_read-dominated 400M so that a ratio computed against the TOTAL instead of
@@ -55,11 +55,11 @@ cat > "$SD/STATE.json" <<'EOF'
  "gates":{"gate_b":{"passed":true},
           "code_review":{"rounds":[{"n":1,"via":"subagent"},{"n":2,"via":"subagent"},{"n":3,"via":"inline"},{"n":4,"via":"inline-fallback"},{"n":5},{"n":6,"via":"subagent"}]}},"followups":[]}
 EOF
-: > "$T/.crusher/outcomes.jsonl"   # opt in
+: > "$T/.priest/crusher/outcomes.jsonl"   # opt in
 
 printf '{"cwd":"%s"}' "$T" | CLAUDE_PROJECT_DIR="$T" bash "$REC"
-ROW="$(head -1 "$T/.crusher/outcomes.jsonl")"
-expect "ledger has exactly one row"   "$(wc -l < "$T/.crusher/outcomes.jsonl" | tr -d ' ')" "1"
+ROW="$(head -1 "$T/.priest/crusher/outcomes.jsonl")"
+expect "ledger has exactly one row"   "$(wc -l < "$T/.priest/crusher/outcomes.jsonl" | tr -d ' ')" "1"
 expect "row.est_tokens"        "$(printf '%s' "$ROW" | jq -r '.est_tokens')"        "1000000"
 expect "row.act_tokens (total)" "$(printf '%s' "$ROW" | jq -r '.act_tokens')"       "400000000"
 expect "row.act_tokens_output"  "$(printf '%s' "$ROW" | jq -r '.act_tokens_output')" "2000000"
@@ -103,7 +103,7 @@ expect_has "stats: completion demoted to liveness" "$OUT" "NOT a quality signal"
 
 echo "================ divide-by-zero guard: null estimate excluded ================"
 # Append a second done row whose estimate FAILED (null) — must NOT poison/divide.
-cat >> "$T/.crusher/outcomes.jsonl" <<'EOF'
+cat >> "$T/.priest/crusher/outcomes.jsonl" <<'EOF'
 {"at":"2026-03-02T10:00:00Z","branch":"feat/other","base":"BASEO","terminal_state":"done","tier":"standard","est_tokens":null,"act_tokens":100000000,"act_tokens_output":500000,"est_duration_min":null,"act_duration_min":30,"defects_late":0,"flaky":false,"tests_added":false,"gate_b":"passed","followups":0}
 EOF
 OUT2="$(CLAUDE_PROJECT_DIR="$T" bash "$STATS" 2>/dev/null)"
@@ -118,13 +118,13 @@ echo "================ duration is MEASURED end-to-end (clock -> ledger -> repor
 # number neither fallback can produce.
 TK="$(mktemp -d)"
 ( cd "$TK" && { git init -q -b feat/metrics . 2>/dev/null || { git init -q .; git symbolic-ref HEAD refs/heads/feat/metrics; }; } )
-KD="$TK/.crusher/feat/metrics"; mkdir -p "$KD"
+KD="$TK/.priest/crusher/feat/metrics"; mkdir -p "$KD"
 cp "$SD/STATE.json" "$KD/STATE.json"
 mk_k(){ jq -n --argjson m "$1" '{created_at:"2026-03-01T00:00:00Z",
   updated_at:("2026-03-01T00:00:00Z"|fromdateiso8601|.+($m*60)|todateiso8601),base:"BASEM",sealed:true}' > "$KD/.run-clock.json"; }
-arch(){ rm -f "$KD/.outcome-recorded"; : > "$TK/.crusher/outcomes.jsonl"
+arch(){ rm -f "$KD/.outcome-recorded"; : > "$TK/.priest/crusher/outcomes.jsonl"
         printf '{"cwd":"%s"}' "$TK" | CLAUDE_PROJECT_DIR="$TK" bash "$REC" >/dev/null 2>&1
-        head -1 "$TK/.crusher/outcomes.jsonl"; }
+        head -1 "$TK/.priest/crusher/outcomes.jsonl"; }
 
 mk_k 300
 RK="$(arch)"

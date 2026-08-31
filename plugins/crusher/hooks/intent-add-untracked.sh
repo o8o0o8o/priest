@@ -22,10 +22,10 @@
 #
 # SCOPE: repo-wide (resolves the toplevel, so it is correct from a subdirectory).
 # `--exclude-standard` honours .gitignore AND the per-clone exclude file, so
-# `.crusher/` and `.claude/worktrees/` are skipped without a hand-maintained list.
+# `.priest/crusher/` and `.claude/worktrees/` are skipped without a hand-maintained list.
 #
 # BASELINE EXCLUSION — the sweep touches only files THIS RUN created.
-# `.crusher/<branch>/untracked-baseline` (written at Phase-1 branch setup) lists
+# `.priest/crusher/<branch>/untracked-baseline` (written at Phase-1 branch setup) lists
 # the paths that were ALREADY untracked when the run began. Every path in it is
 # skipped. On the normal path the file is EMPTY, because a run gets a fresh
 # worktree cut from the default branch and a fresh worktree is clean — so for
@@ -123,10 +123,10 @@ skipped=0
 # folder. Absent/unreadable -> empty -> the old repo-wide behaviour (fail-open).
 baseline_paths=()
 _br="$(git branch --show-current 2>/dev/null || true)"
-if [ -n "$_br" ] && [ -f ".crusher/$_br/untracked-baseline" ]; then
+if [ -n "$_br" ] && [ -f ".priest/crusher/$_br/untracked-baseline" ]; then
   while IFS= read -r -d '' _bp; do
     [ -n "$_bp" ] && baseline_paths[${#baseline_paths[@]}]="$_bp"
-  done < ".crusher/$_br/untracked-baseline"
+  done < ".priest/crusher/$_br/untracked-baseline"
 fi
 
 # Exact string comparison in-process. Deliberately NOT `grep -z -f <file>`: BSD

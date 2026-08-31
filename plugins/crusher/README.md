@@ -130,7 +130,7 @@ The effort tier (LIGHT / STANDARD / HEAVY, scored in Phase 1) sets the verify sc
 
 ## What does NOT happen
 
-- **Nothing under `.crusher/` is ever committed.** That folder is local-only, gitignored via the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude`) on branch setup.
+- **Nothing under `.priest/crusher/` is ever committed.** That folder is local-only, gitignored via the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude`) on branch setup.
 - **Your memory store is never written.** Phase 1 reads it; Phase 5 surfaces candidate memories for you to save if you choose.
 - **Hooks are never bypassed.** A pre-commit hook block means fixing the underlying state, not `--no-verify`.
 - **No AI-attribution markers.** `Co-Authored-By: Claude` and `🤖 Generated` are refused by both the skill and a hook.

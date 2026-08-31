@@ -85,7 +85,7 @@ make for you.
 
 ## Provenance
 
-Harvested by a `jq` sweep over `.crusher/*/STATE.json` across clones, filtering
+Harvested by a `jq` sweep over `.priest/crusher/*/STATE.json` across clones, filtering
 `history[]` on `result` ∈ fail/drift/reopened, plus `gates.code_review.deferred[]`
 — 70 unique entries plus 16, classified by hand. `followups[]` is deliberately not
 a source: 436 entries exist and a sample found 18 of 20 to be file-and-line

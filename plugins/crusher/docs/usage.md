@@ -16,7 +16,7 @@
 /crusher <plain-English task description>
 ```
 
-The skill creates a branch, sets up the per-branch history folder at `.crusher/<branch>/`, runs Phase 1 reconnaissance, asks clarifying questions, builds an Acceptance Criteria table, critiques its own plan, and presents it for your approval.
+The skill creates a branch, sets up the per-branch history folder at `.priest/crusher/<branch>/`, runs Phase 1 reconnaissance, asks clarifying questions, builds an Acceptance Criteria table, critiques its own plan, and presents it for your approval.
 
 ## What Phase 1 does
 
@@ -85,7 +85,7 @@ Project conventions win where they conflict — if your `CLAUDE.md` mandates doc
 /crusher
 ```
 
-With no argument, it reads `.crusher/<current-branch>/STATE.json` and continues from where it left off.
+With no argument, it reads `.priest/crusher/<current-branch>/STATE.json` and continues from where it left off.
 
 Resume re-enters the recorded phase **from the top**. Phases are designed to be re-entrant: re-running self-verify, a gate, or the review loop on the current working tree is idempotent, because it recomputes from disk state rather than double-applying. The component preflight re-runs on every resume, in case a skill or the verifier agent was uninstalled between sessions.
 
@@ -121,7 +121,7 @@ Bare **`/crusher`** uses this engine too: it consults `--resume-mode` and shows 
 
 ## Running multiple runs in parallel
 
-Each run is isolated by **branch** and keeps all state under `.crusher/<branch>/`. Parallel runs in the same repo are **automatic** — no manual setup.
+Each run is isolated by **branch** and keeps all state under `.priest/crusher/<branch>/`. Parallel runs in the same repo are **automatic** — no manual setup.
 
 ### Launch from any branch — it just works
 
@@ -161,7 +161,7 @@ This previously failed open, silently.
 
 ### Isolation guarantees
 
-Each worktree has its own working tree, branch, and `.crusher/<branch>/` history. The gate and Stop hooks resolve state per-worktree via `git rev-parse --show-toplevel`, so concurrent runs never interfere — even though they share one clone's object store and common-dir exclude file. Merge or open a PR from each worktree independently.
+Each worktree has its own working tree, branch, and `.priest/crusher/<branch>/` history. The gate and Stop hooks resolve state per-worktree via `git rev-parse --show-toplevel`, so concurrent runs never interfere — even though they share one clone's object store and common-dir exclude file. Merge or open a PR from each worktree independently.
 
 ## Surfacing protocol
 
@@ -181,11 +181,11 @@ When the rule fires you get a status with **why it stopped** + **current state**
 
 ## Read-before-review contract
 
-When the bundled `crusher-code-review`, `crusher-verify`, or `crusher-fix` skill runs in a repo with an existing `.crusher/<branch>/` folder, it reads `CONTEXT.md` and `TRACE.md` first — so it doesn't re-litigate settled decisions or miss real issues that earlier reviewers flagged but never followed up on.
+When the bundled `crusher-code-review`, `crusher-verify`, or `crusher-fix` skill runs in a repo with an existing `.priest/crusher/<branch>/` folder, it reads `CONTEXT.md` and `TRACE.md` first — so it doesn't re-litigate settled decisions or miss real issues that earlier reviewers flagged but never followed up on.
 
 **For third-party tools that want to participate**, the contract is:
 
-> If `.crusher/$(git branch --show-current)/` exists, read `CONTEXT.md` and `TRACE.md` before forming findings; append a new TRACE entry on completion (block format documented in `skills/crusher/SKILL.md`).
+> If `.priest/crusher/$(git branch --show-current)/` exists, read `CONTEXT.md` and `TRACE.md` before forming findings; append a new TRACE entry on completion (block format documented in `skills/crusher/SKILL.md`).
 
 Adopt this in your own tool to interoperate.
 

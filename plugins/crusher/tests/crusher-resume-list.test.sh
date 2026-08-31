@@ -51,7 +51,7 @@ isoat(){ jq -rn --argjson e "$1" '$e|todateiso8601'; }   # epoch -> ISO
 mkbase(){ local r="$1"; git init -q -b main "$r"
   git -C "$r" config user.email t@t; git -C "$r" config user.name t
   ( cd "$r" && echo base > f && git add -A && git commit -qm base ) >/dev/null 2>&1
-  echo '.crusher/' >> "$r/.git/info/exclude"; }
+  echo '.priest/crusher/' >> "$r/.git/info/exclude"; }
 
 # write a STATE.json ($1=dir $2=phase $3=title $4=branch $5=effort $6=last-epoch)
 mkstate(){ local d="$1"; mkdir -p "$d"
@@ -70,13 +70,13 @@ git -C "$R" worktree add -q .claude/worktrees/feat-ccc -b feat/ccc main >/dev/nu
 git -C "$R" worktree add -q .claude/worktrees/feat-ddd -b feat/ddd main >/dev/null 2>&1
 git -C "$R" worktree add -q .claude/worktrees/no-state -b chore/nostate main >/dev/null 2>&1  # NO STATE.json -> not a run
 
-mkstate "$R/.claude/worktrees/feat-aaa/.crusher/feat/aaa" "gate-b" "Alpha run" "feat/aaa" "standard" $((NOW-7200))   # 2h ago, resumable
-mkstate "$R/.claude/worktrees/fix-bbb/.crusher/fix/bbb"    "done"   "Bravo run" "fix/bbb"  "light"    $((NOW-1200))   # 20m ago, done (newest)
-mkstate "$R/.claude/worktrees/feat-ddd/.crusher/feat/ddd" "review" "Delta run" "feat/ddd" "light"    $((NOW-5000))   # 2nd resumable (for precedence)
-mkstate "$R/.crusher/feat/ghost"                          "done"   "Ghost run" "feat/ghost" "standard" $((NOW-90000)) # 1d ago, ORPHAN (no worktree), done
+mkstate "$R/.claude/worktrees/feat-aaa/.priest/crusher/feat/aaa" "gate-b" "Alpha run" "feat/aaa" "standard" $((NOW-7200))   # 2h ago, resumable
+mkstate "$R/.claude/worktrees/fix-bbb/.priest/crusher/fix/bbb"    "done"   "Bravo run" "fix/bbb"  "light"    $((NOW-1200))   # 20m ago, done (newest)
+mkstate "$R/.claude/worktrees/feat-ddd/.priest/crusher/feat/ddd" "review" "Delta run" "feat/ddd" "light"    $((NOW-5000))   # 2nd resumable (for precedence)
+mkstate "$R/.priest/crusher/feat/ghost"                          "done"   "Ghost run" "feat/ghost" "standard" $((NOW-90000)) # 1d ago, ORPHAN (no worktree), done
 # truncated / unparseable STATE.json
-mkdir -p "$R/.claude/worktrees/feat-ccc/.crusher/feat/ccc"
-printf '{ "phase": "review", "titl' > "$R/.claude/worktrees/feat-ccc/.crusher/feat/ccc/STATE.json"
+mkdir -p "$R/.claude/worktrees/feat-ccc/.priest/crusher/feat/ccc"
+printf '{ "phase": "review", "titl' > "$R/.claude/worktrees/feat-ccc/.priest/crusher/feat/ccc/STATE.json"
 
 J="$(cd "$R" && bash "$SH" --json 2>/dev/null)"; erc=$?
 ok "engine exits 0 despite truncated state" "$erc" "0"
@@ -139,14 +139,14 @@ ok "resume-mode = direct (own run wins over other resumable)" "$(cd "$R/.claude/
 R2="$T/r2"; mkbase "$R2"
 git -C "$R2" worktree add -q .claude/worktrees/feat-solo -b feat/solo main >/dev/null 2>&1
 git -C "$R2" worktree add -q .claude/worktrees/fix-old   -b fix/old   main >/dev/null 2>&1
-mkstate "$R2/.claude/worktrees/feat-solo/.crusher/feat/solo" "execute" "Solo" "feat/solo" "light" $((NOW-600))
-mkstate "$R2/.claude/worktrees/fix-old/.crusher/fix/old"     "done"    "Old"  "fix/old"   "light" $((NOW-3600))
+mkstate "$R2/.claude/worktrees/feat-solo/.priest/crusher/feat/solo" "execute" "Solo" "feat/solo" "light" $((NOW-600))
+mkstate "$R2/.claude/worktrees/fix-old/.priest/crusher/fix/old"     "done"    "Old"  "fix/old"   "light" $((NOW-3600))
 ok "resume-mode = direct (only current resumable)" "$(cd "$R2/.claude/worktrees/feat-solo" && bash "$SH" --resume-mode 2>/dev/null)" "direct"
 
 # none: a repo whose only run is done
 R3="$T/r3"; mkbase "$R3"
 git -C "$R3" worktree add -q .claude/worktrees/fix-fin -b fix/fin main >/dev/null 2>&1
-mkstate "$R3/.claude/worktrees/fix-fin/.crusher/fix/fin" "done" "Fin" "fix/fin" "light" $((NOW-600))
+mkstate "$R3/.claude/worktrees/fix-fin/.priest/crusher/fix/fin" "done" "Fin" "fix/fin" "light" $((NOW-600))
 ok "resume-mode = none (all done)" "$(cd "$R3" && bash "$SH" --resume-mode 2>/dev/null)" "none"
 
 # none + empty table on a repo with zero runs
@@ -167,20 +167,20 @@ ok "non-git --json stdout is clean '[]'" "$(cd "$NG" && bash "$SH" --json 2>/dev
 # ============================================================================
 R5="$T/r5"; mkbase "$R5"
 git -C "$R5" worktree add -q .claude/worktrees/feat-drift -b feat/drift main >/dev/null 2>&1
-mkdir -p "$R5/.claude/worktrees/feat-drift/.crusher/feat/drift"
+mkdir -p "$R5/.claude/worktrees/feat-drift/.priest/crusher/feat/drift"
 # effort is a STRING (not {tier}); history has a scalar entry alongside a valid one
 jq -n --arg at "$(isoat $((NOW-3600)))" '
   {phase:"gate-a", title:"Drift", branch:"feat/drift", description:"d",
    effort:"heavy", history:[{phase:"start",at:$at}, "oops-a-scalar"]}' \
-  > "$R5/.claude/worktrees/feat-drift/.crusher/feat/drift/STATE.json"
+  > "$R5/.claude/worktrees/feat-drift/.priest/crusher/feat/drift/STATE.json"
 # a SECOND drifted run with a NON-SCALAR leaf (effort.tier an array) — the exact
 # shape that aborts @tsv in the table consumer if leaves aren't coerced.
 git -C "$R5" worktree add -q .claude/worktrees/feat-leaf -b feat/leaf main >/dev/null 2>&1
-mkdir -p "$R5/.claude/worktrees/feat-leaf/.crusher/feat/leaf"
+mkdir -p "$R5/.claude/worktrees/feat-leaf/.priest/crusher/feat/leaf"
 jq -n --arg at "$(isoat $((NOW-7200)))" '
   {phase:"review", title:"Leaf", branch:"feat/leaf", description:"d",
    effort:{tier:["x"]}, history:[{phase:"start",at:$at}]}' \
-  > "$R5/.claude/worktrees/feat-leaf/.crusher/feat/leaf/STATE.json"
+  > "$R5/.claude/worktrees/feat-leaf/.priest/crusher/feat/leaf/STATE.json"
 
 JD="$(cd "$R5" && bash "$SH" --json 2>/dev/null)"
 ok "drift: row NOT degraded (parse_ok true)" "$(printf '%s' "$JD" | jq '[.[]|select(.branch=="feat/drift")][0].parse_ok')" "true"
@@ -200,7 +200,7 @@ ok "drift: table has no jq error leak" "$(cd "$R5" && bash "$SH" 2>/dev/null | g
 # and a run for the CURRENT branch must be is_current=true.
 # ============================================================================
 R6="$T/r6"; mkbase "$R6"   # main tree checked out on `main`
-mkstate "$R6/.crusher/feat/residual" "execute" "Residual" "feat/residual" "standard" $((NOW-4000)) # main-tree, no worktree
+mkstate "$R6/.priest/crusher/feat/residual" "execute" "Residual" "feat/residual" "standard" $((NOW-4000)) # main-tree, no worktree
 JR="$(cd "$R6" && bash "$SH" --json 2>/dev/null)"
 ok "residual: is_current FALSE (branch != current)" "$(printf '%s' "$JR" | jq '[.[]|select(.branch=="feat/residual")][0].is_current')" "false"
 ok "residual: worktree_present FALSE (orphan)" "$(printf '%s' "$JR" | jq '[.[]|select(.branch=="feat/residual")][0].worktree_present')" "false"
@@ -209,7 +209,7 @@ ok "residual: reachable via picker (not stranded)" "$(cd "$R6" && bash "$SH" --r
 ok "residual: in the picker option set" "$(printf '%s' "$JR" | jq '[.[]|select(.resumable and (.is_current|not))|.branch]|index("feat/residual")|type')" "\"number\""
 
 R7="$T/r7"; mkbase "$R7"   # main tree on `main`, with an in-place run ON `main`
-mkstate "$R7/.crusher/main" "review" "OnMain" "main" "light" $((NOW-2000))
+mkstate "$R7/.priest/crusher/main" "review" "OnMain" "main" "light" $((NOW-2000))
 JM="$(cd "$R7" && bash "$SH" --json 2>/dev/null)"
 ok "current-branch run: is_current TRUE" "$(printf '%s' "$JM" | jq '[.[]|select(.branch=="main")][0].is_current')" "true"
 ok "current-branch run: resume-mode direct" "$(cd "$R7" && bash "$SH" --resume-mode 2>/dev/null)" "direct"
@@ -221,7 +221,7 @@ ok "current-branch run: resume-mode direct" "$(cd "$R7" && bash "$SH" --resume-m
 # ============================================================================
 R8="$T/r8"; mkbase "$R8"
 git -C "$R8" worktree add -q .claude/worktrees/feat-plat -b feat/plat main >/dev/null 2>&1
-mkstate "$R8/.claude/worktrees/feat-plat/.crusher/feat/plat" "execute" "Plat" "feat/plat" "light" $((NOW-100))
+mkstate "$R8/.claude/worktrees/feat-plat/.priest/crusher/feat/plat" "execute" "Plat" "feat/plat" "light" $((NOW-100))
 BIN="$T/fakebin"; mkdir -p "$BIN"
 printf '#!/bin/sh\necho "?"\nexit 0\n' > "$BIN/stat"; chmod +x "$BIN/stat"   # garbage + exit 0, any args
 JP="$(cd "$R8" && PATH="$BIN:$PATH" bash "$SH" --json 2>/dev/null)"

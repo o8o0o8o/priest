@@ -43,11 +43,11 @@ emit(){ local ver="$1" n="$2" lc="$3" et="$4" at="$5" i late dl att
       "$ver" "$i" "$ver" "$i" "$ver" "$et" "$att" "$at" "$late"
   done
 }
-mkproj(){ local d; d="$(mktemp -d)"; ( cd "$d" && git init -q && git checkout -q -b main ); mkdir -p "$d/.crusher"; printf '%s' "$d"; }
+mkproj(){ local d; d="$(mktemp -d)"; ( cd "$d" && git init -q && git checkout -q -b main ); mkdir -p "$d/.priest/crusher"; printf '%s' "$d"; }
 runs(){ CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$1" bash "$STATS" "${@:2}" 2>&1; }
 
 echo "================ headline ordering + liveness demotion (AC#1) ================"
-P1="$(mkproj)"; emit 0.22.0 12 2 900000 1000000 > "$P1/.crusher/outcomes.jsonl"
+P1="$(mkproj)"; emit 0.22.0 12 2 900000 1000000 > "$P1/.priest/crusher/outcomes.jsonl"
 O1="$(runs "$P1")"
 nq="$(printf '%s\n' "$O1" | grep -n 'Quality (test-verified' | head -1 | cut -d: -f1)"
 nc="$(printf '%s\n' "$O1" | grep -n 'Completion rate' | head -1 | cut -d: -f1)"
@@ -63,9 +63,9 @@ has "completion rate carries CI"       "$O1" 'Completion rate +[0-9]+% \[[0-9.]+
 echo "================ n=0 population is safe, no NaN (AC#2b) ================"
 # A project with only a live in-flight run and an empty ledger: total>0, done=0,
 # so agg runs over an empty row set → every rate population is 0.
-P0="$(mkproj)"; : > "$P0/.crusher/outcomes.jsonl"
-mkdir -p "$P0/.crusher/feat/live"
-cat > "$P0/.crusher/feat/live/STATE.json" <<EOF
+P0="$(mkproj)"; : > "$P0/.priest/crusher/outcomes.jsonl"
+mkdir -p "$P0/.priest/crusher/feat/live"
+cat > "$P0/.priest/crusher/feat/live/STATE.json" <<EOF
 {"phase":"execute","approved":true,"branch":"feat/live","base":"LIVE","history":[{"phase":"execute","result":"ok","at":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}]}
 EOF
 O0="$(runs "$P0"; echo "EXIT=$?")"
@@ -75,20 +75,20 @@ has  "exits 0 on n=0"                   "$O0" 'EXIT=0'
 
 echo "================ regression guard: flag / sub-MDE / sparse / single (AC#7) ================"
 # (a) two versions >=floor, late 16.7% -> 50% (Δ33.3pp) AND token ratio 1.1x->2x
-PA="$(mkproj)"; { emit 0.22.0 12 2 900000 1000000; emit 0.23.0 12 6 900000 1800000; } > "$PA/.crusher/outcomes.jsonl"
+PA="$(mkproj)"; { emit 0.22.0 12 2 900000 1000000; emit 0.23.0 12 6 900000 1800000; } > "$PA/.priest/crusher/outcomes.jsonl"
 OA="$(runs "$PA")"
 has "(a) flags late-defect >=MDE"   "$OA" '⚠ late-defect rate: 16.7% → 50%'
 has "(a) flags token ratio >=MDE"   "$OA" '⚠ est/act token ratio:'
 # (b) two versions >=floor, late 8.3% -> 16.7% (Δ8.3pp < 15) and SAME token ratio
-PB="$(mkproj)"; { emit 0.22.0 12 1 900000 1000000; emit 0.23.0 12 2 900000 1000000; } > "$PB/.crusher/outcomes.jsonl"
+PB="$(mkproj)"; { emit 0.22.0 12 1 900000 1000000; emit 0.23.0 12 2 900000 1000000; } > "$PB/.priest/crusher/outcomes.jsonl"
 OB="$(runs "$PB")"
 has  "(b) sub-MDE: no regression flagged" "$OB" 'no metric moved beyond the MDE'
 hasnt "(b) sub-MDE: not 'insufficient'"   "$OB" 'insufficient data'
 # (c) sparse: <floor per version
-PC="$(mkproj)"; { emit 0.22.0 3 1 900000 1000000; emit 0.23.0 3 2 900000 1000000; } > "$PC/.crusher/outcomes.jsonl"
+PC="$(mkproj)"; { emit 0.22.0 3 1 900000 1000000; emit 0.23.0 3 2 900000 1000000; } > "$PC/.priest/crusher/outcomes.jsonl"
 has "(c) sparse -> insufficient data" "$(runs "$PC")" 'insufficient data'
 # (d) single version only
-PD="$(mkproj)"; emit 0.23.0 12 4 900000 1000000 > "$PD/.crusher/outcomes.jsonl"
+PD="$(mkproj)"; emit 0.23.0 12 4 900000 1000000 > "$PD/.priest/crusher/outcomes.jsonl"
 has "(d) single version -> insufficient" "$(runs "$PD")" 'insufficient data'
 
 echo "================ thresholds env-overridable (AC#9) ================"
@@ -137,7 +137,7 @@ hasnt "RATIO_MDE=. does NOT blank to n=0"      "$O_dot" 'Late-defect rate +n=0'
 # (GB2) one row with a NON-STRING plugin_version must not blank the whole report;
 # valid string-versioned rows in the same ledger still count.
 PX="$(mkproj)"
-{ emit 0.23.0 12 3 900000 1000000; printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/bad","base":"BAD","plugin_version":23,"terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"flaky":false,"tests_added":true,"est_tokens":900000,"act_tokens":200000000,"act_tokens_output":1000000,"est_duration_min":40,"act_duration_min":52,"first_pass_ac":0.8,"defects_early":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } > "$PX/.crusher/outcomes.jsonl"
+{ emit 0.23.0 12 3 900000 1000000; printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/bad","base":"BAD","plugin_version":23,"terminal_state":"done","tier":"standard","gate_b":"passed","followups":0,"defects_late":0,"flaky":false,"tests_added":true,"est_tokens":900000,"act_tokens":200000000,"act_tokens_output":1000000,"est_duration_min":40,"act_duration_min":52,"first_pass_ac":0.8,"defects_early":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } > "$PX/.priest/crusher/outcomes.jsonl"
 O_bad="$(CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$PX" bash "$STATS" 2>&1)"
 has  "non-string version: report not blanked" "$O_bad" 'Late-defect rate +[0-9.]+% \[[0-9.]+–[0-9.]+\] \(n=13\)'
 has  "non-string version: excluded from grouping (single valid version -> insufficient)" "$O_bad" 'insufficient data'
@@ -158,7 +158,7 @@ echo "================ pre-recalibration row exclusion is REPORTED (R10) =======
 PL="$(mkproj)"
 { emit 0.26.1 1 0 800000 880000
   # (L1) legacy archived row: no act_tokens_output, old-scale est_tokens.
-  printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/legacy","base":"BL","plugin_version":"0.25.0","terminal_state":"done","tier":"heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"est_tokens":900000,"act_tokens":180000000,"est_duration_min":40,"act_duration_min":52,"first_pass_ac":0.8,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } > "$PL/.crusher/outcomes.jsonl"
+  printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/legacy","base":"BL","plugin_version":"0.25.0","terminal_state":"done","tier":"heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"est_tokens":900000,"act_tokens":180000000,"est_duration_min":40,"act_duration_min":52,"first_pass_ac":0.8,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } > "$PL/.priest/crusher/outcomes.jsonl"
 O_L1="$(runs "$PL")"
 has  "(L1) archived legacy row is reported as excluded" "$O_L1" '1 pre-recalibration row\(s\) excluded'
 has  "(L1) names the old total scale as the reason"     "$O_L1" 'cache-inclusive total scale'
@@ -168,8 +168,8 @@ hasnt "(L1) report is not blanked"                       "$O_L1" 'no measured ru
 # (L2) a LIVE done STATE.json whose estimate predates the change: the field is
 # present-and-null, so key-absence cannot see it. Regression guard for the gap
 # where this row vanished with no notice.
-PM="$(mkproj)"; mkdir -p "$PM/.crusher/feat/oldshape"
-cat > "$PM/.crusher/feat/oldshape/STATE.json" <<'EOS'
+PM="$(mkproj)"; mkdir -p "$PM/.priest/crusher/feat/oldshape"
+cat > "$PM/.priest/crusher/feat/oldshape/STATE.json" <<'EOS'
 {"phase":"done","approved":true,"branch":"feat/oldshape","base":"OB","plugin_version":"0.26.1",
  "effort":{"tier":"heavy","history":[]},"iteration":{"review":1,"fix":1},
  "estimate":{"duration_min":114,"tokens_total":2750000},
@@ -187,10 +187,10 @@ has  "(L2) its duration still pools (n=1)"           "$O_L2" 'time: +actual/est 
 
 # (L3) a POST-change run whose estimate was simply unestimable must NOT be
 # mislabelled "pre-recalibration" — that is "not measured", a different thing.
-PN="$(mkproj)"; mkdir -p "$PN/.crusher/feat/nullest"
+PN="$(mkproj)"; mkdir -p "$PN/.priest/crusher/feat/nullest"
 sed -e 's/"feat\/oldshape"/"feat\/nullest"/' -e 's/"OB"/"NB"/' \
     -e 's/"estimate":{"duration_min":114,"tokens_total":2750000}/"estimate":{"duration_min":null,"tokens_output":null,"basis":"unestimable"}/' \
-    "$PM/.crusher/feat/oldshape/STATE.json" > "$PN/.crusher/feat/nullest/STATE.json"
+    "$PM/.priest/crusher/feat/oldshape/STATE.json" > "$PN/.priest/crusher/feat/nullest/STATE.json"
 O_L3="$(runs "$PN")"
 hasnt "(L3) unestimable run NOT called pre-recalibration" "$O_L3" 'pre-recalibration row'
 
@@ -201,7 +201,7 @@ hasnt "(L3) unestimable run NOT called pre-recalibration" "$O_L3" 'pre-recalibra
 # L3 above cannot catch a regression here — it exercises the NEW-builder shape,
 # which clause (a) handles, so the guard was uncovered until this case existed.
 PO="$(mkproj)"
-printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/oldnull","base":"ON","plugin_version":"0.25.0","terminal_state":"done","tier":"heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"est_tokens":null,"act_tokens":180000000,"est_duration_min":null,"act_duration_min":133,"first_pass_ac":0.8,"checks_run":1,"checks_failed":0,"pr_url":null}\n' > "$PO/.crusher/outcomes.jsonl"
+printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/oldnull","base":"ON","plugin_version":"0.25.0","terminal_state":"done","tier":"heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"est_tokens":null,"act_tokens":180000000,"est_duration_min":null,"act_duration_min":133,"first_pass_ac":0.8,"checks_run":1,"checks_failed":0,"pr_url":null}\n' > "$PO/.priest/crusher/outcomes.jsonl"
 O_L3b="$(runs "$PO")"
 hasnt "(L3b) old-builder unestimable row NOT called pre-recalibration" "$O_L3b" 'pre-recalibration row'
 has   "(L3b) report still renders"                                     "$O_L3b" 'Estimate accuracy'
@@ -227,13 +227,13 @@ expect "agg program bounds located" \
 apo="$(awk -v a="$AGG_OPEN" -v b="$AGG_CLOSE" 'NR>a && NR<b' "$STATS" | tr -cd "'" | wc -c | tr -d ' ')"
 expect "zero apostrophes inside the jq agg program" "$apo" "0"
 # And prove the program actually still binds: a trivial run must not blank the report.
-PZ="$(mkproj)"; emit 0.26.1 1 0 800000 880000 > "$PZ/.crusher/outcomes.jsonl"
+PZ="$(mkproj)"; emit 0.26.1 1 0 800000 880000 > "$PZ/.priest/crusher/outcomes.jsonl"
 O_Z="$(runs "$PZ")"
 has "agg pass binds (report not blanked)" "$O_Z" 'output tokens: actual/est median [0-9.]+x'
 
 echo "================ live DERIVE reads the OUTPUT fields (R4, default path) ================"
 # The DERIVE block normalises a live done STATE.json into a row. It is the DEFAULT
-# path: record-outcome.sh no-ops unless .crusher/outcomes.jsonl already exists
+# path: record-outcome.sh no-ops unless .priest/crusher/outcomes.jsonl already exists
 # (opt-in), so a user who never opted in has ONLY live rows. Both token repointings
 # were previously unguarded here — reverting either left all 28 suites green while
 # the report either printed a ~100x unit error or claimed "no measured runs yet".
@@ -244,8 +244,8 @@ echo "================ live DERIVE reads the OUTPUT fields (R4, default path) ==
 #   est.tokens_output = 800,000   act.breakdown.output = 1,000,000  -> 1.25x (correct)
 #   act.tokens_total  = 200,000,000 (cache-inflated) -> 250x if act is mis-sourced
 #   est.tokens_total  absent        -> "no measured runs yet" if est is mis-sourced
-PV="$(mkproj)"; mkdir -p "$PV/.crusher/feat/newshape"
-cat > "$PV/.crusher/feat/newshape/STATE.json" <<'EOS'
+PV="$(mkproj)"; mkdir -p "$PV/.priest/crusher/feat/newshape"
+cat > "$PV/.priest/crusher/feat/newshape/STATE.json" <<'EOS'
 {"phase":"done","approved":true,"branch":"feat/newshape","base":"NS","plugin_version":"0.26.1",
  "effort":{"tier":"heavy","history":[]},"iteration":{"review":1,"fix":1},
  "estimate":{"duration_min":100,"tokens_output":800000,"basis":"calibrated(n=4) tier=heavy"},
@@ -273,8 +273,8 @@ echo "================ live DERIVE takes duration from the run clock ===========
 # accidentally right: `estimate.duration_min` is 100, the history spans 125 min,
 # and `actuals.duration_min` is 125 — so the pre-clock ratio is 1.25x. A 200-minute
 # clock must move it to 2x, which no fallback path can produce.
-PCK="$(mkproj)"; mkdir -p "$PCK/.crusher/feat/clocked"
-cat > "$PCK/.crusher/feat/clocked/STATE.json" <<'EOS'
+PCK="$(mkproj)"; mkdir -p "$PCK/.priest/crusher/feat/clocked"
+cat > "$PCK/.priest/crusher/feat/clocked/STATE.json" <<'EOS'
 {"phase":"done","approved":true,"branch":"feat/clocked","base":"CK","plugin_version":"0.27.0",
  "effort":{"tier":"heavy","history":[]},"iteration":{"review":1,"fix":1},
  "estimate":{"duration_min":100,"tokens_output":800000,"basis":"calibrated(n=4) tier=heavy"},
@@ -286,7 +286,7 @@ cat > "$PCK/.crusher/feat/clocked/STATE.json" <<'EOS'
  "history":[{"phase":"execute","result":"ok","at":"2026-05-01T10:00:00Z"},
             {"phase":"handover","result":"done","at":"2026-05-01T12:05:00Z"}]}
 EOS
-CKF="$PCK/.crusher/feat/clocked/.run-clock.json"
+CKF="$PCK/.priest/crusher/feat/clocked/.run-clock.json"
 mk_ck(){ jq -n --argjson m "$1" '{created_at:"2026-05-01T00:00:00Z",
   updated_at:("2026-05-01T00:00:00Z"|fromdateiso8601|.+($m*60)|todateiso8601),base:"CK",sealed:true}' > "$CKF"; }
 
@@ -337,7 +337,7 @@ emit_nulldur(){ local n="$1" i
     printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/nd%d","base":"ND%d","plugin_version":"0.27.0","terminal_state":"done","tier":"heavy","tier_initial":"heavy","escalations":0,"fix_iterations":0,"review_iterations":1,"gate_b":"passed","followups":0,"est_tokens":800000,"act_tokens":200000000,"act_tokens_output":880000,"est_duration_min":40,"act_duration_min":null,"defects_early":1,"defects_late":0,"flaky":false,"tests_added":true,"diff_loc":10,"first_pass_ac":1,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$i" "$i"
   done
 }
-emit_nulldur 10 > "$PRC/.crusher/outcomes.jsonl"
+emit_nulldur 10 > "$PRC/.priest/crusher/outcomes.jsonl"
 O_ND="$(runs "$PRC" --recalibrate)"
 hasnt "(ND1) no x0 TIME-constant suggestion"        "$O_ND" 'Suggested TIME constants \(× 0\)'
 hasnt "(ND2) no zeroed TIER_BASE_MIN"               "$O_ND" 'TIER_BASE_MIN.*→0'
@@ -349,8 +349,8 @@ hasnt "(ND5) fail-open branch does not say 'by 0x'" "$O_NF" 'MIN constants by 0x
 has   "(ND6) fail-open branch says do NOT scale"    "$O_NF" 'Do NOT scale'
 has   "(ND7) fail-open branch still scales tokens"  "$O_NF" '_TOK constants by [0-9.]+x'
 # CONTROL: with measured durations both emitters must still suggest.
-: > "$PRC/.crusher/outcomes.jsonl"
-emit_nulldur 10 | sed 's/"act_duration_min":null/"act_duration_min":50/' > "$PRC/.crusher/outcomes.jsonl"
+: > "$PRC/.priest/crusher/outcomes.jsonl"
+emit_nulldur 10 | sed 's/"act_duration_min":null/"act_duration_min":50/' > "$PRC/.priest/crusher/outcomes.jsonl"
 O_MD="$(runs "$PRC" --recalibrate)"
 has   "(ND8) measured durations -> TIME suggested"  "$O_MD" 'Suggested TIME constants \(× 1.25\)'
 O_MF="$(CRUSHER_ESTIMATE_SH=/nonexistent CRUSHER_PR_RESOLVE=0 CLAUDE_PROJECT_DIR="$PRC" bash "$STATS" --recalibrate 2>&1)"
@@ -364,7 +364,7 @@ echo "================ tok_legacy is honest, not merely wide (R10) =============
 # guard the report pooled it AND counted it excluded, contradicting itself.
 PW="$(mkproj)"
 { emit 0.26.1 1 0 800000 880000
-  printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/both","base":"BO","plugin_version":"0.26.1","terminal_state":"done","tier":"heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"est_tokens":2750000,"est_tokens_scale":"total","act_tokens":180000000,"act_tokens_output":582636,"est_duration_min":40,"act_duration_min":52,"first_pass_ac":0.8,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } > "$PW/.crusher/outcomes.jsonl"
+  printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/both","base":"BO","plugin_version":"0.26.1","terminal_state":"done","tier":"heavy","gate_b":"passed","followups":0,"defects_late":0,"defects_early":1,"flaky":false,"tests_added":true,"est_tokens":2750000,"est_tokens_scale":"total","act_tokens":180000000,"act_tokens_output":582636,"est_duration_min":40,"act_duration_min":52,"first_pass_ac":0.8,"checks_run":1,"checks_failed":0,"pr_url":null}\n'; } > "$PW/.priest/crusher/outcomes.jsonl"
 O_BOTH="$(runs "$PW")"
 n_pooled="$(printf '%s' "$O_BOTH" | grep -oE 'output tokens: actual/est median [0-9.]+x \(n=[0-9]+\)' | grep -oE 'n=[0-9]+' | tr -d 'n=')"
 n_excl="$(printf '%s' "$O_BOTH" | grep -oE '[0-9]+ pre-recalibration row' | grep -oE '^[0-9]+')"
@@ -373,8 +373,8 @@ expect "(D6) pooled + excluded never exceeds the row count (2)"   "$([ $(( ${n_p
 
 # (D7) an OLD-shape estimate whose actuals came back null was never comparable for a
 # reason unrelated to the scale change, so it must not be attributed to it.
-PY2="$(mkproj)"; mkdir -p "$PY2/.crusher/feat/oldnullact"
-cat > "$PY2/.crusher/feat/oldnullact/STATE.json" <<'EOS'
+PY2="$(mkproj)"; mkdir -p "$PY2/.priest/crusher/feat/oldnullact"
+cat > "$PY2/.priest/crusher/feat/oldnullact/STATE.json" <<'EOS'
 {"phase":"done","approved":true,"branch":"feat/oldnullact","base":"ONA","plugin_version":"0.26.1",
  "effort":{"tier":"heavy","history":[]},"iteration":{"review":1,"fix":1},
  "estimate":{"duration_min":114,"tokens_total":2750000},
@@ -484,14 +484,14 @@ mkrounds(){ # <path> — 3 rows carrying review_rounds 8/8/8, then 3 legacy rows
     printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/r%d","base":"R%d","plugin_version":"0.32.0","terminal_state":"done","tier":"standard","tier_initial":"standard","escalations":0,"fix_iterations":1,"review_iterations":2,"gate_b":"passed","followups":0,"duration_min":40,"defects_early":0,"defects_late":0,"flaky":false,"tests_added":true,"diff_loc":10,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$i" "$i"
   done
 } >"$1"
-PR7="$(mkproj)"; mkrounds "$PR7/.crusher/outcomes.jsonl"
+PR7="$(mkproj)"; mkrounds "$PR7/.priest/crusher/outcomes.jsonl"
 O_R7="$(runs "$PR7")"
 has "by-tier table has a med-rounds column"   "$O_R7" 'med rounds'
 # 8, not 4: a `// 0` median over all six rows would be 0, and a mean would be 4.
 has "median is over numeric rows only (8)"    "$O_R7" 'standard +6 +1 +2 +8'
 # All-legacy: nothing to report, and it must say so rather than print a fabricated 0.
 PR8="$(mkproj)"
-grep -v '"review_rounds"' "$PR7/.crusher/outcomes.jsonl" > "$PR8/.crusher/outcomes.jsonl"
+grep -v '"review_rounds"' "$PR7/.priest/crusher/outcomes.jsonl" > "$PR8/.priest/crusher/outcomes.jsonl"
 O_R8="$(runs "$PR8")"
 has "all-legacy prints '-' rather than a 0"   "$O_R8" 'standard +3 +1 +2 +-'
 hasnt "...and never reports a fabricated 0"   "$O_R8" 'standard +3 +1 +2 +0 '
@@ -505,9 +505,9 @@ hasnt "...and never reports a fabricated 0"   "$O_R8" 'standard +3 +1 +2 +0 '
 # zero into the very median the ledger side excludes nulls to protect. Reproduced
 # before the fix: this exact fixture printed `med rounds 0`.
 PR9="$(mkproj)"
-grep -v '"review_rounds"' "$PR7/.crusher/outcomes.jsonl" > "$PR9/.crusher/outcomes.jsonl"
-mkdir -p "$PR9/.crusher/feat/legacy"
-cat > "$PR9/.crusher/feat/legacy/STATE.json" <<'LEG'
+grep -v '"review_rounds"' "$PR7/.priest/crusher/outcomes.jsonl" > "$PR9/.priest/crusher/outcomes.jsonl"
+mkdir -p "$PR9/.priest/crusher/feat/legacy"
+cat > "$PR9/.priest/crusher/feat/legacy/STATE.json" <<'LEG'
 {"phase":"done","approved":true,"branch":"feat/legacy","base":"LEG1","plugin_version":"0.29.0",
  "description":"pre-0.30.0 shape: gates.code_review exists, rounds[] did not yet",
  "effort":{"tier":"standard","history":[]},"iteration":{"review":7,"fix":1},
@@ -521,8 +521,8 @@ has  "...but contributes NO fabricated round count"   "$O_R9" 'standard +4 +1 +2
 hasnt "...specifically, never a measured 0"           "$O_R9" 'standard +4 +1 +2 +0 '
 # Positive control on the same path: a live state that DOES carry rounds[] is measured,
 # so the guard above cannot be satisfied by a DERIVE that simply emits null always.
-mkdir -p "$PR9/.crusher/feat/modern"
-cat > "$PR9/.crusher/feat/modern/STATE.json" <<'MOD'
+mkdir -p "$PR9/.priest/crusher/feat/modern"
+cat > "$PR9/.priest/crusher/feat/modern/STATE.json" <<'MOD'
 {"phase":"done","approved":true,"branch":"feat/modern","base":"MOD1","plugin_version":"0.33.0",
  "description":"post-0.30.0 shape with a recorded rounds[]",
  "effort":{"tier":"heavy","history":[]},"iteration":{"review":2,"fix":1},
@@ -553,16 +553,16 @@ mkindep(){ local f="$1" i
     printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/i%d","base":"I%d","plugin_version":"0.32.0","terminal_state":"done","tier":"standard","tier_initial":"standard","escalations":0,"fix_iterations":1,"review_iterations":2,"review_rounds":8,"gate_b":"passed","followups":0,"duration_min":40,"defects_early":0,"defects_late":0,"flaky":false,"tests_added":true,"diff_loc":10,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$i" "$i"
   done
 } >"$1"
-PR11="$(mkproj)"; mkindep "$PR11/.crusher/outcomes.jsonl"
+PR11="$(mkproj)"; mkindep "$PR11/.priest/crusher/outcomes.jsonl"
 O_R11="$(runs "$PR11")"
 # 5, not 2 (a `// 0` median over all six would be 2 and a mean 2.5).
 has "indep: median is over numeric rows only (5)" "$O_R11" 'standard +6 +1 +2 +8 +5'
 # The DERIVE path needs its own guard, exactly as review_rounds did: a live STATE.json is
 # where `via` actually lives, and the ledger fixtures above cannot reach that code.
 PR12="$(mkproj)"
-: > "$PR12/.crusher/outcomes.jsonl"
-mkdir -p "$PR12/.crusher/feat/mixedvia"
-cat > "$PR12/.crusher/feat/mixedvia/STATE.json" <<'MIX'
+: > "$PR12/.priest/crusher/outcomes.jsonl"
+mkdir -p "$PR12/.priest/crusher/feat/mixedvia"
+cat > "$PR12/.priest/crusher/feat/mixedvia/STATE.json" <<'MIX'
 {"phase":"done","approved":true,"branch":"feat/mixedvia","base":"MIX1","plugin_version":"0.36.0",
  "description":"three rounds: two independent, one inline",
  "effort":{"tier":"standard","history":[]},"iteration":{"review":2,"fix":1},
@@ -575,8 +575,8 @@ has "indep: DERIVE path counts only subagent rows (3 rounds, 2 indep)" "$O_R12" 
 # A live state whose rows carry NO via is a real measured 0 here, not null: the `rounds`
 # key exists, so the run IS measurable — it simply ran nothing independently. That is the
 # distinction between "no data" and "zero", and it must survive on the DERIVE path too.
-mkdir -p "$PR12/.crusher/feat/novia"
-cat > "$PR12/.crusher/feat/novia/STATE.json" <<'NOVIA'
+mkdir -p "$PR12/.priest/crusher/feat/novia"
+cat > "$PR12/.priest/crusher/feat/novia/STATE.json" <<'NOVIA'
 {"phase":"done","approved":true,"branch":"feat/novia","base":"NOVIA1","plugin_version":"0.33.0",
  "description":"rounds recorded before via was written on every row",
  "effort":{"tier":"heavy","history":[]},"iteration":{"review":1,"fix":1},
@@ -602,7 +602,7 @@ PR14="$(mkproj)"
   for i in 1 2 3; do
     printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/n%d","base":"N%d","plugin_version":"0.36.0","terminal_state":"done","tier":"standard","tier_initial":"standard","escalations":0,"fix_iterations":1,"review_iterations":1,"review_rounds":6,"review_rounds_independent":6,"gate_b":"passed","followups":0,"duration_min":40,"defects_early":0,"defects_late":0,"flaky":false,"tests_added":true,"diff_loc":10,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$i" "$i"
   done
-} > "$PR14/.crusher/outcomes.jsonl"
+} > "$PR14/.priest/crusher/outcomes.jsonl"
 O_R14="$(runs "$PR14")"
 # med_rounds = median([1,1,1,6,6,6]) = 1; med_indep = median([6,6,6]) = 6 over only 3 rows.
 has "indep: mismatched populations print the sample size" "$O_R14" 'standard +6 +1 +1 +1 +6 \(n=3\)'
@@ -612,7 +612,7 @@ hasnt "indep: ...never a bare 6 that reads as a subset of 1" "$O_R14" 'standard 
 PR15="$(mkproj)"
 for i in 1 2 3; do
   printf '{"at":"2026-05-01T10:00:00Z","branch":"feat/m%d","base":"M%d","plugin_version":"0.36.0","terminal_state":"done","tier":"standard","tier_initial":"standard","escalations":0,"fix_iterations":1,"review_iterations":1,"review_rounds":6,"review_rounds_independent":4,"gate_b":"passed","followups":0,"duration_min":40,"defects_early":0,"defects_late":0,"flaky":false,"tests_added":true,"diff_loc":10,"checks_run":1,"checks_failed":0,"pr_url":null}\n' "$i" "$i"
-done > "$PR15/.crusher/outcomes.jsonl"
+done > "$PR15/.priest/crusher/outcomes.jsonl"
 O_R15="$(runs "$PR15")"
 has "indep: equal populations print a bare number"        "$O_R15" 'standard +3 +1 +1 +6 +4 +0%'
 # Scoped to the by-tier ROW: a bare `(n=3)` also appears in the quality section's Wilson

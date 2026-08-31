@@ -417,18 +417,18 @@ expect "hook does NOT use jq empty on the state" \
 # Behavior at the hook layer for every unreadable shape (belt: the helper also gates).
 HG="$T/hookgate2"; mkdir -p "$HG"
 ( cd "$HG" && { git init -q -b feat/hg2 . 2>/dev/null || { git init -q .; git symbolic-ref HEAD refs/heads/feat/hg2; }; } )
-mkdir -p "$HG/.crusher/feat/hg2"
+mkdir -p "$HG/.priest/crusher/feat/hg2"
 for bad in '' '{"phase":"define","base":"X"' 'not json' '[]' '{"base":{"o":1}}'; do
-  printf '%s\n' "$bad" > "$HG/.crusher/feat/hg2/STATE.json"
-  rm -f "$HG/.crusher/feat/hg2/.run-clock.json"
+  printf '%s\n' "$bad" > "$HG/.priest/crusher/feat/hg2/STATE.json"
+  rm -f "$HG/.priest/crusher/feat/hg2/.run-clock.json"
   CLAUDE_PROJECT_DIR="$HG" bash "$HOOK" < /dev/null
   expect "hook refuses unreadable state [${bad:-<empty>}]" \
-    "$([ -f "$HG/.crusher/feat/hg2/.run-clock.json" ] && echo yes || echo no)"                "no"
+    "$([ -f "$HG/.priest/crusher/feat/hg2/.run-clock.json" ] && echo yes || echo no)"                "no"
 done
-printf '{"phase":"define","base":"X"}\n' > "$HG/.crusher/feat/hg2/STATE.json"
-rm -f "$HG/.crusher/feat/hg2/.run-clock.json"
+printf '{"phase":"define","base":"X"}\n' > "$HG/.priest/crusher/feat/hg2/STATE.json"
+rm -f "$HG/.priest/crusher/feat/hg2/.run-clock.json"
 CLAUDE_PROJECT_DIR="$HG" bash "$HOOK" < /dev/null
-expect "hook clocks a readable define run"     "$([ -f "$HG/.crusher/feat/hg2/.run-clock.json" ] && echo yes || echo no)" "yes"
+expect "hook clocks a readable define run"     "$([ -f "$HG/.priest/crusher/feat/hg2/.run-clock.json" ] && echo yes || echo no)" "yes"
 
 # THE RE-SEED HALF of the split. A sealed clock beside a `define` state must be both
 # removed AND replaced: blanking the reset that follows the removal leaves `sealed=yes`,
@@ -522,28 +522,28 @@ expect "fixture repo is on feat/clock" "$(cd "$G" && git branch --show-current)"
 # precisely what makes the `absent` verdict meaningful.
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null; hrc=$?
 expect "no STATE.json -> exit 0"       "$hrc"                                                 "0"
-expect "no STATE.json -> no clock"     "$([ -f "$G/.crusher/feat/clock/.run-clock.json" ] && echo yes || echo no)" "no"
+expect "no STATE.json -> no clock"     "$([ -f "$G/.priest/crusher/feat/clock/.run-clock.json" ] && echo yes || echo no)" "no"
 
-mkdir -p "$G/.crusher/feat/clock"
-printf '{"phase":"define"}\n' > "$G/.crusher/feat/clock/STATE.json"
+mkdir -p "$G/.priest/crusher/feat/clock"
+printf '{"phase":"define"}\n' > "$G/.priest/crusher/feat/clock/STATE.json"
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null; hrc=$?
 expect "with a run -> exit 0"          "$hrc"                                                 "0"
-expect "with a run -> clock created"   "$([ -f "$G/.crusher/feat/clock/.run-clock.json" ] && echo yes || echo no)" "yes"
-expect "hook wrote valid JSON"         "$(jq empty "$G/.crusher/feat/clock/.run-clock.json" >/dev/null 2>&1; echo $?)" "0"
+expect "with a run -> clock created"   "$([ -f "$G/.priest/crusher/feat/clock/.run-clock.json" ] && echo yes || echo no)" "yes"
+expect "hook wrote valid JSON"         "$(jq empty "$G/.priest/crusher/feat/clock/.run-clock.json" >/dev/null 2>&1; echo $?)" "0"
 # A PreToolUse hook's stdout is not a free-form channel — it must stay silent.
 OUT="$(CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null 2>/dev/null)"
 expect "hook prints nothing on stdout" "${OUT:-empty}"                                        "empty"
 
 # The hook never touches STATE.json — that is the whole reason the clock is a
 # sidecar (a model rewrite of STATE.json would otherwise drop created_at).
-ST_BEFORE="$(cat "$G/.crusher/feat/clock/STATE.json")"
+ST_BEFORE="$(cat "$G/.priest/crusher/feat/clock/STATE.json")"
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null
-expect "hook does not modify STATE.json" "$(cat "$G/.crusher/feat/clock/STATE.json")"       "$ST_BEFORE"
+expect "hook does not modify STATE.json" "$(cat "$G/.priest/crusher/feat/clock/STATE.json")"       "$ST_BEFORE"
 
 # Seals through the hook once the run is done.
-printf '{"phase":"done"}\n' > "$G/.crusher/feat/clock/STATE.json"
+printf '{"phase":"done"}\n' > "$G/.priest/crusher/feat/clock/STATE.json"
 CLAUDE_PROJECT_DIR="$G" bash "$HOOK" < /dev/null
-expect "hook seals a done run"         "$(jq -r '.sealed' "$G/.crusher/feat/clock/.run-clock.json")" "true"
+expect "hook seals a done run"         "$(jq -r '.sealed' "$G/.priest/crusher/feat/clock/.run-clock.json")" "true"
 
 echo "================ the hook finds a run in a LINKED WORKTREE ================"
 # This is the only case that matters in production: crusher isolates every
@@ -556,17 +556,17 @@ WT="$T/wtmain"; mkdir -p "$WT"
 ( cd "$WT" && { git init -q -b main . 2>/dev/null || git init -q .; } && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init ) >/dev/null 2>&1
 git -C "$WT" worktree add -q "$WT/wt" -b feat/wtrun >/dev/null 2>&1
 if [ -d "$WT/wt" ] && [ "$(git -C "$WT/wt" branch --show-current 2>/dev/null)" = "feat/wtrun" ]; then
-  mkdir -p "$WT/wt/.crusher/feat/wtrun"
-  printf '{"phase":"define","base":"WTSHA"}\n' > "$WT/wt/.crusher/feat/wtrun/STATE.json"
+  mkdir -p "$WT/wt/.priest/crusher/feat/wtrun"
+  printf '{"phase":"define","base":"WTSHA"}\n' > "$WT/wt/.priest/crusher/feat/wtrun/STATE.json"
   # CLAUDE_PROJECT_DIR = the MAIN clone; the payload cwd = the worktree — exactly how
   # Claude Code invokes a hook from inside an entered worktree.
   printf '{"cwd":"%s"}' "$WT/wt" | CLAUDE_PROJECT_DIR="$WT" bash "$HOOK"
   expect "hook clocks a run in a linked worktree" \
-    "$([ -f "$WT/wt/.crusher/feat/wtrun/.run-clock.json" ] && echo yes || echo no)"          "yes"
+    "$([ -f "$WT/wt/.priest/crusher/feat/wtrun/.run-clock.json" ] && echo yes || echo no)"          "yes"
   expect "...and writes that run's base" \
-    "$(jq -r '.base' "$WT/wt/.crusher/feat/wtrun/.run-clock.json" 2>/dev/null)"              "WTSHA"
+    "$(jq -r '.base' "$WT/wt/.priest/crusher/feat/wtrun/.run-clock.json" 2>/dev/null)"              "WTSHA"
   expect "...and nothing leaks into the main clone" \
-    "$([ -f "$WT/.crusher/main/.run-clock.json" ] && echo yes || echo no)"                   "no"
+    "$([ -f "$WT/.priest/crusher/main/.run-clock.json" ] && echo yes || echo no)"                   "no"
 else
   echo "  SKIP  linked-worktree fixture unavailable in this environment"
 fi
@@ -674,7 +674,7 @@ expect "the Phase-5 spec passes state to the reader" \
 # conservation check only protects lines present in its pinned BASE_REF, so a line
 # ADDED by this commit is outside that guard entirely.
 expect "the Phase-1 spec removes a stale clock at branch setup" \
-  "$([ "$(grep -c 'rm -f .crusher/<branch>/.run-clock.json' "$REPO/skills/crusher/references/phase-1-preamble.md")" -ge 1 ] && echo yes || echo no)" "yes"
+  "$([ "$(grep -c 'rm -f .priest/crusher/<branch>/.run-clock.json' "$REPO/skills/crusher/references/phase-1-preamble.md")" -ge 1 ] && echo yes || echo no)" "yes"
 expect "crusher-stats.sh does NOT stamp (read-only reporter)" \
   "$(grep -c 'rc_stamp' "$REPO/hooks/crusher-stats.sh")" "0"
 

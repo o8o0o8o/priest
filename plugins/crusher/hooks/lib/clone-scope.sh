@@ -3,14 +3,14 @@
 # crusher locations.
 #
 # WHY THIS EXISTS. crusher isolates every run in its own linked git worktree,
-# so per-run state (`.crusher/<branch>/STATE.json`, the run clock, the outcome
+# so per-run state (`.priest/crusher/<branch>/STATE.json`, the run clock, the outcome
 # sentinel) correctly lives per worktree. But the run-outcome ledger
-# (`.crusher/outcomes.jsonl`) is the opposite kind of thing: its whole purpose
+# (`.priest/crusher/outcomes.jsonl`) is the opposite kind of thing: its whole purpose
 # is CROSS-run history that outlives any one branch folder. Resolved per worktree
 # it fragments into nothing — which is exactly the bug this file fixes:
 #
 #   * record-outcome.sh retargeted `project_dir` to the linked worktree, then
-#     required `$project_dir/.crusher/outcomes.jsonl`. A fresh worktree never
+#     required `$project_dir/.priest/crusher/outcomes.jsonl`. A fresh worktree never
 #     has that file, so the opt-in gate failed closed: no row, no sentinel, on
 #     EVERY worktree-isolated run (i.e. every real run).
 #   * crusher-stats.sh resolved the ledger from the UN-retargeted toplevel and
@@ -64,7 +64,12 @@
 # the current run?" vs "what is clone-wide?"), so it is not simply replaceable by
 # cs_* — do not conflate them.
 
-# The basename of the cross-run outcome ledger, relative to a `.crusher/` root.
+# The run root itself is named in ONE place — lib/run-root.sh — so a clone that
+# still holds runs under the legacy `.crusher/` keeps resolving to them.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/run-root.sh" 2>/dev/null || true
+
+# The basename of the cross-run outcome ledger, relative to a `.priest/crusher/` root.
 # Named once so the writer, the reader and the tests cannot disagree on it.
 CS_LEDGER_BASENAME="outcomes.jsonl"
 CS_FINDINGS_BASENAME="findings.jsonl"
@@ -107,7 +112,7 @@ _cs_is_main_worktree() {
 
 # cs_main_worktree [start_dir]
 #   Echoes the absolute path of the clone's MAIN working tree — the one whose
-#   `.crusher/` is clone-wide — resolved from any linked worktree or from the
+#   `.priest/crusher/` is clone-wide — resolved from any linked worktree or from the
 #   main tree itself. Echoes NOTHING when it cannot be determined, which the
 #   caller must treat as "keep your previous behavior".
 #
@@ -118,7 +123,7 @@ _cs_is_main_worktree() {
 #   (`…/B.git`), not the working tree — and since a git dir is a real directory, an
 #   `[ -d ]` test accepts it. The same happens for a bare clone with linked
 #   worktrees, where the first entry is `…/bare.git`. In both cases the resolver
-#   handed back `<git-dir>/.crusher/outcomes.jsonl`, so the writer's opt-in gate
+#   handed back `<git-dir>/.priest/crusher/outcomes.jsonl`, so the writer's opt-in gate
 #   tested a path inside the git dir, found nothing and silently recorded nothing —
 #   reintroducing the exact bug this file exists to remove, for a different repo
 #   shape, and REGRESSING the plain `--separate-git-dir` single-tree case against
@@ -196,7 +201,7 @@ EOF
 
 # cs_ledger_path [start_dir]
 #   Echoes the ONE canonical cross-run ledger path for this clone:
-#   <main worktree>/.crusher/outcomes.jsonl. Echoes nothing when the main
+#   <main worktree>/.priest/crusher/outcomes.jsonl. Echoes nothing when the main
 #   worktree is unresolvable.
 #
 #   Note this returns the path whether or not the file exists — existence is the
@@ -206,12 +211,12 @@ cs_ledger_path() {
   local main
   main="$(cs_main_worktree "${1:-$PWD}")"
   [ -n "$main" ] || return 0
-  printf '%s/.crusher/%s\n' "$main" "$CS_LEDGER_BASENAME"
+  printf '%s/%s\n' "$(crusher_run_root "$main")" "$CS_LEDGER_BASENAME"
 }
 
 # cs_findings_path [start_dir]
 #   Echoes the ONE canonical cross-run FINDINGS path for this clone:
-#   <main worktree>/.crusher/findings.jsonl. Echoes nothing when the main worktree
+#   <main worktree>/.priest/crusher/findings.jsonl. Echoes nothing when the main worktree
 #   is unresolvable. Same clone-wide rationale as cs_ledger_path — a findings log
 #   resolved per worktree fragments into one file per branch folder, which is the
 #   exact defect that file's header records.
@@ -231,7 +236,7 @@ cs_findings_path() {
   local main
   main="$(cs_main_worktree "${1:-$PWD}")"
   [ -n "$main" ] || return 0
-  printf '%s/.crusher/%s\n' "$main" "$CS_FINDINGS_BASENAME"
+  printf '%s/%s\n' "$(crusher_run_root "$main")" "$CS_FINDINGS_BASENAME"
 }
 
 # cs_worktree_paths [start_dir]
@@ -279,7 +284,7 @@ cs_worktree_paths() {
     # Must be an actual WORKING TREE, not merely an existing directory. `worktree
     # list` also names a bare repo / separate git dir as its first entry (measured on
     # git 2.44), and those are real directories that `[ -d ]` waves through — which
-    # would have callers scanning `<git-dir>/.crusher` for runs.
+    # would have callers scanning `<git-dir>/.priest/crusher` for runs.
     [ "$(_cs_git "$p" rev-parse --is-inside-work-tree)" = "true" ] || continue
     # Membership test on a newline-delimited accumulator. Paths can contain
     # spaces, so a space-delimited `case` set (the idiom used elsewhere in these
@@ -306,7 +311,7 @@ EOF
 }
 
 # cs_crusher_roots [start_dir]
-#   Echoes every EXISTING `<worktree toplevel>/.crusher` directory in this
+#   Echoes every EXISTING `<worktree toplevel>/.priest/crusher` directory in this
 #   clone, one per line, main tree first. Absent ones are skipped, so the output
 #   is directly usable as a `find` root list. De-duplicated by construction (its
 #   input is). Echoes nothing when none exist.
@@ -314,8 +319,10 @@ cs_crusher_roots() {
   local p out=""
   while IFS= read -r p; do
     [ -n "$p" ] || continue
-    [ -d "$p/.crusher" ] || continue
-    out="$out$p/.crusher
+    local root
+    root="$(crusher_run_root "$p")"
+    [ -d "$root" ] || continue
+    out="$out$root
 "
   done <<EOF
 $(cs_worktree_paths "${1:-$PWD}")

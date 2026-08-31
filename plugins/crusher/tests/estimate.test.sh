@@ -76,7 +76,7 @@ expect "basis records the calibration n"  "$(printf '%s' "$H" | jq -r '.basis | 
 
 echo "---------------- calibrated constants (n=4 fit) ----------------"
 # Pin the calibrated values. These are derived in
-# .crusher/<branch>/recon/calibration-derivation.md from four measured runs
+# .priest/crusher/<branch>/recon/calibration-derivation.md from four measured runs
 # (output 443,770-1,027,985). A silent edit away from them re-breaks the estimate,
 # so the fit is asserted end-to-end rather than by grepping the constants.
 #   heavy, acs=15, files=8  -> 700000 + 15*5000 + 8*6000 = 823000

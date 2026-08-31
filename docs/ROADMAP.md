@@ -20,7 +20,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 
 ## Step 1 — Shadow mode (read-only) — **BUILT**
 
-**Built:** a poller over `.crusher/<branch>/STATE.json` across a target clone (shells out to `crusher-plugin/hooks/crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
+**Built:** a poller over `.priest/crusher/<branch>/STATE.json` across a target clone (shells out to `crusher-plugin/hooks/crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
 
 ```
 lib/classify.jq   the classifier — pure, fails closed to escalate
@@ -109,8 +109,8 @@ mean below n=5** (**R8**). *Exit:* the table reproduces from `retro` rows, and
 cells that are currently one-repo hypotheses print as hypotheses (**R12**).
 
 **R4 — the proposal, and none of it is `priest` code.** C1 belongs in the
-plugin's own Phase 1: `crusher` reading its own `.crusher/` followups for the
-blast radius it just computed. Rule 0 clean, no dependency on `priest`, delivered
+plugin's own Phase 1: `crusher` reading its own `.priest/crusher/` followups for the
+blast radius it just computed. Rule 0 clean — it needs no *dispatched* run — delivered
 by **Route A** (**R45**) and never by a handover hint. What `priest` contributes
 is the evidence — 354 parked entries across 50 runs, 0 reads, the `cdc` chain,
 and R2's measured extraction rate proving the read is mechanically possible. What
@@ -270,7 +270,7 @@ advertised. Collapsing moved no logic and deleted the claim.
 
 What remains is the actual leak: core resolves the plugin root by a crusher-named
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
-in sixteen `bin/` commands. `CONTRACT.md` §6 rows 1 and 2 are still prose.
+in ten `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
 Exit: the count printed by `tests/plugin-knowledge.test.sh` goes down. That suite
 is the ratchet that replaced the stub-adapter seam — it declares every file
@@ -278,13 +278,14 @@ carrying a plugin literal and fails in both directions, so the set cannot grow
 silently and cannot go stale. Nothing asserts its value (**R7**/**R8**); it is a
 number that should shrink.
 
-**V3b — remove the wrong-way dependency.** *Ready to build now, and small.* The
-vendored fork's own Phase 1 invokes a `priest-*` command unconditionally, with no
-guard. `CLAUDE.md` forbids the plugin depending on `priest`, and **AP3** requires
-the plugin to work with `priest` deleted. Owed *before* a second adapter, because a
-second adapter doubles the places the same mistake can be made.
-
-Exit: the plugin's suite passes with `priest` off `PATH`.
+**V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
+**Withdrawn — nothing to build.** It asked for a guard around the fork's
+unconditional `priest-*` call in Phase 1, so that the plugin would work with
+`priest` off `PATH`. `crusher` is part of `priest` and is never distributed
+alone, so that state does not occur and the guard would be dead code.
+`docs/VISION.md` V3b records the withdrawal; **AP3** now forbids the narrower
+thing that is still real — depending on a run being *dispatched*, as opposed to
+depending on an installed command.
 
 **V3 — the scenarios themselves.** *Blocked on V3a.* Code-review-only, docs,
 refactor. A scenario is a route through the adapter, so it changes obligation 1 and

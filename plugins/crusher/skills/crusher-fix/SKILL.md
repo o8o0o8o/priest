@@ -11,7 +11,7 @@ metadata:
 
 Disciplined bug-fix workflow. Five phases, with a single hard stop for user approval after Phase 2 and quoted evidence required in Phase 5.
 
-> **Working directory.** Run history and patch notes live under the gitignored `.crusher/<branch>/` root, where `<branch>` is the current git branch (`git branch --show-current`; if detached or not in a repo, fall back to a flat `.crusher/`). **Never commit anything under `.crusher/`.** When invoked inside an `/crusher` run, this skill only modifies the working tree — the orchestrator owns commits and state.
+> **Working directory.** Run history and patch notes live under the gitignored `.priest/crusher/<branch>/` root, where `<branch>` is the current git branch (`git branch --show-current`; if detached or not in a repo, fall back to a flat `.priest/crusher/`). **Never commit anything under `.priest/crusher/`.** When invoked inside an `/crusher` run, this skill only modifies the working tree — the orchestrator owns commits and state.
 
 > **Caller note (do not strip):** When invoked from an orchestration / fix-loop protocol (e.g. `/crusher` Phases 3–4 and Gates A/B), the caller owns the human gate, the commit, and the run state. In that mode the skill's standalone stops are **suppressed**:
 > - **Phase 2's "STOP for user approval" does not apply** — the fix tasks come from the caller's already-approved plan and gate findings, so flow straight through Phases 3–5 without stopping.
@@ -20,7 +20,7 @@ Disciplined bug-fix workflow. Five phases, with a single hard stop for user appr
 >
 > Your output (root cause, change, evidence) is INPUT returned to the caller, not an end-of-turn. When a human runs `/crusher-fix` directly, keep every gate below as written.
 
-> **Read-before-review contract.** If `.crusher/<branch>/` exists for the current branch (`git branch --show-current`), read its history before Phase 1 so the fix accounts for prior decisions and earlier passes:
+> **Read-before-review contract.** If `.priest/crusher/<branch>/` exists for the current branch (`git branch --show-current`), read its history before Phase 1 so the fix accounts for prior decisions and earlier passes:
 > 1. **`CONTEXT.md`** (if present) — run summary + Human choices + acknowledged-risk disclaimers; don't undo a deliberate choice.
 > 2. **`TRACE.md`** (if present) — prior fixes/reviews on this branch; if this bug overlaps an earlier entry, cite it and explain what's new.
 > 3. **`STATE.json`** (if needed) — gates, effort tier, parked follow-ups.
@@ -40,7 +40,7 @@ Disciplined bug-fix workflow. Five phases, with a single hard stop for user appr
 Goal: understand the bug well enough to state the root cause as one sentence.
 
 - Read the user's description, error output, stack trace, or failing test.
-- If `.crusher/<branch>/fixes/` exists, skim its `.md` files for prior fixes of the same class.
+- If `.priest/crusher/<branch>/fixes/` exists, skim its `.md` files for prior fixes of the same class.
 - Trace execution: read the relevant files, follow the call path, identify the exact failing condition.
 - Map the **blast radius**: which files, modules, callers, and consumers are affected?
 - Classify risk: **low** (isolated, pure logic, covered by tests) or **high** (shared module, public contract, async/race, persistence, security).
@@ -76,7 +76,7 @@ Goal: make this class of bug harder to recur.
 - **Classify the root cause** with a tag: e.g. `null-check`, `async`, `race-condition`, `off-by-one`, `state`, `types`, `css`, `api`, `validation`.
 - **Search for siblings.** Grep the codebase for the same class of issue (same pattern, same missing check, same misuse). Fix the ones you find, or list them in the patch file as follow-ups if out of scope.
 - **Add a guardrail** appropriate to the cause: a unit test that pins the fixed behavior, a type tightening, a lint rule, a runtime assertion at a boundary, or a comment recording a non-obvious invariant. Pick the lightest one that actually prevents recurrence — and prefer one that fails loudly (test, type, assertion) over one that only asks the next reader to notice.
-- **Write the patch file.** Ensure `.crusher/<branch>/fixes/` exists. Create `.crusher/<branch>/fixes/YYYY-MM-DD-HH.mm.md`:
+- **Write the patch file.** Ensure `.priest/crusher/<branch>/fixes/` exists. Create `.priest/crusher/<branch>/fixes/YYYY-MM-DD-HH.mm.md`:
 
   ```markdown
   # <Short title>

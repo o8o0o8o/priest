@@ -23,7 +23,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
-# Resolve the project root that owns .crusher/<branch>/. Start from
+# Resolve the project root that owns .priest/crusher/<branch>/. Start from
 # CLAUDE_PROJECT_DIR (the session's project root) or $PWD, then resolve that to
 # its git worktree root, so the reminder fires from a subdirectory too. Keep an
 # explicitly-set CLAUDE_PROJECT_DIR authoritative for the common case — then
@@ -61,7 +61,7 @@ fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 [ -n "$branch" ] || exit 0
 
-dir="$project_dir/.crusher/$branch"
+dir="$project_dir/.priest/crusher/$branch"
 [ -d "$dir" ] || exit 0
 
 have_context=false; [ -f "$dir/CONTEXT.md" ] && have_context=true
@@ -83,7 +83,7 @@ if [ ! -f "$SCRIPT_DIR/settings.sh" ] \
   exit 0
 fi
 
-printf 'crusher history exists for branch "%s" at .crusher/%s/.' "$branch" "$branch"
+printf 'crusher history exists for branch "%s" at .priest/crusher/%s/.' "$branch" "$branch"
 [ "$have_context" = true ] && printf ' CONTEXT.md (run summary + human choices) present.'
 [ "$have_trace" = true ]   && printf ' TRACE.md (append-only operation log) present.'
 [ "$have_state" = true ]   && printf ' STATE.json (run state machine) present.'

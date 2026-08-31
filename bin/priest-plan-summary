@@ -17,7 +17,7 @@ usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 case "${1:-}" in -h|--help) usage 0 ;; esac
 
-plan_file="${1:-.crusher/PLAN.md}"
+plan_file="${1:-.priest/crusher/PLAN.md}"
 json_output=false
 
 if [[ "${2:-}" == "--json" ]]; then

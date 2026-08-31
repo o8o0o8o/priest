@@ -9,6 +9,6 @@
     "(CS_FINDINGS_BASENAME); tests/harvest.test.sh binds the two so a rename on",
     "either side fails rather than silently harvesting nothing."
   ],
-  "path": ".crusher/findings.jsonl",
+  "path": ".priest/crusher/findings.jsonl",
   "schema": 1
 }

@@ -19,7 +19,7 @@
 #   * Deletes ONLY with `--prune --yes`. `--prune` alone prints the plan.
 #   * NEVER removes the current worktree (matched by toplevel) or the main tree.
 #   * Preserves the branch ref (committed work stays recoverable via the branch).
-#   * Prunes the matching .crusher/<branch>/ (in the removed worktree it goes
+#   * Prunes the matching .priest/crusher/<branch>/ (in the removed worktree it goes
 #     with the dir; a copy in the main tree is removed too) + empty parent dirs.
 #   * Dirty worktrees are KEPT unless worktree_cleanup_prune_dirty=true; then the
 #     dirty tree is WIP-committed (git add -A, tracked AND untracked-non-ignored)
@@ -192,11 +192,11 @@ while IFS=$'\t' read -r p br st rs sz ag; do
     fi
   fi
   if git worktree remove "$p" 2>/dev/null; then
-    # prune a copy of .crusher/<branch>/ in the MAIN tree + empty parents
-    at="$MAIN_ROOT/.crusher/$br"
+    # prune a copy of .priest/crusher/<branch>/ in the MAIN tree + empty parents
+    at="$MAIN_ROOT/.priest/crusher/$br"
     if [ -d "$at" ]; then rm -rf "$at" 2>/dev/null || true
       d="$(dirname "$at")"
-      while [ "$d" != "$MAIN_ROOT/.crusher" ] && [ "$d" != "$MAIN_ROOT" ] && [ -d "$d" ]; do
+      while [ "$d" != "$MAIN_ROOT/.priest/crusher" ] && [ "$d" != "$MAIN_ROOT" ] && [ -d "$d" ]; do
         rmdir "$d" 2>/dev/null || break; d="$(dirname "$d")"
       done
     fi

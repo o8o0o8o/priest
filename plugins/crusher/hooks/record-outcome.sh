@@ -5,10 +5,10 @@
 # PURE TELEMETRY — it never blocks a turn-end and never influences the pipeline.
 # It exists so maintainers can measure completion rate and find where runs stall
 # (via the crusher-stats reader), preserving a record even after a per-branch
-# .crusher/<branch>/ folder is pruned.
+# .priest/crusher/<branch>/ folder is pruned.
 #
 # OPT-IN: the hook is a no-op unless the append-only ledger already exists. Opt in
-# with `touch .crusher/outcomes.jsonl` at the repo root; opt out by deleting it.
+# with `touch .priest/crusher/outcomes.jsonl` at the repo root; opt out by deleting it.
 # No network, no data leaves the machine — the row is derived from fields already
 # present locally in STATE.json.
 #
@@ -16,7 +16,7 @@
 # hooks/lib/clone-scope.sh to the MAIN working tree, NOT to `$project_dir` — which
 # is retargeted below to whichever linked worktree the turn-end ran in. Those are
 # deliberately different roots, and conflating them was a real bug: because
-# crusher isolates every run in its own worktree, `$project_dir/.crusher/
+# crusher isolates every run in its own worktree, `$project_dir/.priest/crusher/
 # outcomes.jsonl` named a file a fresh worktree never has, so the opt-in gate
 # failed closed and NOTHING was ever recorded — while the `crusher-stats` reader
 # looked at the main tree. Per-run state (STATE.json, the run clock, the sentinel
@@ -28,7 +28,7 @@
 # silently skip. `set -e` is intentionally omitted so a stray non-zero can't
 # abort the script before its final `exit 0`.
 #
-# Write-once per RUN (not per branch): the sentinel .crusher/<branch>/.outcome-recorded
+# Write-once per RUN (not per branch): the sentinel .priest/crusher/<branch>/.outcome-recorded
 # stores the run's base SHA. A completion is skipped only when the sentinel's
 # content equals the current state.base — so a fresh run that reuses a branch
 # folder (new base) is still recorded, mirroring prevent-mid-protocol-stall.sh's
@@ -38,7 +38,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
-# --- Resolve the project root that owns .crusher/<branch>/ ------------------
+# --- Resolve the project root that owns .priest/crusher/<branch>/ ------------------
 # Mirror prevent-mid-protocol-stall.sh: start from CLAUDE_PROJECT_DIR (or $PWD),
 # resolve to the git toplevel, then retarget to a same-repo linked worktree when
 # the turn-end actually ran in one (shared git-common-dir, different toplevel;
@@ -69,7 +69,7 @@ fi
 branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 [ -n "$branch" ] || exit 0   # not a repo / detached HEAD → nothing to record
 
-state="$project_dir/.crusher/$branch/STATE.json"
+state="$project_dir/.priest/crusher/$branch/STATE.json"
 [ -f "$state" ] || exit 0    # no run for this branch
 
 # --- OPT-IN gate: the ledger must already exist -------------------------------
@@ -84,7 +84,7 @@ if [ -f "$SCRIPT_DIR/lib/clone-scope.sh" ]; then
     ledger="$(cs_ledger_path "$project_dir" 2>/dev/null || true)"
   fi
 fi
-[ -n "$ledger" ] || ledger="$project_dir/.crusher/outcomes.jsonl"
+[ -n "$ledger" ] || ledger="$project_dir/.priest/crusher/outcomes.jsonl"
 
 # The findings side-ledger, resolved HERE beside its sibling because the gate
 # below needs it. Separate file, separate opt-in — see cs_findings_path. No
@@ -114,7 +114,7 @@ phase="$(jq -r '.phase // ""' "$state" 2>/dev/null || echo "")"
 
 # --- Run-scoped write-once via base-keyed sentinel ----------------------------
 base="$(jq -r '.base // ""' "$state" 2>/dev/null || echo "")"
-sentinel="$project_dir/.crusher/$branch/.outcome-recorded"
+sentinel="$project_dir/.priest/crusher/$branch/.outcome-recorded"
 if [ -f "$sentinel" ]; then
   prev="$(cat "$sentinel" 2>/dev/null || echo "")"
   if [ -n "$base" ]; then
@@ -154,7 +154,7 @@ fi
 # The duration used to come from the first and last `state.history[].at` strings,
 # which the model writes without access to a clock — a narrated number, not a
 # measured one. It now comes from the hook-stamped run clock
-# (.crusher/<branch>/.run-clock.json, written by stamp-run-clock.sh from
+# (.priest/crusher/<branch>/.run-clock.json, written by stamp-run-clock.sh from
 # `date -u`), with the history formula kept ONLY as the fallback for a run that
 # has no clock (a legacy or in-flight run).
 #
@@ -688,7 +688,7 @@ done
 # ugly: it destroys the previously-valid row, and it slips past the reader's per-line
 # validation because `jq empty` accepts a STREAM of values, so the glued line counts
 # as parseable and neither row is reported as skipped. The shape is reachable — the
-# documented stray-ledger migration (`cat <worktree>/… >> .crusher/outcomes.jsonl`)
+# documented stray-ledger migration (`cat <worktree>/… >> .priest/crusher/outcomes.jsonl`)
 # produces it whenever the source file lacks a trailing newline, as does a torn write
 # truncated before its newline, or any hand-edit. `tail -c 1` is the cheap check; if it
 # cannot be read we simply skip the repair rather than guessing.
@@ -731,7 +731,7 @@ fi
 # Same redirection-order rule as the append above, and for the same two reasons —
 # this instance sat two lines away and was missed when the rule was introduced. With
 # `> "$sentinel" 2>/dev/null` a failure to OPEN the sentinel (an unwritable
-# `.crusher/<branch>/` — read-only mount, full disk, `chmod 500`) is reported on
+# `.priest/crusher/<branch>/` — read-only mount, full disk, `chmod 500`) is reported on
 # the still-attached stderr, breaking the silence contract on EVERY turn-end. And
 # because the sentinel then never gets stamped while the run stays `done`, guard 3
 # re-appends a fresh row every turn-end — the same unbounded duplicate storm the

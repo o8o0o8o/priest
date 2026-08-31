@@ -51,8 +51,8 @@ Done. `~/.claude/priest/corpus/` holds 60 verbatim `STATE.json` copies and an in
 repository so no `crusher-gc` run can reach it.
 
 Two findings from doing it: one run's branch ref is already gone, and the corpus is 12
-repos rather than 13 — a path-stripping rule that handled `.crusher/` and not
-`.crusher-archived/`.
+repos rather than 13 — a path-stripping rule that handled `.priest/crusher/` and not
+`.priest/crusher-archived/`.
 
 ## Step 1 — Freeze the taxonomy and routing table ✅
 
@@ -377,7 +377,7 @@ Four properties are load-bearing rather than incidental, and each was a defect f
 **Opt-in is the first honest reading, and it is deliberately not pre-answered.** The gate
 that makes this privacy-respecting is the same gate that makes it empty: a clone with no
 `findings.jsonl` harvests nothing and reports `opted_in: false` rather than an error.
-Nothing in priest creates that file — opting in is `: > .crusher/findings.jsonl`, typed by
+Nothing in priest creates that file — opting in is `: > .priest/crusher/findings.jsonl`, typed by
 a human, which is the same rule that keeps `telemetry_endpoint` unset.
 
 **This ships no new hook and registers nothing.** It is one append inside a hook the

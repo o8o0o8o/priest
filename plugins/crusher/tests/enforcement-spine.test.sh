@@ -31,7 +31,7 @@ cd "$T"
 git init -q; git config user.email t@t.t; git config user.name t; git checkout -q -b feat/widget
 printf 'export const n = 1;\n' > app.js; git add app.js; git commit -qm init
 BASE="$(git rev-parse HEAD)"
-SD=".crusher/feat/widget"; mkdir -p "$SD"; ST="$SD/STATE.json"
+SD=".priest/crusher/feat/widget"; mkdir -p "$SD"; ST="$SD/STATE.json"
 COMMIT='{"tool_input":{"command":"git commit -m wip"}}'
 
 gate(){ printf '%s' "$COMMIT" | CLAUDE_PROJECT_DIR="$T" bash "$GATE" >/dev/null 2>&1; echo $?; }
@@ -111,7 +111,7 @@ expect "Done: stop ALLOWED"                               "$(stop)" "allow"
 expect "Done: commit ALLOWED (phase=done)"                "$(gate)" "0"
 
 echo "================ LIGHT-tier run (Gate B skipped) ================"
-git checkout -q -b fix/typo; SD2=".crusher/fix/typo"; mkdir -p "$SD2"; ST2="$SD2/STATE.json"
+git checkout -q -b fix/typo; SD2=".priest/crusher/fix/typo"; mkdir -p "$SD2"; ST2="$SD2/STATE.json"
 B2="$(git rev-parse HEAD)"; RSHA2="$(git diff $DIFF_FLAGS "$B2" | git hash-object --stdin)"
 gateL(){ printf '%s' "$COMMIT" | CLAUDE_PROJECT_DIR="$T" bash "$GATE" >/dev/null 2>&1; echo $?; }
 cat > "$ST2" <<EOF
@@ -325,7 +325,7 @@ EOF
 # Linked worktree on its own branch, with a nested subdirectory.
 WT="$T/wt"; git worktree add -q "$WT" -b wt-feature >/dev/null 2>&1
 SUB="$WT/pkg/sub"; mkdir -p "$SUB"
-SDW="$WT/.crusher/wt-feature"; mkdir -p "$SDW"
+SDW="$WT/.priest/crusher/wt-feature"; mkdir -p "$SDW"
 # Helpers: run a hook from an explicit CWD ($1) with CLAUDE_PROJECT_DIR UNSET.
 gateAt(){ printf '%s' "$COMMIT" | ( cd "$1" && unset CLAUDE_PROJECT_DIR && bash "$GATE" ) >/dev/null 2>&1; echo $?; }
 stopAt(){ local o; o="$( cd "$1" && unset CLAUDE_PROJECT_DIR && bash "$STOP" </dev/null 2>/dev/null )"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }
@@ -372,15 +372,15 @@ WI="$(mktemp -d)"
   cd "$WI"
   git init -q; git config user.email t@t.t; git config user.name t; git checkout -q -b main
   printf 'x\n' > a.js; git add a.js; git commit -qm init
-  # An ACTIVE run on ANOTHER branch recorded in MAIN's .crusher/ — the drift trigger.
-  mkdir -p .crusher/feat/sibling
-  cat > .crusher/feat/sibling/STATE.json <<JSON
+  # An ACTIVE run on ANOTHER branch recorded in MAIN's .priest/crusher/ — the drift trigger.
+  mkdir -p .priest/crusher/feat/sibling
+  cat > .priest/crusher/feat/sibling/STATE.json <<JSON
 {"approved":true,"phase":"execute","expected_next_action":"auto-continue","branch":"feat/sibling","effort":{"tier":"standard"},
  "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
 JSON
   git worktree add -q wt -b feat/iso >/dev/null 2>&1
 ) >/dev/null 2>&1
-WIWT="$WI/wt"; WISD="$WIWT/.crusher/feat/iso"; mkdir -p "$WISD"
+WIWT="$WI/wt"; WISD="$WIWT/.priest/crusher/feat/iso"; mkdir -p "$WISD"
 WIB="$(git -C "$WIWT" rev-parse HEAD)"
 RWISHA="$(git -C "$WIWT" diff $DIFF_FLAGS "$WIB" | git hash-object --stdin)"
 # gate from the worktree; CPD pinned to MAIN; payload carries NO .cwd → op_cwd
@@ -440,8 +440,8 @@ expect "WT-iso-inject-off: SILENT when history_reminder_enabled=false"          
 NEST2="$WI/vendor/embedded"; mkdir -p "$NEST2"
 ( cd "$NEST2" && git init -q && git config user.email t@t.t && git config user.name t && printf 'z\n'>g && git add g && git commit -qm n ) >/dev/null 2>&1
 # MAIN itself carries an ungated active run so honoring CPD (no retarget) BLOCKS.
-mkdir -p "$WI/.crusher/main"
-cat > "$WI/.crusher/main/STATE.json" <<JSON
+mkdir -p "$WI/.priest/crusher/main"
+cat > "$WI/.priest/crusher/main/STATE.json" <<JSON
 {"approved":true,"phase":"execute","expected_next_action":"auto-continue","branch":"main","effort":{"tier":"standard"},
  "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
 JSON
@@ -451,7 +451,7 @@ git -C "$WI" worktree remove --force "$WIWT" >/dev/null 2>&1 || true
 rm -rf "$WI"
 
 echo "================ Checkout-drift guard (enforce-gates block + warn hook) ================"
-# Runs in its OWN isolated checkout ($DT) — NOT the shared $T, whose .crusher/
+# Runs in its OWN isolated checkout ($DT) — NOT the shared $T, whose .priest/crusher/
 # holds sibling active STATE dirs (feat/widget etc.) that would otherwise register
 # as spurious drift for the silent-case assertions.
 WARN="$HOOKS/warn-checkout-drift.sh"
@@ -463,11 +463,11 @@ DT="$(mktemp -d)"
   printf 'x\n' > a.js; git add a.js; git commit -qm init
   git checkout -q -b chore/unrelated   # the "drifted" branch: no state of its own
   git checkout -q feat/active
-  mkdir -p .crusher/feat/active
+  mkdir -p .priest/crusher/feat/active
   # feat/active carries an ACTIVE, gates-MET (LIGHT, no base/sha → staleness skipped)
   # run: "active" so it triggers drift from another branch, "gates-met" so the
   # no-drift control asserts an ALLOW (0), not a normal-gate block.
-  cat > .crusher/feat/active/STATE.json <<EOF
+  cat > .priest/crusher/feat/active/STATE.json <<EOF
 {"approved":true,"phase":"review","expected_next_action":"auto-continue","branch":"feat/active","effort":{"tier":"light"},
  "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review","clean_pass_after_last_fix":true},
           "gate_b":{"passed":false,"skipped_reason":"tier=light"}}}
@@ -487,14 +487,14 @@ git -C "$DT" checkout -q feat/active        # current branch owns the active (ga
 expect "No-drift: gates-met commit ALLOWED (not drift-blocked)" "$(dgate)" "0"
 expect "No-drift: warn SILENT on the active branch"       "$(dwarn)"      "silent:0"
 # Malformed sibling state must not crash the warn hook (it is skipped → silent).
-echo '{bad json' > "$DT/.crusher/feat/active/STATE.json"
+echo '{bad json' > "$DT/.priest/crusher/feat/active/STATE.json"
 git -C "$DT" checkout -q chore/unrelated
 expect "Malformed sibling state: warn exits 0 (no crash)" "$(dwarn)"      "silent:0"
-# A repo with no .crusher/ at all → warn stays silent (non-crusher session).
+# A repo with no .priest/crusher/ at all → warn stays silent (non-crusher session).
 DT2="$(mktemp -d)"
 ( cd "$DT2" && git init -q && git config user.email t@t.t && git config user.name t && git checkout -q -b solo && printf 'y\n' > f && git add f && git commit -qm i ) >/dev/null 2>&1
 dwarn2(){ local o ec; o="$( cd "$DT2" && CLAUDE_PROJECT_DIR="$DT2" bash "$WARN" 2>&1 )"; ec=$?; if [ -n "$o" ]; then printf 'warn:%s\n' "$ec"; else printf 'silent:%s\n' "$ec"; fi; }
-expect "No .crusher/: warn SILENT (non-crusher repo)"  "$(dwarn2)"     "silent:0"
+expect "No .priest/crusher/: warn SILENT (non-crusher repo)"  "$(dwarn2)"     "silent:0"
 rm -rf "$DT" "$DT2" "$JQLESS"
 
 echo "================ check-version.sh --plain (per-run version check) ================"
@@ -720,7 +720,7 @@ printf '{"phase":"review","approved":true,"effort":{"tier":"heavy"},"iteration":
 expect "LB huge acked_through -> block(2)"               "$(gate)" "2"
 # ...and the block is not raw shell noise: it names the field, like every other block.
 LBE2b="$(lberr)"
-expect "LB  ...huge value block names the field"         "$(printf '%s' "$LBE2b" | grep -qF 'acked_through in .crusher' && echo y || echo n)" "y"
+expect "LB  ...huge value block names the field"         "$(printf '%s' "$LBE2b" | grep -qF 'acked_through in .priest/crusher' && echo y || echo n)" "y"
 # A zero-padded counter is accepted by the character-class check and compares fine in
 # `[ ]`, but `$(( 09 ))` is octal and fatal - so the ack snippet the block prints must
 # still be VALID jq with a real number, and stderr must carry no arithmetic error.
@@ -750,7 +750,7 @@ expect "LB  ...and that ack is itself valid input"       "$(bash -c ". '$HOOKS/l
 # The printed recovery must not funnel two parallel runs through one global temp path:
 # both pasting `> /tmp/s && mv /tmp/s <state>` can move run B's STATE.json onto run A's.
 expect "LB ack snippet uses mktemp, not a fixed path"    "$(printf '%s' "$LBE2e" | grep -c '> /tmp/s')" "0"
-# ...and its TARGET is absolute too (FU-LB13). A relative .crusher/<branch>/ path is
+# ...and its TARGET is absolute too (FU-LB13). A relative .priest/crusher/<branch>/ path is
 # the same two-runs-one-path hazard as the temp file: pasted from a subdirectory the jq
 # leg just fails, but pasted from a different checkout sharing the branch name it writes
 # the ack to the wrong run's state. The hook already holds the absolute path in $state.
@@ -760,7 +760,7 @@ expect "LB ack snippet uses mktemp, not a fixed path"    "$(printf '%s' "$LBE2e"
 # reason unrelated to what is being pinned.
 expect "LB ack snippet targets an absolute state path"   "$(printf '%s' "$LBE2e" | grep -qE "' /[^ ]*/STATE\.json > " && echo y || echo n)" "y"
 expect "LB  ...and mv restores it to that same path"     "$(printf '%s' "$LBE2e" | grep -qE "mv \"\\\$t\" /[^ ]*/STATE\.json" && echo y || echo n)" "y"
-expect "LB  ...with no relative .crusher target left"  "$(printf '%s' "$LBE2e" | grep -c 'mv "\$t" \.crusher/')" "0"
+expect "LB  ...with no relative .priest/crusher target left"  "$(printf '%s' "$LBE2e" | grep -c 'mv "\$t" \.priest/crusher/')" "0"
 expect "LB  ...and routes through \$t"                   "$(printf '%s' "$LBE2e" | grep -qF 'mktemp' && echo y || echo n)" "y"
 
 # --- precedence: the primary gate contract reports before the budget ------
@@ -938,7 +938,7 @@ expect "R3 control:  ...then blocks"                      "$(stop)" "block"
 # --- R4: the marker must be run-scoped by base ------------------------------
 # .stall-block-count is run-scoped (.base leads its signature) and record-outcome.sh
 # keys its sentinel by base for the same reason. The marker was the only per-run file
-# that was not, so residue from a prior run in a reused .crusher/<branch>/ folder
+# that was not, so residue from a prior run in a reused .priest/crusher/<branch>/ folder
 # swallowed a new run's release AND its stderr warning - the only in-band notice.
 lbclean; printf 'B_OLD|7\n' > "$LBMARK"
 sstate heavy 7 ""
@@ -1103,7 +1103,7 @@ expect "spine: Surfacing protocol heading"         "$(spine_has "$SPINE_ONLY" '#
 # moved the whole 11-line body (all four steps) into a reference and the suite stayed
 # 329/0. Assert the steps, which ARE the contract.
 expect "spine: surfacing step 1 (state write)" \
-  "$(spine_has "$SPINE_ONLY" 'Save current state to `.crusher/<branch>/STATE.json`, setting `expected_next_action:')" "yes"
+  "$(spine_has "$SPINE_ONLY" 'Save current state to `.priest/crusher/<branch>/STATE.json`, setting `expected_next_action:')" "yes"
 expect "spine: surfacing step 2 (trace entry)"  "$(spine_has "$SPINE_ONLY" '`operation: crusher:surfaced`')"                "yes"
 expect "spine: surfacing step 3 (why stopped)"  "$(spine_has "$SPINE_ONLY" '**Why stopped** — which loop-rule clause triggered')" "yes"
 expect "spine: surfacing step 4 (no auto-resume)" "$(spine_has "$SPINE_ONLY" 'Do not auto-resume. Wait for the user.')"       "yes"
@@ -1376,7 +1376,7 @@ expect "spine: read-before-review step 3"      "$(spine_has "$SPINE_ONLY" '3. **
 # Rules: the commit-hygiene rules are the last line of defence before a bad commit.
 expect "spine: rule AC mandatory"              "$(spine_has "$SPINE_ONLY" '- **Acceptance Criteria are mandatory and load-bearing.**')"        "yes"
 expect "spine: rule expected_next_action"      "$(spine_has "$SPINE_ONLY" '- **`expected_next_action` is mandatory and mechanically enforced.**')" "yes"
-expect "spine: rule never commit .crusher"   "$(spine_has "$SPINE_ONLY" '- **Never commit anything under `.crusher/`.**')"                 "yes"
+expect "spine: rule never commit .priest/crusher"   "$(spine_has "$SPINE_ONLY" '- **Never commit anything under `.priest/crusher/`.**')"                 "yes"
 expect "spine: rule never commit others work"  "$(spine_has "$SPINE_ONLY" "- **Never commit other people's pre-staged work.**")"            "yes"
 
 # GATE-B ROUND-2 FINDING: every guard above is a hand-curated instance, so a contract

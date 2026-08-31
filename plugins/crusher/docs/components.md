@@ -28,7 +28,7 @@ The `crusher-` prefix keeps them distinct from your existing `/plan`, `/verify`,
 | Skill | What it does |
 |---|---|
 | **`crusher-stats`** | Read-only maintainer tool. Reports local run-outcome telemetry — completion rate, where runs stall, per-tier fix/review effort, Gate B coverage. See [Telemetry](telemetry.md). |
-| **`crusher-gc`** | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.crusher/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc). |
+| **`crusher-gc`** | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.priest/crusher/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc). |
 | **`crusher-resume`** | Run picker. Lists every run across your worktrees in a clean table and continues the one you choose. Fixes the `claude --resume` gap — that resumes a *conversation*, not a *run*. Backed by the read-only `hooks/crusher-resume-list.sh` engine. See [the run picker](usage.md#the-run-picker-crusher-resume). |
 
 Invoke each as `/crusher:crusher-<name>` (marketplace) or `/crusher-<name>` (`install.sh` fallback).
@@ -96,7 +96,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `release-notes.sh` | SessionStart | Best-effort "what's new" notice, read from the bundled `.claude-plugin/release-notes.json`. No network, no changelog parsing. See [Release notes](install.md#release-notes--what-you-just-got). |
 | `check-version.sh` | SessionStart | Best-effort update notice, at most once per 24h. See [Updating](install.md#updating). |
 | `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc). |
-| `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
+| `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
 Every non-blocking hook fails open and silent on every error path.
 
@@ -134,7 +134,7 @@ Findings reach Phase 4 as **advisory context**: severity comes from the tool, an
 
 ### The run clock
 
-`stamp-run-clock.sh` writes into a hook-owned sidecar, `.crusher/<branch>/.run-clock.json`, so a run's duration is **observed rather than narrated**. It previously came from the first and last `state.history[].at` strings, which the model writes without access to a clock.
+`stamp-run-clock.sh` writes into a hook-owned sidecar, `.priest/crusher/<branch>/.run-clock.json`, so a run's duration is **observed rather than narrated**. It previously came from the first and last `state.history[].at` strings, which the model writes without access to a clock.
 
 - The clock **seals** at `phase: done`, so a later ad-hoc command in the worktree cannot inflate an already-recorded run.
 - A negative or over-12h span is **rejected to `null`** rather than reported as a number — a run paused overnight is not a meaningful "how long did this take" figure. That rejection is deliberately distinguishable from "no clock", which still falls back to the old history formula for runs that predate this.

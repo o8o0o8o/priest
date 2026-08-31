@@ -32,7 +32,7 @@
 #   - decisions.jsonl (or --log)
 #   - snapshots/<state_sig>.<ext> inside the priest repo
 #
-# It never writes inside .crusher/, never resumes a run, never invokes `claude`,
+# It never writes inside .priest/crusher/, never resumes a run, never invokes `claude`,
 # and runs only when a human's /priest session calls it. It ships no hook and is
 # registered nowhere — tests/no-silent-invocation.test.sh is what holds that,
 # not this comment.

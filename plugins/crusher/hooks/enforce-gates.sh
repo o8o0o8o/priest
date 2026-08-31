@@ -141,7 +141,7 @@ if LC_ALL=C grep -qE "$land_re" <<< "$cmd"; then
     cand=""
     [ -f "$RRS_STATE" ] && cand="$RRS_STATE"
     for br in $RRS_ACTIVE_OTHERS; do
-      f="$RRS_PROJECT_DIR/.crusher/$br/STATE.json"
+      f="$RRS_PROJECT_DIR/.priest/crusher/$br/STATE.json"
       [ -f "$f" ] && cand="$cand
 $f"
     done
@@ -213,10 +213,10 @@ if ! LC_ALL=C grep -qE "$commit_re" <<< "$cmd"; then
   exit 0
 fi
 
-# Resolve the project root that owns .crusher/<branch>/. Start from
+# Resolve the project root that owns .priest/crusher/<branch>/. Start from
 # CLAUDE_PROJECT_DIR (the session's project root) or $PWD, then resolve that to
 # its git worktree root, so a commit from a subdirectory still finds
-# .crusher/<branch>/ at the top. Resolving the toplevel OF the base keeps an
+# .priest/crusher/<branch>/ at the top. Resolving the toplevel OF the base keeps an
 # explicitly-set CLAUDE_PROJECT_DIR authoritative for the common case. Fall back
 # to base when it is not inside a working tree (no repo / bare / inside .git/).
 project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -227,7 +227,7 @@ project_dir="$(cd "$project_dir_base" 2>/dev/null && git rev-parse --show-toplev
 # the harness keeps CLAUDE_PROJECT_DIR pinned to the MAIN checkout. A `git commit`
 # actually runs in the worktree (the session's cwd), so it lands on the worktree's
 # branch — yet the base resolution above points at the main checkout. Left
-# uncorrected, this hook then inspects main's branch + .crusher/ instead of the
+# uncorrected, this hook then inspects main's branch + .priest/crusher/ instead of the
 # worktree's, and (when main has no active run but other branches do) fires a
 # bogus checkout-drift block. Fix: when the operation's real cwd is a linked
 # worktree OF THE SAME REPO, retarget project_dir to it. Same-repo worktree vs
@@ -257,7 +257,7 @@ branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 if [ -z "$branch" ]; then
   exit 0  # detached HEAD or not a repo — let git handle it
 fi
-state="$project_dir/.crusher/$branch/STATE.json"
+state="$project_dir/.priest/crusher/$branch/STATE.json"
 if [ ! -f "$state" ]; then
   # No state for the CURRENT branch. Normally this means no crusher run is
   # active here, so the commit is none of our business — allow it. BUT guard the
@@ -267,9 +267,9 @@ if [ ! -f "$state" ]; then
   # what was previously a silent fail-open (the old `[ -f "$state" ] || exit 0`).
   # Requires jq to read states; without jq we cannot PROVE drift, so we do NOT
   # manufacture a block (the current-branch fail-closed rules below are
-  # unaffected). Scope is the current working tree only — .crusher/ is
+  # unaffected). Scope is the current working tree only — .priest/crusher/ is
   # per-worktree, so a parallel run in another worktree can never trigger this.
-  crusher_dir="$project_dir/.crusher"
+  crusher_dir="$project_dir/.priest/crusher"
   if [ "$has_jq" -eq 1 ] && [ -d "$crusher_dir" ]; then
     cur_active=0; others=""
     while IFS= read -r sf; do
@@ -286,7 +286,7 @@ if [ ! -f "$state" ]; then
     done <<< "$(find "$crusher_dir" -name STATE.json 2>/dev/null)"
     if [ "$cur_active" -eq 0 ] && [ -n "$others" ]; then
       drifted="${others# }"
-      printf 'Blocked by crusher-plugin: the checkout moved underneath an active crusher run.\nAn active run exists on branch(es) [%s], but the working tree is on "%s" (no run state here).\nCommitting now would land on the wrong branch and bypass the gates of that run.\nSwitch back (git switch %s) and resume, OR remove .crusher/%s/ if that run is abandoned — then retry the commit.\n' "$drifted" "$branch" "$drifted" "$drifted" >&2
+      printf 'Blocked by crusher-plugin: the checkout moved underneath an active crusher run.\nAn active run exists on branch(es) [%s], but the working tree is on "%s" (no run state here).\nCommitting now would land on the wrong branch and bypass the gates of that run.\nSwitch back (git switch %s) and resume, OR remove .priest/crusher/%s/ if that run is abandoned — then retry the commit.\n' "$drifted" "$branch" "$drifted" "$drifted" >&2
       exit 2
     fi
   fi
@@ -296,11 +296,11 @@ fi
 # From here: a commit is being attempted AND an crusher state file exists for
 # this branch. We MUST be able to read it to decide. Fail closed otherwise.
 if [ "$has_jq" -eq 0 ]; then
-  printf 'Blocked by crusher-plugin: an crusher run state file exists for branch "%s" but `jq` is not installed, so the gate contract cannot be verified before this commit.\nInstall jq (a hard prerequisite of this plugin) and retry. If no run is active, remove .crusher/%s/.\n' "$branch" "$branch" >&2
+  printf 'Blocked by crusher-plugin: an crusher run state file exists for branch "%s" but `jq` is not installed, so the gate contract cannot be verified before this commit.\nInstall jq (a hard prerequisite of this plugin) and retry. If no run is active, remove .priest/crusher/%s/.\n' "$branch" "$branch" >&2
   exit 2
 fi
 if ! jq empty "$state" 2>/dev/null; then
-  printf 'Blocked by crusher-plugin: .crusher/%s/STATE.json is not valid JSON, so the gate contract cannot be verified.\nRepair the state file (it must parse and contain the gates object) and retry, or remove .crusher/%s/ if no run is active.\n' "$branch" "$branch" >&2
+  printf 'Blocked by crusher-plugin: .priest/crusher/%s/STATE.json is not valid JSON, so the gate contract cannot be verified.\nRepair the state file (it must parse and contain the gates object) and retry, or remove .priest/crusher/%s/ if no run is active.\n' "$branch" "$branch" >&2
   exit 2
 fi
 
@@ -538,7 +538,7 @@ if [ -n "$base" ]; then
     [ "$n" -gt 0 ]
   }
   # The ack snippet a user PASTES. Absolute $state path, per the loop-budget ack fix:
-  # a relative .crusher/<branch>/ path pasted from a different checkout that shares
+  # a relative .priest/crusher/<branch>/ path pasted from a different checkout that shares
   # the branch name records the ack against the wrong run's state.
   #
   # The `if type == "array"` mirrors hyg_acked's own semantics, and it is what makes the
@@ -803,15 +803,15 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
   review_count="$(jq -r '.iteration.review // 0' "$state" 2>/dev/null || echo 0)"
   acked_through="$(jq -r '.gates.loop_budget.acked_through // 0' "$state" 2>/dev/null || echo 0)"
   if ! lb_is_number "$fix_count"; then
-    printf 'Blocked by crusher-plugin: .iteration.fix in .crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$fix_count" >&2
+    printf 'Blocked by crusher-plugin: .iteration.fix in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$fix_count" >&2
     exit 2
   fi
   if ! lb_is_number "$review_count"; then
-    printf 'Blocked by crusher-plugin: .iteration.review in .crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$review_count" >&2
+    printf 'Blocked by crusher-plugin: .iteration.review in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$review_count" >&2
     exit 2
   fi
   if ! lb_is_number "$acked_through"; then
-    printf 'Blocked by crusher-plugin: .gates.loop_budget.acked_through in .crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$branch" "$acked_through" >&2
+    printf 'Blocked by crusher-plugin: .gates.loop_budget.acked_through in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$branch" "$acked_through" >&2
     exit 2
   fi
   cap="$(lb_cap_for_tier "$tier")"
@@ -822,7 +822,7 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
   if [ "$loop_count" -gt "$budget" ]; then
     next_budget="$(lb_next_budget "$cap" "$acked_through" "$loop_count")"
     # The ack snippet is a command the model PASTES, so it targets the absolute $state
-    # path rather than a relative .crusher/<branch>/ one. Relative was a two-runs-one-
+    # path rather than a relative .priest/crusher/<branch>/ one. Relative was a two-runs-one-
     # path hazard of the same class as the /tmp/s temp file already fixed on this line:
     # pasted from a subdirectory the jq leg merely fails, but pasted from a DIFFERENT
     # checkout that happens to share the branch name it records the ack against the
@@ -836,7 +836,7 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
     # it ever happens the counter itself is the corruption, so say that instead of
     # printing an unusable ack.
     if ! lb_is_number "$next_budget"; then
-      printf 'Blocked by crusher-plugin: the fix-loop counter in .crusher/%s/STATE.json is implausibly large (loop count: %s), so no ack value within the supported range can clear it.\nThis hook fails closed. Repair .iteration.fix / .iteration.review to the run\x27s real round counts and retry.\n' "$branch" "$loop_count" >&2
+      printf 'Blocked by crusher-plugin: the fix-loop counter in .priest/crusher/%s/STATE.json is implausibly large (loop count: %s), so no ack value within the supported range can clear it.\nThis hook fails closed. Repair .iteration.fix / .iteration.review to the run\x27s real round counts and retry.\n' "$branch" "$loop_count" >&2
       exit 2
     fi
     printf 'Blocked by crusher-plugin: this run is over its fix-loop budget.\n  loop count:      %s   (max of iteration.fix=%s and iteration.review=%s)\n  tier=%s cap:     %s\n  budget in force: %s   (max of the cap and any previous ack)\nThe effort tier documents a fix-loop cap; exceeding it means the run has iterated more than its budget allows, which is the signal to check in with the user rather than keep churning.\nSurface to the user: show the per-round finding severities so they can see whether returns have diminished, then let THEM decide to continue or stop. On their go-ahead, record the ack (raises the budget to the next cap rung that clears the current count, so ONE ack suffices and the next check-in is at %s):\n  t="$(mktemp)" && jq \x27.gates.loop_budget = {acked_through: %s, acked_at: "\x27"$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)"\x27", reason: "<why continuing is right>"}\x27 %s > "$t" && mv "$t" %s\nDo NOT set this yourself without asking — it is the user\x27s call, exactly like every other gate flag.\n' \

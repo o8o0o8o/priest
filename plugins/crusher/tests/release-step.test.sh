@@ -854,11 +854,11 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"; _spec_concat_cleanup' EXIT
   cd "$tmp" || exit 1
   git init -q . 2>/dev/null
   git config user.email t@t; git config user.name t
-  mkdir -p .crusher/feat/x
+  mkdir -p .priest/crusher/feat/x
   echo hi > f.txt; git add f.txt; git commit -qm init 2>/dev/null
   base="$(git rev-parse HEAD)"
   git switch -qc feat/x 2>/dev/null
-  cat > .crusher/feat/x/STATE.json <<JSON
+  cat > .priest/crusher/feat/x/STATE.json <<JSON
 {"phase":"release","expected_next_action":"user-approval","approved":true,
  "title":"t","description":"d","branch":"feat/x","base":"$base",
  "effort":{"tier":"standard","difficulty":3,"risk":1,"history":[]},
@@ -885,7 +885,7 @@ dec(){ (cd "$tmp" && CLAUDE_PROJECT_DIR="$tmp" CRUSHER_HOME="$tmp/$1" \
   | jq -r '.decision // "allow"' 2>/dev/null || echo allow; }
 d_ua="$(dec sh_ua)"; [ -n "$d_ua" ] || d_ua=allow
 expect "hook: stall hook allows release+user-approval" "$d_ua" "allow"
-python3 - "$tmp/.crusher/feat/x/STATE.json" <<'PYX'
+python3 - "$tmp/.priest/crusher/feat/x/STATE.json" <<'PYX'
 import json,sys,io
 p=sys.argv[1]; d=json.load(io.open(p)); d["expected_next_action"]="auto-continue"
 io.open(p,'w').write(json.dumps(d))

@@ -17,6 +17,11 @@
 # This file is behavior-preserving with the resolution logic previously inline in
 # enforce-gates.sh (its ~100-assertion enforcement-spine test is the regression net).
 
+# The run root is named in ONE place — lib/run-root.sh — because a clone that
+# still holds runs under the legacy `.crusher/` must keep resolving to them.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/run-root.sh" 2>/dev/null || true
+
 # rrs_decode_command <input>
 #   RRS_HAS_JQ     1 if jq is available, else 0
 #   RRS_CMD        the Bash command being run (decoded from .tool_input.command);
@@ -46,7 +51,7 @@ rrs_decode_command() {
 }
 
 # rrs_resolve_state <input>
-#   RRS_PROJECT_DIR    the git worktree root that owns .crusher/<branch>/
+#   RRS_PROJECT_DIR    the git worktree root that owns .priest/crusher/<branch>/
 #   RRS_BRANCH         `git branch --show-current` in RRS_PROJECT_DIR ("" if detached/none)
 #   RRS_STATE          path to the current-branch STATE.json (may not exist)
 #   RRS_ACTIVE_OTHERS  space-separated branch names (git-path form) of APPROVED,
@@ -58,7 +63,7 @@ rrs_resolve_state() {
   local has_jq=0
   command -v jq >/dev/null 2>&1 && has_jq=1
 
-  # Resolve the project root that owns .crusher/<branch>/. Start from
+  # Resolve the project root that owns .priest/crusher/<branch>/. Start from
   # CLAUDE_PROJECT_DIR or $PWD, resolve to the git worktree root so a command from
   # a subdirectory still finds the top. Fall back to base when not in a worktree.
   local project_dir_base project_dir
@@ -89,12 +94,18 @@ rrs_resolve_state() {
 
   RRS_PROJECT_DIR="$project_dir"
   RRS_BRANCH="$(cd "$project_dir" 2>/dev/null && git branch --show-current 2>/dev/null || true)"
-  RRS_STATE="$project_dir/.crusher/$RRS_BRANCH/STATE.json"
+  local run_root
+  if command -v crusher_run_root >/dev/null 2>&1; then
+    run_root="$(crusher_run_root "$project_dir")"
+  else
+    run_root="$project_dir/.priest/crusher"
+  fi
+  RRS_STATE="$run_root/$RRS_BRANCH/STATE.json"
 
   # Cross-branch active-run scan: approved, non-done runs on OTHER branches. Used
   # to guard a land performed while the checkout is on main / another branch.
   RRS_ACTIVE_OTHERS=""
-  local crusher_dir="$project_dir/.crusher"
+  local crusher_dir="$run_root"
   if [ "$has_jq" -eq 1 ] && [ -d "$crusher_dir" ]; then
     local sf rel br
     while IFS= read -r sf; do

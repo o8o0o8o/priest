@@ -9,9 +9,9 @@ metadata:
 
 # Implement
 
-Execute tasks from `.crusher/<branch>/PLAN.md` one by one. Supports session resumption.
+Execute tasks from `.priest/crusher/<branch>/PLAN.md` one by one. Supports session resumption.
 
-> **Working directory.** Plan, state, and run history live under the gitignored `.crusher/<branch>/` root, where `<branch>` is the current git branch (`git branch --show-current`; if detached or not in a repo, fall back to a flat `.crusher/`). When invoked inside an `/crusher` run, the orchestrator owns this directory — read and write the exact path it references. **Never commit anything under `.crusher/`.**
+> **Working directory.** Plan, state, and run history live under the gitignored `.priest/crusher/<branch>/` root, where `<branch>` is the current git branch (`git branch --show-current`; if detached or not in a repo, fall back to a flat `.priest/crusher/`). When invoked inside an `/crusher` run, the orchestrator owns this directory — read and write the exact path it references. **Never commit anything under `.priest/crusher/`.**
 
 > **Caller note (do not strip):** When invoked from an orchestration protocol (e.g. `/crusher` Phase 2), the `<!-- DRIFT CHECKPOINT -->` markers are **drift-check points, not commit-or-stop points**. Do NOT pause, do NOT wait for the user, and do NOT commit at a checkpoint — the caller inspects drift and continues the loop itself. Return when all tasks are ticked. When a human runs `/crusher-implement` directly, keep the checkpoint pause below.
 
@@ -20,8 +20,8 @@ Execute tasks from `.crusher/<branch>/PLAN.md` one by one. Supports session resu
 ### 1. Load context
 
 - Read `CLAUDE.md` for project conventions (if it exists).
-- Read `.crusher/<branch>/PLAN.md`. If it does not exist, tell the user to run `/crusher-plan` first and stop.
-- Read any `.md` files in `.crusher/<branch>/fixes/` to learn from past fixes. If a patch says "always check for X" or "avoid pattern Y", apply that knowledge during implementation.
+- Read `.priest/crusher/<branch>/PLAN.md`. If it does not exist, tell the user to run `/crusher-plan` first and stop.
+- Read any `.md` files in `.priest/crusher/<branch>/fixes/` to learn from past fixes. If a patch says "always check for X" or "avoid pattern Y", apply that knowledge during implementation.
 
 ### 2. Determine starting point
 
@@ -37,7 +37,7 @@ For each unchecked task, in order:
 1. Create a TaskCreate entry with the task description as subject and an activeForm like "Implementing task N".
 2. Set the task to `in_progress` via TaskUpdate.
 3. Implement the change described in the plan. Follow project conventions from CLAUDE.md.
-4. After completing the change, immediately update the checkbox in `.crusher/<branch>/PLAN.md` from `- [ ]` to `- [x]`.
+4. After completing the change, immediately update the checkbox in `.priest/crusher/<branch>/PLAN.md` from `- [ ]` to `- [x]`.
 5. Set the task to `completed` via TaskUpdate.
 6. Move to the next task.
 

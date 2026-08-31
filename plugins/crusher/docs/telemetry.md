@@ -4,7 +4,7 @@ Two independent, separately opted-in systems, plus per-run metrics that always r
 
 | | Where it goes | Default | Opt in by |
 |---|---|---|---|
-| [Local run ledger](#local-run-ledger-opt-in) | `.crusher/outcomes.jsonl` on your disk | Off | `touch` the file |
+| [Local run ledger](#local-run-ledger-opt-in) | `.priest/crusher/outcomes.jsonl` on your disk | Off | `touch` the file |
 | [Remote telemetry](#remote-telemetry-opt-in-off-by-default) | An HTTPS endpoint you choose | Off | `telemetry_enabled: true` |
 | [Run metrics](#run-metrics--estimate-vs-actual) | The run's own summary and PR | Always on | — |
 
@@ -13,12 +13,12 @@ Two independent, separately opted-in systems, plus per-run metrics that always r
 Off by default. When you want to measure how the pipeline actually performs — completion rate, where runs stall, whether Gate B earns its cost — opt in **per clone** by running this **at the repo root** (the main working tree):
 
 ```sh
-touch .crusher/outcomes.jsonl
+touch .priest/crusher/outcomes.jsonl
 ```
 
 From then on, every `/crusher` run that reaches `phase: done` triggers the `record-outcome.sh` Stop hook, which appends **one JSON row** derived entirely from that run's `STATE.json`: tier, fix/review iterations, review rounds run, how many of those ran independently, effort escalations, Gate B outcome, follow-up count, duration.
 
-It is **purely local** — no network, and no data beyond what `STATE.json` already stores on disk. A base-keyed sentinel (`.crusher/<branch>/.outcome-recorded`) makes it write exactly once per run. The ledger lives under the gitignored `.crusher/` and is never committed.
+It is **purely local** — no network, and no data beyond what `STATE.json` already stores on disk. A base-keyed sentinel (`.priest/crusher/<branch>/.outcome-recorded`) makes it write exactly once per run. The ledger lives under the gitignored `.priest/crusher/` and is never committed.
 
 Opt out by deleting the file. The hook never blocks a turn-end and no-ops entirely when the ledger is absent, so leaving it off costs nothing.
 
@@ -29,7 +29,7 @@ Runs are isolated in linked worktrees, but the ledger's whole purpose is history
 **This is why the `touch` belongs at the repo root.** A ledger created *inside* a worktree is not the one the hooks use. If you have a stray one from an earlier attempt, fold it in:
 
 ```sh
-cat <worktree>/.crusher/outcomes.jsonl >> .crusher/outcomes.jsonl
+cat <worktree>/.priest/crusher/outcomes.jsonl >> .priest/crusher/outcomes.jsonl
 ```
 
 then delete it.
@@ -44,7 +44,7 @@ Because the ledger is clone-wide it has multiple writers, so the append is guard
 
 Anything the reader nonetheless has to skip is **counted and named** rather than dropped in silence: both an unparseable ledger line, and a live `STATE.json` it could not read, could not derive a row from, or found somewhere other than where its own `branch` field says it lives.
 
-The mutex is fail-open and **bounded, not free.** An uncontended append costs a fraction of a second. The worst case — another writer holding the lock, or a `.crusher/` it cannot write to — is a measured **~2 s** before it gives up and appends anyway. It never hangs and never blocks a turn-end, but "bounded" is the honest word rather than "instant".
+The mutex is fail-open and **bounded, not free.** An uncontended append costs a fraction of a second. The worst case — another writer holding the lock, or a `.priest/crusher/` it cannot write to — is a measured **~2 s** before it gives up and appends anyway. It never hangs and never blocks a turn-end, but "bounded" is the honest word rather than "instant".
 
 ### Reading the report
 
@@ -54,7 +54,7 @@ The mutex is fail-open and **bounded, not free.** An uncontended append costs a 
 /crusher-stats 14                   # override the stale-run threshold (days; default 7)
 ```
 
-The reader merges the archived ledger with every live `.crusher/*/STATE.json` **across every worktree of the clone**, de-duplicating on branch+base — so in-flight and stalled runs, which never reach the ledger, are still counted wherever they live. Run it from the main tree or any worktree; both see the same picture.
+The reader merges the archived ledger with every live `.priest/crusher/*/STATE.json` **across every worktree of the clone**, de-duplicating on branch+base — so in-flight and stalled runs, which never reach the ledger, are still counted wherever they live. Run it from the main tree or any worktree; both see the same picture.
 
 Sample output:
 
@@ -209,7 +209,7 @@ A negative or over-12h span is **rejected to `null`**. A run paused overnight �
 
 **Caveat:** token accounting is approximate for sub-agent sidechains and any concurrent unrelated work in the same session. A failed measurement is recorded as `null`, never a fabricated `0`.
 
-**These three sections are local + telemetry only — they are not in the PR body.** `## Estimate vs actual`, `## Checks performed` and `## Quality signals` (and `## Test plan` with them) render into `.crusher/<branch>/CONTEXT.md` and into `state`, which is what the payload below reads. They are deliberately kept out of the PR because they measure *the run*, while a reviewer is deciding about *the change* — and because they are self-reported, so they are the part of a PR body a reader can least check and most reliably learns to skim. Trends across runs, not one run's figures, are where these numbers read as signal, and that is here rather than on a pull request.
+**These three sections are local + telemetry only — they are not in the PR body.** `## Estimate vs actual`, `## Checks performed` and `## Quality signals` (and `## Test plan` with them) render into `.priest/crusher/<branch>/CONTEXT.md` and into `state`, which is what the payload below reads. They are deliberately kept out of the PR because they measure *the run*, while a reviewer is deciding about *the change* — and because they are self-reported, so they are the part of a PR body a reader can least check and most reliably learns to skim. Trends across runs, not one run's figures, are where these numbers read as signal, and that is here rather than on a pull request.
 
 ### Estimate vs actual
 

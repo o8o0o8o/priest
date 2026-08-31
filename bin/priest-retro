@@ -88,7 +88,7 @@
 #   work-type:  cli-text-pipeline | concurrency-lifecycle | policy-guard-routing |
 #               removal-or-config-sweep | other      (default: other)
 #
-# It writes ONE file: retro.jsonl (or --log). It never writes inside .crusher/,
+# It writes ONE file: retro.jsonl (or --log). It never writes inside .priest/crusher/,
 # never resumes a run, never invokes `claude`, and runs only when a human's
 # /priest session calls it. It ships no hook and is registered nowhere —
 # tests/no-silent-invocation.test.sh is what holds that, not this comment.

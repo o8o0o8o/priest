@@ -164,7 +164,7 @@ workflow costs.
 
 - `lib/priest-lib.sh` resolves the plugin root by looking for a **named crusher
   hook script**, and `priest_enumerate_runs` executes that script.
-- The state path is hardcoded as a literal in **sixteen** `bin/` commands.
+- The state path is hardcoded as a literal in **ten** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name.
 - The two rows of `CONTRACT.md` §6 that name the invocation and the state location
   are still prose, read by nothing. Collapsing the layer did not change that; it
   stopped claiming otherwise.
@@ -189,17 +189,26 @@ through `CONTRACT.md` §6 row 1, so making that row readable is the prerequisite
 code-review-only, docs and refactor — independent of any second plugin. That is the
 argument the old "prepare for adapter #2" framing obscured.
 
-### V3b — the dependency that runs the wrong way
+### V3b — the dependency that ran the wrong way · **withdrawn**
 
-**Status: `decided, unbuilt`.** `CLAUDE.md` holds that the plugin must never be
-made to depend on `priest`, and `GOALS.md` **AP3** restates it as a constraint on
-applying any suggestion: *the plugin must still work with `priest` deleted.*
+**Withdrawn, not built and not deferred**, because its premise was retired
+rather than satisfied. It read: the vendored fork's Phase 1 invokes a `priest-*`
+command unconditionally, with no guard, so with `priest` uninstalled that step
+has nothing to run — fix it before V3's routes multiply the places the mistake
+can be made.
 
-The vendored fork's own Phase 1 invokes a `priest-*` command unconditionally,
-with no guard and no fallback. With `priest` uninstalled, that step has nothing
-to run. Whatever the fix is — a guard, a fallback, or moving the behaviour into
-the plugin under its own name — it is owed before V3's scenario routes, because
-each new route is another place the same mistake can be made.
+The premise was *`priest` uninstalled*. `crusher` is part of `priest` and is
+never distributed alone: the fork lives at `plugins/crusher/` in this repo and
+ships with it, so there is no build in which the command is absent. A guard
+against a state that cannot occur is dead code that reads like a safety net.
+
+**What the withdrawal does not license.** The rule it was serving survives, one
+step narrower, and is the version now written in `CLAUDE.md` and `GOALS.md`
+**AP3**: the plugin may depend on a `priest-*` command being *installed*, and may
+never depend on a run being *dispatched*. `/crusher` typed directly by a human,
+with no `/priest` in the loop, must work end to end — and a run's state stays the
+plugin's, read by `priest` through a pointer. Those are the properties the old
+statement was actually protecting; only the packaging claim is gone.
 
 ---
 
@@ -454,7 +463,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V2 storage | `SETTINGS.md`, `bin/priest-config`, `tests/settings-drift.test.sh` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
 | V3a plugin-knowledge leak | `tests/plugin-knowledge.test.sh` (the measurement), `CLAUDE.md`, `ROADMAP.md` |
-| V3b the wrong-way dependency | `CLAUDE.md`, `GOALS.md` **AP3**, `ROADMAP.md` |
+| V3b the wrong-way dependency — **withdrawn** | premise retired: `crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |
 | V6 ripper as architect | `skills/ripper/SKILL.md`, `ROADMAP.md` |
@@ -468,6 +477,10 @@ The same entry-and-exit rule the harvest files carry, because a vision document
 is the one most likely to become a museum:
 
 - A statement **enters** with a status and the doc that owns its mechanism.
+- A statement also **leaves** when its premise is withdrawn rather than met, and
+  the withdrawal keeps a line saying which premise died and what survived it.
+  V3b is the one. A silently deleted statement and a satisfied one read
+  identically a year later, which is the whole failure this file exists to avoid.
 - A statement **leaves** when it is `built` and its owning doc says so — at which
   point this file keeps one line pointing there, not a second copy of the
   argument. Two copies of a rule drift, and the copy here would be the one no test

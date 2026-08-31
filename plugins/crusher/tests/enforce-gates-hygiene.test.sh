@@ -78,12 +78,12 @@ git add -A
 git commit -qm init
 BASE="$(git rev-parse HEAD)"
 
-# Exclude .crusher/ exactly as a real run does (Phase 1 branch-setup step 2). Without
+# Exclude .priest/crusher/ exactly as a real run does (Phase 1 branch-setup step 2). Without
 # this the fixture's own STATE.json is untracked and therefore scanned by checks.sh,
 # which is NOT how a real run looks — the fixture would diverge from production.
-printf '.crusher/\n' >> .git/info/exclude
+printf '.priest/crusher/\n' >> .git/info/exclude
 
-SD=".crusher/feat/widget"; mkdir -p "$SD"; ST="$T/$SD/STATE.json"
+SD=".priest/crusher/feat/widget"; mkdir -p "$SD"; ST="$T/$SD/STATE.json"
 
 COMMIT='{"tool_input":{"command":"git commit -m wip"}}'
 AMEND='{"tool_input":{"command":"git commit --amend --no-edit"}}'
@@ -134,7 +134,7 @@ ack(){ setstate "$(printf '.gates.hygiene.acked=[{"check":"%s","diff_sha":"%s","
 unack(){ setstate 'del(.gates.hygiene)'; }
 # Return the fixture to its known-good state: index cleared, tracked files restored from
 # HEAD, stray untracked files removed, and the one benign edit re-applied. `git clean -fd`
-# without -x leaves IGNORED paths alone, and .crusher/ is in this fixture's
+# without -x leaves IGNORED paths alone, and .priest/crusher/ is in this fixture's
 # .git/info/exclude, so the run state survives. Needed because several scenarios below
 # stage content or rename tracked files, and a half-cleaned tree makes the NEXT
 # scenario's assertion fail for the wrong reason.
@@ -175,7 +175,7 @@ expect "  message names the failing check"                "$(has "$E" 'secret-sc
 expect "  message says ROTATE (history is forever)"       "$(has "$E" 'ROTATE')" "yes"
 expect "  message carries the ack jq snippet"             "$(has "$E" 'gates.hygiene.acked')" "yes"
 expect "  ack snippet uses the ABSOLUTE state path"       "$(has "$E" "$T/$SD/STATE.json")" "yes"
-expect "  ack snippet is not relative-only"               "$(has "$E" ' .crusher/feat/widget/STATE.json >')" "no"
+expect "  ack snippet is not relative-only"               "$(has "$E" ' .priest/crusher/feat/widget/STATE.json >')" "no"
 expect "  message says no state edit clears a finding"    "$(has "$E" 'NO state edit clears a real finding')" "yes"
 
 # (b) leftover conflict marker in real source
@@ -559,13 +559,13 @@ mkdir -p "$SPT"
   cd "$SPT" || exit 1
   git init -q; git config user.email t@t.t; git config user.name t; git checkout -q -b feat/widget
   printf 'x\n' > a.js; git add -A; git commit -qm base
-  printf '.crusher/\n' >> .git/info/exclude
-  mkdir -p .crusher/feat/widget
+  printf '.priest/crusher/\n' >> .git/info/exclude
+  mkdir -p .priest/crusher/feat/widget
 )
 SPB="$(cd "$SPT" && git rev-parse HEAD)"
 printf 'const k = "%s";\n' "$SEC" > "$SPT/leak.js"
 SPSHA="$(cd "$SPT" && git diff $DIFF_FLAGS "$SPB" | git hash-object --stdin)"
-cat > "$SPT/.crusher/feat/widget/STATE.json" <<EOF
+cat > "$SPT/.priest/crusher/feat/widget/STATE.json" <<EOF
 {"approved":true,"phase":"handover","expected_next_action":"auto-continue","base":"$SPB",
  "effort":{"tier":"standard"},"iteration":{"fix":1,"review":1},
  "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review",

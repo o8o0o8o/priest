@@ -1057,8 +1057,8 @@ mkdir -p "$FREPO/src"
   && git add -A && git commit -qm init ) >/dev/null 2>&1
 FBASE="$(git -C "$FREPO" rev-parse HEAD)"
 
-FLOG="$FREPO/.crusher/findings.jsonl"
-mkdir -p "$FREPO/.crusher"
+FLOG="$FREPO/.priest/crusher/findings.jsonl"
+mkdir -p "$FREPO/.priest/crusher"
 
 frow() {  # <text> <loc> <kind> <base> [resolved]
   jq -nc --arg t "$1" --arg l "$2" --arg k "$3" --arg b "$4" \
@@ -1189,7 +1189,7 @@ case "$out" in *"applies only to --from-findings"*) ok "--repo is refused on the
 # on either side would make this command harvest nothing and report a clean
 # `opted_in: false` — a silence indistinguishable from nobody having opted in.
 ADAPTER_PATH="$(jq -r '.path' "$HERE/../lib/findings-log.json" 2>/dev/null || true)"
-eq "the adapter declares the findings-log path" ".crusher/findings.jsonl" "${ADAPTER_PATH:-<none>}"
+eq "the adapter declares the findings-log path" ".priest/crusher/findings.jsonl" "${ADAPTER_PATH:-<none>}"
 CS="$HERE/../plugins/crusher/hooks/lib/clone-scope.sh"
 if [ -f "$CS" ]; then
   WRITER_BASE="$(grep -oE '^CS_FINDINGS_BASENAME="[^"]+"' "$CS" | sed 's/.*="//;s/"//' || true)"

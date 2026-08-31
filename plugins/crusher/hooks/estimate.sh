@@ -122,7 +122,7 @@ set -uo pipefail
 # attempts to explain it in this comment were each refuted by deeper inspection, and
 # the exclusion does not depend on the answer. What the exclusion needs is only that
 # no figure can be trusted. The full evidence trail (including the three retractions)
-# is in .crusher/<branch>/recon/calibration-derivation.md — that is LOCAL to the
+# is in .priest/crusher/<branch>/recon/calibration-derivation.md — that is LOCAL to the
 # machine that ran the calibration and is gitignored, so an installed copy of this
 # plugin will not have it; every fact the exclusion rests on is restated above so this
 # comment stands alone.

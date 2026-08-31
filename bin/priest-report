@@ -376,11 +376,11 @@ if [ -n "$STATE" ]; then
   # DERIVED FROM THE PATH, because STATE.json does not carry the clone it lives in
   # — `jq .repo` returns empty on every real run, and an empty `repo` breaks the
   # (repo, run) identity every store here is keyed on. A run's state lives at
-  # `<clone>/.crusher/<branch>/STATE.json`, possibly under a worktree, so the clone
-  # is everything left of `/.crusher/`. A path with no such segment (a bare fixture)
+  # `<clone>/.priest/crusher/<branch>/STATE.json`, possibly under a worktree, so the clone
+  # is everything left of `/.priest/crusher/`. A path with no such segment (a bare fixture)
   # reports the file's own directory rather than an empty string: wrong-but-visible
   # beats absent-and-silent for an identity field.
-  state_repo="${STATE%%/.crusher/*}"
+  state_repo="${STATE%%/.priest/crusher/*}"
   [ "$state_repo" != "$STATE" ] || state_repo="$(cd "$(dirname "$STATE")" && pwd)"
   emit_one "$state_repo" "$STATE" || rc=$?
 elif [ "${#REPOS[@]}" -gt 0 ]; then

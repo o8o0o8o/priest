@@ -16,7 +16,7 @@
 # an asserted VERBATIM lockstep. So the executable definition lives here, once,
 # exactly like `hooks/lib/loop-budget.sh` does for the fix-loop cap.
 #
-# THE CLOCK FILE: .crusher/<branch>/.run-clock.json, a hook-owned sidecar.
+# THE CLOCK FILE: .priest/crusher/<branch>/.run-clock.json, a hook-owned sidecar.
 #   { "created_at": "<ISO-8601 Z>", "updated_at": "<ISO-8601 Z>",
 #     "base": "<state.base — which RUN this clock describes>", "sealed": <bool> }
 #
@@ -128,7 +128,7 @@ RC_SEED_PHASE="define"
 
 # rc_clock_path <state_path>
 #   Prints the clock that describes the run owning <state_path> — i.e. the sibling
-#   `.run-clock.json` in the same .crusher/<branch>/ folder.
+#   `.run-clock.json` in the same .priest/crusher/<branch>/ folder.
 #
 #   Deriving it from the STATE.json path rather than from (project_dir, branch) is
 #   deliberate: `send-telemetry.sh` accepts an `CRUSHER_STATE_FILE` override and

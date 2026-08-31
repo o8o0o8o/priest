@@ -8,7 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.30.0] — 2026-08-31
 
+### Changed
+
+- **`crusher` is part of `priest` and is never distributed alone**, and three
+  documents said otherwise. `GOALS.md` **AP3** required the plugin to work with
+  `priest` *deleted*; `CONTRACT.md` Rule 0 said the plugin does not know `priest`
+  exists; `CLAUDE.md` forbade any dependency at all. All three now hold the
+  narrower thing that is actually true: the plugin may call an installed
+  `priest-*` command, and may never require a **dispatched** run — `/crusher`
+  typed directly, with no `/priest` in the loop, must work end to end.
+- **Run state moved from `<worktree>/.crusher/<branch>/` to
+  `<worktree>/.priest/crusher/<branch>/`**, so one gitignored directory holds
+  both halves' state instead of two that have to be kept in sync. The root is now
+  named in exactly two places, one per side — `crusher_run_root`
+  (`plugins/crusher/hooks/lib/run-root.sh`) and `priest_run_root` /
+  `priest_state_path` (`lib/priest-lib.sh`) — and both fall back to `.crusher/`
+  when a clone has the old directory and not the new one, so a run already on
+  disk stays readable. The fallback is for existing runs, not a supported second
+  layout; nothing migrates a run automatically.
+- **The plugin-knowledge leak shrank from 17 declared files to 13** (`VISION.md`
+  V3a): `priest-amend`, `priest-reconcile`, `priest-sustain` and `priest-withhold`
+  ask the resolver instead of spelling the state path, and their entries in
+  `tests/plugin-knowledge.test.sh` are pruned.
+
 ### Removed
+
+- **`VISION.md` V3b — withdrawn, not built.** It asked for a guard around the
+  fork's unconditional `priest-*` call in Phase 1 so the plugin would work with
+  `priest` off `PATH`. That state cannot occur, so the guard would be dead code.
+  `VISION.md` records the withdrawal and what survived it; `ROADMAP.md`'s vision
+  track no longer carries it as work.
 
 - **The adapter layer.** `adapters/<name>/` is gone; its five jq modules moved to
   `lib/` unchanged. Also removed: the `adapter` setting, five `--adapter` flags,
@@ -41,6 +70,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- **`tests/run-root.test.sh` — the run root's precedence, in both resolvers.** It
+  pins the two ways a rename-with-a-fallback fails quietly: the fallback becoming
+  the answer (a clone with both directories keeps reading the old one, and the bug
+  surfaces later as a run that "lost" its state), and the fallback disappearing (a
+  run in flight stops being findable, reported as "run not found" — indistinguishable
+  from a typo'd id). Fourteen checks over `priest_run_root`, `priest_state_path` and
+  `crusher_run_root`, including the both-present and legacy-only cases.
+- **`plugins/crusher/hooks/lib/run-root.sh`** — the one place the plugin names its
+  run root, now that the root has two spellings for as long as legacy runs exist.
 - **`tests/plugin-knowledge.test.sh` — a ratchet on how much core knows about the
   plugin.** It replaces the stub-adapter seam, which could not survive the collapse
   because a swappable directory is the only thing a stub can be swapped into. Every

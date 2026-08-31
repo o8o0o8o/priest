@@ -173,6 +173,45 @@ priest_store_root() {
   printf '%s/priest' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 }
 
+# The on-disk run root, named in ONE place on priest's side.
+#
+# A run's state lives at `<worktree>/.priest/crusher/<branch>/STATE.json`. It used
+# to live at `<worktree>/.crusher/<branch>/`, and the move happened because
+# `crusher` is part of `priest` and is never distributed alone — one gitignored
+# directory holds both halves instead of two that have to be kept in sync.
+#
+# THE LEGACY FALLBACK IS FOR RUNS ALREADY ON DISK, not a supported second layout.
+# A clone holding `.crusher/` and no `.priest/crusher/` still resolves to the old
+# root, so a run in flight across the move stays readable; once the new root
+# exists it wins. Sixteen `bin/` commands used to spell the literal themselves
+# (docs/VISION.md V3a) — new callers use this.
+PRIEST_RUN_DIRNAME=".priest/crusher"
+PRIEST_LEGACY_RUN_DIRNAME=".crusher"
+
+# priest_run_root [base_dir]
+#   Echoes the run root for that worktree. Creates nothing.
+priest_run_root() {
+  local d="${1:-$PWD}"
+  if [ ! -d "$d/$PRIEST_RUN_DIRNAME" ] && [ -d "$d/$PRIEST_LEGACY_RUN_DIRNAME" ]; then
+    printf '%s/%s\n' "$d" "$PRIEST_LEGACY_RUN_DIRNAME"
+    return 0
+  fi
+  printf '%s/%s\n' "$d" "$PRIEST_RUN_DIRNAME"
+}
+
+# priest_state_path <base_dir> <run_id>
+#   Echoes the STATE.json path for a run under that worktree, preferring one that
+#   EXISTS so a legacy run is found even once the new root has been created for
+#   something else. Echoes the new-root path when neither exists.
+priest_state_path() {
+  local d="${1:-$PWD}" rid="${2:-}" candidate
+  for candidate in "$d/$PRIEST_RUN_DIRNAME/$rid/STATE.json" \
+                   "$d/$PRIEST_LEGACY_RUN_DIRNAME/$rid/STATE.json"; do
+    [ -f "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
+  done
+  printf '%s/%s/%s/STATE.json\n' "$d" "$PRIEST_RUN_DIRNAME" "$rid"
+}
+
 # The clone a RUN lives in, for anchoring `repo_store`.
 #
 # `repo_store` defaulted to a bare `.priest`, which the shell resolves against
@@ -220,27 +259,27 @@ priest_run_repo_root() {
   fi
 
   # ABSOLUTISE BEFORE MATCHING. The callers pass a RELATIVE state path when no
-  # --worktree was given (`.crusher/<branch>/STATE.json`), and a `*/.crusher/*`
-  # pattern does not match a string that starts with `.crusher/`. Resolving
+  # --worktree was given (`.priest/crusher/<branch>/STATE.json`), and a `*/.priest/crusher/*`
+  # pattern does not match a string that starts with `.priest/crusher/`. Resolving
   # first makes the strip below work on both forms.
   d="$(cd "$d" 2>/dev/null && pwd)" || d="$PWD"
 
-  # A run's state lives at `<repo>/.crusher/<branch>/STATE.json`, so anything at
-  # or under `.crusher/` is INSIDE the repo rather than being it. Cut there:
-  # without this, a state-path hint anchors to `.crusher/<branch>/` and the
+  # A run's state lives at `<repo>/.priest/crusher/<branch>/STATE.json`, so anything at
+  # or under `.priest/crusher/` is INSIDE the repo rather than being it. Cut there:
+  # without this, a state-path hint anchors to `.priest/crusher/<branch>/` and the
   # ASK GIT FIRST, BEFORE ANY STRING SURGERY.
   #
   # git resolves a clone from ANY directory inside it — including from inside
-  # `.crusher/<branch>/`, which is an ordinary (gitignored) subdirectory of the
-  # repo. So for a real clone the `.crusher` strip below is not needed at all,
+  # `.priest/crusher/<branch>/`, which is an ordinary (gitignored) subdirectory of the
+  # repo. So for a real clone the `.priest/crusher` strip below is not needed at all,
   # and it is the strip that carries every corner case:
   #
-  #   - a clone whose own root is named `.crusher` had its PARENT returned
+  #   - a clone whose own path ENDS IN `/.priest/crusher` had its PARENT returned
   #     (Gate B, pass 1);
-  #   - a clone named `.crusher` that also has a run dispatched from it yields a
-  #     path with TWO `/.crusher/` components, and neither `%%` (cut at the
-  #     first) nor `%` (cut at the last) is right for both that and a branch
-  #     named `.crusher` (Gate B, pass 2).
+  #   - such a clone that also has a run dispatched from it yields a path with TWO
+  #     `/.priest/crusher/` components, and neither `%%` (cut at the first) nor `%`
+  #     (cut at the last) is right for both that and a branch literally named
+  #     `.priest/crusher` — a branch name may contain a slash (Gate B, pass 2).
   #
   # Trying to pick the correct occurrence is guessing at a layout git already
   # knows. So: ask git, and fall back to the strip only when git cannot answer —
@@ -281,38 +320,39 @@ priest_run_repo_root() {
   }
 
   # THE STRIPPED FORM IS TRIED FIRST, AND THE STRIP CUTS AT THE **LAST**
-  # `/.crusher/`, NOT THE FIRST.
+  # `/.priest/crusher/`, NOT THE FIRST.
   #
   # Three rounds of this function went wrong here, each fix exposing the next
   # corner, so the reasoning is written out rather than left in the diff:
   #
-  #   - Strip-first at the FIRST occurrence: a clone named `.crusher` that also
-  #     has a run in it has two `/.crusher/` components, and cutting at the first
+  #   - Strip-first at the FIRST occurrence: a clone whose path ends in
+  #     `/.priest/crusher` and that also
+  #     has a run in it has two `/.priest/crusher/` components, and cutting at the first
   #     returns the clone's parent.
   #   - Git-first on the unstripped path: correct for that, but wrong whenever
   #     something INSIDE a run's history folder is itself a git repo — a scratch
-  #     clone under `.crusher/<branch>/recon/` is exactly the kind of thing that
+  #     clone under `.priest/crusher/<branch>/recon/` is exactly the kind of thing that
   #     ends up there. git then answers with the nested repo, and the operator
   #     log lands in an unrelated project.
   #
-  # What is actually true: a `.crusher/<branch>/` component means the repo is the
+  # What is actually true: a `.priest/crusher/<branch>/` component means the repo is the
   # thing CONTAINING it, so cut there — and cut at the LAST such component, since
-  # any `.crusher` further left belongs to a directory name rather than to the
+  # any `.priest/crusher` further left belongs to a directory name rather than to the
   # run-history folder we are standing in.
   #
   # Then hand the result to git, which repairs an imperfect cut for free: git
   # resolves a clone from any directory inside it, so even a wrong-but-still-
-  # inside-the-repo strip (a branch literally named `.crusher`) comes back with
+  # inside-the-repo strip (a branch literally named `.priest/crusher`) comes back with
   # the right clone. That is why this order needs no further special cases.
   stripped="$d"
-  case "$d" in */.crusher/*) stripped="${d%/.crusher/*}" ;; esac
+  case "$d" in */.priest/crusher/*) stripped="${d%/.priest/crusher/*}" ;; esac
 
   if [ "$stripped" != "$d" ] && resolve_via_git "$stripped"; then
     printf '%s' "$PRIEST_RUN_REPO_VALUE"
     return 0
   fi
 
-  # No `.crusher` component, or the stripped form is not in a clone. The path
+  # No `.priest/crusher` component, or the stripped form is not in a clone. The path
   # itself may still be one — this is the `--repo <a clone>` case.
   if resolve_via_git "$d"; then
     printf '%s' "$PRIEST_RUN_REPO_VALUE"
@@ -794,7 +834,7 @@ priest_setting() {
 # while the vendored copy is still being proven, and so a run that executed under
 # the sibling can still be read by pinning PRIEST_PLUGIN_ROOT at it.
 #
-# The wire format is NOT renamed with the plugin. `.crusher/` as the state
+# The wire format is NOT renamed with the plugin. `.priest/crusher/` as the state
 # directory, `skill:crusher-code-review` as the value of gates.code_review.tool,
 # and the `crusher-*` hook filenames are FROZEN IDENTIFIERS in STATE.json, not
 # names. Tidying them is a schema change wearing a rename's clothes, and it resets

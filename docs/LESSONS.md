@@ -115,7 +115,7 @@ wrong mechanism. The discipline that catches this is the one
 the claim, and if it does not reproduce, the claim does not ship.
 *Evidence: `tests/void-floor.test.sh`'s drift block shipped `LC_ALL=C` on `comm` with the comment "Measured: mutating one alias produced exactly that empty diagnostic". Both halves were false. The empty output came from the inspection command — the suite was piped through `grep -E 'FAIL drift|only in'`, which matches the two header lines and not the indented table rows under them. Re-running the mutation with and without `LC_ALL=C` gives identical, correct output. The flag was kept as collation hygiene and the comment rewritten to say so; the general trap is now a `PITFALLS.md` entry.*
 
-**TRIGGER — writing an `at` timestamp into `.crusher/<branch>/STATE.json` by hand**
+**TRIGGER — writing an `at` timestamp into `.priest/crusher/<branch>/STATE.json` by hand**
 Read it from `date -u` per write, or leave the field to the hook-stamped clock.
 Hand-written ISO strings drift, and they drift *forward* — a plausible-looking
 value that no longer measures anything. `lib/priest-lib.sh` already states the
@@ -193,7 +193,7 @@ feature depends on.
 - **A trigger that fires on everything is not a rule.** If you find yourself
   reading an entry on runs it does not apply to, narrow the trigger or drop it.
 - Re-run the harvest before adding by hand — the same scan that produced this
-  file is a `jq` pass over `.crusher/*/STATE.json` across clones, filtering
+  file is a `jq` pass over `.priest/crusher/*/STATE.json` across clones, filtering
   `history[]` on `result` ∈ fail/drift/reopened.
 - **Not every rule comes from a run.** Three of the sharpest entries here came
   from an ordinary session with no `STATE.json` at all, so a capture path wired

@@ -52,7 +52,7 @@ mkdir -p "$CLONE"; git -C "$CLONE" init -q
 git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
 echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 
-mk() { mkdir -p "$CLONE/.crusher/$1"; printf '%s' "$2" > "$CLONE/.crusher/$1/STATE.json"; }
+mk() { mkdir -p "$CLONE/.priest/crusher/$1"; printf '%s' "$2" > "$CLONE/.priest/crusher/$1/STATE.json"; }
 
 # --- a run with NOTHING measured: the R9 / R3 case ------------------------
 # Every metric null, no rounds, no passes, no assumptions. The report must say so

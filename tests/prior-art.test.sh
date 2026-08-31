@@ -13,7 +13,7 @@
 #   the extraction rate is published as TWO numbers (R39)
 #   a bare basename is ambiguous only when the repo holds several of that name
 #   ...and exact when it holds exactly one
-#   `.crusher-archived` is read — the plugin enumerator does not reach it
+#   `.priest/crusher-archived` is read — the plugin enumerator does not reach it
 #   a worktree copy and a clone copy of one run count once
 #   gates.code_review.deferred[] is read alongside followups[]
 #   read-only
@@ -75,7 +75,7 @@ runstate() {
 }
 
 # --- the four cases R2 fixes in advance -----------------------------------
-runstate ".crusher/fix/four" "fix/four" '[
+runstate ".priest/crusher/fix/four" "fix/four" '[
   {"source":"code-review","note":"see src/a/target.ts:42 — the guard is placed too early","at":"2026-01-01T00:00:00Z"},
   {"source":"gate-b","note":"target.ts:99 leaks a listener on the error path","at":"2026-01-02T00:00:00Z"},
   {"source":"code-review","note":"the retry helper does Redis I/O in off mode where the result never reaches anyone","at":"2026-01-03T00:00:00Z"},
@@ -129,13 +129,13 @@ printf 'x\n' > "$P2/src/a/target.ts"
 printf 'x\n' > "$P2/packages/x/src/a/target.ts"
 printf 'x\n' > "$P2/src/solo.ts"
 git -C "$P2" init -q -b main; git -C "$P2" add -A; git -C "$P2" commit -qm init
-mkdir -p "$P2/.crusher/fix/mirror"
+mkdir -p "$P2/.priest/crusher/fix/mirror"
 jq -n '{branch:"fix/mirror", phase:"done", title:"t", effort:{tier:"standard"},
         estimate:{}, actuals:{}, assumptions:[], requirements:[], followups:[
           {source:"code-review", note:"packages/x/src/a/target.ts:9 — hazard in the PACKAGE copy only", at:"2026-01-01T00:00:00Z"},
           {source:"gate-b",      note:"a/target.ts:3 — a partial path matching BOTH files",             at:"2026-01-02T00:00:00Z"},
           {source:"gate-a",      note:"src/solo.ts:1 — unique basename",                                at:"2026-01-03T00:00:00Z"}],
-        gates:{code_review:{deferred:[]}}}' > "$P2/.crusher/fix/mirror/STATE.json"
+        gates:{code_review:{deferred:[]}}}' > "$P2/.priest/crusher/fix/mirror/STATE.json"
 
 OUTM="$("$REPO/bin/priest-prior-art" --repo "$P2" --files src/a/target.ts 2>&1)"
 JM="$("$REPO/bin/priest-prior-art" --repo "$P2" --files src/a/target.ts --json 2>&1)"
@@ -170,7 +170,7 @@ fi
 
 # --- a bare basename with exactly ONE candidate is exact, not ambiguous ---
 # Without this the ambiguity rule could be "always hedge", which is not a measurement.
-runstate ".crusher/fix/uniq" "fix/uniq" '[
+runstate ".priest/crusher/fix/uniq" "fix/uniq" '[
   {"source":"code-review","note":"unique.ts:3 still swallows the error","at":"2026-01-05T00:00:00Z"}
 ]'
 OUTU="$("$REPO/bin/priest-prior-art" --repo "$C" --files src/unique.ts 2>&1)"
@@ -179,22 +179,22 @@ hasnt "[ambiguous]"     "$OUTU" "and is not hedged"
 has "still swallows"    "$OUTU" "and its note is shown"
 
 # --- deferred[] is read alongside followups[] -----------------------------
-runstate ".crusher/fix/deferred" "fix/deferred" '[]' '[
+runstate ".priest/crusher/fix/deferred" "fix/deferred" '[]' '[
   {"label":"required","note":"src/a/target.ts still needs the boundary check","location":"src/a/target.ts:11"}
 ]'
 OUTD="$("$REPO/bin/priest-prior-art" --repo "$C" --files src/a/target.ts 2>&1)"
 has "deferred"                      "$OUTD" "gates.code_review.deferred[] is read"
 has "still needs the boundary check" "$OUTD" "and a deferred finding is surfaced"
 
-# --- .crusher-archived is read: the enumerator does not reach it --------
+# --- .priest/crusher-archived is read: the enumerator does not reach it --------
 # Measured on a clone holding one archived run: the plugin enumerator
 # returned 0 of it. A reader trusting the enumerator alone loses every archived run's
 # parked notes — the population most likely to be old enough to matter.
-runstate ".crusher-archived/fix/old" "fix/old" '[
+runstate ".priest/crusher-archived/fix/old" "fix/old" '[
   {"source":"code-review","note":"src/a/target.ts:5 — archived run parked this one","at":"2025-12-01T00:00:00Z"}
 ]'
 OUTA="$("$REPO/bin/priest-prior-art" --repo "$C" --files src/a/target.ts 2>&1)"
-has "archived run parked this one" "$OUTA" "an .crusher-archived state file is read"
+has "archived run parked this one" "$OUTA" "an .priest/crusher-archived state file is read"
 
 # --- one run seen twice counts once --------------------------------------
 # A worktree copy and the clone copy of one run are the same notes twice; counting
@@ -204,21 +204,21 @@ has "archived run parked this one" "$OUTA" "an .crusher-archived state file is r
 BEFORE_N="$(jq -r '.repo_entries' <<<"$("$REPO/bin/priest-prior-art" --repo "$C" --files src/a/target.ts --json 2>&1)")"
 
 # (a) a worktree copy carrying a DIFFERENT note must be READ.
-mkdir -p "$C/.claude/worktrees/wt/.crusher/fix/wtrun"
+mkdir -p "$C/.claude/worktrees/wt/.priest/crusher/fix/wtrun"
 jq -n '{branch:"fix/wtrun", phase:"done", title:"t", effort:{tier:"standard"},
         estimate:{}, actuals:{}, assumptions:[], requirements:[],
         followups:[{source:"code-review",
                     note:"src/a/target.ts:77 — parked inside a worktree copy",
                     at:"2026-02-01T00:00:00Z"}],
         gates:{code_review:{deferred:[]}}}' \
-  > "$C/.claude/worktrees/wt/.crusher/fix/wtrun/STATE.json"
+  > "$C/.claude/worktrees/wt/.priest/crusher/fix/wtrun/STATE.json"
 OUTWT="$("$REPO/bin/priest-prior-art" --repo "$C" --files src/a/target.ts 2>&1)"
 has "parked inside a worktree copy" "$OUTWT" "a state file under .claude/worktrees is read"
 
 # (b) a BYTE-IDENTICAL copy of an existing run must add nothing. Path dedupe cannot
 # do this — two distinct files hold the same notes — so the key is the content.
-mkdir -p "$C/.claude/worktrees/wt2/.crusher/fix/four"
-cp "$C/.crusher/fix/four/STATE.json" "$C/.claude/worktrees/wt2/.crusher/fix/four/STATE.json"
+mkdir -p "$C/.claude/worktrees/wt2/.priest/crusher/fix/four"
+cp "$C/.priest/crusher/fix/four/STATE.json" "$C/.claude/worktrees/wt2/.priest/crusher/fix/four/STATE.json"
 JDUP="$("$REPO/bin/priest-prior-art" --repo "$C" --files src/a/target.ts --json 2>&1)"
 AFTER_N="$(jq -r '.repo_entries' <<<"$JDUP")"
 WT_N="$(jq -r '.repo_entries' <<<"$("$REPO/bin/priest-prior-art" --repo "$C" --files src/a/target.ts --json 2>&1)")"

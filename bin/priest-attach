@@ -100,18 +100,19 @@ read_one() {
   repo="$(jq -r '.repo // ""' "$rec")"
 
   # --- the run's own state, through the POINTER the record holds --------------
-  # Never a copy. `.crusher/STATE.json` belongs to the plugin and stays in the
-  # worktree; making crusher-plugin depend on priest is the design smell the
-  # invariants name outright, and a second copy of a run's state under .priest/
-  # would be that dependency wearing a cache's clothes.
+  # Never a copy. `.priest/crusher/STATE.json` belongs to the plugin and stays in the
+  # worktree. crusher ships inside priest, but a run invoked as plain /crusher
+  # has no .priest/ store to look in — a second copy of a run's state there
+  # would make the plugin depend on being DISPATCHED, which the invariants name
+  # outright, wearing a cache's clothes.
   statejson='null'
   if [ -n "$worktree" ]; then
     if [ ! -d "$worktree" ]; then
       statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "worktree is gone — pruned, or moved"}')"
     else
-      state="$worktree/.crusher/STATE.json"
+      state="$(priest_run_root "$worktree")/STATE.json"
       if [ ! -f "$state" ]; then
-        statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "no .crusher/STATE.json in the worktree"}')"
+        statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "no .priest/crusher/STATE.json in the worktree"}')"
       elif ! jq -e . "$state" >/dev/null 2>&1; then
         # A truncated STATE.json is a real corpus state, not a hypothetical.
         statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "STATE.json is not valid JSON — truncated or mid-write"}')"

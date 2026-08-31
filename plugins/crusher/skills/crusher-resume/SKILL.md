@@ -6,7 +6,7 @@ license: MIT
 
 # Crusher resume (run picker)
 
-`claude --resume` resumes a *conversation*, not an crusher *run*. An crusher run lives in its own git worktree keyed to a branch (`.crusher/<branch>/STATE.json` inside that worktree), and bare `/crusher` only sees the run on the branch you happen to be on. So when several runs are in flight across worktrees, there is no way to see them all and pick one.
+`claude --resume` resumes a *conversation*, not an crusher *run*. An crusher run lives in its own git worktree keyed to a branch (`.priest/crusher/<branch>/STATE.json` inside that worktree), and bare `/crusher` only sees the run on the branch you happen to be on. So when several runs are in flight across worktrees, there is no way to see them all and pick one.
 
 This skill is that picker: it enumerates every run on the clone, shows a clean table (state · title · effort · last activity), lets you choose one with an arrow-key prompt, positions the session into that run's worktree, and hands off to the normal `/crusher` resume — which continues the run from wherever it left off.
 
@@ -14,7 +14,7 @@ It runs the bundled `hooks/crusher-resume-list.sh` engine. **The engine is read-
 
 ## What it shows
 
-One row per run, found by scanning every `git worktree list` path (plus the main tree) for `.crusher/**/STATE.json`. A worktree with no STATE.json is never listed — a run is marked by its state file, not by a bare worktree. Each row shows:
+One row per run, found by scanning every `git worktree list` path (plus the main tree) for `.priest/crusher/**/STATE.json`. A worktree with no STATE.json is never listed — a run is marked by its state file, not by a bare worktree. Each row shows:
 
 - **State** — the run's `phase` (`execute`, `gate-b`, `done`, …). `●` = resumable (not yet done); `○` = done; `⚠` = the STATE.json could not be parsed (a truncated/interrupted write).
 - **Title** — the human run label.
@@ -70,10 +70,10 @@ Done and current runs appear for context but are **not** offered as resume targe
    - **`worktree_present == true`** → enter the run's worktree with the **`EnterWorktree`** tool, passing `path: "<worktree>"` (entering an existing worktree by path — sanctioned when project instructions direct it, which this skill does). If `EnterWorktree` is unavailable in this session, tell the user to `cd "<worktree>"` (or `git switch "<branch>"`) themselves, then continue.
    - **`worktree_present == false`** (orphan — the state survived in the main tree/residual location but the run's worktree was pruned) → this is a destructive-adjacent recovery, so **confirm with the user first**, then:
      1. Recreate the worktree from the surviving branch: `git worktree add ".claude/worktrees/<type>-<slug>" "<branch>"` (derive `<type>-<slug>` from the branch by replacing `/` with `-`). If the branch ref itself is gone, the run cannot be resumed — report that and stop.
-     2. **Relocate the run's state into the new worktree — this step is mandatory, or the resume finds nothing.** `.crusher/` is gitignored and per-worktree, so `git worktree add` gives the new worktree an *empty* `.crusher/`; the orphan's `STATE.json` still sits at the engine-reported `state_path` (its run dir is `dirname(state_path)`). Copy that whole run dir into the new worktree at `.crusher/<branch>/`, e.g. `mkdir -p "<newwt>/.crusher/$(dirname "<branch>")" && cp -R "<dirname of state_path>" "<newwt>/.crusher/<branch>"` (a plain `cp -R` of the run dir; a bare branch with no slash makes the `dirname` a no-op `.`). Verify `<newwt>/.crusher/<branch>/STATE.json` now exists.
-     3. `EnterWorktree` into the new worktree. The subsequent standard resume (step 5) then reads the relocated `.crusher/<branch>/STATE.json` for the now-current branch and continues.
+     2. **Relocate the run's state into the new worktree — this step is mandatory, or the resume finds nothing.** `.priest/crusher/` is gitignored and per-worktree, so `git worktree add` gives the new worktree an *empty* `.priest/crusher/`; the orphan's `STATE.json` still sits at the engine-reported `state_path` (its run dir is `dirname(state_path)`). Copy that whole run dir into the new worktree at `.priest/crusher/<branch>/`, e.g. `mkdir -p "<newwt>/.priest/crusher/$(dirname "<branch>")" && cp -R "<dirname of state_path>" "<newwt>/.priest/crusher/<branch>"` (a plain `cp -R` of the run dir; a bare branch with no slash makes the `dirname` a no-op `.`). Verify `<newwt>/.priest/crusher/<branch>/STATE.json` now exists.
+     3. `EnterWorktree` into the new worktree. The subsequent standard resume (step 5) then reads the relocated `.priest/crusher/<branch>/STATE.json` for the now-current branch and continues.
 
-5. **Resume the run.** Now that the session is in the correct worktree, hand off to the **standard `/crusher` resume**: invoke the `crusher` skill with no arguments. It reads `.crusher/<branch>/STATE.json` for the now-current branch and continues the pipeline from its recorded `phase` — this skill deliberately does NOT reimplement the resume state machine; it only discovers and positions.
+5. **Resume the run.** Now that the session is in the correct worktree, hand off to the **standard `/crusher` resume**: invoke the `crusher` skill with no arguments. It reads `.priest/crusher/<branch>/STATE.json` for the now-current branch and continues the pipeline from its recorded `phase` — this skill deliberately does NOT reimplement the resume state machine; it only discovers and positions.
 
 ## Rules
 

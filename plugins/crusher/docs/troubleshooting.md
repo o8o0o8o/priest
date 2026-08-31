@@ -63,18 +63,18 @@ The count is `max(iteration.fix, iteration.review)`, so **reopening review round
 
 **Meaning:** a hook failed closed because it couldn't verify state during an active run.
 
-**Fix:** install `jq`, or repair/remove `.crusher/<branch>/STATE.json` if no run is active.
+**Fix:** install `jq`, or repair/remove `.priest/crusher/<branch>/STATE.json` if no run is active.
 
 ## Other symptoms
 
-### `.crusher/` showing up in `git status` as untracked
+### `.priest/crusher/` showing up in `git status` as untracked
 
 **Meaning:** the exclude entry didn't land.
 
-**Fix:** append `.crusher/` to the worktree-correct exclude file:
+**Fix:** append `.priest/crusher/` to the worktree-correct exclude file:
 
 ```sh
-echo '.crusher/' >> "$(git rev-parse --git-common-dir)/info/exclude"
+echo '.priest/crusher/' >> "$(git rev-parse --git-common-dir)/info/exclude"
 ```
 
 The `--git-common-dir` form matters: in a worktree, `.git` is a file, so the bare `.git/info/exclude` path fails.

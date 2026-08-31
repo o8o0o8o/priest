@@ -141,11 +141,15 @@ check_run() {
   fi
 
   # Find STATE.json for this run
-  if [ -f ".crusher/$rid/STATE.json" ]; then
-    state_file=".crusher/$rid/STATE.json"
+  state_candidate="$(priest_state_path "." "$rid")"
+  if [ -f "$state_candidate" ]; then
+    state_file="$state_candidate"
   else
-    # Try other known paths
-    state_file=$(find . -path "*/.crusher/$rid/STATE.json" -type f 2>/dev/null | head -1)
+    # Try other known paths — the legacy root included, so a run that predates
+    # the move under .priest/crusher/ is still findable.
+    state_file=$(find . \( -path "*/$PRIEST_RUN_DIRNAME/$rid/STATE.json" \
+                        -o -path "*/$PRIEST_LEGACY_RUN_DIRNAME/$rid/STATE.json" \) \
+                        -type f 2>/dev/null | head -1)
   fi
 
   if [ -z "$state_file" ]; then

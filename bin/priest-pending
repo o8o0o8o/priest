@@ -106,7 +106,7 @@ SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" '
   "\($n) run(s) blocked on you:",
   (.[] | "  \(.run)  [\(.surface)]  \(.repo // "?")",
          "    \(.reason)",
-         "    worktree: \(.state_path | sub("/\\.crusher/.*$"; ""))",
+         "    worktree: \(.state_path | sub("/\\.priest/crusher/.*$"; ""))",
          "    detail:   priest-analyze --repo \(.repo // "<clone>") --run \(.run)")')"
 
 printf '%s\n' "$SUMMARY"

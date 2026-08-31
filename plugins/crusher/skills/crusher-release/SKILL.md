@@ -11,11 +11,11 @@ metadata:
 
 Turn work that is already committed into a release: a version bump, a changelog entry, one `chore(release): vX.Y.Z` commit, and one annotated tag. **Local only** — this skill never pushes and never publishes.
 
-> **Working directory.** When invoked inside an `/crusher` run, the run's plan, state, and history live under the gitignored `.crusher/<branch>/` root (`<branch>` = `git branch --show-current`). Read the paths the orchestrator hands you. **Never commit anything under `.crusher/`.**
+> **Working directory.** When invoked inside an `/crusher` run, the run's plan, state, and history live under the gitignored `.priest/crusher/<branch>/` root (`<branch>` = `git branch --show-current`). Read the paths the orchestrator hands you. **Never commit anything under `.priest/crusher/`.**
 
 > **Caller note (do not strip):** When invoked from an orchestration protocol (e.g. `/crusher` Phase 9), the release plan and the applied-release summary are **INPUT returned to the caller**, not an end-of-turn. Do not address the user, do not ask whether to proceed, and do not suggest next commands — the caller owns the `ask`-mode prompt (and decides whether one is warranted at all), the re-gate that precedes the commit, and the terminal state. A "Report before releasing" table, a "no-op" result, or a closing summary line is **formatting, not a stop**. When a human runs `/crusher-release` directly, the report is for them and the standalone flow below applies as written.
 
-> **Read-before-review contract.** If `.crusher/<branch>/` exists for the current branch, read it before proposing a bump, so the release you cut describes what the run actually did: **`CONTEXT.md`** (if present) for the run summary + Human choices, **`TRACE.md`** for prior passes on this branch, and **`PLAN.md`** for the Requirements + Acceptance Criteria that state what the change promises a user — those are the sentences a changelog entry is written from. **TRACE appends are suppressed under orchestration** — the `/crusher` caller writes the trace entry for Phase 9 itself (read, but do not append); when run standalone, append your own entry with the operation slug `release:standalone`.
+> **Read-before-review contract.** If `.priest/crusher/<branch>/` exists for the current branch, read it before proposing a bump, so the release you cut describes what the run actually did: **`CONTEXT.md`** (if present) for the run summary + Human choices, **`TRACE.md`** for prior passes on this branch, and **`PLAN.md`** for the Requirements + Acceptance Criteria that state what the change promises a user — those are the sentences a changelog entry is written from. **TRACE appends are suppressed under orchestration** — the `/crusher` caller writes the trace entry for Phase 9 itself (read, but do not append); when run standalone, append your own entry with the operation slug `release:standalone`.
 
 ## Scope (NON-NEGOTIABLE)
 
@@ -64,7 +64,7 @@ If you cannot tell which applies, assume **orchestration** and stop after 4.3: a
 - **Current version.** Read it from wherever the project keeps it — resolve in this order and stop at the first hit: the `release_command`'s own source if it names one, `.claude-plugin/plugin.json`, `package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION`, then the newest `## [X.Y.Z]` heading in `CHANGELOG.md`. Reading is always allowed; **editing** these is not (only the `release_command` writes them).
 - **Cross-check the tags.** `git tag --list 'v*' --sort=-v:refname | head -5`. A manifest version that is *behind* the newest tag means someone released without bumping, or bumped without tagging — report it rather than papering over it.
 - **What changed.** Take the range from the caller. Inside an `/crusher` run that is the run's landed work (`git log <base>..HEAD`, plus `git diff <base>`); standalone, default to `git log <newest-tag>..HEAD`. Pair it with the untracked set (`git status --porcelain --untracked-files=all | grep '^??'`) — a brand-new user-facing file is exactly the kind of change a changelog must mention and a plain diff hides.
-- If `.crusher/<branch>/PLAN.md` exists, read its `## Requirements` and `## Acceptance Criteria`: they state what the change **promises the user**, which is what a changelog entry describes.
+- If `.priest/crusher/<branch>/PLAN.md` exists, read its `## Requirements` and `## Acceptance Criteria`: they state what the change **promises the user**, which is what a changelog entry describes.
 
 ### 2. Derive the bump level — **derived-then-confirmed**, never silently applied
 
