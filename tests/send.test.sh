@@ -694,10 +694,12 @@ check "the target clone is byte-identical afterwards" "$after" "$before"
 # from being silently removed — the repo's own rule is that an invariant is
 # enforced by a test, not by a paragraph.
 #
-# Runs against a COPY of bin/lib/adapters so the real tree is never broken.
+# Runs against a COPY of bin/ and lib/ so the real tree is never broken. (It used
+# to copy adapters/ too; the layer was collapsed into lib/, so lib/ now carries
+# both priest-lib.sh and the jq modules the guard removes.)
 GUARD="$TMP/guard"
 mkdir -p "$GUARD"
-cp -R "$REPO/bin" "$REPO/lib" "$REPO/adapters" "$GUARD/" 2>/dev/null
+cp -R "$REPO/bin" "$REPO/lib" "$GUARD/" 2>/dev/null
 guard_send() { PRIEST_LOG="$LOG" "$GUARD/bin/priest-send" "$@" 2>&1; }
 
 # (a) intact — the guard passes and the envelope is built.
@@ -706,7 +708,7 @@ check "guard: an intact adapter builds envelopes" "$rc" "0"
 
 # (b) the module is gone. Absent, not "directory absent" — the message has to
 #     name the file, which is the whole complaint the directory-only guard drew.
-mv "$GUARD/adapters/crusher/observations.jq" "$GUARD/observations.jq.bak"
+mv "$GUARD/lib/observations.jq" "$GUARD/observations.jq.bak"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a missing module fails the send" "$rc" "1"
 case "$out" in
@@ -732,7 +734,7 @@ check "guard: and still carries the decisions" \
   "$(jq -s 'length' "$LOG")"
 
 # (d) the module is present but does not compile.
-printf 'def observations: [ ;\n' > "$GUARD/adapters/crusher/observations.jq"
+printf 'def observations: [ ;\n' > "$GUARD/lib/observations.jq"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a module that does not compile fails the send" "$rc" "1"
 case "$out" in
@@ -745,7 +747,7 @@ esac
 #     pass the probe and then die inside a per-run jq whose stderr is swallowed,
 #     dropping one envelope out of the payload with nothing said.
 grep -v '^def flags_raised:' "$GUARD/observations.jq.bak" \
-  | grep -v '^  if observations_evaluable then' > "$GUARD/adapters/crusher/observations.jq"
+  | grep -v '^  if observations_evaluable then' > "$GUARD/lib/observations.jq"
 out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
 check "guard: a module missing a required def fails the send" "$rc" "1"
 #     THE MESSAGE IS THE ASSERTION HERE, not the exit code. rc=1 also arrives
@@ -758,15 +760,17 @@ case "$out" in
   *) bad "guard: a missing def was not reported by the guard — got: ${out:-<nothing at all>}" ;;
 esac
 
-# (f) the adapter directory itself is gone.
-cp "$GUARD/observations.jq.bak" "$GUARD/adapters/crusher/observations.jq"
-mv "$GUARD/adapters/crusher" "$GUARD/crusher.bak"
-out="$(guard_send --repo "$CLONE" --run feat/full --dry-run)"; rc=$?
-check "guard: a missing adapter directory fails the send" "$rc" "1"
-case "$out" in
-  *"directory"*) ok "guard: and names the directory, not the file" ;;
-  *) bad "guard: the message did not distinguish a missing directory — got: $out" ;;
-esac
+# (f) THIS CASE IS GONE, and deliberately rather than by omission.
+# It used to move adapters/crusher out of the way and require the send to name a
+# missing DIRECTORY distinctly from a missing file — three exit codes, three
+# messages. Collapsing the adapter layer into lib/ removed the middle one: there is
+# no adapter directory to be absent, so `priest_jq_module` returns 2 (no module) or
+# 3 (does not load) and nothing else. Cases (a)-(e) above cover both survivors.
+#
+# Retiring it is the honest move. A case that moved lib/ aside would be testing
+# "is the checkout complete", which is not a claim this command makes and would
+# fail for reasons that have nothing to do with the guard.
+cp "$GUARD/observations.jq.bak" "$GUARD/lib/observations.jq"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

@@ -31,7 +31,7 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-ADAPTER="$REPO/adapters/crusher"
+ADAPTER="$REPO/lib"
 pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
@@ -488,14 +488,14 @@ JSON
   # A missing detector module must be a NAMED failure, never an empty feed. An
   # absent module that silently produced `findings: []` is indistinguishable from a
   # run whose detectors had nothing to read.
-  FAKE="$TMP/fakeadapters/crusher"; mkdir -p "$FAKE"
-  cp "$REPO/adapters/crusher/classify.jq" "$FAKE/" 2>/dev/null || true
-  cp "$REPO/adapters/crusher/observations.jq" "$FAKE/" 2>/dev/null || true
-  out="$(PRIEST_ADAPTER_DIR="$FAKE" bash "$REPO/bin/priest-send" --log "$TMP/nolog.jsonl" \
-           --repo "$CLONE" --run fix/sendable --dry-run 2>&1)"; rc=$?
-  case "$out$rc" in
-    *findings.jq*|*"issue feed"*) ok "an absent findings.jq is a named failure, not an empty feed" ;;
-    *) printf 'skip adapter dir is not overridable by env; absence case not exercised\n' ;;
+  # There is no env override for the module directory — there never was; this case
+  # always printed `skip`. tests/send.test.sh (a)-(e) exercise the real absence
+  # path against a COPIED tree, which is the only way to remove a module without
+  # editing a tracked file. Asserting the guard's own message here instead, so the
+  # claim this block makes is one it can actually check.
+  case "$(grep -c 'lib/findings.jq is missing' "$REPO/bin/priest-report")" in
+    0) bad "priest-report has no named failure for an absent findings.jq" ;;
+    *) ok "an absent findings.jq is a named failure, not an empty feed" ;;
   esac
 fi
 

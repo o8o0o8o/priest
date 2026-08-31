@@ -36,7 +36,6 @@ REPO_DIR=""; RUN=""; JSON=0
 # Through the settings chain, like priest-decide and priest-send. This was a
 # hardcoded path that ignored `log` entirely — see the note in bin/priest-shadow.
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
-ADAPTER="$(priest_setting adapter crusher)"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -64,10 +63,9 @@ priest_require jq
 # string from the array removes the second copy rather than re-syncing it.
 ADAPTER_DEFS=(gb_all gb_readable gb_broken gb_si_readable gb_si_unreadable
               cr_all cr_reopened cr_unreadable observations)
-ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" observations "${ADAPTER_DEFS[@]}")" || case $? in
-  1) priest_die "no adapter '$ADAPTER' — the directory adapters/$ADAPTER/ is missing (is this a complete checkout?)" ;;
-  2) priest_die "adapters/$ADAPTER/observations.jq is missing — this report cannot be assembled without it" ;;
-  3) priest_die "adapters/$ADAPTER/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L adapters/$ADAPTER/ 'include \"observations\"; [ $(IFS=,; printf '%s' "${ADAPTER_DEFS[*]}") ] | empty'" ;;
+ADAPTER_DIR="$(priest_jq_module observations "${ADAPTER_DEFS[@]}")" || case $? in
+  2) priest_die "lib/observations.jq is missing — this report cannot be assembled without it" ;;
+  3) priest_die "lib/observations.jq does not load, or is missing a definition this report calls — run: jq -n -L lib/ 'include \"observations\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
 esac
 
 RUNS="$(priest_enumerate_runs "$REPO_DIR")"
@@ -129,7 +127,7 @@ report() {
     # adapter, not from here: priest-send counts the same clauses as the run
     # envelope's `flags_raised`, and a count that disagreed with this list would
     # make the dashboard false-quiet reading false. See the header of
-    # adapters/crusher/observations.jq.
+    # lib/observations.jq.
     jq -c -L "$ADAPTER_DIR" --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
           --argjson caps "$CAPS_JSON" \
           --arg clone "$CLONE_ID" 'include "observations";

@@ -13,12 +13,29 @@ when the run is done.
 You are the dispatcher. You are **not** re-implementing the workflow — you drive
 it and answer for a human at its gates.
 
-Behaviour is governed by [`docs/RULES.md`](../../docs/RULES.md) — R1–R26. Six
-matter most here: **R14** the reviewer gets the ask verbatim, **R15** it never sees
-the conversation, **R7** report measurements not verdicts, **R24** never weaken a
-finding because someone pushed back without new evidence, **R25** quote the
-invariant or do not raise the design finding, **R26** a repo with no written
+Behaviour is governed by [`docs/RULES.md`](../../docs/RULES.md) — R1–R28 and
+R41+. Six matter most here: **R14** the reviewer gets the ask verbatim, **R15** it
+never sees the conversation, **R7** report measurements not verdicts, **R24** never
+weaken a finding because someone pushed back without new evidence, **R25** quote
+the invariant or do not raise the design finding, **R26** a repo with no written
 invariants is `not-assessable` and that changes no routing.
+
+**Direction, and what it does not yet change.**
+[`docs/VISION.md`](../../docs/VISION.md) states where `priest` is going: it **owns
+the task** rather than only standing at gates (V1), it carries forward what earlier
+runs recorded (V4), it dispatches more than one scenario (V3), and `ripper` grows
+an architect role (V6). Every one of those is `decided, unbuilt`.
+
+**This protocol is what runs today, and none of them is in it.** That is
+deliberate, not a lag: a protocol that described an unbuilt capability would have
+you looking for a step that does not exist, and the first thing you would find is
+that the wiring is missing — at which point the accurate parts of this document
+stop being trusted too. Where a phase below is the place a vision item will land,
+it says so and says what the item waits on. Nothing else changes.
+
+The one thing to carry into every phase: **V1 does not license intervening in a
+run.** `GOALS.md` L9 still holds in full, and the third mode has a price
+(**R55**) nothing has paid yet.
 
 ## Non-negotiables
 
@@ -45,10 +62,10 @@ Break any of these and the run is invalid, no matter how well it went.
 
 ## Phase 0 — Pre-flight checks
 
-**Every relative path in this document — `adapters/`, `lib/`, `bin/`, `docs/` — is
+**Every relative path in this document — `lib/`, `bin/`, `docs/` — is
 relative to the priest *install root*, never to this skill's own directory.** The
 skill directory holds `SKILL.md` and nothing else; it is a symlink into
-`<root>/skills/priest`, which is why looking beside this file finds no `adapters/`
+`<root>/skills/priest`, which is why looking beside this file finds no `lib/`
 and no `bin/`. Resolve the root once, first:
 
 ```bash
@@ -60,16 +77,12 @@ and stepping up one level *is* the root. If `command -v priest-shadow` finds
 nothing, priest's commands are genuinely not on `PATH` — that, and only that, is an
 install blocker.
 
-**Do not resolve an adapter here.** `priest` still knows nothing about any specific
-plugin, but nothing in this phase needs to: every command that reads plugin-shaped
-state resolves the adapter itself, from the `adapter` setting through the one chain
-[`docs/SETTINGS.md`](../../docs/SETTINGS.md) documents. A step here would be a
-second copy of that lookup, and the copy could only ever be the weaker one —
-`priest_adapter_module` tells a missing directory from a missing module from a
-module that loads without an export its caller references, and dies naming which.
-It also invented a failure the workflow does not have: a run refused for a layout
-that was never wrong. Read `adapters/<name>/ADAPTER.md` for the five obligations
-when you are *writing* an adapter; starting a run does not require it.
+**There is no adapter to resolve, and there used to be a paragraph here explaining
+why this phase did not resolve one.** The `adapters/<name>/` layer was collapsed
+into `lib/`, so the plugin-shaped jq modules sit at a fixed path and
+`priest_jq_module` resolves them with no setting and no lookup. The five things
+`priest` needs from the workflow are `docs/CONTRACT.md` §6; reading them is not a
+precondition for starting a run.
 
 Then four checks, once, before starting:
 
@@ -77,7 +90,7 @@ Then four checks, once, before starting:
 priest-pending --repo <clone>             # is anything already blocked on the user?
 priest-check-version                      # is a newer priest release out?
 priest-update --auto --repo <clone>       # …and what the user standing-answered about it
-priest-contract-drift --loaded "<dir>"    # is the adapter's contract still accurate?
+priest-contract-drift --loaded "<dir>"    # is the workflow's contract still accurate?
 ```
 
 **A pin-only drift is a one-command fix — do not carry it into the run as a
@@ -337,6 +350,15 @@ is not a place to pre-authorise a decision whose subject does not exist yet:
 - **A destructive-op confirmation**, and any `escalate` or plan-gate escalation.
   All of them depend on state the run has not reached.
 
+**Where the scenario ask will go, when there is one (V3, `decided, unbuilt`).**
+This prompt is its place: a scenario — code-review-only, docs, refactor — is an
+*input*, so it has all of its inputs before the run exists, which is exactly this
+prompt's admission test. **R53** fixes the half that matters: the human names the
+route. Do **not** infer one today, and do not offer one — there is no route to
+dispatch, `priest-dispatch --open` takes task text and nothing else, and a
+scenario `priest` chose for itself would be `priest` deciding the scope of the
+work and then measuring the outcome of a scope it picked.
+
 A run that answered every item in this prompt still stops at every one of these.
 Consolidating the answerable asks is only defensible because the unanswerable ones
 did not move.
@@ -461,7 +483,7 @@ criterion, which would then be met by arithmetic rather than by judgment.
 
 ## Phase 1 — Hand the task over
 
-Invoke the adapter's workflow with the task, verbatim. For `crusher`: invoke the
+Invoke the workflow with the task, verbatim. For `crusher`: invoke the
 `crusher` skill with the user's task description, **synchronously** (do not use
 `run_in_background` or any async flag — the skill must return its output so you
 can proceed to Phase 2 immediately after).
@@ -470,6 +492,31 @@ Do not pre-plan the task yourself, do not rewrite the description, and do not
 pass hints about what you think the plan should be. The workflow's own Phase 1 is
 the contract — corrupting its input to make your later judging easier defeats the
 point of a second opinion.
+
+**This is where V4 will land, and it is not landed.**
+[`docs/VISION.md`](../../docs/VISION.md) V4 decides that `priest` *should* hand a
+run what earlier runs recorded, and **R52** prices it: a plan whose input `priest`
+seeded is a plan `priest` may not judge — it escalates at 2e instead. That is the
+one-way-tightening shape **R27** and the confidence rule already use, so it is safe
+under miscalibration.
+
+Three reasons nothing changes here yet:
+
+1. **The delivery route is not built.** Nothing in this protocol reads the findings
+   store, and **R45** — still the enforced behaviour — routes recorded context
+   through the plugin's own Phase 1 or through the human instead. A guard holds
+   that, and it stays passing until the route is chosen deliberately.
+2. **The corpus cannot fill the channel.** `priest-ledger --health` reports how
+   many entries are servable and the answer is a small fraction, because `kind` is
+   unassigned on nearly all of them.
+3. **The prohibition above survives V4 untouched.** V4 is about the *corpus* —
+   what a run recorded, with its provenance. The sentence above is about *your
+   judgment*, and no version of V4 licenses passing your own view of what the plan
+   should be. When V4 lands, this paragraph narrows; it does not go away.
+
+So today: hand over the task text. If you have context worth a run's attention,
+it reaches the run the way **R45** says — through the user, who chooses to include
+it.
 
 **One thing you must not silence:** the workflow's own clarifying questions go to
 the **user**, not to you. They are surfaced in this session; let them be answered
@@ -485,7 +532,7 @@ This is the loop. After every point where the workflow stops:
 
 ### 2a. Read structured state, never prose
 
-Read the adapter's state file. Route on its fields — `expected_next_action`, the
+Read the workflow's state file. Route on its fields — `expected_next_action`, the
 gate flags, the iteration counters, the decision ledger. **Never** infer why a run
 stopped from the transcript, a status message, or a summary you just read. Prose is
 for the escalation payload; fields are for the routing.
@@ -496,7 +543,7 @@ Run the adapter's classifier over the state:
 
 ```bash
 jq --argjson cap <tier-cap> --argjson age_sec <state-file-age> \
-   --argjson stale_sec 600 -f adapters/<name>/classify.jq <state-file>
+   --argjson stale_sec 600 -f lib/classify.jq <state-file>
 ```
 
 `bin/priest-shadow --repo <clone> --dry-run --json` does the whole thing —
@@ -535,6 +582,20 @@ cannot count:**
 **Before acting on any park class, read the loop-budget reason field.** A run a
 human already granted a bounded continuation on is not a run to park on the next
 pass.
+
+**Those caps are constants in this document, not settings** — and knowing which is
+which matters when someone asks to change one. They are counted across a whole run,
+which is why the classifier cannot hold them: it emits the class default and says
+so. Nothing in `priest-config` reads them. The plugin's own fix-loop cap is the
+same shape from the other side — a constant in its loop-budget library, per effort
+tier, with no key behind it either.
+
+Neither absence is a commitment; both are simply unparameterised, which
+[`docs/SETTINGS.md`](../../docs/SETTINGS.md) now separates from the absences that
+*are* commitments (the merge gate, the clarify bucket, an unresolved inconclusive
+AC, a destructive-op confirmation, `ripper`'s split gate). If you are asked to make
+a cap configurable, that is a real candidate; if you are asked to make a gate
+configurable, it is not.
 
 **The push prompt is a `policy` surface, and the common one.** `priest-policy get
 push --repo <clone>` returns one of:
@@ -581,7 +642,7 @@ formality — it is the difference between a dispatcher and a pass-through.
 | `plan-approval` | trips no exception clause. Yours to judge. Continue below. |
 | `plan-approval-exception` | **escalate.** Do not spawn a judge, do not resume. |
 
-The clauses live in the adapter (`adapters/crusher/classify.jq`), each reading a
+The clauses live in the adapter (`lib/classify.jq`), each reading a
 value **the run wrote** — a declared risk disclaimer, a risk score at or over the
 run's own merge-gate threshold, the heaviest tier. Never a confidence number and
 never the judge's own verdict: DESIGN §101 forbids the first from promoting an
@@ -645,7 +706,7 @@ design check at the bottom of this section is.
 as a preference:
 
 ```
-1. classify   →  adapters/crusher/classify.jq, giving `surface` + evidence
+1. classify   →  lib/classify.jq, giving `surface` + evidence
 2. LOG        →  bin/priest-decide  (2f) — before the judge, before the resume,
                  before the escalation message is written
 3. only then  →  judge (plan-approval)  |  escalate (plan-approval-exception)
@@ -1338,7 +1399,7 @@ rather than `always` would also be wrong to assume:
 
 Two per-run fields in that payload are **derived rather than read**, which is worth
 knowing when you read one back off the dashboard. `flags_raised` counts the abnormality
-clauses that fired — `adapters/crusher/observations.jq`, the same set `priest-analyze`
+clauses that fired — `lib/observations.jq`, the same set `priest-analyze`
 prints — and is **null rather than 0** when no clause could fire, because detectors that
 never had inputs found nothing in a different sense than detectors that looked.
 `plugin_version` / `plugin_commit` fall back to the run's own decision rows, since state
@@ -1387,7 +1448,7 @@ Nothing else. Do not re-summarise the run.
 - the classifier returned `unclassified` — a surface you cannot name is a surface
   you must not answer
 - a cap ran out
-- the adapter's contract has drifted
+- the workflow's contract has drifted
 
 In every case: say which one, show the evidence, and give the user the concrete
 options. Do not keep going to avoid interrupting them.

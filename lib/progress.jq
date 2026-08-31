@@ -7,7 +7,7 @@
 # rather than a score: every field below is a position or a count, and nothing
 # here ranks a run against another one.
 #
-# WHY IN adapters/ AND NOT lib/. Every fact it needs is crusher-shaped — the
+# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every fact it needs is crusher-shaped — the
 # phase ladder and its ORDER, `gates.code_review.rounds`, `gates.gate_b.passes`,
 # `gates.loop_budget.acked_through`, `effort.tier`, and the run-clock sidecar's
 # field names. That is plugin knowledge, and CLAUDE.md names putting it in `lib/`

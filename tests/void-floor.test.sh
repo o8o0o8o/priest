@@ -39,8 +39,8 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 VF="$REPO/bin/priest-void-floor"
-MOD="$REPO/adapters/crusher/void-floor.jq"
-CLASSIFY="$REPO/adapters/crusher/classify.jq"
+MOD="$REPO/lib/void-floor.jq"
+CLASSIFY="$REPO/lib/classify.jq"
 pass=0; fail=0
 
 ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
@@ -55,7 +55,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 read_one() { # <state-file> -> the run-level read, compact
-  jq -c -L "$REPO/adapters/crusher" 'include "void-floor"; void_floor_measurable' "$1"
+  jq -c -L "$REPO/lib" 'include "void-floor"; void_floor_measurable' "$1"
 }
 
 # A state file carrying one define-disclaimer entry of a given shape.
@@ -72,7 +72,7 @@ entry_state() { # <path> <branch> <json-entry>
 # is the "stale dashboard read as a current one" failure this repo refuses to fail
 # open on. The names below are the ones the command actually calls.
 # ==========================================================================
-if jq -n -L "$REPO/adapters/crusher" \
+if jq -n -L "$REPO/lib" \
      'include "void-floor"; [ canonical_dimensions, dimension_canonical("x"), void_floor_measurable ] | empty' \
      >/dev/null 2>&1; then
   ok "the module loads and every def the command references resolves"
@@ -186,7 +186,7 @@ else bad "an unreadable string suppressed a POSITIVE — nothing may talk a name
 
 # The residue is the exact string USE-CASES §5.2 calls out. A substring map would
 # match it as `reversibility`; the alias table must not.
-if [ "$(jq -n -L "$REPO/adapters/crusher" 'include "void-floor"; dimension_canonical("reversibility-residue(additive column)")' -r)" = "unknown" ]; then
+if [ "$(jq -n -L "$REPO/lib" 'include "void-floor"; dimension_canonical("reversibility-residue(additive column)")' -r)" = "unknown" ]; then
   ok "the residue string misses the table rather than matching 'reversibility' (§5.2)"
 else bad "the residue string resolved to a dimension — this is a substring map, not an alias table"; fi
 
@@ -426,7 +426,7 @@ NORM_DRIFT=0
 for s in "Test coverage" "TEST-COVERAGE" "test coverage of touched code" \
          "reversibility(data)" "reversibility-residue(additive column)" \
          "  external integration  " "difficulty/breadth" "not a dimension at all"; do
-  a="$(jq -n -r -L "$REPO/adapters/crusher" 'include "void-floor"; dimension_canonical($s)' --arg s "$s" 2>/dev/null)"
+  a="$(jq -n -r -L "$REPO/lib" 'include "void-floor"; dimension_canonical($s)' --arg s "$s" 2>/dev/null)"
   b="$(jq -n -r --arg s "$s" "$(sed -n '/^def canonical_dimensions:/,/^  | canonical_dimensions\[\$key\] \/\/ "unknown";/p' "$CLASSIFY") dimension_canonical(\$s)" 2>/dev/null)"
   if [ -z "$a" ] || [ -z "$b" ]; then
     bad "drift: could not evaluate the normaliser on both sides for '$s'"; NORM_DRIFT=1; continue

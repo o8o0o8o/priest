@@ -10,7 +10,7 @@
 # drifting copy of `gb_readable` produced a dead detector; this is that lesson
 # applied before the second copy exists rather than after.
 #
-# WHY IN adapters/ AND NOT lib/. Every clause below reads plugin-shaped state —
+# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every clause below reads plugin-shaped state —
 # `gates.code_review.rounds`, `gates.gate_b.passes`, `estimate.tokens_output`.
 # That is crusher knowledge, and CLAUDE.md names putting it in `lib/` or `bin/`
 # as the design smell to watch for. Another adapter answers the same question

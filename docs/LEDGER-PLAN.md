@@ -5,6 +5,21 @@ High-level steps only. **Why** each one exists is in
 [`LEDGER-SPEC.md`](LEDGER-SPEC.md). This file is the order and the exit criteria,
 nothing else.
 
+**This plan is now on [`VISION.md`](VISION.md)'s critical path, which it was not
+before.** V4 — `priest` carries forward what earlier runs recorded — reads through
+this ledger's serve path, so Step 6's blocker is V4's blocker: the servable
+fraction is small because `kind` is unassigned on nearly every entry, and
+`bin/priest-ledger --health` prints the current figure rather than this paragraph
+quoting one.
+
+Nothing about that changes the plan's own discipline, and it is worth saying
+because a doc suddenly on the critical path is exactly where the pressure lands:
+**manufacturing rows to clear Step 6 or Step 7 would corrupt the one corpus that
+measures whether serving works at all.** V4 waits on distillation, and
+distillation waits on judged entries. **R52** settles only the *design* of the
+handover — that seeding a plan spends the right to judge it — and settles nothing
+about when the channel has something to carry.
+
 Read the two rules that set the order before the steps:
 
 - **The taxonomy is frozen before anything is collected.** A category added after
@@ -18,7 +33,7 @@ Read the two rules that set the order before the steps:
 | # | Step | Blocked on | Exit criterion |
 |---|---|---|---|
 | **0** | **Freeze the corpus** | — | ✅ **done** — 60 runs, sha256-verified, outside every repo |
-| **1** | **Freeze the taxonomy and routing table** | 0 | ✅ **done, shipped in v0.7.0** — `adapters/crusher/consume-at.json` + `tests/ledger-taxonomy.test.sh`, 7 kinds, near-miss per kind, mutation-verified 7/7 by three independent parties |
+| **1** | **Freeze the taxonomy and routing table** | 0 | ✅ **done, shipped in v0.7.0** — `lib/consume-at.json` + `tests/ledger-taxonomy.test.sh`, 7 kinds, near-miss per kind, mutation-verified 7/7 by three independent parties |
 | **2** | Backfill from the frozen corpus | 1 | `entries.jsonl` + `raw.jsonl` built from 423 findings; funnel counts published |
 | **3** | Health readings | 2 | ✅ **done** — `--health` reports anchor resolution, collisions, age; baseline recorded below |
 | **4** | Serving + feedback in one step | 1, 2, 3 | ✅ **done** (see below; the *tagged* half awaits distillation) — a serving prints ≤3 tagged, scoped entries and the withheld count; every serving is recordable as acted / not-useful / already-fixed. **Caller supplies the file list** — see spec §4.3 |
@@ -43,7 +58,7 @@ repos rather than 13 — a path-stripping rule that handled `.crusher/` and not
 
 **Done. Shipped in `v0.7.0` (`4f76270`), dispatched through `/priest`.**
 
-`adapters/crusher/consume-at.json` holds the seven kinds, their `consume_at` phase
+`lib/consume-at.json` holds the seven kinds, their `consume_at` phase
 sets, `table_version: 1`, and a declared `phase_vocabulary`.
 `tests/ledger-taxonomy.test.sh` asserts it in both directions — 22 assertions.
 

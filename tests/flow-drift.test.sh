@@ -22,7 +22,7 @@ set -uo pipefail
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 DOC="$REPO/docs/FLOW.md"
-CLS="$REPO/adapters/crusher/classify.jq"
+CLS="$REPO/lib/classify.jq"
 SCHEMA="$REPO/lib/schema/decisions.schema.json"
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -85,7 +85,7 @@ fi
 
 # --- check 1: the doc's table equals the classifier's routes --------------
 if diff -u "$TMP/cls.routes" "$TMP/doc.routes" > "$TMP/routes.diff"; then
-  ok "docs/FLOW.md surface → route table matches adapters/crusher/classify.jq"
+  ok "docs/FLOW.md surface → route table matches lib/classify.jq"
 else
   bad "surface → route table has drifted from the classifier:"
   sed 's/^/       /' "$TMP/routes.diff"

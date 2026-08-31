@@ -21,7 +21,6 @@
 #   priest-progress --repo <clone>     clone to read; repeatable; defaults to $PWD
 #   priest-progress --line             one line per run, for a loop to print
 #   priest-progress --json             the rows, machine-readable
-#   priest-progress --adapter <name>   which adapters/<name>/progress.jq to render with
 #   priest-progress --stale-sec <n>    how far the run clock may lag the state file
 #                                      before it stops being believed
 #
@@ -65,7 +64,6 @@ priest_trap_errors "$@"
 
 priest_require jq
 
-ADAPTER="$(priest_setting adapter crusher)"
 STALE_SEC="$(priest_setting crash_stale_sec 600)"
 MODE=block
 TARGETS=()
@@ -74,7 +72,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --line|--tick) MODE=line ;;
     --json)        MODE=json ;;
-    --adapter)   shift; ADAPTER="${1:-}"; [ -n "$ADAPTER" ] || priest_die "--adapter needs a name" ;;
     --stale-sec) shift; STALE_SEC="${1:-}"
                  case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
     --repo)      shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
@@ -90,15 +87,16 @@ while [ $# -gt 0 ]; do
 done
 [ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
 
-# The adapter owns every crusher-shaped fact below this line: the phase ladder and
-# its order, the gate paths, the run-clock field names. Nothing in this file knows
-# any of them, which is what makes `--adapter` a real seam rather than a parameter
-# nobody can use.
+# lib/progress.jq owns every crusher-shaped fact below this line: the phase ladder
+# and its order, the gate paths, the run-clock field names. Nothing in THIS file
+# knows any of them, and that separation is still worth keeping now that the
+# adapter layer is gone — it is what makes the driver testable against a module
+# rather than against a plugin. `tests/plugin-knowledge.test.sh` is what holds it;
+# the swappable `--adapter` seam that used to hold it was removed with the layer.
 ADAPTER_DEFS=(progress_row progress_ladder progress_evaluable progress_clock_file)
-ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" progress "${ADAPTER_DEFS[@]}")" || case $? in
-  1) priest_die "no adapter '$ADAPTER' — expected adapters/$ADAPTER/" ;;
-  2) priest_die "adapters/$ADAPTER/progress.jq is missing — this adapter cannot render progress" ;;
-  3) priest_die "adapters/$ADAPTER/progress.jq does not load, or is missing a definition this command calls — run: jq -n -L adapters/$ADAPTER/ 'include \"progress\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+ADAPTER_DIR="$(priest_jq_module progress "${ADAPTER_DEFS[@]}")" || case $? in
+  2) priest_die "lib/progress.jq is missing — progress cannot be rendered without it" ;;
+  3) priest_die "lib/progress.jq does not load, or is missing a definition this command calls — run: jq -n -L lib/ 'include \"progress\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
 esac
 
 # `null`, never 0, when neither stat form answers. 0 is epoch 1970, which is a

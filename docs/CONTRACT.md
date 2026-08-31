@@ -2,6 +2,14 @@
 
 Everything `priest` is allowed to read from, and write to, a run. **This is the load-bearing document.** If a field is not listed here, do not depend on it.
 
+**Adapter-scoped, and that is about to matter more.** Every field here is a
+`crusher` field and none of it is `priest` core — the document sits under `docs/`
+because it is long and cross-referenced, not because it is plugin-neutral.
+[`VISION.md`](VISION.md) V3 adds more scenarios and V3a makes the adapter
+interface real, so the rule to hold onto is: **a second adapter gets its own
+contract document, and nothing from this one is promoted to core on the way.** A
+field two plugins happen to share is still two adapters' fields.
+
 Sibling repo: `../<sibling>` (branch `main`).
 
 **Derived from — pinned:**
@@ -189,7 +197,7 @@ latest verdict per ac == "inconclusive"  AND  its requirement is not "dropped"
 
 Corroborating (never a substitute): the gate the AC is bound to stays `false` while it is unresolved — `gates.self_verify.passed` cannot be `true` with a non-`pass` self-verify AC, and `gates.gate_a.passed` stays `false` until the floor resolves it (`phase-3-gates.md:52,76`). There is no "deferred-but-passing" state.
 
-**This entry exists because getting it wrong is silent.** The first implementation of the classifier (then at `lib/classify.jq`; now per-adapter at `adapters/crusher/classify.jq`) read `checks[].result == "inconclusive"` — a value the plugin never writes there — so the hard stop had no working detector. It failed *closed*, escalating as `unclassified`, so no invariant broke; but the class never reached the log, which puts a hole in the very per-class agreement rate that gates promotion. `bin/priest-contract-drift` now pins the real mechanism.
+**This entry exists because getting it wrong is silent.** The first implementation of the classifier (then at `lib/classify.jq`; now per-adapter at `lib/classify.jq`) read `checks[].result == "inconclusive"` — a value the plugin never writes there — so the hard stop had no working detector. It failed *closed*, escalating as `unclassified`, so no invariant broke; but the class never reached the log, which puts a hole in the very per-class agreement rate that gates promotion. `bin/priest-contract-drift` now pins the real mechanism.
 
 ### `requirements[]` — the requirement ledger
 
@@ -389,3 +397,61 @@ These are hooks in the plugin, and a hook returning `deny` blocks the tool **eve
 - `block-ai-attribution.sh` — no AI-attribution trailers in commits.
 
 `priest` must not disable, bypass, or work around any of them. If a hook blocks it, the hook is right.
+
+---
+
+## 6. How `priest` drives this plugin
+
+Five things `priest` needs from a gated workflow. They lived in
+`adapters/crusher/ADAPTER.md` until that layer was collapsed into `lib/` — the layer
+went, the obligations did not ([`VISION.md`](VISION.md) V3a) — and they are here now
+because this is the document that owns the interface.
+
+| # | What `priest` needs | This plugin's answer |
+|---|---|---|
+| 1 | **Invoke** — how to start the workflow | invoke the `crusher` skill with the task description |
+| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/crusher-resume-list.sh --json` |
+| 3 | **Detect a yield** — how to tell it stopped, and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `awaiting-agent` \| `null`. See §1 for what separates `awaiting-agent` from `auto-continue` |
+| 4 | **Classify** — map a stop to a surface class and a route | `lib/classify.jq` |
+| 5 | **Record** — where a decision made in a human's place is surfaced back | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |
+
+**Rows 1 and 2 are not read from anywhere — they are prose here, as they were prose
+before.** Collapsing the adapter layer neither created that problem nor fixed it; it
+removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the hook
+script named in row 2, sixteen commands spell the row-2 path out as a literal,
+and `tests/plugin-knowledge.test.sh` holds that set as a ratchet so it cannot grow
+without someone declaring it.
+
+### The required export set for `lib/observations.jq`
+
+`priest-analyze` and `priest-send` each run `jq -L lib/ 'include "observations";'`,
+which is a **compile** step — a missing or broken module fails before any state is
+read. Both resolve it through `priest_jq_module`, which checks the file and that
+the module loads and exports what the caller *references*, then dies naming which.
+
+| export | called by |
+|---|---|
+| `gb_all`, `gb_readable`, `gb_broken` | `priest-analyze` — the Gate-B panel and its two `not_checked` lines |
+| `gb_si_readable`, `gb_si_unreadable` | `priest-analyze` — whether the self-inflicted detector could run |
+| `cr_all`, `cr_reopened`, `cr_unreadable` | `priest-analyze` — the Phase-4 round family |
+| `observations` | `priest-analyze` — the rendered findings |
+| `flags_raised` | `priest-send` — the envelope's count |
+| `observations_evaluable` | not called directly; `flags_raised` resolves its body |
+
+The check **references** these names rather than merely loading the module, and
+that is the load-bearing detail: jq resolves a name only at a call site, so
+wrapping the list in an uninvoked `def` compiles clean against a module missing
+every one of them. Without the reference the guard was inert, and proved it by
+passing a module with `flags_raised` deleted.
+
+Each family comes in a readable/unreadable pair on purpose. "Recorded nothing" and
+"recorded something this cannot read" are different facts about the plugin, and a
+detector that silently skips the second reports a clean bill it never earned
+(**R11**). Gate B got its pair after a real run wrote an off-contract shape; the
+round family got its own after the convergence clause was found firing on entries
+that never recorded a `reopened` at all.
+
+The check is not decoration: with only a directory check, an absent module made
+`priest-send` exit 1 printing nothing at all and `priest-analyze` exit 0 printing
+`[]` for a clone holding thirteen real runs — an analysis of nothing, shaped
+exactly like an analysis of a clean slate.

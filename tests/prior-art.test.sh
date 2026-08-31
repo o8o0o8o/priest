@@ -279,11 +279,18 @@ if grep -qF 'priest-prior-art' "$REPO/skills/priest/SKILL.md"; then
 else
   ok "R45: no path in SKILL.md feeds prior art into a handover"
 fi
-# Nor may it appear in the adapter's handover obligations.
-if grep -rqF 'priest-prior-art' "$REPO/adapters/" 2>/dev/null; then
-  bad "R45: an adapter references priest-prior-art"
+# Nor may it appear where the handover is actually described. This used to sweep
+# adapters/, which no longer exists — the adapter layer was collapsed into lib/.
+# The obligations it held now live in docs/CONTRACT.md, and the invocation itself
+# is in lib/priest-lib.sh, so those are what get swept.
+wired=""
+for f in "$REPO/docs/CONTRACT.md" "$REPO/lib/priest-lib.sh"; do
+  [ -f "$f" ] && grep -qF 'priest-prior-art' "$f" && wired="$wired $(basename "$f")"
+done
+if [ -n "$wired" ]; then
+  bad "R45: the handover path references priest-prior-art:$wired"
 else
-  ok "R45: no adapter wires it in either"
+  ok "R45: nothing on the handover path wires it in either"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

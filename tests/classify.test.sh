@@ -25,7 +25,7 @@ set -uo pipefail
 export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CLASSIFY="$HERE/../adapters/crusher/classify.jq"
+CLASSIFY="$HERE/../lib/classify.jq"
 pass=0; fail=0
 
 # assert <name> <expected-surface> <expected-outcome> <state-json> [cap] [age_sec] [stale_sec]

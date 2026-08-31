@@ -86,8 +86,7 @@ priest_require jq
 # and the guard cannot disagree about the number they are talking about.
 MIN_N=5
 
-REPOS=(); CORPUS=""; JSON=0; ADAPTER="$(priest_setting adapter crusher)"
-
+REPOS=(); CORPUS=""; JSON=0;
 usage() { sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 
@@ -97,7 +96,6 @@ while [ $# -gt 0 ]; do
                REPOS+=("$(cd "$1" && pwd)"); shift ;;
     --corpus)  shift; [ -d "${1:-}" ] || priest_die "--corpus is not a directory: ${1:-}"
                CORPUS="$(cd "$1" && pwd)"; shift ;;
-    --adapter) shift; ADAPTER="${1:?--adapter needs a name}"; shift ;;
     --json)    JSON=1; shift ;;
     -h|--help) usage 0 ;;
     *)         priest_die "unknown argument: $1" ;;
@@ -129,12 +127,11 @@ fi
 # module missing one compiles fine and then dies inside a per-run jq, which for a
 # report means an exit-0 summary of nothing — the "stale dashboard read as a
 # current one" failure this repo refuses to fail open on.
-ADIR="$(priest_adapter_module "$ADAPTER" "void-floor" \
+ADIR="$(priest_jq_module "void-floor" \
         "canonical_dimensions" "dimension_canonical(\"x\")" "void_floor_measurable")"
 case "$?" in
-  1) priest_die "no such adapter: $ADAPTER" ;;
-  2) priest_die "adapter $ADAPTER has no void-floor.jq" ;;
-  3) priest_die "adapter $ADAPTER's void-floor.jq does not load, or is missing a def this reading calls" ;;
+  2) priest_die "lib/void-floor.jq is missing — this reading cannot be computed without it" ;;
+  3) priest_die "lib/void-floor.jq does not load, or is missing a def this reading calls" ;;
 esac
 
 # --- collect the state files -------------------------------------------------

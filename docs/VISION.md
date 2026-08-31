@@ -1,0 +1,478 @@
+# Vision — what `priest` is becoming
+
+The direction, stated once, so that no other document has to guess at it.
+
+This document is **the authority for intent**. It is not an authority for
+anything that is built: what runs today is `GOALS.md` (guarantees), `RULES.md`
+(behaviour), `DESIGN.md` (the decision function), `USE-CASES.md` (the quality
+constraint) and `lib/classify.jq` (the routes). Where this document
+and one of those disagree about the **present tense**, the other one wins and
+this one is describing a destination.
+
+That split is the only thing that makes a vision document safe in this repo. The
+discipline everywhere else — a rate carries its `n`, `n=0` is reported as `n=0`
+and never as `0%`, a doc claim names the test that holds it — exists because a
+confident sentence outlives the evidence for it. A vision is the most confident
+kind of sentence there is. So every statement below carries a **status**, and a
+statement with no status is a defect in this file.
+
+## The status vocabulary — closed, four values
+
+| Status | Means |
+|---|---|
+| **built** | exists, is tested, and another doc owns the details |
+| **decided, unbuilt** | the direction is settled and nothing implements it. No code may be read as if it does |
+| **blocked** | cannot be built until a named input exists. The input is named, not gestured at |
+| **open** | not decided. The question is recorded and the constraints an answer must satisfy are recorded. An answer is not |
+
+Out-of-vocabulary status is refused the same way `priest-final-review` refuses an
+out-of-vocabulary verdict, and for the same reason: the free-text version is
+exactly why the thing could not be counted.
+
+**`open` is a first-class value, not an omission.** Two of the nine statements
+below rest on a genuinely undecided question — V8 entirely, and V9's unit of
+adjustment — and writing a decision into either to make this document look
+finished would be the worst available outcome. V8 in particular was *asked* as a
+question, and a default answer is the one result worth avoiding.
+
+---
+
+## V1 — `priest` owns the task
+
+> `priest` is the orchestrator. It takes responsibility for the task's outcome,
+> not only for standing at the workflow's gates.
+
+**Status: `decided, unbuilt`.** This is a change of purpose, and it is the
+statement the other seven follow from.
+
+What is built today is narrower, and `GOALS.md` says so in its own first
+paragraph: *"`priest` does not do the work — the workflow does."* Today `priest`
+verifies the workflow's claims (G1–G6), reads the finished work once against the
+ask (G7), and detects runs that went wrong after they went wrong (D1–D12). All
+three are **readings**. None of them is ownership, because none of them changes
+an outcome — G7 is explicit that it has no veto, and every detector in `GOALS.md`
+§B is post-mortem by construction.
+
+**What ownership adds is a third mode.** `GOALS.md`'s governing principle
+currently reads *"acts only when the workflow yields, and analyses only after the
+run is over. It never intervenes in between. **There is no third mode.**"* An
+owner has a third mode: it may act on a run in flight. That sentence is therefore
+the precise thing this statement changes, and `GOALS.md` now records it as staged
+rather than as settled-forever.
+
+**What must not break on the way.** The argument the "no third mode" rule rests on
+is still correct and does not become wrong because the goal changed — `GOALS.md`'s
+governing principle states all three reasons (evidence, attributability, urgency)
+and they are not restated here.
+
+So the third mode is not "the limits are lifted". It is a mode that has to be
+*bought*, on the same ladder every other deciding power in this repo walks:
+measured agreement per class, then a licence. **R55** is the rule that holds
+that, and `ROADMAP.md` carries the build order.
+
+**Blocked on:** the same thing Step 2 onward is blocked on — `priest-shadow
+--stats` reports `STATUS: not met`, and every human label in the corpus is
+`approve`, which `--stats` flags as `RUBBER-STAMP` and treats as blocking rather
+than as an annotation. A dispatcher that cannot yet be shown to answer a gate the
+way a human would is not a dispatcher that should be given a run to steer. Run
+the command for the numbers; they are not copied here.
+
+---
+
+## V2 — every task runs through `priest`, and every artefact lands under it
+
+> `/priest <task>` is the front door for the work. Everything the run produces
+> that is `priest`'s to keep lives in `priest`'s own stores.
+
+**Status: `built`**, for the storage half. **`open` in practice**, for the usage
+half.
+
+The storage half is real and is one of the more finished things in the repo: one
+registry (`bin/priest-config`), one precedence chain (`$PRIEST_<KEY>` →
+`<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in, resolved only
+by `priest_setting`), four append-only ledgers plus the frozen corpus and the
+findings ledger under `~/.claude/priest/`, and the per-clone operator store and
+dispatch record under `<clone>/.priest/`. `docs/SETTINGS.md` is the map and
+`tests/settings-drift.test.sh` binds it to the registry and to the call sites.
+
+**Two things deliberately stay outside, and neither is an exception to be
+tidied away:**
+
+- The run's own state stays at the adapter's path and is reached through a
+  **pointer**. Copying it under `.priest/` would make the plugin depend on
+  `priest` wearing a cache's clothes — see the invariant in `CLAUDE.md`.
+- The findings side-log stays where the plugin writes it, declared in
+  `lib/findings-log.json`. It is the plugin's file; `priest-harvest`
+  reads it.
+
+**The usage half is where the claim outruns the record.** "All work runs through
+`priest`" is a statement about behaviour, and the only evidence for it is what
+got recorded. Compare this repo's own commit count against its retrospective row
+count and the gap is most of it. That is not a reason to relax the recording —
+recording *is* the measurement, and a run that was supervised but not recorded is
+indistinguishable from one that was not supervised. It is a reason to say
+plainly that the corpus under-represents the work, which is what `GOALS.md` §F
+now does.
+
+**Owed, and small:** ledgers left behind in per-checkout locations are read by
+nothing. `priest-config show` names them; `priest-migrate-stores --apply` gathers
+them without deleting anything.
+
+---
+
+## V3 — more than one scenario
+
+> Beyond the full task workflow: **code review only**, **docs**, **refactor**,
+> and more. Each is a route `priest` can dispatch.
+
+**Status: `decided, unbuilt`. Blocked on V3a below.**
+
+The scenarios are not speculative — the plugin already ships the skills for most
+of them (`crusher-code-review`, `crusher-docs`, `crusher-fix`, `crusher-plan`,
+`crusher-implement`, `crusher-verify`, `crusher-release`). What is missing is any
+way for `priest` to ask for one. The adapter's obligation 1 is a single
+invocation of the whole workflow, and `priest-dispatch --open` takes task text
+and nothing else. There is no scenario, mode or route concept at intake anywhere
+in the repo.
+
+**A scenario is chosen, never inferred — R53.** This is the same rule as **R44**
+arriving from the other direction. `work_type` is assigned post-hoc, from the
+diff, by the pass that read it, because a type guessed from a branch name or a
+task title is reading `title` by another route. A *scenario* is the opposite
+shape: it is an input, so it is named by the human at intake, and a `priest` that
+sniffed "this looks like a docs task" would be deciding the shape of the work
+before anyone had agreed there was work to shape.
+
+### V3a — shrink what core knows about the plugin
+
+**Status: `decided, unbuilt`, and the framing changed once already.** This was
+*"make the adapter interface real"*. There is no adapter interface any more — the
+layer was collapsed into `lib/` rather than finished — so what is left is the
+underlying problem the layer was claiming to have solved.
+
+**What the collapse settled.** The `adapters/<name>/` layer bought one thing that
+measurably worked: a swappable directory a *stub* could be dropped into, which is
+how the progress driver was proved to carry no plugin assumption. It advertised one
+thing that was never true: that *how to invoke the workflow* and *where its state
+lives* were data. They were prose, and nothing read them. Since collapsing removed
+no logic — the five jq modules are the same files at a shorter path — the layer was
+charging a boundary's price for half a boundary's value, and the advertisement was
+the worse half: a reader trusting it would badly underestimate what a second
+workflow costs.
+
+**What is left, and it is the real thing:**
+
+- `lib/priest-lib.sh` resolves the plugin root by looking for a **named crusher
+  hook script**, and `priest_enumerate_runs` executes that script.
+- The state path is hardcoded as a literal in **sixteen** `bin/` commands.
+- The two rows of `CONTRACT.md` §6 that name the invocation and the state location
+  are still prose, read by nothing. Collapsing the layer did not change that; it
+  stopped claiming otherwise.
+
+**What now holds the line.** `tests/plugin-knowledge.test.sh` — a ratchet declaring
+every file in `bin/` and `lib/` that spells a plugin literal, failing in **both**
+directions so the set cannot grow silently and cannot go stale. It replaced the stub
+seam and covers every command instead of one; what it gave up is the positive
+demonstration, and that trade is recorded in its own header alongside the
+measurement that justified keeping any check: at the moment of the collapse the one
+command with a stub test held zero literals, and the thirteen without one held
+thirteen.
+
+Note what the ratchet does *not* flag, because that is the design: the five jq
+modules trip nothing. They read plugin-shaped **field names** and never spell a
+plugin **path**. So the instrument measures exactly the leak worth measuring — shell
+files that hardcode the layout instead of asking a module — and V3a is now a number
+that should go down, printed on every run and asserted nowhere (**R7**/**R8**).
+
+**Why it still matters with one workflow forever.** V3's scenarios are routes
+through `CONTRACT.md` §6 row 1, so making that row readable is the prerequisite for
+code-review-only, docs and refactor — independent of any second plugin. That is the
+argument the old "prepare for adapter #2" framing obscured.
+
+### V3b — the dependency that runs the wrong way
+
+**Status: `decided, unbuilt`.** `CLAUDE.md` holds that the plugin must never be
+made to depend on `priest`, and `GOALS.md` **AP3** restates it as a constraint on
+applying any suggestion: *the plugin must still work with `priest` deleted.*
+
+The vendored fork's own Phase 1 invokes a `priest-*` command unconditionally,
+with no guard and no fallback. With `priest` uninstalled, that step has nothing
+to run. Whatever the fix is — a guard, a fallback, or moving the behaviour into
+the plugin under its own name — it is owed before V3's scenario routes, because
+each new route is another place the same mistake can be made.
+
+---
+
+## V4 — `priest` carries forward what earlier runs learned
+
+> A run should begin knowing what earlier runs already found out. `priest` passes
+> the insights and hints it has gathered.
+
+**Status: `decided, unbuilt`. Partly blocked.**
+
+**This reverses a rule, and the reversal is the substantive change in this
+document.** **R45** routes recorded context through the plugin's own Phase 1 or
+through the human, *never* through priest's handover. **R52** replaces it and keeps
+its argument by **pricing** it: a plan whose input `priest` seeded is a plan
+`priest` may not judge — it escalates. `RULES.md` R52 carries the full argument,
+including why that direction is safe under miscalibration and the two limits on what
+may be handed over (recorded findings with provenance only; never a `lurker`
+bundle).
+
+**Built already, and unwired:** the retrieval side exists in three pieces — the
+prior-art reader over parked followups, and the findings ledger's harvest,
+distil and serve commands. None of them is named in the `priest` protocol at all.
+The ledger's serve path is additionally **blocked**: `priest-ledger --health`
+reports how many of its entries are servable, and the answer is a small fraction,
+because `kind` is unassigned on nearly all of them. `docs/LEDGER-PLAN.md` Steps 6
+and 7 are blocked on exactly that, and manufacturing rows to clear it would
+corrupt the one corpus that measures it.
+
+**The gate to change deliberately:** `tests/prior-art.test.sh` asserts that the
+`priest` protocol does **not** reference the prior-art reader, and its own comment
+says the assertion has to be changed deliberately when the route is decided. That
+assertion is the mechanism behind R45 and it is still passing. It stays passing
+until V4 is built — a rule reversed in prose while its guard still holds the old
+behaviour is the honest intermediate state, and it is why V4 reads `decided,
+unbuilt` rather than `built`.
+
+---
+
+## V5 — `lurker` gathers context now, and posts later
+
+> `lurker` reads every source it can reach. Later it will also post comments.
+
+**Status: reading is `built`. Writing is `decided, unbuilt`, and gated by V7.**
+
+The reading half is close to finished: the skill, the stage descriptor, the bundle
+schema, the validator with a distinct exit code for a profile mismatch, the
+deterministic source router, and two test suites. Off by default, one profile per
+bundle, provenance required on every finding, and `unconfigured` / `unreachable` /
+`denied` kept distinct from `empty` — because only `empty` is evidence.
+
+**Posting collides with three written contracts at once, and that is the work.**
+Not a permission to loosen — a contract that does not exist yet:
+
+1. The skill's own non-negotiable #1, *read-only everywhere*, whose stated reason
+   is that a write to someone else's system is not a mistake you can apologise
+   for afterwards.
+2. `PIPELINE.md`'s stage table, whose `egress` row for `lurker` reads **NONE** and
+   which forbids writing to any source it reads.
+3. The **stage** contract itself. `docs/PIPELINE.md` gives a stage no gates,
+   because a stage produces a document and the moment to say no about a document
+   is when you read it. That argument does not extend to a comment posted in
+   someone else's ticket, which is irreversible in the way the merge gate is
+   irreversible.
+
+So a posting `lurker` is a **third shape**, not a bigger stage — **R54**, and
+`docs/PIPELINE.md` now carries the shape.
+
+---
+
+## V6 — `ripper` decomposes *and* architects
+
+> `ripper` is the decompositor and the architect.
+
+**Status: decomposition is `built`. The architect role is `decided, unbuilt`.**
+
+Decomposition is one of the better-finished things here: the schema, the
+validator holding the checks a producer cannot be trusted to run on itself
+(coverage-claim consistency, `heavy` as a split *failure* rather than a size,
+dependency cycles, unverifiable acceptance criteria, declared fog), and the one
+rule with no exception — the output is always a human gate, with no `--approve`
+flag on purpose, because a bad split fails **green**.
+
+The architect role is absent. There is no design or invariant reasoning in the
+stage at all.
+
+**And the capability it needs already exists somewhere else** — the plan gate's
+design-conformance check (`SKILL.md` 2e, under **R25** and **R26**). Nothing
+upstream asks the question: the workflow's own critique pass has four dimensions and
+none of them is *does this fit the architecture*.
+
+So V6 is a **move**, not a build: the design-conformance check becomes `ripper`'s,
+and R25 and R26 travel with it unchanged. Two consequences worth stating before
+anyone starts:
+
+- The check currently runs at the plan gate, on a plan. Moving it to `ripper`
+  runs it on a **decomposition**, which is earlier and cheaper and catches a
+  different thing — an architecture violated by the *shape* of the split rather
+  than by a step of a plan. Both are worth having; a move that silently drops the
+  plan-gate half would lose the only place a plan is checked against written
+  design.
+- `ripper` has `n=0` and no exception rule for exactly this reason. Giving it a
+  deciding power is the thing `CLAUDE.md` gates on measurement, so the architect
+  role reports and never routes until there is a labelled sample.
+
+---
+
+## V7 — nothing posts to an external source, for now
+
+> For now, do not post to external sources.
+
+**Status: `built`**, in the sense that it is what the code does, enforced in
+several places at once and by more than prose.
+
+An explicit hold rather than an absence: `lurker` is read-only by contract, the
+context bundle never reaches the telemetry envelope, telemetry itself is a command
+with no default endpoint and no bundled token, and
+`tests/no-silent-invocation.test.sh` asserts that no command transmits run data
+except the sender — naming the three git-reaching commands as declared exceptions,
+so a fourth is a failure rather than a surprise.
+
+V7 is what makes V5's writing half a **future** contract rather than a missing
+feature. It is lifted deliberately, per source, or not at all.
+
+---
+
+## V8 — hierarchy, or free calls between components?
+
+> Do we need a hierarchy, or should the components be able to call each other at
+> any time?
+
+**Status: `open`.** Deliberately. This is the question that was asked as a
+question, and answering it here by default would be the one genuinely damaging
+thing this document could do.
+
+**What is true today.** A strict one-level hierarchy: `priest` calls each
+component, in one order — context, then decomposition, then the gated workflow
+once per child, then the issue report. No component calls another. The workflow
+cannot call the context gatherer.
+
+**What any answer has to satisfy.** The shape is load-bearing, which is what makes
+this a real question rather than a preference:
+
+- **The independence of the plan gate.** Free calls put back the path where
+  `priest` seeds the plan it later judges. V4 already pays for that path once, in
+  the one direction it was worth buying, with an escalation. A general
+  peer-call permission spends it everywhere and buys nothing back.
+- **The denominator of every published rate.** Only the adapter writes decision
+  rows, because a decision is a thing decided in a human's place. A component
+  reachable mid-run, at a gate, becomes a decider — and rows that were never
+  decisions inflate every agreement rate and the count that opens Step 1's exit
+  gate (**R49**). This is not hypothetical: three commands had already made that
+  mistake and `tests/lifecycle-skills.test.sh` exists because of it.
+- **Resumability.** An adapter can be resumed by `(repo, branch)`; a stage cannot
+  and is re-run. A graph of components calling each other has no such rule, so
+  `priest-attach` has nothing to re-enter.
+
+**The one peer call the repo already sanctions runs the other way**, and it is a
+useful precedent: R45's own resolution says prior-run findings belong in the
+*plugin's* Phase 1, reading the plugin's own directory, proposed on the plugin's
+own merits — with `priest` not in the path at all. That is a component reaching a
+corpus directly, which costs `priest` no independence because `priest` never
+touched it.
+
+**What would settle it.** A named case where the hierarchy actually blocks
+something, rather than an argument that a graph is more general. `docs/PIPELINE.md`
+records the question; nothing routes on it, and nothing should until it is
+answered.
+
+---
+
+## V9 — the flow is a default, and the knobs are declared
+
+> The usual flow is `priest → lurker → ripper → tasks → crusher`. Settings adjust
+> it: how many review rounds, whether work runs in the main thread or in agents,
+> and more.
+
+**Status: partly `built`, and the interesting half is `open`.**
+[`SETTINGS.md`](SETTINGS.md) carries the full map — what is adjustable here, what
+the plugin owns, and what is not adjustable at all. This statement is only the
+*principle* behind that map.
+
+**The principle: a default flow with declared knobs, never a fixed pipeline and
+never an open-ended one.** Two failure modes sit either side of it, and the repo
+has an argument against each already:
+
+- **A fixed pipeline** makes every deviation a code change, which is how a
+  dispatcher acquires forks of itself.
+- **An open-ended one** — a knob for everything — makes the gates negotiable.
+  `SETTINGS.md` already refuses a key that would pre-answer the merge gate, a
+  clarify bucket, an unresolved inconclusive AC or a destructive-op confirmation,
+  and `tests/one-prompt.test.sh` asserts each absence by name. V9 does not
+  reopen any of those; **adding a key that pre-answers a gate stays the design
+  smell it already is.**
+
+**The inventory is `SETTINGS.md`'s**, and is not copied here. Two facts from it are
+worth carrying, because both were assumed wrong at the time this was written:
+**`review_in_subagent` already exists** — the plugin's own "agents or main thread"
+knob — and the **fix-loop cap does not**, being a per-tier constant in the plugin's
+loop-budget library with no key behind it. `SETTINGS.md` separates absences that are
+*commitments* from ones that are *merely unparameterised*; the cap is the second
+kind, as are priest's own resume caps.
+
+**One asymmetry to settle before anyone builds the "agents or main thread" knob on
+`priest`'s side.** `priest` spawns two subagents of its own — the plan-gate judge
+and the final reviewer — and for those two the main thread is not a slower option
+but a forbidden one: L7 says never judge a plan in the context that produced it,
+and a same-context approval is a self-signature rather than a gate. So the
+same-sounding knob has opposite answers on the two sides, and a key that let
+`priest`'s judge run inline would quietly delete the gate it exists to be.
+
+**Open, and worth deciding before more keys are added:** what the unit of
+adjustment is. Today it is a flat key namespace with a four-level precedence chain,
+which suits *policy* — a standing answer to a recurring question. A flow, by
+contrast, is a *shape*: which stages, in what order, with which caps, for this kind
+of task. If V3's scenarios land, "code review only" is exactly a named bundle of
+those answers, and the choice is between one more flat key per knob and a named
+profile that sets several at once. That is a real fork and nothing should be built
+past it by accident.
+
+---
+
+## What the vision does not change
+
+Ownership is a bigger goal, not a smaller set of limits. Nine of the limits in
+`GOALS.md` §C are stated there as things that "do not get traded against
+results", and V1 is exactly the pressure that would trade them. So, explicitly:
+
+| Limit | Survives V1 |
+|---|---|
+| Never ack a merge gate | **yes, permanently.** Irreversibility stays human. An owner that could merge its own work is not an owner, it is unsupervised |
+| Never auto-answer a clarify Asked bucket or an unresolved inconclusive AC | **yes, permanently.** These are what make an optional plan gate defensible |
+| Never edit a run's files or state from outside the run | **yes.** V1's third mode is a *directive to the run*, never a write behind its back — the mechanism does not change, only when it may be used |
+| Never flip a workflow to its own autonomous mode to dodge a gate | **yes, permanently** |
+| Never let a timeout stand for an approval | **yes, permanently** |
+| Never disable or route around a plugin hook | **yes, permanently** |
+| Never judge a plan in the context that produced it | **yes** — and V4 adds a case that escalates rather than judging |
+| Never run unless a human invoked it | **yes, permanently.** An owner you did not invoke is a poller |
+| Never change code during a run, and never without explicit approval | **staged.** This is the limit V1 changes, and **R55** is the price |
+
+The last row is the only one that moves, and it moves onto a ladder rather than
+off a cliff.
+
+---
+
+## Where each decision is recorded
+
+This document is the intent. The mechanisms live where they are checked:
+
+| Statement | Recorded in |
+|---|---|
+| V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
+| V2 storage | `SETTINGS.md`, `bin/priest-config`, `tests/settings-drift.test.sh` |
+| V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
+| V3a plugin-knowledge leak | `tests/plugin-knowledge.test.sh` (the measurement), `CLAUDE.md`, `ROADMAP.md` |
+| V3b the wrong-way dependency | `CLAUDE.md`, `GOALS.md` **AP3**, `ROADMAP.md` |
+| V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
+| V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |
+| V6 ripper as architect | `skills/ripper/SKILL.md`, `ROADMAP.md` |
+| V7 the posting hold | `PIPELINE.md`, `tests/no-silent-invocation.test.sh` |
+| V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
+| V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |
+
+## How this document stays honest
+
+The same entry-and-exit rule the harvest files carry, because a vision document
+is the one most likely to become a museum:
+
+- A statement **enters** with a status and the doc that owns its mechanism.
+- A statement **leaves** when it is `built` and its owning doc says so — at which
+  point this file keeps one line pointing there, not a second copy of the
+  argument. Two copies of a rule drift, and the copy here would be the one no test
+  holds.
+- A statement that has been `decided, unbuilt` for long enough to stop being a
+  plan is **reported as such**, not quietly re-scoped. `docs/LEDGER-PLAN.md`
+  already does this for its two blocked steps, and the reason is the same: a rung
+  whose exit no input can satisfy reads exactly like a rung nobody got to.

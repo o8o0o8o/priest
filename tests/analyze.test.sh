@@ -543,14 +543,16 @@ has "NOT DISCLOSED to you : plan-approval x1" "$OUTR" "H0: a row with no repo is
 # --argjson killed the per-run filter on `IN($surfaces[])` and report() emitted no
 # row at all — an empty report at exit 0, which is the worst failure available.
 STUB="$TMP/stub-schema"
-# The adapter IS copied, even though analyze never classifies: the report includes
-# `observations.jq` for its abnormality clauses, and the module guard fails the
-# command outright when it is absent. Leaving it out would make this fixture
-# exercise the guard instead of the enum degrade it exists to pin.
+# The jq modules ARE copied, even though analyze never classifies: the report
+# includes `observations.jq` for its abnormality clauses, and the module guard
+# fails the command outright when it is absent. Leaving them out would make this
+# fixture exercise the guard instead of the enum degrade it exists to pin.
+# (They used to arrive as `cp -R $REPO/adapters`; the adapter layer was collapsed,
+# so they are lib/*.jq now and travel with priest-lib.sh.)
 mkdir -p "$STUB/bin" "$STUB/lib/schema"
 cp "$REPO/bin/priest-analyze" "$STUB/bin/"
-cp -R "$REPO/lib/priest-lib.sh" "$STUB/lib/"
-cp -R "$REPO/adapters" "$STUB/"
+cp "$REPO/lib/priest-lib.sh" "$STUB/lib/"
+cp "$REPO"/lib/*.jq "$STUB/lib/"
 # The vendored plugin is copied too. It used to resolve out of the marketplace
 # cache by accident of that probe's name, so the fixture worked without it and
 # nobody noticed the dependency; the rename removed the accident. A fixture that
@@ -591,7 +593,7 @@ rc_is() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else bad "$3 — want rc $2, go
 out="$(gout)"; rc=$?
 rc_is "$rc" "0" "guard: an intact adapter reports normally"
 
-mv "$GTMP/adapters/crusher/observations.jq" "$GTMP/observations.jq.bak"
+mv "$GTMP/lib/observations.jq" "$GTMP/observations.jq.bak"
 out="$(gout)"; rc=$?
 rc_is "$rc" "1" "guard: a missing module fails the report"
 case "$out" in
@@ -615,7 +617,7 @@ esac
 # same module. That makes this the one mutant only priest-analyze's own required
 # names can catch — which is exactly the thing being pinned. Verified by
 # mutation: delete the name list at bin/priest-analyze and this line fails.
-grep -v '^def gb_broken:' "$GTMP/observations.jq.bak" > "$GTMP/adapters/crusher/observations.jq"
+grep -v '^def gb_broken:' "$GTMP/observations.jq.bak" > "$GTMP/lib/observations.jq"
 out="$(gout)"; rc=$?
 rc_is "$rc" "1" "guard: a module missing a def this report calls fails it"
 case "$out" in

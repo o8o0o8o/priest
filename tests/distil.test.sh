@@ -32,7 +32,7 @@ HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 DS="$REPO/bin/priest-distil"
 SV="$REPO/bin/priest-ledger"
-TABLE="$REPO/adapters/crusher/consume-at.json"
+TABLE="$REPO/lib/consume-at.json"
 pass=0; fail=0
 
 ok()  { pass=$((pass+1)); printf 'ok   %s\n' "$1"; }

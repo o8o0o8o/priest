@@ -4,7 +4,11 @@ Each step is gated on **evidence** from the previous one, not on the previous on
 
 Ship as a script plus a rubric prompt in this repo. **Do not package it as a Claude Code plugin** until the policy stops changing — a plugin buys distribution, and there is nothing to distribute yet. (A locally-linked `/priest` skill is not distribution; `install.sh` links one, and the line still holds.)
 
-> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It is also **plugin-neutral**, with `crusher` as adapter #1.
+> **Direction: [`VISION.md`](VISION.md).** The vision track below carries its build
+> order. Read `VISION.md` for *why* an item exists and this document for *what it
+> waits on*.
+>
+> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It drives **one** workflow, `crusher`; the adapter layer that once wrapped it was collapsed into `lib/` (see V3a on the vision track).
 >
 > What that changed:
 > - `DESIGN.md` §1's external `claude -p` supervisor loop is **no longer the primary design**. In-session means no headless supervisor, no worktree polling, no resume loop.
@@ -19,7 +23,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 **Built:** a poller over `.crusher/<branch>/STATE.json` across a target clone (shells out to `crusher-plugin/hooks/crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
 
 ```
-adapters/crusher/classify.jq   the classifier — pure, fails closed to escalate
+lib/classify.jq   the classifier — pure, fails closed to escalate
                                (per-adapter, never lib/ — see PIPELINE.md)
 bin/priest-shadow              poll, classify, log, act on nothing
 bin/priest-label               record the human's answer as the label
@@ -210,11 +214,11 @@ the instrument, not the corpus — but A4 waits on runs actually being driven, a
 
 All deterministic, all reversible, no LLM in the path. Plus `flock`, `timeout`, resume cap, cost cap.
 
-**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `adapters/crusher/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
+**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
 
 Reviving it as an acting class needs a structured mid-loop signal that does not exist today, and Rule 0 forbids asking the plugin for one.
 
-The classifier already emits all five. What Step 2 adds is the **caps**, which shadow mode deliberately does not apply: "≤2", "×1", "≤1 then park" are counted across invocations, so they need `decisions.jsonl` as state, not just as a log. `adapters/crusher/classify.jq` emits the class default and says so.
+The classifier already emits all five. What Step 2 adds is the **caps**, which shadow mode deliberately does not apply: "≤2", "×1", "≤1 then park" are counted across invocations, so they need `decisions.jsonl` as state, not just as a log. `lib/classify.jq` emits the class default and says so.
 
 Two corrections to carry in from Step 1:
 
@@ -251,9 +255,106 @@ Only classes where the calibration log shows sustained agreement. One at a time.
 
 ---
 
+## The vision track — [`VISION.md`](VISION.md), and what each item is really blocked on
+
+Added because the direction changed, and because "not built yet" was hiding four
+quite different reasons. Every item here is `decided, unbuilt`; none of them is
+next-by-default, and the ordering below is by **what unblocks the most**, not by
+enthusiasm.
+
+**V3a — shrink what core knows about the plugin.** *Ready to build now, and
+partly done.* The `adapters/<name>/` layer was collapsed into `lib/` rather than
+finished: it charged a boundary's price for half a boundary's value, and the half
+it did not deliver — *invoke* and *locate state* as data — was the half it
+advertised. Collapsing moved no logic and deleted the claim.
+
+What remains is the actual leak: core resolves the plugin root by a crusher-named
+hook script, `priest_enumerate_runs` executes it, and the state path is a literal
+in sixteen `bin/` commands. `CONTRACT.md` §6 rows 1 and 2 are still prose.
+
+Exit: the count printed by `tests/plugin-knowledge.test.sh` goes down. That suite
+is the ratchet that replaced the stub-adapter seam — it declares every file
+carrying a plugin literal and fails in both directions, so the set cannot grow
+silently and cannot go stale. Nothing asserts its value (**R7**/**R8**); it is a
+number that should shrink.
+
+**V3b — remove the wrong-way dependency.** *Ready to build now, and small.* The
+vendored fork's own Phase 1 invokes a `priest-*` command unconditionally, with no
+guard. `CLAUDE.md` forbids the plugin depending on `priest`, and **AP3** requires
+the plugin to work with `priest` deleted. Owed *before* a second adapter, because a
+second adapter doubles the places the same mistake can be made.
+
+Exit: the plugin's suite passes with `priest` off `PATH`.
+
+**V3 — the scenarios themselves.** *Blocked on V3a.* Code-review-only, docs,
+refactor. A scenario is a route through the adapter, so it changes obligation 1 and
+none of the other four. **R53** already fixes the part that would otherwise get
+decided by whoever built it: the human names the route, so it belongs in the Phase
+0b prompt and may never be inferred from the task text.
+
+**V6 — the architect role.** *Ready to build, and it is a move rather than a
+build.* The design-conformance check exists at the plan gate — locate the written
+invariants, return `conforms` / `contradicts` / `not-assessable`, under **R25**
+(quote it or drop it) and **R26** (nothing written down is `not-assessable`, and
+that changes no routing). V6 gives `ripper` the same check over a *decomposition*.
+Two things not to get wrong: it reports and never routes, because `ripper` has
+`n=0`; and the plan-gate half stays, because otherwise the move deletes the only
+place a plan is checked against written design.
+
+**V4 — carry insights forward.** *Blocked on distillation, not on effort.* **R52**
+settles the design: `priest` may hand a run what earlier runs recorded, and a plan
+whose input it seeded escalates rather than being judged. The retrieval side is
+already built in three pieces and wired into nothing. The blocker is the corpus —
+`priest-ledger --health` reports the servable fraction and `kind` is unassigned on
+nearly every entry, which is the same input `LEDGER-PLAN.md` Steps 6 and 7 wait on.
+Manufacturing rows to clear it would corrupt the one corpus that measures it.
+
+There is also a guard to change **deliberately**: `tests/prior-art.test.sh` asserts
+that no path in the protocol feeds prior art into a handover. It stays passing
+until this lands. That is the intended sequence, not an oversight — its own comment
+says the assertion has to be changed deliberately so that adding the route becomes
+a decision about which route.
+
+**V5 — the emissary shape.** *Blocked on V7 being lifted, which is a human's call,
+not a build step.* `PIPELINE.md` now carries the three obligations on top of a
+stage's four: gate every emission, be idempotent or be un-resumable, record what
+left. Nothing posts externally today and nothing should until someone decides
+otherwise, per source.
+
+**V1 — the third mode.** *Blocked on Step 1, exactly as Step 2 is.* Ownership means
+`priest` may act on a run in flight, which is the one limit in `GOALS.md` §C that
+V1 stages. **R55** is the price: a licence per class from measured agreement,
+recorded as a scoreable decision, and never bought with a detector, a confidence
+number, or the fact that a run is visibly going wrong.
+
+**It is last on purpose, and the reason is the same one this whole document is
+ordered by.** Every other item here makes a run *better informed* or a route
+*better named* — cheap to reverse, and none of them can decide anything in a
+human's place that it could not already. V1 is the only one that adds a new
+deciding power, and it wants that power over a run in flight, which is the hardest
+place to measure a mistake. `priest-shadow --stats` currently reports `STATUS: not
+met` and flags the corpus as `RUBBER-STAMP`; a dispatcher that cannot yet be shown
+to answer a *gate* the way a human would should not be handed the wheel.
+
+**V8 — hierarchy.** Not a build item. `open`, recorded in `PIPELINE.md`, and the
+thing that would settle it is a named case where the one-level hierarchy actually
+blocks something.
+
+**V9 — the flow's knobs.** Partly built; `SETTINGS.md` is the map. The open piece
+is the *unit* of adjustment — one more flat key per knob, or a named profile that
+sets several at once. If V3 lands, "code review only" is exactly such a profile,
+so V3 and V9 should be decided together rather than in sequence.
+
+---
+
 ## Never
 
 **The merge gate.** Irreversibility stays human. This is not a later step.
+
+**And two more the vision does not touch.** `VISION.md` V1 stages exactly one limit
+(`GOALS.md` L9) and eight survive permanently — a clarify Asked bucket and an
+unresolved inconclusive AC are never auto-answered, and `priest` never runs unless
+a human invoked it. An owner you did not invoke is a poller.
 
 ---
 

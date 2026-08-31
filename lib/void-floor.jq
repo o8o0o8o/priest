@@ -22,7 +22,7 @@
 # expression, so it is a jq PROGRAM, not an includable module. Giving it an
 # `include` makes `-L <adapter-dir>` mandatory at every invocation — 38 references
 # across 18 files at the time of writing, eight of them documents, and
-# `skills/priest/SKILL.md` 2b prints the bare `jq … -f adapters/<name>/classify.jq
+# `skills/priest/SKILL.md` 2b prints the bare `jq … -f lib/classify.jq
 # <state-file>` line for a human to type. That is a documented-interface change
 # bought for an internal convenience, on the most load-bearing file in the repo.
 #

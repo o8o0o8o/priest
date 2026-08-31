@@ -4,16 +4,23 @@
 are not that shape, and pretending they are is the design smell this document
 exists to prevent.
 
-## Two contracts, not one
+[`VISION.md`](VISION.md) adds two things to this document's job. **V5** wants a
+component that *writes* to a source it read, which neither existing contract
+covers — so there is a **third shape** below, specified and unbuilt. **V8** asks
+whether components should be able to call each other at all, which this document
+records as an open question and deliberately does not answer.
 
-|  | **Adapter** | **Stage** |
-|---|---|---|
-| Example | `crusher` (`adapters/crusher/`) | `lurker`, `ripper`, `gleaner` |
-| Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** |
-| priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward |
-| Contract | the five obligations in `adapters/<name>/ADAPTER.md` | the four in *Stage obligations* below |
-| Writes a `decisions.jsonl` row | yes — one per gate | **no** — see *Why a stage logs nothing* |
-| Can be resumed | yes, `(repo, branch)` | no; re-run it |
+## Two contracts today, and a third that is specified
+
+|  | **Adapter** | **Stage** | **Emissary** — R54 |
+|---|---|---|---|
+| Example | `crusher` (`lib/*.jq` + `plugins/crusher/`) | `lurker`, `ripper`, `gleaner` | none yet. A posting `lurker` (V5) is the first |
+| Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** | a producer that also **emits** to a system outside this machine |
+| priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward | validate the artifact, then **gate the emission** |
+| Contract | the five rows of [`CONTRACT.md`](CONTRACT.md) §6 | the four in *Stage obligations* below | the four, plus the three in *Emissary obligations* below |
+| Writes a `decisions.jsonl` row | yes — one per gate | **no** — see *Why a stage logs nothing* | **yes**, at the emission gate — it is answered in a human's place |
+| Can be resumed | yes, `(repo, branch)` | no; re-run it | **no, and it must not be** — a re-run would post twice |
+| Status | **built** | **built** | **specified, unbuilt.** Gated by V7 — nothing posts externally for now |
 
 An adapter has gates because a workflow that edits your repository over an hour
 has moments where a human must be able to say no. A stage has none because it
@@ -28,10 +35,40 @@ special case:
 
 | # | Obligation | Why |
 |---|---|---|
-| 1 | **Invoke** — how to start it | Same as an adapter's obligation 1 |
+| 1 | **Invoke** — how to start it | Same as row 1 of [`CONTRACT.md`](CONTRACT.md) §6 |
 | 2 | **Emit** — one artifact, matching a schema in `lib/schema/` | An artifact priest cannot validate is prose, and prose is what `CLAUDE.md` forbids routing on |
 | 3 | **Declare provenance** — every claim carries where it came from | A stage reads things priest cannot re-read. An unattributed claim cannot be checked, and cannot be withdrawn when its source turns out to be wrong |
 | 4 | **Declare sensitivity** — what in the artifact is identified | Determines what may be committed, what may be sent, and what must stay on the machine |
+
+## The three stages, as data
+
+Each stage had its own `adapters/<name>/ADAPTER.md` until the adapter layer was
+collapsed into `lib/`. Those three files were roughly four-fifths restatement of this document
+— each opened by declaring *"a stage, not an adapter"*, which is a file explaining
+that it is not the thing its directory means — so the compact part is here, once,
+and the arguments stayed with the skills where a reader is already looking.
+
+| | `lurker` | `ripper` | `gleaner` |
+|---|---|---|---|
+| invoke | `skill:lurker` | `skill:ripper` | `skill:gleaner` |
+| deterministic half | `bin/priest-context` | `bin/priest-decompose` | `bin/priest-report` |
+| artifact | context bundle | decomposition | issue report |
+| schema | `lib/schema/context-bundle.schema.json` | `lib/schema/decomposition.schema.json` | `lib/schema/report.schema.json` |
+| validator | `priest-context --validate` | `priest-decompose --check` | `priest-report` (validates as it writes) |
+| provenance | `findings[].provenance`, cross-checked against `sources[].id` | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken and `fog[]` the decisions not yet phrasable | the field each row came from, plus `extracted` beside `seen` per source |
+| sensitivity | `identified` unless every source is local | **inherited** from the bundle, never recomputed | `identified`, with no second value available |
+| scope | one profile per bundle | the bundle's | the run |
+| gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag | none |
+| position | before the workflow | before the workflow | **after** it |
+| writes a decision row | no | no | no |
+| egress | **NONE** — never committed, never sent | none | `priest-send` only |
+
+Two cells are load-bearing rather than descriptive. `ripper`'s gate has no
+exception rule because it has been measured on nothing, and a bad split fails
+**green** — every child passes its own acceptance criteria while the whole is
+unfinished. And `lurker`'s `egress NONE` is the current contract rather than a
+placeholder: [`VISION.md`](VISION.md) V5 will make it an **emissary**, which is a
+change of shape and not a relaxation of this row.
 
 ## Why a stage logs nothing to `decisions.jsonl`
 
@@ -45,6 +82,30 @@ a single new judgment.
 
 Stage output goes to its own artifact file. `priest-analyze` may read it; the
 corpus does not.
+
+**An emissary is the one exception, and the exception is the definition.** It
+writes a row precisely because it *does* decide something in a human's place: it
+decides that a message goes out. That is a counterfactual a human could have
+answered differently, which makes it scoreable, which is the whole test **R49**
+applies. So the emissary shape does not weaken the stage rule — it is what the
+stage rule looks like when the thing being produced leaves the machine.
+
+## Emissary obligations — R54, specified and unbuilt
+
+Three, on top of the four a stage owes. They exist because
+[`VISION.md`](VISION.md) V5 wants `lurker` to post comments eventually, and the
+worst way to ship that is to widen the stage contract until it fits.
+
+| # | Obligation | Why |
+|---|---|---|
+| 5 | **Gate every emission.** One gate per destination, answered per emission, never once per run. `priest` may answer it only under a class licence it has actually earned (**R55**) | A comment in someone else's ticket is irreversible in the way the merge gate is irreversible. `PIPELINE`'s stage argument — *the moment to say no about a document is when you read it* — does not reach it |
+| 6 | **Be idempotent, or be un-resumable.** Either the emission carries a key the destination dedups on, or the component may not be resumed at all | A stage is re-run on failure. Re-running a post is a second post, and the failure is invisible from here — the destination has it, this machine does not |
+| 7 | **Record what left, verbatim, locally.** The text sent, the destination, the time, and who answered the gate | The one artefact that cannot be reconstructed. An emission with no local record is the only action in this system that is both irreversible and unauditable |
+
+**None of this is live.** V7 holds: nothing posts to an external source today, and
+the `egress` row of the stage table above reads **NONE**. The contract is written now so
+that whoever builds V5 argues with a specification instead of inventing one at the
+moment they need it.
 
 ## The order, and the one gate that is not optional
 
@@ -65,6 +126,71 @@ Every stage is **optional and off by default**. `/priest <task>` with no pipelin
 configured behaves exactly as it does today — straight to the adapter. This is
 the same property `CLAUDE.md` protects for priest itself: a thing nobody chose at
 the moment it acted has stopped being optional.
+
+## Scenarios — one pipeline, several routes through the adapter
+
+[`VISION.md`](VISION.md) **V3**: beyond the full task workflow there are narrower
+routes — **code review only**, **docs**, **refactor**, and more. **Status:
+`decided, unbuilt`.**
+
+The shape is settled even though nothing implements it: a scenario is a **route
+through the adapter**, not a new contract. It changes obligation 1 — *how to start
+the workflow* — from one invocation into a named set of them, and touches none of
+the other four. That matters, because the alternative reading is that each
+scenario becomes its own adapter, which would multiply the four obligations that
+have nothing to do with which route was taken.
+
+Two constraints, both already rules:
+
+- **The human names the route (R53).** `priest` never infers that a task "looks
+  like" a docs task. That is **R44** arriving from the other direction: the human
+  names what is *chosen*, the diff names what is *observed*.
+- **A route may not invent a gate, and may not remove one.** A review-only route
+  still stops where the workflow stops. A route that skipped the plan gate because
+  "it is only a review" would be `priest` deciding a scope question by choosing a
+  route, which is what R53 forbids.
+
+**Blocked on V3a**, which is the real reason there is only one adapter today:
+the two rows of `CONTRACT.md` §6 that say how the workflow is *invoked* and where
+its state *lives* are prose, read by nothing. Until they are read, a second route
+is an edit to core rather than a table entry.
+
+## Open — hierarchy, or calls between components?
+
+[`VISION.md`](VISION.md) **V8**, and **`open` on purpose.** Recorded here because
+this is the document the answer would change; not answered here, because it was
+asked as a question and a default answer is the one outcome worth avoiding.
+
+**Today:** a strict one-level hierarchy. `priest` invokes each component in the
+order above. No component invokes another; the adapter cannot invoke a stage.
+
+**What any answer must satisfy** — the current shape is load-bearing rather than
+conventional, which is what makes this a real question:
+
+1. **The plan gate's independence.** Free calls restore the path where `priest`
+   seeds a plan it later judges. **R52** pays for that path once, deliberately,
+   in one direction, with an escalation. A general permission spends it everywhere
+   and buys nothing back.
+2. **The denominator of every published rate.** Only the adapter writes decision
+   rows. A component reachable mid-run at a gate becomes a decider, and rows that
+   were never decisions inflate every agreement rate and the count that opens
+   `ROADMAP` Step 1's exit gate (**R49**). Three commands already made that
+   mistake; `tests/lifecycle-skills.test.sh` exists because of it.
+3. **Resumability.** An adapter resumes on `(repo, branch)`; a stage is re-run. A
+   graph of mutually-calling components has neither rule, so `priest-attach` has
+   nothing to re-enter — and V5's emissary shape makes a blind re-run a second
+   post.
+
+**The one peer call already sanctioned runs the other way**, and it is the useful
+precedent: **R45**'s own resolution puts prior-run findings in the *plugin's* own
+Phase 1, reading the plugin's own directory, proposed on the plugin's merits, with
+`priest` not in the path. A component reaching a corpus directly costs `priest` no
+independence, because `priest` never touched it. Any answer that generalises this
+should generalise *that* — components reading shared corpora — rather than
+components invoking each other.
+
+**What would settle it:** a named case where the hierarchy actually blocks
+something. Not an argument that a graph is more general; it is.
 
 **Ripper's output is always a human gate, with no exception rule.** The plan gate
 earned its exception clauses (`R27`) from six measured runs. Ripper has none, and

@@ -2,7 +2,9 @@
 
 **An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end.
 
-`crusher` is **adapter #1**, not the subject. `priest` core knows nothing about any specific plugin; everything plugin-specific lives in `adapters/<name>/`.
+It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in five `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in sixteen commands, and [`tests/plugin-knowledge.test.sh`](tests/plugin-knowledge.test.sh) holds that set as a ratchet so it cannot grow quietly. See [`docs/VISION.md`](docs/VISION.md) V3a.
+
+**Where it is going:** `priest` **owns the task**, dispatches more than one kind of it (code review only, docs, refactor), and starts a run knowing what earlier runs found out. [`docs/VISION.md`](docs/VISION.md) is the one document that speaks about the future, and every statement in it carries a status — `built` / `decided, unbuilt` / `blocked` / `open` — so nothing there can be mistaken for something that works. What is described below is what works.
 
 ```bash
 # install from the remote, pinned to the newest release tag
@@ -85,6 +87,7 @@ It is **optional**: `/crusher` works exactly as it does today with no dispatcher
 
 ## What it is not
 
+- **Not an owner, yet.** The goal is ownership ([`docs/VISION.md`](docs/VISION.md) V1) and today `priest` only *reads*: it verifies the workflow's claims, reads the finished work once against the ask, and detects runs that went wrong after they went wrong. None of that changes an outcome — the final review has no veto by design, and every detector is post-mortem. The missing piece is the ability to act on a run in flight, which is one limit (`GOALS.md` L9) with a price (**R55**) nothing has paid.
 - **Not a wrapper that re-implements the pipeline.** It reads the plugin's published state and resumes runs. It never edits the run's code itself.
 - **Not a merge bot.** The merge gate is never auto-acked. Irreversibility stays human.
 - **Not a plan-skipper.** Answering the Phase-1 gate from a separate process with a separate model is a *second opinion*. Setting `autonomy: autonomous` so the plugin approves its own plan is a *self-signature*. `priest` exists to be the former.
@@ -99,13 +102,15 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 
 | File | What's in it |
 |---|---|
+| [`docs/VISION.md`](docs/VISION.md) | **The direction, and the only doc about the future.** Nine statements, each with a status. Never an authority for the present tense. |
 | [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `crusher-plugin` interface: state fields, yield points, surface classes, artifacts. **Load-bearing.** |
 | [`docs/GOALS.md`](docs/GOALS.md) | What `priest` is for: guarantees, detectors, limits, the final review. |
 | [`docs/RULES.md`](docs/RULES.md) | How it behaves — R1–R28 and R41+, each one checkable, several test-enforced. |
 | [`docs/USE-CASES.md`](docs/USE-CASES.md) | The quality constraint: what may not be used as a quality measure, and the four signals that survive. Cited by section number from the code. |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The dispatcher loop, the decision function, the escalation ladder, calibration. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Build order. Each step gated on evidence from the previous one. |
-| [`docs/PIPELINE.md`](docs/PIPELINE.md) | Stages vs adapters — two contracts, and why a stage has no gates. |
+| [`docs/PIPELINE.md`](docs/PIPELINE.md) | Stages vs adapters — two contracts, why a stage has no gates, the third (**emissary**) shape for a component that writes, the scenario routes, and the open hierarchy question. |
+| [`docs/SETTINGS.md`](docs/SETTINGS.md) | Every key, its default, the one precedence chain — plus what the *plugin* owns instead, and what is not configurable at all (split into deliberate and merely-unparameterised). |
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | The prior art the design rests on, with the findings that shaped it. |
 
 Read on demand, never at session start — each carries the evidence that produced
@@ -126,7 +131,7 @@ each entry, and drops entries that stop matching:
 
 | Path | What it is |
 |---|---|
-| `adapters/crusher/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
+| `lib/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
 | `bin/priest-progress` | Where each run currently stands — ladder position, loop counters, and an uncapped elapsed-vs-estimate bar that is withheld rather than zeroed when the run clock cannot be believed. Writes nothing. `watch -n 10 priest-progress --repo <clone> --line` gives a live board: the output is ordered by the enumerator and byte-identical while nothing changes, so the screen only moves when a run does. |

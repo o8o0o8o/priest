@@ -92,11 +92,11 @@ A repo-wide intent-add makes the Phase-5 step-7 main-sync merge fail with
 
 ## priest
 
-**TRIGGER — editing `bin/priest-analyze` or `adapters/**/*.jq`**
+**TRIGGER — editing `bin/priest-analyze` or `lib/*.jq`**
 Fixtures that copy a **subset** of the tree (`bin/` + `lib/` only) break when the
 command gains a module dependency: the adapter-module guard fails the command
 before the behaviour under test is reached, so the fixture silently changes what
-it pins. Copy `adapters/` too, and record why.
+it pins. Copy `lib/*.jq` too, and record why.
 *Evidence: 3 failures in `tests/analyze.test.sh` at merge `3e8dfae`; the stub carried the stale comment "no adapters: analyze never classifies".*
 
 **TRIGGER — `docs/CONTRACT.md` drift reported before a release**

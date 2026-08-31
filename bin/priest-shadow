@@ -19,7 +19,6 @@
 #
 # Usage:
 #   priest-shadow --repo <path>   clone to poll; repeatable; defaults to $PWD
-#   priest-shadow --adapter <n>   which plugin adapter to classify with (default crusher)
 #   priest-shadow --dry-run       classify and print; write nothing
 #   priest-shadow --json          emit the classification rows to stdout too
 #   priest-shadow --log <path>    override the log location
@@ -53,9 +52,8 @@ HERE="$(priest_self)"
 priest_trap_errors "$@"
 
 REPO="$(priest_repo_root)"
-ADAPTER="$(priest_setting adapter crusher)"
 # The classifier ships WITH the code, so it stays on the code root.
-CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
+CLASSIFY="$REPO/lib/classify.jq"
 # The ledger does not. This read `$REPO/decisions.jsonl` and consulted the `log`
 # setting nowhere, so `PRIEST_LOG` — honoured by priest-decide and priest-send —
 # did nothing here: `PRIEST_LOG=<the shared ledger> priest-shadow --stats`
@@ -80,9 +78,6 @@ while [ $# -gt 0 ]; do
     --repo)    shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
                [ -d "$1" ] || priest_die "--repo is not a directory: $1"
                TARGETS+=( "$( cd "$1" && pwd )" ) ;;
-    --adapter) shift; ADAPTER="${1:-}"; [ -n "$ADAPTER" ] || priest_die "--adapter needs a name"
-               CLASSIFY="$REPO/adapters/$ADAPTER/classify.jq"
-               [ -f "$CLASSIFY" ] || priest_die "no such adapter: $ADAPTER (looked for $CLASSIFY)" ;;
     --stale-sec) shift; STALE_SEC="${1:-}"
                case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
     -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -93,7 +88,7 @@ done
 [ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
 
 priest_require jq shasum
-[ -f "$CLASSIFY" ] || priest_die "no classifier for adapter '$ADAPTER': $CLASSIFY"
+[ -f "$CLASSIFY" ] || priest_die "no classifier: $CLASSIFY is missing (is this a complete checkout?)"
 
 # ---------------------------------------------------------------------------
 # --stats — what the exit criterion is measured against.

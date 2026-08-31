@@ -493,7 +493,11 @@ echo "=== fog is documented where it is contracted ==="
 check_contains "$RIPPER_SKILL" '^## When a piece is fog' "SKILL.md explains when a piece is fog"
 check_contains "$RIPPER_SKILL" 'unaddressed' "SKILL.md distinguishes fog from unaddressed"
 check_contains "$RIPPER_SKILL" 'R41' "SKILL.md cites the refuse-without-evidence precedent"
-check_contains "$ROOT/adapters/ripper/ADAPTER.md" 'fog\[\]' "ADAPTER.md obligation 3 names fog[]"
+# The per-stage descriptor this used to read (adapters/ripper/ADAPTER.md) went with
+# the adapter layer; its compact half is now one row of docs/PIPELINE.md's stage
+# table. `fog[]` is asserted there, in the provenance cell, which is the same claim
+# against the document that now owns it.
+check_contains "$ROOT/docs/PIPELINE.md" 'fog\[\]' "PIPELINE.md's stage table names fog[] in ripper's provenance"
 
 # A stage decides nothing in a human's place. Fog must not have grown a ledger.
 if grep -q 'decisions.jsonl' "$DECOMPOSE"; then

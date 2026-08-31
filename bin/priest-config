@@ -62,7 +62,6 @@ priest_trap_errors "$@"
 # deliberate for the two telemetry credentials: there is no default endpoint and
 # no bundled token, because a pseudonymised payload is still not a publishable one.
 PRIEST_CONFIG_KEYS='plugin_root|*||Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled.
-adapter|*|crusher|Which adapters/<name>/classify.jq routes surfaces.
 log|*|(claude)/priest/decisions.jsonl|The decisions ledger. One per MACHINE, not per checkout — priest is installed in one place and cloned in others, and a per-checkout ledger splits the corpus every published rate is computed over.
 retro_log|*|(claude)/priest/retro.jsonl|The 2i retrospective store. Machine-wide, same reason as `log`.
 final_review_log|*|(claude)/priest/final-review.jsonl|The G7 final-review verdict store. Machine-wide, same reason as `log`.

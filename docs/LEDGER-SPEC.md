@@ -276,7 +276,7 @@ other kind's, and a reader that looks for it in followups will find none and con
 
 ### 3.2 The routing table
 
-Committed as data (`adapters/crusher/consume-at.json`), read by both the tagger and the
+Committed as data (`lib/consume-at.json`), read by both the tagger and the
 server so they cannot drift — the lesson `lib/clone-scope.sh` records.
 
 `table_version` increments on any change, and a change re-derives `consume_at` on every row.
@@ -860,7 +860,7 @@ Recorded so they are not re-opened without new evidence.
 | How is `repo_key` derived? | **The hash half of the plugin's `project_key()`** | It hashes the common-dir parent, so every worktree of one clone shares it. Drop the basename — it is an identity. §7.1 |
 | Can priest derive the blast radius? | **No** | It lives in `PLAN.md` as prose; no such array exists in any of 60 runs. The caller always supplies it. §4.3 |
 | Nested `CLAUDE.md` for delivery? | **Rejected** | Unmeasurable by construction; defeats E9 and E11. §11 |
-| Where does the live findings log live? | **The adapter declares it** | Plugin-specific knowledge, so `adapters/crusher/findings-log.json`, never `bin/` or `lib/`. The writer's copy is `CS_FINDINGS_BASENAME`; a test binds the two, because a rename on either side harvests nothing and reports a clean `opted_in: false` |
+| Where does the live findings log live? | **The adapter declares it** | Plugin-specific knowledge, so `lib/findings-log.json`, never `bin/` or `lib/`. The writer's copy is `CS_FINDINGS_BASENAME`; a test binds the two, because a rename on either side harvests nothing and reports a clean `opted_in: false` |
 | Is there a third requirement? | **No** | Confirmed. |
 
 ### Still genuinely open

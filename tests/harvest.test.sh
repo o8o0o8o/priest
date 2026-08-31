@@ -1188,7 +1188,7 @@ case "$out" in *"applies only to --from-findings"*) ok "--repo is refused on the
 # declares it for the reader, hooks/lib/clone-scope.sh for the writer. A rename
 # on either side would make this command harvest nothing and report a clean
 # `opted_in: false` — a silence indistinguishable from nobody having opted in.
-ADAPTER_PATH="$(jq -r '.path' "$HERE/../adapters/crusher/findings-log.json" 2>/dev/null || true)"
+ADAPTER_PATH="$(jq -r '.path' "$HERE/../lib/findings-log.json" 2>/dev/null || true)"
 eq "the adapter declares the findings-log path" ".crusher/findings.jsonl" "${ADAPTER_PATH:-<none>}"
 CS="$HERE/../plugins/crusher/hooks/lib/clone-scope.sh"
 if [ -f "$CS" ]; then

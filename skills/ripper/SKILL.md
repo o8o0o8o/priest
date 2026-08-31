@@ -5,7 +5,36 @@ description: Break a large task into standard-size, independently verifiable tas
 
 # ripper — split the work, then hand the split to a human
 
-A **stage**, not an adapter. See [`docs/PIPELINE.md`](../../docs/PIPELINE.md).
+A **stage**, not the gated workflow. See [`docs/PIPELINE.md`](../../docs/PIPELINE.md).
+
+## The second half of the role is not built
+
+[`docs/VISION.md`](../../docs/VISION.md) **V6**: `ripper` is the decompositor **and
+the architect**. This document is the decompositor, and that part is built. The
+architect role is `decided, unbuilt` — there is no design or invariant reasoning
+anywhere below, so do not improvise one.
+
+**It is a move, not a build, which is why it is worth knowing about now.** The
+capability already exists at the plan gate: locate the repo's written invariants
+with a fixed pathspec, and return `conforms` / `contradicts` / `not-assessable`
+under two rules — **R25**, quote the invariant or do not raise the finding, and
+**R26**, a repo with nothing written down is `not-assessable` and that changes no
+routing. V6 runs the same check over a **decomposition** instead of a plan, which
+is earlier, cheaper, and catches a different thing: an architecture violated by the
+*shape* of a split rather than by a step of a plan.
+
+Two constraints already settled, so whoever builds it does not have to decide them
+under pressure:
+
+- **It reports and never routes.** `ripper` has `n=0` labelled decompositions and
+  no exception rule for exactly that reason; giving it a deciding power is what
+  `CLAUDE.md` gates on measurement. A quoted contradiction goes in front of the
+  human at the gate below — it does not change the gate, because the gate is
+  already unconditional.
+- **The plan-gate half stays.** A move that silently dropped it would delete the
+  only place a *plan* is checked against written design, and nothing upstream asks
+  that question — the workflow's own critique pass has four dimensions and none of
+  them is *does this fit the architecture*.
 
 ## The one rule that has no exception
 
@@ -57,7 +86,7 @@ in `context_refs`.
 three files with one clear criterion is a better child than three tasks sharing a
 criterion between them.
 
-**3. Size each child.** `light` / `standard` — the adapter's own vocabulary, so a
+**3. Size each child.** `light` / `standard` — the workflow's own vocabulary, so a
 child hands over without translation. If you reach for `heavy`, split again.
 
 **4. Check coverage against the original ask, deliberately.** Walk the ask

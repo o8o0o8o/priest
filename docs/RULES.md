@@ -6,6 +6,11 @@ does in specific situations.
 Each rule is one line and checkable. Where a rule can be enforced mechanically the
 enforcement is named — a rule with no check is a preference, and preferences erode.
 
+A rule whose **direction** comes from [`VISION.md`](VISION.md) says so and carries
+that statement's status. A rule marked `decided, unbuilt` binds the design and
+constrains what may be built next; it does **not** describe behaviour any code has
+today, and nothing may be read as if it does.
+
 ---
 
 ## Reporting
@@ -122,7 +127,7 @@ draft claims them; only R33 and R34 have landed so far. Full argument in
 | **R42** | **A context gap is raised only with the finding it would have pre-empted, quoted.** A gap inferred from "this would generally have helped" is advice, and advice accumulates faster than it is checked. | `SKILL.md` 2i — unenforced |
 | **R43** | **The retrospective never proposes a route change, a policy key or a loosened gate.** It reports what a run should have been *given*, never what priest should be allowed to *decide*. | `SKILL.md` 2i — unenforced |
 | **R44** | **A work type is assigned from the diff, by the pass that read it, or it is `other`.** Classifying from a branch name is reading `title` by another route. | `SKILL.md` 2i — unenforced |
-| **R45** | **Context the retrospective identifies reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** A dispatcher that seeds the plan it will later judge has no second opinion left to offer. | `tests/prior-art.test.sh` for `bin/priest-prior-art`; otherwise `SKILL.md` Phase 1 — unenforced |
+| **R45** | **Context the retrospective identifies reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** A dispatcher that seeds the plan it will later judge has no second opinion left to offer. **Superseded in direction by R52** — still the enforced behaviour, and still what the guard holds. | `tests/prior-art.test.sh` for `bin/priest-prior-art`; otherwise `SKILL.md` Phase 1 — unenforced |
 
 R41 is R3's shape applied to a diagnosis: the dangerous output is not a wrong
 cause but a confident one over counts that cannot support it. Measured over 22
@@ -145,6 +150,21 @@ blast radius it just computed — Rule 0 clean, no dependency on priest, propose
 on its own merits — and everything else reaches a run because a human chose to
 include it. The route R45 closes is the convenient one, and it fails invisibly:
 a plan seeded by priest still looks independently produced at 2e.
+
+**R45 is superseded in direction by R52, and is still the behaviour.** Both halves
+of that sentence are load-bearing. [`VISION.md`](VISION.md) V4 decides that priest
+*should* carry forward what earlier runs recorded, which reverses R45's conclusion;
+R52 is that reversal, and it keeps R45's argument by paying for it — seeding a plan
+spends the right to judge it. But V4 is `decided, unbuilt`, and
+`tests/prior-art.test.sh` still asserts that no path in the protocol feeds prior art
+into a handover. That assertion **stays passing** until the route is built.
+
+A rule reversed in prose while its guard still holds the old behaviour is the honest
+intermediate state, and saying so is cheaper than the alternative: a reader who
+believes R52 is live will look for a wiring that is not there, conclude the docs are
+stale, and stop trusting the ones that are accurate. The guard's own comment already
+anticipated this — it says the assertion has to be changed *deliberately*, which is
+what makes adding the route a decision about which route rather than an accident.
 
 ## Quality — the one signal priest's own decisions cannot move
 
@@ -247,7 +267,7 @@ it.
 | # | Rule | Checked |
 |---|---|---|
 | **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` |
-| **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `adapters/crusher/classify.jq`; `tests/classify.test.sh` |
+| **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `lib/classify.jq`; `tests/classify.test.sh` |
 | **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` |
 | **R49** | **Only a decision made in a human's place may enter `decisions.jsonl`, and only under a surface the schema declares.** An operator action has no absent human and no counterfactual answer to label against, so it is not scoreable and must not sit in the corpus every published rate is computed over. A command that changed nothing records nothing. | `tests/lifecycle-skills.test.sh` |
 | **R50** | **A class is licensed for auto-decide from the *interval* on its own disagreement rate, and never while every label in the corpus is one category.** A count promotes nothing: 20 labels in aggregate licenses "disagreement is probably under 13.9%" across all classes at once, and split three ways it licenses nothing per class. And with one label category the agreement rate is not weak evidence, it is no evidence — a constant classifier that reads none of its inputs scores 100% and the chance-corrected statistic is exactly zero, so the corpus holds no example of the thing priest most needs to learn. | `bin/priest-shadow --stats`; `tests/shadow.test.sh` |
@@ -504,6 +524,103 @@ design was sound; it was dropped under social pressure and had to be reinstated.
 That failure mode matters more for a tool whose entire job is holding a line at a
 gate. A dispatcher that yields its judgement to whoever is most annoyed is not an
 independent check.
+
+---
+
+## Ownership and the pipeline — the rules [`VISION.md`](VISION.md) adds
+
+Numbered from R52, continuing R51. Every rule here carries the status of the
+vision statement it comes from, and **three of the four are `decided, unbuilt`** —
+they bind the design and describe no current behaviour. R53 is the exception and is
+live, because it forbids something rather than enabling it.
+
+| # | Rule | Status | Checked |
+|---|---|---|---|
+| **R52** | **`priest` may hand a run what earlier runs recorded — and a plan whose input `priest` seeded is a plan `priest` may not judge.** It escalates. Seeding buys context and spends the auto-decide. | `decided, unbuilt` (V4) | `tests/prior-art.test.sh` holds the **R45** behaviour until the route is built; the escalation half is `SKILL.md` 2e when it lands |
+| **R53** | **A scenario is named by the human at intake, never inferred from the task.** `priest` does not decide that a task "looks like" a docs task or a review task. | live (V3) | `SKILL.md` Phase 0b / Phase 1 — unenforced; no code reads a scenario today, which is the strongest current form of the rule |
+| **R54** | **A component that writes to a system it read owes a gate.** A stage has no gates because it produces a document; a write to somebody else's system is irreversible in the way the merge gate is, so it is not a stage. | `decided, unbuilt` (V5) | `PIPELINE.md`; its stage table declares `lurker`'s `egress` as NONE today |
+| **R55** | **The third mode is licensed per class from measured agreement, and never from a detector.** An intervention is recorded as a decision or it does not happen. | `decided, unbuilt` (V1) | `priest-shadow --stats` is the licence reading; `GOALS.md` §C L9 is the limit it buys |
+
+### R52 keeps R45's argument by pricing it, not by dropping it
+
+R45's reasoning is correct and survives intact: a plan seeded by `priest` still
+looks independently produced at the plan gate, and nothing downstream can tell that
+a second opinion was lost. The mistake would be to conclude that the *context* is
+therefore unaffordable. What is unaffordable is having both — the context and the
+judgement — for free.
+
+So R52 takes the shape every other deciding power here takes, which is one-way:
+
+- **R27** only ever tightens the plan gate; nothing turns an escalation into a
+  judgeable plan.
+- A confidence number may only downgrade an `answer` to an `escalate`, never the
+  reverse (`DESIGN.md` §101).
+- A quoted design contradiction outranks an `approve`; nothing promotes a rejection.
+- The judge's own `approve` may never stand in for a human (`DESIGN.md` §48).
+
+R52 is the same direction: seeding can only ever *remove* `priest`'s authority over
+that gate. That is safe under miscalibration, which is the property that made the
+other four safe, and it means a wrongly-seeded plan costs an escalation rather than
+an unnoticed self-signature.
+
+**What may be handed over is narrow, and the narrowness is the rule.** Only what a
+run recorded, with its provenance — a parked finding, a distilled ledger entry, a
+context gap quoted against the finding it would have pre-empted (**R42**). Never
+`priest`'s own view of what the plan should be: that is `SKILL.md` Phase 1's
+existing prohibition, it is about `priest`'s judgment rather than about the corpus,
+and V4 does not touch it. And never a `lurker` bundle, for the reason
+`PIPELINE.md` gives — it is other people's message text and no consent covers it.
+
+### R53 is R44 arriving from the other direction
+
+**R44** says a work type is assigned from the diff, by the pass that read it, or it
+is `other` — because a type guessed from a branch name is reading `title` by another
+route. That rule is about a *post-hoc* label, and its danger is confabulation.
+
+A scenario is an *input*, and its danger is the opposite one: a `priest` that
+inferred "this is a docs task" would be deciding the shape of the work before anyone
+agreed there was work to shape, and would then be measuring the outcome of a scope
+it chose for itself. Both rules therefore point the same way — the human names what
+is chosen, the diff names what is observed — and neither ever swaps.
+
+The corollary for V3's build: a scenario key belongs in the Phase 0b prompt, where
+things with all their inputs already present are asked, and **not** in the set of
+things a standing setting may pre-answer if pre-answering it would let `priest`
+choose. A standing "always review only" is a human's instruction and is fine; an
+inferred one is not.
+
+### R54 exists because a stage has no gates, and that was an argument
+
+`PIPELINE.md` gives a stage no gates for a stated reason: a stage produces a
+document, and the moment to say no about a document is when you read it. That
+argument does not extend one inch to a comment posted in someone else's ticket. So
+a writing `lurker` is not a stage with an extra capability — it is a third shape,
+and giving it the stage contract would be the cheapest and worst way to ship it.
+
+The reason to write R54 before the shape exists is that the alternative gets
+decided by whoever needs it first, at the moment they need it, which is the same
+argument **R43** makes about a retrospective proposing a loosened gate.
+
+### R55 is the price of L9, and it names what may not buy it
+
+`GOALS.md` §C L9 — never change code during a run — is the one limit V1 stages.
+R55 is what a class has to pay:
+
+- **A licence per class, from measured agreement.** The same ladder Step 1 walks
+  for the gates, with the same arithmetic (**R50**, **R51**): the 95% one-sided
+  upper bound on that class's disagreement rate at or under the declared tolerance.
+- **Recorded as a decision.** An intervention that reaches no ledger is unscoreable,
+  and an unscoreable intervention is the one shape a third mode may not take — it
+  would be the only deciding power in the system with no corpus behind it.
+
+And what may **not** buy it, because these are the persuasive ones:
+
+- **Not a detector.** Every signal in `GOALS.md` §B is a process signal, and
+  `USE-CASES.md` §2.1 disqualifies process signals as quality measures. D1 through
+  D12 licence a *look*, never a *route*.
+- **Not a confidence number** (`DESIGN.md` §3).
+- **Not "this run is visibly going wrong".** That is the most compelling moment to
+  intervene and the worst moment to set the policy — **R43**'s shape exactly.
 
 ---
 

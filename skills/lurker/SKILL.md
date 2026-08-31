@@ -8,6 +8,26 @@ description: Gather context for a task from every source you can reach — the r
 A **stage**, not an adapter: it runs to completion and produces one artifact.
 See [`docs/PIPELINE.md`](../../docs/PIPELINE.md) for what that distinction buys.
 
+## Where this is going, and what it does not change yet
+
+[`docs/VISION.md`](../../docs/VISION.md) **V5**: `lurker` gathers context now and
+will **also post comments** later. The reading half is what this document
+describes and it is built. The posting half is `decided, unbuilt`, and non-negotiable
+#1 below still holds in full — **do not post anything, to any source, today.**
+
+The posting half is not a permission waiting to be granted; it is a **contract that
+does not exist yet**. A comment in someone else's ticket is irreversible in the way
+the merge gate is irreversible, and the stage contract's whole argument for having
+no gates — *a stage produces a document, and the moment to say no about a document
+is when you read it* — does not reach it. So a posting `lurker` is a third shape,
+an **emissary** (**R54**), specified in [`docs/PIPELINE.md`](../../docs/PIPELINE.md)
+with three obligations on top of a stage's four: gate every emission, be idempotent
+or be un-resumable, and record what left. It is additionally gated by V7 — nothing
+posts externally until someone lifts that, per source.
+
+Read that as: the eventual capability changes what `lurker` *is*, not how much of
+its current contract it may bend. Nothing below is provisional.
+
 ## Non-negotiables
 
 1. **Read-only, everywhere.** No message is sent, no ticket transitioned, no

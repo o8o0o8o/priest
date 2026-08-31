@@ -116,7 +116,6 @@ priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
 LEDGER="$(priest_setting ledger "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger")"
-ADAPTER="$(priest_setting adapter crusher)"
 
 # The n below which no per-cell rate is reported (R8). Named once so the refusal
 # message and the guard cannot disagree about the number they discuss.
@@ -191,8 +190,8 @@ fi
 # Read from the adapter's own table rather than restated here. A second copy of a
 # routing vocabulary is the drift this repo is built to avoid, and this file
 # would be the third place the five phase names appear.
-CONSUME_AT="$REPO_ROOT/adapters/$ADAPTER/consume-at.json"
-[ -f "$CONSUME_AT" ] || priest_die "no routing table for adapter '$ADAPTER': $CONSUME_AT"
+CONSUME_AT="$REPO_ROOT/lib/consume-at.json"
+[ -f "$CONSUME_AT" ] || priest_die "no routing table: $CONSUME_AT is missing (is this a complete checkout?)"
 PHASE_VOCAB="$(jq -c '.phase_vocabulary' "$CONSUME_AT" 2>/dev/null)"
 [ -n "$PHASE_VOCAB" ] && [ "$PHASE_VOCAB" != "null" ] \
   || priest_die "$CONSUME_AT declares no phase_vocabulary"

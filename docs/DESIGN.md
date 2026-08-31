@@ -4,13 +4,22 @@ How `priest` decides, and when it hands back to a person.
 
 Read [`CONTRACT.md`](CONTRACT.md) first — this document assumes the field names in it.
 
+**This document describes the decision function that exists.**
+[`VISION.md`](VISION.md) V1 adds a **third mode** — acting on a run in flight —
+which is `decided, unbuilt` and appears nowhere below. When it lands it does not
+replace §3; it adds a caller, under **R55**, whose licence comes from the same
+per-class agreement reading §5 already describes. Two things in this document are
+what make that safe and are quoted by R55 rather than restated by it: **§3's
+refusal to route on a confidence score**, and **§48's rule that the judge's own
+approve may not stand in for a human**.
+
 ---
 
 ## 1. The loop
 
 > **Superseded as the primary design (2026-08-06).** `priest` is entered as `/priest <task>` and runs **in your session**, so there is no external supervisor, no worktree poller, and no `claude -p`. The orchestration protocol is `skills/priest/SKILL.md`.
 >
-> This section is kept because it is still the correct design for the *unattended* case — a cron-driven or CI-driven `priest` — and because the `phase:auto-continue` insight below survived intact and is now `adapters/crusher/classify.jq`'s crash branch. Read it as future work, not as what runs today.
+> This section is kept because it is still the correct design for the *unattended* case — a cron-driven or CI-driven `priest` — and because the `phase:auto-continue` insight below survived intact and is now `lib/classify.jq`'s crash branch. Read it as future work, not as what runs today.
 
 Headless `claude -p` is **single-turn and exits**. It is not a daemon. Anything that must survive across turns, crashes, or reboots needs an external supervisor. That supervisor is `priest`.
 
@@ -50,6 +59,10 @@ There are two ways to get past the Phase-1 plan gate without a person:
 `autonomous` mode is not wrong; it is the design for the case where there is *no* dispatcher. With one, use `supervised`.
 
 **Corollary:** `priest` may never flip a run to `autonomous` to avoid answering something. Declining to answer is `park`.
+
+**And the corollary survives ownership.** [`VISION.md`](VISION.md) V1 makes `priest` responsible for the outcome, which is the strongest possible argument for wanting fewer round-trips — and (a) is still a self-signature, so it is still not the way to get them. This is the one place the two framings could be confused: an *owner* that flipped a run to `autonomous` would have removed the second opinion that made it worth owning. `GOALS.md` §C keeps this limit as permanent, not staged.
+
+The same reasoning fixes the shape of V1's third mode in advance: an intervention is a **directive to the run** (L3 does not move), it is **licensed per class from measured agreement** rather than from a confidence number, and it is **recorded as a decision** so it is scoreable. Three properties, all borrowed from (b), because (b) is the design that earned them.
 
 ---
 
@@ -169,6 +182,37 @@ Before escalating, log what `priest` **would** have decided. The human's answer 
 ```
 
 That yields an empirical agreement rate **per surface class**.
+
+### Run identity is `(repo, state_sig)` — the signature alone is not an identity
+
+Moved here from `CLAUDE.md`, which was the only document that carried it while
+being the one document loaded on every session regardless of relevance.
+
+`priest_state_signature` fingerprints one `STATE.json`, and `STATE.json` carries no
+repo — all 60 corpus files lack the field, and the value the ledger records is
+derived by the caller from git. **At a plan gate nearly every field in the slice is
+null or zero**, so the signature reduces to roughly `{branch, phase, approved, ena}`
+and two clones on the same branch name hash to the same sixteen characters.
+
+All three consumers compose the key through `priest_row_key` / `$PRIEST_ROW_KEY_JQ`
+— one definition, so the separator cannot drift. The poller dedups on it,
+`priest-decide` scopes the snapshot filename by a repo digest and **refuses to
+overwrite** an existing one, and `priest-label` refuses an ambiguous signature and
+asks for `--repo`.
+
+Each of those three guards exists because of a distinct observed failure, and they
+are worth naming separately because two of them are silent:
+
+- one human answer was written onto a **second run's** decision, fabricating a
+  disagreement nobody expressed — which corrupts the agreement rate in the
+  flattering direction;
+- a second clone's snapshot silently **replaced** the first, so the blind label
+  collection in **R28** would have been run against the wrong plan;
+- a second clone's decision was **dropped as already-seen**, so it never entered
+  the corpus at all.
+
+The first two are why identity is not a tidiness concern here: this ledger is the
+calibration corpus, and a mis-keyed row does not merely go missing, it votes.
 
 ### `decisions.jsonl` is also the outer loop's only corpus
 

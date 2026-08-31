@@ -35,7 +35,7 @@ its corpus is not reproducible.
 ## 1. `define-disclaimer` — the risk declaration · **closed, and worth keeping visible**
 
 **The field.** `history[]` entries with `phase: "define-disclaimer"`, read by the
-plan-gate exception rule's clause 1 (`adapters/crusher/classify.jq`,
+plan-gate exception rule's clause 1 (`lib/classify.jq`,
 `clause_disclaimer`). It decides whether a plan is `priest`'s to judge or a
 human's to answer.
 
@@ -96,7 +96,7 @@ for f in ~/.claude/priest/corpus/state/*.STATE.json; do
              requirements:[{id:"R1",text:"x",covered_by_acs:[1],status:"pending"}],
              history: ([{phase:"define-requirements",all_covered:true}] + $d) }' "$f" \
   | jq -r --argjson cap 4 --argjson age_sec 9999 --argjson stale_sec 600 \
-       -f adapters/crusher/classify.jq \
+       -f lib/classify.jq \
   | jq -r '.evidence.disclaimer.rung // "none"'
 done | sort | uniq -c
 # expected at 20260821T053555Z:  26 rung 1 · 1 rung 2 · 5 rung 3 · 20 rung 4 · 0 rung 5
@@ -228,7 +228,7 @@ printf '%s' '{"phase":"define","approved":false,"expected_next_action":"user-app
   "history":[{"phase":"define-requirements","all_covered":true},
              {"phase":"define-disclaimer","result":5}]}' \
 | jq -c --argjson cap 4 --argjson age_sec 9999 --argjson stale_sec 600 \
-     -f adapters/crusher/classify.jq
+     -f lib/classify.jq
 # now: {"surface":"plan-approval-exception","outcome":"escalate",…}
 # before the guards: jq: error … number (5) cannot be matched, as it is not a string
 ```

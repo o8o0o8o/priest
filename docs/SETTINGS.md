@@ -54,7 +54,6 @@ refuses to write into it rather than destroying what you meant to type.
 | Key | Allowed | Default | Controls |
 |---|---|---|---|
 | `plugin_root` | _free-form_ | _(unset)_ | Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
-| `adapter` | _free-form_ | `crusher` | Which `adapters/<name>/` every command reads — the classifier, the detectors, the issue feed, the void-floor reading, and the name stamped on a run envelope. |
 | `log` | _free-form_ | `(claude)/priest/decisions.jsonl` | The decisions ledger. One per **machine**, not per checkout — see below. |
 | `retro_log` | _free-form_ | `(claude)/priest/retro.jsonl` | The 2i retrospective store. Machine-wide, same reason. |
 | `final_review_log` | _free-form_ | `(claude)/priest/final-review.jsonl` | The G7 final-review verdict store. Machine-wide, same reason. |
@@ -133,16 +132,35 @@ still returns it whole — that path is for scripts, not for screens.
 ### Error capture
 
 Every command in `bin/` installs an `ERR` trap and records what broke to
-`error_log`. It needs no configuration, writes locally, and **opens no socket** —
-`tests/no-silent-invocation.test.sh` asserts that `priest-send` is still the only
-command in the repo that can reach the network.
+`error_log`. It needs no configuration and writes locally: rows leave the machine
+only through `priest-send --errors`, and `tests/no-silent-invocation.test.sh`
+asserts that **no command transmits run data except `priest-send`**.
+
+That invariant is about *transmission*, not about sockets, and the distinction is
+not pedantry — three commands reach the network with git and always did:
+`priest-release` pushes priest's own commits and tags, `priest-check-version` runs
+`git ls-remote --tags`, and `priest-update` runs `git fetch --tags`. All three are
+human-invoked and carry priest's own source rather than anybody's run data, and all
+three are named as declared exceptions in that test so a **fourth** is a failure
+rather than a surprise. An earlier version of this paragraph claimed priest-send was
+the only command that could open a socket, which was false and broader than the
+check behind it.
 
 Two kinds of row, and they are different signals:
 
 | `kind` | What it is | What it tells you |
 |---|---|---|
 | `die` | a command reached `priest_die` | an error path its author *wrote* — which refusals people actually hit, i.e. a usability measurement |
-| `err` | an unhandled non-zero return | nobody wrote that path — a defect |
+| `err` | an unhandled non-zero return | nobody wrote that path — a defect **candidate** |
+
+**`err` is a candidate rather than a defect, and the wording is load-bearing.** No
+command in `bin/` sets `set -e`, so the trap fires on every unguarded non-zero
+status; read against the real log, the class is dominated by
+`X="$(collect | jq …)"` over an absent store and by bare `return N`. The one subset
+where the answer is not a guess is dropped rather than published — a bare `return`
+or `exit` *is* the author's control flow — and everything else is kept, because an
+assertion that guessed would drop real defects to flatter its own rate. **Counting
+`err` rows as defects is the misreading here.**
 
 The trap does not fire for a failure the author already handled: bash exempts
 commands in an `if` test, a `while`/`until` condition, a `&&`/`||` chain before the
@@ -184,6 +202,115 @@ a wrong value there changes what priest decides in your place.
 INCONCLUSIVE AC, or a destructive-op confirmation.** Those always escalate. The
 absence is a design commitment (Non-negotiables #1 and #2), and
 `tests/policy.test.sh` asserts each one by name.
+
+## The default flow, and which parts of it are adjustable
+
+[`VISION.md`](VISION.md) **V9**. The intended shape of a run is one line:
+
+```
+priest  ->  lurker  ->  ripper  ->  tasks  ->  crusher (per task)  ->  gleaner
+            context     split      children    the gated workflow    issue report
+```
+
+**That is a default, not a fixed pipeline**, and this section is the map of which
+parts of it you can move. Three answers exist and they are genuinely different, so
+they are kept apart rather than pooled into one list:
+
+| | |
+|---|---|
+| **configurable here** | a key in the table above, or a gate key in `priest-policy` |
+| **configurable, but the plugin owns it** | a key in `crusher`'s own settings — see below. `priest` does not proxy it, and adding a proxy would be a second copy of a vocabulary |
+| **not configurable** | and split into two kinds, because *deliberately fixed* and *merely hardcoded* need different responses |
+
+### What you can change here, in one place
+
+- **Which stages run at all** — the three stage keys, `off` / `ask` / `on`. This
+  is the flow-shape knob that exists today: the line above with `lurker` and
+  `ripper` set to `off` is what `/priest <task>` does out of the box.
+- **Which adapter** the run is driven through, and where its plugin lives.
+- **When you are asked** anything answerable — the five ask-timing keys.
+- **Where every artefact lands** — the store paths.
+- **Three gate answers** — push, docs, release, via `priest-policy`.
+- **Four numeric thresholds** — the staleness window, the reporting sample floor,
+  the promotion tolerance, and the rework file cap.
+
+### What the plugin owns, and why it is not mirrored here
+
+`crusher` carries its own settings — roughly fifty keys, read with
+`hooks/settings.sh get <key>`, written with `set`. Several of them are exactly the
+knobs you reach for when adjusting a run's shape, and none of them is in the table
+above **on purpose**: a proxy key would be a second copy of the plugin's own
+vocabulary, which is the drift this repo is built to avoid, and it would make
+`crusher-plugin` look like it depended on `priest` to be configured.
+
+The ones that change the shape of the work:
+
+| Key | Controls |
+|---|---|
+| **autonomy** | `supervised` (default) or `autonomous`. `priest` may **never** flip this to dodge a gate — Non-negotiable #4. It is the user's to set, not the dispatcher's |
+| **review_in_subagent** | whether the plugin's code review runs in a subagent or in the main thread. **This is the "agents or main thread" knob, and it already exists** |
+| **shadow_review** | a second review pass alongside the first |
+| **landing_model** | how the work lands |
+| **risk_gate_threshold** | the risk score at which the merge gate becomes required. `priest`'s plan-gate exception rule reads the run's own value here rather than a constant of its own — see `lib/classify.jq` |
+| **budget_blowout_factor** | how far past its own estimate a run may go before the budget clause fires |
+| **docs_update_mode**, **release_mode** | the plugin's side of the two gates `priest-policy` also has keys for. The `priest` key answers *the gate*; this one is the plugin's own behaviour |
+| **external_actions_mode** | how the run handles actions outside the repo |
+| **visual_assets_enabled**, **telemetry_enabled** | consent-shaped, and the two `phase-1-preamble` surfaces `priest` must let reach the user |
+
+Plus polling and timeout keys for preview deployments and bot reviews, and the
+worktree-retention keys `crusher-gc` reads. `hooks/settings.sh keys` is the full
+list; it is the plugin's authority and this table is a pointer, not a copy.
+
+**One asymmetry worth knowing before you look for its `priest` equivalent.**
+`review_in_subagent` lets the *plugin* choose between a subagent and the main
+thread. `priest` spawns two subagents of its own — the plan-gate judge and the
+final reviewer — and has **no such key, and may not have one**, because for those
+two the main thread is not a slower option, it is a forbidden one: `GOALS.md` L7
+says never judge a plan in the context that produced it, and a same-context
+approval is a self-signature rather than a gate. So "run it inline" is
+configurable for the plugin's review and is a correctness violation for
+`priest`'s. Same-sounding knob, different answer.
+
+### What is not configurable — and which kind of not
+
+**Deliberately fixed. These absences are commitments, and `tests/policy.test.sh`
+and `tests/one-prompt.test.sh` assert them by name:**
+
+- The merge gate, a clarify Asked bucket, an unresolved inconclusive AC, and a
+  destructive-op confirmation. No key, no prompt, no pre-answer.
+- `ripper`'s split gate. The stage key controls whether ripper *runs*; nothing
+  controls whether its output is gated, and `bin/priest-decompose` ships no
+  `--approve` flag.
+- `apply_suggestions` has no `always` value. Without an explicit yes, apply
+  nothing.
+- Whether `priest`'s own judge and reviewer are subagents on a different model —
+  see the asymmetry above.
+
+**Merely hardcoded. These are not commitments; nobody has parameterised them, and
+each is a candidate:**
+
+- **The fix-loop cap — the "max code review rounds" knob.** It is a constant in
+  the plugin's own `hooks/lib/loop-budget.sh`, per effort tier, with no key behind
+  it. `bin/priest-contract-drift` pins the three values and would fail if they
+  moved, which is why they are quoted nowhere here.
+- **`priest`'s own resume caps** — how many times a crashed run may be resumed,
+  how many loop-budget grants are allowed before parking, and which classes park
+  immediately. These live as prose in `skills/priest/SKILL.md` 2c. They are
+  counted across a whole run, which is why the classifier cannot hold them — it
+  emits the class default and says so.
+- **The order of the stages**, and the fact that there is one order.
+  [`PIPELINE.md`](PIPELINE.md) records the open question (V8).
+- **Which scenario a run takes** — code-review-only, docs, refactor. The concept
+  does not exist yet; `VISION.md` V3, and **R53** already fixes one thing about
+  the key it will need: the human names the route, so it may go in the Phase 0b
+  prompt and may never be inferred.
+
+**Nothing in that second list may be added to the table above without also being
+added to the registry in `bin/priest-config`.** That is not a style rule —
+`tests/settings-drift.test.sh` compares the doc's keys against the registry's in
+both directions, so a key documented here and implemented nowhere fails the suite.
+Which is the intended outcome: a documented setting nobody can query is worse than
+a missing one.
 
 ## When priest asks you something
 

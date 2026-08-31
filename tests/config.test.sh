@@ -42,7 +42,7 @@ printf '{}\n' > "$PRIEST_CONFIG"
 # Every PRIEST_* var this suite reasons about, cleared. Inherited state here
 # would not fail the suite — it would silently satisfy the assertions that test
 # an absence, which is the failure mode that stays hidden.
-unset PRIEST_CRASH_STALE_SEC PRIEST_STALE_SEC PRIEST_ADAPTER PRIEST_N_FLOOR \
+unset PRIEST_CRASH_STALE_SEC PRIEST_STALE_SEC PRIEST_TELEMETRY_PROJECT PRIEST_N_FLOOR \
       PRIEST_POLICY_PUSH PRIEST_PLUGIN_ROOT PRIEST_NOTIFY_CMD 2>/dev/null || true
 
 pass=0; fail=0
@@ -151,7 +151,7 @@ rm -f "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
 # be taken down by a typo in a settings file.
 printf '{ this is not json\n' > "$PRIEST_CONFIG"
 is "a malformed config falls through to the built-in" "600" "$("$CONFIG" get crash_stale_sec)"
-is "and does not return an empty value" "crusher" "$("$CONFIG" get adapter)"
+is "and does not return an empty value" "priest" "$("$CONFIG" get telemetry_project)"
 
 # Silently ignoring it would be its own trap, so `show` has to say so out loud.
 OUT="$("$CONFIG" show 2>&1)"
@@ -161,7 +161,7 @@ case "$OUT" in
 esac
 
 # A write into a broken file would destroy whatever the user meant to type.
-SETOUT="$("$CONFIG" set adapter crusher 2>&1)"; SETRC=$?
+SETOUT="$("$CONFIG" set telemetry_project priest 2>&1)"; SETRC=$?
 [ "$SETRC" -ne 0 ] && ok "set refuses to write over a malformed config" \
                    || bad "set clobbered a file it could not parse"
 case "$SETOUT" in *"not valid JSON"*) ok "and says why" ;;
@@ -169,16 +169,16 @@ case "$SETOUT" in *"not valid JSON"*) ok "and says why" ;;
 printf '{}\n' > "$PRIEST_CONFIG"
 
 # --- 4. the source line must be true --------------------------------------
-printf '{"adapter":"fromglobal"}\n' > "$PRIEST_CONFIG"
+printf '{"telemetry_project":"fromglobal"}\n' > "$PRIEST_CONFIG"
 case "$("$CONFIG" show)" in
   *"fromglobal"*"$PRIEST_CONFIG"*) ok "show attributes a global value to the global file" ;;
   *) bad "show did not name the file the value came from" ;;
 esac
-case "$(PRIEST_ADAPTER=fromenv "$CONFIG" show)" in
-  *"fromenv"*'environment $PRIEST_ADAPTER'*) ok "show attributes an env value to the variable" ;;
+case "$(PRIEST_TELEMETRY_PROJECT=fromenv "$CONFIG" show)" in
+  *"fromenv"*'environment $PRIEST_TELEMETRY_PROJECT'*) ok "show attributes an env value to the variable" ;;
   *) bad "show did not name the environment variable" ;;
 esac
-printf '{"adapter":"fromrepo"}\n' > "$CLONE/.priest.json"
+printf '{"telemetry_project":"fromrepo"}\n' > "$CLONE/.priest.json"
 case "$("$CONFIG" show --repo "$CLONE")" in
   *"fromrepo"*".priest.json"*) ok "show attributes a repo value to the repo file" ;;
   *) bad "show did not name the repo file" ;;
@@ -187,7 +187,7 @@ rm -f "$CLONE/.priest.json"
 
 # An environment override outranks a value just written, and someone who is not
 # told that concludes the config file does not work.
-case "$(PRIEST_ADAPTER=fromenv "$CONFIG" set adapter crusher 2>&1)" in
+case "$(PRIEST_TELEMETRY_PROJECT=fromenv "$CONFIG" set telemetry_project priest 2>&1)" in
   *"takes precedence"*) ok "set warns when the environment will shadow the write" ;;
   *) bad "set reported success for a value that cannot take effect" ;;
 esac

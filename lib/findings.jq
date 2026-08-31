@@ -9,7 +9,7 @@
 # the count and the list are two views of a single extraction rather than two
 # numbers that can disagree.
 #
-# WHY IN adapters/ AND NOT lib/. Every path below is crusher-shaped —
+# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every path below is crusher-shaped —
 # `gates.code_review.deferred`, `followups[].source`, `assumptions[].kind`,
 # `gates.gate_b.passes[].self_inflicted`. That is plugin knowledge, and CLAUDE.md
 # names putting it in `lib/` or `bin/` as the design smell to watch for. Another

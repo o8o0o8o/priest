@@ -6,6 +6,135 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-08-31
+
+### Removed
+
+- **The adapter layer.** `adapters/<name>/` is gone; its five jq modules moved to
+  `lib/` unchanged. Also removed: the `adapter` setting, five `--adapter` flags,
+  `priest_adapter_dir` / `priest_adapter_module` (31 lines, replaced by a 15-line
+  `priest_jq_module`), a whole error class — *no such adapter* — and four
+  `ADAPTER.md` files that were four-fifths restatement.
+
+  **The layer was removed rather than finished, and the reason is what it charged
+  against what it delivered.** It bought one thing that measurably worked: a
+  swappable directory a *stub* could be dropped into, which is how
+  `tests/progress.test.sh` proved the progress driver carried no plugin assumption.
+  It advertised one thing that was never true — that *how to invoke the workflow*
+  and *where its state lives* were data. They were prose, and nothing read them:
+  `grep -rn state_glob bin/ lib/ tests/` returned nothing at all. Meanwhile core
+  resolved the plugin root by a crusher-named hook script and sixteen commands
+  spelled the state path out as a literal, so "a second adapter is a new directory
+  rather than a rewrite" was an estimate off by a lot. Since collapsing removes no
+  logic, the layer was charging a boundary's price for half a boundary's value, and
+  the advertisement was the worse half: a reader trusting it would badly
+  underestimate what a second workflow costs.
+
+  **Breaking, narrowly.** If you set `adapter`, unset it — `priest-config` now
+  refuses the key. Nothing else changes: there was one adapter, so no value other
+  than `crusher` ever did anything.
+
+  Two fields deliberately survive as constants rather than being dropped:
+  `report.schema.json` requires `adapter`, and the run envelope transmits it
+  (`priest_runs.adapter`). Both are provenance on a wire format that already has
+  rows, and a report that did not name its extraction could not be reproduced.
+
+### Added
+
+- **`tests/plugin-knowledge.test.sh` — a ratchet on how much core knows about the
+  plugin.** It replaces the stub-adapter seam, which could not survive the collapse
+  because a swappable directory is the only thing a stub can be swapped into. Every
+  file in `bin/` and `lib/` that spells a plugin literal is declared with a reason,
+  and the check fails in **both** directions: an undeclared file means the leak grew,
+  a declared file with no literal means the leak shrank and the entry is stale. An
+  allowlist nobody prunes becomes a list of permissions, and a list of permissions
+  cannot tell you the leak is closing.
+
+  The seam was worth replacing rather than mourning, and the measurement is why: at
+  the moment of the collapse, the one command with a stub test held **zero** plugin
+  literals and the thirteen without one held **thirteen**. One command on the clean
+  side is a hypothesis rather than a proof (**R12**), but the mechanism is not
+  mysterious — a failing test is what stops the cheaper shortcut. The old seam
+  covered one command; the sweep covers all 38. What was given up is the positive
+  demonstration, and that trade is recorded in the suite's own header.
+
+  It caught something on its first run: the five jq modules trip **nothing**. They
+  read plugin-shaped *field names* and never spell a plugin *path*, so the
+  instrument measures exactly the leak worth measuring — shell files that hardcode
+  the layout instead of asking a module. The first draft declared all five as
+  exemptions and direction 2 rejected them.
+
+- **`docs/VISION.md` — the direction, stated once, and the only doc that speaks
+  about the future.** Nine statements, each carrying a status from a closed
+  four-value vocabulary (`built` / `decided, unbuilt` / `blocked` / `open`). It is
+  explicitly **not** an authority for the present tense: where it and `GOALS.md`,
+  `RULES.md`, `DESIGN.md`, `USE-CASES.md` or `lib/classify.jq` disagree about what is
+  true today, those win. That quarantine is what makes a vision doc safe in a repo
+  whose whole discipline is that a claim can be checked.
+
+  `open` is a first-class value: V8 (hierarchy, or free calls between components)
+  was asked as a question and is recorded with the three constraints any answer must
+  satisfy, not answered.
+
+- **`RULES.md` R52–R55.** R52 replaces **R45** by *pricing* its argument instead of
+  dropping it: `priest` may hand a run what earlier runs recorded, and a plan whose
+  input `priest` seeded is a plan `priest` may not judge — it escalates. R53: a
+  scenario is named by the human, never inferred. R54: a component that writes to a
+  system it read owes a gate. R55: the third mode is licensed per class from measured
+  agreement, never from a detector.
+
+  R45 remains the **enforced** behaviour and `tests/prior-art.test.sh` still holds
+  it. A rule reversed in prose while its guard holds the old behaviour is the honest
+  intermediate state.
+
+- **`PIPELINE.md`: the emissary contract** (R54) — three obligations on top of a
+  stage's four, for a component that writes to a system it read. Specified, unbuilt,
+  and gated by V7. Plus a stage table replacing the three per-stage descriptors, the
+  scenario routes, and the open hierarchy question.
+- **`CONTRACT.md` §6** — what `priest` needs from the workflow, and the required
+  export set for `lib/observations.jq`.
+- **`SETTINGS.md`: the default flow and which parts of it are adjustable** — what
+  `priest` owns, what the plugin owns instead (including `review_in_subagent`, which
+  is already the "agents or main thread" knob), and what is not configurable at all,
+  split into *deliberate commitments* and *merely unparameterised*. The fix-loop cap
+  — "max code review rounds" — is in the second group: a per-tier constant in the
+  plugin's loop-budget library with no key behind it.
+
+### Changed
+
+- **`CLAUDE.md`: 788 → 249 lines.** 461 of them were a `Status` narrative publishing
+  **32 rate-shaped numbers**, none of which any test held — while
+  `tests/flow-drift.test.sh` forbids exactly that in `docs/FLOW.md`, for the reason
+  it gives: *a second copy of every published rate sits somewhere no test can hold
+  it.* `Status` is now an inventory naming the command that prints each number. One
+  number survives, and it is the rule `n=0` is reported as `n=0`.
+- **`GOALS.md`: the one-line goal is now ownership**, with the gap to what is
+  checkable stated rather than smoothed over. Its governing principle marks the
+  third mode as staged, and §C separates the eight permanent limits from the one
+  (L9) that V1 stages.
+- **`DESIGN.md`** gains the run-identity argument — `(repo, state_sig)`, and the
+  three observed failures behind it, two of which were silent. It was doc-unique to
+  `CLAUDE.md`, which is the one file loaded on every session regardless of relevance.
+
+### Fixed
+
+- **`SETTINGS.md` said `err` means "a defect".** It means a defect **candidate**: no
+  command sets `set -e`, so the trap fires on every unguarded non-zero status, and
+  the class is dominated by `X="$(collect | jq …)"` over an absent store. Counting
+  `err` rows as defects is the misreading. The correction existed only in
+  `CLAUDE.md`.
+- **`SETTINGS.md` claimed `priest-send` is the only command that can reach the
+  network.** Three reach it with git — `priest-release`, `priest-check-version`,
+  `priest-update` — and all three are declared exceptions in
+  `tests/no-silent-invocation.test.sh`, so a fourth is a failure rather than a
+  surprise. The invariant is about *transmission*, not sockets.
+- `lib/consume-at.json` claimed `LEDGER-SPEC.md` was untracked. It is tracked; the
+  reason it is still cited by name rather than by path is now stated.
+- A stale link to a sibling checkout that has been renamed away.
+- `tests/report.test.sh`'s missing-module case always printed `skip`, because the env
+  override it used never existed. It now asserts something real.
+
+
 ## [0.29.0] — 2026-08-31
 
 ### Added

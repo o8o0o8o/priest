@@ -60,7 +60,6 @@ priest_require jq shasum
 
 REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
-ADAPTER="$(priest_setting adapter crusher)"
 STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
 CAUSE=""
@@ -72,7 +71,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --state)      STATE="${2:?--state needs a path}"; shift 2 ;;
     --repo)       TARGET_REPO="${2:?--repo needs a path}"; shift 2 ;;
-    --adapter)    ADAPTER="${2:?--adapter needs a name}"; shift 2 ;;
     --verdict)    VERDICT="${2:?--verdict needs a value}"; shift 2 ;;
     --cause)      CAUSE="${2:?--cause needs a value}"; shift 2 ;;
     --snapshot)   SNAPSHOT="${2:?--snapshot needs a path}"; shift 2 ;;
@@ -106,7 +104,7 @@ case "$OUTCOME" in answer|escalate|park|policy|judge|none|"") ;;
 case "$MODE" in act|shadow) ;;
   *) priest_die "--mode must be act or shadow" ;; esac
 
-CLASSIFY="$HERE/../adapters/$ADAPTER/classify.jq"
+CLASSIFY="$HERE/../lib/classify.jq"
 [ -f "$CLASSIFY" ] || priest_die "no adapter classifier at $CLASSIFY"
 
 # Classify from the SAME filter the poller uses. A row written here that disagreed

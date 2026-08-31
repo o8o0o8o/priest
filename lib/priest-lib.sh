@@ -139,7 +139,7 @@ priest_short() {
 }
 
 # WHERE THE CODE IS. Resolves from this library's own path, which is correct for
-# everything that ships WITH the code — VERSION, adapters/, plugins/ — and wrong
+# everything that ships WITH the code — VERSION, lib/, plugins/ — and wrong
 # for everything the code WRITES. Keep the two apart; see priest_store_root below.
 priest_repo_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
@@ -356,52 +356,33 @@ priest_version() {
   printf '%s' "${v:-unknown}"
 }
 
-# Where one adapter's files live: classify.jq, observations.jq, ADAPTER.md.
+# Resolve one of priest's own jq modules AND prove it loads and exports what its
+# callers reference. Prints the directory holding it; the exit code says which
+# thing failed:
+#   2 no such module   3 it does not load, or does not export a name a caller
+#                        references
 #
-# Plugin-neutral on purpose — it resolves a path in priest's own layout and knows
-# nothing about what is inside. The adapter is the only layer allowed to know a
-# particular plugin's state shape, so a command that needs plugin-shaped jq asks
-# for the directory and includes from it rather than spelling the path out at the
-# call site. Fails rather than printing a path that is not there, because the
-# callers hand the result to `jq -L`, where a missing directory degrades into an
-# unhelpful "module not found" instead of naming the real problem.
-priest_adapter_dir() {
-  local name="${1:-crusher}" d
-  d="$(priest_repo_root)/adapters/$name"
-  [ -d "$d" ] || return 1
-  printf '%s' "$d"
-}
-
-# Resolve an adapter directory AND prove the named jq module inside it actually
-# loads and exports what its callers reference. Prints the directory; the exit
-# code says which thing failed:
-#   1 no such adapter directory   2 no such module
-#   3 the module does not load, or does not export a name a caller references
+# There is no "no such adapter" case any more: the modules ship in lib/ beside
+# this file, so an absent one is a broken checkout rather than a user who wrote a
+# bad adapter directory. That removal is the whole of what collapsing the adapter
+# layer bought at the resolver.
 #
-# The third check REFERENCES the required names rather than only loading the
+# The export check REFERENCES the required names rather than only loading the
 # module, because "it compiles" and "it exports what the callers call" are
 # different claims: a module missing one def loads fine, and the caller then dies
 # inside a per-run jq — which for priest-send is mute, and for priest-analyze is
-# an exit-0 report of nothing. Naming them is what makes the required export set
-# a checked contract rather than a paragraph in ADAPTER.md.
-#
-# WHY THE DIRECTORY CHECK IS NOT ENOUGH. `jq -L <dir> 'include "m";'` resolves at
-# COMPILE time: a missing or broken module is a jq error before a single byte of
-# state is read, and both consumers fail badly at it in different ways.
-# `priest-send` swallows jq's stderr per-run, so it exited 1 printing nothing at
-# all; `priest-analyze` lets the error reach the terminal but still exited 0 with
-# an empty report for a clone holding thirteen real runs. The second is the worse
-# one: an analysis of zero runs where thirteen exist looks like an answer, and it
-# is precisely the "read a stale dashboard as a current one" failure this tool
-# refuses to fail open on.
+# an exit-0 report of nothing. Both were real: `priest-send` swallows jq's stderr
+# per-run, so it exited 1 printing nothing at all; `priest-analyze` let the error
+# reach the terminal and still exited 0 with an empty report for a clone holding
+# thirteen real runs. An analysis of zero runs where thirteen exist looks like an
+# answer, which is the failure this refuses to fail open on.
 #
 # Probing with `-n` runs it against null input, so this costs one process at
 # startup and cannot be confused with a data-dependent error later.
-priest_adapter_module() {
-  local name="${1:?priest_adapter_module needs an adapter name}" \
-        module="${2:?priest_adapter_module needs a module name}" d probe
-  shift 2
-  d="$(priest_adapter_dir "$name")" || return 1
+priest_jq_module() {
+  local module="${1:?priest_jq_module needs a module name}" d probe
+  shift
+  d="$(priest_repo_root)/lib"
   [ -f "$d/$module.jq" ] || return 2
   # Every remaining argument is a def the callers reference. With none given this
   # degrades to a plain load check.

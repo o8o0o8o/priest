@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/o8o0o8o/priest/lib/schema/report.schema.json",
   "title": "priest issue report — one artifact per run",
-  "description": "The artifact the `gleaner` stage emits: every issue and insight a finished run recorded, as ONE ROW PER ITEM rather than as a tally. It exists because the run envelope carries `followups: 12`, `deferred_findings: 3`, `reopened_total: 5` and `assumptions: 8` — every one a scalar — so a reader can learn how many issues a run produced and nothing whatever about what they were. 423 followups sit in the frozen corpus with 0 reads. WHY A STAGE AND NOT AN ADAPTER (docs/PIPELINE.md): this runs to completion over a finished run and hands on a document; it has no gates, because the moment to say no about a document is when you read it, and manufacturing a yield point so priest has somewhere to stand is the smell PIPELINE.md exists to prevent. WHY IT WRITES NO decisions.jsonl ROW: a stage decides nothing in a human's place, and rows that were never decisions inflate the denominator of every agreement rate priest publishes. THE REPORT DECIDES NOTHING AND HAS NO VETO. It is read-only over run state, it never routes, and no consumer may branch on it — the same suggest-only rule adapters/crusher/observations.jq carries (GOALS §F, R10).",
+  "description": "The artifact the `gleaner` stage emits: every issue and insight a finished run recorded, as ONE ROW PER ITEM rather than as a tally. It exists because the run envelope carries `followups: 12`, `deferred_findings: 3`, `reopened_total: 5` and `assumptions: 8` — every one a scalar — so a reader can learn how many issues a run produced and nothing whatever about what they were. 423 followups sit in the frozen corpus with 0 reads. WHY A STAGE AND NOT AN ADAPTER (docs/PIPELINE.md): this runs to completion over a finished run and hands on a document; it has no gates, because the moment to say no about a document is when you read it, and manufacturing a yield point so priest has somewhere to stand is the smell PIPELINE.md exists to prevent. WHY IT WRITES NO decisions.jsonl ROW: a stage decides nothing in a human's place, and rows that were never decisions inflate the denominator of every agreement rate priest publishes. THE REPORT DECIDES NOTHING AND HAS NO VETO. It is read-only over run state, it never routes, and no consumer may branch on it — the same suggest-only rule lib/observations.jq carries (GOALS §F, R10).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "at", "repo", "run", "adapter", "sensitivity", "detector", "issues", "gaps"],
@@ -15,7 +15,7 @@
     "repo": { "type": "string", "description": "The clone the run lived in. Identity is (repo, run) and never run alone, because priest reads runs in other repositories and a branch name is not unique across clones." },
     "run": { "type": "string", "description": "The run's branch — the stable run identity." },
     "title": { "type": ["string", "null"], "description": "The run's own title. Cosmetic, routed on by nothing, and dropped at the send boundary." },
-    "adapter": { "type": "string", "description": "Which adapter's extraction produced this. The detector is plugin-shaped and lives in adapters/<name>/findings.jq; a report that did not name it could not be reproduced, and two adapters' `origin` vocabularies are not required to agree." },
+    "adapter": { "type": "string", "description": "Which adapter's extraction produced this. The detector is plugin-shaped and lives in lib/findings.jq; a report that did not name it could not be reproduced, and two adapters' `origin` vocabularies are not required to agree." },
     "sensitivity": {
       "enum": ["identified", "local-only"],
       "description": "Stage obligation 4 (PIPELINE.md). An issue's text is a reviewer's own words about the run's own code and routinely quotes a repo-relative path, so a report is `identified` by construction and there is no `anonymous` value to choose. What that governs: the artifact is written outside git, and only `bin/priest-send` may transform it for transmission — anonymisation lives at that one boundary and nowhere else."
@@ -88,7 +88,7 @@
     },
     "summary": {
       "type": ["object", "null"],
-      "description": "Counts by origin, disposition and kind. DERIVED FROM `issues` on every emit and never stored independently, because a tally maintained beside the list it counts is the drift adapters/crusher/observations.jq was extracted to prevent: `priest-analyze` renders the prose and `priest-send` counts the flags, and a count that disagreed with its own list would make the dashboard's false-quiet reading false."
+      "description": "Counts by origin, disposition and kind. DERIVED FROM `issues` on every emit and never stored independently, because a tally maintained beside the list it counts is the drift lib/observations.jq was extracted to prevent: `priest-analyze` renders the prose and `priest-send` counts the flags, and a count that disagreed with its own list would make the dashboard's false-quiet reading false."
     }
   }
 }

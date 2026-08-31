@@ -3,20 +3,44 @@
 What `priest` is for, stated so each goal can be checked rather than believed.
 
 **DRAFT — for review.** The operational rules are in [`RULES.md`](RULES.md).
+The **direction** is in [`VISION.md`](VISION.md); this document is the authority
+for what is checkable today, and where the two differ about the present tense
+this one wins.
 
 ---
 
 ## The one-line goal
 
-> Guarantee that work driven through a plugin workflow is **reliable and
-> trustworthy**, and surface any run where that is in doubt.
+> **Own the task.** Take responsibility for the outcome of work dispatched
+> through `priest` — guarantee that it is **reliable and trustworthy**, and
+> surface any run where that is in doubt.
 
-`priest` does not do the work — the workflow does. What `priest` adds is three
-things, and every goal below is one of them:
+[`VISION.md`](VISION.md) **V1** is the authority for that sentence and carries
+the argument. This section is the authority for **how much of it is checkable
+today**, which is less, and the gap is stated rather than smoothed over.
+
+**Today `priest` does not do the work — the workflow does.** What `priest` adds
+is three things, and every goal below is one of them:
 
 1. **Verification of the workflow's own claims** (A) — did the gates pass on real evidence.
 2. **A final review of the work** (D) — one honest read at the end, by something that did not produce it. This is what "trustworthy" means for now.
 3. **Detection of runs going wrong** (B) — loops, cost, drift, judged after the fact.
+
+All three are **readings**. A reading is not ownership: G7 has no veto by
+design, and every detector in section B is post-mortem by construction. So the
+distance between the goal above and the guarantees below is exactly one thing —
+**the ability to act on a run in flight** — and it is tracked as `VISION.md`
+V1 (`decided, unbuilt`), priced by **R55**, and sequenced in
+[`ROADMAP.md`](ROADMAP.md). It is not assumed anywhere in this document.
+
+**Why the goal is written ahead of the mechanism, rather than after it.** The
+three readings above were assembled to answer "did this run go well". Ownership
+asks "will this task come out right", which is a different question and reorders
+the work: it makes the corpus that licenses a decision (Step 1) and the context
+that a run starts with (V4) the load-bearing items, and it demotes any reading
+whose answer arrives too late to change an outcome. Stating the goal first is
+what makes that reordering visible; stating it only once the mechanism existed
+would have hidden it as an implementation detail.
 
 ## The governing principle — speak only when spoken to
 
@@ -30,9 +54,30 @@ Two modes, and nothing lives outside them:
 | **Participate** | the workflow has stopped at one of its own documented yield points and is waiting | answer · escalate · park. Nothing else. |
 | **Post-mortem** | the run has reached a terminal state | analyse · detect abnormalities · suggest · apply on approval |
 
-**There is no third mode.** A run that is working is left alone — no matter what
-the round count, the token spend, or a detector says. `priest` does not stop a
-healthy run, redirect it, correct its course, or edit anything it is using.
+**There is no third mode — today.** A run that is working is left alone, no
+matter what the round count, the token spend, or a detector says. `priest` does
+not stop a healthy run, redirect it, correct its course, or edit anything it is
+using.
+
+> **This is the sentence [`VISION.md`](VISION.md) V1 changes, and the only one.**
+> An owner has a third mode: it may act on a run in flight. The mode is
+> `decided, unbuilt` — nothing in `bin/`, `lib/` or `skills/` implements it, and
+> no reader of this document may treat it as available. What follows is why the
+> two-mode rule was right, why every word of that reasoning survives, and what a
+> third mode therefore has to *buy* rather than assume (**R55**).
+>
+> Three properties of the third mode are settled in advance, because they are the
+> ones that would otherwise be decided by whoever implemented it first:
+>
+> - **It is a directive to the run, never a write behind its back.** L3 does not
+>   move. The mechanism for changing a run is unchanged — resume it with a
+>   directive — and what V1 changes is only *when* `priest` may reach for it.
+> - **It is licensed per class, on measured agreement**, on the same ladder every
+>   other deciding power here walks. Never on a confidence number, never on a
+>   detector firing, never on "this one is obviously going wrong".
+> - **It is recorded as a decision**, which means it is scoreable, which means it
+>   lands in the corpus every published rate is computed over. An intervention
+>   nobody can label afterwards is the one shape it may not take.
 
 Why the line sits exactly there:
 
@@ -164,7 +209,7 @@ thing we are not doing.
 Two things follow:
 
 - **`priest` still executes exactly one plugin script** — the read-only enumerator.
-  No `ADAPTER.md` change, no invocation-guard change. The narrower scope kept the
+  No contract change, no invocation-guard change. The narrower scope kept the
   surface narrower, which is the usual way that goes.
 - `token-usage.sh` is still worth reading **once, at the end**, for `tokens_by_skill`
   (D7b). A per-skill breakdown is not in `state.actuals` and "review burned 5× what
@@ -185,7 +230,29 @@ Not goals — limits. They do not get traded against results.
 | **L6** | Never disable or route around a plugin hook. |
 | **L7** | Never judge a plan in the context that produced it — subagent, different model. |
 | **L8** | Never run unless a human invoked it. No hook, no cron, no launch agent. |
-| **L9** | Never change code **during** a run, and never without explicit approval. The only path is E below: analyse → suggest → approve → apply. |
+| **L9** | Never change code **during** a run, and never without explicit approval. The only path is E below: analyse → suggest → approve → apply. **The one limit [`VISION.md`](VISION.md) V1 stages** — see below. |
+
+**Eight of these nine are permanent. L9 is the one that moves, and it moves onto
+a ladder rather than off a cliff.**
+
+`VISION.md`'s *What the vision does not change* table is the authority for which
+is which, and it agrees with this one row for row. The distinction matters at the
+moment someone is arguing for an exception: L1, L2, L4, L5, L6 and L8 are not
+weakened by ownership at all — an owner that could ack its own merge gate, answer
+its own ambiguity interrupt, or run without being invoked is not an owner, it is
+an unsupervised process. L3 and L7 survive as written, with V4 adding one case to
+L7 that **escalates** rather than judging (**R52**).
+
+L9's second half — *never without explicit approval* — is permanent too. What
+V1 stages is only the first half, *never during a run*, and **R55** is the price:
+a licence per class, from measured agreement, recorded as a scoreable decision.
+Until that licence exists for a class, L9 holds in full for that class.
+
+The reason to write the split down now, before any of it is built, is that L9 is
+the limit every persuasive argument will arrive at. A run visibly going wrong is
+the most compelling possible moment to intervene and the worst possible moment to
+decide the policy — which is the same reasoning **R43** applies to a
+retrospective that has just explained ten rounds of rework.
 
 ## D. The final review — what a human would do at the end
 
@@ -345,6 +412,31 @@ findings, suggested to a human, applied on a yes.**
 | **Escalation rate** | % of gates handed back | `bin/priest-shadow --stats` |
 | **Detection precision** | % of flagged abnormalities a human agreed were real | unmeasured — a collection gap, see `bin/priest-report` |
 | **False-quiet rate** | runs that went wrong with nothing flagged | unmeasured |
+| **Dispatch coverage** | % of the work that actually went through `priest` | **unmeasured, and the denominator is the hard part** — see below |
+| **Context yield** (V4) | % of served prior-run findings a run acted on | **unmeasured** — `priest-ledger --feedback` records the judgements; the serve path is blocked, so `n` is near zero |
+| **Intervention agreement** (V1) | % of in-flight interventions a human would have made | **not collectable** — the third mode does not exist, so there is nothing to label. `n=0`, reported as `n=0` |
+
+**The last three are what [`VISION.md`](VISION.md) adds to this table, and all
+three are honestly empty.** They are listed while empty for the reason the first
+six are listed with their command rather than their figure: a metric invented at
+the moment someone wants to claim progress is a metric chosen to be flattering.
+
+**Dispatch coverage is the one with a real methodological problem, and it is worth
+naming rather than leaving as a to-do.** V2 claims every task runs through
+`priest`. The numerator is easy — rows in the ledgers. The denominator is *all the
+work*, which `priest` by construction cannot see: it ships no hook and no poller,
+so a task nobody dispatched leaves no trace anywhere `priest` can read. Comparing
+ledger rows against a repo's commit count is the obvious proxy and it is a bad
+one — commits are not tasks, one dispatched run can produce several, and a clone
+`priest` was never pointed at contributes commits and no rows.
+
+So the honest reading available today is a **lower bound with a named proxy**, and
+what it shows for this repo is that the recorded corpus is a small fraction of the
+commits in it. That is reported here, in the metrics section, rather than argued
+about in `VISION.md`: recording *is* the measurement, and a run that was
+supervised but not recorded is indistinguishable from one that was not supervised.
+Nothing about it licenses relaxing the recording; it licenses not claiming V2's
+usage half as done.
 
 **The third column names the command, and no longer carries the figures.** It used
 to read `Coverage: 0%`, `Agreement: unmeasured`, `Escalation rate: n/a` — and while
@@ -387,6 +479,14 @@ labellable as agreed/disagreed, the same way decisions are.
 2. ~~**Do abnormalities block or annotate?**~~ **Answered:** annotate. Nothing in
    section B stops a run. D1/D2's `park` survives only because it answers a gate the
    run itself opened — it is participation, not a detector firing.
+
+   **Reopened in one direction only, by [`VISION.md`](VISION.md) V1.** Ownership
+   asks whether a detector may ever act, and the answer stays *no* until **R55**'s
+   licence exists for that class. What does **not** reopen is the routing: an
+   abnormality may never become a route on its own evidence, because every signal
+   in section B is a *process* signal and `USE-CASES.md` §2.1 disqualifies those as
+   quality measures. So even a licensed third mode is licensed on measured
+   agreement at a **surface**, never on D1 through D12 firing.
 3. ~~**Thresholds.**~~ **Answered by `RULES.md` R7/R8:** no thresholds until there
    is a distribution. Detectors report the measurement with its comparand; a
    threshold may only be set from observed runs and must name its sample.
@@ -395,3 +495,16 @@ labellable as agreed/disagreed, the same way decisions are.
 5. ~~**Does "trustworthy" include the code itself?**~~ **Answered:** yes, scoped to
    one final review of the work the way a person does it — see D (G7). Broader
    meanings come later.
+6. **What does an owner do about a run it may not touch?** Open. V1 gives `priest`
+   responsibility for the outcome; L1, L2 and L9-until-licensed mean there are
+   outcomes it can see going wrong and may not change. Escalating is the current
+   answer and it is a weak one, because `priest` ships no notifier — an escalation
+   raised after the user walked away reaches nobody until they next type `/priest`.
+   The honest options are all unattractive (a `notify_cmd` the user must configure,
+   a stronger park, or accepting the weakness and saying so), which is why this is
+   recorded rather than answered.
+7. **Which of the three readings survives ownership unchanged?** Open. G7 reads the
+   finished work and has no veto; a third mode makes "no veto" a choice rather than
+   a limitation, and a reviewer whose finding could have stopped the run but did not
+   is a different instrument from one that never could. Q3's numerator would then be
+   measuring two things at once. Settle before V1 is built, not after.

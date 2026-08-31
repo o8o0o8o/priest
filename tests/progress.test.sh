@@ -46,17 +46,15 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
 [ -x "$PROG" ] || { echo "FAIL: $PROG not executable"; exit 1; }
 
-# The stub adapter (adapter-swappable, below) has to be placed inside the REAL
-# repo, because that is the only directory the adapter resolver looks in. So the
-# cleanup is a trap and not a trailing `rm`: an interrupt between the copy and
-# the removal would otherwise leave a fake adapter sitting in a tracked
-# directory, where the next `git add -A` sweeps it into a commit. The trap is
-# installed BEFORE anything is copied, and covers every signal that can end this
-# script, not just a clean exit.
+# The stub-adapter scaffolding that used to live here was removed with the adapter
+# layer: it copied a fake adapter into a TRACKED directory, so it needed a signal
+# trap rather than a trailing `rm` to keep an interrupt from leaving the fake
+# behind for the next `git add -A`. Nothing is copied into the repo any more, so
+# the trap only has to remove $TMP — which is why this is three lines instead of
+# fifteen. See "driver carries no plugin knowledge" below for what replaced the
+# case itself.
 TMP="$(mktemp -d)"
-STUB_INSTALLED=""
-cleanup_stub() { [ -n "$STUB_INSTALLED" ] && rm -rf "$STUB_INSTALLED"; return 0; }
-cleanup() { cleanup_stub; rm -rf "$TMP"; return 0; }
+cleanup() { rm -rf "$TMP"; return 0; }
 trap cleanup EXIT INT TERM HUP
 CLONE="$TMP/target"
 mkdir -p "$CLONE"; git -C "$CLONE" init -q
@@ -451,7 +449,7 @@ FU_IN='{"state":{"phase":"review","base":"z","estimate":{"duration_min":60},
         "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}},
         "clock":{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T01:00:00Z","base":"z"},
         "mtime":null,"stale_sec":600}'
-fu="$(printf '%s' "$FU_IN" | jq -r -L "$REPO/adapters/crusher" \
+fu="$(printf '%s' "$FU_IN" | jq -r -L "$REPO/lib" \
       'include "progress"; progress_row | "\(.bar.state)/\(.bar.withheld_reason // "-")"' 2>/dev/null)"
 if [ "$fu" = "withheld/freshness-unknown" ]; then
   ok "freshness-unknown"
@@ -462,7 +460,7 @@ fi
 # A KNOWN, fresh mtime must still render, or the fix above would have withheld
 # every bar and the suite would have called that a pass.
 FRESH_IN="$(printf '%s' "$FU_IN" | jq -c '.mtime = (.clock.updated_at | fromdateiso8601)')"
-fr="$(printf '%s' "$FRESH_IN" | jq -r -L "$REPO/adapters/crusher" \
+fr="$(printf '%s' "$FRESH_IN" | jq -r -L "$REPO/lib" \
       'include "progress"; progress_row | .bar.state' 2>/dev/null)"
 if [ "$fr" = "shown" ]; then
   ok "freshness-known-still-shows"
@@ -500,67 +498,28 @@ else
   bad "no-writes — the command changed something on disk"
 fi
 
-# ── adapter-swappable ────────────────────────────────────────────────────────
-# The boundary, proved rather than asserted. A stub adapter that knows nothing
-# about crusher renders through the same driver, and the driver is byte-identical
-# before and after — so nothing about it was crusher-shaped.
-STUB="$TMP/adapters/stubby"
-mkdir -p "$STUB"
-# Deliberately shaped NOTHING like crusher: one rung, one loop with a name
-# crusher does not have, and a differently-named clock file. If the driver
-# renders this, it is carrying no assumption about the plugin.
-cat > "$STUB/progress.jq" <<'STUBJQ'
-def progress_ladder: ["only-rung"];
-def progress_evaluable: true;
-def progress_clock_file: ".stub-clock.json";
-def progress_row: {
-  readable: true, phase: "only-rung", ladder: progress_ladder, position: 1, total: 1,
-  title: "ADAPTER-SENTINEL-OK", branch: (.state.branch // "?"), tier: null,
-  difficulty: null, risk: null, ena: null,
-  loops: [ {label:"widgets", unit_one:"widget", unit_many:"widgets",
-            state:"counted", n:7, last:null, budget:null, stop_signal:null} ],
-  merge: {required:null, acked:null}, reqs: {done:null, total:null},
-  estimate_min: null, elapsed_min: null, elapsed_is_lower_bound: false,
-  clock_sealed: null, bar: {state:"withheld", pct:null, withheld_reason:"no-estimate"}
-};
-STUBJQ
-driver_before="$(shasum "$PROG" | awk '{print $1}')"
-STUB_INSTALLED="$REPO/adapters/stubby"
-# The adapter root is priest's own; a stub therefore has to live beside the real
-# ones for the resolver to find it. Placed, used, removed — and its removal is
-# asserted, so the suite cannot leave a fake adapter behind.
-cp -R "$STUB" "$REPO/adapters/stubby"
-stub_out="$(run --adapter stubby 2>&1)"
-rm -rf "$REPO/adapters/stubby"; STUB_INSTALLED=""
-driver_after="$(shasum "$PROG" | awk '{print $1}')"
-if has "$stub_out" 'ADAPTER-SENTINEL-OK' \
-   && has "$stub_out" '7 widgets' \
-   && [ "$driver_before" = "$driver_after" ] \
-   && [ ! -d "$REPO/adapters/stubby" ]; then
-  ok "adapter-swappable"
+# ── driver carries no plugin knowledge ──────────────────────────────────────
+# This used to be `adapter-swappable`: a stub adapter that knew nothing about
+# crusher was placed in adapters/, driven through `--adapter stubby`, and the
+# sentinel it rendered proved the driver carried no plugin assumption. The adapter
+# layer was collapsed into lib/, so there is no directory to swap a stub into and
+# the case cannot be expressed here any more.
+#
+# It was NOT dropped silently, and it is not replaced by nothing.
+# `tests/plugin-knowledge.test.sh` is the replacement and is strictly broader: it
+# sweeps every file in bin/ and lib/ for the plugin's own literals and holds the
+# set as a ratchet, failing in both directions. The old seam covered exactly one
+# command; the sweep covers all of them. What was lost is the positive
+# demonstration — a sentinel rendering through the driver — and what was gained is
+# coverage. That trade is recorded in the replacement's own header, with the
+# 1-vs-13 measurement that motivated keeping any check at all.
+#
+# The one property still asserted here: this file's driver holds no literal.
+if grep -qE '\.crusher/|crusher-resume-list\.sh' "$PROG"; then
+  bad "the progress driver now spells out a plugin path — put it in lib/progress.jq"
 else
-  bad "adapter-swappable — sentinel absent, driver changed, or the stub adapter was left behind"
+  ok "driver carries no plugin literal"
 fi
-
-# ── stub-cleanup-trap ────────────────────────────────────────────────────────
-# The happy path above removes the stub on its own. This case proves the SIGNAL
-# path does too: place the stub, arm the variable the trap reads, run the trap
-# handler, and require the directory to be gone. Without this, an interrupted
-# suite silently contaminates a tracked directory and only the next `git status`
-# would say so.
-cp -R "$STUB" "$REPO/adapters/stubby"
-STUB_INSTALLED="$REPO/adapters/stubby"
-# The stub half only. Calling the whole handler would delete $TMP — and therefore
-# $CLONE — leaving every later case silently rendering an empty clone, which is a
-# way for the suite to pass by testing nothing.
-cleanup_stub >/dev/null 2>&1
-if [ ! -d "$REPO/adapters/stubby" ]; then
-  ok "stub-cleanup-trap"
-else
-  bad "stub-cleanup-trap — the trap handler left the stub adapter inside the repo"
-  rm -rf "$REPO/adapters/stubby"
-fi
-STUB_INSTALLED=""
 
 # ── no-footnote-in-tick ──────────────────────────────────────────────────────
 # The tick exists to be re-run on a timer. A four-line caveat reprinted every
@@ -646,7 +605,7 @@ for spec in 'num:123' 'bool:true' 'arr:["user-approval"]' 'obj:{"a":1}' 'empty:"
   key="${spec%%:*}"; val="${spec#*:}"
   printf '{"state":{"phase":"review","expected_next_action":%s,"gates":{}},"clock":null,"mtime":1,"stale_sec":600}' "$val" \
     > "$TMP/ena-$key.json"
-  got="$(jq -r -L "$REPO/adapters/crusher" 'include "progress"; progress_row | .status' < "$TMP/ena-$key.json" 2>/dev/null)"
+  got="$(jq -r -L "$REPO/lib" 'include "progress"; progress_row | .status' < "$TMP/ena-$key.json" 2>/dev/null)"
   [ "$got" = "$s_null" ] && { type_ok=0; type_report="$type_report $key='$got'"; }
 done
 

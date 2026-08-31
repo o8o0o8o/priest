@@ -5,6 +5,15 @@ This document states that as something checkable, names the measure that plays t
 role of "quality", and specifies the mechanism without which the claim is
 unfalsifiable.
 
+**The quality constraint does not move when the goal does.**
+[`VISION.md`](VISION.md) V1 makes `priest` the owner of the task, which is exactly
+the pressure §2.1 exists to resist: an owner has the strongest possible motive to
+call a process signal a quality signal, because process signals are the ones it can
+move. **R55** therefore quotes §2.1 rather than arguing with it — the third mode is
+licensed by measured agreement at a surface, never by a detector firing, and every
+signal in `GOALS.md` §B is a process signal. Q1 through Q4 are unchanged, and Q1's
+line-provenance separator (**R48**) is what keeps them that way.
+
 Read [`GOALS.md`](GOALS.md) and [`DESIGN.md`](DESIGN.md) §3 first. Nothing here
 loosens a route on its own; it specifies what would have to be *true* before one
 ever loosens.
@@ -257,7 +266,7 @@ is stable while the counts are not:
 
 **H1 for this field: 47/52 → 52/52** (90.3% → 100%), denominator per §6.3 being
 runs that wrote the field. The ladder is implemented as `disclaimer_rung` in
-`adapters/crusher/classify.jq`; the standing readings and the commands that
+`lib/classify.jq`; the standing readings and the commands that
 reproduce them live in [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1.
 
 The third row is a measured fail-open: the rule reads `(.triggers // []) | length`,
@@ -342,7 +351,7 @@ where guessing is worst.
 > and the one that falls through is the right one. Decided by the human at the
 > plan gate rather than by the run that found it, since it changes a definition
 > this document owns. Implementation: `dimension_canonical` in
-> `adapters/crusher/classify.jq`; standing count in
+> `lib/classify.jq`; standing count in
 > [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §2.
 
 ### 5.3 Grade — how unproven cells are ranked

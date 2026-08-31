@@ -21,13 +21,22 @@ reason it is allowed to exist:
 3. **The two tables it does copy out of code are bound by a test.** The
    classifier's **precedence ladder** (in the logic steps) and its **surface →
    route** pairs are both extracted from this file and from
-   `adapters/crusher/classify.jq` by `tests/flow-drift.test.sh`, compared in file
+   `lib/classify.jq` by `tests/flow-drift.test.sh`, compared in file
    order with duplicates included, and each extraction is asserted non-empty
    first. A copy with a test on it is a cache; a copy without one is drift
    waiting to happen.
 
+4. **It describes only what runs.** [`VISION.md`](VISION.md) states where `priest`
+   is going, and **none of it is in this map** — no third mode, no scenario route,
+   no insight handover, no architect verdict, no emissary emission. That is the
+   fourth constraint and it is the same argument as the first three: a map that
+   drew an unbuilt branch would send a reader looking for a step that does not
+   exist. Where a vision item will eventually change a step, the step's own doc
+   says so — this one does not, because a status that lived here would be a
+   number-shaped claim with no test on it.
+
 Authorities, when this document and one of them disagree: the phases are
-[`DESIGN.md`](DESIGN.md), the routes are `adapters/crusher/classify.jq`, the
+[`DESIGN.md`](DESIGN.md), the routes are `lib/classify.jq`, the
 behaviour is [`RULES.md`](RULES.md), the baselines are
 [`USE-CASES.md`](USE-CASES.md), and the protocol as executed is
 [`skills/priest/SKILL.md`](../skills/priest/SKILL.md). **They win, every time.**
@@ -104,14 +113,13 @@ RUN    priest-update --auto --repo <clone>    → acts on `auto_update`
 RUN    priest-contract-drift --loaded "<plugin root Claude Code loaded>" --scan <clone>
 ```
 
-**There is no adapter-resolution step, and its absence is deliberate.** Every
-command that needs an adapter resolves one itself, from the `adapter` setting
-through the single chain `SETTINGS.md` documents — so a step here would be a
-second copy of that lookup, and the copy was the weaker one: `priest_adapter_module`
-distinguishes a missing directory from a missing module from a module that loads
-without an export a caller references, and names which. A prose STOP could only
-say that something was wrong. `ADAPTER.md` states what an adapter owes priest;
-read it when writing one, not when starting a run.
+**There is no adapter-resolution step.** There is no adapter: the layer was
+collapsed into `lib/`, so the plugin-shaped jq modules sit at a fixed path and
+`priest_jq_module` resolves them with no setting and no lookup — it distinguishes a
+missing module from one that loads without an export its caller references, and dies
+naming which, because a module that compiles and a module that exports what the
+callers call are different claims. `CONTRACT.md` §6 states what priest needs from the
+workflow;
 
 Then exactly one decision, and it has one input:
 
@@ -243,7 +251,7 @@ WRITE  nothing — no decision row, and nothing may route on it (R49). It grants
 ### Step 4 — Hand the task over
 
 ```
-RUN    the adapter's workflow with the task VERBATIM, synchronously
+RUN    the workflow with the task VERBATIM, synchronously
        (no run_in_background, no async flag — the skill must return so Step 5
         can begin immediately)
 DO NOT pre-plan · rewrite the description · pass hints about what the plan should be.
@@ -257,7 +265,7 @@ THEN   proceed to Step 5 immediately. Do not stop here.
 ### Step 5 — Read state. Structured fields only
 
 ```
-READ   the adapter's state file: expected_next_action · gates.* · iteration.* ·
+READ   the workflow's state file: expected_next_action · gates.* · iteration.* ·
        requirements[] · history[] · assumptions[] · quality.* · effort.*
 NEVER  the transcript · a status message · a summary you just read.
        Prose is for the escalation payload; fields are for the routing.
@@ -268,7 +276,7 @@ NEVER  the transcript · a status message · a summary you just read.
 ```
 RUN    bin/priest-shadow --repo <clone> --dry-run --json      (the easier path)
    or  jq --argjson cap <tier-cap> --argjson age_sec <state-file-age> \
-          --argjson stale_sec 600 -f adapters/<name>/classify.jq <state-file>
+          --argjson stale_sec 600 -f lib/classify.jq <state-file>
 →      { surface, outcome, cause, reason, evidence }
 ```
 
@@ -866,7 +874,7 @@ the judge said reject or unsure
 a park class fired
 the classifier returned `unclassified`   ← a surface you cannot name is one you must not answer
 a cap ran out
-the adapter's contract has drifted
+the workflow's contract has drifted
 ```
 
 **Do not keep going to avoid interrupting them.**
@@ -935,7 +943,7 @@ flowchart TD
     RipGate -- not approved --> StopUser([stop / wait])
     RipEach --> P1
 
-    P1[Phase 1 — Hand the task over<br/>invoke the adapter's workflow with the task VERBATIM, synchronously<br/>no pre-planning · no rewriting · no hints about the plan<br/>the workflow's own clarifying questions go to the USER, not to priest]
+    P1[Phase 1 — Hand the task over<br/>invoke the workflow with the task VERBATIM, synchronously<br/>no pre-planning · no rewriting · no hints about the plan<br/>the workflow's own clarifying questions go to the USER, not to priest]
     P1 --> L2a
 
     subgraph LOOP["Phase 2 — the loop, once per yield point"]
@@ -1014,7 +1022,7 @@ flowchart TD
 | **0** Pre-flight | four checks, once; `priest-shadow` not on `PATH` is the only install blocker | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
 | **0b** One prompt | ask every *answerable* item, once — or nothing | nothing | answered, or no item was unresolved | unanswered ⇒ the conservative option, every item |
 | **0c** Stages | `lurker` (context), `ripper` (split) and/or `gleaner` (the issue report, at Step 12c), all off by default | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
-| **1** Handover | invoke the adapter's workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |
+| **1** Handover | invoke the workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |
 | **2a–2g** The loop | read state → classify → route → **log** → resume | `decisions.jsonl` + the run's `assumptions[]` via the directive | run terminal, parked, or escalated | a cap, a park class, or `unclassified` ⇒ hand back |
 | **2h** Final review (G7) | one independent read of the **work** | `final-review.jsonl` | a verdict in the closed vocabulary | it has no veto; a `shortfall` is recorded and reported anyway |
 | **2i** Retrospective | why the loop ran as long as it did | `retro.jsonl` | a row with a cause | no cause ⇒ refused, not guessed |
@@ -1028,7 +1036,7 @@ state.** The adapter's workflow does all of that; priest answers at its gates.
 ## Surface → route
 
 The **only** table copied out of code here, and `tests/flow-drift.test.sh` binds
-it to `adapters/crusher/classify.jq`. The classifier is one adapter's; the
+it to `lib/classify.jq`. The classifier is one adapter's; the
 `surface` vocabulary is shared and pinned by `lib/schema/decisions.schema.json`.
 
 | Surface | Route | Why it routes there |
@@ -1165,7 +1173,7 @@ This doc publishes none of them on purpose. The commands that do:
 | what earlier runs already parked about these files | `bin/priest-prior-art` | **R45** |
 | every issue and insight one run recorded, one row per item | `bin/priest-report` | `lib/schema/report.schema.json` |
 | what is blocked on a human right now | `bin/priest-pending` | — |
-| where each run currently stands | `bin/priest-progress` | `adapters/crusher/progress.jq` |
+| where each run currently stands | `bin/priest-progress` | `lib/progress.jq` |
 
 Below their n-thresholds these print `not reported` rather than a number
 (**R8**). Report a refusal as a refusal, report each n beside its rate, and do
@@ -1180,7 +1188,7 @@ trend (**R12**).
 - [`DESIGN.md`](DESIGN.md) — the loop, the decision function, escalation, calibration
 - [`RULES.md`](RULES.md) — R1–R28, R33, R34, R41+
 - [`PIPELINE.md`](PIPELINE.md) — stage vs adapter: the two contracts
-- [`adapters/crusher/ADAPTER.md`](../adapters/crusher/ADAPTER.md) — the five obligations
-- [`adapters/crusher/classify.jq`](../adapters/crusher/classify.jq) — the routes, authoritative
+- [`docs/CONTRACT.md`](CONTRACT.md) §6 — the five things priest needs from a workflow
+- [`lib/classify.jq`](../lib/classify.jq) — the routes, authoritative
 - [`GOALS.md`](GOALS.md) · [`USE-CASES.md`](USE-CASES.md) · [`ROADMAP.md`](ROADMAP.md)
 - `plugins/crusher/skills/crusher/ARCHITECTURE.md` — the same treatment for the workflow priest supervises

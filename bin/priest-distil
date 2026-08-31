@@ -82,7 +82,6 @@ priest_require jq
 
 REPO_ROOT="$(priest_repo_root)"
 LEDGER="$(priest_setting ledger "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger")"
-ADAPTER="$(priest_setting adapter crusher)"
 
 MODE=""; ENTRY_ID=""; KIND=""; CLAIM=""; REASON=""; BY=""; JSON=0; DRY=0
 
@@ -127,8 +126,8 @@ RAW="$LEDGER/raw.jsonl"
 # adapter table. Neither is restated here: a second copy of a routing vocabulary
 # is the drift this repo is built to avoid, and `consume_at` in particular must be
 # derived at exactly one site.
-TABLE="$REPO_ROOT/adapters/$ADAPTER/consume-at.json"
-[ -f "$TABLE" ] || priest_die "no routing table for adapter '$ADAPTER': $TABLE"
+TABLE="$REPO_ROOT/lib/consume-at.json"
+[ -f "$TABLE" ] || priest_die "no routing table: $TABLE is missing (is this a complete checkout?)"
 KINDS="$(jq -c '.kinds | keys' "$TABLE" 2>/dev/null)"
 [ -n "$KINDS" ] && [ "$KINDS" != "null" ] || priest_die "$TABLE declares no kinds"
 
@@ -309,7 +308,7 @@ if [ "$MODE" = apply ]; then
   printf 'distilled %s → kind=%s\n' "$ENTRY_ID" "$KIND"
   printf '  claim      : %s\n' "$CLAIM"
   printf '  consume_at : %s   (derived from %s, never supplied)\n' \
-    "$(printf '%s' "$CONSUME" | jq -r 'join(", ")')" "adapters/$ADAPTER/consume-at.json"
+    "$(printf '%s' "$CONSUME" | jq -r 'join(", ")')" "lib/consume-at.json"
   printf '  servable   : yes — a serving at those phases can now reach it\n'
 else
   printf 'refused %s — %s\n' "$ENTRY_ID" "$REASON"

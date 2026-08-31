@@ -127,7 +127,6 @@ RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
 FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
 
 REPOS=(); RUN=""; DRY=0; DECISIONS_ONLY=0; ANON=1
-ADAPTER="$(priest_setting adapter crusher)"
 ENDPOINT="$(priest_setting telemetry_endpoint "")"
 TOKEN="$(priest_setting telemetry_token "")"
 # Tracked separately from the value because the value alone cannot answer
@@ -220,6 +219,11 @@ client_id() {
 
 PRIEST_VERSION="$(cat "$(priest_repo_root)/VERSION" 2>/dev/null || echo unknown)"
 CLIENT_ID="$(client_id | tr -d '\n')"
+# The run envelope records which extraction produced it. With the adapter layer
+# collapsed there is one extraction, so this is a constant rather than a setting —
+# kept because it is a TRANSMITTED field (priest_runs.adapter) and dropping it
+# would be a wire-format change to a table that already has rows.
+ADAPTER="crusher"
 OS="$(uname -s 2>/dev/null || echo unknown)"
 
 # --- anonymisation ------------------------------------------------------------
@@ -383,15 +387,13 @@ OBS_DEFS=(flags_raised observations_ided)
 FIND_DEFS=(findings findings_sources findings_evaluable findings_extracted)
 FINDINGS_DIR=""
 require_adapter() {
-  ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" observations "${OBS_DEFS[@]}")" || case $? in
-    1) priest_die "no adapter '$ADAPTER' — the directory adapters/$ADAPTER/ is missing (is this a complete checkout?)" ;;
-    2) priest_die "adapters/$ADAPTER/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
-    3) priest_die "adapters/$ADAPTER/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L adapters/$ADAPTER/ 'include \"observations\"; [ $(printf '%s, ' "${OBS_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+  ADAPTER_DIR="$(priest_jq_module observations "${OBS_DEFS[@]}")" || case $? in
+    2) priest_die "lib/observations.jq is missing — the run envelope cannot be built without it (--decisions-only does not need it)" ;;
+    3) priest_die "lib/observations.jq does not load, or is missing a definition the envelope calls — run: jq -n -L lib/ 'include \"observations\"; [ $(printf '%s, ' "${OBS_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
   esac
-  FINDINGS_DIR="$(priest_adapter_module "$ADAPTER" findings "${FIND_DEFS[@]}")" || case $? in
-    1) priest_die "no adapter '$ADAPTER' — the directory adapters/$ADAPTER/ is missing (is this a complete checkout?)" ;;
-    2) priest_die "adapters/$ADAPTER/findings.jq is missing — the issue feed cannot be built without it (--decisions-only does not need it)" ;;
-    3) priest_die "adapters/$ADAPTER/findings.jq does not load, or is missing a definition the sender calls — run: jq -n -L adapters/$ADAPTER/ 'include \"findings\"; [ $(printf '%s, ' "${FIND_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+  FINDINGS_DIR="$(priest_jq_module findings "${FIND_DEFS[@]}")" || case $? in
+    2) priest_die "lib/findings.jq is missing — the issue feed cannot be attached without it" ;;
+    3) priest_die "lib/findings.jq does not load, or is missing a definition the feed calls — run: jq -n -L lib/ 'include \"findings\"; [ $(printf '%s, ' "${FIND_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
   esac
 }
 
@@ -405,7 +407,7 @@ require_adapter() {
 # THE ONE FIELD NOT FROM STATE is `requirements_at_approval` / `acs_at_approval`.
 # Those come from the plan-approval DECISION row for this run, because the
 # approval-time scope cannot be recovered from a terminal state: `requirements[]`
-# there is the output ledger. See adapters/crusher/classify.jq.
+# there is the output ledger. See lib/classify.jq.
 run_envelope() { # <repo> <state_path>
   local repo="$1" state="$2" at
   at="$(mtime_iso "$state" 2>/dev/null || true)"

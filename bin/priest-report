@@ -33,7 +33,6 @@
 #   priest-report --validate <file>                 check an artifact against the schema
 #   priest-report --json                            emit the artifact (default: render)
 #   priest-report --out <path>                      write it (a directory when >1 run)
-#   priest-report --adapter <name>                  which adapters/<name>/findings.jq
 #
 # Exit: 0 on success, 1 on a usage or environment failure, 2 when an artifact is
 # invalid. A malformed artifact and a missing tool are different problems and a
@@ -67,7 +66,12 @@ STATE=""
 OUT=""
 ARTIFACT=""
 AS_JSON=0
-ADAPTER="$(priest_setting adapter crusher)"
+# The report artifact records which extraction produced it (report.schema.json
+# requires `adapter`). With the adapter layer collapsed there is one extraction,
+# so this is a constant rather than a setting — kept because a sent artifact that
+# did not name its extraction could not be reproduced, and dropping a required
+# field would be a wire-format change to something a dashboard already reads.
+ADAPTER="crusher"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -76,7 +80,6 @@ while [ "$#" -gt 0 ]; do
     --state)    STATE="${2:?--state needs a path}"; shift 2 ;;
     --validate) MODE=validate; ARTIFACT="${2:-}"; shift 2 ;;
     --out)      OUT="${2:?--out needs a path}"; shift 2 ;;
-    --adapter)  ADAPTER="${2:?--adapter needs a name}"; shift 2 ;;
     --json)     AS_JSON=1; shift ;;
     -h|--help)  sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)          priest_die "unknown argument: $1" ;;
@@ -188,17 +191,16 @@ fi
 # the error message's repro command, is the two-copy drift a followup on this
 # exact pattern already recorded.
 ADAPTER_DEFS=(findings findings_sources findings_evaluable findings_extracted)
-ADAPTER_DIR="$(priest_adapter_module "$ADAPTER" findings "${ADAPTER_DEFS[@]}")" || case $? in
-  1) priest_die "no adapter '$ADAPTER' — expected adapters/$ADAPTER/" ;;
-  2) priest_die "adapters/$ADAPTER/findings.jq is missing — this adapter has no issue detector" ;;
-  3) priest_die "adapters/$ADAPTER/findings.jq does not load, or is missing a definition this command calls — run: jq -n -L adapters/$ADAPTER/ 'include \"findings\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
+ADAPTER_DIR="$(priest_jq_module findings "${ADAPTER_DEFS[@]}")" || case $? in
+  2) priest_die "lib/findings.jq is missing — the issue feed cannot be extracted without it" ;;
+  3) priest_die "lib/findings.jq does not load, or is missing a definition this feed calls — run: jq -n -L lib/ 'include \"findings\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
 esac
 
 # The abnormality clauses are the SAME ones priest-analyze renders and priest-send
 # counts as `flags_raised`, read through the same module — never re-stated here. A
 # second copy of a clause list is how the count and the list it counts come to
 # disagree, and the dashboard's false-quiet reading is computed from that count.
-OBS_DIR="$(priest_adapter_module "$ADAPTER" observations observations_ided flags_raised)" || OBS_DIR=""
+OBS_DIR="$(priest_jq_module observations observations_ided flags_raised)" || OBS_DIR=""
 
 RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
 FR_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
