@@ -6,6 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-09-01
+
+### Added
+
+- **`bin/priest-decide --surface <name>`** — the caller names the gate it believes
+  it is standing at, and a row live state contradicts is refused rather than
+  written. The gap is narrower than it looks: every contradiction the classifier
+  can see it already resolves, since `merge_gate_open` and `clarify_open` sit
+  above the `$ena` dispatch precisely so a stale `expected_next_action` cannot
+  outrank an open gate flag. What no filter can see is a gate **the run has not
+  written down yet** — observed on a dispatched run, where a merge-gate decision
+  logged as `awaiting-agent` became `merge-gate` only after the gate state was
+  written. A decision recorded one step early lands under the wrong surface with
+  no warning, which is unlabellable later and corrupts the per-class agreement
+  rate that is the unit coverage grows in (**R19**).
+
+  Opt-in, and staying that way: a required flag would be the same model guessing
+  the same question twice and recording it as evidence. The vocabulary is read
+  from `lib/schema/decisions.schema.json`, never restated — the single-source rule
+  `SKILL.md` §2f already applies to that list. The refusal names both surfaces and
+  points at resuming the run, since editing a run's `STATE.json` to make it pass
+  is forbidden outright.
+
+- **`bin/priest-contract-drift` check 2c** — the field checks must have read the
+  root `--loaded` names, or the verdict drops the unqualified *in sync*. Check 2b
+  compares **versions**, and the gap between the two is where a clean bill of
+  health was issued for code nobody was running: `--loaded` named a
+  marketplace-cache copy whose version matched the pin, so 2b reported `ok`, while
+  the session had loaded a dev clone and every check from 3 down read a third
+  root. Two roots can carry the same version string — a dev clone and the release
+  it was cut from, a vendored fork and its ancestor — so the version check cannot
+  stand in for this one.
+
+  It does **not** set `drift`. Exit 3 is reserved for a finding that can mislead a
+  decision on the run about to be driven, and a dev clone beside a vendored copy
+  is the ordinary local layout; gating on it would stop every run, which is how a
+  real drift eventually gets waved through with the noise. What it removes is only
+  the sentence that was wrong.
+
+### Note
+
+- `v0.32.1` and `v0.32.2` were released in `VERSION` and this file but never
+  tagged, so `install.sh --from-remote` — which checks out the newest release
+  **tag** — could not see them. This tag makes both installable as ancestors.
+
 ## [0.32.2] — 2026-09-01
 
 ### Fixed
