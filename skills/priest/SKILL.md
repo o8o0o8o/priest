@@ -1077,12 +1077,22 @@ what turns G7 from a pass that happens into **Q1's sibling reading** — `USE-CA
 
 ```bash
 bin/priest-final-review --repo <clone> --run <branch> \
-  --verdict delivers|shortfall|unsure --note "<the reviewer's own one or two lines>"
+  --verdict delivers|shortfall|unsure --note "<the reviewer's own one or two lines>" \
+  --reviewer-model <the model you spawned the reviewer on>
 ```
 
 - `delivers` — the diff delivers the ask · `shortfall` — it does not, and this is
   Q3's numerator · `unsure` — the reviewer could not tell. The vocabulary is
   **closed**, and an out-of-vocabulary verdict is refused rather than stored.
+- **`--reviewer-model` is how the different-model clause above stops being
+  unfalsifiable.** You were told to spawn the reviewer on a different model; record
+  which one you used. This does **not** make the clause enforceable — nothing in a
+  row can prove what the spawn did — but it makes a breach *findable*, and without
+  it `USE-CASES.md` §2.2's amber mark on Q3 applies to every verdict equally and can
+  be checked on none. The same reasoning, and the same limits, as `--judge-model` at
+  2e; the shortfall is announced the same way, at the moment you write the row.
+  A verdict recorded without it is counted `unaudited` by `--tally` — it still
+  counts toward Q3, because an unaudited verdict is still a verdict.
 - **Record it from the reviewer's answer, never from your reading of it.** 2h asks
   the reviewer "does the diff deliver the ask" in plain language; the verdict is
   that answer mapped to one of three words, and mapping is all you may do. The

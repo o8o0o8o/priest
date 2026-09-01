@@ -43,9 +43,34 @@
 #     independent of priest: same model family, fresh context. It is reported as
 #     what a review concluded, never as ground truth.
 #
+# WHICH REVIEWER PRODUCED IT — `--reviewer-model`, and why recording beats asserting.
+#
+# §2.2's Q3 row carried its independence caveat as PROSE ATTACHED TO NO ROW. Every
+# verdict in the store inherited the same amber mark whether it came from a
+# separate spawn or from this session talking to itself, and nothing in the corpus
+# could tell the two apart — for any row, ever. That is the state L7 was in before
+# `priest-decide --judge-model` existed, and the argument there transfers whole:
+#
+#   Recording the model does NOT make the independence enforceable. Nothing inside
+#   a row can prove the spawn honoured `SKILL.md` 2h. What it does is make
+#   non-compliance FINDABLE, which is the difference between an unmeasured
+#   invariant and an unmeasurable one.
+#
+# So the field is nullable and its null is LOUD: a row with no reviewer recorded is
+# reported `unaudited` by --show and counted by --tally, never assumed to have been
+# independent. The tally's Q3 ARITHMETIC IS UNCHANGED by it — `unaudited` is a
+# coverage reading about the store, not a fourth verdict, and folding it into the
+# rate would answer a different question than "did the diff deliver the ask".
+#
+# It is deliberately a free-form string. A closed vocabulary works for `verdict`
+# because priest defines those three words; model ids are named by someone else and
+# change without notice, so an enum here would refuse tomorrow's correct answer.
+# The cost is that spellings will not group — accepted, because the reading this
+# field exists for is `null` vs `not null`, which no spelling can blur.
+#
 # Usage:
 #   priest-final-review --repo <clone> --run <branch> --verdict <v> [--note <t>]
-#                       [--replace] [--log <path>] [--dry-run]
+#                       [--reviewer-model <id>] [--replace] [--log <path>] [--dry-run]
 #   priest-final-review --state <STATE.json> --verdict <v> [...]
 #   priest-final-review --repo <clone> --run <branch> --show [--json]
 #   priest-final-review --tally [--repo <clone>] [--json]
@@ -78,10 +103,12 @@ LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl"
 # and the guard cannot disagree about the number they are talking about.
 MIN_N=5
 
-STATE=""; TARGET_REPO=""; RUN=""; VERDICT=""; NOTE=""
+STATE=""; TARGET_REPO=""; RUN=""; VERDICT=""; NOTE=""; REVIEWER_MODEL=""
 REPLACE=0; SHOW=0; TALLY=0; JSON=0; DRY=0
 
-usage() { sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# The upper bound is the LAST COMMENT LINE of the header, not the line after it:
+# at 81 this rendered `set -uo pipefail` into --help. Grow it when the header grows.
+usage() { sed -n '2,78p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 
 while [ $# -gt 0 ]; do
@@ -91,6 +118,7 @@ while [ $# -gt 0 ]; do
     --run)      RUN="${2:?--run needs a branch}"; shift 2 ;;
     --verdict)  VERDICT="${2:?--verdict needs a value}"; shift 2 ;;
     --note)     NOTE="${2:?--note needs text}"; shift 2 ;;
+    --reviewer-model) REVIEWER_MODEL="${2:?--reviewer-model needs a model id}"; shift 2 ;;
     --replace)  REPLACE=1; shift ;;
     --show)     SHOW=1; shift ;;
     --tally)    TALLY=1; shift ;;
@@ -159,8 +187,31 @@ if [ "$TALLY" -eq 1 ]; then
     | { n:         length,
         delivers:  ( [ .[] | select(.verdict == "delivers")  ] | length ),
         shortfall: ( [ .[] | select(.verdict == "shortfall") ] | length ),
-        unsure:    ( [ .[] | select(.verdict == "unsure")    ] | length ) }')"
-  [ -n "$counts" ] || counts='{"n":0,"delivers":0,"shortfall":0,"unsure":0}'
+        unsure:    ( [ .[] | select(.verdict == "unsure")    ] | length ),
+        # COVERAGE, not a fourth verdict. `reviewer_model` says which model
+        # produced the verdict; a null means this row cannot be checked against
+        # the different-model clause in G7. It is counted beside the verdicts and
+        # folded into NEITHER the numerator nor the denominator of the Q3 rate —
+        # an unaudited verdict is still a verdict, and dropping it would answer
+        # "did the diff deliver the ask" over a silently smaller corpus.
+        #
+        # `// ""` covers all three shapes absence arrives in, and it is the
+        # idiom this repo already uses for the question (bin/priest-prior-art,
+        # and the diff-sha guards in bin/priest-send):
+        #
+        #   missing key  a row written before this field existed. Unaudited, and
+        #                not an error — it was no more checkable than a row
+        #                recorded without one.
+        #   null         the writer blanked an absent --reviewer-model.
+        #   ""           not reachable through this tool, since the flag refuses
+        #                an empty value and the writer blanks it. Handled anyway,
+        #                because `("" // null) != null` is TRUE in jq, so the
+        #                obvious null-test counts an empty reviewer as recorded —
+        #                a reader trusting the writer to have blanked it is the
+        #                same coupling the blank convention exists to remove.
+        reviewer_recorded: ( [ .[] | select((.reviewer_model // "") != "") ] | length ),
+        unaudited:         ( [ .[] | select((.reviewer_model // "") == "") ] | length ) }')"
+  [ -n "$counts" ] || counts='{"n":0,"delivers":0,"shortfall":0,"unsure":0,"reviewer_recorded":0,"unaudited":0}'
 
   n="$(printf '%s' "$counts" | jq -r '.n')"
   skipped="$(store_skipped)"
@@ -191,6 +242,22 @@ if [ "$TALLY" -eq 1 ]; then
   printf '    delivers   : %s\n'  "$(printf '%s' "$counts" | jq -r '.delivers')"
   printf '    shortfall  : %s\n'  "$(printf '%s' "$counts" | jq -r '.shortfall')"
   printf '    unsure     : %s\n\n' "$(printf '%s' "$counts" | jq -r '.unsure')"
+
+  # Independence coverage. Printed as COUNTS and never as a percentage, at any n:
+  # the reading this field supports is null-vs-not-null per row, and a share would
+  # invite the R8 floor and an interval for a quantity that is not an outcome rate.
+  # It sits ABOVE the Q3 rate on purpose — a rate read without knowing how much of
+  # it is checkable is exactly what the amber caveat in USE-CASES 2.2 stood in for.
+  printf '  independence — which of those verdicts can be checked for G7 compliance\n'
+  printf '    reviewer recorded : %s\n' "$(printf '%s' "$counts" | jq -r '.reviewer_recorded')"
+  printf '    unaudited         : %s\n' "$(printf '%s' "$counts" | jq -r '.unaudited')"
+  if [ "$(printf '%s' "$counts" | jq -r '.unaudited')" != "0" ]; then
+    printf '                        no reviewer_model, so G7'"'"'s different-model clause\n'
+    printf '                        cannot be checked for these rows. Recording it does not\n'
+    printf '                        make the clause enforceable — it makes a breach findable.\n'
+    printf '                        Pass --reviewer-model <id> at 2h.\n'
+  fi
+  printf '\n'
 
   if [ "${n:-0}" -ge "$MIN_N" ]; then
     # The interval travels with the rate (R51). At the n floor of 5 this matters
@@ -251,6 +318,14 @@ if [ "$SHOW" -eq 1 ]; then
       "  repo     : \(.repo)",
       "  verdict  : \(.verdict)",
       "  note     : \(.note // "(none)")",
+      # `(x // "") == ""` rather than a bare `//`, and it is the same guard --tally
+      # applies to the same field. A bare `//` does not fire on "", because "" is
+      # truthy in jq — so a row carrying an empty reviewer would print as blank
+      # here while being counted `unaudited` there, and one store would have two
+      # readers giving opposite answers about one row. The writer blanks "" and
+      # the flag refuses it, but a reader that depends on the writer having done
+      # so is exactly the coupling the blank convention exists to remove.
+      "  reviewer : \((.reviewer_model // "") | if . == "" then "unaudited — no model recorded, so G7 independence cannot be checked" else . end)",
       "  recorded : \(.at)  by priest \(.priest_version // "unknown")"'
     [ "${skipped:-0}" -gt 0 ] && printf '  (%s unparseable line(s) skipped in %s)\n' "$skipped" "$LOG"
   fi
@@ -306,6 +381,7 @@ NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 row="$(jq -n -c \
   --arg at "$NOW" --arg repo "$TARGET_REPO" --arg run "$RUN" \
   --arg verdict "$VERDICT" --arg note "$NOTE" --arg title "$TITLE" \
+  --arg revmodel "$REVIEWER_MODEL" \
   --arg prv "$(priest_version)" \
   --argjson replaced "$( [ "$REPLACE" -eq 1 ] && printf 'true' || printf 'false' )" '
   # An empty string is an absence, not a value: "" is truthy in jq, so shipping
@@ -316,6 +392,18 @@ row="$(jq -n -c \
     title: ($title | blank),
     verdict: $verdict,
     note: ($note | blank),
+    # Which model produced the verdict — the independence clause in G7. Recorded,
+    # never asserted: nothing in a row can prove the spawn used a different model,
+    # but a null here says plainly that the independence of this verdict is
+    # unaudited — where before there was no field to be null and the caveat lived
+    # only in a docs table. Same reading, and the same limits, as the judge_model
+    # field on a decisions.jsonl row.
+    #
+    # NOTE FOR EDITORS: this comment is inside a single-quoted jq program, so an
+    # apostrophe here ends the shell quote and the failure surfaces as a jq
+    # compile error about a line you did not write. That happened twice while
+    # this field was being added.
+    reviewer_model: ($revmodel | blank),
     priest_version: ($prv | blank),
     superseded_by_replace: $replaced }')" \
   || priest_die "could not build the row"
@@ -329,6 +417,15 @@ fi
 printf '%s\n' "$row" >> "$LOG" || priest_die "cannot append to $LOG"
 
 printf 'recorded %s verdict=%s\n' "$RUN" "$VERDICT"
+# The null is announced at the moment it is written, not only at read time. The
+# same line bin/priest-decide prints for a judge row with no --judge-model, and for
+# the same reason: the operator who could still fix it is standing right here.
+if [ -z "$REVIEWER_MODEL" ]; then
+  printf '  no reviewer model recorded — G7 independence is unauditable for this row.\n'
+  printf '  Pass --reviewer-model <id>.\n'
+else
+  printf '  reviewer: %s\n' "$REVIEWER_MODEL"
+fi
 printf '  store   : %s\n' "$LOG"
 printf '  read it : priest-final-review --repo %s --run %s --show\n' "$TARGET_REPO" "$RUN"
 printf '  tally   : priest-final-review --tally\n'

@@ -178,10 +178,35 @@ has 'priest-final-review' "$BLOCK" "2h records the verdict, in the step where th
 hasre 'delivers|shortfall|unsure' "$FLAT" "2h names the closed vocabulary rather than leaving the wording open"
 hasre "reviewer's answer|from the reviewer" "$FLAT" \
       "2h records the reviewer's answer, not the dispatcher's reading of it (R24)"
+# The field is worthless unless 2h tells the operator to pass it. judge_model is the
+# cautionary case and it is why this assertion exists: that field has been available
+# for some time and every judge row on record is still unaudited, so a recorder with
+# no instruction beside it is half a fix.
+has '--reviewer-model' "$BLOCK" \
+    "2h instructs the reviewer model to be recorded, in the step that spawned it"
+hasre 'findable|unauditable|unaudited' "$FLAT" \
+      "and says what recording buys — a breach made findable, not a clause enforced"
 
 if [ -f "$FR" ]; then
   ok "bin/priest-final-review exists"
   if [ -x "$FR" ]; then ok "and is executable"; else bad "priest-final-review is not executable"; fi
+
+  # usage() prints the header by LINE RANGE, so the bound goes stale every time the
+  # header grows — and the failure is silent: --help simply starts rendering source.
+  # It shipped that way once, printing `set -uo pipefail` as documentation.
+  HELP="$("$FR" --help 2>&1)"
+  hasnt 'set -uo pipefail' "$HELP" "--help renders the header only, not the source below it"
+  has   '--reviewer-model' "$HELP" "--help documents the reviewer-model flag"
+  # The assertion above is keyed to ONE leaked line, so it only catches today's
+  # off-by-one: grow the header past its bound and whatever now sits below it
+  # leaks instead, silently. This guards the BOUND — the header's last line is
+  # the `Exit:` line, so that is where --help must stop.
+  if [ "$(printf '%s\n' "$HELP" | grep -c .)" -gt 0 ] &&
+     printf '%s\n' "$HELP" | grep -v '^[[:space:]]*$' | tail -1 | grep -q '^Exit:'; then
+    ok "--help stops at the header's last line, so the range bound is not stale"
+  else
+    bad "--help does not end at the Exit: line — the usage() line range is stale: $(printf '%s\n' "$HELP" | grep -v '^[[:space:]]*$' | tail -1)"
+  fi
 
   if command -v jq >/dev/null 2>&1; then
     T3="$(mktemp -d)"
@@ -218,6 +243,94 @@ if [ -f "$FR" ]; then
     if [ "$("$FR" --tally --json 2>/dev/null | jq -r '.n')" = "1" ]; then
       ok "and the superseded row is not counted twice"
     else bad "--replace double-counted the run"; fi
+
+    # ------------------------------------------------------------------
+    # reviewer_model — G7's independence, recorded rather than asserted
+    # ------------------------------------------------------------------
+    export PRIEST_FINAL_REVIEW_LOG="$T3/reviewer.jsonl"
+
+    # A row recorded WITHOUT the flag carries an explicit null, not a missing key
+    # and not "". "" is truthy in jq and would win a `//` downstream, suppressing
+    # the fallback that had the real answer — the same reading the note field gets.
+    "$FR" --repo "$REPO" --run fix/nomodel --verdict delivers >/dev/null 2>&1
+    RM="$("$FR" --repo "$REPO" --run fix/nomodel --show --json 2>/dev/null | jq -r '.reviewer_model')"
+    if [ "$RM" = "null" ]; then ok "a verdict recorded with no reviewer carries an explicit null"
+    else bad "reviewer_model was $RM, not null, when no model was passed"; fi
+
+    "$FR" --repo "$REPO" --run fix/model --verdict shortfall --reviewer-model m-1 >/dev/null 2>&1
+    if [ "$("$FR" --repo "$REPO" --run fix/model --show --json 2>/dev/null | jq -r '.reviewer_model')" = "m-1" ]; then
+      ok "a recorded reviewer model reads back"
+    else bad "the reviewer model did not read back"; fi
+
+    # The null is announced at WRITE time, where the operator who could still fix
+    # it is standing. Only at read time is the same shortfall reported to whoever
+    # is left. This is the line bin/priest-decide prints for a judge row.
+    OUTW="$("$FR" --repo "$REPO" --run fix/warn --verdict delivers 2>&1)"
+    hasre 'unauditable|no reviewer model' "$OUTW" \
+          "recording without a reviewer model says so at the moment of the write"
+
+    # --show must not present an unaudited row as if it were checked.
+    OUTS="$("$FR" --repo "$REPO" --run fix/nomodel --show 2>&1)"
+    has 'unaudited' "$OUTS" "--show marks a row with no reviewer as unaudited"
+
+    # THE LOAD-BEARING ONE. An unaudited verdict is still a verdict: it counts
+    # toward Q3 exactly as an audited one does. Folding it into the numerator, or
+    # dropping it from the denominator, computes the G7 negative rate over a
+    # silently smaller corpus — R9/R11 arriving by a new route.
+    JR="$("$FR" --tally --json 2>/dev/null)"
+    if [ "$(jq -r '.n' <<<"$JR")" = "3" ] && [ "$(jq -r '.shortfall' <<<"$JR")" = "1" ]; then
+      ok "an unaudited verdict still counts toward Q3 — coverage is not a fourth verdict"
+    else bad "the unaudited row moved Q3's arithmetic: $(jq -c '{n,shortfall}' <<<"$JR")"; fi
+    if [ "$(jq -r '.unaudited' <<<"$JR")" = "2" ] && [ "$(jq -r '.reviewer_recorded' <<<"$JR")" = "1" ]; then
+      ok "and the coverage counts split the same rows the other way"
+    else bad "coverage counts wrong: $(jq -c '{reviewer_recorded,unaudited}' <<<"$JR")"; fi
+
+    # A row written BEFORE the field existed has no key at all. It must read as
+    # unaudited rather than erroring or counting as recorded — it was no more
+    # checkable than a row recorded without one.
+    export PRIEST_FINAL_REVIEW_LOG="$T3/legacy.jsonl"
+    printf '%s\n' '{"schema":1,"at":"2026-01-01T00:00:00Z","repo":"'"$REPO"'","run":"fix/old","verdict":"delivers"}' \
+      > "$PRIEST_FINAL_REVIEW_LOG"
+    JL="$("$FR" --tally --json 2>/dev/null)"
+    if [ "$(jq -r '.unaudited' <<<"$JL")" = "1" ] && [ "$(jq -r '.n' <<<"$JL")" = "1" ]; then
+      ok "a row predating the field reads as unaudited, and still counts as a verdict"
+    else bad "a legacy row was mishandled: $(jq -c '{n,unaudited,reviewer_recorded}' <<<"$JL")"; fi
+
+    # An empty-string reviewer is NOT a recorded one. The flag refuses an empty
+    # value and the writer blanks it, so this row cannot be produced by the tool —
+    # but the schema types the field `string|null`, and `("" // null) != null` is
+    # TRUE in jq, so the obvious null-test counts it as audited. The reader must
+    # not depend on the writer having blanked it.
+    export PRIEST_FINAL_REVIEW_LOG="$T3/empty-model.jsonl"
+    printf '%s\n' '{"schema":1,"at":"2026-01-01T00:00:00Z","repo":"'"$REPO"'","run":"fix/e","verdict":"delivers","reviewer_model":""}' \
+      > "$PRIEST_FINAL_REVIEW_LOG"
+    JE="$("$FR" --tally --json 2>/dev/null)"
+    if [ "$(jq -r '.unaudited' <<<"$JE")" = "1" ] && [ "$(jq -r '.reviewer_recorded' <<<"$JE")" = "0" ]; then
+      ok "an empty-string reviewer counts as unaudited, not as recorded"
+    else bad "an empty reviewer_model was counted as recorded: $(jq -c '{reviewer_recorded,unaudited}' <<<"$JE")"; fi
+
+    # And --show must say the SAME thing about that row. One store with two
+    # readers disagreeing about one row is worse than either answer alone: a
+    # bare `//` does not fire on "", so this printed a blank reviewer while
+    # --tally counted the row unaudited.
+    OUTE="$("$FR" --repo "$REPO" --run fix/e --show 2>&1)"
+    has 'unaudited' "$OUTE" "--show agrees with --tally that an empty reviewer is unaudited"
+
+    # And the flag itself refuses the empty value that would create such a row.
+    if "$FR" --repo "$REPO" --run fix/empty --verdict delivers --reviewer-model "" >/dev/null 2>&1; then
+      bad "--reviewer-model accepted an empty model id"
+    else ok "--reviewer-model refuses an empty model id"; fi
+
+    export PRIEST_FINAL_REVIEW_LOG="$T3/reviewer.jsonl"
+
+    # The coverage pair is COUNTS, never a share — at any n. A percentage there
+    # would invite the R8 floor and an interval for something that is not an
+    # outcome rate, and the tally below n=5 must stay free of any '%'.
+    OUTC="$("$FR" --tally 2>&1)"
+    has   'unaudited' "$OUTC" "the tally prints the independence coverage"
+    hasnt '%'         "$OUTC" "and prints it as counts, with no percentage at n=1"
+
+    export PRIEST_FINAL_REVIEW_LOG="$T3/final-review.jsonl"
 
     # R8 on the tally, printed as a refusal rather than an omission.
     OUT4="$("$FR" --tally 2>&1)"
@@ -267,6 +380,11 @@ if [ -f "$SEND" ]; then
   has   'FINAL_REVIEW_LOG' "$SENDSRC" "priest-send reads the verdict store"
   hasre 'flag still wins|flag STILL WINS' "$SENDSRC" \
         "and the flag still wins over the store, so a deliberate override is honoured"
+  # Without this the field is local-only and a fleet reading cannot stratify Q3 by
+  # whether the review was independently spawned — which is the whole reason it
+  # was added rather than left as a caveat in a docs table.
+  has 'final_review_reviewer_model' "$SENDSRC" \
+      "the envelope ships which model produced the verdict, so Q3 can be stratified"
 else
   bad "bin/priest-send missing"
 fi

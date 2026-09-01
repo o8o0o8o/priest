@@ -74,7 +74,7 @@ the definition of a metric you must not optimise against.
 |---|---|---|---|---|
 | **Q1** | **Rework** — a later run modifies lines this run added | git, content-addressed | days–weeks | ✅ fully |
 | **Q2** | **Human reversal** — PR changes-requested, merge-gate rejection, revert | `gh`, git | days | ✅ fully |
-| **Q3** | **The G7 verdict** — does the diff deliver the ask | the final review (`SKILL.md` 2h) | immediate | 🟡 same model family, fresh context |
+| **Q3** | **The G7 verdict** — does the diff deliver the ask | the final review (`SKILL.md` 2h) | immediate | 🟡 same model family, fresh context — **recorded per row**, see below |
 | **Q4** | **Verification floor** — `test-coverage = 2` on touched code | `dimensions[]` | immediate | ✅ — a run property, not an outcome |
 
 **Q1 is the load-bearing one**, and it is already visible in the corpus. Seven
@@ -101,6 +101,41 @@ because from inside each run, nothing was.
 > independently *attempting* it is a different one, and possibly worse. Either way
 > this is no longer Q1's validation case, and the separator is what caught it.
 > A file-overlap detector would have confirmed the claim and been believed.
+
+**Q3's amber mark is now a field, not a footnote.** It used to be prose attached to
+no row: every verdict inherited the same caveat whether the review was spawned
+separately or produced by the dispatcher session talking to itself, and no row in
+the corpus could be checked either way — for any run, ever. `reviewer_model` on the
+`final-review.jsonl` row records which model produced the verdict, and
+`--tally` counts the rows that carry one against the rows that do not.
+
+This does **not** promote Q3 to a fully independent signal, and the amber stays.
+Nothing inside a row can prove a spawn honoured `SKILL.md` 2h's different-model
+clause; recording makes a breach **findable**, which is the difference between an
+unmeasured invariant and an unmeasurable one. It is the identical argument, and the
+identical limit, that `judge_model` carries for **L7** at the plan-approval gate.
+
+**A field is only half of a fix, and the other half is a reader.** A recorder
+nobody passes the flag to produces a corpus of nulls that reads exactly like a
+corpus nobody could have audited — and nothing surfaces the difference unless some
+command counts it. `judge_model` is the cautionary case: it is announced at write
+time by `bin/priest-decide` and **aggregated nowhere**, so its coverage is
+invisible until someone greps the store by hand. `reviewer_model` ships with
+`bin/priest-final-review --tally` counting it for that reason.
+
+No number is published here for either field. Both stores are per-dispatcher and
+gitignored, so a count taken on one machine is not a claim this doc can hold
+(**R8** — a number whose sample cannot be named gets deleted, not debated; **R40**
+is the neighbouring rule about *promoting a cell*, and is not what this is)
+— read your own, and treat a high `unaudited` count as a finding about
+the process rather than about the store.
+
+**An unaudited verdict still counts toward the Q3 rate.** It is a coverage reading
+about the store, not a fourth verdict, and folding it into the numerator or
+dropping it from the denominator would compute the G7 negative rate over a
+silently smaller corpus — the substitution **R9**/**R11** forbid, arriving by a new
+route. The tally prints the two counts above the rate for that reason: a rate read
+without knowing how much of it is checkable is what the amber mark stood in for.
 
 **Rework is not the same as decomposition**, and the separator is not a heuristic:
 did the later run modify lines the earlier run *added*? That is exactly the
@@ -548,6 +583,12 @@ measured negative asserted from an absence, the substitution **R9**/**R11** forb
 The first real reading arrives one dispatched run at a time, exactly as `--stats`
 does for the labelling corpus, and for the same reason: only a driven run produces
 the row.
+
+The tally also prints an **independence coverage** pair — `reviewer recorded` and
+`unaudited` — above the rate. Those are counts, never a share: the reading the
+`reviewer_model` field supports is null-vs-not-null per row, and a percentage there
+would invite the **R8** floor and an interval for a quantity that is not an outcome
+rate. Neither count touches Q3's arithmetic; §2.2 says why.
 
 **Q4 — 10/45 measurable = 22%**, over the frozen 60-run corpus (`20260821T053555Z`),
 59 runs after collapsing the one branch that owns several state files. The closed

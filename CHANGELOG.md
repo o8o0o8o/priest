@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-09-01
+
+### Added
+
+- **The G7 verdict now records which model produced it.**
+  `bin/priest-final-review --reviewer-model <id>` writes a nullable
+  `reviewer_model` onto the `final-review.jsonl` row. `USE-CASES.md` §2.2 marked
+  Q3 amber — *same model family, fresh context* — as **prose attached to no row**:
+  every verdict inherited the caveat whether the review was spawned separately or
+  produced by the dispatcher session talking to itself, and no row in the corpus
+  could be checked either way, for any run, ever.
+
+  **Recorded, never asserted.** Nothing inside a row can prove the spawn honoured
+  `SKILL.md` 2h's different-model clause, so this does not make G7 independence
+  enforceable and the amber mark stays. It makes a breach **findable**, which is
+  the difference between an unmeasured invariant and an unmeasurable one — the
+  identical argument, and the identical limit, that `judge_model` carries for
+  **L7**.
+
+  The null is loud: absent, `null` and `""` all read `unaudited` in `--show`, and
+  the writer says so at the moment of the write, where the operator who could
+  still fix it is standing.
+
+- **`--tally` counts the independence coverage**, as `reviewer recorded` /
+  `unaudited`, printed above the Q3 rate. A field is only half of a fix and the
+  other half is a reader: `judge_model` is announced at write time and
+  **aggregated nowhere**, so its coverage is invisible until someone greps the
+  store by hand. The counts are never a share, at any n — the reading this field
+  supports is null-vs-not-null per row, and a percentage would invite the **R8**
+  floor and an interval for something that is not an outcome rate.
+
+  **Q3's arithmetic is unchanged.** An unaudited verdict is still a verdict:
+  folding it into the numerator, or dropping it from the denominator, would
+  compute the G7 negative rate over a silently smaller corpus — the substitution
+  **R9**/**R11** forbid, arriving by a new route.
+
+- **The envelope carries `final_review_reviewer_model`**, so a fleet reading can
+  stratify Q3 by whether the review was independently spawned. It is inherited
+  only alongside a *stored* verdict — a `--final-review` flag override ships
+  `null` rather than borrowing the reviewer of the row it overrode.
+
+### Fixed
+
+- **`--help` rendered source as documentation.** `usage()` prints the header by
+  line range and the bound had gone stale, so `set -uo pipefail` appeared in the
+  help text. The bound is corrected and `tests/final-review.test.sh` now asserts
+  the *bound* rather than one leaked line: `--help` must stop at the header's
+  `Exit:` line.
+
 ## [0.30.0] — 2026-08-31
 
 ### Changed

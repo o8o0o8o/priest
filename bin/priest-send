@@ -488,8 +488,8 @@ run_envelope() { # <repo> <state_path>
   #
   # `| last` for the same reason the retro read uses it: --replace supersedes by
   # appending, so `first` would ship a retracted verdict.
-  local fr_row fr_verdict fr_note
-  fr_verdict="$FINAL_REVIEW"; fr_note="$FINAL_REVIEW_NOTE"
+  local fr_row fr_verdict fr_note fr_model
+  fr_verdict="$FINAL_REVIEW"; fr_note="$FINAL_REVIEW_NOTE"; fr_model=""
   if [ -z "$fr_verdict" ]; then
     fr_row="$(jq -R -c 'fromjson? // empty' "$FINAL_REVIEW_LOG" 2>/dev/null | jq -s -c \
         --arg repo "$repo" --arg run "$branch" '
@@ -499,6 +499,13 @@ run_envelope() { # <repo> <state_path>
       # Only inherit the stored note alongside a stored verdict. A note without
       # its verdict would attach the store's prose to a flag-supplied outcome.
       [ -z "$fr_note" ] && fr_note="$(printf '%s' "$fr_row" | jq -r '.note // ""')"
+      # Same rule for the reviewer, and it is stricter than the note's: the model
+      # is a property OF THE STORED VERDICT. A flag-supplied verdict was typed by
+      # a human at send time and has no reviewer to name, so `--final-review` ships
+      # `null` here rather than borrowing the reviewer of a row it overrode. That
+      # is the honest reading — the caveat this field exists to lift applies to the
+      # verdict actually being sent.
+      fr_model="$(printf '%s' "$fr_row" | jq -r '.reviewer_model // ""')"
     fi
   fi
 
@@ -506,7 +513,7 @@ run_envelope() { # <repo> <state_path>
     --arg repo "$repo" --arg at "$at" --arg adapter "$ADAPTER" \
     --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
     --argjson log "$logfacts" --argjson retro "$retro" \
-    --arg fr "$fr_verdict" --arg frn "$fr_note" \
+    --arg fr "$fr_verdict" --arg frn "$fr_note" --arg frm "$fr_model" \
     --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
     include "observations";
     include "findings";
@@ -637,6 +644,12 @@ run_envelope() { # <repo> <state_path>
 
         final_review_verdict: blank($fr),
         final_review_summary: blank($frn),
+        # Which model produced that verdict, or null. Null means unaudited, never
+        # "no reviewer": a verdict always had one, and this field says only whether
+        # the corpus can check it against the different-model clause in G7. It is
+        # what lets a fleet reading stratify the Q3 rate by whether the review was
+        # independently spawned, which the amber caveat in USE-CASES 2.2 could not.
+        final_review_reviewer_model: blank($frm),
         run_verdict: blank($rv),
         run_verdict_reason: blank($rvr),
 
