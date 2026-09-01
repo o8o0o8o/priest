@@ -6,6 +6,75 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-09-02
+
+### Added
+
+- **A build that died on missing environment configuration now has a way past the
+  block v0.35.0 gave it.** v0.35.0 made a check that could not be executed
+  INCONCLUSIVE and made that block the self-verify gate — correct, and on its own
+  a stall: a build that exits at configuration load because a git worktree does
+  not inherit the app's untracked `.env` stopped the run with no route onward.
+  This is that route, and it sits in `crusher-verify/SKILL.md` §3 where the
+  four-state vocabulary already ends on *"say what would make it runnable"*.
+
+  **Derive** the required client-exposed keys from the app's **own committed
+  example env file** — never a key list written into the check, which would be
+  wrong the day a key is added, and wrong silently. **Fill only prefix-marked
+  keys**, treating a prefix match as a **signal, not a proof**: `NEXT_PUBLIC_`,
+  `VITE_` and `REACT_APP_` are enforced by their bundlers, `PUBLIC_` is a weaker
+  convention, and where the file's marking and a key's own name disagree — a
+  `PUBLIC_WEBHOOK_SECRET` — the run **stops rather than choosing**. **Pass them in
+  the process environment for one command; never write a file**, because a `.env`
+  can be left behind, picked up by a later command, or committed.
+
+  Values must be **obviously fake and unable to resolve** (`placeholder`,
+  `https://placeholder.invalid`), never resembling a real endpoint or credential
+  — because the build *uses* them. In the run this came from, the build made a
+  real network request with a dummy token and got a live HTTP 401 back. A fake
+  value is not an inert one.
+
+- **Three refusals, which are the load-bearing half of the recipe.**
+  **Reach, not trust** — a build that reaches the later phases and then fails on
+  genuinely absent server-side secrets is **still not a pass**, and a server-side
+  secret is never invented.
+  **A green under placeholders is the careful case** — a placeholder can disable
+  the very branch under review, so before recording PASS: *could any key you
+  filled have changed which code paths executed?* If yes, or you cannot tell,
+  INCONCLUSIVE. **The recipe must never be the reason a check went green.**
+  **Three cases end INCONCLUSIVE with a stated reason rather than a guess** — no
+  committed example file, no key marked client-exposed, or the build still
+  stopping after the public keys are supplied.
+
+- **`tests/env-recipe.test.sh`** — 43 assertions, in priest's own runner because
+  `plugins/crusher/tests/` is executed by nothing. Each shown non-vacuous by **27
+  mutations across three rounds, all red**. One block is genuinely behavioural
+  rather than a grep: the derivation runs on a fixture holding both a
+  prefix-marked public key and three unmarked server-shaped ones, and proves the
+  secrets are left unset — the half with security consequences if wrong.
+
+### Known limitations, recorded rather than omitted
+
+- A placeholder-caused build failure is **indistinguishable in the report** from a
+  real regression: a non-resolving host yields a generic DNS error. The four
+  states separate *ran and failed* from *never ran*; this is a third state
+  neither covers — *failed because of the recipe*.
+- Placeholder shape is specified for a bare token and a URL, and **for nothing
+  else** — a boolean, a JSON blob, a numeric port get no guidance.
+- The **framework-specific claim is not tested and not claimed**: that
+  `next build` moves from configuration load to page-data collection rests on one
+  observation in another clone.
+
+### Fixed
+
+- **The v0.36.0 changelog heading, which was missing.** That release bumped
+  `VERSION` only and left its feature documented under `[Unreleased]`, so the
+  changelog had no `[0.36.0]` section and a shipped feature read as unreleased.
+  The heading now sits over the content that actually shipped in it. No content
+  was rewritten — only labelled.
+
+## [0.36.0] — 2026-09-01
+
 ### Added
 
 - **`/priest` now says out loud which way it stopped.** It stops in two quite
