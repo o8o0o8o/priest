@@ -330,15 +330,43 @@ timing back has a way to say so.
 
 ### How to ask it
 
-One message, one numbered list, each item with its default marked so "just go"
-is a real answer. Alongside each policy item, name the command that stops it
-coming back — a prompt that recurs identically every run is a preference nobody
-was told they could set:
+**Ask through the host's question tool (`AskUserQuestion`), never as prose.** One
+included row is one question in that tool, with the settings-resolved options as
+its options. A numbered markdown list is what this used to be, and it was the wrong
+shape for the job: the user has to type an answer back in their own words, mapping
+free text onto keys is guesswork, and a wall of prose is exactly the interruption
+this phase was consolidated to stop being. A picker answers itself.
+
+Per question:
+
+- **`header`** — the key's short name (`Push / PR`, `Docs`, `Release`,
+  `Telemetry`, `Profile`), not a sentence.
+- **`question`** — the ask, plus any state the answer turns on (a drift's two
+  paths, an update's versions, the fact that no profiles are configured). Say it
+  here, not in a preamble.
+- **options** — the key's real values, nothing invented. Mark the conservative one
+  **`(default)`** in its description and put it **first**, so dismissing the prompt
+  and choosing the default land in the same place.
+- Never offer an option the invariants forbid: no merge-gate option, no "always
+  approve", no `apply_suggestions` = `always`.
+
+The tool takes **at most four questions per call**. When more than four rows
+survive the include test, ask in more than one call, **state-first**: a blocked
+run, a contract drift and a pending update come before the end-of-run policy keys,
+because those three change whether the run should start at all and the others only
+matter if it does.
+
+**Say the stop-the-asking command in prose, not as an option.** A prompt that
+recurs identically every run is a preference nobody was told they could set — so
+after the picker resolves, name the command for each item that was asked:
 
 ```bash
 priest-policy set push push-and-pr      # or --repo <dir> for just this repo
 priest-config set send always
 ```
+
+It goes after the answers, not before them: an option the user can select must
+change *this* run, and a config write is a different act from an answer.
 
 Then **wait**. A timeout is not consent (non-negotiable #5), and an unanswered
 prompt degrades to the conservative option: do not proceed on a drift, do not
@@ -504,8 +532,14 @@ big, so its first job is to decide whether this one needs splitting at all.
    that a small one is exempt from — a wrong size reading is exactly as
    unrecoverable downstream as a wrong split, and for the same reason: nothing
    after this point is still holding the original ask.
-5. **Ask two questions, not one.** Approving the split is one; **which order to
-   run the children in** is the other, and it is the user's. The waves are a
+5. **Ask two questions, not one, and ask them with `AskUserQuestion`.** Approving
+   the split is one; **which order to
+   run the children in** is the other, and it is the user's. The evidence above is
+   prose — it has to be, it is a table and a verbatim block — but the two decisions
+   are a picker, for the reason Phase 0b gives: an answer the user selects cannot be
+   misread, and an answer they type can. The order question's first option is the
+   wave default; approval offers no "approve with changes", because a change is a
+   new decomposition, not an answer to this gate. The waves are a
    default: the graph fixes only what *cannot* start before what, and everything
    it leaves free is a judgement the graph cannot make — which piece unblocks
    someone else, which one they want to see land before trusting the rest, which
