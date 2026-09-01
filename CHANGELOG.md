@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.32.2] — 2026-09-01
+
+### Fixed
+
+- **`plugins/crusher/VENDORED`'s `tree_sha` re-recorded**, so
+  `bin/priest-contract-drift` reads *in sync* again. Check 1b compares the
+  vendored fork's tracked bytes against that field and routes a mismatch to
+  **field** drift rather than pin drift on purpose: an edited fork is a local
+  divergence whose contract was verified against different bytes, not a stale pin
+  `--repin` may paper over. So the fix is to re-record the hash, exactly as
+  `VENDORED`'s own note says it goes stale on any edit — "which is the point".
+
+  The record was two releases behind. Recomputing per commit: `ae8f80728ec8ffef`
+  at v0.31.0, `37a59e44d0ec6f19` at v0.32.0, `f172fc1b0ad1cee8` after v0.32.1's
+  edit to two `references/*.md` files — against a recorded `31e011334b562913`
+  that predated all three. Both pin checks (commit `4715760`, version `0.41.0`)
+  and every field check read `ok` throughout, so `CONTRACT.md`'s prose never
+  stopped matching the plugin; only the provenance record was stale.
+
+  Ancestry fields are untouched: still a fork of upstream `0.41.0` / `4715760`.
+
+  **Not closed:** the checker verifies the tree at `plugins/crusher`, not the
+  plugin a given session has loaded. `--loaded <path>` closes that; the cache
+  holds only `0.41.0`, so they are very likely the same bytes — and "likely" is
+  not the check.
+
 ## [0.32.1] — 2026-09-01
 
 ### Changed
