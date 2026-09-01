@@ -6,6 +6,75 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-09-01
+
+### Added
+
+- **A check that could not run now blocks the self-verify gate instead of clearing it.**
+  The generic quality checks had a two-value vocabulary — `Report pass/fail for each.`
+  — so there was no value meaning *the command exists and I could not run it*. A state
+  with no defined blocking semantics inherits none, which is how a build check that
+  died on missing environment variables in a worktree was recorded ad hoc as
+  "inconclusive-environmental", treated as non-blocking, and let the defect it would
+  have caught ship past typecheck, lint, unit tests and three review passes.
+
+  `plugins/crusher/skills/crusher-verify/SKILL.md` now reports four states — **PASS /
+  FAIL / INCONCLUSIVE / NOT CONFIGURED** — with the last two stated as **opposites
+  rather than neighbours**: NOT CONFIGURED means there is nothing to run and therefore
+  nothing to learn, INCONCLUSIVE means the check exists and never reached the work.
+  Plus the trap that motivated it: **a command exiting early without doing work is
+  never a PASS, whatever its exit code**, and a zero exit from a check that inspected
+  nothing is INCONCLUSIVE. The evidence must distinguish *ran and failed* from *never
+  ran*, because after the fact that distinction is unrecoverable from a bare verdict.
+
+  `references/phase-3-gates.md` carries the blocking clause, and it is worded on the
+  **gate flag** rather than on `checks[].result`. That is not a stylistic choice: the
+  literal reading is pinned shut. `bin/priest-contract-drift` asserts `result: "info"`
+  survives in the plugin spec precisely to keep `checks[]` unusable as a signal —
+  `lib/classify.jq` once read `checks[].result == "inconclusive"`, a value the plugin
+  never writes, and it was a **dead detector** — and `hooks/enforce-gates.sh` reads no
+  field of `checks[]` at all, so a rule written there would have no teeth. An
+  inconclusive check therefore still records `info` with a flagged evidence note, and
+  `gates.self_verify.passed` does the blocking.
+
+  Two things are stated rather than left to inference. A generic check has no
+  `requirements[]` row to mark `dropped`, so an explicit user descope is recorded in
+  CONTEXT.md plus the check's own evidence note, and the gate precondition is written
+  positively to say what clears it. And **a check the effort tier never asked for is
+  out of scope, not inconclusive** — `build` is only in HEAVY's scope, so without that
+  carve-out the definition would have blocked the gate on every run below HEAVY, which
+  is worse than the failure it fixes. The motivating case was a HEAVY run where `build`
+  was in scope and genuinely could not execute; that still blocks.
+
+- **A third hard stop surviving unattended mode** (`skills/crusher/SKILL.md`, +53 bytes).
+  An unresolved INCONCLUSIVE generic quality check now sits alongside a non-empty
+  clarify Asked bucket and an unresolved INCONCLUSIVE AC. An unattended run may decide
+  a great deal in a human's place; it may not decide that an unrun check counts as a
+  clean one.
+
+- **`tests/generic-check-floor.test.sh`** — 38 assertions, in priest's own runner
+  because `tests/run-all.sh:41` globs only that directory and the plugin's 36 test
+  files are executed by nothing (measured at this change's base: 32 pass, 4 fail,
+  reported by no automated path). Each assertion is shown non-vacuous by a **16/16
+  mutation proof** across two rounds. The file states what it cannot prove: every
+  assertion is a grep over spec prose, so it shows the contract is *written*, not that
+  a run obeys it — the floor has no mechanical enforcement, and the plugin says so.
+
+  Two of those assertions exist because review found the first attempt wrong. The
+  negative guard on *nothing routes blocking through `checks[].result`* was
+  order-sensitive, so a clause phrased the other way round would have violated the
+  contract and still passed — proved by injection. Replacing it then showed the
+  replacement is **still incomplete**: two further phrasings were measured slipping
+  through, because a denylist of phrasings cannot terminate. The test now states that
+  reach instead of implying completeness.
+
+### Known limitation
+
+- An inconclusive check is **invisible to two consumers**, disclosed rather than
+  hidden: `checks_failed` counts only `fail`, and `hooks/record-outcome.sh` filters
+  `history[]` to `fail`/`drift`/`reopened`. Both cost measurement, not safety — the
+  gate still blocks.
+
 ## [0.34.0] — 2026-09-01
 
 ### Added
