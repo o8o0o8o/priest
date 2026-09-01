@@ -374,7 +374,7 @@ The gate that fires is a function of `autonomy` × `landing_model`:
 
 `supervised` (default) is the behavior described throughout this skill. `autonomous` silences the *procedural* gates; the **merge gate** becomes the sole mandatory human stop, backed by five interrupt-now gates (ambiguity, destructive/out-of-envelope op, test integrity, budget blowout by cost, and the **fix-loop budget by iteration count**). Of the two budget gates, cost is model-driven (there is no token-usage hook) while the iteration-count one is hook-enforced; the destructive-op gate is hook-enforced too, via `guard-dangerous-ops.sh`.
 
-**Two hard stops survive autonomous mode** — a non-empty clarify **Asked bucket**, and an **unresolved INCONCLUSIVE AC**. Neither is ever auto-approved; they are what makes optional plan-approval defensible.
+**Three hard stops survive autonomous mode** — a non-empty clarify **Asked bucket**, an **unresolved INCONCLUSIVE AC**, and an **unresolved INCONCLUSIVE generic quality check**. None is ever auto-approved; they are what makes optional plan-approval defensible.
 
 `gates.merge` is the autonomy object the **land** gate reads: `enforce-gates.sh` blocks a land (`git push`, direct-to-main `git merge`, or `gh pr merge`) while `required && !acked`. It is not the only autonomy-adjacent object a hook reads — `gates.loop_budget.acked_through` is read by `enforce-gates.sh` (the commit-time fix-loop budget block) and by `prevent-mid-protocol-stall.sh`. What no hook reads is the **assumptions ledger**, which is surfaced to the human rather than enforced.
 
