@@ -251,5 +251,54 @@ got="$(jq -r '.repo // ""' "$LOG" 2>/dev/null | tail -1)"
   && ok "a --repo that is not a checkout keeps the caller's value rather than being blanked" \
   || bad "a non-checkout --repo became '$got' — an absent identity is worse than an odd one"
 
+# --- --surface: the asserted gate vs. live state ---------------------------
+#
+# The gap this closes is the one no field held. Every contradiction the
+# classifier can see it already resolves — merge_gate_open sits above the $ena
+# dispatch — but a gate the run has not written down yet is invisible to it, and
+# a decision logged one step early lands under the wrong surface silently.
+echo "== --surface asserts the gate, and a disagreement is refused =="
+
+# A stale expected_next_action, which is exactly how the observed row was
+# produced: a merge-gate decision recorded as awaiting-agent because a subagent
+# spawn had left that value behind.
+mk stale '{"branch":"fix/e","phase":"execute","approved":true,"expected_next_action":"awaiting-agent"}'
+
+run stale --surface merge-gate --verdict reject --dry-run
+[ "$rc" -ne 0 ] \
+  && ok "refuses a --surface that live state contradicts" \
+  || bad "wrote a merge-gate row for a state classifying as awaiting-agent"
+case "$err" in *"classifies as awaiting-agent"*)
+  ok "names both surfaces, so the disagreement is readable" ;;
+  *) bad "the refusal did not name what state actually classifies as" ;; esac
+case "$err" in *"NEVER edit its STATE.json"*)
+  ok "points at resuming the run, not at editing its state" ;;
+  *) bad "the refusal left the forbidden fix unmentioned" ;; esac
+
+# The other direction, or the flag would just refuse everything.
+run mergegate --surface merge-gate --verdict reject --dry-run
+[ "$rc" -eq 0 ] \
+  && ok "a --surface that agrees with the classifier writes normally" \
+  || bad "refused an assertion that matched: $err"
+
+# Absent, nothing changes: the flag is opt-in, and every existing caller
+# predates it.
+run mergegate --verdict reject --dry-run
+[ "$rc" -eq 0 ] \
+  && ok "omitting --surface changes nothing" \
+  || bad "the row stopped being writable without --surface: $err"
+
+# The vocabulary comes from the schema, so a typo cannot invent a surface —
+# and this asserts the READ, not a copy of the list.
+run mergegate --surface merge_gate --verdict reject --dry-run
+[ "$rc" -ne 0 ] \
+  && ok "refuses a --surface outside the schema enum" \
+  || bad "accepted 'merge_gate', which no schema enum names"
+enum_n="$(jq -r '.properties.surface.enum | length' "$REPO/lib/schema/decisions.schema.json")"
+listed_n="$(printf '%s\n' "$err" | grep -cE '^    [a-z][a-z0-9-]*$')"
+[ "$listed_n" -eq "$enum_n" ] \
+  && ok "the refusal prints all $enum_n schema surfaces rather than a restated subset" \
+  || bad "printed $listed_n of $enum_n surfaces — a second copy of the list has drifted"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

@@ -14,6 +14,7 @@
 #
 # Usage:
 #   priest-decide --state <STATE.json> [--repo <clone>]
+#                 [--surface <name>]       the surface you BELIEVE you are standing at
 #                 [--verdict approve|reject|descope]        REQUIRED on judge/escalate
 #                 [--cause constitutional|blind|unproven]   REQUIRED on an escalate
 #                                                           the classifier cannot read
@@ -60,7 +61,7 @@ priest_require jq shasum
 
 REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
-STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""
+STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ASSERT_SURFACE=""
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
 CAUSE=""
 
@@ -70,6 +71,7 @@ usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --state)      STATE="${2:?--state needs a path}"; shift 2 ;;
+    --surface)    ASSERT_SURFACE="${2:?--surface needs a surface name}"; shift 2 ;;
     --repo)       TARGET_REPO="${2:?--repo needs a path}"; shift 2 ;;
     --verdict)    VERDICT="${2:?--verdict needs a value}"; shift 2 ;;
     --cause)      CAUSE="${2:?--cause needs a value}"; shift 2 ;;
@@ -127,6 +129,52 @@ cls="$(jq --argjson cap "${cap:-4}" --argjson age_sec "${age:--1}" \
 cls_outcome="$(printf '%s' "$cls" | jq -r '.outcome // ""')"
 cls_cause="$(printf '%s' "$cls" | jq -r '.cause // ""')"
 eff_outcome="${OUTCOME:-$cls_outcome}"
+cls_surface="$(printf '%s' "$cls" | jq -r '.surface // ""')"
+
+# --surface: the caller names the gate it believes it is standing at, and a
+# disagreement with live state is refused rather than recorded.
+#
+# WHY A FLAG AND NOT A DERIVED CHECK. Every contradiction the classifier can see
+# for itself, it already does: `merge_gate_open` and `clarify_open` sit ABOVE the
+# $ena dispatch precisely so a stale `expected_next_action` cannot outrank an open
+# gate flag. What no filter can see is a gate the run has not written down yet —
+# and that is the failure this closes. Observed on a dispatched run: a merge-gate
+# decision was logged as `awaiting-agent`/`none` because state still carried an
+# `expected_next_action` left by a subagent spawn, and it only classified as
+# `merge-gate` after the gate state was set. The dispatcher's belief was the one
+# input no field held, so it has to be passed in to be checkable at all.
+#
+# It is OPT-IN and stays that way. A required flag would be a second guess at the
+# same question by the same model, recorded as if it were evidence; an optional
+# one is an assertion a caller volunteers and can then be held to.
+#
+# The enum is read from the schema, never restated here — the same single-source
+# rule SKILL.md's 2f applies to this exact list, which had already drifted once
+# when a doc enumerated 17 of its 21 names.
+if [ -n "$ASSERT_SURFACE" ]; then
+  SCHEMA="$HERE/../lib/schema/decisions.schema.json"
+  [ -f "$SCHEMA" ] || priest_die "no decisions schema at $SCHEMA"
+  if ! jq -e --arg s "$ASSERT_SURFACE" '.properties.surface.enum | index($s)' "$SCHEMA" >/dev/null 2>&1; then
+    printf 'priest-decide: --surface %s is not a surface.\n' "$ASSERT_SURFACE" >&2
+    printf '  The vocabulary is the surface enum in lib/schema/decisions.schema.json:\n' >&2
+    jq -r '.properties.surface.enum[] | "    " + .' "$SCHEMA" >&2
+    exit 1
+  fi
+  if [ "$ASSERT_SURFACE" != "$cls_surface" ]; then
+    printf 'priest-decide: you asserted --surface %s, but %s classifies as %s.\n' \
+      "$ASSERT_SURFACE" "$sig" "$cls_surface" >&2
+    printf '  Live state disagrees with the gate you believe you are at, so one of the two is\n' >&2
+    printf '  wrong and a row written now lands under the wrong surface — unlabellable later,\n' >&2
+    printf '  and it corrupts the per-class agreement rate that is the unit coverage grows in\n' >&2
+    printf '  (R19). Nothing was written.\n' >&2
+    printf '  The usual cause is a stale expected_next_action: the run has not yet written the\n' >&2
+    printf '  gate you are standing at. Resume the run so it records the gate, then log here.\n' >&2
+    printf '  NEVER edit its STATE.json to make this pass — that is forbidden outright, and it\n' >&2
+    printf '  breaks reviewed_diff_sha and Gate B'"'"'s diff boundary.\n' >&2
+    printf '  If the classifier is the wrong one, that is a finding to report, not to override.\n' >&2
+    exit 1
+  fi
+fi
 
 # outcome "none" IS NOT A DECISION, and must not reach the ledger.
 #

@@ -1050,10 +1050,27 @@ Also log it for calibration — **before you resume, never after.**
 
 ```bash
 bin/priest-decide --repo <clone> --state <state_path> \
+  --surface <the surface you are standing at> \
   --verdict approve --snapshot <worktree>/.priest/crusher/<branch>/PLAN.md \
   [--cause constitutional|blind|unproven] \
   [--confidence 0.8] [--reason "..."]
 ```
+
+**Pass `--surface`, and pass the surface you believe you are at rather than the
+one you just read off the classifier.** It is an assertion, not an input: the
+command refuses the row when live state classifies as something else, and the
+whole value is in the case where you are wrong. Observed on a dispatched run — a
+merge-gate decision recorded as `awaiting-agent`/`outcome:"none"`, because state
+still carried an `expected_next_action` a subagent spawn had left behind, and it
+classified as `merge-gate` only after the gate state was written. A decision
+logged one step early lands under the wrong surface with no warning, which is
+unlabellable later and quietly corrupts the per-class agreement rate (**R19**).
+
+The refusal names both surfaces and points at the only permitted fix: **resume
+the run so it records the gate, then log.** Never edit its `STATE.json` to make
+the assertion pass (non-negotiable #3). And if you conclude the classifier is
+the wrong one, that is a finding for the Phase 3 report, not a licence to drop
+the flag and write the row anyway.
 
 **Run it at every surface, not only the plan gate.** An escalation is a decision
 too — the decision to hand it back — and it is the one the corpus most needs,
