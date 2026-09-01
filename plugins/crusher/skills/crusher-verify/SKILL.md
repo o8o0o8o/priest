@@ -46,7 +46,24 @@ For each task in the plan:
 - If a lint command exists (e.g., `yarn lint`, `npm run lint`, `go vet`), run it.
 - If a build command exists (e.g., `yarn build`, `npm run build`, `go build`), run it.
 - If a test command exists (e.g., `yarn test`, `npm test`, `go test ./...`), run it.
-- Report pass/fail for each.
+- Report each as **PASS**, **FAIL**, **INCONCLUSIVE**, or **NOT CONFIGURED** — four states, not two.
+
+**The four states, and why the last two are opposites rather than neighbours.**
+
+| state | meaning |
+|---|---|
+| **PASS** | the command ran to completion and reported success |
+| **FAIL** | the command ran to completion and reported failure |
+| **INCONCLUSIVE** | the command **exists and could not be executed here** — it stopped before doing the work it exists to do |
+| **NOT CONFIGURED** | **no such command exists** in this project |
+
+**NOT CONFIGURED** means there is nothing to run and therefore nothing to learn — an honest, permanent absence. **INCONCLUSIVE** means there IS something to run, it would have told you something, and you did not get to hear it. Recording the second as the first — or as a PASS — is the failure this vocabulary exists to prevent.
+
+Typical INCONCLUSIVE causes, all of them *the check never reached the work*: required environment variables or credentials absent (common in a git worktree, which does not inherit an app's untracked `.env`); a service the check needs not running; a toolchain or dependency not installed; a workspace whose files the tool could not see.
+
+**A command that exits early without doing work is NEVER a PASS, whatever its exit code.** Check what the run actually covered, not just the status — a formatter reporting `Checked 0 files`, a test runner that collected zero tests, a build that stopped at configuration load, a linter that matched no paths. Some tools are well behaved and exit non-zero on a no-op; many exit `0`. **A zero exit code from a check that inspected nothing is INCONCLUSIVE.**
+
+**Say what could not run, why, and what would make it runnable.** `Build: INCONCLUSIVE` is a report nobody can act on. `Build: INCONCLUSIVE — the build stopped at configuration load because required public env keys are absent; runnable once they are supplied` is one a human resolves in a minute. The evidence must let a later reader tell **ran and failed** from **never ran** — those route differently, and after the fact the distinction is unrecoverable from a bare verdict.
 
 ### 4. Check for leftover issues
 
@@ -67,9 +84,11 @@ Output a verification report:
 | 3 | Task description | NOT FOUND |
 
 ## Quality Checks
-- Lint: PASS / FAIL (summary)
-- Build: PASS / FAIL (summary)
-- Tests: PASS / FAIL / NOT CONFIGURED
+- Lint: PASS / FAIL / INCONCLUSIVE / NOT CONFIGURED (summary)
+- Build: PASS / FAIL / INCONCLUSIVE / NOT CONFIGURED (summary)
+- Tests: PASS / FAIL / INCONCLUSIVE / NOT CONFIGURED (summary)
+
+<!-- INCONCLUSIVE names the command that could not run, why, and what would make it runnable. -->
 
 ## Leftovers
 - `file.js:42` -- TODO: handle edge case
@@ -83,4 +102,5 @@ X/Y tasks complete. Next steps: [suggestions based on results]
 - Do not fix issues during verification. Report only.
 - If tasks are PARTIAL or NOT FOUND, suggest the user run `/crusher-implement` to resume.
 - If quality checks fail, suggest the user fix the issues or run `/crusher-fix`.
+- **Never upgrade an INCONCLUSIVE check to a PASS to make the report clean.** If a check could not run, that is the finding. Under an `/crusher` run an INCONCLUSIVE check blocks the self-verify gate until a human resolves it (see the orchestrator's `references/phase-3-gates.md`); run directly by a human, it is simply the honest verdict and the suggestion is to make the check runnable.
 - Be specific -- include file paths and line numbers where possible.
