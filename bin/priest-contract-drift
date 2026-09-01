@@ -10,6 +10,7 @@
 #   1. the pinned commit still matches
 #   2. the pinned version still matches
 #   2b. the version Claude Code actually LOADED matches the pin
+#   2c. …and the field checks below actually read THAT root, not another one
 #   3. the read-only enumerator still offers --json with the fields we read
 #   4. the tier loop caps still match the fallback table in lib/priest-lib.sh
 #   5. the fields the classifier routes on still appear in the plugin's schema
@@ -199,6 +200,8 @@ fi
 # Checks 1 and 2 above read the resolved root, which may not be the running one.
 # This is the check that catches it. See the header note.
 loaded_version=''
+loaded_root_resolved=''
+loaded_covers_checks=1
 if [ -n "$LOADED_ROOT" ]; then
   # Accept either the plugin root or any path inside it (e.g. the skill's own
   # base dir), so a caller can pass what it already has without massaging it.
@@ -211,6 +214,13 @@ if [ -n "$LOADED_ROOT" ]; then
   done
   if [ -f "$probe/.claude-plugin/plugin.json" ]; then
     loaded_version="$(jq -r '.version // ""' "$probe/.claude-plugin/plugin.json" 2>/dev/null || printf '')"
+  fi
+  # WHICH ROOT the loaded version was read from, canonicalised, so it can be
+  # compared with the one every OTHER check reads. Kept separate from
+  # $loaded_version because the two answer different questions and the observed
+  # failure is precisely a case where the version agreed and the root did not.
+  if [ -n "$probe" ] && [ "$probe" != "/" ] && [ -d "$probe" ]; then
+    loaded_root_resolved="$(cd -P "$probe" && pwd)"
   fi
   # The cache lays versions out as .../crusher/<version>/ — fall back to that
   # when the manifest is absent, since it is the authoritative path segment.
@@ -234,6 +244,46 @@ elif [ "$loaded_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
 else
   bad_pin "LOADED version is $loaded_version but CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
   bad_pin "      (checks 1-2 read $have_version from $PLUGIN — a different install)"
+fi
+
+# 2c — did the field-level checks read the loaded build, or a different one?
+#
+# 2b compares VERSIONS. That is not the same question, and the gap between them
+# is where a clean bill of health was actually issued for code nobody was
+# running. Observed on a dispatched run: --loaded named a marketplace-cache copy
+# whose version matched the pin, so 2b said `ok`, while the session had in fact
+# loaded a dev clone — and every check from 3 down reads $PLUGIN, a THIRD root.
+# The verdict said "in sync" and covered none of the code that ran.
+#
+# Two roots can carry the same version string (a dev clone and the cached release
+# it was cut from, a vendored fork and its ancestor), so the version check cannot
+# stand in for this one. Compare the paths.
+#
+# It does NOT set `drift`, deliberately. Exit 3 is reserved for a finding that can
+# mislead a decision on the run about to be driven, and the split is one SKILL.md
+# tells a dispatcher not to re-adjudicate in prose. A dev clone loaded beside a
+# vendored copy is the ordinary local layout, so gating on it would stop every run
+# — and a gate that fires every time is how a real drift eventually gets waved
+# through with the noise. What it does instead is take away the sentence that was
+# wrong: the verdict below stops claiming to describe the loaded build.
+if [ -n "$LOADED_ROOT" ]; then
+  plugin_canon="$PLUGIN"
+  [ -d "$PLUGIN" ] && plugin_canon="$(cd -P "$PLUGIN" && pwd)"
+  if [ -z "$loaded_root_resolved" ]; then
+    loaded_covers_checks=0
+    warn "could not resolve a plugin root from --loaded $LOADED_ROOT, so checks 3+"
+    warn "      cannot be said to cover the build this session loaded."
+  elif [ "$loaded_root_resolved" != "$plugin_canon" ]; then
+    loaded_covers_checks=0
+    warn "the LOADED root is not the root the field checks read:"
+    warn "        loaded  $loaded_root_resolved"
+    warn "        checked $plugin_canon"
+    warn "      Checks 3+ describe the second. Two roots can carry the same version,"
+    warn "      so the version match above does not close this — pass --loaded and"
+    warn "      \$PRIEST_PLUGIN_ROOT as the same root to check the build that ran."
+  else
+    ok "field checks read the loaded root $loaded_root_resolved"
+  fi
 fi
 
 # 3 — the enumerator's contract
@@ -404,6 +454,14 @@ if [ "$drift" -eq 0 ]; then
     printf 'in sync for %s — but the LOADED version was not verified, so this is not\n' "$PLUGIN"
     printf 'a clean bill of health for the plugin this session is actually running.\n'
     printf 'Re-run with --loaded <path> to close that gap.\n'
+    exit 0
+  fi
+  # The same R3 reasoning as the branch above, one step further along: there, the
+  # loaded build was never identified; here it was identified and then not
+  # checked. Both must refuse the unqualified sentence.
+  if [ "$loaded_covers_checks" -eq 0 ]; then
+    printf 'in sync for %s — but that is NOT the root this session loaded, so this is\n' "$PLUGIN"
+    printf 'not a clean bill of health for the plugin actually running. See the warning above.\n'
     exit 0
   fi
   printf 'in sync — CONTRACT.md may be trusted as written.\n'

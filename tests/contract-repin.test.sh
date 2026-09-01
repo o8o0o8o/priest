@@ -292,5 +292,49 @@ else
   fi
 fi
 
+echo "== 2c: the field checks must cover the root that was loaded =="
+#
+# 2b compares VERSIONS, which is a different question. The gap between them is
+# where a clean bill of health was actually issued for code nobody was running:
+# --loaded named a root whose version matched the pin, so 2b said ok, while every
+# check from 3 down read a different root. Two roots can carry the same version,
+# so the version match cannot stand in for this.
+copy_priest; set_pin "$REAL_V" "$REAL_C"
+
+# A second root with IDENTICAL contents, so the only thing that differs is the
+# path. That is the whole point: a version-based check cannot tell these apart.
+TWIN="$WORK/twin"; rm -rf "$TWIN"; cp -R "$PLUG" "$TWIN"
+
+expect "same root: the clean verdict still reads clean" \
+  "0" "$(run "$PLUG" --loaded "$PLUG")"
+expect "  …and says the field checks covered it" \
+  "1" "$(grep -c 'field checks read the loaded root' "$WORK/out")"
+expect "  …with the unqualified sentence" \
+  "1" "$(grep -c '^in sync — CONTRACT.md may be trusted as written' "$WORK/out")"
+
+# The observed failure, reproduced: same version, different root.
+expect "different root: still exits 0, since this cannot mislead the run itself" \
+  "0" "$(run "$PLUG" --loaded "$TWIN")"
+expect "  …but REFUSES the unqualified 'in sync'" \
+  "0" "$(grep -c '^in sync — CONTRACT.md may be trusted as written' "$WORK/out")"
+expect "  …saying plainly it is not the loaded root" \
+  "1" "$(grep -c 'NOT the root this session loaded' "$WORK/out")"
+# Canonicalised, because the check compares roots with `cd -P` — on macOS
+# mktemp hands back /var/... and the real path is /private/var/..., so an
+# assertion on the raw fixture path would fail on the tool being RIGHT.
+PLUG_CANON="$(cd -P "$PLUG" && pwd)"; TWIN_CANON="$(cd -P "$TWIN" && pwd)"
+expect "  …and names the root that WAS checked" \
+  "1" "$(grep -c "checked $PLUG_CANON\$" "$WORK/out")"
+expect "  …and the root that was loaded, so the mismatch is actionable" \
+  "1" "$(grep -c "loaded  $TWIN_CANON\$" "$WORK/out")"
+# The version check must still pass here, or the test proves nothing about the
+# gap between 2b and 2c — it would just be catching a version drift twice.
+expect "  …while the version check itself still reads ok" \
+  "1" "$(grep -c "loaded version $REAL_V matches the pin" "$WORK/out")"
+
+# An unresolvable --loaded is the third case: identified, and still not checked.
+expect "unresolvable --loaded: also refuses the clean bill" \
+  "0" "$(grep -c '^in sync — CONTRACT' <<<"$(run "$PLUG" --loaded /nonexistent/nope >/dev/null; cat "$WORK/out")")"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

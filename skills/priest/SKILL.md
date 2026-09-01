@@ -156,6 +156,18 @@ installed at once and the cache keeps every version it ever fetched. Observed
 check now warns and refuses to call the result a clean bill of health — but a warning
 you have to notice is a worse guarantee than an argument you always pass.
 
+**Pass it and `$PRIEST_PLUGIN_ROOT` as the *same* root, or read the verdict
+carefully.** `--loaded` only ever compared *versions*, and the field checks read
+whichever root `priest_plugin_root()` resolves — so two different roots carrying
+the same version string produced `loaded version … matches the pin` **and** a
+flat `in sync` for code nobody was running. Observed on a dispatched run:
+`--loaded` named a marketplace-cache copy while the session had loaded a dev
+clone. The checker now compares the paths and refuses the unqualified `in sync`
+when they differ, naming both. It stays **exit 0** — a dev clone beside a
+vendored copy is the ordinary local layout, and a gate that fires every run is
+how a real drift gets waved through with the noise — so this is a `warn` for the
+Phase 3 report, not a Phase 0b question.
+
 `--scan <clone>` is the other half, and independent of `--loaded`: it checks the same
 claims against **real run rows** rather than against the plugin's prose. Pass both when
 you have a clone to hand — a field priest reads that nothing writes passes every
