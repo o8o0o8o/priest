@@ -368,6 +368,18 @@ priest-config set send always
 It goes after the answers, not before them: an option the user can select must
 change *this* run, and a config write is a different act from an answer.
 
+**Play the blocked sound as you raise the prompt**, before you wait:
+
+```bash
+priest-sound blocked      # Submarine.aiff; silent if notify_sound is off
+```
+
+This is the earliest point priest can need a person, and the one most likely to be
+missed — a drifted contract or a run already blocked on the user is surfaced here,
+seconds after they typed the command and turned away. The sound is fire-and-forget:
+it never fails, never prints, and never delays the prompt. Skip it when no prompt is
+raised, which is the configured case and the common one.
+
 Then **wait**. A timeout is not consent (non-negotiable #5), and an unanswered
 prompt degrades to the conservative option: do not proceed on a drift, do not
 update, do not run a stage, do not push, do not send, apply nothing.
@@ -1671,6 +1683,21 @@ than the first.
 
 Nothing else. Do not re-summarise the run.
 
+**Then play the finished sound — once, and only here.**
+
+```bash
+priest-sound done         # Hero.aiff; silent if notify_sound is off
+```
+
+**Once per dispatch, never once per child.** A task `ripper` split three ways ends with
+one `Hero.aiff`, not three: the children are steps inside one answer to one ask, and a
+sound per child would report progress as completion three times over. This line is the
+last thing the protocol does, which is what makes "the dispatch is finished" the thing it
+can honestly mean.
+
+It is also the reason the two sounds differ. If you reach a hand-back below instead, the
+run did **not** finish, and the user needs to hear that without reading anything.
+
 ## When to stop and hand back
 
 - a non-empty clarify Asked bucket, or an unresolved INCONCLUSIVE AC
@@ -1684,3 +1711,27 @@ Nothing else. Do not re-summarise the run.
 
 In every case: say which one, show the evidence, and give the user the concrete
 options. Do not keep going to avoid interrupting them.
+
+**And play the blocked sound, in every one of those cases:**
+
+```bash
+priest-sound blocked      # Submarine.aiff; silent if notify_sound is off
+```
+
+Every item above is a run that stopped with a person on the hook, and this list is the
+protocol's own enumeration of them — so the sound belongs here rather than at each
+individual surface, where it would be eight copies of one line and would drift. It is a
+**different** sound from the Phase 3 one on purpose: `priest` ships no poller, so the only
+notification it can honestly give is at the moment it stops, and a notification that
+cannot distinguish *done* from *waiting on you* is one the user learns to ignore.
+
+**Do not let it follow the ask.** §2d requires the question to be the last thing on
+screen; a sound is not text and prints nothing, so it does not violate that — but the
+command must still run before the message is written, not after it, so nothing lands
+underneath the question.
+
+`priest-sound` never fails and never prints. If a host has no audio player, the player
+errors, or the file is missing, it exits 0 silently — a notification that could fail a run
+would be worse than no notification. `notify_sound off` turns both sounds off; see
+[`docs/SETTINGS.md`](../../docs/SETTINGS.md), which also records that a Claude Code Stop
+hook will play its own sound on the same turn, so both are heard.

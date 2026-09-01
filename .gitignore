@@ -39,3 +39,12 @@ final-review.jsonl
 # local scratch. Never part of the repo; named so a `git add -A` cannot sweep it
 # in and so it does not hold up a release by making the tree dirty.
 scratch_*
+# the per-repo policy file (`docs/SETTINGS.md` precedence level 2). Written by
+# `priest-policy set --repo`, and it holds one person's workflow preference —
+# `release: always` is the case that forced this line. Committing it would make
+# that preference the default for everyone who clones priest, which is the
+# opposite of what a policy nobody chose is supposed to be. Same reason as the
+# stores above, arriving from the other side: those are not committed because
+# they are identified, this is not committed because it is a CHOICE, and a
+# choice shipped in the repo is one nobody made at the moment it acted.
+.priest.json
