@@ -795,7 +795,7 @@ fi
 has_effort="$(jq -r 'if (.effort? // null) == null then "no" else (if (.effort.tier? // null) == null then "no" else "yes" end) end' "$state" 2>/dev/null || echo "no")"
 has_iter="$(jq -r 'if (.iteration? // null) == null then "no" else (if ((.iteration.fix? // null) == null and (.iteration.review? // null) == null) then "no" else "yes" end) end' "$state" 2>/dev/null || echo "no")"
 if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
-  if ! command -v lb_cap_for_tier >/dev/null 2>&1 || ! command -v lb_effective_budget >/dev/null 2>&1; then
+  if ! command -v lb_cap_for_tier >/dev/null 2>&1 || ! command -v lb_cap_for_effort >/dev/null 2>&1 || ! command -v lb_effective_budget >/dev/null 2>&1; then
     printf 'Blocked by crusher-plugin: hooks/lib/loop-budget.sh could not be sourced, so the fix-loop budget cannot be verified before this commit.\nThis hook fails closed. Restore hooks/lib/loop-budget.sh (it ships with the plugin) and retry.\n' >&2
     exit 2
   fi
@@ -814,7 +814,15 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
     printf 'Blocked by crusher-plugin: .gates.loop_budget.acked_through in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$branch" "$acked_through" >&2
     exit 2
   fi
-  cap="$(lb_cap_for_tier "$tier")"
+  # The cap is interpolated on max(effort.difficulty, effort.risk) when the run
+  # records a readable pair, and falls back to the tier table when it does not — see
+  # lb_cap_for_effort. Read with `// ""` on purpose: absence must reach the fallback,
+  # not arrive as a 0 that would silently cap a real run at 2. The LEGACY test above
+  # stays keyed to `effort.tier`, unchanged — a run carrying a tier and no
+  # difficulty/risk is in scope and gets exactly the cap it got before.
+  cap_difficulty="$(jq -r '.effort.difficulty // ""' "$state" 2>/dev/null || echo "")"
+  cap_risk="$(jq -r '.effort.risk // ""' "$state" 2>/dev/null || echo "")"
+  cap="$(lb_cap_for_effort "$tier" "$cap_difficulty" "$cap_risk")"
   budget="$(lb_effective_budget "$cap" "$acked_through")"
   # The loop count is max(fix, review) — see the BOTH LOOP COUNTERS note above.
   loop_count="$fix_count"

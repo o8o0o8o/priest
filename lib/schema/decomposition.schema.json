@@ -63,6 +63,25 @@
           "minLength": 1,
           "description": "Why, in the ask's own terms: what made it too big, or what makes it already one unit. A verdict with no reason is a size claim nobody can argue with at the gate, and the gate is the whole point."
         },
+        "serial_justification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["merged_max_dr", "reason"],
+          "description": "REQUIRED when the dependency graph is fully serial (wave count == task count) and refused as surplus otherwise \u2014 R59, USE-CASES.md \u00a710.4. A serial chain is zero parallelism, i.e. the ask was sequenced rather than split; the only thing that redeems it is that merging the chain back would breach the standard-size band. priest-decompose enforces both directions, because the schema cannot express 'required iff the graph has this shape'.",
+          "properties": {
+            "merged_max_dr": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8,
+              "description": "The max(difficulty, risk) the chain would carry AS ONE TASK. Must be >= 6 to justify the split (R56: that is a split failure as a single task, so the chain is forced). A TYPED integer rather than prose in signals[] because a COMMAND reads it \u2014 grepping a number out of a sentence would make the one checkable half of R59 depend on phrasing."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Why the merged task would carry that size, in the ask's own terms. Held to the same non-placeholder standard as assessment.reason and fog[].why_unsharp: a number with no argument is a size claim nobody can dispute at the gate."
+            }
+          }
+        },
         "signals": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
@@ -79,6 +98,8 @@
           "id",
           "title",
           "tier",
+          "difficulty",
+          "risk",
           "acceptance",
           "depends_on"
         ],
@@ -99,7 +120,19 @@
               "standard",
               "heavy"
             ],
-            "description": "The adapter's own vocabulary, so a child can be handed over without translation. 'heavy' is a SPLIT FAILURE, not a size \u2014 see priest-decompose."
+            "description": "The plugin's own vocabulary, so a child can be handed over without translation. A LOSSY BUCKETING of max(difficulty, risk) \u2014 the plugin derives it as 0-2 light, 3-5 standard, 6-8 heavy \u2014 so it must AGREE with the two fields below, and priest-decompose refuses it when it does not. 'heavy' is a SPLIT FAILURE, not a size."
+          },
+          "difficulty": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8,
+            "description": "The plugin's own 0-8 scale (effort.difficulty). Carried per task because the size rule is stated on max(difficulty, risk) and priest-decompose cannot check a threshold it cannot read \u2014 USE-CASES.md \u00a710.1, R56."
+          },
+          "risk": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8,
+            "description": "The plugin's own 0-8 scale (effort.risk). Paired with difficulty: the standard-size band is max(difficulty, risk) 3-5; >= 6 is a split failure and <= 2 is a pass-through or a merge, never a child of a split."
           },
           "acceptance": {
             "type": "array",

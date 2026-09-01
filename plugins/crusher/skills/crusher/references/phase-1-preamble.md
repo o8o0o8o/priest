@@ -444,6 +444,12 @@ Use the recon findings as input to the next step.
 
 Invoke the `crusher-plan` skill internally. The plan MUST include an explicit **Acceptance Criteria** section with objectively verifiable items. The `crusher-plan` skill's default template does NOT produce one — you MUST append it before stopping, or the run cannot proceed.
 
+**If the invocation SUPPLIED acceptance criteria, they are the contract — adopt them verbatim.** Criteria may arrive with the task: a dispatcher handing over one child of an approved split, or a human who wrote them out when they typed `/crusher`. When they do, they go into the Acceptance Criteria section **word for word** and are not re-derived, paraphrased, tightened or summarised. The run may **ADD** criteria — recon legitimately finds what the caller could not see — and may **never drop or weaken** one. A supplied criterion the run believes is wrong is a **surface**, not an edit.
+
+The reason is asymmetric consequence rather than deference. Supplied criteria have usually been **validated and approved already** — a dispatcher's are refused outright if they are absent, hollow, or spread across more than one verification boundary, and a human then approved *those* words at a gate. If the run rewrites them, Gate A and Gate B verify the diff against criteria **the run authored itself**, so the approved contract never reaches a verifier and the checks that would have refused a hollow criterion are spent upstream and discarded. The observed failure that shape produces is a run committing a comment and passing every gate green. Nothing downstream can catch it, because nothing downstream is still holding the original ask.
+
+This changes nothing when no criteria are supplied, which is the ordinary case: author them as above.
+
 
 ## ac-preflight — relocated verbatim from SKILL.md
 

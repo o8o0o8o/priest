@@ -460,6 +460,12 @@ aggregate agreement number is really a statement about fixes.
 right and is populated on 2 of 33 runs. It comes from the diff at analysis time, or
 it is reported `null`.
 
+`tier` is a **lossy bucketing** of `max(effort.difficulty, effort.risk)`, which the
+plugin derives as `0-2 light, 3-5 standard, 6-8 heavy`. It is kept as the cohort axis
+rather than the finer scale for the reason §10.3 gives: an axis with more values
+multiplies the cells and divides the per-cohort n. What one unit of that axis *is* —
+and why the answer is not more tiers — is **§10**.
+
 > **R38** — A cohort axis never routes. `type` and `domain` may gate the
 > *promotion* of a cell; they may not be read at a gate. `CONTRACT.md`'s rule
 > against branching on `title` and `classify.jq`'s structured-state-only rule are
@@ -721,3 +727,155 @@ gate-time snapshot unscorable. That is a supply problem, not a design gap.
 - **It does not make Q fast.** Q1 and Q2 arrive in days to weeks. Nothing here gates
   a run on quality; it gates a *policy*, which is the only granularity the signal
   supports.
+
+---
+
+## 10. Task size — what one standard-size unit is
+
+**This section exists because `standard-size` was a closed-vocabulary verdict with
+no definition.** `already-standard-size` is an enum value in
+`lib/schema/decomposition.schema.json`, a validated contradiction in
+`bin/priest-decompose`, a branch in `FLOW.md`, and the first line of `ripper`'s own
+description — and until this section, nothing said what size it was. Ripper carried
+the *unit of measure* and no *quantity*:
+
+> `skills/ripper/SKILL.md` — "Count verification boundaries, never files or line
+> estimates. Three files behind one criterion is one unit; one file carrying three
+> unrelated criteria is three."
+
+That is the right currency. What follows attaches a number to it, so a size reading
+can be wrong rather than merely unargued.
+
+**Numbering note.** These rules are **R56–R57**, not in this doc's R29–R40 block —
+that block is exhausted (R29–R40 are all spoken for, R33 and R34 having landed in
+`RULES.md`). `RULES.md` continues to own R41+; these two live here because the
+definition they rest on is here, and `RULES.md` says at its numbering note which
+block belongs to whom.
+
+### 10.1 The definition
+
+| | one standard-size unit |
+|---|---|
+| independent verification boundaries | exactly **1** |
+| acceptance criteria | **1–4**, all checking that **same** boundary |
+| `max(difficulty, risk)` | **3–5** |
+
+A **verification boundary** is a place where the work can be checked on its own,
+without a sibling task having landed. It is not a file, a layer, or a commit. Three
+files behind one criterion is one boundary; one file carrying three unrelated
+criteria is three.
+
+> **R56** — A task is standard-size when it has exactly one independent
+> verification boundary and `max(difficulty, risk)` is 3–5. `max(D,R) ≥ 6` is a
+> **split failure**, not a size — the same judgement `tier=heavy` already carried,
+> stated on the axis the tier is derived from. `max(D,R) ≤ 2` with a single
+> criterion is a **pass-through or a merge**, never a child of a split.
+
+R56 subsumes the older `tier=heavy` check rather than sitting beside it. The tier is
+a lossy bucketing of this same axis — `plugins/crusher/hooks/estimate.sh` derives it
+as `0-2 light, 3-5 standard, 6-8 heavy` — so a rule stated on `max(D,R)` catches
+every case the tier rule caught and the ones the bucketing hid.
+
+### 10.2 What may not be split
+
+The failure this prevents is the one ripper already names twice and guards
+everywhere except at the boundary itself: **a bad split fails green.** Each child
+verifies against its own criteria and passes, while the whole is unfinished.
+
+> **R57** — A split may never produce a child that cannot be independently
+> verified, and may never move a behavioural criterion onto a child whose work is
+> not behavioural. A child whose only criterion is satisfiable without changing
+> behaviour — a comment, a rename, a doc line — when the parent's criterion was
+> behavioural, is not a task: it is half of one, and its work belongs to the
+> sibling that owns the boundary.
+
+Three consequences, each stated because it was reachable before:
+
+- **Never below one verification boundary.** Half a boundary is not a light task.
+  It is a task that will pass without doing anything.
+- **Never a non-behavioural child of a behavioural parent.** This is the concrete
+  shape R57 was written for: a child that lands a comment, verifies itself green
+  against a criterion a comment satisfies, and reports success while the behaviour
+  the parent asked for is untouched.
+- **Never along file lines when one criterion spans the files.** Already ripper's
+  rule; restated here because it is the same rule as the first two seen from the
+  other side.
+
+### 10.3 Why this is not more tiers
+
+The obvious response to "three sizes is too few" is five sizes. It is the wrong
+change, for two reasons this doc can measure:
+
+- **Calibration.** `estimate.sh` states its own sample: **n=4** completed runs with
+  actuals, **zero light-tier**, and both light constants extrapolated by two rules
+  that disagree (0.56 for tokens, 0.34 for minutes). The project's floor for an
+  automated recalibration suggestion is 10. Three tiers already have one fitted pair
+  and one guessed pair; five would need five pairs from the same four runs.
+- **Cohorts.** §5.5 defines `cohort = type × domain × tier × risk-band` at 33/36
+  coverage. `tier` is a multiplicand: 3→5 tiers multiplies the cells by 1.67 and
+  divides per-cohort n by the same factor, degrading every baseline this doc
+  publishes.
+
+The granularity is therefore taken from the axis that already exists — `max(D,R)`
+on 0–8, nine levels where the tier kept three — and the tier stays a **reporting
+label**. This adds no fitted constant: the interpolation agrees with the current
+tables at the bucket centres and only reads between them.
+
+**One cap is deliberately excluded.** `lb_gate_b_cap` stays a step function of
+tier. Its `light = 1` is an argued decision with a measurement behind it, not a
+point on a curve — `hooks/lib/loop-budget.sh` records that "Gate B's first pass
+found in one pass what six Phase-4 rounds had missed" and that one pass rather than
+two is because "the tier exists to be the fast path and a second pass would buy far
+less than the first". Interpolating it would overwrite a reasoned step with
+arithmetic. The **review/fix round cap** interpolates; the **independent-look count**
+does not.
+
+### 10.4 Dependencies — a serial chain is not a split
+
+A dependency edge is not a neutral field. It is the split conceding that it did not
+fully separate the work, and §10.1 asks each child for **exactly one independent
+verification boundary**. When t2 cannot be checked until t1 lands, the split bought
+no parallelism, added coordination, and opened a green-failure path: t1 lands wrong,
+t2 verifies green against a wrong foundation.
+
+**The measurement is waves against tasks, never the edge count.** `priest-decompose
+--order` already derives execution waves by Kahn's algorithm, and a wave is a
+parallel set. Two shapes make the point, and the *worse* one has fewer edges:
+
+```
+2 tasks, 2 waves, width 1          4 tasks, 2 waves, width 3
+  wave 1  t1 token bucket lib        wave 1  t1 token bucket lib
+  wave 2  t2 middleware using it     wave 2  t2 middleware using it
+                                             t3 admin bypass
+ONE edge. Bought nothing.                    t4 metrics
+                                    THREE edges. Bought three parallel children.
+```
+
+So a rule keyed to *has dependencies* would refuse the good decomposition and accept
+nothing better. The shape that proves the split was cosmetic is the **fully serial
+chain**: every child gated on the previous one, width 1 throughout.
+
+> **R59** — A decomposition of two or more tasks whose wave count equals its task
+> count is refused. Zero parallelism means the ask was **sequenced, not split** —
+> a work plan for one task wearing a split's verdict. The exception is size, and it
+> is computed rather than asserted: the shape stands only when merging the chain
+> back into one task would breach the standard-size band (`merged_max_dr >= 6`,
+> **R56**), stated in `assessment.serial_justification` and arguable at the gate.
+
+**The rule punishes the shape, never the disclosure, and that asymmetry is the whole
+design.** `depends_on` is load-bearing — a child whose dependency has not landed does
+not start, whatever order the human chose, so the graph is the floor under that
+choice. A rule that penalised *declaring* an edge would make omitting one the
+cheapest way to pass the gate, and the omission is silent: the run then starts a
+child on an unbuilt foundation and nothing downstream knows. That is the same
+metric-corruption this doc refuses everywhere else — it is why `n=0` is reported as
+`n=0` and why counts are printed rather than asserted. Hub-and-spoke is legal at any
+edge count. Only width 1 across the whole graph is refused.
+
+**Why the justification is a typed field and not prose.** `signals[]` stays free text
+for the volume evidence, because a human reads it. `merged_max_dr` is an integer,
+because a *command* reads it, and grepping a number out of a sentence would make the
+one checkable part of R59 depend on phrasing. The paired `reason` is held to the same
+non-placeholder standard as `assessment.reason` and `why_unsharp`: a number with no
+argument is a size claim nobody can dispute at the gate, which is what the gate is
+for.

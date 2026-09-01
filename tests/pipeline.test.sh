@@ -95,8 +95,9 @@ good_dec() {
   mkd <<'J'
 {"schema_version":1,"task":"add rate limiting","produced_at":"2026-08-25T10:00:00Z",
  "sensitivity":"identified","context_bundle":null,"profile":null,
- "tasks":[{"id":"t1","title":"token bucket","tier":"standard","acceptance":["unit tests cover burst"],"depends_on":[]},
-          {"id":"t2","title":"middleware","tier":"light","acceptance":["429 after limit, asserted in an integration test"],"depends_on":["t1"]}],
+ "tasks":[{"id":"t1","title":"token bucket","tier":"standard","difficulty":4,"risk":2,"acceptance":["unit tests cover burst"],"depends_on":[]},
+          {"id":"t2","title":"middleware","tier":"light","difficulty":2,"risk":1,"acceptance":["429 after limit, asserted in an integration test"],"depends_on":["t1"]},
+          {"id":"t3","title":"throttle metrics","tier":"light","difficulty":2,"risk":1,"acceptance":["counter increments on a throttled request"],"depends_on":["t1"]}],
  "rejected":[{"split":"per-route","reason":"duplicates the bucket"}],
  "coverage":{"claim":"complete","unaddressed":[]},
  "fog":[]}
@@ -134,7 +135,7 @@ expect "a self-dependency is refused"              "2" "$(rc "$DEC" --check "$W/
 # THE FALSE-CLEAN REGRESSION. The cycle check first shipped reading "acyclic"
 # while jq errored underneath it — the exact silent pass this repo's rules are
 # written against. A broken graph must fail the check, never satisfy it.
-good_dec; jq '.tasks=[{"id":"t1","title":"x","tier":"light","acceptance":["a test passes"],"depends_on":"not-an-array"}]' "$W/d.json" > "$W/t" && mv "$W/t" "$W/d.json"
+good_dec; jq '.tasks=[{"id":"t1","title":"x","tier":"light","difficulty":1,"risk":0,"acceptance":["a test passes"],"depends_on":"not-an-array"}]' "$W/d.json" > "$W/t" && mv "$W/t" "$W/d.json"
 expect "a graph jq cannot read fails rather than passing" "2" "$(rc "$DEC" --check "$W/d.json")"
 expect "  ...and never reports 'acyclic' on the way"      "0" "$(saw 'acyclic and fully resolved')"
 

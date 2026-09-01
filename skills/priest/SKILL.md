@@ -557,6 +557,26 @@ big, so its first job is to decide whether this one needs splitting at all.
    landed does not start, whatever the order says. The dependency graph is a
    floor the chosen order cannot dig under.
 
+   **The child's `acceptance[]` IS the run's Acceptance Criteria, verbatim** — not a
+   starting point the run refines, and not a paraphrase. It is handed over with the
+   child's `title`, `tier`, `difficulty` and `risk`, and the run's Phase 1 records it
+   as its AC contract rather than authoring one from the title. **R58.**
+
+   This is stated because its absence was a live defect rather than a gap in the
+   prose. `priest-decompose` validates `acceptance[]` hard — at least one criterion,
+   1–4 of them on one boundary, none of the trivially-unverifiable phrasings, and it
+   refuses the whole decomposition otherwise. The human then approves *those*
+   criteria at the gate. If the run reaches Phase 1 holding only a title, it writes
+   its own AC, and Gate A and Gate B verify the diff against criteria **the run
+   authored itself** — so the criteria the gate approved never reach the verifier,
+   and the blocklist that would have refused a hollow one is checked and then
+   discarded. The observed failure is a child committing a comment and passing green.
+
+   A run may **add** criteria (its own recon will find things the split could not
+   see) and may never **drop or weaken** one. A criterion the run believes wrong is
+   an escalation, not an edit: nothing downstream is still holding the ask, so a run
+   that silently re-scopes its own contract cannot be caught by anything after it.
+
 **This gate writes no `decisions.jsonl` row, and the order does not make it one.**
 Both answers came from the human directly — nothing was decided in their place, so
 there is no counterfactual to score, and a row here would inflate the denominator

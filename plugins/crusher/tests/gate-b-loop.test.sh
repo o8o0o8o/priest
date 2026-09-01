@@ -32,6 +32,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LB="$ROOT/hooks/lib/loop-budget.sh"
+HOOKS="$ROOT/hooks"
 GATES="$ROOT/skills/crusher/references/phase-3-gates.md"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 [ -f "$LB" ] || { echo "FAIL: $LB missing"; exit 1; }
@@ -69,6 +70,133 @@ expect "helpers never exit the shell (pure-helper contract)" "$noexit" "alive"
 for probe in 0 2 3 99 "" bogus; do
   expect "regate cap ignores arg '$probe'" "$(lb_gate_b_regate_cap "$probe")" "2"
 done
+# ---- fix-loop cap: interpolated on max(D,R); Gate B's is NOT ----------------
+# The tier is a lossy bucketing of max(difficulty, risk) (0-2 light, 3-5 standard,
+# 6-8 heavy), so nine levels of size arrive per run and the three-step table
+# discarded seven. The interpolated table agrees with lb_cap_for_tier at every
+# bucket CENTRE, which is what makes this interpolation rather than recalibration:
+# it introduces no new fitted constant, and estimate.sh records the sample as n=4
+# with zero light-tier runs.
+echo "---------------- fix-loop cap interpolated on max(D,R) -----------------"
+i=0
+for want in 2 2 2 3 4 4 5 6 6; do
+  expect "lb_cap_for_dr max(D,R)=$i" "$(lb_cap_for_dr "$i" 0)" "$want"
+  i=$((i+1))
+done
+# max(), not difficulty alone -- risk is the other half of the axis and a
+# high-risk/low-difficulty child must not be budgeted as though it were easy.
+expect "lb_cap_for_dr takes the MAX of the pair" "$(lb_cap_for_dr 1 7)" "6"
+expect "lb_cap_for_dr is symmetric in its pair"  "$(lb_cap_for_dr 7 1)" "6"
+# Agreement at the bucket centres. Stated as a comparison rather than as literals
+# so a future change to either table has to move BOTH or fail here.
+expect "centre agreement: light (m=1)"    "$(lb_cap_for_dr 1 0)" "$(lb_cap_for_tier light)"
+expect "centre agreement: standard (m=4)" "$(lb_cap_for_dr 4 0)" "$(lb_cap_for_tier standard)"
+expect "centre agreement: heavy (m=7)"    "$(lb_cap_for_dr 7 0)" "$(lb_cap_for_tier heavy)"
+# Exactly two values move, and both DOWNWARD -- the ack ritual arrives one round
+# sooner on the easiest standard and the easiest heavy runs. Pinned because it is
+# the only behaviour change this interpolation makes to an existing run.
+expect "m=3 moves 4 -> 3 (bottom of the standard band)" "$(lb_cap_for_dr 3 0)" "3"
+expect "m=6 moves 6 -> 5 (bottom of the heavy band)"    "$(lb_cap_for_dr 6 0)" "5"
+# Fails to the STANDARD cap on anything unreadable, matching lb_cap_for_tier's own
+# default. Magnitude is part of it: 0-8 is the scale, and a 20-digit value errors
+# in `[ ]` exactly like "abc" does.
+for probe in "" bogus 9 99 -1 4.5 99999999999999999999; do
+  expect "lb_cap_for_dr unreadable '$probe' -> standard" "$(lb_cap_for_dr "$probe" 0)" "4"
+done
+# lb_cap_for_effort is the call site's entry point: D/R when readable, tier when
+# not. THE FALLBACK IS LOAD-BEARING -- a `/crusher` invoked directly by a human
+# with no dispatcher must get every phase (AP3), and a cap that required a
+# dispatched run's fields would make the plugin depend on being dispatched.
+expect "lb_cap_for_effort prefers the pair"      "$(lb_cap_for_effort standard 7 1)" "6"
+expect "lb_cap_for_effort falls back on absence" "$(lb_cap_for_effort heavy "" "")"  "6"
+expect "lb_cap_for_effort falls back on garbage" "$(lb_cap_for_effort light bogus 3)" "2"
+expect "lb_cap_for_effort with nothing at all"   "$(lb_cap_for_effort "" "" "")"      "4"
+# THE SKELETON CASE, and the one regression this interpolation could have shipped.
+# `skills/crusher/SKILL.md`'s state skeleton initializes effort.difficulty and
+# effort.risk to literal 0, so a run with a tier and no D/R rubric applied yet
+# carries 0/0. Interpolating that returns the LIGHT cap for a `standard` run,
+# silently cutting its fix-loop budget 4 -> 2 and springing the ack ritual two
+# rounds early. A 0/0 pair therefore defers to the tier, which costs nothing in the
+# other direction: a task genuinely at max(D,R)=0 buckets to light, and
+# lb_cap_for_tier light is 2 — the same answer interpolation would have given.
+expect "0/0 skeleton defers to tier standard (NOT 2)" "$(lb_cap_for_effort standard 0 0)" "4"
+expect "0/0 skeleton defers to tier heavy (NOT 2)"    "$(lb_cap_for_effort heavy 0 0)"    "6"
+expect "0/0 skeleton on light is 2 either way"        "$(lb_cap_for_effort light 0 0)"    "2"
+expect "0/0 padded is still the skeleton case"        "$(lb_cap_for_effort standard 00 0)" "4"
+# OUT-OF-RANGE MUST DEFER TO THE TIER, and this is pinned in BOTH directions
+# because the two failure modes are opposite and only one of them looks like a
+# safety failure. lb_is_number bounds the character class and the 18-digit
+# magnitude, so `9` passes it; delegating that to lb_cap_for_dr returns its
+# STANDARD default (right for a helper with no tier, wrong for a composition that
+# has one) and discards a perfectly readable tier: `heavy 9 0` would tighten 6 -> 4,
+# and `light 9 0` would LOOSEN 2 -> 4, granting two extra fix rounds on the tier
+# whose whole purpose is being the fast path. Asserted against lb_cap_for_tier
+# rather than against literals, so a future change to either table cannot drift them.
+for t in light standard heavy; do
+  expect "out-of-range D defers to tier $t"        "$(lb_cap_for_effort "$t" 9 0)"  "$(lb_cap_for_tier "$t")"
+  expect "out-of-range R defers to tier $t"        "$(lb_cap_for_effort "$t" 0 9)"  "$(lb_cap_for_tier "$t")"
+  expect "far-out-of-range defers to tier $t"      "$(lb_cap_for_effort "$t" 20 0)" "$(lb_cap_for_tier "$t")"
+  # The 20-digit case reached the fallback even before the range check, because
+  # lb_is_number rejects on magnitude. Pinned so the two routes to the same answer
+  # stay in agreement -- the plausible input (9) was the broken one, not this.
+  expect "18+ digit value defers to tier $t"       "$(lb_cap_for_effort "$t" 99999999999999999999 0)" "$(lb_cap_for_tier "$t")"
+done
+# estimate.sh applies the IDENTICAL range rule -- it range-checks before choosing a
+# base (`[ "$dr_max" -gt 8 ] && dr_max=""`). Pinned across the file boundary because
+# nothing else binds them, and a disagreement means one run is budgeted from its tier
+# while being estimated from the light base.
+est_oor="$(bash "$HOOKS/estimate.sh" --tier heavy --difficulty 9 --risk 0 --acs 0 --files 0)"
+expect "estimate.sh: out-of-range D defers to the tier base" \
+  "$(printf '%s' "$est_oor" | grep -c 'via tier=heavy' | tr -d ' ')" "1"
+expect "estimate.sh: and keeps the heavy base, not the standard one" \
+  "$(printf '%s' "$est_oor" | sed -n 's/.*base([0-9]*min\/\([0-9]*\)tok.*/\1/p')" "700000"
+
+# One real value in the pair means the rubric WAS applied — interpolate.
+expect "0/1 is a real reading, not the skeleton"      "$(lb_cap_for_effort light 0 1)"    "2"
+expect "3/0 is a real reading, not the skeleton"      "$(lb_cap_for_effort standard 3 0)" "3"
+# estimate.sh must apply the identical rule, or the two halves of the same effort
+# reading disagree: a run would be budgeted from its tier and estimated from the
+# light base, 44% low. Pinned across the file boundary because nothing else binds them.
+est_skel="$(bash "$HOOKS/estimate.sh" --tier standard --difficulty 0 --risk 0 --acs 0 --files 0)"
+expect "estimate.sh: 0/0 skeleton defers to the tier base" \
+  "$(printf '%s' "$est_skel" | grep -c 'via tier=standard' | tr -d ' ')" "1"
+est_real="$(bash "$HOOKS/estimate.sh" --tier standard --difficulty 3 --risk 0 --acs 0 --files 0)"
+expect "estimate.sh: a real pair interpolates" \
+  "$(printf '%s' "$est_real" | grep -c 'via max(D,R)=3 interpolated' | tr -d ' ')" "1"
+# And the interpolated bases must be anchored at the bucket centres, so a tier-only
+# caller's numbers are unchanged — this adds no fitted constant.
+for pair in "1:225000" "4:400000" "7:700000"; do
+  m="${pair%%:*}"; want="${pair##*:}"
+  got="$(bash "$HOOKS/estimate.sh" --tier standard --difficulty "$m" --risk 0 --acs 0 --files 0)"
+  expect "estimate.sh: centre m=$m anchors at the fitted base" \
+    "$(printf '%s' "$got" | sed -n 's/.*base([0-9]*min\/\([0-9]*\)tok.*/\1/p')" "$want"
+done
+# Gate B's cap is deliberately NOT interpolated. Its light=1 is an argued decision
+# with a measurement behind it ("Gate B's first pass found in one pass what six
+# Phase-4 rounds had missed"), not a point on a curve. If a future change routes it
+# through the D/R axis, this fails -- which is the intent.
+expect "gate B cap ignores D/R (still tier-stepped)" \
+  "$(lb_gate_b_cap light)-$(lb_gate_b_cap standard)-$(lb_gate_b_cap heavy)" "1-2-3"
+gbbody="$(type lb_gate_b_cap 2>/dev/null)"
+expect "lb_gate_b_cap's body names no D/R helper" \
+  "$(printf '%s' "$gbbody" | grep -cE 'lb_cap_for_dr|difficulty|risk' | tr -d ' ')" "0"
+# Pure-helper contract applies to the new helpers too: both hooks source this file
+# and they have OPPOSITE fail policies, so a helper that exited would be wrong for
+# one of them.
+noexit2="$(lb_cap_for_dr 4 0 >/dev/null; lb_cap_for_dr bogus x >/dev/null; lb_cap_for_effort "" "" "" >/dev/null; printf 'alive')"
+expect "new helpers never exit the shell" "$noexit2" "alive"
+
+# Both hooks must resolve the cap through the SAME entry point. If they disagree,
+# a run is refused a landing by enforce-gates.sh with no turn-end released by the
+# stall hook and no in-band warning -- the exact disagreement the `// 0` note in
+# prevent-mid-protocol-stall.sh was written about.
+for h in enforce-gates.sh prevent-mid-protocol-stall.sh; do
+  expect "$h resolves the cap via lb_cap_for_effort" \
+    "$(grep -c 'lb_cap_for_effort "' "$HOOKS/$h" | tr -d ' ')" "1"
+  expect "$h no longer calls lb_cap_for_tier directly" \
+    "$(grep -c 'cap="\$(lb_cap_for_tier' "$HOOKS/$h" | tr -d ' ')" "0"
+done
+
 # The four existing helpers must be untouched by this additive change.
 expect "regression: lb_cap_for_tier heavy"      "$(lb_cap_for_tier heavy)"      "6"
 expect "regression: lb_effective_budget 6 12"   "$(lb_effective_budget 6 12)"   "12"

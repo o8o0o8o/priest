@@ -9,7 +9,7 @@
   {
    "id": "t1",
    "title": "token bucket",
-   "tier": "light",
+   "tier": "light", "difficulty": 1, "risk": 0,
    "acceptance": [
     "unit tests in tests/bucket.test.sh pass"
    ],

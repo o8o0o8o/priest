@@ -192,14 +192,78 @@ is_num "$acs"   || acs=0
 is_num "$files" || files=0
 acs=$((10#$acs)); files=$((10#$files))
 
+# --- Resolve max(D,R), for base interpolation --------------------------------
+# The tier is a LOSSY BUCKETING of this axis (0-2 light, 3-5 standard, 6-8 heavy),
+# so a run that reports difficulty and risk has already told us nine levels of size
+# and the three-step base table discards seven of them. When both are readable the
+# bases are interpolated on max(D,R); when they are not, the tier table is used
+# unchanged. Recomputed here rather than reusing the resolve block above, which runs
+# only when the tier was INVALID — the orchestrator passes a valid --tier alongside
+# --difficulty/--risk, so that block is skipped on the common path.
+dr_max=""
+if is_num "$difficulty" || is_num "$risk"; then
+  dr_d=0; dr_r=0
+  is_num "$difficulty" && dr_d="$((10#$difficulty))"
+  is_num "$risk" && dr_r="$((10#$risk))"
+  dr_max="$dr_d"; [ "$dr_r" -gt "$dr_max" ] && dr_max="$dr_r"
+  [ "$dr_max" -gt 8 ] && dr_max=""
+  # A 0/0 pair is treated as NOT RECORDED, matching lb_cap_for_effort exactly.
+  # `skills/crusher/SKILL.md`'s state skeleton initializes effort.difficulty and
+  # effort.risk to literal 0, so a caller that has a tier but has not yet applied
+  # the D/R rubric passes 0/0 — indistinguishable from a genuine reading of zero.
+  # Interpolating it would hand a `standard`-tier run the LIGHT base (225000 tok
+  # against 400000), i.e. an estimate 44% low on a run that never asked for a finer
+  # reading. Deferring to the tier costs nothing the other way: a task genuinely at
+  # max(D,R)=0 buckets to light, whose base is the one interpolation would give.
+  [ "$dr_d" -eq 0 ] && [ "$dr_r" -eq 0 ] && dr_max=""
+fi
+
+# interp <m> <light> <standard> <heavy> -> interpolated base on stdout
+#   Piecewise-linear through the three BUCKET CENTRES: m=1 light, m=4 standard,
+#   m=7 heavy. Anchored at the centres and not at the edges because the existing
+#   constants describe a bucket, not its boundary — anchoring at edges would move
+#   every fitted value.
+#
+#   THIS ADDS NO FITTED CONSTANT. It reads between the three the project has, which
+#   matters because this file's own header records the sample as n=4 with ZERO
+#   light-tier runs and both light constants extrapolated by two rules that disagree.
+#   Five tiers would need five pairs from those same four runs; interpolation needs
+#   none. It does not make the estimate more accurate — it makes it monotonic in the
+#   size axis instead of flat across three-wide plateaus, and a plateau was never
+#   something the data supported either.
+#
+#   Integer arithmetic throughout; the estimate is rounded to whole minutes/tokens
+#   already and the truncation is far below the fit's own 0.71x-1.25x spread.
+interp() {
+  local m lo mid hi
+  m="$1"; lo="$2"; mid="$3"; hi="$4"
+  if   [ "$m" -le 1 ]; then printf '%s' "$lo"
+  elif [ "$m" -lt 4 ]; then printf '%s' "$(( lo + (m - 1) * (mid - lo) / 3 ))"
+  elif [ "$m" -eq 4 ]; then printf '%s' "$mid"
+  elif [ "$m" -lt 7 ]; then printf '%s' "$(( mid + (m - 4) * (hi - mid) / 3 ))"
+  else                      printf '%s' "$hi"
+  fi
+}
+
 # --- Compute ----------------------------------------------------------------
-eval "base_min=\$TIER_BASE_MIN_$tier"
-eval "base_tok=\$TIER_BASE_TOK_$tier"
+if [ -n "$dr_max" ]; then
+  base_min="$(interp "$dr_max" "$TIER_BASE_MIN_light" "$TIER_BASE_MIN_standard" "$TIER_BASE_MIN_heavy")"
+  base_tok="$(interp "$dr_max" "$TIER_BASE_TOK_light" "$TIER_BASE_TOK_standard" "$TIER_BASE_TOK_heavy")"
+  basis_axis="max(D,R)=$dr_max interpolated"
+else
+  eval "base_min=\$TIER_BASE_MIN_$tier"
+  eval "base_tok=\$TIER_BASE_TOK_$tier"
+  basis_axis="tier=$tier"
+fi
 
 duration_min=$(( base_min + acs * PER_AC_MIN + files * PER_FILE_MIN ))
 tokens_output=$(( base_tok + acs * PER_AC_TOK + files * PER_FILE_TOK ))
 
-basis="calibrated(n=4) tier=$tier base(${base_min}min/${base_tok}tok-output) + acs=$acs*(${PER_AC_MIN}min/${PER_AC_TOK}tok) + files=$files*(${PER_FILE_MIN}min/${PER_FILE_TOK}tok)"
+# The basis names the AXIS the base came from, not only the tier: with difficulty and
+# risk present the base is interpolated and the tier no longer determines it, so a
+# reader of PLAN.md / STATE.json who saw only `tier=standard` could not reproduce the
+# number. Both are printed.
+basis="calibrated(n=4) tier=$tier via $basis_axis base(${base_min}min/${base_tok}tok-output) + acs=$acs*(${PER_AC_MIN}min/${PER_AC_TOK}tok) + files=$files*(${PER_FILE_MIN}min/${PER_FILE_TOK}tok)"
 
 printf '{"duration_min":%d,"tokens_output":%d,"basis":"%s"}\n' \
   "$duration_min" "$tokens_output" "$basis"
