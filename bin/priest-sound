@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# priest-sound — play one short sound at a point where /priest stops.
+#
+# WHY THIS IS OUTPUT AND NOT A TRIGGER.
+#
+# priest ships no hook, no cron, no launch agent and no shell-profile edit
+# (GOALS L8, held by tests/no-silent-invocation.test.sh), and this command does
+# not change that. It runs only when the /priest protocol reaches one of its own
+# stopping points, inside a run a human started by typing the command. Nothing
+# schedules it and nothing polls, so it cannot fire while priest is not running.
+#
+# That last clause is also the half of docs/GOALS.md §6 this does NOT answer. §6
+# records "priest ships no notifier" as an open question, and its subject is
+# reaching a user about a run that is ALREADY blocked and unattended. A sound
+# emitted by a running protocol cannot do that, so §6 stays open and this command
+# must not be cited as closing it.
+#
+# WHY IT IS A COMMAND RATHER THAN TWO LINES OF SKILL PROSE.
+#
+# tests/settings-drift.test.sh extracts call sites from bin/ and lib/ only, so a
+# key read only by skills/priest/SKILL.md lands in that suite's "registered with
+# no literal reader" branch — a note, not a failure. The setting would then be
+# bound to its doc row and to nothing else. A real call site here makes the
+# three-way agreement real, and gives the no-player guard ONE definition instead
+# of a copy at every terminal state, which is the thing that would drift.
+#
+# Usage:
+#   priest-sound done      # the run finished
+#   priest-sound blocked   # priest stopped and needs the user
+#
+# EXIT STATUS, and the distinction is deliberate:
+#
+#   0  — always, on every path where the sound simply could not be played: the
+#        setting is off, no audio player exists, the player failed, the sound
+#        file is missing. A notification that can fail a run is worse than no
+#        notification, so none of these is an error.
+#   2  — a usage error only: no state, an unknown state, or too many arguments.
+#        That is a typo in the CALLER, not a condition of the host, and silence
+#        there would make a broken SKILL.md instruction undetectable forever.
+#
+# Test seams (diagnostic, not settings — see docs/SETTINGS.md "Test seams"):
+#   PRIEST_SOUND_PLAYER  the player binary. Default `afplay`.
+#   PRIEST_SOUND_DIR     the directory holding the sound files.
+#
+# Playback is BACKGROUNDED AND DETACHED, with both streams sent to /dev/null.
+# afplay is synchronous, so a foreground call would stall the terminal for the
+# length of the sound at every stopping point — and a player found on PATH with
+# no audio device behind it (a headless box, an SSH session) can block for good.
+# Both are the same defect and take the same fix: dispatch and never wait. The
+# command therefore returns immediately, and its status is independent of whether
+# a sound was ever actually audible.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+case "${1:-}" in
+  -h|--help) usage 0 ;;
+esac
+
+[ $# -eq 1 ] || { printf 'priest-sound: expected exactly one state (done|blocked), got %d\n' "$#" >&2; exit 2; }
+
+# The state -> sound mapping. Chosen by the user, and neither is Glass.aiff:
+# Hero reads as conclusive, Submarine as "come and look" rather than as an error.
+case "$1" in
+  done)    SOUND="Hero.aiff" ;;
+  blocked) SOUND="Submarine.aiff" ;;
+  *)       printf 'priest-sound: unknown state %s (expected done or blocked)\n' "$1" >&2; exit 2 ;;
+esac
+
+# From here down NOTHING may fail the caller and NOTHING may print.
+
+# `off` is the whole switch, and the read below is deliberately a real call site
+# for tests/settings-drift.test.sh rather than a doc entry nobody consults.
+#
+# Mind the wording of any comment near this line. That suite extracts call sites
+# with a `grep -oE` for the helper's name followed by a bare word, which cannot
+# tell code from prose: an earlier draft of this comment used the helper's name
+# mid-sentence followed by the word "so", and the sweep dutifully reported a key
+# named `so` as read-but-unregistered. Never write the helper's name in running
+# prose here — name it in backticks at the end of a clause, or not at all.
+[ "$(priest_setting notify_sound on 2>/dev/null)" = "on" ] || exit 0
+
+PLAYER="${PRIEST_SOUND_PLAYER:-afplay}"
+SOUND_DIR="${PRIEST_SOUND_DIR:-/System/Library/Sounds}"
+
+command -v "$PLAYER" >/dev/null 2>&1 || exit 0
+[ -f "$SOUND_DIR/$SOUND" ] || exit 0
+
+# Detached: the subshell disowns the player, so a hung one outlives nothing and
+# blocks nobody. `|| true` inside keeps a failing player from reaching the trap.
+( "$PLAYER" "$SOUND_DIR/$SOUND" >/dev/null 2>&1 || true ) >/dev/null 2>&1 &
+exit 0

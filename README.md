@@ -169,6 +169,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-reconcile` | **Not implemented — refuses.** Only `--list` works. Reverting a run to an earlier gate has no snapshot source to revert to: `priest-decide` writes `snapshots/<state_sig>` at the plan gate only, and those hold the decision's inputs, not run state. The previous version printed a plan that read as progress and filed a `decisions.jsonl` row claiming a revert at confidence 1.0. |
 | `bin/priest-config` | Every setting, resolved, with the level each value came from. One registry, one precedence chain, and a working default for all of them — see [`docs/SETTINGS.md`](docs/SETTINGS.md). |
 | `bin/priest-policy` · `bin/priest-plan-summary` | The routing policy as data, and the plan-gate summary priest judges. |
+| `bin/priest-sound` | The short sound `/priest` plays where it stops — `Hero.aiff` once a dispatch finishes, `Submarine.aiff` wherever it needs you. Output from a run a human started, never a trigger: nothing schedules it and it cannot fire while priest is not running, so it narrows the open notifier question at `GOALS.md` §6 without closing it. Guarded to exit 0 and print nothing when there is no player, the player fails, or the file is missing; `notify_sound off` ends it. |
 | `bin/priest-update` · `bin/priest-check-version` · `bin/priest-release` | Install-side version management. |
 | `lib/schema/*.json` | The row shapes, pinned and versioned — `decisions`, `retro`, `final-review`, `operations`, `handoff`, `context-bundle`, `decomposition`. |
 

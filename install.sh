@@ -36,7 +36,7 @@ SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
-CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-harvest priest-inquest priest-label priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-rework priest-route-sources priest-send priest-shadow priest-sustain priest-update priest-void-floor priest-withhold)
+CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-harvest priest-inquest priest-label priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-rework priest-route-sources priest-send priest-shadow priest-sound priest-sustain priest-update priest-void-floor priest-withhold)
 # SKILLS are the user-typed entry points. `priest` is the dispatcher; `lurker`,
 # `ripper` and `gleaner` are the three optional pipeline stages (docs/PIPELINE.md). Linking a skill
 # does NOT make it ambient — a skill runs only when a human types its name, which
