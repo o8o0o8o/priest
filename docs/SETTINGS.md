@@ -71,6 +71,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `error_log` | _free-form_ | `(claude)/priest/errors.jsonl` | Where a failing command records what broke. Local and unconditional; `/dev/null` records nothing. |
 | `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
+| `notify_sound` | off,on | `on` | Whether `/priest` plays a short sound when it stops. Two different sounds, so **finished** and **blocked on you** are told apart without looking. See [The sound, and the Stop hook you may already have](#the-sound-and-the-stop-hook-you-may-already-have). Distinct from `notify_cmd` above, which is a stdin-consuming command for `priest-pending --notify` and carries a different contract. |
 | `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
 | `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
 | `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
@@ -128,6 +129,38 @@ telemetry_project` answered `priest` on a machine where the send used `acme`.
 
 `priest-config show` prints `telemetry_token` as `(set, N chars — hidden)`. `get`
 still returns it whole — that path is for scripts, not for screens.
+
+### The sound, and the Stop hook you may already have
+
+`notify_sound` is `on` by default, like the three stage keys above and for the same
+reason `CLAUDE.md` gives for those: a default a user can read, see named, and turn off
+with one command is a choice they make once. `priest-config set notify_sound off` ends it.
+
+Three places play it, and there are two sounds rather than one because the useful
+distinction is not *did something happen* but *does it want me*:
+
+| Where | Sound | Means |
+|---|---|---|
+| Phase 3, once the report and the open decisions are printed | `Hero.aiff` | the dispatch finished |
+| Phase 0b, the one prompt | `Submarine.aiff` | priest needs an answer before it starts |
+| Any hand-back — an escalation, a park, a cap, a drifted contract | `Submarine.aiff` | priest stopped and needs you |
+
+The finished sound fires **once per dispatch**, not once per child. A task ripper split
+three ways plays one `Hero.aiff` at the end, not three.
+
+**If you already have a task-end sound from a Claude Code Stop hook, you will hear both.**
+A Stop hook fires on every turn end, including the turn priest finishes on, and priest
+cannot see it or suppress it — the two mechanisms are independent, so the sounds stack.
+That is why the pair is `Hero`/`Submarine` rather than something neutral: they need to be
+tellable apart from whatever your Stop hook already plays. If you would rather have one
+sound and not two, turn one of them off — `notify_sound off` here, or the hook on your
+side.
+
+**It is output, not a trigger.** priest ships no hook, no cron and no launch agent (GOALS
+L8, held by `tests/no-silent-invocation.test.sh`), and a sound emitted by a running
+protocol does not change that. It also means the sound cannot reach you about a run that
+is *already* blocked and unattended, which is exactly the open question at `GOALS.md` §6 —
+so this setting narrows that weakness and does not close it.
 
 ### Error capture
 

@@ -79,6 +79,7 @@ version_cache|*|(claude)/priest/version-check|The 24h version-check throttle cac
 error_log|*|(claude)/priest/errors.jsonl|Where a failing command records what broke. Local and unconditional; it reaches a dashboard only through priest-send. Set to /dev/null to record nothing.
 auto_update|background,ask,never|background|What /priest Phase 0 does with an update it has already found. It does NOT change when priest looks — priest still has no poller, so `background` means "the next time you run me", never "on its own".
 notify_cmd|*||Command that priest-pending --notify pipes its summary into.
+notify_sound|off,on|on|Whether /priest plays a short sound when it stops. Two different sounds, so "finished" and "blocked on you" are told apart without looking. It is OUTPUT from a run a human started, never a trigger — priest still ships no hook (GOALS L8), and it cannot fire while priest is not running, which is why it does NOT answer the open notifier question at GOALS section 6. Separate from notify_cmd, which is a stdin-consuming command for priest-pending and carries a different contract.
 telemetry_endpoint|*||Telemetry ingest URL. https only, except http://localhost.
 telemetry_token|*||Telemetry bearer token.
 telemetry_project|*|priest|The X-Project header on a send.
