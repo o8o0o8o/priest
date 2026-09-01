@@ -346,6 +346,19 @@ After clarifications are recorded, proceed to reconnaissance.
 
 **Pre-plan reconnaissance (auto, no human gate).** Before invoking `crusher-plan`, decide whether the task requires inspecting an external system, a running UI, or a documentation source to plan it properly. Do the inspection yourself — never punt this to the user.
 
+**Check for a handed-over context bundle first.** A dispatched run may arrive with one — a `lurker` context bundle, whose path the dispatcher names in the task handover. When it is present, **read it before deciding what to reconnoitre, and do not re-read what it already covers.** A bundle carries the *task-side* reading: the ticket, the Slack thread, the Notion page, what earlier runs parked about these files, the repo history. Re-reading those is two API calls, two readings that can disagree, and no record of which one the plan was built on.
+
+What the bundle does **not** cover, and what recon therefore still does in full: the **code-side** reading — the running UI, the baseline screenshot, a library's current API, live DOM and console. Those need a checkout, a browser, or a chosen approach; the bundle was produced before a worktree existed.
+
+Two rules on using one:
+
+- **Cite, do not restate.** Fold the bundle's `quoted` findings into the Recon notes with their provenance attached. An `inferred` finding is *not* fact and does not become one by being copied into `PLAN.md` — carry it as an assumption or check it yourself.
+- **A gap in the bundle is a trigger, not a conclusion.** `unconfigured` / `unreachable` / `denied` mean the source was never read; `empty` means it was read and held nothing. Only the second is evidence. If a fact the plan depends on sits behind one of the first three, reconnoitre it yourself, and note under Unknowns that you did.
+
+Log the deference so a reviewer can see which half of recon was skipped and why: `{ phase: "define-recon", result: "done|skipped|blocked", bundle: "<path or null>", deferred: ["<source ids covered by the bundle>"], mcps: [...], ... }`.
+
+**With no bundle, recon does the whole job — external sources included.** `/crusher` typed directly by a human is a fully supported path and nothing dispatched it, so there is nobody upstream who read the ticket. Everything below applies unchanged in that case; the bundle buys deference, never amputation.
+
 Trigger reconnaissance when the task description involves any of:
 - Visual / UI / styling / layout / responsive behavior ("the card looks wrong", "background image is off", "spacing on mobile").
 - A specific page, route, component, or user-facing flow whose current behavior must be observed (not just inferred from code).
@@ -406,7 +419,7 @@ When triggered:
    - Design metadata (component names, tokens, layout dimensions) when a Figma reference is provided.
    - Stop as soon as the observation is sufficient to write a concrete plan. This is reconnaissance, not a full audit.
 
-3. **Record.** Append a `## Recon` section to `.priest/crusher/<branch>/PLAN.md` (immediately after `Effort:`, before `## Critique`) with: target(s), MCPs used, what was checked, key observations (3-8 terse bullets), any screenshots saved under `.priest/crusher/<branch>/recon/`, and any blockers. Log a `state.history` entry: `{ phase: "define-recon", result: "done|skipped|blocked", mcps: ["..."], target: "...", summary: "...", at: "ISO-8601" }`.
+3. **Record.** Append a `## Recon` section to `.priest/crusher/<branch>/PLAN.md` (immediately after `Effort:`, before `## Critique`) with: target(s), MCPs used, what was checked, key observations (3-8 terse bullets), any screenshots saved under `.priest/crusher/<branch>/recon/`, and any blockers. Log a `state.history` entry: `{ phase: "define-recon", result: "done|skipped|blocked", bundle: "<path or null>", deferred: ["<source ids the bundle already covered>"], mcps: ["..."], target: "...", summary: "...", at: "ISO-8601" }`. `bundle: null` with an empty `deferred` is the direct-invocation case and is the norm; a non-null `bundle` with an empty `deferred` says a bundle arrived and covered nothing this task needed, which is a different claim and worth being able to tell apart.
 
 Use the recon findings as input to the next step.
 

@@ -48,6 +48,28 @@
       ],
       "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
     },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "reason"],
+      "description": "Ripper's SIZE READING of the ask, recorded before the split. Optional, for decompositions written before it existed \u2014 but when it is absent the gate cannot tell 'this did not need splitting' from 'this was split into one task', which look identical in tasks[] and mean different things.",
+      "properties": {
+        "verdict": {
+          "enum": ["split-needed", "already-standard-size"],
+          "description": "CLOSED. `already-standard-size` means the ask is ONE standard-size unit of work and tasks[] restates it with acceptance criteria \u2014 a pass-through, not a split. `split-needed` means it was not."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why, in the ask's own terms: what made it too big, or what makes it already one unit. A verdict with no reason is a size claim nobody can argue with at the gate, and the gate is the whole point."
+        },
+        "signals": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The volume evidence the verdict rests on \u2014 independent verification boundaries counted, surfaces or layers touched, unrelated acceptance criteria. Provenance for a size claim, in the same spirit as findings[].provenance."
+        }
+      }
+    },
     "tasks": {
       "type": "array",
       "minItems": 1,

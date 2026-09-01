@@ -36,9 +36,18 @@
 #   priest-dispatch --path <id> [--artifact <name>]    the canonical path to write to
 #   priest-dispatch --record <id> [--phase P] [--run B] [--worktree W]
 #                                 [--stage <name>=<status>[:<path>]] [--note T]
+#                                 [--order t1,t3,t2]
 #   priest-dispatch --validate <file>                  schema check, exit 2 if bad
 #
 # --artifact is one of: bundle (lurker), decomposition (ripper), report (gleaner).
+#
+# --order records the execution order a HUMAN chose at ripper's split gate, as a
+# comma-separated list of task ids. It applies to the `ripper` stage and to no
+# other, and it is only ever RECORDED here — never derived. The derivation lives
+# in `priest-decompose --order`, which prints the dependency-derived default; the
+# graph fixes only what cannot start before what, and every ordering it leaves
+# free is the human's answer. Recomputing it on resume would overwrite that
+# answer with the default it was chosen instead of.
 # Exit: 0 ok, 1 refusal, 2 malformed record or artifact.
 
 set -uo pipefail
@@ -63,7 +72,7 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 [ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
 
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""
-STAGES=()
+STAGES=(); ORDER=""
 
 set_mode() {
   [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --show, --path, --record or --validate"
@@ -85,6 +94,7 @@ while [ $# -gt 0 ]; do
     --note)     shift; [ -n "${1:-}" ] || priest_die "--note needs text"; NOTE="$1" ;;
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
     --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
+    --order)    shift; [ -n "${1:-}" ] || priest_die "--order needs a comma-separated list of task ids"; ORDER="$1" ;;
     -h|--help)
       sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
@@ -250,18 +260,25 @@ if [ "$MODE" = "show" ]; then
     "notes    : \(.notes // "-")"' "$REC"
   printf 'stages   :\n'
   if [ "$(jq -r '(.stages // {}) | length' "$REC")" = "0" ]; then
-    # ABSENT is not `skipped`. All three stages are off by default, so no entry
-    # means never run — a different claim from offered-and-declined, and the
-    # split priest draws everywhere else between not-measured and measured-zero.
-    printf '  none recorded — all three stages are off by default, so this means never run\n'
+    # ABSENT is not `skipped`. No entry means the stage was never run — a
+    # different claim from offered-and-declined, and the split priest draws
+    # everywhere else between not-measured and measured-zero. All three now
+    # DEFAULT to on, so an empty stages{} on a dispatch past phase 0c means
+    # someone turned them off, not that nothing was offered.
+    printf '  none recorded — no stage ran. All three default to on, so past phase 0c this means they were turned off, not that none was offered\n'
   else
-    jq -r '(.stages // {}) | to_entries[] | "  \(.key)\t\(.value.status)\t\(.value.artifact // "-")"' "$REC" \
-      | while IFS=$'\t' read -r n s a; do
+    # The order rides as a FOURTH tab field rather than as an embedded newline:
+    # the loop below reads one record per line, so a two-line stage entry put the
+    # artifact's present/MISSING verdict on the order line instead of the path.
+    jq -r '(.stages // {}) | to_entries[]
+           | "  \(.key)\t\(.value.status)\t\(.value.artifact // "-")\t\((.value.order // []) | join(" -> "))"' "$REC" \
+      | while IFS=$'\t' read -r n s a o; do
           exists='-'
           if [ "$a" != "-" ]; then
             if [ -f "$a" ]; then exists='present'; else exists='MISSING ON DISK'; fi
           fi
           printf '  %-12s %-8s %-8s %s\n' "$n" "$s" "$exists" "$a"
+          [ -z "$o" ] || printf '  %-12s order chosen by the human at the gate: %s\n' "" "$o"
         done
   fi
   exit 0
@@ -269,7 +286,7 @@ fi
 
 # --- record -------------------------------------------------------------------
 [ -n "$PHASE$RUN$WORKTREE$NOTE" ] || [ "${#STAGES[@]}" -gt 0 ] \
-  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage or --note"
+  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order or --note"
 
 if [ -n "$PHASE" ]; then
   jq -e --arg v "$PHASE" '(.properties.phase.enum // []) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
@@ -313,10 +330,34 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
     || priest_die "stage status '$status' is not in the vocabulary: $(jq -r '.["$defs"].stage.properties.status.enum | join(" ")' "$SCHEMA")"
   [ "$status" != "ok" ] || [ -n "$path" ] \
     || priest_die "stage $name=ok needs an artifact path (<name>=ok:<path>) — ok means its validator accepted one"
-  jq --arg n "$name" --arg s "$status" --arg p "$path" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-    '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at}})' \
+  # --order is ripper's alone. Accepting it on lurker or gleaner would record a
+  # field neither produces and nothing reads, which is the "a field added for the
+  # dispatcher that nothing on the direct path reads" smell CLAUDE.md names.
+  ord_json="null"
+  if [ -n "$ORDER" ]; then
+    [ "$name" = "ripper" ] || priest_die "--order applies to the ripper stage only, not '$name' — it is the order a human chose at the split gate, and no other stage has one"
+    ord_json="$(printf '%s' "$ORDER" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')" \
+      || priest_die "--order could not be parsed: $ORDER"
+    printf '%s' "$ord_json" | jq -e 'length > 0 and all(.[]; test("^t[0-9]+$"))' >/dev/null 2>&1 \
+      || priest_die "--order wants task ids like t1,t2,t3 — got: $ORDER"
+    printf '%s' "$ord_json" | jq -e '(length) == (unique | length)' >/dev/null 2>&1 \
+      || priest_die "--order repeats a task id: $ORDER — an order that names a task twice is not an order"
+    # Cross-check against the artifact when one is being recorded alongside. An
+    # order naming a task the split does not contain, or omitting one it does, is
+    # a run about to start the wrong set — and it is silent downstream, which is
+    # the same failure the gate itself exists to catch.
+    if [ -n "$path" ] && [ -f "$path" ] && jq -e '.tasks | type == "array"' "$path" >/dev/null 2>&1; then
+      miss="$(jq -r --argjson o "$ord_json" '[.tasks[].id] as $ids
+        | (($o - $ids) | map("unknown: " + .)) + (($ids - $o) | map("omitted: " + .)) | join(", ")' "$path")"
+      [ -z "$miss" ] || priest_die "--order does not match the decomposition at $path ($miss) — an order that is not a permutation of tasks[] starts the wrong set, and nothing downstream is still holding the split"
+    fi
+  fi
+  jq --arg n "$name" --arg s "$status" --arg p "$path" --argjson o "$ord_json" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at, order: $o}})' \
     "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 done
+[ -z "$ORDER" ] || [ "${#STAGES[@]}" -gt 0 ] \
+  || priest_die "--order needs the --stage ripper=... it belongs to — an order recorded against no stage has nothing to order"
 
 jq --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" '.updated_at = $at' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 

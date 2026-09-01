@@ -239,7 +239,7 @@ printf '%s' "$ALL" | jq -r '.[] |
      (if (.stages | length) > 0 then
         "  stages    :", ((.stages | to_entries[] | "              \(.key) \(.value.status) \(.value.artifact // "-")"))
       else
-        "  stages    : none recorded — all three are off by default, so this means never run" end),
+        "  stages    : none recorded — no stage ran. All three default to on, so past phase 0c this means they were turned off" end),
      "  attach    : \(if .resumable then "YES" else "no" end) — \(.reason)",
      (if .next != null then "  next      : \(.next)" else empty end)
    else

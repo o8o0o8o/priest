@@ -73,7 +73,7 @@ further down carries the predicates; this one carries only the shape.
 ```mermaid
 flowchart TD
     S1["1 · four pre-flight checks<br/>gate on exit 3, nothing else"] --> S2["2 · the one prompt<br/>every answerable ask, once — or none"]
-    S2 --> S3{"3 · stages?<br/>off by default"}
+    S2 --> S3{"3 · stages?<br/>all default on"}
     S3 -- "lurker" --> S3a["context bundle → the task TEXT only"]
     S3 -- "ripper" --> S3b["split → HUMAN GATE, no exception rule"]
     S3 -- "neither" --> S4
@@ -190,13 +190,13 @@ ripper's split · a destructive-op confirmation · any escalate · any plan-gate
 Their subjects do not exist yet. Consolidating the answerable asks was only
 defensible because the unanswerable ones did not move.
 
-### Step 3 — The three optional stages, all off by default
+### Step 3 — The three stages, all defaulting to `on`
 
 ```
 IF     the user named the stage, asked for what it does, or said yes in Step 2
                                     → run it
-ELIF   priest-config get <stage> == "on"
-                                    → run it (a standing instruction, given once)
+ELIF   priest-config get <stage> == "on"   (THE DEFAULT for all three)
+                                    → run it
 ELSE                                → SKIP. Never insert one because the task
                                       looks like it would benefit.
 ```
@@ -211,28 +211,50 @@ RUN    skill:lurker --sources <routed> --profile <primary>
 RUN    bin/priest-context --validate <bundle> --require-profile <name>
 IF     exit == 3                    → profile mismatch. RE-GATHER. Never override.
 IF     exit == 2                    → malformed bundle.
-THEN   the bundle informs the TASK TEXT you hand to Step 4 — and nothing else.
+THEN   the bundle goes to 3b as ripper's input, AND its path is named in the
+       Step 4 handover so the workflow's own recon reads it instead of re-reading
+       the same ticket. That makes the run SEEDED → Step 5's plan gate ESCALATES
+       rather than being judged (R52).
        It never reaches priest-send · is never committed · its `inferred` findings
-       are never passed on as fact (R45).
+       are never passed on as fact. R45 is untouched: prior art from earlier RUNS
+       still travels the plugin's own Phase 1 or the human, never this handover.
 ```
 
-#### 3b. `ripper`, if the task is too big
+#### 3b. `ripper`, sizing the task and splitting it if it needs it
 
 ```
 RUN    skill:ripper <task verbatim> [+ the bundle]
 RUN    bin/priest-decompose --check <decomposition> [--bundle <bundle>]
 IF     exit == 0                    → WELL-FORMED, **not approved**
+                                      prints the SIZE VERDICT first:
+                                      already-standard-size (a PASS-THROUGH, one
+                                      task) or split-needed, each with its reason.
+                                      A verdict contradicting tasks[] is REFUSED.
+RUN    bin/priest-decompose --order <decomposition>
+                                    → the dependency-derived order, in WAVES.
+                                      A DEFAULT, not the order.
 STOP   → present the split and wait. This gate has no exception rule, no
          confidence threshold, no timeout path; it is not a surface, is never
          classified, and never reaches classify.jq. priest does not decide it at all.
          A bad split fails GREEN downstream: each child passes its own criteria
-         while the whole is unfinished.
-ON approval → each child is its own Step 4 → Step 5 pass, in dependency order.
-              Children with no unmet dependency may run in parallel.
-              A child whose dependency has not landed does not start.
+         while the whole is unfinished. A PASS-THROUGH stops here too — a wrong
+         size reading is as unrecoverable as a wrong split.
+ASK    two questions: approve the split, AND choose the run ORDER. The waves fix
+       only what cannot start before what; everything they leave free is the
+       human's call.
+RUN    bin/priest-dispatch --record <id> --stage ripper=ok:<dec> --order t1,t3,t2
+                                    → the order must be a PERMUTATION of tasks[];
+                                      unknown / omitted / repeated ids are refused.
+                                      RECORDED, never recomputed — a resume that
+                                      re-derived it would overwrite the answer.
+ON approval → each child is its own Step 4 → Step 5 pass, in the RECORDED order.
+              Children the order places adjacently with no unmet dependency may
+              still run in parallel. A child whose dependency has not landed does
+              not start, whatever the order says — the graph is a floor.
 WRITE  nothing. No stage writes a decision row — a stage decides nothing in a
        human's place, and a row that was never a decision inflates every published
-       agreement rate (R49).
+       agreement rate (R49). Both answers here came from the human directly, so
+       there is no counterfactual to score.
 ```
 
 #### 3c. `gleaner`, if the issues a finished run recorded are wanted
@@ -426,11 +448,22 @@ IF       no → that is a bug in the escalation, not a hard question.
 #### 9a. First: may you judge it at all?
 
 ```
+IF     priest SEEDED this run's input (Step 4 handed over a lurker bundle)
+       → ESCALATE (R52). Do not spawn a judge, whatever the surface says.
+         A PRECONDITION, not a clause: it is answered from priest's OWN record
+         (priest-dispatch --show <id>), not from anything the run wrote, which is
+         why it is not in lib/classify.jq. One-way, like every rule at this gate —
+         it can only turn a judgeable plan into an escalation, never the reverse.
 IF     surface == "plan-approval-exception"
        → ESCALATE. Do not spawn a judge. Do not resume.
 IF     surface == "plan-approval"
        → continue to 9b.
 ```
+
+With `lurker` defaulting to `on`, the first branch is the COMMON case, not the
+exception. That is the price of the seam and it is the right way round: priest
+gives up authority over the plan in exchange for the run having read the context.
+It is an escalate, not a park — a human can answer it now.
 
 The clauses live in the adapter and each reads a value **the run wrote**:
 
@@ -1022,7 +1055,7 @@ flowchart TD
 |---|---|---|---|---|
 | **0** Pre-flight | four checks, once; `priest-shadow` not on `PATH` is the only install blocker | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
 | **0b** One prompt | ask every *answerable* item, once — or nothing | nothing | answered, or no item was unresolved | unanswered ⇒ the conservative option, every item |
-| **0c** Stages | `lurker` (context), `ripper` (split) and/or `gleaner` (the issue report, at Step 12c), all off by default | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
+| **0c** Stages | `lurker` (context), `ripper` (size + split) and `gleaner` (the issue report, at Step 12c), all defaulting to `on` | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
 | **1** Handover | invoke the workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |
 | **2a–2g** The loop | read state → classify → route → **log** → resume | `decisions.jsonl` + the run's `assumptions[]` via the directive | run terminal, parked, or escalated | a cap, a park class, or `unclassified` ⇒ hand back |
 | **2h** Final review (G7) | one independent read of the **work** | `final-review.jsonl` | a verdict in the closed vocabulary | it has no veto; a `shortfall` is recorded and reported anyway |

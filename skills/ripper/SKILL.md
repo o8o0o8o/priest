@@ -51,6 +51,10 @@ a green one.
 
 ## Non-negotiables
 
+0. **Size before you split.** `assessment` is recorded on every decomposition,
+   and a pass-through is a legitimate answer. Ripper runs on every task now, so
+   manufacturing a split for one that did not need it is the failure mode this
+   guards — it multiplies runs, multiplies gates, and buys nothing.
 1. **Standard-size children.** `light` and `standard` are the only sizes. `heavy` is a
    **split failure**, not a size. If a piece genuinely cannot be split smaller,
    it goes in `rejected[]` with the reason — it does not get promoted to a heavy
@@ -81,6 +85,35 @@ a green one.
 context bundle exists, read it too, and cite the findings that justify each task
 in `context_refs`.
 
+**1b. Size the ask before splitting it, and record the reading.** Ripper runs on
+every dispatched task now, not only on ones a human already judged too big — so
+the first question is whether this one needs splitting at all. Answer it in
+`assessment`:
+
+- `verdict: "already-standard-size"` — the ask is **one** standard-size unit of
+  work. Emit exactly **one** task: the ask itself, restated with acceptance
+  criteria. That is a **pass-through**, not a split.
+- `verdict: "split-needed"` — it is not, and the rest of this procedure applies.
+
+`reason` says why in the ask's own terms, and `signals[]` carries the volume
+evidence it rests on: independent verification boundaries counted, surfaces or
+layers touched, unrelated acceptance criteria. A verdict with no reason is a size
+claim nobody can argue with at the gate, and `priest-decompose` refuses one — the
+same discipline `why_unsharp` is held to, with the same stated bound.
+
+**Count verification boundaries, never files or line estimates.** The whole basis
+of the split is "what can be checked on its own", so the size question has to be
+asked in the same currency. Three files behind one criterion is one unit; one file
+carrying three unrelated criteria is three.
+
+**A pass-through still goes to the gate.** The gate is not a tax on large tasks
+that a small one is exempt from — a wrong size reading is exactly as unrecoverable
+downstream as a wrong split, and for the same reason: nothing after this point is
+still holding the original ask. `priest-decompose` cross-checks the verdict
+against `tasks[]` and refuses the two contradictions (`already-standard-size` with
+several tasks, `split-needed` with one), but whether the reading is *right* is a
+judgement about the ask, which is the human's.
+
 **2. Split along verification boundaries, not along files.** The question is
 "what can be checked on its own", not "what lives together". A task touching
 three files with one clear criterion is a better child than three tasks sharing a
@@ -107,13 +140,44 @@ criterion, which is the same silent-green failure as a bad split.
 bin/priest-decompose --check <decomposition.json> [--bundle <bundle.json>]
 ```
 
-Exit 0 means **well-formed, not approved**. Then present to the human: the task
-count, each title with its tier and criteria, the dependency order, what was
-rejected and why, the coverage claim, and **the fog — every open decision, its
-reason, and the children it blocks**. The validator prints fog and
-`coverage.unaddressed[]` adjacently under `STILL OPEN AT THIS GATE`, in that
-order, so an item claimed by both is visible; carry that block through to the
-human rather than summarising it. Ask plainly whether to proceed.
+Exit 0 means **well-formed, not approved**. Then present to the human: the size
+verdict and its reason, the task count, each title with its tier and criteria, the
+dependency order, what was rejected and why, the coverage claim, and **the fog —
+every open decision, its reason, and the children it blocks**. The validator
+prints fog and `coverage.unaddressed[]` adjacently under `STILL OPEN AT THIS
+GATE`, in that order, so an item claimed by both is visible; carry that block
+through to the human rather than summarising it.
+
+**5b. Ask two questions, not one: approve the split, and choose the order.**
+
+```
+bin/priest-decompose --order <decomposition.json>
+```
+
+prints the dependency-derived order in **waves** — each wave is the set of tasks
+whose dependencies are all satisfied by earlier waves. Everything inside one wave
+may run in parallel, and nothing in it may be reordered ahead of an earlier wave.
+
+That is a **default, not the order.** The graph fixes only what *cannot* start
+before what; every ordering it leaves free is the human's, and they have reasons
+the graph cannot hold — which piece unblocks someone else, which one they want to
+see land before trusting the rest, which one they would rather drop if the first
+two go badly. Present the waves and ask which order they want the children run in.
+Accepting silence here would be choosing for them under the cover of a
+derivation.
+
+Record the answer rather than recomputing it:
+
+```
+bin/priest-dispatch --record <id> --stage ripper=ok:<path> --order t1,t3,t2
+```
+
+The order must be a permutation of `tasks[]` — `priest-dispatch` refuses one that
+names an unknown task, omits a known one, or repeats an id. It is stored because
+it is an **answer**, and a resume that re-derived it would silently replace the
+human's choice with the default they chose instead of.
+
+Ask plainly whether to proceed.
 
 **6. Never start a child run before that answer.** A timeout is not consent
 (`CLAUDE.md`), and silence at this gate is the most expensive silence available.
@@ -209,6 +273,11 @@ Here is the structure and how to fill each field:
   "sensitivity": "identified | local-only",
   "context_bundle": "path/to/bundle.json or null",
   "profile": "profile name or null",
+  "assessment": {
+    "verdict": "split-needed | already-standard-size",
+    "reason": "why, in the ask's own terms",
+    "signals": [ /* the volume evidence: boundaries counted, layers touched */ ]
+  },
   "tasks": [ /* array of task objects */ ],
   "rejected": [ /* array of split attempts you chose not to take */ ],
   "coverage": {
@@ -240,6 +309,21 @@ travel to the adapter.
 
 **`profile`**: The profile name from the bundle (e.g., `"acme"`, `"client-x"`), or
 `null` if no bundle. Matches the bundle's `profile` exactly or validation fails.
+
+**`assessment`**: Your size reading of the ask, from step 1b. `verdict` is
+`already-standard-size` (a **pass-through** — exactly one task, the ask restated
+with criteria) or `split-needed` (several). `reason` is required and must be an
+argument, not a label: `priest-decompose` refuses a blank one and refuses the
+placeholders that occupy the slot without filling it (`TBD`, `too big`,
+`unclear`, `obvious`, …), whole-string, so a real reason that merely *contains*
+one of those words passes. `signals[]` is optional and carries the volume
+evidence — count **verification boundaries**, never files or lines.
+
+The validator cross-checks the verdict against `tasks[]` and refuses both
+contradictions: `already-standard-size` with more than one task, `split-needed`
+with exactly one. The field is optional only so decompositions written before it
+existed still validate; when it is absent the gate cannot tell *did not need
+splitting* from *split into one task*, and those mean different things.
 
 **`tasks[]`**: Array of child tasks. Each task object:
 

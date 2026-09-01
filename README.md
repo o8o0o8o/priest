@@ -2,6 +2,18 @@
 
 **An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end.
 
+**The default shape of a run is a pipeline**, and every step of it is a setting you can turn off:
+
+```
+lurker  ──►  ripper  ──►  crusher (×N)  ──►  gleaner
+context      size + split    the gated          issue
+bundle       + HUMAN GATE    workflow           report
+```
+
+`lurker` reads everything reachable about the task — the ticket, the thread, the history — and is the **only** component that does; the workflow's own reconnaissance defers to its bundle and reads the *code* instead. `ripper` sizes the ask and splits it only if it needs splitting, then stops at a human gate that asks two questions: approve the split, and **choose the order** the children run in. `gleaner` reports what the finished run recorded.
+
+All three default to `on`. `priest-config set lurker off` removes a step; all three `off` is straight to the workflow, which is what the defaults used to be. Handing the bundle over makes the run *seeded*, and priest pays for that by escalating the run's plan gate rather than judging it (**R52**) — context bought with authority, in that direction only.
+
 It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in five `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in ten commands, and [`tests/plugin-knowledge.test.sh`](tests/plugin-knowledge.test.sh) holds that set as a ratchet so it cannot grow quietly. See [`docs/VISION.md`](docs/VISION.md) V3a.
 
 **Where it is going:** `priest` **owns the task**, dispatches more than one kind of it (code review only, docs, refactor), and starts a run knowing what earlier runs found out. [`docs/VISION.md`](docs/VISION.md) is the one document that speaks about the future, and every statement in it carries a status — `built` / `decided, unbuilt` / `blocked` / `open` — so nothing there can be mistaken for something that works. What is described below is what works.
@@ -148,7 +160,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-report` | Every issue and insight a run recorded, as one row per item rather than the five tallies the envelope carried. Publishes `extracted` beside `seen` per source, so a partial extraction cannot read as complete coverage. Validates on write; decides nothing. |
 | `bin/priest-harvest` | The findings-ledger harvest (LEDGER-PLAN Step 2). |
 | `bin/priest-send` | Telemetry. A command, never a hook. Anonymous by default: repo and branch leave as salted-HMAC pseudonyms, titles and state paths are dropped, human free text is kept. Off unless configured — no default endpoint, no bundled token. `--identified` opts out. |
-| `bin/priest-decompose` | Validates a `ripper` decomposition. Ships no `--approve` flag on purpose. |
+| `bin/priest-decompose` | Validates a `ripper` decomposition — including its size verdict against `tasks[]`. `--order` prints the dependency-derived run order in waves, as the *default* the human at the gate chooses from. Ships no `--approve` flag on purpose. |
 | `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
 | `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which nothing writes yet — see `docs/HANDOFF.md`. |
 | `bin/priest-dispatch` · `bin/priest-attach` | The workspace record for one `/priest` invocation, and the reading that says where it stands. `dispatch` writes it (phase reached, the run's branch and worktree pointer, one entry per stage artifact); `attach` reads it, the run's own live state through that pointer, and the decision rows already logged, then names the phase to re-enter. **Not a fifth ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. `attach` writes nothing and resumes nothing: a resume is a human entering the worktree. |

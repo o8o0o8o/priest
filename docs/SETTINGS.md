@@ -74,9 +74,9 @@ refuses to write into it rather than destroying what you meant to type.
 | `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
 | `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
 | `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
-| `lurker` | off,ask,on | `off` | Stage 1, read-only context gathering. `ask` puts it in the one prompt; `on` runs it every time. |
-| `ripper` | off,ask,on | `off` | Stage 2, decomposition. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it. |
-| `gleaner` | `off` \| `ask` \| `on` | `off` | Stage 3, the issue report over a finished run. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
+| `lurker` | off,ask,on | `on` | Stage 1, read-only context gathering, and the **default first step** of a dispatched run. `ask` puts it in the one prompt; `off` goes straight to the workflow. On by default because the alternative is the workflow gathering the same external context itself, later, with the plan already half-formed around what it had not read yet. |
+| `ripper` | off,ask,on | `on` | Stage 2, decomposition, and the **default second step**. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it, and ripper decides for itself whether the task needs splitting at all. |
+| `gleaner` | `off` \| `ask` \| `on` | `on` | Stage 3, the issue report over a finished run, and the **default closing step**. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
 | `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
 | `apply_suggestions` | never,ask,per-run | `ask` | Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing. |
 
@@ -225,8 +225,10 @@ they are kept apart rather than pooled into one list:
 ### What you can change here, in one place
 
 - **Which stages run at all** — the three stage keys, `off` / `ask` / `on`. This
-  is the flow-shape knob that exists today: the line above with `lurker` and
-  `ripper` set to `off` is what `/priest <task>` does out of the box.
+  is the flow-shape knob that exists today, and all three now ship at `on`: the
+  line above **is** what `/priest <task>` does out of the box. Setting a key to
+  `off` removes that step; the shortest run is all three `off`, which is straight
+  to the workflow and is what the defaults used to be.
 - **Which adapter** the run is driven through, and where its plugin lives.
 - **When you are asked** anything answerable — the five ask-timing keys.
 - **Where every artefact lands** — the store paths.

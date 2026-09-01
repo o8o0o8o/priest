@@ -75,11 +75,49 @@ priest has somewhere to stand — and **no stage writes a `decisions.jsonl` row*
 because a stage decides nothing in a human's place and rows that were never
 decisions inflate every agreement rate priest publishes.
 
-**All three stages are off by default.** `/priest <task>` with nothing requested goes
-straight to the adapter. **Ripper's output is always a human gate, with no
+**All three stages default to `on`, and the pipeline is what a dispatched run
+does.** `/priest <task>` runs `lurker` → `ripper` → the human split gate →
+`crusher` per child → `gleaner`. Each is still a key: `priest-config set lurker
+off` removes that step, and all three `off` is straight to the adapter, which is
+what the defaults used to be. That is consistent with *optional* rather than a
+retreat from it — a default a user can read, see named in the one prompt, and
+override with one command is a choice they make once. What did **not** change is
+the half worth guarding: **priest never inserts a stage on its own reading of the
+task.** The flip moved who set the standing instruction, not whether priest gets
+to decide a task looks like it would benefit.
+
+Two things running by default costs, both paid rather than waived:
+
+- **Ripper now runs on tasks nobody called big**, so it **sizes the ask first** and
+  records the verdict in `assessment`. A **pass-through** — one task, the ask
+  restated with acceptance criteria — is a legitimate answer, and
+  `priest-decompose` refuses a verdict that contradicts `tasks[]`. Manufacturing a
+  split is the failure mode of a decompositor that always splits.
+- **The bundle is handed to the workflow**, which makes the run **seeded**: under
+  **R52** priest escalates that run's plan gate instead of judging it. With lurker
+  on by default, escalation there is the common case. That is the right way round
+  — priest gives up authority over the plan in exchange for the run having read the
+  context — and **R45 is untouched**, because its subject is the findings corpus
+  and `tests/prior-art.test.sh` still holds `priest-prior-art` out of the handover.
+
+**Ripper's output is always a human gate, with no
 exception rule** — a bad split fails *green*, since each child then verifies
 itself against its own criteria while the whole is unfinished. `bin/priest-decompose`
-ships no `--approve` flag on purpose.
+ships no `--approve` flag on purpose. The gate now asks **two** questions: approve
+the split, and **choose the order** the children run in. `priest-decompose --order`
+prints the dependency-derived order in waves as a *default* — the graph fixes only
+what cannot start before what, and everything it leaves free is the human's. The
+answer is **recorded** (`priest-dispatch --record … --order t1,t3,t2`), never
+recomputed, because a resume that re-derived it would replace the human's choice
+with the default they chose instead of.
+
+**One reader per question.** `lurker` is the only component that reads an external
+system to learn what the *task* is — the ticket, the thread, the page, the history.
+The workflow's own recon reads what the *code* is — the running UI, a baseline
+screenshot, a library's current API — which needs a checkout or a browser that
+`lurker` does not have. When a bundle is handed over, recon **defers** on the
+task-side half and cites it; with no bundle (`/crusher` typed directly, **AP3**) it
+does the whole job. Deference, never amputation.
 
 **A context bundle is the most identified artifact in this repo's orbit** — other
 people's message text, ticket titles, names. It is gitignored, scoped to one

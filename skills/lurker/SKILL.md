@@ -28,6 +28,36 @@ posts externally until someone lifts that, per source.
 Read that as: the eventual capability changes what `lurker` *is*, not how much of
 its current contract it may bend. Nothing below is provisional.
 
+## What lurker owns, and what it deliberately does not
+
+`lurker` is the **only** component that reads an external system to understand the
+*task*. Slack threads, Jira/Linear/Asana tickets, Notion pages, the ticket text a
+task was pasted out of — those are lurker's, and the workflow downstream does not
+go looking for them again. Before this was written down, both did: the workflow's
+own Phase 1 reconnaissance read the same ticket lurker had just read, which is two
+API calls, two readings that can disagree, and no record of which one the plan was
+actually built on.
+
+Two things it does **not** own, and the line between them is *what the question is
+about* rather than *where the answer lives*:
+
+| | who reads it |
+|---|---|
+| what the task **is** — the ticket, the thread, the page, the prior runs, the history | **lurker** |
+| what the code **is** — the running UI, a baseline screenshot, a library's current API, live DOM and console | **the workflow's own recon** |
+
+The second half needs a checkout, a browser, or a chosen approach, and it is
+answered *while planning against a specific codebase*. Lurker has none of those and
+should not acquire them: it runs before a worktree exists, and a screenshot with no
+branch to compare against is not context, it is a picture.
+
+**And the workflow keeps its full recon when nobody dispatched it.** `/crusher`
+typed directly by a human is a supported path (**AP3**), and it has no bundle — so
+its recon still reads external sources in that case. What the bundle buys is
+**deference, not amputation**: when one is handed over, the workflow's recon skips
+the external-source half as already-gathered and cites the bundle instead of
+re-reading it.
+
 ## Non-negotiables
 
 1. **Read-only, everywhere.** No message is sent, no ticket transitioned, no

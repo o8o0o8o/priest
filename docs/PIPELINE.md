@@ -52,16 +52,16 @@ and the arguments stayed with the skills where a reader is already looking.
 |---|---|---|---|
 | invoke | `skill:lurker` | `skill:ripper` | `skill:gleaner` |
 | deterministic half | `bin/priest-context` | `bin/priest-decompose` | `bin/priest-report` |
-| artifact | context bundle | decomposition | issue report |
+| artifact | context bundle | decomposition, carrying a size `assessment` | issue report |
 | schema | `lib/schema/context-bundle.schema.json` | `lib/schema/decomposition.schema.json` | `lib/schema/report.schema.json` |
 | validator | `priest-context --validate` | `priest-decompose --check` | `priest-report` (validates as it writes) |
 | provenance | `findings[].provenance`, cross-checked against `sources[].id` | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken and `fog[]` the decisions not yet phrasable | the field each row came from, plus `extracted` beside `seen` per source |
 | sensitivity | `identified` unless every source is local | **inherited** from the bundle, never recomputed | `identified`, with no second value available |
 | scope | one profile per bundle | the bundle's | the run |
-| gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag | none |
+| gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag. Two questions: approve the split, and **choose the run order** | none |
 | position | before the workflow | before the workflow | **after** it |
 | writes a decision row | no | no | no |
-| egress | **NONE** — never committed, never sent | none | `priest-send` only |
+| egress | **NONE** — never committed, never sent. Its PATH is named in the workflow handover, which seeds the run (R52) | none | `priest-send` only |
 
 Two cells are load-bearing rather than descriptive. `ripper`'s gate has no
 exception rule because it has been measured on nothing, and a bad split fails
@@ -69,6 +69,36 @@ exception rule because it has been measured on nothing, and a bad split fails
 unfinished. And `lurker`'s `egress NONE` is the current contract rather than a
 placeholder: [`VISION.md`](VISION.md) V5 will make it an **emissary**, which is a
 change of shape and not a relaxation of this row.
+
+## One reader per question — where discovery lives
+
+The stage/workflow split says what each component *owes*. This says what each one
+is allowed to *read*, which is a different question and was for a long time
+answered twice: `lurker` read the ticket to build a bundle, and the workflow's own
+Phase 1 reconnaissance read the same ticket to build a plan. Two API calls, two
+readings that can disagree, and no record of which one the plan was built on.
+
+The line is drawn by **what the question is about**, not by where the answer
+happens to live:
+
+| the question | who reads it |
+|---|---|
+| what the task **is** — the ticket, the Slack thread, the Notion page, the repo history, what earlier runs parked | **`lurker`** |
+| what the code **is** — the running UI, the baseline screenshot, a library's current API, live DOM and console | **the workflow's own recon** |
+
+The second half needs a checkout, a browser, or an already-chosen approach, and it
+is answered *while planning against a specific codebase*. `lurker` has none of
+those: it runs before a worktree exists, and a screenshot with no branch to compare
+against is a picture rather than context.
+
+**The workflow keeps its full recon when nothing dispatched it.** `/crusher` typed
+directly by a human is a supported path (**AP3**) and has no bundle, so its recon
+reads external sources itself in that case. What a bundle buys is **deference, not
+amputation** — when one is handed over, recon cites it for the task-side reading
+and skips re-reading it, logging which sources it deferred on so a reviewer can see
+which half was skipped and why. A bundle **gap** is not a deferral: `unconfigured`
+/ `unreachable` / `denied` mean the source was never read, and only `empty` is
+evidence, so recon still goes and looks.
 
 ## Why a stage logs nothing to `decisions.jsonl`
 
@@ -122,10 +152,32 @@ as well as run state — the 2i context gaps and the G7 verdict are priest's
 readings, not the plugin's, which is why the emitter adds those rows and the
 adapter does not.
 
-Every stage is **optional and off by default**. `/priest <task>` with no pipeline
-configured behaves exactly as it does today — straight to the adapter. This is
-the same property `CLAUDE.md` protects for priest itself: a thing nobody chose at
-the moment it acted has stopped being optional.
+Every stage **defaults to `on`**, so the line above is what `/priest <task>` does
+out of the box. Each remains a key: `priest-config set lurker off` removes that
+step, and all three `off` is straight to the adapter, which is what the defaults
+used to be.
+
+That is still consistent with the property `CLAUDE.md` protects for priest itself
+— *a thing nobody chose at the moment it acted has stopped being optional* —
+because the choosing did not disappear, it moved. A default a user can read in
+`SETTINGS.md`, see named in the one prompt when it is `ask`, and override with one
+command is a choice they make once. A step with **no key** would be the thing that
+rule forbids, and none of these is that.
+
+What the flip does not license, and this is the half worth guarding: **priest
+still never inserts a stage on its own reading of the task.** The default-on
+change moved *who set the standing instruction* — the shipped configuration rather
+than each user individually — and changed nothing about priest deciding a task
+looks like it would benefit.
+
+**Two consequences, both paid rather than waived.** `ripper` now runs on tasks
+nobody called big, so it sizes the ask first and records the verdict in
+`assessment` — a **pass-through** (one task, the ask restated with criteria) is a
+legitimate answer, and manufacturing a split is the failure mode of a decompositor
+that always splits. And `lurker`'s bundle is now handed to the workflow, which
+makes the run **seeded**: under **R52** priest escalates that run's plan gate
+instead of judging it, so escalation there becomes the common case. Priest gives
+up authority in exchange for the run having read the context.
 
 ## Scenarios — one pipeline, several routes through the adapter
 

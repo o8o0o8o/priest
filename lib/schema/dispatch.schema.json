@@ -49,7 +49,7 @@
     "stages": {
       "type": "object",
       "additionalProperties": false,
-      "description": "One entry per optional stage that ran. ABSENT means the stage was never run, which is the default (all three stages are off unless asked for) and is not the same claim as `skipped`. A stage that ran and produced nothing is recorded, because \"looked and found nothing\" and \"never looked\" are the split flags_raised: null already draws elsewhere in priest.",
+      "description": "One entry per optional stage that ran. ABSENT means the stage was never run, which is NOT the same claim as `skipped`. All three stages default to on, so an absent entry past phase 0c means the stage was turned off, not that it was never offered. A stage that ran and produced nothing is recorded, because \"looked and found nothing\" and \"never looked\" are the split flags_raised: null already draws elsewhere in priest.",
       "properties": {
         "lurker": { "$ref": "#/$defs/stage" },
         "ripper": { "$ref": "#/$defs/stage" },
@@ -78,6 +78,11 @@
         "at": {
           "type": ["string", "null"],
           "description": "UTC, ISO 8601. When the stage was recorded."
+        },
+        "order": {
+          "type": ["array", "null"],
+          "items": { "type": "string", "pattern": "^t[0-9]+$" },
+          "description": "RIPPER ONLY. The execution order a HUMAN chose at the split gate, as task ids. Absent or null means no order was chosen, and the dependency-derived order printed by `priest-decompose --order` stands. It is RECORDED rather than recomputed because it is an answer, not a derivation: the dependency graph fixes only what cannot start before what, and every ordering it leaves free is the human's call — exactly the part a re-derivation on resume would silently overwrite."
         }
       }
     }

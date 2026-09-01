@@ -6,6 +6,122 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-09-01
+
+### Changed
+
+- **All three stages now default to `on`, and the pipeline is what a dispatched
+  run does.** `lurker` → `ripper` → the human split gate → `crusher` per child →
+  `gleaner`. Previously all three defaulted to `off`, so `/priest <task>` went
+  straight to the workflow and every user who wanted context gathering had to ask
+  for it by name, every time.
+
+  The *optional* property this repo protects is preserved rather than waived, and
+  the distinction is worth stating because it is the whole argument: a default a
+  user can read in `SETTINGS.md`, see named in the one prompt when the key is
+  `ask`, and override with one command is a choice they make once. A step with
+  **no key** would be the thing the rule forbids, and none of these is that.
+  `priest-config set lurker off` removes a step; all three `off` is the old
+  behaviour exactly.
+
+  What did **not** change is the half worth guarding: **priest still never inserts
+  a stage on its own reading of the task.** The flip moved *who set the standing
+  instruction* — the shipped configuration rather than each user individually —
+  and changed nothing about priest deciding that a task looks like it would
+  benefit from one.
+
+- **`lurker` is now the only component that reads an external system to learn what
+  the task is.** The line is drawn by what the question is *about*, not by where
+  the answer lives: the ticket, the thread, the page and the repo history are
+  lurker's; the running UI, the baseline screenshot and a library's current API
+  are the workflow's own reconnaissance, because they need a checkout or a browser
+  that lurker does not have and cannot get — it runs before a worktree exists.
+
+  Both used to read the same ticket. That is two API calls, two readings that can
+  disagree, and no record of which one the plan was actually built on.
+
+  The plugin's Phase 1 recon now **defers** to a handed-over bundle for the
+  task-side half and logs which sources it deferred on, so a reviewer can see
+  which half was skipped. A bundle *gap* is not a deferral: `unconfigured` /
+  `unreachable` / `denied` mean the source was never read, and only `empty` is
+  evidence, so recon still goes and looks. **AP3 holds** — `/crusher` typed
+  directly has no bundle and does the whole job. Deference, never amputation.
+
+### Added
+
+- **`ripper` sizes the ask before splitting it.** New optional `assessment` on the
+  decomposition schema: `verdict` (`split-needed` | `already-standard-size`), a
+  required `reason`, and optional `signals[]` carrying the volume evidence —
+  verification boundaries counted, not files or lines.
+
+  This is the price of ripper running by default. A decompositor invoked only on
+  tasks a human already called big can always split; one invoked on everything
+  will manufacture splits, and a **pass-through** — one task, the ask restated
+  with acceptance criteria — had no way to be expressed distinctly from a split
+  that happened to produce one child. Those look identical in `tasks[]` and mean
+  different things.
+
+  `priest-decompose --check` refuses both contradictions (`already-standard-size`
+  with several tasks, `split-needed` with exactly one), refuses a blank reason, and
+  refuses the placeholders that occupy the reason slot without filling it (`TBD`,
+  `too big`, `obvious`, …) — whole-string and case-insensitive, so a real reason
+  that merely *contains* one of those words passes. Same discipline, and the same
+  stated bound, as `fog[].why_unsharp`. The field is optional so decompositions
+  written before it still validate; when it is absent that is reported as a note,
+  because the gate then cannot tell the two cases apart.
+
+  **A pass-through still goes to the human gate.** The gate is not a tax on large
+  tasks that a small one is exempt from — a wrong size reading is exactly as
+  unrecoverable downstream as a wrong split, and for the same reason: nothing
+  after that point is still holding the original ask.
+
+- **The split gate now asks two questions: approve the split, and choose the
+  order.** `bin/priest-decompose --order <file>` prints the dependency-derived
+  order in **waves** — each wave the set of tasks whose dependencies are satisfied
+  by earlier waves, so everything inside one may run in parallel and nothing in it
+  may be reordered ahead of an earlier wave. A cycle is reported as
+  `UNSCHEDULABLE` and exits 2 rather than printing a partial order that reads as
+  complete.
+
+  It is a **default, not the order.** The graph fixes only what *cannot* start
+  before what; every ordering it leaves free is a judgement the graph cannot make
+  — which piece unblocks someone else, which one they want to see land before
+  trusting the rest, which they would drop if the first two go badly.
+
+  The answer is recorded, not recomputed:
+  `priest-dispatch --record <id> --stage ripper=ok:<path> --order t1,t3,t2` writes
+  a new `stages.ripper.order`, validated as a **permutation** of `tasks[]` — an
+  unknown id, an omitted task or a repeat is refused, because an order that is not
+  a permutation starts the wrong set and nothing downstream is still holding the
+  split. `--order` is refused on `lurker` and `gleaner`, which have no such
+  answer. A resume that re-derived the order would replace the human's choice with
+  the default they chose instead of, which is why it is stored.
+
+  The dependency graph remains a **floor** the chosen order cannot dig under: a
+  child whose dependency has not landed does not start, whatever the order says.
+  Neither answer writes a `decisions.jsonl` row — both came from the human
+  directly, so there is no counterfactual to score (**R49**).
+
+- **R52's bundle route is live, and it is paid for.** Phase 1 now names the
+  bundle's path in the handover, which is what lets the workflow defer instead of
+  re-reading. That makes the run **seeded**, and `SKILL.md` §2e now escalates a
+  seeded run's plan gate instead of judging it.
+
+  It is a **precondition, not a clause**: answered from priest's own record
+  (`priest-dispatch --show`), never from anything the run wrote, which is why it
+  does not live in `lib/classify.jq` beside the clauses that read run state. It is
+  **one-way**, like every other rule at that gate — seeding can only turn a
+  judgeable plan into an escalation, never the reverse — so it is safe under
+  miscalibration. With `lurker` on by default this makes escalation the common
+  case there, and that is the right way round: priest gives up authority over the
+  plan in exchange for the run having read the context.
+
+  **R45 is untouched.** Its subject is the findings corpus, not a lurker bundle;
+  `tests/prior-art.test.sh` still holds that reader out of the handover, and the
+  sweep is over `skills/priest/SKILL.md` by substring — so the new prose cannot
+  name the command even to say it stays unwired. It was reworded rather than the
+  guard loosened, and the file says so at the point it declines to name it.
+
 ## [0.31.0] — 2026-09-01
 
 ### Added

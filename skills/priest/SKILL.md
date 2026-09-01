@@ -299,9 +299,10 @@ Include an item **only** if it is unresolved. Resolve each against
 | Deal with the blocked run first? | `priest-pending` reported one | — (state, not a setting) |
 | Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
 | Apply the priest update? | `priest-update --auto` exited 3 (`auto_update` = `ask`) | `priest-config set auto_update background\|never` |
-| Run `lurker`? | `lurker` = `ask` and the user did not say | `priest-config set lurker on\|off` |
+| Run `lurker`? | `lurker` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set lurker on\|off` |
 | Which profile? | `lurker` is running and more than one profile exists | — |
-| Run `ripper`? | `ripper` = `ask` and the user did not say | `priest-config set ripper on\|off` |
+| Run `ripper`? | `ripper` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set ripper on\|off` |
+| Run `gleaner`? | `gleaner` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set gleaner on\|off` |
 | Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
@@ -363,26 +364,48 @@ A run that answered every item in this prompt still stops at every one of these.
 Consolidating the answerable asks is only defensible because the unanswerable ones
 did not move.
 
-## Phase 0c — The optional stages (off by default)
+## Phase 0c — The stages, and the default pipeline
 
-`lurker` and `ripper` are **stages**, not adapters: bounded producers that run to
-completion and hand on an artifact. [`docs/PIPELINE.md`](../../docs/PIPELINE.md)
-carries the contract and the reason it is a different one.
+`lurker`, `ripper` and `gleaner` are **stages**, not adapters: bounded producers
+that run to completion and hand on an artifact.
+[`docs/PIPELINE.md`](../../docs/PIPELINE.md) carries the contract and the reason it
+is a different one.
 
-**Both are off unless the user asks for them.** `/priest <task>` with nothing
-requested goes straight to Phase 1, exactly as before. This is the same property
-`CLAUDE.md` protects for priest itself — a thing nobody chose at the moment it
-acted has stopped being optional, whatever its docs say.
+**All three default to `on`, and that is the shape of a dispatched run:**
 
-Run a stage when the user asks for it by name, when they ask for what it does
-("check Slack first", "this is too big, split it"), or when they said yes to it in
-the Phase 0b prompt. **Never insert one because the task looks like it would
-benefit** — that is still the line, and the prompt does not move it: an item only
-appears there when the key is `ask`, and `off` is the built-in.
+```
+lurker  ──►  ripper  ──►  crusher (×N)  ──►  gleaner
+context      split          the gated          issue
+bundle       + HUMAN GATE   workflow           report
+```
 
-`priest-config set lurker on` makes a stage run every time without being asked,
-which is a standing instruction the user gave once. That is a different thing from
-priest deciding on its own that a task warrants one.
+**This is a default, not a fixed pipeline, and it is a default the user can see
+and change.** `priest-config set lurker off` removes that step permanently; all
+three `off` is straight to Phase 1, which is what the defaults used to be. That
+the setting exists, is documented, and is named in the one prompt when it is `ask`
+is what keeps this consistent with the property `CLAUDE.md` protects — *a thing
+nobody chose at the moment it acted has stopped being optional*. A default a user
+can read and override is a choice they made once; a step with no key would not be.
+
+**What has not moved: priest still never inserts a stage on its own judgement.**
+A stage runs because a key says `on`, because the user asked for it by name or for
+what it does ("check Slack first", "this is too big, split it"), or because they
+said yes in the Phase 0b prompt. **Never because the task looks like it would
+benefit.** The default-on flip changed *who set the standing instruction* — the
+shipped configuration rather than each user, individually, every time — and it
+changed nothing about priest reading a task and deciding a stage is warranted.
+
+**Two consequences of running by default, both paid rather than waived:**
+
+- **Ripper now runs on tasks nobody called big.** So it sizes the ask first and a
+  **pass-through** is a legitimate answer — see its `assessment` verdict below. A
+  manufactured split is the failure mode of a decompositor that always splits.
+- **A handed-over bundle costs priest the plan gate.** Phase 1 hands the bundle to
+  the workflow, which makes the run *seeded*, which under **R52** means priest
+  escalates its plan gate instead of judging it (§2e). Running lurker by default
+  therefore makes escalation the common case at that gate, not the exception. That
+  is the price of the seam, and it is the right way round: priest gives up
+  authority in exchange for the run having read the context.
 
 ### lurker — if context is wanted
 
@@ -418,15 +441,28 @@ Routing happens in order — first pattern to match wins.
 
 **Step 3: Use the context.**
 
-The bundle informs the task description you hand to Phase 1. It does **not**
-go into `priest-send`, is never committed, and its `inferred` findings are not
-passed on as fact.
+The bundle goes to `ripper` as its input, and its **path** is named in the Phase 1
+handover so the workflow's own reconnaissance can read it instead of re-reading
+the same ticket. It does **not** go into `priest-send`, is never committed, and
+its `inferred` findings are not passed on as fact — the workflow is told to carry
+those as assumptions.
 
-**R45 still binds.** Prior art reaches a run through the plugin's own Phase 1 or
-through the user — never through priest's handover. A bundle is context for
-writing the task text, not a payload to inject into the workflow.
+**Handing it over makes the run seeded, and that costs the plan gate.** Under
+**R52**, a plan whose input priest supplied is a plan priest may not judge: §2e
+escalates it. Pay that; do not quietly withhold the bundle to keep the authority,
+which would trade the run's context for priest's own convenience.
 
-### ripper — if the task is too big
+**R45 is untouched, because its subject is different.** What earlier *runs*
+recorded reaches a run through the plugin's own Phase 1 or through the user —
+never through this handover, and `tests/prior-art.test.sh` sweeps this file to
+hold that. A lurker bundle is a different artifact with its own provenance
+discipline; conflating the two would spend R45's guard on something it was not
+built for.
+
+### ripper — sizing the task, and splitting it if it needs it
+
+Ripper runs on **every** dispatched task now, not only on ones already judged too
+big, so its first job is to decide whether this one needs splitting at all.
 
 1. Invoke `skill:ripper` with the task verbatim, and the bundle if there is one,
    writing to `bin/priest-dispatch --path <id> --artifact decomposition`. Before
@@ -434,16 +470,51 @@ writing the task text, not a payload to inject into the workflow.
    — the skill said "your output is a JSON file" and `--check` took whatever you
    handed it, so an interrupted session lost the split entirely.
 2. `bin/priest-decompose --check <decomposition> [--bundle <bundle>]`.
-   Exit 0 means **well-formed, not approved**.
-   Then `bin/priest-dispatch --record <id> --stage ripper=ok:<decomposition>`.
-3. **Present the split to the user and wait.** This gate has no exception rule,
+   Exit 0 means **well-formed, not approved**. It prints the **size verdict**
+   first: `already-standard-size` (a pass-through — one task, the ask restated
+   with criteria) or `split-needed`, each with the reason it rests on. The
+   validator refuses a verdict that contradicts `tasks[]`; whether the reading is
+   *right* is the gate's question.
+3. `bin/priest-decompose --order <decomposition>` for the dependency-derived
+   order, printed in **waves**. Everything in one wave may run in parallel;
+   nothing in it may be reordered ahead of an earlier wave.
+4. **Present the split to the user and wait.** This gate has no exception rule,
    no confidence threshold and no timeout path. It is not a surface class, it is
    not classified, and it never reaches `classify.jq` — priest does not decide it
    at all. A bad split fails green downstream: each child passes its own
    acceptance criteria while the whole is unfinished.
-4. On approval, each child is its own Phase 1 → Phase 2 pass, in dependency
-   order. Children with no unmet dependency may run in parallel; a child whose
-   dependency has not landed does not start.
+
+   Put in front of them: the size verdict and its reason, the task count, each
+   title with its tier and criteria, the waves, what was rejected and why, the
+   coverage claim, and the whole `STILL OPEN AT THIS GATE` block verbatim.
+
+   **A pass-through goes to this gate too.** The gate is not a tax on big tasks
+   that a small one is exempt from — a wrong size reading is exactly as
+   unrecoverable downstream as a wrong split, and for the same reason: nothing
+   after this point is still holding the original ask.
+5. **Ask two questions, not one.** Approving the split is one; **which order to
+   run the children in** is the other, and it is the user's. The waves are a
+   default: the graph fixes only what *cannot* start before what, and everything
+   it leaves free is a judgement the graph cannot make — which piece unblocks
+   someone else, which one they want to see land before trusting the rest, which
+   they would drop if the first two go badly. Offer the derived order as the
+   default and let them reorder within what the dependencies allow.
+6. Record both, together:
+   `bin/priest-dispatch --record <id> --stage ripper=ok:<decomposition> --order t1,t3,t2`.
+   The order must be a permutation of `tasks[]` — an unknown id, an omitted task
+   or a repeat is refused. It is stored rather than recomputed because it is an
+   **answer**: a resume that re-derived it would replace the user's choice with
+   the default they chose instead of. `priest-dispatch --show <id>` reads it back.
+7. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
+   order**. Children that the recorded order places adjacently and that share no
+   unmet dependency may still run in parallel; a child whose dependency has not
+   landed does not start, whatever the order says. The dependency graph is a
+   floor the chosen order cannot dig under.
+
+**This gate writes no `decisions.jsonl` row, and the order does not make it one.**
+Both answers came from the human directly — nothing was decided in their place, so
+there is no counterfactual to score, and a row here would inflate the denominator
+of every agreement rate priest publishes (**R49**).
 
 ### gleaner — if the issues a finished run recorded are wanted
 
@@ -461,8 +532,8 @@ nothing about what any of them said.
 2. Invoke `skill:gleaner` to wrap and send it, if the user wants it sent.
 3. `bin/priest-dispatch --record <id> --stage gleaner=ok:<report>`.
 
-Read the `gleaner` key in Phase 0b like the other two: `off` (default) skips it,
-`ask` puts it in the one prompt, `on` runs it at Phase 3 without asking. Whether
+Read the `gleaner` key in Phase 0b like the other two: `on` (the default) runs it
+at Phase 3 without asking, `ask` puts it in the one prompt, `off` skips it. Whether
 the report is **sent** is the `send` key, not this one.
 
 It writes no `decisions.jsonl` row and nothing may route on it, so it grants no
@@ -476,8 +547,8 @@ changed nothing, and reported success. A key nobody reads is worse than a missin
 one.
 
 Neither `lurker` nor `ripper` writes a `decisions.jsonl` row, and neither does
-this. A stage decides nothing in a
-human's place, and rows that were never decisions would inflate the denominator
+this — the defaults flipping to `on` changed nothing about that. A stage decides
+nothing in a human's place, and rows that were never decisions would inflate the denominator
 of every agreement rate priest publishes — including `ROADMAP` Step 1's exit
 criterion, which would then be met by arithmetic rather than by judgment.
 
@@ -493,30 +564,48 @@ pass hints about what you think the plan should be. The workflow's own Phase 1 i
 the contract — corrupting its input to make your later judging easier defeats the
 point of a second opinion.
 
-**This is where V4 will land, and it is not landed.**
+**Hand over the context bundle when `lurker` produced one.** Name its path in the
+handover so the workflow's own Phase 1 can read it, and say plainly that it is a
+bundle: the workflow's reconnaissance defers to it for the *task-side* reading —
+the ticket, the thread, the page, the history — and still does the *code-side*
+reading itself. That is the seam `skills/lurker/SKILL.md` sets out, and the reason
+`lurker` runs by default at all: without the handover, both components read the
+same ticket, and nothing records which reading the plan was built on.
+
+**This is V4's route, and it costs exactly what R52 says it costs.**
 [`docs/VISION.md`](../../docs/VISION.md) V4 decides that `priest` *should* hand a
-run what earlier runs recorded, and **R52** prices it: a plan whose input `priest`
-seeded is a plan `priest` may not judge — it escalates at 2e instead. That is the
-one-way-tightening shape **R27** and the confidence rule already use, so it is safe
-under miscalibration.
+run what earlier runs recorded; **R52** prices it — **a plan whose input `priest`
+seeded is a plan `priest` may not judge.** It escalates at 2e instead of being
+judged. That is the one-way-tightening shape **R27** and the confidence rule
+already use, so it is safe under miscalibration: seeding can only ever *remove*
+priest's authority over the resulting plan, never add to it.
 
-Three reasons nothing changes here yet:
+So handing over a bundle is not free, and the price is paid in the same breath as
+the benefit: **record that this run was seeded**, and at 2e escalate its plan gate
+rather than judging it. §2e's first question — *is this a plan you may judge at
+all* — now has a second way to answer no.
 
-1. **The delivery route is not built.** Nothing in this protocol reads the findings
-   store, and **R45** — still the enforced behaviour — routes recorded context
-   through the plugin's own Phase 1 or through the human instead. A guard holds
-   that, and it stays passing until the route is chosen deliberately.
-2. **The corpus cannot fill the channel.** `priest-ledger --health` reports how
-   many entries are servable and the answer is a small fraction, because `kind` is
-   unassigned on nearly all of them.
-3. **The prohibition above survives V4 untouched.** V4 is about the *corpus* —
-   what a run recorded, with its provenance. The sentence above is about *your
-   judgment*, and no version of V4 licenses passing your own view of what the plan
-   should be. When V4 lands, this paragraph narrows; it does not go away.
+**Two things this does not license.**
 
-So today: hand over the task text. If you have context worth a run's attention,
-it reaches the run the way **R45** says — through the user, who chooses to include
-it.
+1. **Prior art still travels the R45 route.** What earlier *runs* recorded reaches
+   a run through the plugin's own Phase 1, reading the plugin's own directory, or
+   through the human — never through this handover, and nothing in this protocol
+   reads the findings store. `tests/prior-art.test.sh` holds that as a sweep over
+   this file, so the guard is tripped by *naming* the reader here at all, not only
+   by calling it — which is why this paragraph does not name it. R45's subject is
+   the findings corpus; a lurker bundle is a different artifact with a different
+   provenance discipline, and conflating them would spend R45's guard on something
+   it was not built for.
+2. **Your own judgment never rides along.** Do not pre-plan the task, do not
+   rewrite the description, and do not pass hints about what you think the plan
+   should be. V4 is about the *corpus and the bundle* — claims with provenance,
+   which a reader can check and withdraw. No version of it licenses passing your
+   own view, because that is the thing you would later be judging.
+
+The bundle's `inferred` findings are not fact and do not become fact by being
+handed over; the workflow is told to treat them as assumptions. And the bundle
+does not enter `priest-send`, is never committed, and does not travel further than
+the run it was gathered for.
 
 **One thing you must not silence:** the workflow's own clarifying questions go to
 the **user**, not to you. They are surfaced in this session; let them be answered
@@ -639,8 +728,28 @@ formality — it is the difference between a dispatcher and a pass-through.
 
 | surface | what it means |
 |---|---|
-| `plan-approval` | trips no exception clause. Yours to judge. Continue below. |
+| `plan-approval` | trips no exception clause. Yours to judge — **unless you seeded this run**, below. |
 | `plan-approval-exception` | **escalate.** Do not spawn a judge, do not resume. |
+
+**Before the clauses: did you seed this run's input? (R52.)** If Phase 1 handed
+the workflow a `lurker` bundle, **escalate this gate and do not judge it**, whatever
+`classify.jq` returned. Say why in the escalation — that priest supplied part of
+the input the plan was written from, so its second opinion is not second.
+
+This is a **precondition, not a clause.** It is answered from priest's own record
+of what it handed over — `priest-dispatch --show <id>` names the bundle — and not
+from anything the run wrote, which is why it does not live in `lib/classify.jq`
+with the clauses that read run state. `RULES.md` places it here for that reason.
+
+It is also **one-way**, like every other rule at this gate: seeding can only turn a
+judgeable plan into an escalation. It never turns an escalation into a judgeable
+plan, so nothing about it is unsafe under miscalibration.
+
+**It is not a park.** The plan gate blocks a run and a human can answer it now;
+declining to answer would be `park`, and this is not that (design principle:
+`escalate` ≠ `park`). Log the would-be decision first, exactly as 2f requires — the
+would-be answer is still the label, and a seeded run is precisely the population
+whose agreement rate is worth measuring separately.
 
 The clauses live in the adapter (`lib/classify.jq`), each reading a
 value **the run wrote** — a declared risk disclaimer, a risk score at or over the

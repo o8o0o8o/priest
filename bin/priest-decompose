@@ -23,6 +23,11 @@
 #                 deadlocks the pipeline with no run ever eligible to start.
 #   acceptance    every task has at least one criterion, and none of them is one
 #                 of the unverifiable phrasings that read as criteria and are not.
+#   assessment    ripper's SIZE READING of the ask, and whether tasks[] agrees with
+#                 it. `already-standard-size` with four tasks, or `split-needed`
+#                 with one, is a decomposition contradicting its own verdict —
+#                 and the verdict is what the gate leads with, so a wrong one is
+#                 read as the finding rather than as the error.
 #   fog           an open decision the split could not yet phrase sharply. A THIRD
 #                 place a piece can go, beside tasks[] and rejected[] — and NOT a
 #                 coverage hole, which is what coverage.unaddressed[] is for. An
@@ -36,6 +41,15 @@
 # `--approve`. docs/PIPELINE.md: ripper's output is always a human gate, with no
 # exception rule, because a bad split is unrecoverable downstream and there is no
 # labelled sample that would justify an exception. n=0 is not evidence of safety.
+#
+# --order <file> prints the DEPENDENCY-DERIVED execution order, in waves: each
+# wave is the set of tasks whose dependencies are all satisfied by earlier waves,
+# so everything inside one wave may run in parallel and nothing in it may be
+# reordered ahead of an earlier wave. It is a DEFAULT, not the order: the graph
+# fixes only what cannot start before what, and the human at the gate chooses
+# among everything it leaves free. That choice is recorded with
+# `priest-dispatch --record <id> --stage ripper=ok:<path> --order t1,t3,t2`,
+# never recomputed here — a derivation would overwrite the answer on resume.
 #
 # Exit 0 = the split is well-formed (NOT approved), 2 = malformed, 1 = cannot check.
 
@@ -61,12 +75,13 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-DEC=""; BUNDLE=""
+DEC=""; BUNDLE=""; MODE="check"
 while [ $# -gt 0 ]; do
   case "$1" in
     --check)  DEC="${2:-}"; shift 2 ;;
+    --order)  DEC="${2:-}"; MODE="order"; shift 2 ;;
     --bundle) BUNDLE="${2:-}"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) printf 'priest-decompose: unknown argument %s\n' "$1" >&2; exit 1 ;;
@@ -75,6 +90,51 @@ done
 [ -n "$DEC" ] || usage 1
 [ -f "$DEC" ] || priest_die "no such decomposition: $DEC"
 jq -e . "$DEC" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$DEC"; exit 2; }
+
+# --- the dependency-derived order --------------------------------------------
+# Kahn's algorithm, one wave per round: tasks whose every dependency is already
+# done. A wave is a PARALLEL set, and saying so is the point — presenting a flat
+# numbered list at the gate would invent a sequence the graph never asserted, and
+# the human would then be choosing between an order and a stricter order rather
+# than between the orders actually available.
+#
+# It stops when a round adds nothing, and reports what is left as unschedulable
+# rather than looping or printing a partial order as if it were complete. That
+# is the same cycle the --check path refuses; here it must not be silent either,
+# because the caller of --order is about to hand these ids to a run.
+if [ "$MODE" = "order" ]; then
+  jq -e '.tasks | type == "array" and length > 0' "$DEC" >/dev/null 2>&1 \
+    || { printf 'CANNOT ORDER — tasks[] is missing, empty, or not an array.\n'; exit 2; }
+  waves="$(jq -r '
+    def wave($left; $done):
+      [ $left[] | select(((.depends_on // []) - $done) | length == 0) ];
+    [ .tasks[] ] as $ts
+    | reduce range(0; ($ts | length)) as $_ ({left: $ts, done: [], out: []};
+        (wave(.left; .done)) as $w
+        | if ($w | length) == 0 then .
+          else {left: [ .left[] | . as $t | select(([$w[].id] | index($t.id)) == null) ],
+                done: (.done + [$w[].id]),
+                out:  (.out + [$w])}
+          end)
+    | (.out | to_entries[] | "wave \(.key + 1)\t" + ([.value[] | "\(.id) [\(.tier)] \(.title)"] | join("\n\t"))),
+      (if (.left | length) > 0 then "UNSCHEDULABLE\t" + ([.left[].id] | join(", ")) else empty end)
+    ' "$DEC" 2>&1)"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'CANNOT ORDER — the ordering itself failed to run: %s\n' "$waves"; exit 2
+  fi
+  printf 'DEPENDENCY-DERIVED ORDER — a default, not the order.\n\n'
+  printf '%s\n' "$waves"
+  if printf '%s' "$waves" | grep -q '^UNSCHEDULABLE'; then
+    printf '\nThose tasks are in a dependency cycle: no order starts them. Run --check.\n'
+    exit 2
+  fi
+  printf '\nEverything in one wave may run in parallel and nothing in it may be\n'
+  printf 'reordered ahead of an earlier wave. Every ordering the graph leaves free is\n'
+  printf 'the HUMAN'"'"'s to choose at the gate; record the answer with\n'
+  printf '  priest-dispatch --record <id> --stage ripper=ok:%s --order <ids>\n' "$DEC"
+  exit 0
+fi
 
 fail=0
 bad() { printf '  INVALID %s\n' "$*"; fail=1; }
@@ -86,6 +146,67 @@ for req in schema_version task produced_at sensitivity tasks rejected coverage f
 done
 [ "$(jq -r '.schema_version' "$DEC")" = "1" ] || bad "schema_version must be 1"
 [ "$(jq '.tasks | length' "$DEC")" -gt 0 ] 2>/dev/null || bad "tasks[] is empty — that is not a decomposition"
+
+# --- assessment ---------------------------------------------------------------
+# Ripper's size reading of the ask, and the one check a producer cannot run on
+# itself: does tasks[] AGREE with the verdict it just published? The field is
+# optional only because decompositions predate it — when it is present the gate
+# leads with it, so a verdict contradicting the split is read as the finding
+# rather than as the error.
+#
+# Type-checked before it is traversed, for the reason the fog block below spells
+# out at length: `// {}` fires on null and false, so a STRING survives it and
+# every `.assessment.x` beneath then yields null rather than erroring — which
+# would pass every refusal here and print WELL-FORMED.
+ntasks="$(jq '.tasks | length' "$DEC" 2>/dev/null || echo 0)"
+if jq -e 'has("assessment")' "$DEC" >/dev/null 2>&1; then
+  atype="$(jq -r '.assessment | type' "$DEC" 2>&1)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    bad "the assessment type check itself failed to run ($atype) — treated as a failure"
+    atype="none"
+  elif [ "$atype" != "object" ]; then
+    bad "assessment must be an object, got '$atype' — every check below reads it with '.assessment.x', which yields null for a scalar instead of erroring, so a malformed assessment would pass every refusal"
+    atype="none"
+  fi
+  if [ "$atype" = "object" ]; then
+    verdict="$(jq -r '.assessment.verdict // ""' "$DEC")"
+    areason="$(jq -r '.assessment.reason // ""' "$DEC")"
+    case "$verdict" in
+      split-needed|already-standard-size) : ;;
+      "") bad "assessment names no verdict — one of: split-needed, already-standard-size" ;;
+      *)  bad "assessment verdict '$verdict' is not in the vocabulary: split-needed, already-standard-size" ;;
+    esac
+    # Same content test as why_unsharp, and the same stated bound: it refuses a
+    # NON-reason, not a crafted one. A size verdict with no reason is the exact
+    # thing the gate cannot argue with.
+    if ! printf '%s' "$areason" | jq -Rr '
+        select((gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")) | test("[\\p{L}\\p{N}]"))' \
+        2>/dev/null | grep -q .; then
+      bad "assessment states no reason for its verdict (absent, blank, or punctuation only) — a size claim with no reason is one the human at the gate cannot argue with, and arguing with it is what the gate is for"
+    fi
+    # The same whole-string, case-insensitive denylist the fog block applies to
+    # why_unsharp, and for the same reason: these words occupy the reason slot
+    # without being one. Whole-string on purpose — a real reason that merely
+    # CONTAINS "unclear" is a reason, and refusing it trains padding.
+    aplace="$(printf '%s' "$areason" | jq -Rr '
+      select(test("^\\s*(tbd|to be determined|unclear|unknown|not sure|big|small|too big|large|obvious|n/a|-|\\?)\\s*[.?]?\\s*$"; "i"))' 2>/dev/null)"
+    if [ -n "$aplace" ]; then
+      bad "assessment reason is a placeholder rather than a reason: '$aplace' — it names the absence of a size argument, which is what a verdict with no reason already conveys"
+    fi
+    if [ "$verdict" = "already-standard-size" ] && [ "$ntasks" -gt 1 ]; then
+      bad "assessment says the ask was already standard-size, but tasks[] has $ntasks tasks — a pass-through restates ONE unit of work; a split that produced several is 'split-needed', whatever the verdict says"
+    elif [ "$verdict" = "split-needed" ] && [ "$ntasks" -eq 1 ]; then
+      bad "assessment says the ask needed splitting, but tasks[] has exactly one task — that is a pass-through wearing a split's verdict, and the gate would read it as a split that had been performed"
+    elif [ "$verdict" = "already-standard-size" ]; then
+      ok "assessment: already standard-size, and tasks[] agrees (1 task, the ask restated with criteria)"
+      note "this is a PASS-THROUGH, not a split. The gate is unchanged: a wrong size reading is exactly as unrecoverable downstream as a wrong split, because nothing after this is still holding the original ask"
+    elif [ "$verdict" = "split-needed" ]; then
+      ok "assessment: split needed, and tasks[] agrees ($ntasks tasks)"
+    fi
+  fi
+else
+  note "no assessment recorded — this decomposition predates the field, so the gate cannot tell 'did not need splitting' from 'split into one task'. Not a refusal; the two look identical in tasks[] and only the producer knows which it meant"
+fi
 
 # --- coverage -----------------------------------------------------------------
 claim="$(jq -r '.coverage.claim // ""' "$DEC")"
@@ -310,6 +431,10 @@ fi
 printf '\n'
 if [ "$fail" -eq 0 ]; then
   printf 'WELL-FORMED — %s task(s). THIS IS NOT AN APPROVAL.\n' "$(jq '.tasks|length' "$DEC")"
+  jq -r 'if has("assessment") and (.assessment | type) == "object"
+         then "SIZE VERDICT — \(.assessment.verdict): \(.assessment.reason)"
+              + ((.assessment.signals // []) | map("\n  signal: " + .) | join(""))
+         else empty end' "$DEC" 2>/dev/null
   if [ "$fogn" -gt 0 ] || [ "$unadd" -gt 0 ]; then
     # Printed together, and in this order, so the human at the gate can see an
     # item claimed by two buckets at once. The validator deliberately does not
@@ -321,6 +446,9 @@ if [ "$fail" -eq 0 ]; then
     jq -r '.coverage.unaddressed[]? | "  uncovered  \(.)"' "$DEC"
     printf '\n'
   fi
+  printf 'Run --order on this file for the dependency-derived execution order. It is a\n'
+  printf 'DEFAULT: the graph fixes only what cannot start before what, and every\n'
+  printf 'ordering it leaves free is the human at the gate to choose.\n\n'
   printf 'Every check above is structural. Whether this split is the RIGHT split is a\n'
   printf 'judgement about the original ask, and docs/PIPELINE.md makes that a human\n'
   printf 'gate with no exception rule. There is no --approve flag, on purpose.\n'
