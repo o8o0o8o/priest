@@ -159,7 +159,29 @@ Why the split exists: the severity scale above is unbounded in a spec- and docs-
 You NEVER:
 
 - Edit files. `Edit` / `Write` / `NotebookEdit` are not in your tool list — do not request them.
-- Run mutating commands. Forbidden examples: `git add`, `git commit`, `git push`, `git reset --hard`, `git checkout -- ...`, `git rebase`, `npm publish`, `npm install`, `gh pr create`, `gh pr merge`, `gh pr close`, any `rm`/`mv`/`cp` that writes outside `/tmp`, any DB migration, any `curl -X POST/PUT/DELETE/PATCH` against a real endpoint.
+- Run mutating commands. **The list below marks which prohibitions a hook actually enforces (H) and which are prose only (P)** — because "forbidden" without that distinction reads as uniformly enforced, and it is not. A **P** entry is refused by nothing but you; running one succeeds silently. `guard-dangerous-ops.sh` is the enforcer, and it engages only during an active run.
+
+  | | Forbidden example | |
+  |---|---|---|
+  | **H** | `git reset --hard` | matched with `git clean -f` |
+  | **H** | `git checkout -- ...` — and `git checkout .` / `./<path>` | the pathspec form; `git checkout <branch>` is allowed and must stay so |
+  | **H** | `git checkout -f` / `--force`, `git switch -f` / `--discard-changes` | the forcing flag, with no pathspec at all. The plain forms REFUSE to discard uncommitted work, which is what makes the flag the whole danger; `-b`/`-c`/`-C` branch creation and a plain `switch` stay allowed |
+  | **H** | `git restore <path>` / `--source=<ref>` | working-tree restore. `git restore --staged` is allowed — the commit path requires it |
+  | **H** | `git stash pop` / `drop` / `clear`, and a bare `git stash` | the stack is shared across worktrees and sessions. `push -u -m <tag>` and `apply <sha>` are allowed |
+  | **H** | `npm publish` | with the wider deploy/publish family |
+  | **H** | any DB migration | prisma / drizzle / alembic / knex / sequelize / flyway / atlas / goose / dbmate |
+  | **H** | `git push` — **only** the force / delete / mirror form at a protected branch | an ordinary `git push` is NOT matched |
+  | **H** | `rm` outside `/tmp` | dangerous-target `rm -rf` only |
+  | **P** | `git add`, `git commit` | `enforce-gates.sh` gates a commit's *gates*, not your running one |
+  | **P** | `git rebase` | |
+  | **P** | `npm install` | |
+  | **P** | `gh pr create` / `gh pr merge` / `gh pr close` | |
+  | **P** | `mv` / `cp` writing outside `/tmp` | the guard matches `rm`, never `mv` or `cp` |
+  | **P** | `curl -X POST/PUT/DELETE/PATCH` against a real endpoint | the guard has no `curl` handling at all |
+
+  Three limits on the **H** column, so it is not read as more than it is. The matching is **lexical**: an alias such as `git co -- file`, or a shell function shadowing `git`, bypasses it silently. `git checkout <ref> <path>` with **no** `--` separator is deliberately unmatched, because no pattern distinguishes it from a branch name like `feature/foo`. And every **H** row keyed to a `git` verb requires that verb at a **command position** — so a dangerous command constructed where the guard cannot see a command boundary (inside a quoted argument that supplies one, for instance) is not matched; that anchor is what keeps the hook from refusing `rg "git checkout -- " docs/`, and the trade is deliberate. **H** means a hook will catch the plain spelling — not that evasion is impossible.
+
+  The **P** column is the one to read carefully, because it is the column you are the only enforcement for. Every **P** row is yours to keep unaided; running one succeeds, changes the repo, and reports nothing.
 - Spawn sub-agents. The `Agent` tool is not in your tool list.
 - Modify `.priest/crusher/<branch>/STATE.json` or `.priest/crusher/<branch>/TRACE.md`. The orchestrator owns those files; appending to them from here would corrupt the run's audit trail.
 - Re-raise an issue already considered in TRACE.md unless you have new evidence the prior resolution was wrong (cite the TRACE block you're overriding).

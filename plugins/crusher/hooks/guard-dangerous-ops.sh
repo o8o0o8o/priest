@@ -129,6 +129,162 @@ if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE 'git([[:space:]]+-[^[:space:
     danger="destructive git (reset --hard / clean -f)"
   fi
 fi
+# Working-tree overwrite — `git checkout` with a PATHSPEC, and `git restore` that
+# touches the worktree. These discard uncommitted work silently: no confirmation, no
+# recovery, and nothing in the output says a file was overwritten rather than a
+# branch switched.
+#
+# THE DISCRIMINATOR IS THE PATHSPEC, NOT THE SUBCOMMAND, and that is the whole
+# reason this is safe to guard. `git checkout <branch>` and `git checkout -b <new>`
+# are the most common git operations in a run; blocking them would get the guard
+# disabled within a day. What overwrites files is the `--` separator, or a pathspec
+# that cannot be a branch name.
+#
+# `checkout .` / `checkout ./x` are matched on top of the `--` form because a branch
+# may not be named `.`, so those two spellings are unambiguous. A pathspec with NO
+# separator and NO leading dot (`git checkout HEAD src/`) is deliberately NOT matched:
+# it is indistinguishable from `git checkout feature/foo` by the command text alone,
+# and a rule that catches it also catches every slash-bearing branch name. That gap
+# is recorded rather than closed badly.
+#
+# ALL FOUR BRANCHES BELOW ANCHOR AT A COMMAND POSITION (`$cpos`), unlike the
+# destructive-git block above. That divergence from the immediate neighbour is
+# deliberate: `git checkout -- <file>`, `git restore --staged` and `git stash pop`
+# all appear as LITERAL PROSE in this repo's own documentation — a release reference
+# hands the human `git checkout -- <files>`, and the orchestrator mandates `git
+# restore --staged .priest/crusher/` before every commit. Unanchored, `rg "git
+# checkout -- " docs/` and `echo "run git stash pop"` are both refused, which is
+# read-only investigation this hook is forbidden to police (see the header). The
+# older block matches verbs that barely occur in prose, so it has never paid that
+# cost; these would pay it on the first review pass that greps for the documented
+# command. `$cpos` is not airtight — a `|` inside a quoted pattern can still satisfy
+# the boundary — but it removes the common case rather than none of it.
+# $gpos, NOT $cpos, and the difference is the whole reason this is safe to anchor.
+# `$cpos`'s boundary set is `(^|[;&|`]|$()` plus a wrapper/env-assignment walk, which
+# is enough for the SQL and deploy tiers but leaves four everyday shell idioms
+# unmatched — and an ANCHOR THAT MISSES IS STRICTLY WORSE THAN NO ANCHOR, because the
+# unanchored form caught all four. Measured against base 3a2711a, where the
+# destructive-git block is unanchored: `(git reset --hard)` and `bash -c "git reset
+# --hard"` both BLOCK there, while the same shapes around `checkout --` slipped
+# straight through the first `$cpos` attempt at this. So the trade is not
+# "false positives vs false negatives" — it is a wider boundary, which buys both.
+#
+# Four additions over `$cpos`:
+#   `(` and `{`   — subshell and brace group: `(cd x && git checkout -- f)`.
+#   shell keywords — `if …; then git checkout -- f; fi`; `then`/`else`/`do`/`elif`
+#                    sit where a wrapper would and are not boundary characters.
+#   `bash -c "…"` / `eval` — the same evasion `$rmwrap` already anticipated for `rm`
+#                    (see its comment above); it was never carried over to `$cpos`.
+# A quoted MENTION is still allowed, which is the point: `"` is not a boundary in
+# decoded mode, and `echo`/`rg`/`grep` are not wrappers, so `rg "git checkout -- "`
+# and `echo "run git stash pop"` stay allowed while every form above blocks.
+# A SHELL KEYWORD IS ONLY A BOUNDARY AFTER PUNCTUATION, NEVER AT A LINE START, and
+# that asymmetry is load-bearing rather than fussy. `grep` matches line by line, so
+# `^` is satisfied at the start of EVERY line of a multi-line command — which means
+# treating `then`/`else`/`elif`/`do` as line-start wrappers refuses a heredoc or
+# multi-line string whose prose happens to open a line with one of those words before
+# an example git command. That shape is routine in this repo's own docs. Real shell
+# always punctuates first (`if x; then git …`, `while read f; do git …`, `case $1 in
+# a) git …`), so requiring the punctuation costs the guard nothing and hands back the
+# whole false-positive class.
+if [ "$RRS_CMD_IS_RAW" -eq 1 ]; then gpunct='([;&|`"(){)]|\$\()'; else gpunct='([;&|`(){)]|\$\()'; fi
+gkw='((then|else|elif|do)[[:space:]]+)*'
+# Wrapper walk. Beyond `$cpos`'s list: `timeout`/`nohup`/`setsid` (how an unattended
+# command is actually wrapped — `time` was already here and `timeout` is far more
+# common), a `!` negation, a leading redirection (`>out git …`, `2>/dev/null git …`),
+# and a run of wrapper OPTIONS so `xargs -I{} git …` resolves. Wrapper options that
+# take a separate VALUE (`sudo -u bob git …`) stay unmatched — a pre-existing limit
+# `enforce-gates.sh:73-81` names explicitly, not something this branch introduces.
+gwrap='(((timeout|sudo|command|env|nice|doas|time|nohup|setsid|xargs|npx|exec|builtin)[[:space:]]+([-0-9][^[:space:]]*[[:space:]]+)*)|![[:space:]]*|[0-9]*[<>]&?[^[:space:]]*[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+|(bash|sh|zsh|dash|ksh)[[:space:]]+-[a-z]*c[[:space:]]+["'"'"']?|eval[[:space:]]+["'"'"']?)*'
+gpos="((^[[:space:]]*)|(${gpunct}[[:space:]]*${gkw}))${gwrap}"
+git_pfx="${gpos}git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*"
+wt_checkout="${git_pfx}[[:space:]]+checkout"
+if [ -z "$danger" ] && { \
+     printf '%s' "$lc" | grep -qE "${wt_checkout}([[:space:]]+[^[:space:]]+)*[[:space:]]+--([[:space:]]|$)" \
+  || printf '%s' "$lc" | grep -qE "${wt_checkout}[[:space:]]+\.(/[^[:space:]]*)?([[:space:]]|$)"; }; then
+  danger="git checkout over a pathspec — overwrites working-tree files"
+fi
+# The OTHER working-tree overwrite, and the pathspec discriminator above is blind to
+# it: `-f` / `--force` / `--discard-changes` carries no pathspec at all. `git checkout
+# -f <branch>` and `git switch --discard-changes <branch>` throw away every
+# uncommitted change in the tree, and the plain forms REFUSE to do that — which is
+# precisely why the forcing flag is the entire danger rather than an optimisation.
+#
+# The protocol already forbade this in prose with nothing enforcing it, the same gap
+# the rest of this block closes: `references/phase-1-preamble.md` — "the one thing
+# this exception must never do is destroy user work … do NOT discard them", and "do
+# NOT force the switch" — while `tests/apply-update.test.sh` already greps for
+# `checkout -f` as a destructive pattern. Nothing under `bin/`, `lib/`, `hooks/` or
+# `tests/` runs a force-checkout, so nothing legitimate loses.
+#
+# Bundled short flags (`-qf`) are covered. Branch creation (`-b`, `-c`, `-C`) and a
+# plain `switch`/`checkout <branch>` are NOT, and must stay allowed — the orchestrator
+# runs `git switch -c` at branch setup and both drift hooks tell the user to `git
+# switch <branch>`.
+force_wt="(checkout|switch)([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[a-z]*f[a-z]*|--force|--discard-changes)([[:space:]]|$)"
+if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${git_pfx}[[:space:]]+${force_wt}"; then
+  danger="git checkout/switch --force — discards every uncommitted working-tree change"
+fi
+# `git restore` defaults to --worktree, so it is dangerous UNLESS it is staged-only.
+#
+# THE EXCLUSION IS TWO CONDITIONS, and one is not enough: `--staged` PRESENT and
+# `--worktree` ABSENT. Testing only for `--staged` allows `git restore --staged
+# --worktree <path>`, which restores the index AND the working tree — exactly the
+# class this branch exists to block. Both spellings of each flag are covered (`-S`,
+# `-W`), because a short-flag bypass is the same hole wearing different letters.
+#
+# Staged-only must keep working: SKILL.md's commit path runs `git restore --staged
+# .priest/crusher/` before EVERY commit, so a guard that refused it would refuse the
+# protocol that installs it.
+#
+# ONLY THE LONG `--staged` FORM IS ALLOWED, and `-S` is deliberately not, because
+# this hook matches against `$lc` — the command LOWERCASED at :68. Lowercasing
+# collapses `-S` (--staged, safe) and `-s` (--source, restores the worktree from a
+# ref) into one indistinguishable token that means opposite things. The guard cannot
+# tell them apart, so it fails closed on both. The cost is a false positive on the
+# short staged-only spelling; the mandated command uses `--staged`, which is
+# unambiguous either way, and `--worktree` below is matched long-form for the same
+# reason `-W` alone cannot be trusted.
+#
+# AND THE EXCLUSION'S WALK MUST NOT MATCH A BARE `--`, or the pathspec separator
+# itself counts as a token and a `--staged` sitting AFTER it satisfies the
+# present-test: `git restore -- --staged <path>` then reads as staged-only while
+# restoring the working tree. The walk therefore accepts a flag (dashes THEN a
+# letter) or a bare value token, and a bare `--` is neither — so `--staged -- <path>`
+# (the mandated staged-only form) still matches and `-- --staged <path>` cannot.
+#
+# The value-token alternative is why the walk is not flags-only: `--source HEAD
+# --staged <path>` spells its ref as a SEPARATE token, which is the form git's own
+# documentation uses, and a flags-only walk stopped dead at `HEAD` and refused a
+# staged-only command. Both spellings now allow, and `--source=HEAD` never broke.
+#
+# The `--worktree` veto is token-anchored (`[[:space:]]`, `=`, or end) rather than a
+# bare substring, so a PATHSPEC that merely begins with those letters — `git restore
+# --staged -- --worktree-ish.txt` — is not mistaken for the flag. Same class of bug
+# as the bare `--` above, one field over: presence-anywhere is not presence-as-token.
+if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${git_pfx}[[:space:]]+restore([[:space:]]|$)"; then
+  if printf '%s' "$lc" | grep -qE 'restore([[:space:]]+(--?[a-z][^[:space:]]*|[^-[:space:]][^[:space:]]*))*[[:space:]]+--staged([[:space:]]|$)' \
+     && ! printf '%s' "$lc" | grep -qE 'restore.*(--worktree([[:space:]]|=|$)|[[:space:]]-w([[:space:]]|$))'; then
+    :   # staged-only: the index, not the working tree. Allowed.
+  else
+    danger="git restore over the working tree — discards uncommitted changes"
+  fi
+fi
+# Shared stash — the stack is shared between the main checkout and every linked
+# worktree of a clone, and concurrent sessions push and pop it. So `pop` can apply
+# and DROP an entry belonging to someone else, and `drop`/`clear` destroy entries
+# outright with no recovery.
+#
+# A BARE `git stash` is in the blocked set on purpose: it is an implicit push with no
+# message, so the entry cannot be found by tag afterwards — which is what makes the
+# safe form safe. `push`, `apply`, `list`, `show` and the deprecated `save` are
+# allowed; `push -m <tag>` plus `apply <sha>` is the prescribed way to set work aside
+# on a shared stack, and blocking it would push callers toward the bare commands
+# this branch exists to stop.
+if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${git_pfx}[[:space:]]+stash([[:space:]]|$)" \
+   && ! printf '%s' "$lc" | grep -qE 'stash[[:space:]]+(push|apply|list|show|save)([[:space:]]|$)'; then
+  danger="git stash pop/drop/clear or a bare stash — the stash stack is shared across worktrees and sessions"
+fi
 # SQL DDL / mass delete — require a DB CLIENT at command position AND a destructive
 # SQL verb, so `grep "DELETE FROM …"` / `rg "drop table"` (verb inside a search
 # arg, no DB client at command position) do NOT false-positive.
