@@ -30,6 +30,7 @@ A user meets these strings mid-task, usually while blocked on a decision. They h
 8. **Pointers are asides, never the answer.** "see README → Remote telemetry" may trail a prompt; it may not carry information the user needs in order to decide.
 9. **Never lose a constraint to brevity.** Anything that limits what the user is agreeing to — what leaves their machine, what becomes public, what cannot be undone — stays in the prompt, in plain words. Cutting it is a bug, not a simplification.
 10. **Headers are chips, not sentences.** ≤12 chars, naming the decision: `Telemetry`, `Screenshots`, `Push`.
+11. **The ask is the last thing on screen, and nothing follows it.** Context, then evidence, then the options, then the question — never a sign-off, a recap, or a "this is still waiting on you" underneath. The two surfaces this matters most on are the ones carrying the most context above them: the **plan-approval gate** and the **merge gate**. Two consequences worth spelling out, because both have been got wrong: finish every background pass (a review agent, a verifier) **before** writing the surface, since its completion notice lands underneath and pushes the question off the screen; and if something lands after the question anyway, **re-ask** — one line of what changed plus the same question again, in a new message. Commenting on an open gate is not asking it. A question the user has to scroll back up to find is a question that does not get answered, and the run then looks stalled for a reason nobody can name.
 
 **The test before shipping a prompt:** read it to someone who has never used this plugin. If they ask "what does that mean?" or "what happens if I say yes?", it fails.
 
@@ -557,7 +558,7 @@ Keep the internal vocabulary out of the narration: "how big and risky this looks
 
 **The tables stay structural.** The Acceptance Criteria table, the task breakdown, and the Estimate keep their column names and machine-readable content verbatim — this rule governs the prose around them, never the tables, checklists, headings, or diagrams. Nothing that must be visible per the spine's contract may be dropped for readability; rule 9 applies here exactly as it does to a prompt.
 
-Close with a plain line saying what to type to start, and that they can ask for changes first.
+Close with a plain line saying what to type to start, and that they can ask for changes first. **That line is the last thing in the message** — rule 11 of `user-facing-voice` above, and this is the surface it was written for. The plan is long, so anything printed after the ask is printed where the user has already stopped reading.
 
 
 ## run-label-convention — relocated verbatim from SKILL.md

@@ -719,6 +719,36 @@ things:
 An escalation that requires opening the repo to answer is a bug in the escalation,
 not a hard question.
 
+#### The ask goes last, and nothing goes after it
+
+**Order every escalation so the question is the final thing on screen** — context
+first, then the evidence, then the options, then the question. This applies to
+every human surface `priest` stands at, and the two that matter most are the two
+with the most context in front of them: the **merge gate** and the **plan gate**.
+
+The reason is mechanical rather than aesthetic. The surrounding output — a
+subagent's completion notice, a teammate line, a verdict block — lands *after*
+whatever `priest` wrote, so an ask placed in the middle of a long report is an ask
+the human has to scroll back up to find. A gate nobody can see is a gate nobody
+answers, and the failure mode of an unanswered gate is a run that looks stalled
+for a reason nobody can name.
+
+Three rules that follow from it:
+
+- **Do not append anything after the question.** No sign-off line, no "the gate is
+  still waiting on you", no restatement of a verdict already in the payload. If it
+  was worth saying it belonged above the question; if it was not, it is noise
+  standing between the human and the thing they must answer.
+- **Finish every background pass before you surface the gate.** 2h already says the
+  final review is an input to a landing surface, not something that happens
+  afterwards — this is the presentational half of the same rule. A subagent still in
+  flight when the payload is written will announce itself underneath it and push the
+  ask off the screen. Wait for it, fold its verdict into the payload, then ask.
+- **If something lands after the question anyway, re-surface the ask** — one line of
+  what changed, then the same question again, in a new message. Never a comment
+  *about* the still-open gate; the gate is answered by being asked, not by being
+  mentioned.
+
 ### 2e. The plan gate — the exception rule first, then judge in a separate context
 
 #### First: is this a plan you may judge at all?

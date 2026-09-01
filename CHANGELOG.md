@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.32.1] — 2026-09-01
+
+### Changed
+
+- **The question at a human gate is now the last thing on screen, and nothing may
+  follow it.** The specs said what the merge gate and the plan gate must *contain*
+  — the risk disclaimer, the assumptions ledger, the AC results, the Estimate —
+  and `skills/priest/SKILL.md` 2h already required the final review to run *before*
+  a landing surface is routed rather than after it. Neither said where in the
+  message the ask goes, so a long report could carry it in the middle, and anything
+  arriving afterwards — a review subagent's completion notice, a trailing
+  sign-off line — pushed it off the screen. A question the user has to scroll
+  back up to find is one that does not get answered, and the run then looks stalled
+  for a reason nobody can name.
+
+  Stated once as **rule 11** of `user-facing-voice`
+  (`plugins/crusher/skills/crusher/references/phase-1-preamble.md`): context, then
+  evidence, then the options, then the question — no recap, no verdict restatement,
+  no "this is still waiting on you" underneath. Two consequences are spelled out
+  because both were got wrong in a real run: finish every background pass **before**
+  writing the surface, since its completion notice lands beneath whatever was
+  written; and if something lands after the question anyway, **re-ask** — one line
+  of what changed plus the same question again, in a new message. Commenting on an
+  open gate is not asking it.
+
+  Pointed at from the three places that compose such a message:
+  `plan-approval-presentation` (its closing "what to type" line now ends the
+  message), `references/phase-5-handover.md` step 7b (the merge gate's
+  **Land it** / **Hold** question ends the message), and `skills/priest/SKILL.md`
+  2d, which needs its own copy rather than a pointer — `priest` authors its own
+  escalation payloads and inherits nothing from the plugin's voice rule.
+
+  Presentation only: no new gate, no new yield, no change to
+  `expected_next_action`, and nothing dropped for brevity (rule 9 still governs
+  every constraint the user is agreeing to).
+
 ## [0.32.0] — 2026-09-01
 
 ### Changed
