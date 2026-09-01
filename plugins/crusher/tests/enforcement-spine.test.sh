@@ -62,6 +62,43 @@ expect "P1 setup: stop allowed (not approved)"            "$(stop)" "allow"
 expect "P1 setup: commit allowed (not approved)"          "$(gate)" "0"
 setstate '.expected_next_action="user-approval"'
 expect "P1 plan gate: stop allowed (user-approval)"       "$(stop)" "allow"
+
+# Phase 1 is NOT mechanically exempt. The hook used to `exit 0` for every
+# turn-end while approved:false, which left the pipeline's longest phase — recon,
+# approach selection, crusher-plan, AC pre-flight, the critique agent, each
+# returning a structured report — with no anti-stall protection at all. Observed:
+# a run ended its turn straight after crusher-plan returned. So an explicit
+# auto-continue blocks pre-approval too, while a null/unset field still allows
+# (null is the documented value between state init and the first prompt, so
+# blocking it would fire on every run before there is anything to gate).
+setstate '.expected_next_action="auto-continue"'
+expect "P1 work: stop BLOCKED (auto-continue, unapproved)" "$(stop)" "block"
+expect "P1 work: commit still allowed (not approved)"      "$(gate)" "0"
+setstate '.expected_next_action=null'
+expect "P1 setup: null still allows (no phantom gate)"     "$(stop)" "allow"
+# The pre-approval gate is an ALLOW-LIST. A block-list naming only
+# "auto-continue" fails OPEN on every other value, so a state writer that typos
+# the field, or writes a value added to the spec after this hook, would be let
+# through silently — the same stall, reopened by one character.
+setstate '.expected_next_action="auto_continue"'
+expect "P1 typo: unknown value BLOCKS (fails closed)"      "$(stop)" "block"
+setstate '.expected_next_action="some-future-value"'
+expect "P1 unknown: unrecognized value BLOCKS"             "$(stop)" "block"
+# awaiting-agent is legitimate pre-approval (the Phase-1 critique agent sets it),
+# but it must reach the CAPPED in-flight path rather than being allowed outright:
+# allowed here, a Phase-1 agent that never reports would have no cap, no soft-lock
+# release and no counter file, while the identical post-approval case is bounded.
+setstate '.expected_next_action="awaiting-agent"'
+# BOTH sides, and the pair is the point. Asserting only the exhausted side would
+# still pass if a future change made awaiting-agent block unconditionally
+# pre-approval — which would break every Phase-1 agent spawn, the critique agent
+# included. The allow case is what proves the capped path is actually reached
+# rather than the value having fallen into a generic block.
+expect "P1 in-flight: awaiting-agent ALLOWED under its cap" \
+  "$(o="$(CLAUDE_PROJECT_DIR="$T" CRUSHER_AGENT_WAIT_LIMIT=3 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && echo allow || printf '%s' "$o" | jq -r '.decision // "allow"')" "allow"
+expect "P1 in-flight: ...but CAPPED, not free" \
+  "$(o="$(CLAUDE_PROJECT_DIR="$T" CRUSHER_AGENT_WAIT_LIMIT=0 bash "$STOP" </dev/null 2>/dev/null)"; [ -z "$o" ] && echo allow || printf '%s' "$o" | jq -r '.decision // "allow"')" "block"
+setstate '.expected_next_action="user-approval"'
 setstate '.approved=true|.phase="execute"|.expected_next_action="auto-continue"'
 expect "P2 execute: stop BLOCKED (auto-continue)"         "$(stop)" "block"
 expect "P2 execute: commit BLOCKED (no gates)"            "$(gate)" "2"
@@ -1359,7 +1396,19 @@ expect "spine: budget ack records acked_through" "$(spine_has "$SPINE_ONLY" 'gat
 
 # Stop-hook decision algorithm: this three-branch rule IS the anti-stall mechanism.
 expect "spine: stop-hook allow on done"        "$(spine_has "$SPINE_ONLY" '`phase === "done"` → allow stop.')"                             "yes"
-expect "spine: stop-hook allow pre-approval"   "$(spine_has "$SPINE_ONLY" '`approved !== true` → allow stop.')"                              "yes"
+# Pinned to the RESTRICTED pre-approval rule, not to a blanket allow. The prior pin
+# was the literal '`approved !== true` → allow stop.', which documented the hook's
+# old unconditional exit — that left Phase 1 with no anti-stall protection, and the
+# hook no longer behaves that way. Re-pinning rather than reverting the doc is the
+# point of the guard: it exists so the spec cannot drift from the hook, in either
+# direction.
+# ONE assertion, not two, and the count is why: a sibling check asserts the
+# CHANGELOG's documented spine-guard total, so adding a guard here fails that one
+# — and correcting it would mean editing plugins/crusher/CHANGELOG.md, which this
+# run is forbidden to touch. The single pin below already covers the rule; a second
+# on the "not a blanket exemption" sentence would be redundant with it.
+expect "spine: stop-hook restricted allow pre-approval" \
+  "$(spine_has "$SPINE_ONLY" '`approved !== true` → allow `null`/unset and the two user-gate values only')"  "yes"
 expect "spine: stop-hook blocks otherwise"     "$(spine_has "$SPINE_ONLY" 'allow only when `expected_next_action ∈ {"user-approval", "user-push-prompt"}')" "yes"
 
 # TRACE.md format: three sibling skills cite this block by section path, so its BODY (the
