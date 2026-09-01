@@ -6,6 +6,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`/priest` now says out loud which way it stopped.** It stops in two quite
+  different ways — finished, and waiting on you — and until now said so only in
+  text, so a run that had landed and a run blocked on an answer looked identical
+  to someone who had walked away from the terminal.
+
+  Three call sites in `skills/priest/SKILL.md`, two sounds. Phase 3, once the
+  report and the open decisions are printed: **`Hero.aiff`**. The Phase 0b prompt
+  and every hand-back — an escalation, a park, a spent cap, a drifted contract:
+  **`Submarine.aiff`**. The finished sound fires **once per dispatch, never once
+  per child**, so a task `ripper` split three ways ends with one `Hero.aiff`
+  rather than three.
+
+  The guard lives in **`bin/priest-sound`** rather than being copied into each
+  site, for a reason that is checkable rather than tidy: `tests/settings-drift.test.sh`
+  extracts call sites from `bin/` and `lib/` only, so a key read solely by
+  `SKILL.md` lands in its *registered with no literal reader* branch — a note, not
+  a failure — and the setting would have been bound to its doc row and nothing
+  else. One command makes the three-way agreement real and gives the guard a
+  single definition.
+
+  It **exits 0 and prints nothing** whenever the sound cannot be played: no
+  player, a player that fails, a missing file. A notification that can fail the
+  run it announces is worse than no notification. A usage error is the deliberate
+  exception and exits **2** — that is a typo in the caller, not a condition of the
+  host, and swallowing it would make a broken instruction undetectable. Playback
+  is backgrounded and detached, so a synchronous player cannot stall the terminal
+  and one with no audio device behind it cannot hang it.
+
+  **`notify_sound`** (`off,on`, default `on`) is the switch, and `docs/SETTINGS.md`
+  states the thing a user would otherwise discover by ear: a Claude Code **Stop
+  hook fires on the same turn end** and priest can neither see nor suppress it, so
+  **both sounds play**.
+
+  This is **output from a run a human started, not a trigger** — priest still
+  ships no hook, no cron and no launch agent, and `tests/no-silent-invocation.test.sh`
+  stays green. It also cannot reach anyone about a run that is *already* blocked
+  and unattended, so it **narrows the open question at `GOALS.md` §6 without
+  closing it**, and that section is deliberately left as it was.
+
+  **Guard:** `tests/sound.test.sh` (new, **26 assertions**). The probe player
+  records the file path it is handed rather than the fact of being called, which
+  is what makes the state→sound mapping testable at all: an earlier version
+  recorded only "called", and swapping the two case arms so `done` played
+  Submarine passed every assertion. Gate B found that by mutation. The suite now
+  pins three environment-failure shapes separately (absent player, player exiting
+  non-zero, missing file), asserts the mapping in **both** directions so a swap
+  fails loudly, counts the call sites exactly, checks each insertion is in **its
+  own section** rather than merely present somewhere in the file, and times a
+  five-second sleeping player to catch a reintroduced blocking call.
+
 ## [0.35.0] — 2026-09-01
 
 ### Added
