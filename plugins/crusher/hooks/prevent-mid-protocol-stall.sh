@@ -332,7 +332,7 @@ fi
 # budget non-advisory is the pair: this release makes surfacing possible, and
 # enforce-gates.sh refuses the commit until the user's ack is recorded. Neither half
 # is sufficient alone, and this one does not pretend to be.
-if command -v lb_cap_for_tier >/dev/null 2>&1 && command -v lb_effective_budget >/dev/null 2>&1; then
+if command -v lb_cap_for_effort >/dev/null 2>&1 && command -v lb_effective_budget >/dev/null 2>&1; then
   lb_tier="$(jq -r '.effort.tier // ""' "$state" 2>/dev/null || echo "")"
   lb_has_tier="$(jq -r 'if (.effort? // null) == null then "no" else (if (.effort.tier? // null) == null then "no" else "yes" end) end' "$state" 2>/dev/null || echo "no")"
   # BOTH counters default to 0, matching enforce-gates.sh's `// 0` reads EXACTLY.
@@ -353,7 +353,14 @@ if command -v lb_cap_for_tier >/dev/null 2>&1 && command -v lb_effective_budget 
   # disagreement in a second place. Anything unsane: stay silent and let the normal
   # block/allow logic below decide — fail-open, per this hook's contract.
   if [ "$lb_has_tier" = "yes" ] && lb_is_number "$lb_fix" && lb_is_number "$lb_review" && lb_is_number "$lb_acked"; then
-    lb_cap="$(lb_cap_for_tier "$lb_tier")"
+    # Interpolated on max(difficulty, risk) when both are readable, else the tier
+    # table — lb_cap_for_effort. `// ""` so absence reaches the fallback rather than
+    # arriving as a 0. This hook and enforce-gates.sh must agree on the cap or a run
+    # is refused a landing with no released turn-end, so both call the same entry
+    # point with the same two reads.
+    lb_difficulty="$(jq -r '.effort.difficulty // ""' "$state" 2>/dev/null || echo "")"
+    lb_risk="$(jq -r '.effort.risk // ""' "$state" 2>/dev/null || echo "")"
+    lb_cap="$(lb_cap_for_effort "$lb_tier" "$lb_difficulty" "$lb_risk")"
     lb_budget="$(lb_effective_budget "$lb_cap" "$lb_acked")"
     lb_count="$lb_fix"
     [ "$lb_review" -gt "$lb_count" ] && lb_count="$lb_review"

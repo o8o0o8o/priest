@@ -118,7 +118,10 @@ than a limitation.
 ## Retrospective — the run has to explain its own loop
 
 Numbered from R41 to leave R29–R40 for [`USE-CASES.md`](USE-CASES.md), whose
-draft claims them; only R33 and R34 have landed so far. Full argument in
+draft claims them; only R33 and R34 have landed so far. That block is now
+**exhausted**, so `USE-CASES.md` §10's three rules are numbered **R56–R57** and **R59** in this
+doc's own sequence and live there rather than here — the definition they rest on is
+there. `RULES.md` still owns everything else from R41 up, R58 included. Full argument in
 [`RETROSPECTIVE.md`](RETROSPECTIVE.md).
 
 | # | Rule | Checked |
@@ -540,6 +543,7 @@ live, because it forbids something rather than enabling it.
 | **R53** | **A scenario is named by the human at intake, never inferred from the task.** `priest` does not decide that a task "looks like" a docs task or a review task. | live (V3) | `SKILL.md` Phase 0b / Phase 1 — unenforced; no code reads a scenario today, which is the strongest current form of the rule |
 | **R54** | **A component that writes to a system it read owes a gate.** A stage has no gates because it produces a document; a write to somebody else's system is irreversible in the way the merge gate is, so it is not a stage. | `decided, unbuilt` (V5) | `PIPELINE.md`; its stage table declares `lurker`'s `egress` as NONE today |
 | **R55** | **The third mode is licensed per class from measured agreement, and never from a detector.** An intervention is recorded as a decision or it does not happen. | `decided, unbuilt` (V1) | `priest-shadow --stats` is the licence reading; `GOALS.md` §C L9 is the limit it buys |
+| **R58** | **A child's approved `acceptance[]` is the run's Acceptance Criteria, verbatim.** A run may ADD criteria and may never drop or weaken one; a criterion it believes wrong is an escalation, not an edit. | live | `skills/priest/SKILL.md` step 7 of the split gate; `tests/ripper.test.sh` holds the transfer clause. **R56**/**R57** (the size doctrine those criteria are sized by) and **R59** (the dependency-shape rule) live in [`USE-CASES.md`](USE-CASES.md) §10 |
 
 ### R52 keeps R45's argument by pricing it, not by dropping it
 

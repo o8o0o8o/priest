@@ -119,8 +119,68 @@ judgement about the ask, which is the human's.
 three files with one clear criterion is a better child than three tasks sharing a
 criterion between them.
 
-**3. Size each child.** `light` / `standard` — the workflow's own vocabulary, so a
-child hands over without translation. If you reach for `heavy`, split again.
+**3. Size each child, on the axis the rule is stated on.** Give every child a
+`difficulty` and a `risk` on the plugin's own 0–8 scale, and a `tier` that is the
+**bucket of the larger of the two** (`0-2 light, 3-5 standard, 6-8 heavy`) — the
+workflow's own vocabulary, so a child hands over without translation. The tier is
+a *bucketing*, never an independent judgement, and `priest-decompose` refuses one
+that disagrees with its own `max(D,R)`.
+
+**One standard-size unit is defined, and it is not a matter of taste** —
+[`USE-CASES.md`](../../docs/USE-CASES.md) §10.1, **R56**:
+
+| | one standard-size unit |
+|---|---|
+| independent verification boundaries | exactly **1** |
+| acceptance criteria | **1–4**, all checking that **same** boundary |
+| `max(difficulty, risk)` | **3–5** |
+
+`max(D,R) ≥ 6` is a **split failure**, not a size — split again, or say in
+`rejected[]` why it cannot be split. `max(D,R) ≤ 2` with a single criterion is a
+**pass-through or a merge**, never a child of a split: `priest-decompose` notes it
+rather than refusing it, because whether a tiny child earns its own verification
+boundary is a judgement about the ask and therefore the human's.
+
+**And a child must be able to fail.** **R57**: never produce a child that cannot be
+independently verified, and never move a *behavioural* criterion onto a child whose
+work is not behavioural. A child whose only criterion a comment, a rename or a doc
+line would satisfy — when the parent's criterion was behavioural — is not a task. It
+is half of one, it will verify itself green having changed nothing, and its work
+belongs to the sibling that owns the boundary. This is the concrete shape of "a bad
+split fails green", and it is the one thing in §10 no command can check for you.
+
+**3b. Check the SHAPE of the graph, not just each child.** A dependency edge is the
+split conceding it did not fully separate the work. Measure it in **waves against
+tasks** — `bin/priest-decompose --order` derives the waves, and a wave is a parallel
+set:
+
+- **Fully serial** (wave count == task count, width 1) is **refused** — **R59**,
+  [`USE-CASES.md`](../../docs/USE-CASES.md) §10.4. Every child gated on the previous
+  one is zero parallelism: the ask was *sequenced*, not split.
+- **Hub-and-spoke is fine at any edge count.** Four tasks in two waves has *three*
+  edges and is an excellent split; the two-task chain has *one* edge and bought
+  nothing. Edge count is not the signal and must not be treated as one.
+
+**Never omit an edge to pass this check.** `depends_on` is load-bearing — a child
+whose dependency has not landed does not start, whatever order the human chose — so
+the graph is the floor under that choice. The rule refuses the *shape*, never the
+disclosure, and hiding an edge to get a greener gate starts a child on an unbuilt
+foundation with nothing downstream able to notice.
+
+**The exception is size, and it is computed rather than asserted.** A serial chain
+stands only if merging it back into one task would itself breach the standard-size
+band. State that in `assessment.serial_justification`:
+
+```json
+"serial_justification": {
+  "merged_max_dr": 7,          // must be >= 6: a split failure AS ONE TASK (R56)
+  "reason": "one task would touch the limiter, the middleware chain and the admin path, with three unrelated criteria"
+}
+```
+
+`merged_max_dr` below 6 is refused — that says the merged task is inside the band, so
+it should have been one task. The field is refused as **surplus** on a non-serial
+graph too, so a justification cannot outlive the shape it was written for.
 
 **4. Check coverage against the original ask, deliberately.** Walk the ask
 clause by clause and find the task that covers each. Anything left over goes in
@@ -331,8 +391,10 @@ splitting* from *split into one task*, and those mean different things.
 {
   "id": "t1",  // id format: t + digits (t1, t2, ..., t99)
   "title": "...",  // one-liner task name
-  "tier": "light | standard",  // never heavy
-  "acceptance": [ "criterion 1", "criterion 2", ... ],  // at least one, must be objective
+  "tier": "light | standard",  // never heavy; must AGREE with the max(D,R) bucket below
+  "difficulty": 4,  // 0-8, the plugin's own scale
+  "risk": 2,        // 0-8, the plugin's own scale
+  "acceptance": [ "criterion 1", ... ],  // 1-4, objective, all checking the SAME boundary
   "depends_on": [ "t1", "t3" ],  // ids of tasks this cannot start until
   "context_refs": [ "f1", "f5" ]  // optional: bundle finding ids this task relies on
 }
@@ -457,7 +519,17 @@ bin/priest-decompose --check decomposition.json [--bundle context.json]
 - Exit 1 = cannot check (e.g., file not found)
 
 Common refusals:
-- "`heavy` is a SPLIT FAILURE" → split that task further
+- "max(difficulty,risk) >= 6 is a SPLIT FAILURE" → split that task further
+- "difficulty/risk absent or out of range" → both are required integers 0-8
+- "tier disagrees with max(difficulty,risk)" → the tier is a bucketing of that axis
+  (`0-2 light, 3-5 standard, 6-8 heavy`), not a separate judgement — fix whichever is wrong
+- "more than four acceptance criteria" → that is more than one verification boundary; split
+- "fully serial: N tasks in N waves, width 1" → merge the chain, or state
+  `assessment.serial_justification` — never delete a `depends_on` edge to clear it
+- "serial_justification says the merged task would be max(D,R)=N, which is INSIDE the
+  standard-size band" → it should have been one task; merge it
+- "serial_justification is present, but the graph is not fully serial" → remove the
+  stale justification
 - "`complete` with unaddressed" → change claim to `partial` or cover those items
 - "no acceptance criteria" → add at least one objective criterion per task
 - "dependency cycle" → reorder or remove edges

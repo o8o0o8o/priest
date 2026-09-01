@@ -16,9 +16,19 @@
 #   coverage      `unaddressed` non-empty REQUIRES claim=partial. A split that
 #                 lists what it missed and calls itself complete is the exact
 #                 failure above, self-reported and then overridden.
-#   tier          `heavy` is a SPLIT FAILURE, not a size. The point of ripping is
-#                 standard-size children; a heavy child means the split did not
-#                 happen, and it is reported rather than passed on.
+#   size          R56 / USE-CASES.md §10.1, stated on max(difficulty, risk) rather
+#                 than on `tier`, because the tier IS a lossy bucketing of that
+#                 axis. `max(D,R) >= 6` is a SPLIT FAILURE, not a size — the point
+#                 of ripping is standard-size children, and an oversize child means
+#                 the split did not happen. A tier that disagrees with its own
+#                 max(D,R) bucket is refused too: nothing downstream re-derives it,
+#                 so a wrong tier hands the plugin a budget the size reading does
+#                 not support. `max(D,R) <= 2` with one criterion is NOTED, not
+#                 refused — whether a tiny child earns its own verification
+#                 boundary is a judgement about the ask, which is the human's.
+#                 More than four criteria on one task is refused as the signature
+#                 of more than one boundary (§10.1's criteria band); the count is a
+#                 PROXY for the boundary count, which this command cannot see.
 #   dependencies  a cycle, or an edge to a task that does not exist. A cycle
 #                 deadlocks the pipeline with no run ever eligible to start.
 #   acceptance    every task has at least one criterion, and none of them is one
@@ -224,16 +234,79 @@ else
   bad "coverage.claim must be complete|partial, got '${claim:-<absent>}'"
 fi
 
-# --- tier ---------------------------------------------------------------------
-# Not a preference. `heavy` reaching the adapter means the child gets the heaviest
-# loop budget AND trips the plan-gate exception clause (R27), so a failed split
-# converts directly into escalations the human then answers one by one — the work
-# ripping was supposed to remove.
-heavy="$(jq -r '[.tasks[] | select(.tier == "heavy") | .id] | join(", ")' "$DEC")"
-if [ -n "$heavy" ]; then
-  bad "tier=heavy on: $heavy — heavy is a SPLIT FAILURE, not a size. Split further or say why it cannot be split, in rejected[]"
+# --- size ---------------------------------------------------------------------
+# The two fields the size rule is stated on must be PRESENT and in range before any
+# check can read them. Checked explicitly rather than left to the schema file, which
+# this command does not load: jq's `[null, null] | max` is null, and `null >= 6` is
+# false, so an absent pair would sail through the oversize check reporting nothing.
+# A size gate that silently does nothing on a malformed task is the failure mode the
+# whole stage exists to prevent.
+baddr="$(jq -r '
+  [ .tasks[] | select((.difficulty | type) != "number" or (.risk | type) != "number"
+      or (.difficulty | floor) != .difficulty or (.risk | floor) != .risk
+      or .difficulty < 0 or .difficulty > 8 or .risk < 0 or .risk > 8)
+    | "\(.id) (difficulty=\(.difficulty | tojson), risk=\(.risk | tojson))" ] | join(", ")' "$DEC" 2>/dev/null)"
+if [ -n "$baddr" ]; then
+  bad "difficulty/risk absent or out of range on: $baddr — both are REQUIRED integers 0-8 (R56). The size rule is stated on max(difficulty, risk), and a threshold cannot be checked against a field that is not there"
 else
-  ok "no heavy children ($(jq -r '[.tasks[].tier] | group_by(.) | map("\(length)×\(.[0])") | join(", ")' "$DEC"))"
+  ok "every task carries difficulty and risk as integers 0-8"
+
+  # R56 / USE-CASES.md §10.1. Stated on max(difficulty, risk) rather than on `tier`,
+  # because the tier IS a lossy bucketing of that axis (the plugin derives it as
+  # 0-2 light, 3-5 standard, 6-8 heavy). A rule on the finer axis catches every case
+  # the tier rule caught plus the ones the bucketing hid.
+  #
+  # Not a preference. A too-big child reaching the plugin gets the heaviest loop
+  # budget AND trips the plan-gate exception clause (R27), so a failed split converts
+  # directly into escalations the human then answers one by one — the work ripping was
+  # supposed to remove.
+  oversize="$(jq -r '[.tasks[] | select(([.difficulty, .risk] | max) >= 6)
+    | "\(.id) (max(D,R)=\([.difficulty, .risk] | max))"] | join(", ")' "$DEC")"
+  if [ -n "$oversize" ]; then
+    bad "max(difficulty,risk) >= 6 on: $oversize — that is a SPLIT FAILURE, not a size (R56). Split further or say why it cannot be split, in rejected[]"
+  else
+    ok "no oversize children (max(D,R) per task: $(jq -r '[.tasks[] | "\(.id)=\([.difficulty, .risk] | max)"] | join(" ")' "$DEC"))"
+  fi
+
+  # The tier must AGREE with the axis it is derived from. A task claiming `light`
+  # while carrying max(D,R)=5 hands the plugin a budget the size reading does not
+  # support, and nothing downstream re-derives it.
+  mismatch="$(jq -r '
+    def bucket: if . <= 2 then "light" elif . <= 5 then "standard" else "heavy" end;
+    [ .tasks[] | ([.difficulty, .risk] | max) as $m
+      | select(.tier != ($m | bucket))
+      | "\(.id): tier=\(.tier) but max(D,R)=\($m) buckets to \($m | bucket)" ] | join("; ")' "$DEC")"
+  if [ -n "$mismatch" ]; then
+    bad "tier disagrees with max(difficulty,risk): $mismatch — the tier is a bucketing of that axis, not an independent judgement"
+  else
+    ok "every task's tier agrees with its own max(difficulty,risk) bucket"
+  fi
+
+  # A child at max(D,R) <= 2 is a pass-through or a merge, never a child of a split
+  # (R56). Reported rather than refused: whether the remainder justifies a tiny child
+  # is a judgement about the ask, which is the human's at the gate.
+  if [ "${verdict:-}" = "split-needed" ]; then
+    undersize="$(jq -r '[.tasks[] | select((([.difficulty, .risk] | max) <= 2) and ((.acceptance // []) | length == 1))
+      | "\(.id) (max(D,R)=\([.difficulty, .risk] | max), 1 criterion)"] | join(", ")' "$DEC")"
+    if [ -n "$undersize" ]; then
+      note "undersize children: $undersize — at max(D,R) <= 2 with a single criterion a child is a pass-through or belongs merged into its sibling (R56). Not refused: whether it earns its own verification boundary is the gate's judgement"
+    else
+      ok "no child is below the standard-size floor"
+    fi
+  fi
+fi
+
+# R57 / §10.2, criteria-count half of §10.1. More than four criteria on one task
+# is the signature of more than one verification boundary — the count is a PROXY for
+# the boundary count, which is the thing that actually matters and which this command
+# cannot see. Refused because the whole basis of the split is "what can be checked on
+# its own", and a task carrying five unrelated checks is not one of those.
+manyac="$(jq -r '[.tasks[] | select(((.acceptance // []) | length) > 4)
+  | "\(.id) (\((.acceptance // []) | length) criteria)"] | join(", ")' "$DEC")"
+if [ -n "$manyac" ]; then
+  bad "more than four acceptance criteria on: $manyac — a standard-size unit carries 1-4 criteria checking ONE boundary (§10.1). Five unrelated checks means five boundaries; split, or record in rejected[] why they cannot be separated"
+else
+  ok "every task carries 1-4 criteria, consistent with a single verification boundary"
 fi
 
 # --- acceptance ---------------------------------------------------------------
@@ -293,6 +366,112 @@ elif [ -n "$cyc" ]; then
   bad "dependency cycle among: $cyc — no task in it is ever eligible to start"
 else
   ok "dependency graph is acyclic and fully resolved"
+
+  # --- shape: a serial chain is not a split (R59 / USE-CASES.md §10.4) --------
+  # Measured in WAVES AGAINST TASKS, never in edge count, and the distinction is
+  # the whole rule. Kahn's waves are parallel sets, so wave count == task count
+  # means width 1 throughout: every child gated on the previous one, zero
+  # parallelism, a work plan for one task wearing a split's verdict. Edge count
+  # cannot substitute — a 4-task hub-and-spoke has THREE edges and 2 waves (an
+  # excellent split), while the 2-task chain has ONE edge and 2 waves (bought
+  # nothing). A rule keyed to "has dependencies" would refuse the good shape.
+  #
+  # AND IT PUNISHES THE SHAPE, NEVER THE DISCLOSURE. `depends_on` is load-bearing:
+  # a child whose dependency has not landed does not start, whatever order the
+  # human chose, so the graph is the floor under that choice. Were a declared edge
+  # itself penalised, omitting one would be the cheapest way to pass this gate —
+  # and the omission is silent, so the run then starts a child on an unbuilt
+  # foundation with nothing downstream the wiser. Only width 1 is refused.
+  #
+  # A SECOND DERIVATION of --order's Kahn recursion, and that is a real cost rather
+  # than a tidy one: --order prints the waves the human chooses an order within, this
+  # counts them to refuse, and if the two ever disagree the gate would enforce a
+  # shape different from the one on screen. They are not shared — one builds the wave
+  # LIST for printing, this one only the COUNT — so the property is held by a test
+  # instead of by construction: `tests/ripper.test.sh` asserts the two agree on the
+  # same fixture, in both the serial and the hub shape. Change either recursion and
+  # that test is what tells you the other did not follow.
+  #
+  # Reached only on an acyclic graph — a cycle has already been refused above, and
+  # Kahn's cannot count waves for a graph it cannot schedule.
+  nwaves="$(jq -r '
+    def wave($left; $done):
+      [ $left[] | select(((.depends_on // []) - $done) | length == 0) ];
+    [ .tasks[] ] as $ts
+    | reduce range(0; ($ts | length)) as $_ ({left: $ts, done: [], n: 0};
+        (wave(.left; .done)) as $w
+        | if ($w | length) == 0 then .
+          else {left: [ .left[] | . as $t | select(([$w[].id] | index($t.id)) == null) ],
+                done: (.done + [$w[].id]),
+                n:    (.n + 1)}
+          end)
+    | .n' "$DEC" 2>&1)"
+  nw_rc=$?
+  if [ "$nw_rc" -ne 0 ] || ! printf '%s' "$nwaves" | grep -qE '^[0-9]+$'; then
+    bad "the wave count itself failed to run ($nwaves) — treated as a failure, never as 'a healthy shape'"
+  else
+    # Printed always, asserted never (R7/R8). The width is what a human at the gate
+    # is actually choosing an order within.
+    ok "dependency shape: $ntasks task(s) in $nwaves wave(s)"
+    sj_present="$(jq -r 'if (.assessment.serial_justification? // null) == null then "no" else "yes" end' "$DEC" 2>/dev/null || echo "no")"
+    if [ "$ntasks" -ge 2 ] && [ "$nwaves" -eq "$ntasks" ]; then
+      # The exception is SIZE, and it is computed rather than asserted: the chain
+      # stands only if merging it back would itself be a split failure (R56).
+      if [ "$sj_present" != "yes" ]; then
+        bad "fully serial: $ntasks tasks in $nwaves waves, width 1 — that is SEQUENCED, not split (R59). Merge the chain, or state assessment.serial_justification {merged_max_dr, reason} showing the merged task would breach the standard-size band"
+      else
+        # TYPE-checked in jq, not pattern-matched in shell, and for the same reason
+        # the difficulty/risk gate above is: `jq -r` renders the string "7" as 7, so
+        # a shell regex on the rendered value accepts a value the schema calls an
+        # integer and rejects. The two size gates must agree about what a number is.
+        mdr="$(jq -r 'if (.assessment.serial_justification.merged_max_dr | type) != "number"
+                      then "NaN"
+                      else (.assessment.serial_justification.merged_max_dr
+                            | if (floor != .) then "NaN" else tostring end) end' "$DEC" 2>/dev/null)"
+        if ! printf '%s' "$mdr" | grep -qE '^[0-8]$'; then
+          bad "serial_justification.merged_max_dr is not an integer 0-8 (got: ${mdr:-<absent>}) — the one checkable half of R59 cannot be checked"
+        else
+          # THE REASON IS VALIDATED BEFORE ANYTHING IS DECLARED SOUND, so no `ok`
+          # asserting R59 is satisfied can print above an `INVALID` refusing the very
+          # same field. That pairing is a defect this suite already tests for on
+          # fog[] ("a refusal must not be followed by a reassuring count of the same
+          # field") — the two lines are about one field, and a reader scanning for
+          # the verdict takes the reassuring one.
+          #
+          # Same content and placeholder discipline as assessment.reason: a number
+          # with no argument is a size claim nobody can dispute at the gate.
+          sj_ok=yes
+          sjr="$(jq -r '.assessment.serial_justification.reason // ""' "$DEC" 2>/dev/null)"
+          if ! printf '%s' "$sjr" | jq -Rr '
+              select((gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")) | test("[\\p{L}\\p{N}]"))' \
+              2>/dev/null | grep -q .; then
+            bad "serial_justification states no reason (absent, blank, or punctuation only) — a merged-size number with no argument is exactly the unarguable size claim R59 exists to prevent"
+            sj_ok=no
+          fi
+          # The same whole-string denylist assessment.reason and why_unsharp are held
+          # to, and whole-string for the same reason: a real argument that merely
+          # CONTAINS "too big" is an argument, and refusing it trains padding.
+          sjplace="$(printf '%s' "$sjr" | jq -Rr '
+            select(test("^\\s*(tbd|to be determined|unclear|unknown|not sure|big|small|too big|large|obvious|n/a|-|\\?)\\s*[.?]?\\s*$"; "i"))' 2>/dev/null)"
+          if [ -n "$sjplace" ]; then
+            bad "serial_justification reason is a placeholder rather than a reason: '$sjplace' — it names the absence of a size argument, which is what a bare number already conveys"
+            sj_ok=no
+          fi
+          if [ "$mdr" -lt 6 ]; then
+            bad "serial_justification says the merged task would be max(D,R)=$mdr, which is INSIDE the standard-size band — so it should have been one task (R56). A serial chain is only justified when merging it back would itself be a split failure (>= 6)"
+          elif [ "$sj_ok" = "yes" ]; then
+            ok "fully serial, but merging the chain would be max(D,R)=$mdr — a split failure as one task, so the chain is forced (R59)"
+            note "the number is ripper's reading, not a measurement — whether the merged task really would be that size is the human's judgement at the gate, exactly as the verdict itself is"
+          fi
+        fi
+      fi
+    elif [ "$sj_present" = "yes" ]; then
+      # Refused in the other direction too, for the reason the ratchet in
+      # tests/plugin-knowledge.test.sh is two-directional: a justification for a
+      # shape the graph does not have is a stale claim that reads as a live one.
+      bad "assessment.serial_justification is present, but the graph is $ntasks tasks in $nwaves waves — not fully serial, so there is nothing to justify. Remove it rather than leaving a justification for a shape this split does not have"
+    fi
+  fi
 fi
 
 

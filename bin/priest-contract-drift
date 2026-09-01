@@ -331,7 +331,15 @@ check_doc 'self_inflicted' "$SCHEMA" "gate_b.passes[].self_inflicted documented"
 check_doc 'expected_next_action' "$SKILL" "expected_next_action documented"
 check_doc 'define-requirements' "$SKILL" "define-requirements history marker (CONTRACT §3.1)"
 check_doc 'define-disclaimer' "$PREAMBLE" "define-disclaimer history marker (CONTRACT §3.1)"
-check_doc 'lb_cap_for_tier' "$LB" "lb_cap_for_tier still the cap authority"
+# The fix-loop cap's entry point, which is `lb_cap_for_effort` and no longer
+# `lb_cap_for_tier`: the cap is interpolated on max(effort.difficulty, effort.risk)
+# when the run records a readable pair, because the tier is a lossy bucketing of
+# that axis. `lb_cap_for_tier` survives as the FALLBACK and is pinned separately —
+# pinning only it would have gone on passing while the authority moved, which is the
+# exact rot this command exists to catch.
+check_doc 'lb_cap_for_effort' "$LB" "lb_cap_for_effort is the cap authority"
+check_doc 'lb_cap_for_tier' "$LB" "lb_cap_for_tier survives as its fallback (legacy runs, direct /crusher)"
+check_doc 'lb_gate_b_cap' "$LB" "lb_gate_b_cap still separate (tier-stepped, NOT interpolated)"
 
 # The INCONCLUSIVE hard stop. These two assertions exist because their absence
 # hid a dead detector: classify.jq originally read checks[].result ==

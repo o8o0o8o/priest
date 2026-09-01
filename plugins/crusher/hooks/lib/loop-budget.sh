@@ -44,6 +44,103 @@ lb_cap_for_tier() {
   esac
 }
 
+# lb_cap_for_dr <difficulty> <risk> -> cap on stdout, interpolated on max(D,R)
+#   The tier is a LOSSY BUCKETING of max(difficulty, risk) — `hooks/estimate.sh`
+#   derives it as `0-2 light, 3-5 standard, 6-8 heavy` — so nine levels of size
+#   information arrive per run and the three-step table throws seven of them away.
+#   This reads between the steps:
+#
+#     max(D,R)   0  1  2  3  4  5  6  7  8
+#     cap        2  2  2  3  4  4  5  6  6
+#
+#   It AGREES with lb_cap_for_tier at every bucket centre (light 2 / standard 4 /
+#   heavy 6), so this is interpolation and not recalibration: it introduces no new
+#   fitted constant, which matters because `estimate.sh` records its sample as n=4
+#   with zero light-tier runs. Two values move, both DOWNWARD and both deliberately:
+#   max(D,R)=3 goes 4->3 and max(D,R)=6 goes 6->5. A run at the bottom of the
+#   standard band no longer gets the same budget as one at the top, which is the
+#   entire point — the ack ritual arrives one round sooner on the easiest standard
+#   runs and one round sooner on the easiest heavy ones.
+#
+#   NOT applied to lb_gate_b_cap, on purpose. See that function: its `light = 1` is
+#   an argued decision with a measurement behind it, not a point on a curve, and
+#   interpolating it would replace a reason with arithmetic.
+#
+#   Fails to the STANDARD cap on any input this cannot read, matching
+#   lb_cap_for_tier's own default — a caller that must distinguish "unreadable" from
+#   "absent effort object" has to probe for absence itself, exactly as before.
+lb_cap_for_dr() {
+  local d r m
+  lb_is_number "${1:-}" || { printf '4'; return 0; }
+  lb_is_number "${2:-}" || { printf '4'; return 0; }
+  d="$(lb_strip_zeros "$1")"
+  r="$(lb_strip_zeros "$2")"
+  [ "$d" -gt 8 ] && { printf '4'; return 0; }
+  [ "$r" -gt 8 ] && { printf '4'; return 0; }
+  m="$d"
+  [ "$r" -gt "$m" ] && m="$r"
+  case "$m" in
+    0|1|2) printf '2' ;;
+    3)     printf '3' ;;
+    4|5)   printf '4' ;;
+    6)     printf '5' ;;
+    7|8)   printf '6' ;;
+    *)     printf '4' ;;
+  esac
+}
+
+# lb_cap_for_effort <tier> <difficulty> <risk> -> cap on stdout
+#   The call site's entry point. Prefers the interpolated cap when the run records a
+#   readable difficulty/risk pair, and falls back to the tier table when it does not.
+#
+#   THE FALLBACK IS LOAD-BEARING, not defensive padding. Three populations depend on
+#   it: runs that started before `effort.difficulty`/`effort.risk` were populated,
+#   runs still carrying the state SKELETON's `0`/`0` (see below), and — the one that
+#   must never regress — a `/crusher` invoked DIRECTLY by a human with no dispatcher
+#   in the loop, which is required to get every phase (AP3). A cap that needed a
+#   dispatched run's fields would make the plugin depend on being dispatched, which
+#   is forbidden.
+#
+#   A `0`/`0` PAIR IS TREATED AS NOT RECORDED, and this is the load-bearing case
+#   rather than a corner one. `skills/crusher/SKILL.md`'s state skeleton initializes
+#   `effort.difficulty` and `effort.risk` to literal `0`, so a run that has a tier
+#   but has not yet had its D/R rubric applied carries `0`/`0` — indistinguishable
+#   from a genuine reading of zero. Interpolating it would return the LIGHT cap of 2
+#   for a run whose tier says `standard`, silently cutting its fix-loop budget from
+#   4 to 2 and springing the ack ritual two rounds early on a run that never asked
+#   for a finer reading. Deferring to the tier costs nothing in the other direction:
+#   a task genuinely at max(D,R)=0 buckets to `light`, and `lb_cap_for_tier light`
+#   is 2 — the same answer interpolation would have given.
+#
+#   RANGE IS CHECKED HERE, not left to lb_cap_for_dr. That helper answers with the
+#   STANDARD cap for a value it cannot read, which is right for a standalone helper
+#   holding no tier — and wrong for this composition, which holds one. Delegating an
+#   out-of-range value would discard a perfectly readable tier and move the budget in
+#   BOTH directions: `heavy 9 0` would tighten 6 -> 4, and `light 9 0` would LOOSEN
+#   2 -> 4, granting two extra fix rounds on the tier whose whole purpose is being
+#   the fast path. `lb_is_number` does not close this: it bounds the character class
+#   and the 18-digit magnitude, so `9` passes it and only a 20-digit value falls
+#   through to the fallback. The plausible input was the broken one. This also keeps
+#   the rule identical to `hooks/estimate.sh`, which range-checks before choosing its
+#   base (`[ "$dr_max" -gt 8 ] && dr_max=""`) — the two halves of one effort reading
+#   must not disagree about what "unreadable" means.
+lb_cap_for_effort() {
+  local d r
+  if lb_is_number "${2:-}" && lb_is_number "${3:-}"; then
+    d="$(lb_strip_zeros "$2")"
+    r="$(lb_strip_zeros "$3")"
+    if [ "$d" -gt 8 ] || [ "$r" -gt 8 ]; then
+      lb_cap_for_tier "${1:-}"
+    elif [ "$d" = "0" ] && [ "$r" = "0" ]; then
+      lb_cap_for_tier "${1:-}"
+    else
+      lb_cap_for_dr "$d" "$r"
+    fi
+  else
+    lb_cap_for_tier "${1:-}"
+  fi
+}
+
 # lb_is_number <value> -> return 0 when the value is a bare non-negative integer
 #   that bash can actually compare.
 #   Load-bearing in a fail-CLOSED caller. `[ "abc" -gt 6 ]` does not evaluate false

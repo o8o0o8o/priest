@@ -1,4 +1,4 @@
 {"schema_version":1,"task":"add rate limiting to the public API","produced_at":"2026-08-28T00:00:00Z","sensitivity":"local-only","context_bundle":null,"profile":null,
- "tasks":[{"id":"t1","title":"token bucket","tier":"light","acceptance":["unit tests in tests/bucket.test.sh pass"],"depends_on":[]}],
+ "tasks":[{"id":"t1","title":"token bucket","tier":"light","difficulty":1,"risk":0,"acceptance":["unit tests in tests/bucket.test.sh pass"],"depends_on":[]}],
  "rejected":[],"coverage":{"claim":"complete","unaddressed":[]},
  "fog":[{"id":"g1","area":"per-tenant vs global limits","why_unsharp":"TBD"}]}
