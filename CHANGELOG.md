@@ -6,6 +6,131 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.34.0] — 2026-09-01
+
+### Added
+
+- **`docs/USE-CASES.md` §10 — what one standard-size unit is (`R56`/`R57`).**
+  `standard-size` was a closed-vocabulary verdict with no definition: an enum value
+  in `decomposition.schema.json`, a validated contradiction in `priest-decompose`, a
+  `FLOW.md` branch and the first line of `ripper`'s own description — and nothing
+  said what size it was. Ripper carried the unit of measure ("count verification
+  boundaries, never files or line estimates") and no quantity, so a size reading
+  could be unargued but never *wrong*.
+
+  **R56** — one unit is exactly **1** independent verification boundary, **1–4**
+  criteria on that same boundary, `max(difficulty, risk)` **3–5**. Stated on
+  `max(D,R)` rather than on `tier` because the tier is a **lossy bucketing** of
+  that axis — the plugin derives it as `0-2 light, 3-5 standard, 6-8 heavy` — so
+  the rule catches every case the old `tier=heavy` check caught plus the ones the
+  bucketing hid. `>= 6` is a split failure; `<= 2` with one criterion is a
+  pass-through or a merge, and that one is **noted rather than refused**, because
+  whether a tiny child earns its own boundary is a judgement about the ask.
+
+  **R57** — a split may never produce a child that cannot be independently
+  verified, and may never move a **behavioural** criterion onto a child whose work
+  is not behavioural. That child verifies itself green having changed nothing,
+  which is the concrete shape of "a bad split fails green" and the failure that
+  prompted all of this.
+
+- **`R59` — a serial chain is not a split.** A decomposition of two or more tasks
+  whose **wave count equals its task count** is refused: width 1 throughout means
+  the ask was *sequenced*, not split.
+
+  Measured in **waves against tasks** and never in edge count, and the distinction
+  is the whole rule. A 4-task hub-and-spoke carries **three** edges in 2 waves (an
+  excellent split); a 2-task chain carries **one** edge in 2 waves and bought
+  nothing. A rule keyed to *has dependencies* would refuse the better shape, so the
+  test battery pins the inversion: the accepted shape must hold more edges than the
+  refused one.
+
+  **It punishes the shape and never the disclosure.** `depends_on` is the floor
+  under the human's chosen run order — a child whose dependency has not landed does
+  not start, whatever order was recorded — so a rule penalising a *declared* edge
+  would make omitting one the cheapest way to pass, and the omission is silent. The
+  exception is size and it is **computed rather than asserted**:
+  `assessment.serial_justification.merged_max_dr` must be `>= 6` (a split failure
+  as one task, by R56), and is refused as **surplus** on a non-serial graph so a
+  justification cannot outlive the shape it was written for.
+
+- **`R59`'s wave count is bound to `--order`'s.** The two are separate recursions —
+  one builds the wave list a human reads at the gate, the other counts waves to
+  refuse — so a test asserts they agree across four shapes. Proven non-vacuous by
+  mutation: collapsing `--order`'s wave list alone is invisible to every other
+  assertion in the suite and fails only here.
+
+- **`R58` — a child's approved `acceptance[]` is the run's Acceptance Criteria,
+  verbatim.** `priest-decompose` validates those criteria hard and the human
+  approves *those words* at the split gate; the handover then said only **when**
+  each child runs and never under what contract, so the run authored its own AC at
+  Phase 1 and Gate A/Gate B verified against **those**. The criteria the gate
+  approved never reached a verifier, and the blocklist that would have refused a
+  hollow one was spent upstream and discarded. Observed failure: a child committing
+  a comment and passing every gate green.
+
+  A run may **ADD** criteria — recon legitimately finds what the split could not
+  see — and may never **drop or weaken** one; a criterion it believes wrong is an
+  escalation, not an edit. The plugin's half is written for supplied criteria
+  generally, so a human typing `/crusher` with criteria of their own gets the same
+  rule (**AP3**).
+
+- **`docs/PITFALLS.md` — `grep -q` under `pipefail` turns a match into a failure.**
+  Cost a false test failure here. `grep -q` exits on first match and closes the
+  pipe; a still-writing producer takes `SIGPIPE` and exits 141, which `pipefail`
+  then reports as the pipeline's status. The entry's first draft named "capture to
+  a variable first" as the fix and **its own reproducer refuted it** — capture only
+  moves the producer to `printf`, which still loses the race past ~24 KB. Ships
+  with the safe idioms instead, plus a note on checking what `grep` actually
+  resolves to, since a shell-function wrapper made an earlier version of the entry
+  name a program that never ran.
+
+### Changed
+
+- **BREAKING — `tasks[]` now requires `difficulty` and `risk`** (integers 0–8, the
+  plugin's own scale). The size rule is stated on `max(difficulty, risk)` and a
+  threshold cannot be checked against a field that is not there; `priest-decompose`
+  refuses an absent or out-of-range pair explicitly rather than leaving it to the
+  schema file it does not load — jq's `[null, null] | max` is `null` and
+  `null >= 6` is false, so an absent pair would otherwise sail through the oversize
+  check reporting nothing wrong. Any decomposition file written before this release
+  is invalid; there is no shipped corpus to migrate.
+
+- **The fix-loop cap and the estimate bases interpolate on `max(D,R)`** —
+  `2 2 2 3 4 4 5 6 6` across 0–8 — instead of stepping three times.
+  `lb_cap_for_effort` is the new cap authority; `lb_cap_for_tier` survives as its
+  fallback for a legacy run and for a `/crusher` invoked with no dispatcher.
+
+  **This adds no fitted constant**, which is why it is the change and more tiers is
+  not: it agrees with the tier table at every bucket centre, while `estimate.sh`
+  records its own sample as **n=4 with zero light-tier runs** and both light
+  constants extrapolated by two rules that disagree (0.56 for tokens, 0.34 for
+  minutes). Five tiers would have needed five base pairs from those same four runs
+  and multiplied §5.5's cohort cells by 1.67, dividing per-cohort *n* by the same
+  factor. Two values move, both downward: `max(D,R)=3` goes 4→3 and `=6` goes 6→5.
+
+  **`lb_gate_b_cap` is deliberately NOT interpolated.** Its `light = 1` is an
+  argued decision with a measurement behind it — "Gate B's first pass found in one
+  pass what six Phase-4 rounds had missed" — not a point on a curve, and a test
+  fails if anyone routes it through the D/R axis.
+
+  Two pairs defer to the tier rather than interpolating, both found by review:
+  **`0`/`0`**, because the state skeleton initialises `effort.difficulty` and
+  `effort.risk` to literal `0` and interpolating that would cut a `standard` run's
+  budget 4→2; and **out-of-range**, because `lb_is_number` accepts `9` and
+  delegating it would have tightened `heavy` 6→4 and *loosened* `light` 2→4 —
+  granting two extra fix rounds on the tier whose purpose is being the fast path.
+
+- **`plugins/crusher/VENDORED`'s `tree_sha` is re-recorded** (`f172fc1b…` →
+  `9e3da9c9…`), because the fork was edited. `priest-contract-drift --repin`
+  refuses this deliberately: an edited vendored tree is a **field** drift, not a
+  stale pin, and routing it away from `--repin` is what stops a local fork
+  describing itself as verified against bytes nobody re-read.
+
+- **`tests/pipeline.test.sh`'s "well-formed split" fixture was itself the serial
+  chain** and started failing the moment R59 landed. It is now hub-shaped — the
+  clearest evidence the rule bites on something real rather than on a case
+  constructed for it.
+
 ## [0.33.0] — 2026-09-01
 
 ### Added
