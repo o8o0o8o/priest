@@ -186,5 +186,86 @@ check "uninstall leaves foreign files" "$(cat "$BIN/priest-label.bak")" "#!/bin/
 echo keep me"
 check "uninstall leaves the checkout intact" "$([ -f "$REPO/bin/priest-shadow" ] && echo yes)" "yes"
 
+# --- the plugin install: link it, never leave a stale copy -----------------
+# The regression: Claude Code installs a `directory`-source marketplace by
+# COPYING the tree into its plugins dir and re-copies only on an explicit
+# update. plugin.json's version keys that path, so a plugin whose version does
+# not move is never refreshed AND never gets a new directory — the copy ages
+# silently while every run executes it. Measured on this repo: eight days and
+# ~40 files behind, three files missing outright.
+#
+# Every case below builds its own CLAUDE_CONFIG_DIR under $TMP and passes it
+# per-invocation, so the assertions above keep the environment they were
+# written for and the developer's real ~/.claude/plugins is never touched.
+# `plugin_fixture <dir> <registered-src|"">` writes the two registration files
+# Claude Code keeps; an empty second argument registers the marketplace as a
+# github source, which is the "not ours" case.
+plugin_fixture() {
+  local cfg="$1" src="$2" installpath="$3"
+  mkdir -p "$cfg/plugins"
+  if [ -n "$src" ]; then
+    cat > "$cfg/plugins/known_marketplaces.json" <<JSON
+{ "crusher-plugin": { "source": { "source": "directory", "path": "$src" } } }
+JSON
+  else
+    cat > "$cfg/plugins/known_marketplaces.json" <<JSON
+{ "crusher-plugin": { "source": { "source": "github", "repo": "someone/elsewhere" } } }
+JSON
+  fi
+  cat > "$cfg/plugins/installed_plugins.json" <<JSON
+{ "version": 2, "plugins": { "crusher@crusher-plugin": [ { "scope": "user", "installPath": "$installpath", "version": "0.41.0" } ] } }
+JSON
+}
+
+# 1. a stale COPY the registration claims -> becomes a link, copy preserved
+PC="$TMP/pc-stale"; PCC="$PC/plugins/cache/crusher-plugin/crusher/0.41.0"
+mkdir -p "$(dirname "$PCC")"
+cp -R "$REPO/plugins/crusher" "$PCC"
+printf 'stale\n' > "$PCC/STALE-PROOF.txt"
+plugin_fixture "$PC" "$REPO/plugins/crusher" "$PCC"
+env CLAUDE_CONFIG_DIR="$PC" PRIEST_SKILL_DIR="$TMP/skills-pc1" bash "$REPO/install.sh" --prefix "$TMP/bin-pc1" >/dev/null 2>&1
+check "plugin cache: stale copy relinked to the checkout" \
+  "$(readlink "$PCC")" "$REPO/plugins/crusher"
+# The copy is MOVED, never deleted — the one property that makes a wrong
+# relink recoverable. Assert the bytes survived, not merely that a path exists.
+check "plugin cache: displaced copy preserved" \
+  "$(cat "$PCC".bak-*/STALE-PROOF.txt 2>/dev/null)" "stale"
+
+# 2. a real directory the registration does NOT claim -> untouched, no link
+PF="$TMP/pc-foreign"; PFC="$PF/plugins/cache/crusher-plugin/crusher/0.41.0"
+mkdir -p "$(dirname "$PFC")"
+cp -R "$REPO/plugins/crusher" "$PFC"
+printf 'foreign\n' > "$PFC/OWNER.txt"
+# Registered as a github source: it carries the marker the locator searches on,
+# so it IS enumerated — the case would be vacuous if the locator skipped it.
+plugin_fixture "$PF" "" "$PFC"
+env CLAUDE_CONFIG_DIR="$PF" PRIEST_SKILL_DIR="$TMP/skills-pc2" bash "$REPO/install.sh" --prefix "$TMP/bin-pc2" >/dev/null 2>&1
+check "plugin cache: foreign install left untouched" \
+  "$([ -L "$PFC" ] && echo relinked || cat "$PFC/OWNER.txt")" "foreign"
+check "plugin cache: no backup taken of a foreign install" \
+  "$(ls -d "$PFC".bak-* 2>/dev/null | wc -l | tr -d ' ')" "0"
+
+# 3. no plugin installed at all -> nothing created, still exits 0
+PN="$TMP/pc-absent"; mkdir -p "$PN/plugins"
+env CLAUDE_CONFIG_DIR="$PN" PRIEST_SKILL_DIR="$TMP/skills-pc3" bash "$REPO/install.sh" --prefix "$TMP/bin-pc3" >/dev/null 2>&1
+rc=$?
+check "plugin cache: absent install is a clean no-op" \
+  "$rc:$(find "$PN/plugins" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')" "0:0"
+
+# 4. already a symlink, pointing somewhere else -> target NOT rewritten
+# A link is somebody's deliberate act and its target may be a checkout this
+# installer knows nothing about. Distinct from the directory case: `mv` on a
+# symlink moves the link, not what it points at, so without its own branch this
+# would displace someone's link and silently repoint it.
+PS="$TMP/pc-otherlink"; PSC="$PS/plugins/cache/crusher-plugin/crusher/0.41.0"
+OTHER="$TMP/pc-otherlink-target"
+mkdir -p "$(dirname "$PSC")"
+cp -R "$REPO/plugins/crusher" "$OTHER"
+ln -s "$OTHER" "$PSC"
+plugin_fixture "$PS" "$REPO/plugins/crusher" "$PSC"
+env CLAUDE_CONFIG_DIR="$PS" PRIEST_SKILL_DIR="$TMP/skills-pc4" bash "$REPO/install.sh" --prefix "$TMP/bin-pc4" >/dev/null 2>&1
+check "plugin cache: foreign symlink target preserved" \
+  "$(readlink "$PSC")" "$OTHER"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

@@ -71,6 +71,10 @@ which refuses to tag a tree whose suite fails.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
 
+That last rule now covers the plugin too: **`install.sh` links the plugin install to `plugins/crusher` in this checkout** instead of leaving the copy Claude Code made. It has to, because the copy is the one thing here that goes stale *invisibly* — a `directory`-source marketplace is installed by copying the tree, re-copied only on an explicit update, and keyed by the version in `plugin.json`. A plugin whose version does not move is therefore never refreshed and never gets a new directory either, so the copy ages while every run executes it. Measured on this repo: eight days and around forty files behind, with three files absent from the install outright.
+
+It repairs an existing install and never creates one. A path that is already the right link is left alone; a path that is a link somewhere else is left alone; a directory your own marketplace registration does not attribute to this checkout is left alone. Only a directory that registration *does* claim is replaced, and even then nothing is deleted — the copy is moved to `<path>.bak-<timestamp>` and the undo command is printed. A symlink runs nothing and schedules nothing, which is why this is admissible where a background refresh would not be.
+
 **Settings need no setting up.** Every knob resolves a working default with nothing
 configured; `priest-config show` lists them all and says where each value came from,
 and `docs/SETTINGS.md` is the reference. The two telemetry credentials are the

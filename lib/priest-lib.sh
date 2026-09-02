@@ -989,6 +989,99 @@ priest_plugin_is_vendored() {
   [ "$top_abs" = "$repo_abs" ]
 }
 
+# Is this installed-plugin path a COPY of the plugin vendored in THIS checkout?
+#
+# The question install.sh has to answer before it may touch a directory under
+# the user's plugins tree, and the whole reason it is answered from the user's
+# own registration rather than from the bytes on disk.
+#
+# WHY NOT DIFF THE TREES, which is the obvious implementation: a STALE copy
+# differs from the source — that is the entire defect being repaired — so a
+# predicate requiring the two to match would never fire on the one case it
+# exists to catch, and would false-positive on any unrelated plugin that
+# happened to be similar. The registration is a different kind of evidence: it
+# is the user's recorded statement that this install came from this directory.
+#
+# The two files are Claude Code's, not ours, so this reads them and never
+# writes them:
+#
+#   known_marketplaces.json   <marketplace> -> .source.source == "directory"
+#                             and .source.path == the directory it was installed
+#                             FROM. A marketplace installed from github carries
+#                             source "github" and can never satisfy this, which
+#                             is exactly the "leave it alone" case.
+#   installed_plugins.json    .plugins["<plugin>@<marketplace>"][].installPath
+#                             == the directory it was installed TO.
+#
+# So a path is ours iff some marketplace is a `directory` source resolving to
+# `<this repo>/plugins/<something>` AND some plugin installed from that
+# marketplace records this path as its installPath.
+#
+# FAIL CLOSED, every time. A missing file, an unreadable file, malformed JSON,
+# an absent key, a non-directory source, a path that will not resolve — every
+# one of them answers "not ours". The asymmetry is deliberate: a false negative
+# leaves a stale copy in place and the user reruns the installer, while a false
+# positive moves a directory that belongs to somebody else.
+priest_plugin_install_is_ours() {
+  local path="${1:-}" pdir kmf ipf path_abs repo_abs mp src_path installed
+  [ -n "$path" ] || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+
+  pdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"
+  kmf="$pdir/known_marketplaces.json"
+  ipf="$pdir/installed_plugins.json"
+  [ -r "$kmf" ] && [ -r "$ipf" ] || return 1
+
+  # Compare RESOLVED paths on both sides. The registration records whatever the
+  # user typed, which may reach this checkout through a symlink or a `..`, and a
+  # string compare would then answer no about a directory that is plainly ours.
+  repo_abs="$(priest_abspath "$(priest_repo_root)")" || return 1
+
+  # `path` is the install directory. It may already BE a symlink into the
+  # checkout (an installer rerun), so resolve it physically rather than
+  # requiring it to be a real directory.
+  path_abs="$(priest_abspath "$path")" || return 1
+
+  # Every marketplace whose source is a directory INSIDE this checkout's
+  # plugins/ tree. `jq -r` with a null-safe select: a marketplace entry missing
+  # .source or .path yields empty rather than the string "null".
+  while IFS="$(printf '\t')" read -r mp src_path; do
+    [ -n "$mp" ] && [ -n "$src_path" ] || continue
+    src_path="$(priest_abspath "$src_path")" || continue
+    case "$src_path" in
+      "$repo_abs"/plugins/*) ;;
+      *) continue ;;
+    esac
+    # Does any plugin installed from that marketplace live at $path?
+    installed="$(
+      jq -r --arg mp "$mp" '
+        (.plugins // {}) | to_entries[]
+        | select((.key | endswith("@" + $mp)))
+        | .value[]? | .installPath // empty
+      ' "$ipf" 2>/dev/null
+    )" || continue
+    while IFS= read -r ip; do
+      [ -n "$ip" ] || continue
+      # An installPath whose directory is gone cannot be resolved, so compare
+      # the raw string too — the caller is asking about a path that DOES exist,
+      # and a resolvable match is the strong form.
+      if [ "$ip" = "$path" ] || [ "$(priest_abspath "$ip" 2>/dev/null)" = "$path_abs" ]; then
+        return 0
+      fi
+    done <<EOF
+$installed
+EOF
+  done <<EOF
+$(jq -r '
+   to_entries[]
+   | select((.value.source.source // "") == "directory")
+   | select((.value.source.path // "") != "")
+   | [.key, .value.source.path] | @tsv
+  ' "$kmf" 2>/dev/null)
+EOF
+  return 1
+}
+
 # Provenance for a plugin root: the `plugin_version` / `plugin_commit` pair
 # stamped on every decision row. Prints "<version>\t<commit>", each `unknown`
 # rather than absent when it cannot be read (R9 — a missing value is not a value).
