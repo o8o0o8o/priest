@@ -6,6 +6,83 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.38.0] — 2026-09-02
+
+### Added
+
+- **`install.sh` now links the plugin install instead of leaving the copy Claude
+  Code made.** The one thing the installer did not cover was also the one thing
+  that went stale *invisibly*. Claude Code installs a `directory`-source
+  marketplace by **copying** the tree into
+  `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`, and re-copies only
+  on an explicit update — and `plugin.json`'s version keys that path, so a plugin
+  whose version never moves is never refreshed and never gets a new directory
+  either. Measured on one clone: the installed copy sat **8 days and ~40 files
+  behind** the checkout, with `hooks/lib/run-root.sh`, `hooks/lib/visual-diff.py`
+  and `hooks/visual-diff.sh` absent from it outright, while every session executed
+  it. The only visible symptom was `priest-contract-drift --loaded` failing a
+  field check on a function the snapshot predated, which reads as a drifted
+  contract rather than as a stale install.
+
+  `install.sh:17` already states the reason the commands and skills are symlinked
+  — *"a copy would go stale silently"* — so this is that discipline extended, not
+  a new policy. **A symlink is passive**: it runs nothing and schedules nothing,
+  which is why it is admissible where a background refresh job would not be
+  (`tests/no-silent-invocation.test.sh`).
+
+  It **repairs an existing install and never creates one**, and branches on what
+  the path actually *is* before mutating anything: already the right link → no-op,
+  which is what makes a re-install idempotent; a link **elsewhere** → left alone,
+  target never rewritten, because a link is someone's deliberate act and `mv` on
+  one behaves unlike `mv` on a directory; a directory the registration attributes
+  to this checkout → moved to `<path>.bak-<timestamp>` and linked, with the undo
+  command printed; a directory it does not → left alone. **Nothing is ever
+  deleted**, a failed move **aborts** rather than falling through to create the
+  link — the one sequence that would destroy the copy the step exists to preserve
+  — and a taken `.bak-` name is never overwritten, which matters because one
+  invocation may move several candidates inside the same second.
+
+- **`priest_plugin_install_is_ours`** in `lib/priest-lib.sh` — the predicate that
+  decides whether a path may be touched. It reads the user's own
+  `known_marketplaces.json` (`source.source == "directory"` whose `source.path`
+  resolves into this checkout) against `installed_plugins.json`'s `installPath`,
+  and **fails closed** on a missing file, an unreadable one, malformed JSON, an
+  absent key, a non-directory source, or a path that will not resolve.
+
+  It reads a registration rather than diffing trees, and that is the load-bearing
+  choice: **a stale copy differs from its source — that is the entire defect — so
+  a predicate requiring the two to match would never fire on the one case it
+  exists to catch**, and would false-positive on any unrelated plugin that
+  happened to be similar. A marketplace installed from github carries source
+  `github` and can never satisfy it, so *leave it alone* is decided by data
+  instead of by heuristic. It sits beside `priest_plugin_root` and
+  `priest_plugin_is_vendored` because that is where this repo already keeps its
+  knowledge of the plugin-install layout; `tests/plugin-knowledge.test.sh`'s
+  ceiling did not move.
+
+- **`tests/install.test.sh` gains four cases** (105 assertions, was 99), each
+  building its own `CLAUDE_CONFIG_DIR` under `mktemp` so the developer's real
+  plugin tree is never touched. The stale-copy case asserts the **preserved
+  copy's bytes**, not merely that a path exists; the foreign-install case pairs
+  *left untouched* with *zero backups taken*, closing the relink-then-restore
+  loophole; and the foreign-symlink case registers the path as owned on purpose,
+  so the symlink branch is forced rather than passing incidentally because
+  ownership also said no.
+
+### Known
+
+- `README.md` and `docs/FLOW.md` still assert that `install.sh` *"only places
+  executables on `PATH`"*, which the plugin symlink falsifies; `CLAUDE.md`
+  carries the same sentence. Reported rather than reworded in this release: the
+  sentence is half of the *never runs on its own* invariant, and widening an
+  invariant is not a docs edit. The guarantee itself is unaffected — a symlink
+  triggers nothing.
+- The `mv`-failure guard has **no regression test**. Mutating it to swallow the
+  failure leaves the suite at 105 passed, so a later edit to that block could
+  remove the guard unnoticed. The guard is verified correct as shipped.
+- `install.sh --check` does not yet report the plugin link and `--uninstall` does
+  not yet remove it; both remain to do.
+
 ## [0.37.0] — 2026-09-02
 
 ### Added
