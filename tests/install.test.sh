@@ -267,5 +267,107 @@ env CLAUDE_CONFIG_DIR="$PS" PRIEST_SKILL_DIR="$TMP/skills-pc4" bash "$REPO/insta
 check "plugin cache: foreign symlink target preserved" \
   "$(readlink "$PSC")" "$OTHER"
 
+# --- the plugin link in --check and --uninstall ----------------------------
+# Every link install.sh places is reported by --check and removed by
+# --uninstall. The plugin link was the exception. Note both mode blocks run
+# BEFORE install.sh's `jq` dependency check, so neither may depend on jq —
+# which is why they test the link with readlink rather than with the
+# ownership predicate that needs it.
+#
+# plugin_link_fixture <cfg> — a cfg dir whose cache path is a link to THIS repo.
+plugin_link_fixture() {
+  local cfg="$1" path="$1/plugins/cache/crusher-plugin/crusher/0.41.0"
+  mkdir -p "$(dirname "$path")"
+  ln -s "$REPO/plugins/crusher" "$path"
+  printf '%s\n' "$path"
+}
+
+# 1. --check reports it, with the target
+PL="$TMP/pl-ours"; PLP="$(plugin_link_fixture "$PL")"
+out="$(env CLAUDE_CONFIG_DIR="$PL" PRIEST_SKILL_DIR="$TMP/sk-pl1" bash "$REPO/install.sh" --prefix "$TMP/bin-pl1" --check 2>&1)"
+check "plugin link: reported by --check with its target" \
+  "$(printf '%s' "$out" | grep -c "^  ok    plugin install → $REPO/plugins/crusher$")" "1"
+# ... and the not-installed line must NOT appear in that same run. Without this,
+# deleting the `[ "$plugin_ours" -gt 0 ] ||` guard in install.sh would make the
+# line print unconditionally and every other case here would still pass: the
+# not-installed case runs against a DIFFERENT fixture, so it never observes the
+# two lines together. The plan claims they are mutually exclusive; this is the
+# assertion that makes the claim checkable.
+check "plugin link: --check does not also claim it is not installed" \
+  "$(printf '%s' "$out" | grep -c 'plugin install not linked to this checkout')" "0"
+
+# 2. --check says so distinctly when no link of ours is present
+PLN="$TMP/pl-none"; mkdir -p "$PLN/plugins"
+out="$(env CLAUDE_CONFIG_DIR="$PLN" PRIEST_SKILL_DIR="$TMP/sk-pl2" bash "$REPO/install.sh" --prefix "$TMP/bin-pl2" --check 2>&1)"
+check "plugin link: reported by --check as not installed" \
+  "$(printf '%s' "$out" | grep -c 'plugin install not linked to this checkout')" "1"
+
+# 3. --check is read-only over the plugin tree. Same shape as the bin-link
+# assertion above: a manifest of every path plus what each link points at.
+# Hashes symlinks (path + target), directories (path), AND regular files
+# (path + content digest). The file arm is load-bearing rather than thorough:
+# with only the link and directory arms, a stray write of a regular file INSIDE
+# an existing directory changes nothing the manifest sees, so "changed nothing"
+# would stay green while --check had stopped being read-only. The criterion says
+# byte-identical, so the comparison has to be able to see bytes.
+plugin_manifest() {
+  find "$1" -mindepth 1 -maxdepth 6 \( -type l -o -type d -o -type f \) -exec sh -c '
+    for p in "$@"; do
+      if [ -L "$p" ]; then printf "%s L %s\n" "$p" "$(readlink "$p")"
+      elif [ -d "$p" ]; then printf "%s D\n" "$p"
+      else printf "%s F %s\n" "$p" "$(shasum < "$p" 2>/dev/null | cut -d" " -f1)"
+      fi
+    done' _ {} + 2>/dev/null | sort | shasum
+}
+# A FRESH fixture, not $PL. Case 1 already ran --check against $PL, so a
+# baseline taken there would be captured AFTER that run — and any write --check
+# makes idempotently would already be present in `before`, matching `after` and
+# passing while --check was not read-only at all. Verified by mutation: with the
+# shared fixture, a stray file write went undetected; with this one it fails.
+PLR="$TMP/pl-readonly"; plugin_link_fixture "$PLR" >/dev/null
+before="$(plugin_manifest "$PLR/plugins")"
+env CLAUDE_CONFIG_DIR="$PLR" PRIEST_SKILL_DIR="$TMP/sk-pl3" bash "$REPO/install.sh" --prefix "$TMP/bin-pl3" --check >/dev/null 2>&1
+check "plugin link: --check changed nothing" "$(plugin_manifest "$PLR/plugins")" "$before"
+
+# 4. --uninstall removes ours and leaves everything else. One fixture carries
+# all four survivors at once, so a branch that over-reaches is caught here
+# rather than in a case that only looks at its own path.
+PLU="$TMP/pl-uninstall"; PLUP="$(plugin_link_fixture "$PLU")"
+cp -R "$REPO/plugins/crusher" "$PLUP.bak-20260101000000"
+PLU_OTHER="$TMP/pl-uninstall-target"; cp -R "$REPO/plugins/crusher" "$PLU_OTHER"
+PLU_FS="$PLU/plugins/cache/other-mp/other/1.0.0"; mkdir -p "$(dirname "$PLU_FS")"; ln -s "$PLU_OTHER" "$PLU_FS"
+PLU_FD="$PLU/plugins/cache/third-mp/third/1.0.0"; mkdir -p "$(dirname "$PLU_FD")"; cp -R "$REPO/plugins/crusher" "$PLU_FD"
+env CLAUDE_CONFIG_DIR="$PLU" PRIEST_SKILL_DIR="$TMP/sk-pl4" bash "$REPO/install.sh" --prefix "$TMP/bin-pl4" --uninstall >/dev/null 2>&1
+check "plugin link: --uninstall removed ours" \
+  "$([ -e "$PLUP" ] && echo present || echo gone)" "gone"
+check "plugin link: --uninstall left the backup" \
+  "$([ -d "$PLUP.bak-20260101000000" ] && echo intact)" "intact"
+check "plugin link: --uninstall left a foreign symlink" \
+  "$(readlink "$PLU_FS")" "$PLU_OTHER"
+check "plugin link: --uninstall left a foreign directory" \
+  "$([ -d "$PLU_FD" ] && [ ! -L "$PLU_FD" ] && echo intact)" "intact"
+
+# 5. The mv-failure guard has regression cover.
+# Gate B on the run that added the guard mutated it into a bare
+# `mv ... 2>/dev/null` falling through to `ln -s` — the one sequence that
+# destroys the copy the step exists to preserve — and this suite stayed green,
+# because no fixture ever made the mv fail. An unwritable PARENT makes it fail:
+# renaming within a directory needs write permission on that directory.
+# The mode is restored immediately after the run, before any assertion can
+# fail out and leave $TMP unremovable for the EXIT trap.
+PLM="$TMP/pl-mvfail"; PLMP="$PLM/plugins/cache/crusher-plugin/crusher/0.41.0"
+mkdir -p "$(dirname "$PLMP")"
+cp -R "$REPO/plugins/crusher" "$PLMP"
+printf 'stale\n' > "$PLMP/STALE-PROOF.txt"
+plugin_fixture "$PLM" "$REPO/plugins/crusher" "$PLMP"
+chmod 555 "$(dirname "$PLMP")"
+env CLAUDE_CONFIG_DIR="$PLM" PRIEST_SKILL_DIR="$TMP/sk-pl5" bash "$REPO/install.sh" --prefix "$TMP/bin-pl5" >/dev/null 2>&1
+mvrc=$?
+chmod 755 "$(dirname "$PLMP")"
+check "plugin cache: unwritable parent aborts non-zero" \
+  "$([ "$mvrc" -ne 0 ] && echo nonzero || echo "zero($mvrc)")" "nonzero"
+check "plugin cache: unwritable parent leaves the copy intact" \
+  "$([ -L "$PLMP" ] && echo relinked || cat "$PLMP/STALE-PROOF.txt")" "stale"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

@@ -131,6 +131,40 @@ if [ "$MODE" = "uninstall" ]; then
       warn "$SKILL_DIR/$sk exists but is not ours — left alone"
     fi
   done
+  # The plugin link, if this checkout placed one. Deliberately NOT decided by
+  # priest_plugin_install_is_ours: that predicate needs `jq`, and this block
+  # runs BEFORE the dependency check below, so on a jq-less machine it would
+  # answer "not ours" about a link priest itself created and we would refuse to
+  # remove it. The question here is narrower and needs no dependency — is this
+  # path a symlink resolving to OUR plugins/crusher — which readlink answers.
+  if [ -d "$SELF/plugins/crusher" ]; then
+    plugin_src_abs="$( cd -P "$SELF/plugins/crusher" && pwd )"
+    while IFS= read -r cand; do
+      [ -n "$cand" ] || continue
+      case "${cand##*/}" in *.bak-[0-9]*) continue ;; esac
+      if [ -L "$cand" ] && [ "$( cd -P "$cand" 2>/dev/null && pwd )" = "$plugin_src_abs" ]; then
+        rm -f "$cand"; ok "removed the plugin link"; n=$((n+1))
+        say "        $cand"
+        say "        the link is gone and nothing was restored in its place"
+        # Name EVERY backup, not the first. The install step appends -2, -3 ...
+        # when a timestamp name is taken, so several backups for one path is an
+        # ordinary state, and pointing at an arbitrary one implies it is the only
+        # one. An unmatched glob expands to the literal pattern, hence the -e test.
+        nbak=0
+        for b in "$cand".bak-*; do [ -e "$b" ] || continue; nbak=$((nbak+1)); done
+        if [ "$nbak" -gt 0 ]; then
+          say "        $nbak earlier backup(s) are still on disk, untouched:"
+          for b in "$cand".bak-*; do [ -e "$b" ] || continue; say "          $b"; done
+        fi
+      elif [ -L "$cand" ]; then
+        warn "$cand is a link elsewhere — left alone"
+      elif [ -d "$cand" ]; then
+        warn "$cand is a directory rather than our link — left alone"
+      fi
+    done <<EOF
+$( . "$SELF/lib/priest-lib.sh"; priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh' )
+EOF
+  fi
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched,"
   say "including decisions.jsonl if you had accumulated any."
@@ -155,6 +189,34 @@ if [ "$MODE" = "check" ]; then
     elif [ -e "$SKILL_DIR/$sk" ]; then warn "$SKILL_DIR/$sk present but not ours"
     else say "  ---   /$sk skill not installed"; fi
   done
+  # The plugin install. Same readlink-only test as --uninstall, and for the same
+  # reason: this block also runs before the `jq` dependency check.
+  #
+  # Every candidate is reported, not the first. The locator walks the
+  # marketplaces tree AND the cache tree, so a machine can hold an owned link in
+  # each — "the" candidate would under-report exactly the layout that motivated
+  # the nested probe. The not-installed line therefore prints only when NONE of
+  # them was ours, so it can never appear beside an `ok`.
+  if [ -d "$SELF/plugins/crusher" ]; then
+    plugin_src_abs="$( cd -P "$SELF/plugins/crusher" && pwd )"
+    plugin_ours=0
+    while IFS= read -r cand; do
+      [ -n "$cand" ] || continue
+      case "${cand##*/}" in *.bak-[0-9]*) continue ;; esac
+      if [ -L "$cand" ] && [ "$( cd -P "$cand" 2>/dev/null && pwd )" = "$plugin_src_abs" ]; then
+        ok "plugin install → $(readlink "$cand")"
+        plugin_ours=$((plugin_ours+1))
+      elif [ -L "$cand" ]; then
+        warn "plugin install present but not ours: $cand → $(readlink "$cand")"
+      elif [ -d "$cand" ]; then
+        warn "plugin install present but not ours: $cand is a copy, not a link"
+      fi
+    done <<EOF
+$( . "$SELF/lib/priest-lib.sh"; priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh' )
+EOF
+    [ "$plugin_ours" -gt 0 ] || say "  ---   plugin install not linked to this checkout"
+  fi
+
   say ""
   if command -v priest-shadow >/dev/null 2>&1; then
     ok "priest-shadow resolves on PATH: $(command -v priest-shadow)"
