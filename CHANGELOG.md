@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.39.0] — 2026-09-02
+
+### Added
+
+- **`install.sh --check` now reports the plugin link, and `--uninstall` removes it.** v0.38.0 added the link and left it the one thing the installer placed that neither mode knew about — so `--check`'s standing claim to report *"what is linked"* was over-stated, and `--uninstall` walked past a link priest itself had created. This closes the `### Known` item v0.38.0 recorded against itself.
+
+  Both modes handle **every** candidate the locator returns rather than the first: it walks the `marketplaces` tree and the `cache` tree, and a machine can hold an owned link in each. `--check` prints the target for each link resolving to this checkout, names what a foreign symlink or a stray directory actually is, and prints its not-installed line **only** when none of them was ours — so that line can never appear beside an `ok`. `--uninstall` removes only a symlink that resolves to this checkout's `plugins/crusher`, counts it in the existing *Removed N link(s)* total, says plainly that the link is gone and **nothing was restored in its place**, and names **every** `.bak-*` still on disk rather than an arbitrary one of several — the install step appends `-2`, `-3` … on collision, so more than one backup for a path is ordinary.
+
+  **Neither mode uses `priest_plugin_install_is_ours`, and that is deliberate.** `--uninstall` sits at `install.sh:118` and `--check` at `:175`, both *before* the `jq` dependency check at `:237` — while that predicate opens `command -v jq >/dev/null 2>&1 || return 1`. On a machine without `jq` it would therefore answer *"not ours"* about a link priest placed: `--check` would report our own link as foreign and `--uninstall` would refuse to remove it. Both modes ask a strictly narrower question — *is this a symlink resolving to `$SELF/plugins/crusher`* — which `readlink` answers with no dependency. The locator is still reused; no second ownership predicate was added.
+
+### Fixed
+
+- **The `mv`-failure guard added in v0.38.0 now has regression cover.** It shipped correct and untested: mutating `if ! mv …; then exit 1; fi` into a bare `mv … 2>/dev/null` left the suite entirely green. Two new cases make an unwritable parent force the failure and assert the install exits non-zero **and** leaves the stale copy intact. Mutation-verified — restoring the bare `mv` now drops the suite to `113 passed, 1 failed`.
+
+  Worth recording alongside it: v0.38.0's comment calls the fall-through *"the one sequence that would destroy the copy"*, and tracing the mutation shows that is **overstated**. `mv` fails, `$cand` survives as a directory, so `ln -s` creates `$cand/crusher` inside it and succeeds — the install then reports `relinked` and exits 0. The demonstrated damage is a **false success**, not destruction. The comment is unchanged and the correction is recorded here.
+
+- `tests/install.test.sh` is at **115 assertions** (was 105), each new case building its own `CLAUDE_CONFIG_DIR` under `mktemp`. The read-only case takes its baseline from a **fresh** fixture: a baseline captured from a tree an earlier case had already run `--check` against would be taken *after* any idempotent write, matching afterwards and passing while `--check` was not read-only at all. Its manifest also hashes regular files by content, because one covering only links and directories cannot see a stray file write.
+
+### Known
+
+- `README.md` and `docs/FLOW.md` still assert `install.sh` *"only place(s) executables on `PATH`"*, which the plugin symlink falsifies; `CLAUDE.md` carries the same sentence. Carried from v0.38.0 and still open: the sentence is half of the *never runs on its own* invariant, and widening an invariant is not a changelog's business. The guarantee itself is unaffected — a symlink triggers nothing.
+- **A README paragraph documenting the two modes was attempted and dropped.** Three separate false claims surfaced in two sentences — an unconditional backup clause, then two overclaims about which code path prints what, then a claim that `--check` tells you which checkout a *session* will load when it only reads a symlink. Each was caught by review or the adversarial gate; the third was introduced by the fix for the second. It was descoped rather than reworded a fourth time. `README.md`'s existing summary of `--check`/`--uninstall` covers the useful half and is now accurate.
+- Whether Claude Code re-copies over the symlink on its next plugin refresh remains untested, so it is still unknown whether the link is a permanent fix or a repair to re-run.
+
 ## [0.38.0] — 2026-09-02
 
 ### Added
