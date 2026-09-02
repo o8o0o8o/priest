@@ -71,6 +71,22 @@ which refuses to tag a tree whose suite fails.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
 
+**Running the vendored plugin's current code.** `plugins/crusher/` ships inside this repo, and Claude Code installs a
+`directory`-source plugin by *copying* it into a **version-keyed** cache path — so the copy is only ever as fresh as
+the last time the resolved version changed, and that copy is what an ordinary session runs. For **this fork
+specifically** the version never moves: `plugin.json` is pinned at `0.41.0` as a frozen provenance claim, which
+`priest-contract-drift` asserts. So `claude plugin marketplace update crusher-plugin` followed by
+`claude plugin update crusher@crusher-plugin` — which needs a **restart** to apply — reports
+`already at the latest version` and re-copies nothing. Two things do work, and they are different tools. To refresh
+the **persistent** copy, `claude plugin uninstall crusher@crusher-plugin -s <scope>` then
+`claude plugin install crusher@crusher-plugin -s <scope>` re-copies the tree even though the version has not
+changed — pass the scope it is installed at on both, because an unscoped uninstall refuses outright on a
+project-scope install and an unscoped install would re-add it at `user`. To run the
+checkout in place with no copy at all, `claude --plugin-dir <this-repo>/plugins/crusher`, which applies
+**for this session only** rather than as a persistent setting. Measured on Claude Code 2.1.258. None of this describes a real
+`crusher-plugin` release, whose version does move and which updates normally — see
+`plugins/crusher/docs/install.md`.
+
 **Settings need no setting up.** Every knob resolves a working default with nothing
 configured; `priest-config show` lists them all and says where each value came from,
 and `docs/SETTINGS.md` is the reference. The two telemetry credentials are the
