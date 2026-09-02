@@ -199,14 +199,24 @@ case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
 esac
 
 # --- 5. attach with a paused run ----------------------------------------------
-WT="$TMP/wt"; mkdir -p "$WT/.priest/crusher"
-cat > "$WT/.priest/crusher/STATE.json" <<'JSON'
+# THE FIXTURE IS BRANCH-NESTED, and that is the whole point of the path. A run's
+# state lives at `.priest/crusher/<branch>/STATE.json`, and `<branch>` here
+# contains a slash — which is the ordinary case, since every branch this repo
+# cuts is `<type>/<slug>`. A fixture written one level up passes against code
+# that resolves the path the same wrong way, so the two agree and the suite goes
+# green over a defect no real run survives. It did: attach could not read any
+# run's state from the day it was introduced.
+RUNB='priest/resume-path'
+WT="$TMP/wt"; mkdir -p "$WT/.priest/crusher/$RUNB"
+cat > "$WT/.priest/crusher/$RUNB/STATE.json" <<'JSON'
 {"phase": "3-verify", "expected_next_action": "user-approval", "title": "a run"}
 JSON
-D --record "$ID" --phase 2 --run 'priest/resume-path' --worktree "$WT" >/dev/null
+D --record "$ID" --phase 2 --run "$RUNB" --worktree "$WT" >/dev/null
 J="$(A "$ID" --json)"
 check "attach: a paused run is resumable" \
   "$(printf '%s' "$J" | jq -r '.dispatches[0].resumable')" "true"
+check "attach: it finds a run's state under the branch-nested path" \
+  "$(printf '%s' "$J" | jq -r '.dispatches[0].state.present')" "true"
 check "attach: it reads the run's live expected_next_action through the pointer" \
   "$(printf '%s' "$J" | jq -r '.dispatches[0].state.expected_next_action')" "user-approval"
 case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
@@ -221,7 +231,7 @@ esac
 check "no copy of STATE.json was made under the dispatch store" \
   "$(find "$CLONE/.priest" -name 'STATE.json' | wc -l | tr -d ' ')" "0"
 
-# --- 6. the four different "no"s ----------------------------------------------
+# --- 6. the five different "no"s ----------------------------------------------
 # Each needs its own response, and collapsing them into one is where a dropped
 # run hides.
 mv "$WT" "$WT.moved"
@@ -235,7 +245,7 @@ mv "$WT.moved" "$WT"
 
 # A run that is not paused: expected_next_action null means finished OR a turn
 # still in flight, and those two are NOT guessed apart.
-printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.priest/crusher/STATE.json"
+printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.priest/crusher/$RUNB/STATE.json"
 r="$(A "$ID" --json | jq -r '.dispatches[0].reason')"
 check "attach: a run that is not paused is not resumable" \
   "$(A "$ID" --json | jq -r '.dispatches[0].resumable')" "false"
@@ -245,10 +255,33 @@ case "$r" in
 esac
 
 # A truncated STATE.json is a real state, not a hypothetical.
-printf '{"phase":"3-ver\n' > "$WT/.priest/crusher/STATE.json"
+printf '{"phase":"3-ver\n' > "$WT/.priest/crusher/$RUNB/STATE.json"
 case "$(A "$ID" --json | jq -r '.dispatches[0].state.reason')" in
   *"not valid JSON"*) ok "attach: a truncated STATE.json is reported, not treated as absent" ;;
   *) bad "attach: a truncated STATE.json was misreported" ;;
+esac
+
+# A worktree with NO RUN recorded against it. `--run` and `--worktree` are
+# independent flags, so this is reachable rather than hypothetical — and it is a
+# different "no" from a missing file: the run was never handed over, instead of
+# handed over and then lost. It needs its own dispatch, because `$ID` already
+# carries a run and `--run` refuses an empty value, so it cannot be cleared back.
+NRID="$(D --open 'a dispatch whose run was never handed over' 2>/dev/null)"
+NRWT="$TMP/wt-norun"; mkdir -p "$NRWT"
+D --record "$NRID" --worktree "$NRWT" >/dev/null
+NRJ="$(A "$NRID" --json | jq -c '.dispatches[0].state')"
+check "attach: a worktree with no recorded run is not present" \
+  "$(printf '%s' "$NRJ" | jq -r '.present')" "false"
+case "$(printf '%s' "$NRJ" | jq -r '.reason')" in
+  *"names no run"*) ok "attach: it names the missing run as the reason" ;;
+  *"no run state at"*) bad "attach: it collapsed a missing run into a missing state file" ;;
+  *) bad "attach: wrong reason for a run-less worktree: $(printf '%s' "$NRJ" | jq -r '.reason')" ;;
+esac
+# A path built from an empty run id would carry a doubled separator, which is the
+# shape the join produces when nothing guards it.
+case "$NRJ" in
+  *"//"*) bad "attach: the run-less branch emitted a malformed path: $NRJ" ;;
+  *) ok "attach: no malformed path on the run-less branch" ;;
 esac
 
 # A dispatch directory whose record is gone looks identical to no dispatch and
