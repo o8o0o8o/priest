@@ -148,11 +148,12 @@ CORPUS="$(priest_setting corpus "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/corp
 LEDGER="$(priest_setting ledger "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/ledger")"
 TABLE="$ROOT/lib/consume-at.json"
 
-FROM_CORPUS=0; FROM_FINDINGS=0; REPO_ARG=""; DRY=0; JSON=0
+FROM_CORPUS=0; FROM_FINDINGS=0; FROM_RUNS=0; REPO_ARG=""; DRY=0; JSON=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --from-corpus)   FROM_CORPUS=1 ;;
     --from-findings) FROM_FINDINGS=1 ;;
+    --from-runs)     FROM_RUNS=1 ;;
     --repo)          shift; REPO_ARG="${1:-}"; [ -n "$REPO_ARG" ] || die "--repo needs a path" ;;
     --dry-run)     DRY=1 ;;
     --json)        JSON=1 ;;
@@ -164,16 +165,20 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# Exactly one source. Both at once would close ONE funnel over two populations
+# Exactly one source. Two at once would close ONE funnel over two populations
 # with different refusal semantics, which is the unstated-population defect the
-# whole funnel exists to prevent.
-if [ "$FROM_CORPUS" -eq 1 ] && [ "$FROM_FINDINGS" -eq 1 ]; then
-  die "--from-corpus and --from-findings are separate populations; run them separately"
+# whole funnel exists to prevent. That argument does not weaken as sources are
+# added, so the check counts them rather than enumerating the pairs — a pairwise
+# list is what silently admits the third combination when a fourth source lands.
+n_src=$((FROM_CORPUS + FROM_FINDINGS + FROM_RUNS))
+if [ "$n_src" -gt 1 ]; then
+  die "--from-corpus, --from-findings and --from-runs are separate populations; run them separately"
 fi
-if [ "$FROM_CORPUS" -eq 0 ] && [ "$FROM_FINDINGS" -eq 0 ]; then
-  die "one of --from-corpus (one-time backfill) or --from-findings (ongoing) is required"
+if [ "$n_src" -eq 0 ]; then
+  die "one of --from-corpus (one-time backfill), --from-findings (the opt-in log) or --from-runs (live run state) is required"
 fi
-[ "$FROM_FINDINGS" -eq 1 ] || [ -z "$REPO_ARG" ] || die "--repo applies only to --from-findings"
+{ [ "$FROM_FINDINGS" -eq 1 ] || [ "$FROM_RUNS" -eq 1 ]; } || [ -z "$REPO_ARG" ] \
+  || die "--repo applies only to --from-findings and --from-runs"
 [ "$FROM_CORPUS" -eq 0 ] || [ -d "$CORPUS/state" ] || die "no corpus at $CORPUS/state"
 [ -f "$TABLE" ] || die "routing table missing: $TABLE"
 
@@ -238,10 +243,110 @@ raw_id()   { printf 'r_%s' "$(printf '%s' "$1" | shasum | awk '{print $1}' | cut
 # the set and both stored, under the same id.
 SEEN_IDS=""
 SEEN_RAW=""
+SEEN_XPIN_KEY=""
 [ -s "$ENTRIES" ] && SEEN_IDS="$(jq -Rr 'fromjson? | .id // empty' "$ENTRIES" 2>/dev/null | tr '\n' ' ')"
 [ -s "$RAW" ]     && SEEN_RAW="$(jq -Rr 'fromjson? | .id // empty' "$RAW" 2>/dev/null | tr '\n' ' ')"
 seen()     { case " $SEEN_IDS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 seen_raw() { case " $SEEN_RAW " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+# A THIRD set, and it is not either of the two above.
+#
+# `id` carries the PIN: it is hash(repo_key|content_key|text), and content_key is
+# derived by blaming the pinned commit. Two sources pin the same run differently —
+# the frozen corpus by its recorded branch tip, a live run by its own `base` — so
+# the SAME finding read through two sources gets two different `id`s and is stored
+# twice. The cross-source key therefore has to drop the pin.
+#
+# BUT IT MUST NOT ALSO DROP THE ANCHOR, and getting that wrong LOSES FINDINGS.
+# `raw_id` alone is hash(repo|branch|array|text) — pin-free, but blind to which
+# file the finding is about. Keyed on that, two DISTINCT findings in one run's one
+# array that merely share wording collapse into one, and the second is never
+# written to entries.jsonl OR raw.jsonl. Measured, on real files: a reviewer
+# reusing the note "needs a bounds check" against docs/GOALS.md and docs/RULES.md
+# produced `in:2, stored:1` and silently dropped the second. That is worse than
+# the double-count it was added to prevent — a double-count inflates a rate, this
+# deletes evidence.
+#
+# So the key is `repo_key | anchor path | raw_id`: pin-free, run-scoped, and
+# anchor-aware. Cross-pin reads of one finding agree on all three; two findings at
+# different paths differ in the second. Every component is already ON the stored
+# entry (`repo_key`, `anchor.path`, `raw_ref`), so nothing new has to be recorded
+# and rows written before this existed still compare correctly.
+#
+# WHY THIS IS NOT `SEEN_RAW`, which holds a similar-looking value. That set is
+# loaded from raw.jsonl's own ids, and a raw record is stored even when its entry
+# is then legitimately skipped — no text, anchor gone, already resolved. Keying
+# entry dedup on it would suppress a later, storable entry for a finding whose
+# first pass never produced one. This reads what entries ACTUALLY carry instead.
+# THE PATH IS ENCODED, not interpolated raw, and the reason is the same one that
+# moved this set's delimiter off a space. POSIX forbids only `/` and NUL in a
+# filename, so a path may legally contain a TAB — and a tab inside a value would
+# cross the tab-bounded record boundary the `case` match relies on, producing false
+# matches between unrelated records. That is the delimiter-collision class the space
+# fix closed for spaces and left open for tabs. `repo_key` and `raw_id` are hex by
+# construction and cannot collide; only the path can, so only the path is encoded.
+xpin_key() { printf '%s|%s|%s' "$1" "$(printf '%s' "$2" | base64 | tr -d '\n')" "$3"; }
+
+# clone_root_of <path> — the CLONE a path belongs to, never the linked worktree it
+# happens to sit in.
+#
+# Both live sources need this and neither can use the worktree: a run lives in a
+# linked worktree, so resolving per worktree reads one run's slice and reports a
+# clean `in: 0` for a clone that has ever run a worktree-isolated run — which is
+# all of them. The plugin's writer resolves the same way (hooks/lib/clone-scope.sh),
+# and the two have to agree or the reader looks in a place nothing writes.
+#
+# Shared because it was duplicated: `--from-runs` arrived carrying a renamed copy of
+# `--from-findings`'s fifteen lines. Two copies of a subtle git-worktree resolution
+# is how the two sources come to disagree about what a clone is, silently.
+clone_root_of() {
+  local start="$1" top common main_wt
+  top="$(gitro -C "$start" rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$top" ] || return 1
+  common="$(gitro -C "$top" rev-parse --git-common-dir 2>/dev/null || true)"
+  case "$common" in
+    ''|/*) : ;;
+    *) common="$top/$common" ;;
+  esac
+  if [ -n "$common" ]; then
+    main_wt="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
+    [ -n "$main_wt" ] && top="$main_wt"
+  fi
+  printf '%s\n' "$top"
+}
+[ -s "$ENTRIES" ] && SEEN_XPIN_KEY="$(jq -Rr 'fromjson?
+    | select(.raw_ref != null)
+    | ((.repo_key // "") + "|" + ((.anchor.path // "") | @base64) + "|" + .raw_ref)' \
+  "$ENTRIES" 2>/dev/null | tr '\n' '\t')"
+seen_xpin_key() { case "	$SEEN_XPIN_KEY	" in *"	$1	"*) return 0 ;; *) return 1 ;; esac; }
+
+# A FOURTH set, path-free, and it exists to make an AMBIGUITY VISIBLE rather than
+# to suppress anything.
+#
+# The anchor-aware key above misses one case it cannot resolve: a cited file that
+# was RENAMED between the two commits the two sources pin to. `resolve_path` finds
+# the old name exactly at the older pin and the new name by unique basename at the
+# newer one, so the same finding legitimately carries two different `anchor.path`
+# values. Verified against this repo's own history: 8ca2c8d renamed
+# adapters/crusher/classify.jq to lib/classify.jq, and the two pins resolve to the
+# two names.
+#
+# THERE IS NO KEY THAT DECIDES THIS, and that is why nothing is suppressed here.
+# Dropping the path returns to the anchor-blind key that DELETED evidence. Using
+# the basename instead collapses distinct findings whenever a repo holds two files
+# of that name — and one does: `priest-prior-art` measured three `consumer.ts`
+# files in one clone, under three module directories. Both alternatives trade a
+# visible double-count for silent evidence loss, which is the worse failure.
+#
+# So a path-free match is COUNTED and the row is STORED. The double-count becomes a
+# published number instead of either a silent duplicate or a silent deletion, which
+# is the same choice this file makes everywhere else it cannot decide.
+SEEN_DRIFT_KEY=""
+[ -s "$ENTRIES" ] && SEEN_DRIFT_KEY="$(jq -Rr 'fromjson?
+    | select(.raw_ref != null)
+    | ((.repo_key // "") + "|" + .raw_ref)' \
+  "$ENTRIES" 2>/dev/null | tr '\n' '\t')"
+seen_drift_key() { case "	$SEEN_DRIFT_KEY	" in *"	$1	"*) return 0 ;; *) return 1 ;; esac; }
 
 # --- the routing table -------------------------------------------------------
 consume_at_for() {  # <kind> -> JSON array; [] for a null/unknown kind
@@ -252,6 +357,18 @@ consume_at_for() {  # <kind> -> JSON array; [] for a null/unknown kind
 # --- funnel ------------------------------------------------------------------
 n_pin_record=0; n_bad_row=0; n_stale_base=0
 n_in=0; n_unclaimable=0; n_anchor_gone=0; n_resolved=0; n_stored=0; n_dup=0
+# Cross-pin duplicates join the funnel's closure sum below. A new disposition class
+# that is NOT in that sum turns `closes` false on its first occurrence, which is the
+# invariant working — but the honest fix is to count it, not to leave it out.
+n_dup_crosspin=0
+# Runs skipped for not being finished. OUTSIDE the funnel: these are runs never
+# opened, so their findings were never counted `in` — the same class as an
+# unreadable state file, and reported for the same reason.
+n_inflight_skipped=0
+# Stored rows whose finding already appears under a DIFFERENT resolved path. Not a
+# disposition and NOT in the closure sum - the row was stored. It is an annotation
+# saying "this may be one finding counted twice, and nothing here can decide".
+n_dup_pathdrift=0
 n_no_text=0; n_malformed_src=0; n_raw_dup=0; n_src_err=0
 n_pin_ts=0; n_pin_base=0; n_pin_head=0; n_entry_err=0
 pin_route=""
@@ -481,6 +598,21 @@ emit() {  # <repo> <branch> <tip> <src_array> <src_label> <at> <kind> <text> <lo
   local eid ca
   eid="$(entry_id "$rkey|$ck|$text")"
   if seen "$eid"; then n_dup=$((n_dup+1)); return; fi
+  # The same finding, at the same path, under a different pin. Counted as its own
+  # class rather than folded into n_dup, because the two mean different things to a
+  # reader: n_dup is "this exact row is already here", this is "this finding is
+  # already here, read through another source that pinned it elsewhere".
+  local xk
+  xk="$(xpin_key "$rkey" "$rpath" "$rid")"
+  if seen_xpin_key "$xk"; then n_dup_crosspin=$((n_dup_crosspin+1)); return; fi
+  # Same finding, same run, DIFFERENT resolved path. Either the file was renamed
+  # between the two pins, or these are two distinct findings that share wording.
+  # Nothing here can tell those apart, so the row is stored and the ambiguity is
+  # published — never suppressed. See SEEN_DRIFT_KEY for why both
+  # alternatives are worse.
+  if seen_drift_key "$rkey|$rid"; then
+    n_dup_pathdrift=$((n_dup_pathdrift+1))
+  fi
   ca="$(consume_at_for "$kind")"
 
   jq -nc \
@@ -507,6 +639,13 @@ emit() {  # <repo> <branch> <tip> <src_array> <src_label> <at> <kind> <text> <lo
     >> "$TMP/entries.add" || { n_entry_err=$((n_entry_err+1)); return; }
   n_stored=$((n_stored+1))
   SEEN_IDS="$SEEN_IDS $eid"
+  # BOTH sets are appended to as the run stores, not only loaded at the start —
+  # the same rule the id sets above follow, and for the same measured reason: two
+  # matching findings in ONE pass both miss a set that was only preloaded. Leaving
+  # the path-free set out of this made the drift counter read 0 on a pass that had
+  # just stored the pair it exists to flag.
+  SEEN_XPIN_KEY="$SEEN_XPIN_KEY	$xk"
+  SEEN_DRIFT_KEY="$SEEN_DRIFT_KEY	$rkey|$rid"
 }
 
 # --- reading one source array ------------------------------------------------
@@ -687,6 +826,64 @@ for f_state in "$CORPUS"/state/*.json; do
 done
 fi
 
+# --- walk live run state ------------------------------------------------------
+# The population the other two sources cannot reach. `--from-corpus` reads a
+# snapshot that does not grow, and `--from-findings` reads a log gated on an
+# opt-in nobody has taken — so a finding parked in a run's own state today has no
+# route into the ledger at all. Measured before this existed: 70 parked entries
+# across 11 runs in one clone, none of them in the ledger.
+#
+# It reuses the corpus loop's machinery deliberately rather than reimplementing a
+# harvester: `drain` once per array (jq aborts the whole program on a type error,
+# so one pass per array is what stops a single malformed array destroying the
+# others), and `resolve_pin` for the anchor.
+if [ "$FROM_RUNS" -eq 1 ]; then
+  repo_in="${REPO_ARG:-$PWD}"
+  [ -d "$repo_in" ] || die "no such directory: $repo_in"
+  repo_top="$(clone_root_of "$repo_in")" || die "not a git repository: $repo_in"
+  [ -n "$repo_top" ] || die "not a git repository: $repo_in"
+
+  # NUL-DELIMITED, matching what priest_run_state_files emits. A `<<<` here-string
+  # with a newline-delimited read would undo the helper's whole reason for emitting
+  # NUL: a path containing a newline would split into two unusable fragments and the
+  # run would vanish without being counted anywhere. Process substitution keeps the
+  # loop in THIS shell, so the counters and dedup sets it mutates survive it — a
+  # pipe would put them in a subshell and every increment would be discarded.
+  while IFS= read -r -d '' f_state; do
+    [ -n "$f_state" ] || continue
+    [ -f "$f_state" ] || continue
+    jq -e . "$f_state" >/dev/null 2>&1 || { n_malformed_src=$((n_malformed_src+1)); continue; }
+
+    # ONLY FINISHED RUNS. A run still in flight can reword, resolve or drop a
+    # followup, and identity here is content-addressed with no update path — so a
+    # note harvested mid-run and later reworded is stored AGAIN rather than
+    # corrected, leaving both wordings in the corpus every published rate is
+    # computed over. Skipped runs are counted, never silently dropped: a quietly
+    # narrowed denominator is indistinguishable from a clean clone.
+    if [ "$(jq -r '.phase // ""' "$f_state")" != "done" ]; then
+      n_inflight_skipped=$((n_inflight_skipped+1)); continue
+    fi
+
+    # The run names its own branch and the commit it forked from. Nothing is
+    # reconstructed from a path or a branch tip, which is what the corpus walk had
+    # to do — so a live run pins via the stronger `state-base` route.
+    branch="$(jq -r '.branch // ""' "$f_state")"
+    [ -n "$branch" ] || { n_malformed_src=$((n_malformed_src+1)); continue; }
+    repo="$repo_top"
+
+    IFS=$'\t' read -r tip pin_route <<< "$(resolve_pin "$repo" "$branch" "$f_state" "" || true)"
+    [ -n "$tip" ] || { n_malformed_src=$((n_malformed_src+1)); continue; }
+    case "$pin_route" in
+      frozen-ts)   n_pin_ts=$((n_pin_ts+1)) ;;
+      state-base)  n_pin_base=$((n_pin_base+1)) ;;
+      branch-head) n_pin_head=$((n_pin_head+1)) ;;
+    esac
+
+    drain "$f_state" "$F_FOLLOWUPS" "followups"
+    drain "$f_state" "$F_DEFERRED" "gates.code_review.deferred"
+  done < <(priest_run_state_files "$repo_top")
+fi
+
 # --- walk the live findings log ----------------------------------------------
 # Every row already carries what the corpus walk had to RECONSTRUCT: the finding's
 # text, its file, its source array, and the base commit of the run that raised it.
@@ -695,22 +892,8 @@ fi
 if [ "$FROM_FINDINGS" -eq 1 ]; then
   repo_in="${REPO_ARG:-$PWD}"
   [ -d "$repo_in" ] || die "no such directory: $repo_in"
-  repo="$(gitro -C "$repo_in" rev-parse --show-toplevel 2>/dev/null || true)"
+  repo="$(clone_root_of "$repo_in")" || die "not a git repository: $repo_in"
   [ -n "$repo" ] || die "not a git repository: $repo_in"
-
-  # CLONE-WIDE, never the linked worktree this happens to be run from. The writer
-  # resolves the same way (hooks/lib/clone-scope.sh); resolving it per worktree
-  # here would read an empty path on every clone that has ever run a worktree-
-  # isolated run, which is all of them, and report a clean `in: 0`.
-  common="$(gitro -C "$repo" rev-parse --git-common-dir 2>/dev/null || true)"
-  case "$common" in
-    ''|/*) : ;;
-    *) common="$repo/$common" ;;
-  esac
-  if [ -n "$common" ]; then
-    main_wt="$(cd "$common/.." 2>/dev/null && pwd -P || true)"
-    [ -n "$main_wt" ] && repo="$main_wt"
-  fi
 
   # The log's location is PLUGIN-SPECIFIC and therefore the adapter's, not this
   # command's. Hardcoding `.priest/crusher/findings.jsonl` here is the design smell
@@ -815,17 +998,22 @@ if [ "$JSON" -eq 1 ]; then
          --argjson pt "$n_pin_ts" --argjson pb "$n_pin_base" --argjson ph "$n_pin_head" \
          --argjson ee "$n_entry_err" \
          --argjson pr "$n_pin_record" --argjson br "$n_bad_row" --argjson sb "$n_stale_base" \
-         --arg src "$([ "$FROM_FINDINGS" -eq 1 ] && printf findings || printf corpus)" \
+         --argjson dx "$n_dup_crosspin" --argjson ifs "$n_inflight_skipped" \
+         --argjson pd "$n_dup_pathdrift" \
+         --arg src "$([ "$FROM_RUNS" -eq 1 ] && printf runs || { [ "$FROM_FINDINGS" -eq 1 ] && printf findings || printf corpus; })" \
          --argjson wr "${wrote_raw:-0}" --argjson dry "$DRY" \
          --arg ledger "$LEDGER" --arg corpus "$CORPUS" \
     '{source:$src,corpus:$corpus,ledger:$ledger,dry_run:($dry==1),
       funnel:{in:$i,"no-text":$nt,unclaimable:$u,"anchor-gone":$a,
               "already-resolved":$r,stored:$s,duplicate:$d,
+              "duplicate-other-pin":$dx,
               unreadable_state_files:$m,unreadable_source_arrays:$se,
               unreadable_rows:$br,stale_base:$sb,
               raw_already_present:$rd,raw_written:$wr,entry_write_errors:$ee},
+      runs_skipped_unfinished:$ifs,
+      stored_under_drifted_path:$pd,
       pins:{"frozen-ts":$pt,"state-base":$pb,"branch-head":$ph,"record-base":$pr},
-      closes:(($nt+$u+$a+$r+$s+$d)==$i),
+      closes:(($nt+$u+$a+$r+$s+$d+$dx)==$i),
       raw_closes:(if $dry==1 then ($rd<=$i) else (($wr+$rd)==$i) end)}'
 else
   if [ "$FROM_FINDINGS" -eq 1 ]; then
@@ -841,6 +1029,9 @@ else
   printf '  already-resolved: %d   (the run closed it itself)\n' "$n_resolved"
   printf '  stored          : %d\n' "$n_stored"
   [ "$n_dup" -gt 0 ] && printf '  duplicate       : %d   (already in the ledger — re-run is idempotent)\n' "$n_dup"
+  [ "$n_dup_crosspin" -gt 0 ] && printf '  dup, other pin  : %d   (same finding already stored via a source that pinned it elsewhere)\n' "$n_dup_crosspin"
+  [ "$n_dup_pathdrift" -gt 0 ] && printf '  *** %d row(s) STORED whose finding already appears under a different path —\n      either the file was renamed between the two pins, or these are distinct\n      findings sharing wording. Nothing here can decide, so both are kept.\n' "$n_dup_pathdrift"
+  [ "$n_inflight_skipped" -gt 0 ] && printf '  runs skipped    : %d   (not finished — their notes can still change, and the ledger has no update path)\n' "$n_inflight_skipped"
   [ "$n_raw_dup" -gt 0 ] && printf '  raw already there: %d  (re-run: the evidence record was kept, not doubled)\n' "$n_raw_dup"
   [ "$n_malformed_src" -gt 0 ] && printf '  unreadable      : %d state file(s) skipped\n' "$n_malformed_src"
   [ "$n_src_err" -gt 0 ] && printf '  *** %d source array(s) FAILED TO READ — findings after the error were lost\n' "$n_src_err"
@@ -854,9 +1045,16 @@ else
   printf '\n  blame pins      : %d frozen-ts, %d state-base, %d branch-head, %d record-base\n' \
     "$n_pin_ts" "$n_pin_base" "$n_pin_head" "$n_pin_record"
   [ "$n_pin_head" -gt 0 ] && printf '                    (a branch-head pin DRIFTS — those anchors re-key when the branch moves)\n'
-  if [ $((n_no_text + n_unclaimable + n_anchor_gone + n_resolved + n_stored + n_dup)) -eq "$n_in" ]; then
-    printf '\n  funnel closes: %d + %d + %d + %d + %d + %d = %d\n' \
-      "$n_no_text" "$n_unclaimable" "$n_anchor_gone" "$n_resolved" "$n_stored" "$n_dup" "$n_in"
+  # THE SAME SUM AS THE --json path's `closes`, and it has to stay the same sum.
+  # These two closure checks are computed independently, so a disposition class
+  # added to one and not the other makes the text output cry FUNNEL DOES NOT CLOSE
+  # over a funnel that closed perfectly — a false alarm on the one output most
+  # people actually read. Measured: that is exactly what happened when
+  # n_dup_crosspin was added to the JSON formula alone.
+  if [ $((n_no_text + n_unclaimable + n_anchor_gone + n_resolved + n_stored + n_dup + n_dup_crosspin)) -eq "$n_in" ]; then
+    printf '\n  funnel closes: %d + %d + %d + %d + %d + %d + %d = %d\n' \
+      "$n_no_text" "$n_unclaimable" "$n_anchor_gone" "$n_resolved" "$n_stored" "$n_dup" \
+      "$n_dup_crosspin" "$n_in"
   else
     printf '\n  *** FUNNEL DOES NOT CLOSE — a finding was neither stored nor counted\n'
   fi

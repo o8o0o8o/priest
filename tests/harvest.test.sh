@@ -1207,6 +1207,430 @@ fi
 # The +1 counts THIS assertion, which has not run yet at the point the total is
 # computed.
 # ---------------------------------------------------------------------------
+# ===========================================================================
+# --from-runs — the source that reads LIVE run state
+#
+# The population the other two cannot reach: the frozen corpus does not grow, and
+# the findings log is gated on an opt-in. A finding parked in a run's own state had
+# no route into the ledger at all.
+# ===========================================================================
+RUNSREPO="$WORK/runsrepo"
+mkdir -p "$RUNSREPO/src"
+( cd "$RUNSREPO" || exit 1
+  git init -q .
+  git config user.email t@example.invalid
+  git config user.name t
+  printf 'export function a() {\n  return 1;\n}\n' > src/alpha.ts
+  printf 'export function b() {\n  return 2;\n}\n' > src/beta.ts
+  git add -A
+  GIT_AUTHOR_DATE="@1700000000 +0000" GIT_COMMITTER_DATE="@1700000000 +0000" git commit -qm one
+) >/dev/null 2>&1
+RUNS_C1="$(git -C "$RUNSREPO" rev-parse HEAD)"
+
+# A SECOND commit that rewrites the very line the findings cite. Without it the
+# frozen-ts pin and the state-base pin resolve to the same commit, the content_keys
+# match, and the cross-pin case below cannot arise — the fixture would measure
+# nothing while looking correct.
+( cd "$RUNSREPO" || exit 1
+  printf 'export function a() {\n  return 99;\n}\n' > src/alpha.ts
+  git add -A
+  GIT_AUTHOR_DATE="@1700003600 +0000" GIT_COMMITTER_DATE="@1700003600 +0000" git commit -qm two
+  git branch feat/alpha ) >/dev/null 2>&1
+
+mk_run() {  # <clone> <state-root> <branch> <phase> <base> <cited-path>
+  local c="$1" root="$2" br="$3" ph="$4" base="$5" p="$6" d
+  d="$c/$root/$br"; mkdir -p "$d"
+  jq -nc --arg br "$br" --arg ph "$ph" --arg base "$base" --arg p "$p" \
+    '{phase:$ph,branch:$br,base:$base,
+      followups:[{at:"2026-01-01T00:00:00Z",source:"code-review",
+                  note:($p+":2 needs a bounds check")}],
+      gates:{code_review:{deferred:[{at:"2026-01-01T00:00:00Z",
+                  note:($p+":2 deferred, out of scope")}]}},
+      history:[]}' > "$d/STATE.json"
+}
+
+# One run per LAYOUT, plus one that is still in flight.
+RCLONE="$RUNSREPO"
+mk_run "$RCLONE" ".priest/crusher" "feat/alpha" "done"   "$RUNS_C1" "src/alpha.ts"
+mk_run "$RCLONE" ".crusher"        "fix/beta"   "done"   "$RUNS_C1" "src/beta.ts"
+mk_run "$RCLONE" ".priest/crusher" "feat/gamma" "review" "$RUNS_C1" "src/beta.ts"
+
+runs_json() {  # <ledger-dir> [extra args]
+  local l="$1"; shift
+  # The ledger directory must exist first: an absent one is the OPT-IN gate, and
+  # the command explains itself and exits rather than creating it. Same reason
+  # harvest_json above mkdirs it.
+  mkdir -p "$l"
+  PRIEST_LEDGER="$l" bash "$HARVEST" --from-runs --repo "$RCLONE" --json "$@" 2>/dev/null
+}
+
+# ---------------------------------------------------------------------------
+# THE DISCOVERY GATE FEEDS A WRITE, so what it matches is a correctness question.
+#
+# The walk this helper was lifted from matched the SUBSTRING `crusher`, which is
+# harmless in a read-only report and not harmless here: any STATE.json under any
+# path containing that substring — a doc example, a vendored copy, another tool
+# reusing the filename — gets pinned, anchored and stored as a parked finding
+# attributed to a branch it never belonged to. Fabricated rows in the corpus every
+# published rate is computed over. The match is anchored to the three real layouts.
+# ---------------------------------------------------------------------------
+mkdir -p "$RCLONE/docs/crusher-notes" "$RCLONE/old-crusher-configs"
+printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 decoy note that must never be harvested"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
+  "$RUNS_C1" > "$RCLONE/docs/crusher-notes/STATE.json"
+cp "$RCLONE/docs/crusher-notes/STATE.json" "$RCLONE/old-crusher-configs/STATE.json"
+
+RLDEC="$WORK/.ledger-decoy"; mkdir -p "$RLDEC"
+DECJ="$(runs_json "$RLDEC")"
+case "$(jq -Rr 'fromjson? | .verbatim' "$RLDEC/raw.jsonl" 2>/dev/null | grep -c 'decoy note' || true)" in
+  0) ok "a STATE.json under a crusher-SUBSTRING path is not harvested as a run" ;;
+  *) bad "a STATE.json under a crusher-SUBSTRING path is not harvested as a run" \
+         "the decoy note reached raw.jsonl" ;;
+esac
+rm -rf "$RCLONE/docs/crusher-notes" "$RCLONE/old-crusher-configs"
+
+# A run under a directory whose name contains a NEWLINE. POSIX forbids only `/` and
+# NUL in a filename, so this is legal — and a newline-delimited discovery contract
+# makes it unrepresentable, dropping the run with no trace in any funnel. That is
+# the silently-shrinking denominator this project refuses everywhere else, so the
+# helper emits NUL and this asserts the run is actually reached.
+NL_DIR="$RCLONE/.priest/crusher/feat/new
+line"
+mkdir -p "$NL_DIR"
+printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/beta.ts:2 newline-path run must be reached"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
+  "$RUNS_C1" > "$NL_DIR/STATE.json"
+RLNL="$WORK/.ledger-newline"; mkdir -p "$RLNL"
+NLJ="$(runs_json "$RLNL")"
+case "$(jq -Rr 'fromjson? | .verbatim' "$RLNL/raw.jsonl" 2>/dev/null | grep -c 'newline-path run' || true)" in
+  0) bad "a run under a newline-containing path is reached, not silently dropped" \
+         "its finding never reached raw.jsonl" ;;
+  *) ok "a run under a newline-containing path is reached, not silently dropped" ;;
+esac
+rm -rf "$NL_DIR"
+
+# THE ENUMERATOR HALF OF THE UNION, exercised through a STUB.
+#
+# The newline fixture above reaches only the `find` half — a hand-made directory is
+# not a registered worktree, so the plugin enumerator never reports it. That left
+# the enumerator half untested, and it was broken for the same reason on a different
+# mechanism: it piped jq's output through `tr '\n' '\0'`, which converts EVERY
+# newline including one inside a path, splitting one logical path into two fragments
+# that both fail `[ -f ]` and vanish with no funnel trace. jq cannot emit a NUL
+# itself, so the path is carried out as base64 and decoded with the NUL written by
+# printf. This stubs the enumerator so that decode path is actually run.
+# THE STUBBED RUN MUST LIVE OUTSIDE THE CLONE, or this test proves nothing: the
+# `find` half walks the clone root and would reach it on its own, so the assertion
+# would pass with the enumerator half completely broken. Verified — a first version
+# placed it inside the clone and passed against the very `tr` bug it was written
+# for. Outside the clone, only the enumerator can deliver it, which is also that
+# half's real purpose: reaching worktrees that do not live under the clone root.
+STUB="$WORK/stub-plugin"
+mkdir -p "$STUB/hooks"
+NLSTATE="$WORK/outside-clone/.priest/crusher/feat/enum
+newline"
+mkdir -p "$NLSTATE"
+printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 enumerator-half newline path reached"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
+  "$RUNS_C1" > "$NLSTATE/STATE.json"
+# The stub reports exactly that path, with the newline intact, in the shape the real
+# enumerator uses (`--json`, objects carrying parse_ok and state_path).
+{ printf '#!/usr/bin/env bash\n'
+  printf 'jq -nc --arg p "%s" \x27[{parse_ok:true,state_path:$p}]\x27\n' "$NLSTATE/STATE.json"
+} > "$STUB/hooks/crusher-resume-list.sh"
+chmod +x "$STUB/hooks/crusher-resume-list.sh"
+
+RLENUM="$WORK/.ledger-enum"; mkdir -p "$RLENUM"
+ENUMJ="$(PRIEST_PLUGIN_ROOT="$STUB" PRIEST_LEDGER="$RLENUM" \
+  bash "$HARVEST" --from-runs --repo "$RCLONE" --json 2>/dev/null)"
+case "$(jq -Rr 'fromjson? | .verbatim' "$RLENUM/raw.jsonl" 2>/dev/null | grep -c 'enumerator-half newline' || true)" in
+  0) bad "the enumerator half survives a newline in a reported path" \
+         "the stubbed path's finding never reached raw.jsonl" ;;
+  *) ok "the enumerator half survives a newline in a reported path" ;;
+esac
+rm -rf "$NLSTATE" "$STUB"
+
+# A DECODE FAILURE must be REPORTED, and that is what this asserts — not that the
+# good record survives.
+#
+# Written without a status check, the NUL terminator is emitted regardless, so a
+# failed decode produces a bare NUL: an empty record the consumer drops silently.
+# A first version of this test asserted the well-formed path still arrived, which
+# passes either way — the empty record is invisible downstream, which is precisely
+# the defect. The only observable difference the guard makes is the complaint on
+# stderr, so the complaint is the assertion. Verified by mutation: emitting the NUL
+# on the failure branch fails this and nothing else.
+STUB2="$WORK/stub-plugin-baddecode"
+mkdir -p "$STUB2/hooks"
+GOODSTATE="$WORK/outside-clone-2/.priest/crusher/feat/good"
+mkdir -p "$GOODSTATE"
+printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 good record survives a sibling decode failure"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
+  "$RUNS_C1" > "$GOODSTATE/STATE.json"
+# jq emits @base64 for the real path; the second element's path is crafted so the
+# emitted line is not decodable.
+{ printf '#!/usr/bin/env bash\n'
+  printf 'printf %%s \x27[{"parse_ok":true,"state_path":"%s"}]\x27\n' "$GOODSTATE/STATE.json"
+} > "$STUB2/hooks/crusher-resume-list.sh"
+chmod +x "$STUB2/hooks/crusher-resume-list.sh"
+
+# THE DECODE CANNOT BE MADE TO FAIL THROUGH THE STUB, and that is worth stating:
+# jq base64-ENCODES whatever path it is handed, so the emitted line is always valid
+# base64 no matter how hostile the path. The branch is reachable only when the
+# `base64` binary itself is broken or missing — the reviewer's own reading. So the
+# only faithful way to reach it is to shadow `base64` on PATH with one that fails.
+BADBIN="$WORK/badbin"; mkdir -p "$BADBIN"
+{ printf '#!/usr/bin/env bash\n'; printf 'exit 1\n'; } > "$BADBIN/base64"
+chmod +x "$BADBIN/base64"
+RLBD="$WORK/.ledger-baddecode"; mkdir -p "$RLBD"
+BD_ERR="$(PATH="$BADBIN:$PATH" PRIEST_PLUGIN_ROOT="$STUB2" PRIEST_LEDGER="$RLBD" \
+  bash "$HARVEST" --from-runs --repo "$RCLONE" --json 2>&1 >/dev/null)"
+case "$BD_ERR" in
+  *"could not decode an enumerated run path"*)
+    ok "an undecodable enumerated path is reported, not silently swallowed" ;;
+  *) bad "an undecodable enumerated path is reported, not silently swallowed" \
+         "stderr carried no complaint: ${BD_ERR:-<empty>}" ;;
+esac
+# There is deliberately no companion "the good record still lands" assertion here:
+# shadowing `base64` breaks EVERY decode in the run, the good one included, so such
+# an assertion could not hold under this fixture — and under a working base64 it
+# passed with the bug present, which made it worthless. One discriminating
+# assertion is worth more than two that agree with whatever the code does.
+rm -rf "$GOODSTATE" "$STUB2" "$BADBIN"
+
+# LONG PATHS MUST NOT WRAP. jq's @base64 filter is not the base64 CLI and does not
+# line-wrap, but that is a property of jq rather than of this code — a future jq
+# that wrapped at 76 columns would split one path across two `read` iterations and
+# corrupt it silently. Pinned here so the assumption is a regression test rather
+# than a note in a review transcript.
+LONGSEG="$(printf 'a%.0s' $(seq 1 300))"
+eq "a 300-char path base64-encodes to a single unwrapped line" \
+   "1" "$(printf '%s' "/tmp/$LONGSEG/.priest/crusher/feat/x/STATE.json" \
+            | jq -Rs -r '@base64' | grep -c . | tr -d ' ')"
+
+# THE NEWLINE'S POSITION MATTERS, and testing one position hid a bug through six
+# review rounds and three Gate A passes.
+#
+# Command substitution strips only TRAILING newlines, so a newline in the MIDDLE of
+# a directory name — which is what every earlier fixture here used — never
+# reproduces it. With the newline as the segment's LAST byte, `$(dirname "$p")`
+# returned a path one byte short, `cd` failed, and the run was dropped with no
+# funnel count and no diagnostic. The split is now pure parameter expansion, and
+# realpath resolution is skipped for that one case because `$(pwd -P)` cannot
+# represent such a path either — the run is emitted unresolved, with a complaint,
+# so the cost is a possible visible over-count rather than a silent loss.
+TRAIL_DIR="$RCLONE/.priest/crusher/feat/trailing-nl
+"
+mkdir -p "$TRAIL_DIR"
+printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/beta.ts:2 trailing-newline run must be reached"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
+  "$RUNS_C1" > "$TRAIL_DIR/STATE.json"
+RLTR="$WORK/.ledger-trailnl"; mkdir -p "$RLTR"
+TRJ="$(runs_json "$RLTR")"
+case "$(jq -Rr 'fromjson? | .verbatim' "$RLTR/raw.jsonl" 2>/dev/null | grep -c 'trailing-newline run' || true)" in
+  0) bad "a run whose directory name ENDS in a newline is reached" \
+         "its finding never reached raw.jsonl" ;;
+  *) ok "a run whose directory name ENDS in a newline is reached" ;;
+esac
+rm -rf "$TRAIL_DIR"
+
+RL1="$WORK/.ledger-runs1"
+RJ1="$(runs_json "$RL1")"
+eq "--from-runs names its own population in the funnel" \
+   "runs" "$(printf '%s' "$RJ1" | jq -r '.source')"
+# BOTH layouts, and the in-flight run excluded: 2 runs x 2 arrays = 4.
+eq "--from-runs drains both arrays from a run in EACH layout" \
+   "4" "$(printf '%s' "$RJ1" | jq -r '.funnel.in')"
+eq "--from-runs skips the unfinished run and COUNTS it" \
+   "1" "$(printf '%s' "$RJ1" | jq -r '.runs_skipped_unfinished')"
+truthy "--from-runs pins a live run by its own recorded base" \
+   '.pins."state-base" >= 2' "$RJ1"
+truthy "the funnel still closes with the new disposition class in the sum" \
+   '.closes == true and .raw_closes == true' "$RJ1"
+
+# Idempotence: the second pass adds nothing and says why.
+RS1="$(printf '%s' "$RJ1" | jq -r '.funnel.stored')"
+RJ2="$(runs_json "$RL1")"
+eq "a second --from-runs pass stores nothing" \
+   "0" "$(printf '%s' "$RJ2" | jq -r '.funnel.stored')"
+eq "and reports the whole population as already present" \
+   "$RS1" "$(printf '%s' "$RJ2" | jq -r '.funnel.duplicate')"
+
+# The mutual exclusion: one funnel over two populations is the defect the funnel
+# exists to prevent, and that argument does not weaken as sources are added.
+# EXIT STATUS IS NOT ENOUGH, and AC2 says so: it asks for the refusal message to
+# name the reason. A test that only checks a non-zero exit passes a regression that
+# keeps the exit and loses the wording — and the wording is the whole point, since
+# the refusal exists to explain that these are separate populations rather than to
+# just say no. The sibling test for the pre-existing pair already asserts the
+# substring; these two match it now.
+XC_OUT="$(PRIEST_LEDGER="$WORK/.ledger-x" bash "$HARVEST" --from-runs --from-corpus 2>&1)" \
+  && bad "--from-runs with --from-corpus was accepted" "expected a refusal" \
+  || ok "--from-runs with --from-corpus is refused"
+case "$XC_OUT" in
+  *"separate populations"*) ok "and that refusal names the reason" ;;
+  *) bad "and that refusal names the reason" "message was: $XC_OUT" ;;
+esac
+XF_OUT="$(PRIEST_LEDGER="$WORK/.ledger-x" bash "$HARVEST" --from-runs --from-findings 2>&1)" \
+  && bad "--from-runs with --from-findings was accepted" "expected a refusal" \
+  || ok "--from-runs with --from-findings is refused"
+case "$XF_OUT" in
+  *"separate populations"*) ok "and that refusal names the reason too" ;;
+  *) bad "and that refusal names the reason too" "message was: $XF_OUT" ;;
+esac
+
+# ---------------------------------------------------------------------------
+# CROSS-SOURCE dedup, in BOTH orders.
+#
+# `id` is hash(repo_key|content_key|text) and content_key blames the PINNED commit.
+# The corpus pins by its recorded branch tip; a live run pins by its own `base`. So
+# the SAME finding read through both sources gets two different ids and, guarded on
+# `id` alone, is stored TWICE — inflating the population every published rate is
+# computed over. `raw_id` carries no pin, which is what makes it the cross-source
+# key; it stays run-scoped so identical wording in unrelated runs is not collapsed.
+#
+# This is a CONSTRUCTED fixture on purpose: measured against the real clone, the
+# frozen corpus and the live tree had zero overlapping runs, so a live check would
+# have reported success over a defect fully present in the code.
+# ---------------------------------------------------------------------------
+# THE INDEX MUST RECORD THE REALPATH, and this is not a detail.
+#
+# `raw_id` is hash(repo|branch|array|text), so the two sources agree only if they
+# agree on `repo`. `mktemp -d` hands back `/var/folders/...` on macOS while git's
+# `rev-parse --show-toplevel` returns `/private/var/folders/...` — the same
+# directory through a symlink. A fixture recording the un-resolved form measures
+# path normalisation instead of the pin, and reports the cross-source guard broken
+# while it works. (The real frozen index records resolved paths, so this is a
+# fixture hazard rather than a production one — the same shape of trap this file's
+# `mk_pin_corpus` comment records for clock granularity.)
+RUNSREPO_REAL="$(cd "$RUNSREPO" && pwd -P)"
+
+mk_overlap_corpus() {  # <dir> — the same finding as feat/alpha, pinned at commit TWO
+  local d="$1"
+  mkdir -p "$d/state" "$d/meta"
+  printf '%s' '{"branch":"feat/alpha","base":"HEAD","followups":[
+    {"at":"2026-01-01T00:00:00Z","source":"code-review","note":"src/alpha.ts:2 needs a bounds check"}
+  ],"gates":{"code_review":{"deferred":[]}},"history":[]}' > "$d/state/001.STATE.json"
+  {
+    printf 'seq\trepo_root\tbranch\tphase\tbranch_tip_ts\tsrc_path\tsha256\n'
+    printf '001\t%s\tfeat/alpha\tdone\t1700003600\tx\tx\n' "$RUNSREPO_REAL"
+  } > "$d/meta/index-20260101T000000Z.tsv"
+}
+OVC="$WORK/c_overlap"; mk_overlap_corpus "$OVC"
+
+# Order 1 — corpus first, then live.
+RLA="$WORK/.ledger-ord1"; mkdir -p "$RLA"
+PRIEST_CORPUS="$OVC" PRIEST_LEDGER="$RLA" bash "$HARVEST" --from-corpus >/dev/null 2>&1
+OJ1="$(runs_json "$RLA")"
+truthy "corpus-then-live: the same finding is not stored a second time under another pin" \
+   '.funnel."duplicate-other-pin" >= 1' "$OJ1"
+# If this ever fails again, the first thing to check is whether the two sources
+# agree on `repo` — two distinct `repo_key` values in the ledger means they do not,
+# and no pin-independent key can match across them.
+
+# Order 2 — live first, then corpus. The guard lives in the shared emit path, so it
+# has to hold in this direction too; testing one order would leave the other
+# untested through the same new code.
+RLB="$WORK/.ledger-ord2"; mkdir -p "$RLB"
+runs_json "$RLB" >/dev/null
+OJ2="$(PRIEST_CORPUS="$OVC" PRIEST_LEDGER="$RLB" bash "$HARVEST" --from-corpus --json 2>/dev/null)"
+truthy "live-then-corpus: the guard holds in the other direction too" \
+   '.funnel."duplicate-other-pin" >= 1' "$OJ2"
+
+# The closure assertion has to run on a funnel that ACTUALLY HAS the new class.
+# Asserting `.closes` only where duplicate-other-pin is 0 is vacuous for this
+# dimension: measured, deleting `+$dx` from the closes formula produced zero test
+# failures, because the one closure assertion ran against a fixture with none.
+truthy "the funnel closes on a pass that DID record a cross-pin duplicate" \
+   '.funnel."duplicate-other-pin" >= 1 and .closes == true' "$OJ1"
+
+# THE TEXT OUTPUT HAS ITS OWN CLOSURE SUM, computed independently of the --json
+# one. A class added to one and not the other makes the default, human-readable
+# output cry FUNNEL DOES NOT CLOSE over a funnel that closed — a false alarm on
+# the output most people read. The --json-only fixtures above cannot see it.
+OTXT="$(PRIEST_LEDGER="$RLA" bash "$HARVEST" --from-runs --repo "$RCLONE" 2>&1)"
+case "$OTXT" in
+  *"FUNNEL DOES NOT CLOSE"*) bad "the text funnel closes when a cross-pin duplicate is counted" \
+                                 "printed the DOES NOT CLOSE alarm over a closed funnel" ;;
+  *) ok "the text funnel closes when a cross-pin duplicate is counted" ;;
+esac
+
+# ---------------------------------------------------------------------------
+# THE CROSS-PIN KEY MUST NOT BE ANCHOR-BLIND — this is about LOSING findings.
+#
+# A pin-free key alone (repo|branch|array|text) cannot tell "the same finding read
+# through a different pin" from "two different findings that share wording". Keyed
+# on that, the second is not merely deduped: it never reaches entries.jsonl OR
+# raw.jsonl. A reviewer reusing one boilerplate note across two files is enough to
+# trigger it, so this is ordinary, not contrived.
+# ---------------------------------------------------------------------------
+# Wording distinct from mk_run's, or the two findings collide with the ALPHA/BETA
+# fixtures on the ordinary entry_id path and the test measures that instead — which
+# is what the first version of this fixture did, reporting `duplicate: 2`.
+SHAREDNOTE="reused boilerplate reviewer note"
+SHARED_D="$RCLONE/.priest/crusher/feat/shared"
+mkdir -p "$SHARED_D"
+# The path must come from the structured `location` field, NOT from inside the note
+# — because the note text is what `raw_id` hashes. Embedding the path in the prose
+# makes the two notes differ, `raw_id` differ, and the anchor-blind bug unreachable:
+# the first version of this fixture did exactly that and passed against the very
+# defect it was written for.
+jq -nc --arg base "$RUNS_C1" --arg n "$SHAREDNOTE" \
+  '{phase:"done",branch:"feat/shared",base:$base,
+    followups:[],
+    gates:{code_review:{deferred:[
+      {at:"2026-01-01T00:00:00Z",location:"src/alpha.ts",note:$n},
+      {at:"2026-01-01T00:00:00Z",location:"src/beta.ts", note:$n}
+    ]}},
+    history:[]}' > "$SHARED_D/STATE.json"
+
+RLS="$WORK/.ledger-shared"; mkdir -p "$RLS"
+SJ="$(runs_json "$RLS")"
+eq "two findings sharing wording at DIFFERENT paths are both stored, not collapsed" \
+   "2" "$(jq -Rr 'fromjson? | select(.origin.run_branch == "feat/shared") | .id' \
+            "$RLS/entries.jsonl" 2>/dev/null | sort -u | grep -c . || true)"
+truthy "and that pass's funnel still closes" '.closes == true' "$SJ"
+rm -rf "$SHARED_D"
+
+# ---------------------------------------------------------------------------
+# THE PATH-DRIFT CASE — a STATED LIMIT, descoped by the human, and the mechanism
+# that makes it visible instead of silent.
+#
+# `anchor.path` is not stable across pins: resolve_path finds a cited file's OLD
+# name exactly at an older pin and its NEW name by unique basename at a newer one.
+# So one finding about a RENAMED file carries two different anchor.path values, the
+# cross-pin key misses, and the row is stored twice.
+#
+# No key decides this. Dropping the path is the anchor-blind key that DELETED
+# findings; the basename collapses distinct findings wherever two files share a
+# name (measured: three consumer.ts in one clone). So the row is STORED and the
+# ambiguity is COUNTED. This asserts the counting, which is the whole mitigation —
+# an unreported double-count would be indistinguishable from correct dedup.
+# ---------------------------------------------------------------------------
+DRIFT_D="$RCLONE/.priest/crusher/feat/drift"
+mkdir -p "$DRIFT_D"
+# Same run, same array, same text, but TWO DIFFERENT resolved paths — which is
+# exactly the shape a rename produces across two pins.
+# The paths MUST go in `gates.code_review.deferred[]`, not `followups[]`:
+# F_FOLLOWUPS hardcodes `loc:""` and never reads a `location` field, so a followup's
+# path can only come from its prose. A first version of this fixture put them on
+# followups, both notes fell back to path-free prose, both were counted
+# `unclaimable`, and neither was stored — while a loosely-scoped `stored >= 2`
+# assertion passed anyway on the OTHER runs in the same pass. Two vacuities at once.
+jq -nc --arg base "$RUNS_C1" \
+  '{phase:"done",branch:"feat/drift",base:$base,
+    followups:[],
+    gates:{code_review:{deferred:[
+      {at:"2026-01-01T00:00:00Z",location:"src/alpha.ts",note:"path drifted between pins"},
+      {at:"2026-01-01T00:00:00Z",location:"src/beta.ts", note:"path drifted between pins"}
+    ]}},history:[]}' > "$DRIFT_D/STATE.json"
+
+RLD="$WORK/.ledger-drift"; mkdir -p "$RLD"
+DJ="$(runs_json "$RLD")"
+# Scoped to THIS run's rows, not the pass total — the pass also carries alpha, beta
+# and gamma, so a pass-wide count proves nothing about the drift pair.
+eq "a finding whose resolved path differs is STORED, not suppressed" \
+   "2" "$(jq -Rr 'fromjson? | select(.origin.run_branch == "feat/drift") | .id' \
+            "$RLD/entries.jsonl" 2>/dev/null | sort -u | grep -c . || true)"
+truthy "and the ambiguity is PUBLISHED rather than left silent" \
+   '.stored_under_drifted_path >= 1' "$DJ"
+rm -rf "$DRIFT_D"
+
 PLANDOC="$HERE/../docs/LEDGER-PLAN.md"
 if [ -f "$PLANDOC" ]; then
   DOCN="$(grep -oE 'harvest\.test\.sh` at [0-9]+ assertions' "$PLANDOC" \
