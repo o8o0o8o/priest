@@ -131,6 +131,40 @@ if [ "$MODE" = "uninstall" ]; then
       warn "$SKILL_DIR/$sk exists but is not ours — left alone"
     fi
   done
+  # The plugin link, if this checkout placed one. Deliberately NOT decided by
+  # priest_plugin_install_is_ours: that predicate needs `jq`, and this block
+  # runs BEFORE the dependency check below, so on a jq-less machine it would
+  # answer "not ours" about a link priest itself created and we would refuse to
+  # remove it. The question here is narrower and needs no dependency — is this
+  # path a symlink resolving to OUR plugins/crusher — which readlink answers.
+  if [ -d "$SELF/plugins/crusher" ]; then
+    plugin_src_abs="$( cd -P "$SELF/plugins/crusher" && pwd )"
+    while IFS= read -r cand; do
+      [ -n "$cand" ] || continue
+      case "${cand##*/}" in *.bak-[0-9]*) continue ;; esac
+      if [ -L "$cand" ] && [ "$( cd -P "$cand" 2>/dev/null && pwd )" = "$plugin_src_abs" ]; then
+        rm -f "$cand"; ok "removed the plugin link"; n=$((n+1))
+        say "        $cand"
+        say "        the link is gone and nothing was restored in its place"
+        # Name EVERY backup, not the first. The install step appends -2, -3 ...
+        # when a timestamp name is taken, so several backups for one path is an
+        # ordinary state, and pointing at an arbitrary one implies it is the only
+        # one. An unmatched glob expands to the literal pattern, hence the -e test.
+        nbak=0
+        for b in "$cand".bak-*; do [ -e "$b" ] || continue; nbak=$((nbak+1)); done
+        if [ "$nbak" -gt 0 ]; then
+          say "        $nbak earlier backup(s) are still on disk, untouched:"
+          for b in "$cand".bak-*; do [ -e "$b" ] || continue; say "          $b"; done
+        fi
+      elif [ -L "$cand" ]; then
+        warn "$cand is a link elsewhere — left alone"
+      elif [ -d "$cand" ]; then
+        warn "$cand is a directory rather than our link — left alone"
+      fi
+    done <<EOF
+$( . "$SELF/lib/priest-lib.sh"; priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh' )
+EOF
+  fi
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched,"
   say "including decisions.jsonl if you had accumulated any."
@@ -155,6 +189,34 @@ if [ "$MODE" = "check" ]; then
     elif [ -e "$SKILL_DIR/$sk" ]; then warn "$SKILL_DIR/$sk present but not ours"
     else say "  ---   /$sk skill not installed"; fi
   done
+  # The plugin install. Same readlink-only test as --uninstall, and for the same
+  # reason: this block also runs before the `jq` dependency check.
+  #
+  # Every candidate is reported, not the first. The locator walks the
+  # marketplaces tree AND the cache tree, so a machine can hold an owned link in
+  # each — "the" candidate would under-report exactly the layout that motivated
+  # the nested probe. The not-installed line therefore prints only when NONE of
+  # them was ours, so it can never appear beside an `ok`.
+  if [ -d "$SELF/plugins/crusher" ]; then
+    plugin_src_abs="$( cd -P "$SELF/plugins/crusher" && pwd )"
+    plugin_ours=0
+    while IFS= read -r cand; do
+      [ -n "$cand" ] || continue
+      case "${cand##*/}" in *.bak-[0-9]*) continue ;; esac
+      if [ -L "$cand" ] && [ "$( cd -P "$cand" 2>/dev/null && pwd )" = "$plugin_src_abs" ]; then
+        ok "plugin install → $(readlink "$cand")"
+        plugin_ours=$((plugin_ours+1))
+      elif [ -L "$cand" ]; then
+        warn "plugin install present but not ours: $cand → $(readlink "$cand")"
+      elif [ -d "$cand" ]; then
+        warn "plugin install present but not ours: $cand is a copy, not a link"
+      fi
+    done <<EOF
+$( . "$SELF/lib/priest-lib.sh"; priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh' )
+EOF
+    [ "$plugin_ours" -gt 0 ] || say "  ---   plugin install not linked to this checkout"
+  fi
+
   say ""
   if command -v priest-shadow >/dev/null 2>&1; then
     ok "priest-shadow resolves on PATH: $(command -v priest-shadow)"
@@ -193,6 +255,100 @@ else
   warn "not found — every priest command needs it, and will fail until it resolves"
   warn "clone crusher-plugin beside this repo, or point priest at an existing one:"
   warn "  priest-config set plugin_root /path/to/crusher-plugin"
+fi
+
+# 2b. the plugin INSTALL — link it, do not leave a copy.
+#
+# Claude Code installs a `directory`-source marketplace by COPYING the directory
+# into its plugins tree, and re-copies only on an explicit update. The version
+# in plugin.json keys that path, so a plugin whose version does not move is
+# never refreshed and never gets a new directory either: the copy silently ages
+# against the checkout it came from. Measured on this repo — the installed copy
+# sat eight days and ~40 files behind, with three files absent from it entirely,
+# while every run executed it.
+#
+# That is the same failure this installer already avoids for bin/ and skills/,
+# for the reason stated at the top of this file, so the fix is the same one: a
+# link instead of a copy. A symlink is passive — it runs nothing, schedules
+# nothing, and registers nothing — which is why this is admissible here where a
+# background refresh job would not be (CLAUDE.md; tests/no-silent-invocation.test.sh).
+#
+# It is deliberately NOT an install of the plugin. Nothing is created for a user
+# who has never installed it; this only repairs a path Claude Code already made.
+say ""
+say "Plugin install"
+if ! command -v jq >/dev/null 2>&1; then
+  warn "jq unavailable — cannot read the plugin registration, skipping"
+else
+  plugin_src="$SELF/plugins/crusher"
+  if [ ! -d "$plugin_src" ]; then
+    say "  ---   no vendored plugin in this checkout — nothing to link"
+  else
+    linked=0; foreign=0; seen=0
+    while IFS= read -r cand; do
+      [ -n "$cand" ] || continue
+      # Skip the backups this step itself makes. A displaced copy keeps the
+      # marker file the locator searches on, so without this every backup ever
+      # taken is re-reported as a foreign install on every subsequent run — the
+      # warning list grows with the number of repairs, and a `warn` that is
+      # really our own debris trains the reader to skim past the ones that are
+      # not. They are deliberately left on disk, so they must be ignored here
+      # rather than cleaned up.
+      case "${cand##*/}" in *.bak-[0-9]*) continue ;; esac
+      seen=$((seen+1))
+      if [ -L "$cand" ]; then
+        # A link is somebody's deliberate act. Ours is the one that already
+        # points at this checkout; anything else is left exactly as it is —
+        # its target may be a checkout this script knows nothing about.
+        if [ "$(cd -P "$cand" 2>/dev/null && pwd)" = "$(cd -P "$plugin_src" && pwd)" ]; then
+          ok "already linked: $cand"
+        else
+          warn "linked elsewhere, left alone: $cand -> $(readlink "$cand")"
+          foreign=$((foreign+1))
+        fi
+        continue
+      fi
+      if ! ( . "$SELF/lib/priest-lib.sh"; priest_plugin_install_is_ours "$cand" ); then
+        warn "not this checkout's install, left alone: $cand"
+        foreign=$((foreign+1))
+        continue
+      fi
+      # Ours, and a real directory: a stale copy. NEVER delete it — move it
+      # aside and say where it went. Probe for a free name rather than
+      # overwriting one: this loop can move several candidates inside a single
+      # second, so a bare timestamp collides in ordinary use, not just in a
+      # rerun.
+      bak=""; ts="$(date -u +%Y%m%d%H%M%S)"
+      for n in "" -2 -3 -4 -5 -6 -7 -8 -9; do
+        if [ ! -e "$cand.bak-$ts$n" ]; then bak="$cand.bak-$ts$n"; break; fi
+      done
+      if [ -z "$bak" ]; then
+        err "cannot find a free backup name beside $cand — refusing to overwrite one"
+        exit 1
+      fi
+      # If this move fails, STOP. Falling through to create the link is the one
+      # sequence here that would destroy the copy this step exists to preserve.
+      if ! mv "$cand" "$bak"; then
+        err "could not move the stale copy aside: $cand"
+        exit 1
+      fi
+      if ! ln -s "$plugin_src" "$cand"; then
+        err "moved the copy to $bak but could not link $cand — restore it with:"
+        err "  mv \"$bak\" \"$cand\""
+        exit 1
+      fi
+      ok "relinked $cand -> $plugin_src"
+      say "        the copy it replaced is at $bak"
+      say "        undo with: rm \"$cand\" && mv \"$bak\" \"$cand\""
+      linked=$((linked+1))
+    done <<EOF
+$( . "$SELF/lib/priest-lib.sh"; priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh' )
+EOF
+    if [ "$seen" -eq 0 ]; then
+      say "  ---   the plugin is not installed — nothing to link"
+      say "        (this step repairs an existing install; it never creates one)"
+    fi
+  fi
 fi
 
 # 3. link
