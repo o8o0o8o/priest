@@ -1,6 +1,6 @@
 # priest
 
-**An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end.
+**An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end. Typed bare — `/priest`, with nothing after it — it starts nothing, and instead shows you the earlier invocations that can still be picked up.
 
 **The default shape of a run is a pipeline**, and every step of it is a setting you can turn off:
 

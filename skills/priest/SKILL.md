@@ -1,6 +1,6 @@
 ---
 name: priest
-description: Drive a plugin workflow end to end — invoke it, stand at its human gates and answer the ones policy allows, escalate the ones it must, then report an analysis. Use when the user types "/priest <task>", or asks to run a task through crusher with priest supervising, or to dispatch/supervise a workflow run.
+description: Drive a plugin workflow end to end — invoke it, stand at its human gates and answer the ones policy allows, escalate the ones it must, then report an analysis. Use when the user types "/priest <task>" to start a new run, or a bare "/priest" with no task, when they want to pick up an earlier run rather than start one, or asks to run a task through crusher with priest supervising, or to dispatch/supervise a workflow run.
 ---
 
 # priest — drive a plugin workflow end to end
@@ -226,8 +226,8 @@ actually drifted reaches the prompt.
 
 ## Phase 0a — Attach, or open a dispatch
 
-**Before anything else in this protocol commits you to a new run, ask whether you
-are continuing an old one.**
+**Which of the two you are doing is decided by the invocation, not by what is on
+disk.** **R62**: `/priest <task>` is a new run, and a bare `/priest` is a resume.
 
 ```bash
 priest-attach --repo <clone>
@@ -239,13 +239,59 @@ own live `expected_next_action` read through the recorded worktree pointer, the
 decision rows already logged for it, the stage artifacts already produced, and
 whether it is attachable.
 
-**If a dispatch is attachable, attaching is the default and starting fresh is the
-exception.** This is the same sentence Phase 0's blocked-run check has always
-carried — *do not silently start a second run on top of a first one that is
-waiting on an answer* — with the half that was missing. That instruction had no
-path behind it: a session lost at a gate could see the block and could not
-continue it, so the only available move was the one the instruction forbids. The
-attach reading is that path.
+**A bare `/priest` — no task — is the resume, and resuming is all it does.** Put
+the resumable dispatches in front of the human, let them pick one, and re-enter
+at the phase the reading names. Open **no** dispatch: there is no task to open one
+for. When the store offers nothing, `priest-attach` says so — *Nothing to attach
+to* — and the answer is to ask for a task, not to invent one.
+
+**This is the case the attach reading was built for.** A session lost at a gate
+could see that a run was blocked, was told not to start a second one on top of it,
+and had no path to continue the first — so the only available move was the one the
+instruction forbids. That session had no task of its own; it was trying to get back
+to one. A human typing `/priest` with nothing after it is that session's successor,
+and the reading is their path.
+
+**A `/priest <task>` is a new run, and is never offered an attach.** The human said
+which work they meant by typing it. Offering them four old records instead is
+asking them to re-answer a question they have just answered. Open a dispatch and
+carry on.
+
+**The boundary is the task, not the transport.** An argument that is empty or
+whitespace-only carried no task, so it takes the bare branch. What the host does
+with a no-argument invocation — omit the arguments block, or pass it empty — is
+**not** the test and must not become one; nothing in this repo can hold a claim
+about that rendering. The workflow's own skill draws the same distinction for
+`/crusher` and specifies no mechanism either. Priest's skill accepts no flags, so
+there is no third shape to resolve.
+
+**The reading still runs on a task-carrying invocation. It may not become a
+question — and it may not be skipped either.** A non-empty resumable set costs one
+line: how many there are, the command that prints them, and **which of them have a
+run paused at a gate**. Reported, never asked.
+
+**That line is the offer's replacement, not a courtesy, and the reason is
+specific.** The tempting argument is that nothing is lost because a dispatch only
+this reading can see has no run — and it is **false**. `priest-attach` reports
+`resumable` for *any* dispatch whose run is paused at all, not only for one that
+never reached handover, and Phase 0's `priest-pending` reports only what classifies
+as an **escalation**.
+
+**And most surfaces are not escalations**, so this is a class rather than a short
+list of exceptions: `push-prompt` is `policy`, a `crash` and a `flakiness` retry are
+`answer`, a judgeable `plan-approval` is `judge`, every `park` class is its own. A
+run paused at any of them is surfaced by this reading and by **nothing else in the
+protocol**. Naming three would understate it, which is why the rule is stated on the
+class: *a paused run whose surface is not an escalation reaches a human here or
+nowhere.* Dropping the *offer* is right. Dropping the *line* would put those runs out
+of sight, which is the defect the attach reading exists to fix, coming back through
+the one door left open.
+
+**The four readings below are the bare branch's routing table** — they are how a
+resume decides where to re-enter, and on a task-carrying invocation none of the
+first three fires. **`UNREADABLE` is the exception and applies on both**, because
+the read happens either way and a dispatch directory whose record is gone must
+never look identical to no dispatch at all.
 
 - **`attach: YES` with a run** → do not re-open Phase 1. Re-enter **Phase 2** at
   the surface the run is actually paused at, and classify it fresh. Do **not**
@@ -260,9 +306,6 @@ attach reading is that path.
   of them is "start over quietly".
 - **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
   identical to no dispatch at all and means something quite different.
-
-**Carry the choice into Phase 0b rather than asking here**, the same rule every
-other Phase 0 finding follows.
 
 **If you are not attaching, open a dispatch now:**
 
