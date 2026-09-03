@@ -142,8 +142,7 @@ check "one row per surface"            "$(wc -l < "$LOG" | tr -d ' ')" "5"
 # --- required fields on every row -----------------------------------------
 missing="$(jq -r '
   ["schema","at","run","repo","state_path","state_sig","surface","outcome",
-   "reason","evidence","confidence","human","human_reason",
-   "plugin_version","plugin_commit","mode"] as $req
+   "reason","evidence","confidence","human","human_reason","mode"] as $req
   | . as $row | [ $req[] as $k | select($row | has($k) | not) | $k ] | join(",")' "$LOG" | tr -d '\n')"
 check "every row carries the schema's required fields" "${missing:-none}" "none"
 check "every row is mode=shadow" \

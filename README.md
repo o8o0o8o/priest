@@ -71,21 +71,16 @@ which refuses to tag a tree whose suite fails.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
 
-**Running the vendored plugin's current code.** `plugins/crusher/` ships inside this repo, and Claude Code installs a
-`directory`-source plugin by *copying* it into a **version-keyed** cache path — so the copy is only ever as fresh as
-the last time the resolved version changed, and that copy is what an ordinary session runs. For **this fork
-specifically** the version never moves: `plugin.json` is pinned at `0.41.0` as a frozen provenance claim, which
-`priest-contract-drift` asserts. So `claude plugin marketplace update crusher-plugin` followed by
-`claude plugin update crusher@crusher-plugin` — which needs a **restart** to apply — reports
-`already at the latest version` and re-copies nothing. Two things do work, and they are different tools. To refresh
-the **persistent** copy, `claude plugin uninstall crusher@crusher-plugin -s <scope>` then
-`claude plugin install crusher@crusher-plugin -s <scope>` re-copies the tree even though the version has not
-changed — pass the scope it is installed at on both, because an unscoped uninstall refuses outright on a
-project-scope install and an unscoped install would re-add it at `user`. To run the
-checkout in place with no copy at all, `claude --plugin-dir <this-repo>/plugins/crusher`, which applies
-**for this session only** rather than as a persistent setting. Measured on Claude Code 2.1.258. None of this describes a real
-`crusher-plugin` release, whose version does move and which updates normally — see
-`plugins/crusher/docs/install.md`.
+**Running the workflow's current code.** `plugins/crusher/` ships inside this repo and has no version of its own —
+it is released with priest and never separately. Claude Code still installs it by *copying* the directory into a
+cache path keyed by the resolved version, and with no version to resolve that key is the constant `unknown`, so the
+copy never changes on its own and that copy is what an ordinary session runs. `claude plugin update` reports
+`already at the latest version` and re-copies nothing. Two things do refresh it. For the **persistent** copy,
+`claude plugin uninstall crusher@crusher-plugin -s <scope>` then `claude plugin install crusher@crusher-plugin -s
+<scope>` re-copies the tree — pass the scope it is installed at on both, because an unscoped uninstall refuses
+outright on a project-scope install and an unscoped install re-adds it at `user`. To run the checkout in place with
+no copy at all, `claude --plugin-dir <this-repo>/plugins/crusher`, which applies **for this session only** rather
+than as a persistent setting. Measured on Claude Code 2.1.258.
 
 **Settings need no setting up.** Every knob resolves a working default with nothing
 configured; `priest-config show` lists them all and says where each value came from,
@@ -111,7 +106,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 - **escalate** — a human is blocked-on now. Notify, keep the run warm, wait.
 - **park** — stop this run, block nobody, leave it in the resume list.
 
-It is **optional at the moment of use**: `/crusher` typed directly works exactly as it does with a dispatcher attached, and `priest` is a caller rather than a driver. The two do *ship* together — the fork is vendored at `plugins/crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `crusher-plugin` may be made to require a **dispatched** run.
+It is **optional at the moment of use**: `/crusher` typed directly works exactly as it does with a dispatcher attached, and `priest` is a caller rather than a driver. The two do *ship* together — the workflow lives at `plugins/crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `crusher-plugin` may be made to require a **dispatched** run.
 
 ## What it is not
 

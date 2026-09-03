@@ -329,28 +329,22 @@ if [ -n "$SNAPSHOT" ]; then
   fi
 fi
 
-PLUGIN="$(priest_plugin_root 2>/dev/null || true)"
-# Provenance is resolved by the lib, not read inline: inside a VENDORED copy
-# `git rev-parse HEAD` answers about PRIEST, so the inline read stamped this
-# repo's own commit into the field that is supposed to identify the PIPELINE —
-# silently making it a duplicate of `priest_version`. See
-# priest_plugin_provenance().
-IFS="$(printf '\t')" read -r PV PC <<EOF
-$(priest_plugin_provenance "$PLUGIN")
-EOF
-PV="${PV:-unknown}"; PC="${PC:-unknown}"
+# No plugin provenance is recorded. The workflow ships with priest and has no
+# separate version or revision, so the two fields that used to carry it either
+# duplicated priest_version or said nothing. Schema 2 drops them; schema 1 rows
+# keep theirs and are never reshaped.
 
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 row="$(printf '%s' "$cls" | jq -c \
   --arg at "$NOW" --arg branch "$branch" --arg sp "$STATE" --arg sig "$sig" \
   --arg title "$title" --arg phase "$phase" --arg repo "$TARGET_REPO" \
-  --arg pv "$PV" --arg pc "$PC" --arg prv "$(priest_version)" --arg mode "$MODE" \
+  --arg prv "$(priest_version)" --arg mode "$MODE" \
   --arg verdict "$VERDICT" --arg snap "$SNAP_REL" \
   --arg conf "$CONFIDENCE" --arg reason "$REASON" --arg outcome "$OUTCOME" \
   --arg judge_model "$JUDGE_MODEL" \
   --arg cause "$eff_cause" \
-  '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
+  '{schema:2, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
     state_path:$sp, state_sig:$sig,
     surface:.surface,
     # An explicit --outcome overrides the class default, because the caller is
@@ -371,7 +365,7 @@ row="$(printf '%s' "$cls" | jq -c \
     verdict:(if $verdict == "null" then null else $verdict end),
     snapshot:(if $snap == "null" then null else $snap end),
     human:null, human_reason:null,
-    plugin_version:$pv, plugin_commit:$pc, priest_version:$prv, mode:$mode}')"
+    priest_version:$prv, mode:$mode}')"
 
 [ -n "$row" ] || priest_die "failed to assemble the row"
 

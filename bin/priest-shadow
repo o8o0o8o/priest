@@ -293,12 +293,6 @@ fi
 # ---------------------------------------------------------------------------
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 PRIEST_VERSION="$(priest_version)"
-# See priest_plugin_provenance() — a vendored copy has no git history of its own,
-# so reading `git rev-parse HEAD` here stamped priest's commit as the plugin's.
-IFS="$(printf '\t')" read -r PLUGIN_VERSION PLUGIN_COMMIT <<EOF
-$(priest_plugin_provenance "$PLUGIN")
-EOF
-PLUGIN_VERSION="${PLUGIN_VERSION:-unknown}"; PLUGIN_COMMIT="${PLUGIN_COMMIT:-unknown}"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # Keys already in the log — a surface is recorded once, not once per poll.
@@ -343,8 +337,8 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     row="$(jq -n -c \
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg repo "$repo" \
       --arg sig "$sig" \
-      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" --arg prv "$PRIEST_VERSION" \
-      '{schema:1, at:$at, run:$branch, repo:$repo, state_path:$sp,
+      --arg prv "$PRIEST_VERSION" \
+      '{schema:2, at:$at, run:$branch, repo:$repo, state_path:$sp,
         state_sig:$sig,
         surface:"unparseable", outcome:"park",
         # No cause: this row PARKS, and a park escalates nothing. An unreadable
@@ -354,7 +348,7 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
         reason:"State file missing or unparseable — unclassifiable, and explicitly not terminal.",
         evidence:{}, confidence:null, verdict:null, snapshot:null,
         human:null, human_reason:null,
-        plugin_version:$pv, plugin_commit:$pc, priest_version:$prv, mode:"shadow"}')"
+        priest_version:$prv, mode:"shadow"}')"
   else
     ena="$(jq -r '.expected_next_action // "null"' "$state_path" 2>/dev/null || printf 'null')"
     # Only human surfaces and crashes are decisions. A healthy mid-pipeline run
@@ -402,8 +396,8 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
     row="$(printf '%s' "$cls" | jq -c \
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg sig "$sig" \
       --arg title "$title" --arg phase "$phase" --arg repo "$repo" \
-      --arg pv "$PLUGIN_VERSION" --arg pc "$PLUGIN_COMMIT" --arg prv "$PRIEST_VERSION" \
-      '{schema:1, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
+      --arg prv "$PRIEST_VERSION" \
+      '{schema:2, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
         state_path:$sp, state_sig:$sig,
         surface:.surface, outcome:.outcome, cause:.cause,
         reason:.reason, evidence:.evidence,
@@ -412,7 +406,7 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
         # (SKILL.md 2f), which is the only layer that has them.
         confidence:null, verdict:null, snapshot:null,
         human:null, human_reason:null,
-        plugin_version:$pv, plugin_commit:$pc, priest_version:$prv, mode:"shadow"}')"
+        priest_version:$prv, mode:"shadow"}')"
   fi
 
   [ "$EMIT" -eq 1 ] && printf '%s\n' "$row"

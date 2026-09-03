@@ -13,11 +13,6 @@
 # the caps are hook-enforced, and a private copy would drift from the authority
 # that enforces them.
 
-# The plugin commit this repo's CONTRACT.md was verified against.
-# Keep in sync with the pin table in docs/CONTRACT.md.
-PRIEST_PINNED_PLUGIN_VERSION="0.41.0"
-PRIEST_PINNED_PLUGIN_COMMIT="4715760"
-
 # THE ACTING CAPS, declared once.
 #
 # `answer` is the only outcome where priest acts rather than asks, and these two
@@ -963,101 +958,7 @@ priest_abspath() {
   ( cd "$p" 2>/dev/null && pwd -P ) || return 1
 }
 
-# Is this plugin root a copy vendored INTO priest's own repository?
-#
-# The distinction is not cosmetic: a vendored copy has no independent git
-# history, so `git -C <root> rev-parse HEAD` walks up and answers about PRIEST.
-# bin/priest-contract-drift hit this on 2026-08-25 — the pin read a priest
-# commit against CONTRACT.md's 4715760 and reported drift that was an artifact of
-# geography. It grew a local predicate then; this is that predicate, moved here
-# so the ledger writers cannot disagree with the drift checker about what
-# "vendored" means.
-priest_plugin_is_vendored() {
-  local root="${1:-}" top top_abs repo_abs
-  [ -n "$root" ] || return 1
-  [ -f "$root/VENDORED" ] || return 1
-  top="$(priest_git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 1
-  # Both sides must RESOLVE before they may be compared. `cd ""` SUCCEEDS and
-  # leaves you where you were, so an unguarded `cd "$(...)" && pwd` turns this
-  # from "is the plugin vendored into priest" into "is the plugin's toplevel the
-  # same as $PWD" the moment either side fails to resolve — answering yes from
-  # inside the repo and no from /tmp. That is the accident-of-geography failure
-  # this file already carries a scar about further up; priest_abspath is what
-  # keeps it from recurring here.
-  top_abs="$(priest_abspath "$top")"                   || return 1
-  repo_abs="$(priest_abspath "$(priest_repo_root)")"   || return 1
-  [ "$top_abs" = "$repo_abs" ]
-}
 
-# Provenance for a plugin root: the `plugin_version` / `plugin_commit` pair
-# stamped on every decision row. Prints "<version>\t<commit>", each `unknown`
-# rather than absent when it cannot be read (R9 — a missing value is not a value).
-#
-# Why this is not two lines of jq and git at the call site, which is what
-# priest-decide and priest-shadow used to do:
-#
-#   - VENDORED case. Provenance comes from the VENDORED marker, which records the
-#     upstream revision the tree was copied from. `git rev-parse` here returns
-#     priest's own HEAD, which is already carried by `priest_version` — so the
-#     naive read silently turns the pipeline axis into a duplicate of the
-#     classifier axis, and DESIGN §5's "attribute a pattern to a plugin revision
-#     rather than to noise" stops being true of rows written after the vendoring.
-#   - FOREIGN-REPO case. A plugin root sitting inside some OTHER checkout has the
-#     same failure with a different neighbour's commit. A commit is reported only
-#     when the root is the toplevel of its own repository; anything else is
-#     `unknown`, because a neighbour's revision is worse than no revision.
-#
-# The VENDORED marker is a claim, and validating it is priest-contract-drift's
-# job (check 1b recomputes the tree hash). A row therefore inherits a stale
-# claim if the vendored tree was edited without re-recording it — which is the
-# right split: provenance stamping must not block a decision on a docs check.
-priest_plugin_provenance() {
-  local root="${1:-}" v c top root_abs
-  v='unknown'; c='unknown'
-  if [ -n "$root" ]; then
-    # Three sources, most precise FIRST, because two of them can be true at once
-    # and picking the wrong one loses information that was available.
-    #
-    # Note this is deliberately NOT keyed on priest_plugin_is_vendored. That
-    # predicate answers "is this copy inside PRIEST's repo", which is the right
-    # question for the drift checker (it decides whether `git rev-parse` here
-    # would answer about the wrong project) and the wrong question here. Two
-    # shapes prove it, and both were observed rather than imagined:
-    #
-    #   - an INSTALLED copy carries VENDORED and is not a git repo at all (the
-    #     marketplace cache tree). Keyed on the strict predicate it reported
-    #     `unknown`, so the same bytes attributed themselves to 4715760 through
-    #     plugins/crusher and to nothing through the cache — fragmenting the very
-    #     axis this function exists to keep continuous, and only reachable at all
-    #     because the nested-probe fix above opened that path.
-    #   - a standalone CLONE of the fork carries VENDORED *and* has its own
-    #     history. Keyed on the marker first it reported the ancestry 4715760
-    #     while git could name the revision that actually ran.
-    #
-    # Hence: own history wins, because it is the revision that executed. VENDORED
-    # is a fallback for a copy that cannot answer for itself, and its own note is
-    # explicit that upstream_commit records ancestry rather than current identity.
-    top="$(priest_abspath "$(priest_git -C "$root" rev-parse --show-toplevel 2>/dev/null)")" || top=''
-    root_abs="$(priest_abspath "$root")" || root_abs=''
-    if [ -n "$top" ] && [ -n "$root_abs" ] && [ "$top" = "$root_abs" ]; then
-      # 1. The copy IS its own repository, so its HEAD is exactly what ran.
-      v="$(jq -r '.version // "unknown"' "$root/.claude-plugin/plugin.json" 2>/dev/null)" || v='unknown'
-      c="$(priest_git -C "$root" rev-parse --short HEAD 2>/dev/null)" || c='unknown'
-    elif [ -f "$root/VENDORED" ]; then
-      # 2. Not its own repository, but it records where it came from.
-      v="$(jq -r '.upstream_version // "unknown"' "$root/VENDORED" 2>/dev/null)" || v='unknown'
-      c="$(jq -r '.upstream_commit  // "unknown"' "$root/VENDORED" 2>/dev/null)" || c='unknown'
-    else
-      # 3. Neither. A version if the manifest carries one, and never a
-      #    neighbouring repository's commit.
-      v="$(jq -r '.version // "unknown"' "$root/.claude-plugin/plugin.json" 2>/dev/null)" || v='unknown'
-    fi
-  fi
-  # An empty string is an absence, never a value to ship (CLAUDE.md, on the same
-  # two fields): jq prints "" for a present-but-empty key, which `// "unknown"`
-  # does not catch.
-  printf '%s\t%s' "${v:-unknown}" "${c:-unknown}"
-}
 
 # Fix/review loop cap for an effort tier.
 #

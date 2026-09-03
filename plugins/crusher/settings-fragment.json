@@ -29,7 +29,6 @@
       {
         "hooks": [
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/release-notes.sh" },
-          { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/check-version.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/suggest-cleanup.sh" }
         ]
       }
