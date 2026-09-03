@@ -106,6 +106,8 @@ A UI it can't reach even after improvising is recorded **INCONCLUSIVE**, never a
 
 Set `visual_assets_enabled: false` to disable; on by default, `/crusher` asks once per repo, only on UI-scoped runs — and embeds a **before/after screenshot pair** in the PR.
 
+"UI-scoped" is about the rendered outcome, not the file types in the diff. A cascade bug fixed by forwarding a prop ships as a JavaScript-only change and still moves every heading on the page; the pair is embedded whenever the run captured rendered before/after proof.
+
 Images are uploaded to **Cloudinary** via an **unsigned** upload preset, and it works **out of the box** using a bundled shared disposable account, so no setup is needed to try it. Point `cloudinary_cloud_name` and `cloudinary_upload_preset` at your own account (or the `CRUSHER_CLOUDINARY_DEFAULT_*` env vars) for real or heavy use — the shared cloud is a common free-tier pool.
 
 The delivery URL renders **inline for public and private projects alike**, because GitHub proxies external images through its Camo cache. It needs no `gh`, no repo, and no API secret, so it works from any checkout including a fork PR.
