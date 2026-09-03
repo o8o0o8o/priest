@@ -425,6 +425,50 @@ sp_gei 1 "does not license a harness"
 sp_ge 1 "captured_at"
 sp_ge 1 "visual-changes.json"
 
+# --- The gate is the EVIDENCE, not the Mermaid row --------------------------
+# The failure this pins: a fix that moved every heading on a page shipped with no
+# `## Visual changes` section, because its diff was JS prop-plumbing so the run
+# correctly picked `flowchart` — and reaching the screenshot step had been made a
+# consequence of picking the visual diagram row. Five usable PNGs sat unused in
+# recon/. Settings were right; the upload worked first try when done by hand.
+sp_gei 1 "chosen by the evidence the run captured, NOT by which Mermaid row"
+sp_ge 1 "never** cancels this section"
+# The step is entered unconditionally — otherwise `not-applicable` is a value no
+# path can reach, and the PR-body heading keys on a row nothing writes.
+sp_gei 1 "Always run this step"
+# ...and the sixth result maps onto the closed three-value coverage vocabulary,
+# so the mandatory line is not guessed. `not captured` is the wrong branch.
+sp_gei 1 "visual: none in diff\` on the coverage line"
+# The category is defined on rendered output, so a JS-only diff can carry it.
+sp_gei 1 "what the rendered output does, not what the diff is written in"
+sp_gei 1 "judged on the rendered output"
+# ...and the asymmetry is spelled out where the "by what the diff contains" rule
+# is read, or the exception is invisible at the point it has to be applied.
+sp_ge 1 'in the diff" **when the run captured rendered evidence'
+# Phase 1's scope question is the same trap one phase earlier.
+sp_gei 1 "not a claim about which file types the plan touches"
+
+# --- Inputs are RESOLVED, not assumed ---------------------------------------
+# The same run named its shots pair-before-prod.png / mobile-after-preview.png.
+# Two hardcoded filenames would have logged "no-images" beside four usable ones.
+sp_gei 1 "resolved by LOOKING rather than by assuming"
+sp_gei 1 "Whatever \`recon/\` actually holds"
+# ...and the meaning of no-images is pinned, since that is the value a name-only
+# lookup would have written.
+sp_gei 1 "NEVER means \"the canonical names were absent\""
+# The canonical names stay mandatory at both capture sites — the ladder forgives a
+# deviation, it does not license one.
+sp_gei 2 "that exact filename"
+
+# --- Silence is not one of the outcomes -------------------------------------
+# No handover-visual row of ANY value was written by the run that shipped without
+# pictures, so nothing downstream could tell "not visual" from "never ran".
+sp_gei 1 "Logging floor"
+sp_ge 1 "not-applicable"
+sp_gei 1 "indistinguishable from the step never having run"
+# The enclosing step-2 row is unconditional for the same reason (it too was absent).
+sp_gei 1 "unconditional, at every exit of step 2"
+
 echo
 echo "visual-diff: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
