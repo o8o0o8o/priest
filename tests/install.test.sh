@@ -169,6 +169,7 @@ for d in "$REPO"/skills/*/; do
 done
 check "every skill is in SKILLS" "${missing_skills:-none}" "none"
 check "the gleaner skill is linked" "$(readlink "$PRIEST_SKILL_DIR/gleaner")" "$REPO/skills/gleaner"
+check "the settings skill is linked" "$(readlink "$PRIEST_SKILL_DIR/settings")" "$REPO/skills/settings"
 
 # --- check mode changes nothing -------------------------------------------
 before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"

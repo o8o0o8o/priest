@@ -38,16 +38,17 @@ SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # rather than a command a user silently cannot invoke.
 CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-harvest priest-inquest priest-label priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-rework priest-route-sources priest-send priest-shadow priest-sound priest-sustain priest-update priest-void-floor priest-withhold)
 # SKILLS are the user-typed entry points. `priest` is the dispatcher; `lurker`,
-# `ripper` and `gleaner` are the three optional pipeline stages (docs/PIPELINE.md). Linking a skill
+# `ripper` and `gleaner` are the three optional pipeline stages (docs/PIPELINE.md);
+# `settings` views and edits the settings through priest-config and priest-policy. Linking a skill
 # does NOT make it ambient — a skill runs only when a human types its name, which
-# is exactly the distinction the note below draws and the reason all four may be
+# is exactly the distinction the note below draws and the reason all five may be
 # installed without breaking "priest never runs except when a human runs it".
 # Where the /priest skill goes so it is available in every project, not just this
 # one. A skill runs ONLY when the user types /priest — installing it does not make
 # priest ambient, which is the distinction tests/no-silent-invocation.test.sh
 # enforces: skills are user-invoked, hooks fire on their own. We install the former
 # and never the latter.
-SKILLS=(priest lurker ripper gleaner)
+SKILLS=(priest lurker ripper gleaner settings)
 SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
