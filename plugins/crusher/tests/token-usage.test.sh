@@ -185,6 +185,92 @@ else
   expect "GIT_COMMON_DIR cannot redirect it either" "$(field "$W7" .tokens_total)" "1160"
 fi
 
+# --- --until: the bounded window ---------------------------------------------
+#
+# The window is HALF-OPEN [since, until). $TR's three lines sit at 01:00:00.170Z,
+# 02:00:00.500Z and 03:00:00.000Z with input 100/200/400. Line 2 is the boundary
+# case ON PURPOSE: `epoch` strips its fractional part, landing it on exactly
+# 02:00:00Z, so a strict `<` must exclude it. Expected sums below are arithmetic
+# over the fixture, never a re-run of the script.
+W="$(bash "$TU" --transcript "$TR" --since 2026-07-07T00:00:00Z --until 2026-07-07T02:00:00Z)"
+expect "--until: window keeps only line 1"    "$(field "$W" .tokens_breakdown.input)" "100"
+expect "--until: window message count"        "$(field "$W" .messages)"               "1"
+expect "--until: boundary line EXCLUDED"      "$(field "$W" .tokens_breakdown.output)" "10"
+
+# An empty window is UNMEASURABLE, not a measured zero — the same null-not-0 rule
+# the --since path already holds, now reachable with both bounds set.
+EW="$(bash "$TU" --transcript "$TR" --since 2026-07-07T02:30:00Z --until 2026-07-07T02:45:00Z)"
+expect "empty window -> total null"           "$(field "$EW" .tokens_total)"                    "null"
+expect "empty window -> input null"           "$(field "$EW" .tokens_breakdown.input)"          "null"
+expect "empty window -> cache_creation null"  "$(field "$EW" .tokens_breakdown.cache_creation)" "null"
+
+# A malformed --until must NOT fall back to summing everything. Before --until
+# existed the flag was swallowed by the arg parser's catch-all and this same call
+# returned 7999 — a full sum under a window the caller asked for and did not get.
+BU="$(bash "$TU" --transcript "$TR" --since 2026-07-07T00:00:00Z --until 'not-a-date')"
+expect "malformed --until -> total null"      "$(field "$BU" .tokens_total)" "null"
+# The fail-open emission still names the bound it could not read, so a reader of
+# artifacts/token-usage.json can tell WHICH window produced the null.
+expect "malformed --until still echoed"       "$(field "$BU" .until)" "not-a-date"
+expect "malformed --until exit 0" "$(bash "$TU" --transcript "$TR" --until 'not-a-date' >/dev/null 2>&1; echo $?)" "0"
+
+# The echo is CONDITIONAL: present when a bound was applied, ABSENT when none was.
+# Not empty-string, not null — those would collapse "no upper bound" into "this
+# upper bound", and would change the bytes the --since-only caller reads.
+expect "until echoed when set"   "$(field "$(bash "$TU" --transcript "$TR" --until 2026-07-07T02:00:00Z)" 'has("until")')" "true"
+expect "until echoed value"      "$(field "$(bash "$TU" --transcript "$TR" --until 2026-07-07T02:00:00Z)" .until)" "2026-07-07T02:00:00Z"
+expect "until key ABSENT unset"  "$(field "$(bash "$TU" --transcript "$TR")" 'has("until")')" "false"
+expect "bare --until = not set"  "$(field "$(bash "$TU" --transcript "$TR" --until)" 'has("until")')" "false"
+
+# BYTE-IDENTICAL to the pre-change script when --until is absent. The baseline is
+# pinned from the pre-change binary at Phase-1 pre-flight; this is the guard on
+# the one existing caller (send-telemetry.sh, --since only).
+# The expected bytes are arithmetic over $TR's two in-window lines (input 100+200,
+# output 10+20, cache_read 1000+2000, cache_creation 50+80), which the individual
+# assertions at the top of this file already establish independently. What this
+# adds is the WHOLE emission: key order, and the absence of an `until` key.
+PIN='{"tokens_total":3460,"tokens_breakdown":{"input":300,"output":30,"cache_read":3000,"cache_creation":130},"model":null,"claude_code_version":null,"tokens_by_skill":{"base":30},"messages":2,"transcripts":1,"since":"2026-07-07T00:00:00Z"}'
+expect "no --until -> byte-identical output" "$(bash "$TU" --transcript "$TR" --since 2026-07-07T00:00:00Z)" "$PIN"
+
+# Regression guard for the SAME bug class since_esc exists for: a quote in the
+# echoed value once produced {"since":"x"y"} — invalid JSON from a script whose
+# contract is to fail open to valid JSON. AC5 opens that hole for the new flag.
+QU="$(bash "$TU" --transcript "$TR" --until 'x"y')"
+expect "quote in --until -> valid JSON" "$(printf '%s' "$QU" | jq empty >/dev/null 2>&1; echo $?)" "0"
+expect "quote in --until -> exit 0" "$(bash "$TU" --transcript "$TR" --until 'x\"y' >/dev/null 2>&1; echo $?)" "0"
+expect "quote in --until -> total null" "$(field "$QU" .tokens_total)" "null"
+
+# An inverted window is impossible, so it is UNMEASURABLE — no special case, the
+# same half-open predicate yields zero matches.
+INV="$(bash "$TU" --transcript "$TR" --since 2026-07-07T03:00:00Z --until 2026-07-07T01:00:00Z)"
+expect "inverted window -> total null" "$(field "$INV" .tokens_total)" "null"
+
+# The two bounds are independent, and this asserts BOTH halves of that at once.
+# A malformed --since drops only ITS clause — the documented, deliberately-unfixed
+# behaviour — so the 2026-07-06 line (input 999) that --since was excluding comes
+# back; and the upper bound still applies, so the 02:00:00.500Z line stays out.
+# Expected input is therefore 100 + 999 = 1099 over 2 messages. A run that ignored
+# the upper bound would read 1299/3; one that nulled out on the bad --since, 0.
+MIX="$(bash "$TU" --transcript "$TR" --since 'garbage' --until 2026-07-07T02:00:00Z)"
+expect "bad --since: lower bound dropped, upper kept" "$(field "$MIX" .tokens_breakdown.input)" "1099"
+expect "bad --since: msg count"                       "$(field "$MIX" .messages)"               "2"
+
+# The window applies on the multi-file slug-discovery path too — the predicate is
+# per-line and file-agnostic, but "low risk" is not "exercised".
+DISCU="$(cd "$WORK" && HOME="$T/home" bash "$TU" --since "$SINCE" --until 2026-07-07T01:00:01Z)"
+expect "discovery path: window keeps both"    "$(field "$DISCU" .tokens_total)" "3"
+expect "discovery path still sees both files" "$(field "$DISCU" .transcripts)" "2"
+DISCX="$(cd "$WORK" && HOME="$T/home" bash "$TU" --since "$SINCE" --until 2026-07-07T01:00:00Z)"
+expect "discovery path: window excludes both" "$(field "$DISCX" .tokens_total)" "null"
+
+# --until goes through the SAME `epoch` def as every line timestamp, so ITS
+# fractional part is stripped too. Consequence worth pinning rather than
+# discovering: a sub-second window is not expressible, and asking for one silently
+# rounds down to the second. Both discovery-path lines sit at 01:00:00 after
+# stripping, so a .900Z bound excludes them exactly as a flat 01:00:00Z does.
+DISCF="$(cd "$WORK" && HOME="$T/home" bash "$TU" --since "$SINCE" --until 2026-07-07T01:00:00.900Z)"
+expect "--until fractional part is stripped" "$(field "$DISCF" .tokens_total)" "null"
+
 echo ""
 echo "================ SUMMARY: $PASS passed, $FAIL failed ================"
 [ "$FAIL" -eq 0 ]

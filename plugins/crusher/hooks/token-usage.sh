@@ -34,32 +34,51 @@
 # repo. Widening it would let one run be billed another repo's tokens, and nothing
 # downstream could tell that figure from a correct one.
 #
-# RUN-SCOPING: --since <iso> keeps only assistant lines with
-#   (.timestamp | fromdateiso8601) >= (since | fromdateiso8601)
+# RUN-SCOPING: --since <iso> and --until <iso> bound the window, HALF-OPEN
+# [since, until):
+#   (.timestamp | fromdateiso8601) >= (since | fromdateiso8601)   -- inclusive
+#   (.timestamp | fromdateiso8601) <  (until | fromdateiso8601)   -- exclusive
 # compared NUMERICALLY (not lexically), so a run's tokens are separated from
-# earlier same-session work. Caveat (approximate, by design): sub-agent
-# sidechain lines and concurrent unrelated same-session work after <since> are
-# still counted; tokens spent before the first STATE write (version check,
-# worktree setup) are a minor undercount.
+# earlier same-session work, and one phase's tokens from the next phase's.
+# Either bound may be omitted. Both are resolved by the SAME `epoch` def in the
+# SAME jq invocation, so a value the two bounds disagree about cannot exist.
+#
+# Two consequences of that shared def, neither obvious from the flag names:
+#   - `epoch` strips fractional seconds from the BOUND as well as from each
+#     line, so a sub-second window is not expressible and silently rounds down.
+#   - a non-empty --until that `epoch` cannot read emits the null shape rather
+#     than falling back to an unbounded sum. --since does NOT do this: an
+#     unreadable --since still means "no lower bound". The asymmetry is
+#     deliberate -- --since's behaviour is pinned by an existing caller.
+#
+# Caveat (approximate, by design): sub-agent sidechain lines and concurrent
+# unrelated same-session work inside the window are still counted; tokens spent
+# before the first STATE write (version check, worktree setup) are a minor
+# undercount.
 #
 # Failure policy: FAIL OPEN. Missing dir/file, no jq, unparseable input, or zero
 # matching messages -> tokens_total AND breakdown are `null` (NOT 0), so a failed
 # measurement is DISTINGUISHABLE from a real zero and is excluded from the stats
 # actual/estimate ratio rather than poisoning it. Always exits 0.
 #
-# Usage:
+# Usage (flags take a SPACE-separated value; --flag=value is not supported):
 #   token-usage.sh --since 2026-07-07T00:00:00Z
 #   token-usage.sh --transcript /path/to/session.jsonl --since <iso>
+#   token-usage.sh --since <iso> --until <iso>        one bounded window
 # Output (one line):
-#   {"tokens_total":..,"tokens_breakdown":{"input":..,"output":..,"cache_read":..,"cache_creation":..},"model":"..","claude_code_version":"..","tokens_by_skill":{..},"messages":..,"transcripts":..,"since":".."}
+#   {"tokens_total":..,"tokens_breakdown":{"input":..,"output":..,"cache_read":..,"cache_creation":..},"model":"..","claude_code_version":"..","tokens_by_skill":{..},"messages":..,"transcripts":..,"since":".."[,"until":".."]}
+# The `until` key is present ONLY when --until was given. Absent means no upper
+# bound was applied -- which is a different statement from an empty one, and is
+# why it is not emitted as "" the way `since` is.
 
 set -uo pipefail
 
-transcript=""; since=""
+transcript=""; since=""; until=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --transcript) transcript="${2:-}"; shift 2 || shift ;;
     --since)      since="${2:-}"; shift 2 || shift ;;
+    --until)      until="${2:-}"; shift 2 || shift ;;
     *) shift ;;
   esac
 done
@@ -68,9 +87,17 @@ done
 # --arg, which is safe). A malformed --since (e.g. containing a `"`) must not
 # break the emitted JSON — that would violate the fail-open valid-JSON contract.
 since_esc="$(printf '%s' "$since" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+until_esc="$(printf '%s' "$until" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+
+# The `until` field is CONDITIONAL, and the three states it separates are the
+# point: key absent = no upper bound was applied, key present = this bound was.
+# An always-present `"until":""` would collapse those two, and would also change
+# the bytes the single existing --since-only caller already reads.
+until_json=""
+[ -n "$until" ] && until_json="$(printf ',"until":"%s"' "$until_esc")"
 
 emit_null(){
-  printf '{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null,"cache_read":null,"cache_creation":null},"model":null,"claude_code_version":null,"tokens_by_skill":{},"messages":0,"transcripts":%d,"since":"%s"}\n' "${1:-0}" "$since_esc"
+  printf '{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null,"cache_read":null,"cache_creation":null},"model":null,"claude_code_version":null,"tokens_by_skill":{},"messages":0,"transcripts":%d,"since":"%s"%s}\n' "${1:-0}" "$since_esc" "$until_json"
   exit 0
 }
 
@@ -169,19 +196,23 @@ else
 fi
 
 # --- Sum message.usage across all files in a single streaming jq pass ---------
-agg="$(jq -n --arg since "$since" '
+agg="$(jq -n --arg since "$since" --arg until "$until" '
   # Claude Code transcript timestamps carry fractional seconds (e.g.
   # 2026-07-07T05:46:30.170Z), which jq fromdateiso8601 canNOT parse. Strip the
   # ".<frac>" before the Z (and any trailing offset colon is already absent for
   # UTC "Z") so both sides parse to epoch seconds and compare numerically.
   def epoch: if type=="string" then (sub("\\.[0-9]+";"") | fromdateiso8601? // null) else null end;
   ($since | if . == "" then null else epoch end) as $s
+  # $u is resolved by the SAME `epoch` def as $s, in the SAME invocation. A second
+  # jq call or a bash-side date check would be a second parser, and a value the two
+  # disagreed about would make the window silently not the one the caller asked for.
+  | ($until | if . == "" then null else epoch end) as $u
   | reduce inputs as $l (
       {input:0, output:0, cache_read:0, cache_creation:0, messages:0, model:"", version:"", by_skill:{}};
       if ($l.type == "assistant") and ($l.message.usage != null)
-         and ( $s == null
-               or ( ($l.timestamp | epoch) as $t
-                    | ($t != null) and ($t >= $s) ) )
+         and ( ($l.timestamp | epoch) as $t
+               | ( $s == null or (($t != null) and ($t >= $s)) )
+                 and ( $u == null or (($t != null) and ($t <  $u)) ) )
       then
         .input          += ($l.message.usage.input_tokens // 0)
         | .output       += ($l.message.usage.output_tokens // 0)
@@ -201,10 +232,21 @@ agg="$(jq -n --arg since "$since" '
       else . end
     )
   | .total = (.input + .output + .cache_read + .cache_creation)
+  # A non-empty --until that `epoch` could not read. Reported rather than inferred
+  # from a zero message count: "the bound was unreadable" and "the window was empty"
+  # both emit null, and only one of them is a mistake by the caller.
+  | .until_unparsed = (($until != "") and ($u == null))
 ' "${files[@]}" 2>/dev/null || true)"
 
 [ -n "$agg" ] || emit_null "${#files[@]}"
 printf '%s' "$agg" | jq empty 2>/dev/null || emit_null "${#files[@]}"
+
+# Fail open on an unreadable --until rather than summing a window the caller did
+# not get. Placed before the message-count guard so the reason is this check, not
+# a side effect of the count.
+case "$(printf '%s' "$agg" | jq -r '.until_unparsed // false' 2>/dev/null)" in
+  true) emit_null "${#files[@]}" ;;
+esac
 
 messages="$(printf '%s' "$agg" | jq -r '.messages // 0' 2>/dev/null || echo 0)"
 case "$messages" in ''|*[!0-9]*) messages=0 ;; esac
@@ -225,7 +267,7 @@ ccver_json="null"; [ -n "$ccver" ] && ccver_json="\"$ccver\""
 by_skill_json="$(printf '%s' "$agg" | jq -c '.by_skill // {}' 2>/dev/null || echo '{}')"
 [ -n "$by_skill_json" ] || by_skill_json='{}'
 
-printf '{"tokens_total":%s,"tokens_breakdown":{"input":%s,"output":%s,"cache_read":%s,"cache_creation":%s},"model":%s,"claude_code_version":%s,"tokens_by_skill":%s,"messages":%s,"transcripts":%d,"since":"%s"}\n' \
-  "$total" "$in_tok" "$out_tok" "$cr_tok" "$cc_tok" "$model_json" "$ccver_json" "$by_skill_json" "$messages" "${#files[@]}" "$since_esc"
+printf '{"tokens_total":%s,"tokens_breakdown":{"input":%s,"output":%s,"cache_read":%s,"cache_creation":%s},"model":%s,"claude_code_version":%s,"tokens_by_skill":%s,"messages":%s,"transcripts":%d,"since":"%s"%s}\n' \
+  "$total" "$in_tok" "$out_tok" "$cr_tok" "$cc_tok" "$model_json" "$ccver_json" "$by_skill_json" "$messages" "${#files[@]}" "$since_esc" "$until_json"
 
 exit 0
