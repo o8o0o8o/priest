@@ -592,6 +592,177 @@ check "the salt is not world-readable" \
 check "the salt is never sent" \
   "$(printf '%s' "$anon" | grep -c "$(cat "$CFG/priest/telemetry-salt" 2>/dev/null)" || true)" '0'
 
+# --- 7b1. --help is whole ---------------------------------------------------
+#
+# Nothing in this suite read `--help` before, and it broke TWICE inside one change:
+# `usage()` printed a hardcoded line range, and each time the header block above it
+# grew, the flag list was silently truncated mid-way. Both times it was caught by
+# hand. The range is now anchored to the config example instead of numbered, and
+# this asserts the property rather than the mechanism, so it holds if someone
+# numbers it again.
+help_out="$(bash "$REPO/bin/priest-send" --help 2>/dev/null)"; helprc=$?
+check "--help exits 0" "$helprc" "0"
+check "  and runs to the end of the config block, not truncated" \
+  "$(printf '%s' "$help_out" | tail -1 | grep -c '"endpoint"')" "1"
+# The flag list is the part a truncation eats first, and the part a user needs.
+for flag in --repo --run --dry-run --identified --decisions-only --errors --final-review; do
+  case "$help_out" in
+    *"$flag"*) : ;;
+    *) bad "  and lists $flag"; continue ;;
+  esac
+  ok "  and lists $flag"
+done
+
+# --- 7c. the payload is SCOPED to the clone that was asked for -------------
+#
+# `decisions.jsonl` is one log per machine, not per clone, so before this existed
+# a send asked for one project shipped every project's rows — measured at 63 rows
+# across 6 clones on the real store. The pseudonyms made those rows
+# unattributable, not absent, so this is a scoping test and not an anonymisation
+# one: `--identified` is passed deliberately, because a scoping that only worked
+# while the anonymiser was running would be a property of the wrong step.
+#
+# Asserted as a row SET rather than as a count. A count assertion passes for the
+# wrong reason as soon as the fixture grows a row, and the claim here is which
+# clone's rows survive.
+OTHER="$TMP/other-clone"
+mkdir -p "$OTHER"
+git -C "$OTHER" init -q 2>/dev/null
+git -C "$OTHER" config user.email t@t.t; git -C "$OTHER" config user.name t
+echo y > "$OTHER/f"; git -C "$OTHER" add f; git -C "$OTHER" commit -qm init
+
+scopelog="$TMP/scope.jsonl"
+jq -c --arg r "$CLONE" '.repo = $r | .reason = "belongs to the clone that was asked for"' \
+  <(head -1 "$LOG") > "$scopelog"
+jq -c --arg r "$OTHER" '.repo = $r | .reason = "FOREIGN-ROW-MUST-NOT-BE-SENT"' \
+  <(head -1 "$LOG") >> "$scopelog"
+
+scoped="$(bash "$REPO/bin/priest-send" --log "$scopelog" --retro-log "$RETRO" \
+  --repo "$CLONE" --decisions-only --identified --dry-run 2>/dev/null)"
+check "a send scoped to one clone carries only that clone's decision rows" \
+  "$(printf '%s' "$scoped" | jq -c '[ .decisions[].repo ] | unique')" \
+  "$(jq -nc --arg r "$CLONE" '[ $r ]')"
+
+# Asserted on the WHOLE payload, for the same reason the retro sentinel above is:
+# a filter that only cleaned the array it was told about would still ship the row
+# if any other field ever picked it up.
+case "$scoped" in
+  *FOREIGN-ROW-MUST-NOT-BE-SENT*) bad "  and the other clone's free text is nowhere in the payload" ;;
+  *) ok "  and the other clone's free text is nowhere in the payload" ;;
+esac
+
+# Printed, never compared (R7/R8): the fixture's shape is not a threshold anyone
+# agreed to, and a count asserted here would fail on a fixture edit that changed
+# nothing about the claim.
+printf '     rows in the fixture log: %s, kept for the requested clone: %s\n' \
+  "$(jq -s 'length' "$scopelog")" \
+  "$(printf '%s' "$scoped" | jq '.decisions | length')"
+
+# The scoping report itself, on stderr — an operator who cannot tell that scoping
+# happened cannot tell a scoped send from an unscoped one.
+scopeerr="$(bash "$REPO/bin/priest-send" --log "$scopelog" --retro-log "$RETRO" \
+  --repo "$CLONE" --decisions-only --identified --dry-run 2>&1 >/dev/null)"
+case "$scopeerr" in
+  *"scoped to"*"dropped"*) ok "  and the run says what it kept and what it dropped" ;;
+  *) bad "  and the run says what it kept and what it dropped — got: ${scopeerr:-<nothing>}" ;;
+esac
+
+# --- 7c1. a malformed .repo neither refuses the send nor gets attributed ----
+#
+# Two failures found by reviewing the scoping filter, both of which it introduced
+# and neither of which the row-set assertions above could see. They share a shape:
+# the filter has to decide about a row it cannot attribute, and both wrong answers
+# are silent.
+#
+#  1. A non-string `.repo` made jq abort ("Cannot index object with number"), so
+#     one malformed row REFUSED THE WHOLE SEND where the unscoped code sent it.
+#     The repo already holds this principle for run state at case 5g.
+#  2. Worse: a junk RELATIVE value resolved to the CWD's clone, because a hint that
+#     names no directory is resolved via `dirname` and "123" becomes ".". The row
+#     was then attributed to the very clone the filter exists to protect - the
+#     over-inclusive direction, which is the leak this whole feature closes.
+oddlog="$TMP/odd.jsonl"
+jq -c --arg r "$CLONE" '.repo = $r  | .reason = "WELL-FORMED"'      <(head -1 "$LOG") >  "$oddlog"
+jq -c              '.repo = 123     | .reason = "NUMERIC-REPO"'     <(head -1 "$LOG") >> "$oddlog"
+jq -c              '.repo = "123"   | .reason = "JUNK-RELATIVE"'    <(head -1 "$LOG") >> "$oddlog"
+jq -c              '.repo = {"a":1} | .reason = "OBJECT-REPO"'      <(head -1 "$LOG") >> "$oddlog"
+
+# RUN FROM INSIDE $CLONE, and that is the whole test rather than tidiness. The
+# junk-relative bug only bites when the requested clone IS the cwd's clone, because
+# "123" resolves to "." — which is the normal invocation (`priest-send --repo .`)
+# and never the fixture's default cwd. Asserted from the repo root, this case passed
+# for the wrong reason: the junk value resolved to the SUITE's clone, which is not
+# $CLONE, so it was dropped by accident rather than by the guard.
+odd="$(cd "$CLONE" && bash "$REPO/bin/priest-send" --log "$oddlog" --retro-log "$RETRO" \
+  --repo "$CLONE" --decisions-only --identified --dry-run 2>/dev/null)"; oddrc=$?
+check "a malformed .repo does not refuse the send" "$oddrc" "0"
+check "  and only the well-formed row is carried" \
+  "$(printf '%s' "$odd" | jq -c '[ .decisions[].reason ]')" \
+  '["WELL-FORMED"]'
+# Named individually, because "the set is right" and "this specific value was not
+# mistaken for the requested clone" are different claims, and it was the second
+# that failed.
+for sentinel in NUMERIC-REPO JUNK-RELATIVE OBJECT-REPO; do
+  case "$odd" in
+    *"$sentinel"*) bad "  $sentinel was attributed to the requested clone" ;;
+    *) ok "  $sentinel is not attributed to the requested clone" ;;
+  esac
+done
+
+# --- 7c2. one clone reached two valid ways is ONE clone ---------------------
+#
+# Found by the adversarial gate, after three code-review rounds missed it. The
+# resolver returns the path AS SPELLED (`cd "$d" && pwd`, no `-P`), so a clone
+# reached through a symlink resolves to a different STRING than the same clone
+# reached directly - and a string compare then reads the operator's own rows as
+# another project's and drops them. Silent, and in the under-inclusive direction.
+#
+# Asserted from BOTH spellings, because the bug is symmetric: whichever way
+# `--repo` is written, the other spelling's rows were the ones that vanished.
+SYM="$TMP/link-to-clone"
+ln -s "$CLONE" "$SYM"
+symlog="$TMP/sym.jsonl"
+jq -c --arg r "$CLONE"  '.repo = $r | .reason = "REAL-PATH"'    <(head -1 "$LOG") >  "$symlog"
+jq -c --arg r "$SYM"    '.repo = $r | .reason = "SYMLINK-PATH"' <(head -1 "$LOG") >> "$symlog"
+jq -c --arg r "$OTHER"  '.repo = $r | .reason = "OTHER-CLONE"'  <(head -1 "$LOG") >> "$symlog"
+
+for spelling in "$CLONE" "$SYM"; do
+  symout="$(bash "$REPO/bin/priest-send" --log "$symlog" --retro-log "$RETRO" \
+    --repo "$spelling" --decisions-only --identified --dry-run 2>/dev/null)"
+  label="direct"; [ "$spelling" = "$SYM" ] && label="via the symlink"
+  check "both spellings of one clone are kept when --repo is given $label" \
+    "$(printf '%s' "$symout" | jq -c '[ .decisions[].reason ] | sort')" \
+    '["REAL-PATH","SYMLINK-PATH"]'
+  case "$symout" in
+    *OTHER-CLONE*) bad "  and the other clone is still excluded ($label)" ;;
+    *) ok "  and the other clone is still excluded ($label)" ;;
+  esac
+done
+
+# --- 7d. an empty result for the requested clone is REPORTED ----------------
+#
+# Scoping made an empty payload reachable for the first time. This command is
+# deliberately not fail-open, so silence here would be the failure its own header
+# names: an operator who sees nothing cannot tell a successful send from an empty
+# one. Exit 0, because a clone with no rows yet is a legitimate state and not a
+# configuration error — which is why the check has to precede the unconfigured
+# refusal, and why this case would still pass if it did not: without an endpoint
+# the run exits 1 with the config message instead.
+# A THIRD clone, with no rows in the log at all — not $OTHER, which has one.
+NOROWS="$TMP/no-rows-clone"
+mkdir -p "$NOROWS"
+git -C "$NOROWS" init -q 2>/dev/null
+git -C "$NOROWS" config user.email t@t.t; git -C "$NOROWS" config user.name t
+echo z > "$NOROWS/f"; git -C "$NOROWS" add f; git -C "$NOROWS" commit -qm init
+
+emptyerr="$(bash "$REPO/bin/priest-send" --log "$scopelog" --retro-log "$RETRO" \
+  --repo "$NOROWS" --decisions-only --identified 2>&1 >/dev/null)"; emptyrc=$?
+case "$emptyerr" in
+  *"nothing to send"*) ok "an empty result for the requested clone is reported, not silent" ;;
+  *) bad "an empty result for the requested clone is reported, not silent — got: ${emptyerr:-<nothing>}" ;;
+esac
+check "  and it exits 0 rather than looking like a broken checkout" "$emptyrc" "0"
+
 # --- 8. it writes nothing into the run -----------------------------------
 # The read-only guarantee, tested rather than documented — same argument as
 # tests/shadow.test.sh: this is the entire risk case for pointing a sender at a
