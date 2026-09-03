@@ -77,6 +77,14 @@ Goal: perform the review across the agreed dimensions. Read-only.
 
 For each dimension, examine the code and record findings. Each finding has: `file:line`, one-line problem, one-line why-it-matters, **plus the two required fields below**. **Findings must be about in-scope code** (see the "Don't blow the scope" hard rule). A finding about how an in-scope change interacts with a specific caller, consumer, or type is in scope; a finding about untouched neighboring code is not.
 
+### The order the dimensions resolve in: correctness > readability > brevity
+
+Two findings can both be right and still disagree about what to do. When they do, this is the order — **correctness > readability > brevity** — and it decides two things that come up constantly.
+
+**Fewer concepts, not fewer characters.** Brevity is the last of the three because the thing that makes code hard to read is not its length. Ask whether a line does one thing, not whether it is short: a dense one-liner that fuses three steps is a readability finding even though it deleted two lines, and a longer form that names an intermediate value is not "more code" in the sense that matters. Never raise a finding whose whole content is that something could be expressed in fewer characters.
+
+**Changing the code outranks adding a comment.** Where a reader would be confused, the first move is to make the code clear — rename, extract, name the constant, return early. A comment is the last resort, not the first, and "add a comment explaining this" is the weaker half of a finding whose stronger half is available. The exception is the class the Comments dimension protects below: what the code cannot say about itself.
+
 ### Two required fields on EVERY finding — `ac:` and `reachable:`
 
 State both on every finding, including one you rate a blocker:
@@ -117,7 +125,9 @@ State both on every finding, including one you rate a blocker:
 **Complexity**
 - Overengineering: abstractions with one caller, premature generalization.
 - Dead code, unreachable branches, commented-out blocks.
-- Duplication of existing utilities.
+- **Duplication of existing utilities — and this one carries an obligation, not just an eye.** When the diff introduces a helper, a constant, a type, or a block that could plausibly already exist, **you search for an existing one before you accept it**: grep the affected module for the name, for a near-synonym, and for the operation it performs. Where the thing looks shared rather than local, widen to the codebase — **except under a scope hint, where "Respect scope hints" above is the hard cap** and the module-level search is the whole obligation. Report the outcome either way: the duplicate you found (`file:line`), or a one-line null result naming where you looked — `scoped local — module only` is that line whenever the search stopped at the module — because the thing was plainly local and never needed widening, or because a scope hint capped the widen — so a search that ran is never written down as one that never ran. This is the searching a reviewer can do; the obligation on the *author* to look before writing belongs to the project's own conventions, not to this checklist.
+
+  **What it prevents:** a second copy of logic that already exists, added because whoever wrote the diff could not see the whole codebase at once and inserting was cheaper than finding. Nothing else in this review looks for it — the diff reads correct in isolation, every test passes, and the cost arrives later as two implementations that drift apart. An unrecorded search is indistinguishable from no search, which is why the null result is written down.
 
 **Consistency**
 - Diverges from neighboring style, naming, or error-handling patterns?
@@ -125,11 +135,22 @@ State both on every finding, including one you rate a blocker:
 - Project conventions from `CLAUDE.md` violated?
 
 **Comments** — *only comments this diff added or touched. Pre-existing comments elsewhere are out of scope.*
+
+**What a comment is for, so this dimension is not read as "delete comments".** A comment is useful when it explains **why** some code exists, and is not for explaining **what** the code is doing; where the code is not clear enough to explain itself, the code should be made simpler. Every finding below follows from that one sentence rather than from a preference for less prose.
+
+The test to apply to a comment you are about to flag: does it explain why, to a reader who can already see what the line does? If it does, it is doing the job. If it only restates the what, it is one of the findings below.
+
+- **PROTECTED — not a finding.** A comment carrying the *rationale* for the code, a *non-obvious constraint* it must satisfy, or *why not the obvious thing* stays, and raising it is a false positive. This is the floor on the four clauses that follow: code is self-documenting about its mechanism at best, never about how it fits the system around it or why a rule is written the way it is, and that half is not recoverable by reading harder. When in doubt about a comment that states a reason, leave it.
+
+  **The protection is for a reason that is still true.** A comment whose rationale *this diff falsified* — the constraint it cites no longer holds, the path it warns about is gone — is a **Stale or wrong** finding below, not a protected one. "When in doubt, leave it" settles doubt about whether a sentence carries a reason; it never settles doubt about whether the reason still holds, and reading it the second way would shield exactly the class the next bullet exists to catch.
 - **Narration.** A comment restating the line below it, step numbering, a section banner, commentary on the change itself (`// new logic for X`, `// replaces the old approach`), or an attribution note.
 - **A comment standing in for readable code.** If it exists to explain a name, a nesting level, or a magic value, the finding is the *code* — say which change (rename, extract, named constant, early return) removes the need for the sentence.
 - **Stale or wrong.** The comment describes behavior this diff changed, or the diff deleted a load-bearing "do not simplify / this must stay in two calls" note while keeping the code it protected. The second is the more expensive one: it silently removes the only warning the next author would get.
 - **Commented-out code, and TODOs with no issue reference.**
-- **Severity: `required` at most, never a blocker.** These are `reachable: docs-only` and normally `ac: none` — real defects worth fixing in this change, but they do not justify holding the diff. Do not pad: if the diff's comments are fine, this dimension gets one line.
+- **Severity, and it is two rules rather than one.**
+  - **The default: every finding in this dimension is capped at `required`.** Narration, banners, commented-out code, orphan TODOs, a comment standing in for readable code, and a stale comment that misdescribes an *implementation* — all of them are real defects worth fixing in this change, and none of them justifies holding the diff.
+  - **The one exception: a comment that misstates a caller-visible contract this diff changed may be a blocker.** The reason is that this class does not merely fail to help: it actively misinforms the next caller, who has no way to know the sentence is wrong and every reason to act on it — so the cost lands outside the file, on someone the diff never touched. Such a comment is also **not automatically `reachable: docs-only`**: judge the field on what the sentence claims, since a misstated contract is a contradiction in specification text. Where one comment is **both narration and** a contract misstatement, this rule applies rather than the cap — being *also* narration does not make it less wrong. The exception is exactly this one class wide; where the line falls between a misstated contract and a merely inaccurate description of an implementation is your judgement per finding, and no threshold is stated because none has been measured.
+- Do not pad: if the diff's comments are fine, this dimension gets one line.
 
 ## Phase 4 — Prevent
 
@@ -151,7 +172,7 @@ Goal: prove each finding is real, with quoted evidence from the code.
 
 - Phase 1 output: blast radius + risk + conventions, in under ~10 lines.
 - Phase 2 output: the structured report above, then continue immediately to Phase 3.
-- Phase 3 output: findings grouped by dimension, each as `file:line — problem — why it matters — ac: <n|none> — reachable: <runtime|spec-only|docs-only>`. Both fields are REQUIRED on every finding (see "Two required fields on EVERY finding" in Phase 3); they are facts, not severity. Empty dimensions get one line: "No findings."
+- Phase 3 output: findings grouped by dimension, each as `file:line — problem — why it matters — ac: <n|none> — reachable: <runtime|spec-only|docs-only>`. Both fields are REQUIRED on every finding (see "Two required fields on EVERY finding" in Phase 3); they are facts, not severity. Empty dimensions get one line: "No findings." **Complexity additionally reports its duplication search** — the `file:line` of what the search turned up, or the one-line `scoped local — module only` note; a Complexity section silent on both has not run the check.
 - Phase 4 output: tag per finding + sibling-search results when run (`file:line` list, used as evidence that an in-scope finding is systemic — not as new findings), or a one-line "scoped local — no sibling search" note + optional guardrail recommendations.
 - Phase 5 output: per-finding quoted evidence + subagent review summary, or a one-line note that the subagent was skipped (with reason: low risk / tight-scope hint).
 - **Out-of-scope observations (optional, ≤3 lines).** If you noticed something concerning outside the review scope, list it here as a note — not a finding. Skip the section if nothing applies.
