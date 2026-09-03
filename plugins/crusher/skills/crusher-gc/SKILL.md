@@ -58,7 +58,7 @@ Removal always **preserves the branch ref** (committed work is recoverable with 
 
 3. **If the user asked to prune** (`--prune` / "clean up" / "reclaim"):
    - Run `bash "$s" --prune` (add `--all` only if they asked to reclaim everything). This prints the **dry-run plan** — it deletes nothing.
-   - Present the plan and **ask the user to confirm** the exact worktrees to be removed. This is a destructive-action confirmation per `~/.claude/CLAUDE.md` "Executing actions with care" — do not skip it, and do not pass `--yes` until the user has confirmed.
+   - Present the plan and **ask the user to confirm** the exact worktrees to be removed. This is a destructive-action confirmation per the harness's "Executing actions with care" guideline — do not skip it, and do not pass `--yes` until the user has confirmed.
    - Only after explicit confirmation, run `bash "$s" --prune --yes` (carrying `--all` if used) and report what was removed.
 
 4. **Do not fabricate figures** — report only what the engine prints. Do not add `--force` or `--no-verify` to any git command.
