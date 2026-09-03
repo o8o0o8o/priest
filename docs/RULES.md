@@ -631,6 +631,60 @@ And what may **not** buy it, because these are the persuasive ones:
 
 ---
 
+## Intake — which invocation is a resume
+
+One rule, and it is about the shape of the invocation rather than about anything
+on disk.
+
+| # | Rule | Checked |
+|---|---|---|
+| **R62** | **A `/priest` that carried a task is a new run and is never offered an attach; a bare `/priest` is the resume, and opens no dispatch.** The condition is whether a task arrived, never how the host renders its absence. | `tests/attach-invocation.test.sh` |
+
+### R62 is the rule the attach reading was built for, not the one it shipped with
+
+`bin/priest-attach` and the dispatch store arrived together to fix a specific
+defect: a session lost at a gate could see that a run was blocked, was told not to
+start a second one on top of it, and had no path to continue the first — so the
+only move available was the one the instruction forbids. That session **had no task
+of its own.** It was trying to get back to one.
+
+What shipped alongside it was a stronger sentence than the defect needed: *if a
+dispatch is attachable, attaching is the default and starting fresh is the
+exception* — unconditional, so an invocation that arrived carrying a freshly typed
+task was offered four old records instead. The generalisation was a step the
+argument never took, and R62 is that step retracted rather than a change of mind.
+
+**What the retraction costs, and what pays for it.** The instruction the old
+sentence carried was *do not silently start a second run on top of a first one that
+is waiting on an answer*, and retracting the offer does put pressure on it. The
+comfortable answer would be that a dispatch only this reading can see has no run,
+so nothing is waiting — and that answer is **wrong**. `bin/priest-attach` derives
+`resumable` from `expected_next_action` being non-null, so it is true for *any*
+paused run with a readable worktree; and `bin/priest-pending` selects only rows
+whose outcome is `escalate`, while **most of `lib/classify.jq`'s surfaces are not
+escalations** — `push-prompt` is `policy`, `crash` and `flakiness` are `answer`,
+`plan-approval` is `judge`, and every `park` class is its own. A run paused at any of
+them is reported by the attach reading and by nothing else. The rule is therefore
+stated on the class and not on an enumeration: a paused run whose surface is not an
+escalation reaches a human through that reading or through no part of this protocol.
+An enumeration here would be a second copy of a table `classify.jq` owns, and the
+copy is the one that goes stale.
+
+So the guarantee is not free, and R62 pays for it in the same clause that retracts
+the offer: on a task-carrying invocation the reading still **runs**, and its
+non-empty result is **reported** — the count, the command, and which of them hold a
+paused run. What R62 forbids is turning that into a question, not looking. A rule
+that dropped the read as well would hand the reported defect straight back.
+
+**And the condition is deliberately not about the transport.** Whether a
+no-argument invocation reaches the model as an absent arguments block or an empty
+one is a claim about the host that nothing in this repo can hold, so R62 is phrased
+on the ask instead — an argument that is empty or whitespace-only carried no task.
+The workflow's own skill draws the same distinction for `/crusher` and specifies no
+mechanism either; **R7** is the reason neither of them invents one.
+
+---
+
 ## What is not a rule
 
 Deliberately absent, so their absence is not read as an oversight:

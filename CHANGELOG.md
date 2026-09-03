@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/priest` offered to resume an old dispatch on every invocation, including one that had just been handed a task.** `bin/priest-attach` and the dispatch store arrived to fix a session lost at a gate: it could see that a run was blocked, was told not to start a second one on top of it, and had no path to continue the first — so the only move available was the one the instruction forbids. **That session had no task of its own.** What shipped with it was a stronger sentence than the defect needed — *if a dispatch is attachable, attaching is the default and starting fresh is the exception*, with no condition on it — so a human who had just typed a task was offered the old records instead of being taken at their word. **R62** conditions it on the invocation: `/priest <task>` is a new run and is never offered an attach, a bare `/priest` is the resume and opens no dispatch.
+
+  **Scoping the offer alone would have fixed nothing, and that is the half worth naming.** The four `attach:` outcome bullets are routing instructions — "`attach: YES` with a run → re-enter Phase 2" — so an invocation carrying a task that read the store would still have been told to continue the old run. They are now the resume branch's table, with `UNREADABLE` the one of the four that stays on both, because the read still happens and a record whose contents are gone must not look identical to no record.
+
+  **Retracting the offer costs something, and the one-line report is what pays for it.** The comfortable argument — that a dispatch only this reading can see has no run, so nobody is waiting on it, with `priest-pending` covering the rest — is **false**, and the first draft of this change shipped it in all three documents before Gate B caught it. `bin/priest-attach` derives `resumable` from `expected_next_action` being non-null, so it holds for *any* paused run; `bin/priest-pending` selects only rows whose outcome is `escalate`; and most of `lib/classify.jq`'s surfaces are not escalations — `push-prompt` is `policy`, `crash` and `flakiness` are `answer`, `plan-approval` is `judge`, every `park` class is its own. A paused run whose surface is not an escalation reaches a human through the attach reading or through no part of the protocol.
+
+  So the reading still **runs** on a task-carrying invocation and its non-empty result is **reported** — how many, the command, and which of them hold a paused run. What R62 forbids is turning that into a question, not looking. A rule that dropped the read as well would have handed the reported defect straight back.
+
+  The condition is phrased on the ask rather than on the transport: an argument that is empty or whitespace-only carried no task. Whether a no-argument invocation reaches the model as an absent arguments block or an empty one is a claim about the host that nothing here can hold, and the workflow's own skill draws the same distinction for `/crusher` without specifying a mechanism either.
+
+  Phase 0a also stopped deferring the choice to Phase 0b, whose admission table never had a row for it — nothing is carried on either branch, so the sentence went rather than the table growing a row for a question that is not asked there.
+
+  **`tests/attach-invocation.test.sh`** is new and is the first assertion of any kind over Phase 0a's prose: a sweep of `tests/` for the attach-default sentence previously returned nothing, and `skills/priest/SKILL.md` is the only reader of this behaviour — nothing in `bin/` or `lib/` consults it. It fails on the pre-change prose and aborts rather than passing vacuously when its section extraction stops matching. `docs/FLOW.md` gains the Step 1b it was missing entirely; its logic steps previously jumped from the pre-flight checks to the one prompt with Phase 0a rendered nowhere.
+
 ## [0.42.3] — 2026-09-03
 
 ### Fixed
