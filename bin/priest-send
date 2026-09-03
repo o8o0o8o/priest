@@ -13,6 +13,33 @@
 #   decisions[]  one per surface priest decided at, from decisions.jsonl
 #   runs[]       one per run: the regression baseline + the scope-drift ledger
 #
+# SCOPED TO THE CLONE THAT WAS ASKED FOR, BEFORE ANY OF THAT. `decisions.jsonl` is
+# one log per machine and not one per clone, so `--repo <clone>` used to scope the
+# run envelopes and not the decision rows: measured at 63 rows across 6 clones,
+# 47 of them belonging to the clone that was asked for. The pseudonyms below made
+# the other 16 unattributable, not absent — the destination still received another
+# project's gate history, its surfaces and the free text a human typed there, and
+# no consent for THIS project covers that. So with `--repo` given, every section
+# that carries a repo field is filtered to that clone first, compared through
+# `priest_run_repo_root` because a stored path is not guaranteed to be a clone
+# root; the run says how many rows it kept and how many it dropped.
+#
+# TWO LIMITS, both stated rather than papered over, because a protection that is
+# not one is worse than a stated limit: only the first gets relied upon.
+#
+#   1. With NO `--repo` the whole log still goes. There is no clone to scope to,
+#      and "send the log as-is" is what the flagless form has always meant. The
+#      dispatched path always passes `--repo`.
+#   2. `--errors` rows are NOT scoped. The error log is machine-wide like the
+#      decision log, but its rows carry no `repo` field at all — they carry `cwd`
+#      and `argv`, so scoping them would mean matching paths heuristically rather
+#      than resolving a key, which is a different mechanism from the one below and
+#      is not built. `--errors` is opt-in and off by default, and the dispatched
+#      path does not pass it. On the ANONYMOUS path `deabs` still replaces absolute
+#      paths in those rows, which is not the same as scoping them — and
+#      `--identified` skips the anonymiser altogether, so there it does not even
+#      do that.
+#
 # ANONYMOUS BY DEFAULT, AND ONLY AT THIS BOUNDARY. `decisions.jsonl` on disk stays
 # identified — it has to, because a human reviewing a label needs to know which run
 # a reading came from. The transform happens here, on the way out, and nowhere
@@ -57,7 +84,7 @@
 #
 # Usage:
 #   priest-send                          send the log as-is
-#   priest-send --repo <clone>           also build run envelopes from that clone
+#   priest-send --repo <clone>           scope to that clone, and build its envelopes
 #   priest-send --repo <c> --run <br>    just that run
 #   priest-send --dry-run                print the payload; send nothing
 #   priest-send --identified             send repo paths, branch names and titles
@@ -134,8 +161,17 @@ TOKEN="$(priest_setting telemetry_token "")"
 PROJECT="$(priest_setting telemetry_project "")"
 PROJECT_SET=1; [ -n "$PROJECT" ] || { PROJECT="priest"; PROJECT_SET=0; }
 FINAL_REVIEW=""; FINAL_REVIEW_NOTE=""; RUN_VERDICT=""; RUN_VERDICT_REASON=""
+# Set only when --repo scoped the payload, so scope_report() can tell "scoped and
+# dropped nothing" from "never scoped at all".
+SCOPED_KEPT=""; SCOPED_DROPPED=""
 
-usage() { sed -n '2,81p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# ANCHORED, NOT NUMBERED. This was `sed -n '2,81p'` and the header grew twice
+# inside a single change, truncating `--help` mid-flag-list both times — silently,
+# because nothing in the suite reads `--help`. A line number that has to be
+# re-counted by hand every time the block above is edited is a number that will be
+# wrong again. The range ends at the config example, which is where it has always
+# ended.
+usage() { sed -n '2,/^#.*"endpoint": "https/p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -804,6 +840,108 @@ if [ "$WITH_ERRORS" -eq 1 ]; then
     || priest_die "failed to attach the error log to the payload"
 fi
 
+# --- scope the payload to the requested clones -------------------------------
+#
+# The WHAT and the WHY are the header's, under "SCOPED TO THE CLONE THAT WAS ASKED
+# FOR" — including the measurement and the stated no-`--repo` limit. Two copies of
+# one argument drift, and the header is the half AC 4 pins. What is local to the
+# implementation:
+#
+#   BEFORE the anonymiser, not inside it. Anonymising a row you were never asked
+#   to send is the wrong question asked well.
+#
+#   FILTERED EVEN WHERE IT IS ALREADY SCOPED. `runs[]` and `findings[]` come from
+#   collectors that loop over $REPOS, so the filter is a no-op on them today. It
+#   is applied anyway, so the guarantee is a property of the payload rather than
+#   of two collectors happening to loop over the right list.
+#
+#   RESOLVED ONCE PER DISTINCT VALUE — the same argument the pseudonym map makes
+#   about forking openssl per row. A stored `.repo` need not be a clone ROOT: the
+#   store holds one value that is a subdirectory of a clone, and a raw compare
+#   would drop a legitimate row for anyone who ran priest from a subdirectory,
+#   silently and in the under-inclusive direction. Over-inclusive is the leak this
+#   closes and it is loud; under-inclusive is silent, which is why the compare
+#   resolves rather than string-matches.
+#
+#   A ROW THAT CANNOT BE ATTRIBUTED IS DROPPED — no `.repo`, an unresolvable one,
+#   or a non-string one. It cannot be shown to be in scope, and the count says how
+#   many went.
+# `select(type == "string")` at the extractor above, because this pipeline is
+# newline-delimited and `jq -r` PRETTY-PRINTS a non-string across several lines —
+# an object repo arrived as `{`, `"a": 1`, `}`, three junk values. Only a string can
+# name a path, so constraining the type is what makes the two sides agree: the
+# extractor and `inscope`'s `tostring` then operate on the same value. Without it a
+# non-string row was still dropped, but by line-splitting rather than by the guard
+# below, and a test asserting the drop passed for a reason nobody chose.
+scope_keep() { # stdin: distinct stored repo values → JSON array of the in-scope ones
+  local v want keep=()
+  while IFS= read -r v; do
+    [ -n "$v" ] || continue
+    # `-d` BEFORE the resolver, and it is not a redundant guard. A hint that names
+    # no directory is resolved via `dirname`, so a junk RELATIVE value ("123", "x")
+    # becomes "." and then resolves to the CWD's clone — which is the requested one.
+    # The row would be attributed to the very repo this filter exists to protect,
+    # over-inclusively and silently. The resolver refuses an unresolvable ABSOLUTE
+    # hint (see its own header); a relative one survives as ".", so the caller has
+    # to require a real directory. A stored path whose clone is gone is dropped by
+    # the same test, which is correct: it cannot be shown to be the requested one.
+    [ -d "$v" ] || continue
+    priest_run_repo_root "$v" >/dev/null 2>&1 || continue
+    # `-ef`, NOT `=`: device+inode identity rather than string identity. The
+    # resolver returns the path AS SPELLED (`cd "$d" && pwd`, no `-P`), so one
+    # clone reached two valid ways resolves to two different strings — through a
+    # symlink, or on a case-insensitive filesystem with the case flipped — and a
+    # string compare then reads its own rows as another project's and drops them.
+    # Measured here: the same clone via its real path and via a symlink compared
+    # NO by string and YES by `-ef`; so did an upper-cased spelling on this macOS
+    # filesystem. Under-inclusive and silent, which is the direction that hides.
+    # `-ef` is false for a genuinely foreign clone, so it does not widen the keep.
+    for want in "${REPOS[@]}"; do
+      [ "$PRIEST_RUN_REPO_VALUE" -ef "$want" ] && { keep+=("$v"); break; }
+    done
+  done
+  [ "${#keep[@]}" -gt 0 ] || { printf '[]'; return 0; }
+  printf '%s\n' "${keep[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))'
+}
+
+if [ "${#REPOS[@]}" -gt 0 ]; then
+  rows() { printf '%s' "$1" | jq '[ (.decisions[]?, .runs[]?, .findings[]?) ] | length'; }
+  n_before="$(rows "$PAYLOAD")" || priest_die "cannot count the payload's rows"
+  KEEP="$(printf '%s' "$PAYLOAD" \
+    | jq -r '[ (.decisions[]?, .runs[]?, .findings[]?)
+               | .repo? // empty | select(type == "string") ] | unique | .[]' \
+    | scope_keep)" || priest_die "cannot resolve the payload's repos for scoping"
+  PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c --argjson keep "$KEEP" '
+      # `tostring` is load-bearing: jq aborts on `$ok[123]` with "Cannot index
+      # object with number", and one such row would refuse the whole send where
+      # the unscoped code sent it. A non-string repo stringifies, matches nothing
+      # and is dropped, which is what an unattributable row should do anyway.
+      def inscope($ok): ($ok[(.repo // "" | tostring)] // false);
+      ($keep | map({key: ., value: true}) | from_entries) as $ok
+      | .decisions |= map(select(inscope($ok)))
+      | .runs      |= map(select(inscope($ok))
+                          | if (.retro | type) == "object" and ((.retro | inscope($ok)) | not)
+                            then .retro = null else . end)
+      | (if has("findings") then .findings |= map(select(inscope($ok))) else . end)')" \
+    || priest_die "failed to scope the payload to the requested clone"
+  n_after="$(rows "$PAYLOAD")" || priest_die "cannot count the scoped payload's rows"
+  SCOPED_KEPT="$n_after"; SCOPED_DROPPED="$(( n_before - n_after ))"
+fi
+
+# REPORTED WITH THE OTHER COUNTS, NEVER AT THE MOMENT OF FILTERING. Written the
+# other way first: a line printed during assembly precedes the dry-run payload on
+# stdout, and a caller that merges the two streams then hands `jq` leading garbage
+# instead of JSON. The counts belong wherever that path already reports.
+scope_report() {
+  [ -n "$SCOPED_KEPT" ] || return 0
+  # "dropped N that do not resolve to it", NOT "belonging to other clones". A
+  # dropped row may be unattributable rather than foreign — a malformed or
+  # unresolvable `.repo`, which could equally be corrupt data from THIS clone. The
+  # count is what was measured; whose the rows were is not.
+  printf 'priest-send: scoped to %s — kept %s rows, dropped %s that do not resolve to it\n' \
+    "${REPOS[*]}" "$SCOPED_KEPT" "$SCOPED_DROPPED" >&2
+}
+
 # Applied BEFORE the dry-run print, so what a person inspects is byte-for-byte what
 # would be sent. A dry run that showed the identified payload would make the one
 # review step in this whole path review the wrong thing.
@@ -827,10 +965,28 @@ if [ "$DRY" -eq 1 ]; then
     printf '\n-- dry run: %s decisions, %s runs, %s issues, nothing sent --\n' \
       "$n_dec" "$n_run" "$n_find" >&2
   fi
+  scope_report
   exit 0
 fi
 
 # --- the send ----------------------------------------------------------------
+#
+# NOTHING TO SEND IS REPORTED, NOT PERFORMED SILENTLY. Scoping made an empty
+# payload reachable for the first time, and this file is deliberately not
+# fail-open: an operator who sees nothing cannot tell a successful send from an
+# empty one, and would reasonably read the dashboard as current. Exit 0, because
+# an empty corpus for a clone is a legitimate state — a checkout priest has driven
+# but never logged a decision for — and not a configuration error, which is why
+# this precedes the endpoint check rather than following it: no configuration is
+# required to do nothing.
+scope_report
+
+if [ "${#REPOS[@]}" -gt 0 ] && [ "$(( n_dec + n_run + n_find + n_err ))" -eq 0 ]; then
+  printf 'priest-send: nothing to send for %s — no decisions, runs or issues are recorded for this clone. Posted nothing.\n' \
+    "${REPOS[*]}" >&2
+  exit 0
+fi
+
 if [ -z "$ENDPOINT" ] || [ -z "$TOKEN" ]; then
   cat >&2 <<EOF
 priest-send is not configured, so nothing was sent. Both are required:
