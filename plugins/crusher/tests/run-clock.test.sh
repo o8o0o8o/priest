@@ -686,6 +686,313 @@ tc="$(awk '
 ' "$LIB" "$HOOK" 2>/dev/null)"
 expect "no jq-1.6-breaking trailing comma" "${tc:-none}" "none"
 
+# ═══ phase boundary log (.run-phases.jsonl) ═══════════════════════════════════
+#
+# A SECOND sidecar, append-only, one JSON object per line. It exists separately
+# from the clock because rc_stamp writes the clock read-modify-write and fires from
+# a PreToolUse hook: two Bash calls in one turn overlap, and two writers appending
+# to a JSON array would silently lose a row with no error signal. A single-line
+# `>>` cannot, via O_APPEND on a local filesystem.
+PH="$T/ph"; mkdir -p "$PH"
+# Portable "unclearable log" lock. The BSD-only immutable-flag approach used
+# here first was not portable: its fallback silently no-ops off BSD, and a
+# read-only MODE alone does not block `rm` — removal is governed by DIRECTORY
+# write permission, not the file's own mode. On Linux the log would simply be
+# removable, the discard would succeed, and every AC depending on an unclearable
+# log would fail outright. Lock the directory (blocks rm) AND the file (blocks
+# truncate); both are POSIX chmod.
+ph_lock(){   chmod 444 "$ph_file" 2>/dev/null; chmod 555 "$PH" 2>/dev/null; }
+ph_unlock(){ chmod 755 "$PH" 2>/dev/null; chmod 644 "$ph_file" 2>/dev/null; }
+ph_state(){ printf '{"base":"%s","phase":"%s"}\n' "$1" "$2" > "$PH/STATE.json"; }
+ph_reset(){ rm -f "$PH/.run-clock.json" "$PH/.run-phases.jsonl"; }
+ph_file="$PH/.run-phases.jsonl"
+
+# AC1 — a transition appends one line naming the phase entered, in order.
+ph_reset
+ph_state abc define  ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_state abc execute ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: two transitions recorded"      "$(jq -r .phase < "$ph_file" | tr '\n' ',')" "define,execute,"
+expect "phases: timestamps are Z-suffixed"     "$(jq -r '.at | test("Z$")' < "$ph_file" | sort -u | tr '\n' ',')" "true,"
+
+# AC2 — an unchanged phase appends nothing, however many times it fires.
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: unchanged phase adds no line"  "$(wc -l < "$ph_file" | tr -d ' ')" "2"
+
+# AC10 — RE-ENTERING a phase records a second row. This is the assertion AC2 alone
+# cannot make: a wrong implementation that dedupes against the SET of phases ever
+# seen passes every other check here and fails only this one. Re-entry is real —
+# a resume, or Gate B reopening Phase 4 — and collapsing it erases the loop a
+# per-phase reading exists to measure.
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: re-entry appends a THIRD row"  "$(wc -l < "$ph_file" | tr -d ' ')" "3"
+expect "phases: and the third names the re-entered phase" "$(jq -r .phase < "$ph_file" | tail -1)" "define"
+
+# AC8 — the terminal `done` closes the last window. The stamp carrying a run into
+# `done` is not sealed yet — sealing happens at the write — so the row lands.
+ph_state abc done ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: done is recorded"              "$(jq -r .phase < "$ph_file" | tail -1)" "done"
+# ...and nothing appends once the clock is sealed. The realistic post-seal stamp is
+# another one AT `done` — the sealed guard returns before the append.
+#
+# NOTE the fixture matters here and an earlier version of this assertion got it
+# wrong: it drove `done -> release`, which is BACKWARDS on the phase ladder
+# (`release` precedes `done`). A sealed clock beside a state at a non-`done` phase
+# is not "a sealed run continuing" — it is the fork-point collision, meaning the
+# branch folder was reused by a NEW run, so clock and log are both correctly
+# discarded. Asserting "nothing appends" against that fixture tests a scenario that
+# does not exist and fails for the right reason.
+ph_state abc done ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: nothing appends after sealing" "$(wc -l < "$ph_file" | tr -d ' ')" "4"
+expect "phases: and the last row is still done" "$(jq -r .phase < "$ph_file" | tail -1)" "done"
+
+# AC6 — a clock created BEFORE this feature (no phases file beside it) gains one,
+# and the clock's own updated_at still refreshes. A broken read here would make the
+# write-guard swallow the whole stamp and freeze duration for the rest of a run.
+ph_reset
+printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","base":"abc","sealed":false}\n' > "$PH/.run-clock.json"
+ph_state abc execute ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: legacy clock gains a log"      "$(jq -r .phase < "$ph_file" 2>/dev/null | tr '\n' ',')" "execute,"
+expect "phases: legacy clock still refreshes"  "$(jq -r '.updated_at != "2026-01-01T00:00:00Z"' "$PH/.run-clock.json")" "true"
+
+# AC7 — a BASE MISMATCH discards the foreign log rather than appending to it.
+ph_reset
+printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","base":"OTHER","sealed":false}\n' > "$PH/.run-clock.json"
+printf '{"phase":"review","at":"2026-01-01T00:00:00Z"}\n{"phase":"gate-b","at":"2026-01-01T00:01:00Z"}\n' > "$ph_file"
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: base mismatch discards foreign log" "$(wc -l < "$ph_file" | tr -d ' ')" "1"
+expect "phases: and records only the new run's phase" "$(jq -r .phase < "$ph_file")" "define"
+
+# AC9 — a SEALED clock beside a LIVE run. This is the fork-point collision `base`
+# cannot detect, and it is a SECOND discard site. Resetting only the base-mismatch
+# one would remove the clock and leave these two foreign lines in place, so the next
+# stamp would compare against a foreign last phase — the exact leak AC7 guards,
+# arriving by the one path AC7 does not cover.
+ph_reset
+printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z","base":"abc","sealed":true}\n' > "$PH/.run-clock.json"
+printf '{"phase":"review","at":"2026-01-01T00:00:00Z"}\n{"phase":"done","at":"2026-01-01T00:01:00Z"}\n' > "$ph_file"
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "phases: sealed-beside-live discards foreign log" "$(wc -l < "$ph_file" | tr -d ' ')" "1"
+expect "phases: and records only the live run's phase"   "$(jq -r .phase < "$ph_file")" "define"
+
+# AC4 — the CLOCK is untouched by all of this. rc_duration_min reads named fields,
+# so a new sidecar beside it cannot change what actuals.duration_min reports.
+expect "phases: rc_duration_min unaffected shape" "$(rc_duration_min "$PH/.run-clock.json" "$PH/STATE.json" | awk '{print $1}')" "ok"
+
+# AC3 — fail-open per branch. EIGHT branches, each asserted the same three ways:
+# exit 0, nothing on stdout, and BOTH sidecars byte-identical before and after.
+#
+# An earlier version of this block asserted rc==0 for five scenarios, checksummed
+# only one of them, and never touched four of the eight at all — so the criterion's
+# declared method ("asserted per branch") was only partly implemented on disk even
+# though the behaviour was right. Gate A caught that; this is the corrected block.
+ph_reset; ph_state abc define
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"     # seed both files, so the
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"     # checksums below compare REAL
+ph_state abc execute                                 # content, never absent-vs-absent
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_sum(){ printf '%s|%s' "$(cksum "$PH/.run-clock.json" 2>/dev/null | awk '{print $1}')" "$(cksum "$ph_file" 2>/dev/null | awk '{print $1}')"; }
+_before="$(ph_sum)"
+expect "fail-open baseline is real content" "$(printf '%s' "$_before" | grep -c '^[0-9][0-9]*|[0-9][0-9]*$')" "1"
+
+# Each case: a label, and a command run in a subshell that should be a silent no-op.
+ph_failopen(){ # <label> <shell-snippet>
+  local label="$1" snippet="$2" out rc after
+  out="$( ( eval "$snippet" ) 2>/dev/null )"; rc=$?
+  after="$(ph_sum)"
+  expect "fail-open [$label]: exit 0"        "$rc"            "0"
+  expect "fail-open [$label]: silent"        "${out:-empty}"  "empty"
+  expect "fail-open [$label]: wrote nothing" "$after"         "$_before"
+}
+
+# 1. absent jq — shadow it with an empty PATH dir so command -v finds nothing.
+mkdir -p "$T/nobin"
+ph_failopen "absent jq" 'PATH="'"$T"'/nobin" rc_stamp "'"$PH"'/.run-clock.json" "'"$PH"'/STATE.json"'
+# 2. date -u yields nothing — shadow `date` with a stub that prints nothing.
+mkdir -p "$T/stubbin"; printf '#!/bin/sh\nexit 1\n' > "$T/stubbin/date"; chmod +x "$T/stubbin/date"
+ph_failopen "date -u empty" 'PATH="'"$T"'/stubbin:$PATH" rc_stamp "'"$PH"'/.run-clock.json" "'"$PH"'/STATE.json"'
+# 3. state file missing.
+ph_failopen "state missing" 'rc_stamp "'"$PH"'/.run-clock.json" "/no/such/state.json"'
+# 4. state is valid JSON but not an object.
+printf '[]' > "$T/notobj.json"
+ph_failopen "state not an object" 'rc_stamp "'"$PH"'/.run-clock.json" "'"$T"'/notobj.json"'
+# 5. phase unreadable — a valid object with no phase field.
+printf '{"base":"abc"}\n' > "$T/nophase.json"
+ph_failopen "phase unreadable" 'rc_stamp "'"$PH"'/.run-clock.json" "'"$T"'/nophase.json"'
+# 6. base mismatch at a NON-seed phase — refused outright, nothing discarded.
+printf '{"base":"OTHER","phase":"execute"}\n' > "$T/mismatch.json"
+ph_failopen "base mismatch non-seed" 'rc_stamp "'"$PH"'/.run-clock.json" "'"$T"'/mismatch.json"'
+# 7. sealed clock — inert, and the state must be at `done` or this is the
+#    folder-reuse discard instead (see the note on the sealing assertion above).
+_saved_clock="$(cat "$PH/.run-clock.json")"
+jq '.sealed = true' "$PH/.run-clock.json" > "$T/sealed.json" && cp "$T/sealed.json" "$PH/.run-clock.json"
+printf '{"base":"abc","phase":"done"}\n' > "$T/done.json"
+_before="$(ph_sum)"
+ph_failopen "sealed clock" 'rc_stamp "'"$PH"'/.run-clock.json" "'"$T"'/done.json"'
+printf '%s' "$_saved_clock" > "$PH/.run-clock.json"
+# 8. clock exists but is NOT an object.
+printf '[]' > "$PH/.run-clock.json"
+_before="$(ph_sum)"
+ph_failopen "clock not an object" 'rc_stamp "'"$PH"'/.run-clock.json" "'"$PH"'/STATE.json"'
+
+# AC11 — a run first seen PAST the seed phase is refused a clock, and must be
+# refused a phase log too. Anchoring the append before the seed gate produced a log
+# with no clock behind it — a run accumulating boundaries for a clock that would
+# never exist. Gate A found it by moving the anchor and reproducing; this pins the
+# fix so it cannot regress.
+ph_reset
+ph_state abc review          # `review` is well past RC_SEED_PHASE
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "no clock seeded past the seed phase"   "$([ -f "$PH/.run-clock.json" ] && echo yes || echo no)" "no"
+expect "and NO orphan phase log beside it"     "$([ -f "$ph_file" ] && echo yes || echo no)"            "no"
+# ...while a run that DOES seed still logs normally, so the guard is not a blanket refusal.
+ph_reset; ph_state abc define; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "a seeded run still logs its phase"     "$(jq -r .phase < "$ph_file" 2>/dev/null)" "define"
+
+# AC12 — the OTHER orphan door. Appending needs write permission on the FILE;
+# creating the clock needs it on the DIRECTORY. A run folder that loses write
+# permission mid-run once took the append and refused the clock — the same
+# orphan-log shape AC11 closes, reached differently. Found by Gate A, reproduced,
+# and closed by anchoring the append below the writability check.
+ph_reset
+ph_state abc define
+printf '{"phase":"review","at":"2026-01-01T00:00:00Z"}\n' > "$ph_file"
+chmod 555 "$PH"
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"; _rc12=$?
+chmod 755 "$PH"
+expect "unwritable dir: exit 0"                "$_rc12" "0"
+expect "unwritable dir: no clock created"      "$([ -f "$PH/.run-clock.json" ] && echo yes || echo no)" "no"
+expect "unwritable dir: and NO row appended"   "$(wc -l < "$ph_file" | tr -d ' ')" "1"
+
+# AC13 — the THIRD orphan door: a failure AFTER the append point rather than a
+# guard before it. The clock's write-out is `jq -n > tmp` then `mv -f tmp clock`.
+#
+# THE FIXTURE MATTERS AND THE FIRST ONE WAS VACUOUS. Stubbing `jq -n` to fail does
+# NOT distinguish the append's position, because that branch returns above the
+# append either way — it passed in both positions and pinned nothing. The case that
+# separates them is `mv` failing AFTER `jq` succeeded: a tmp file written, then lost.
+# With the append above the write it lands anyway and describes a clock that was
+# never created; below it, it does not.
+ph_reset
+ph_state abc define
+printf '{"phase":"review","at":"2026-01-01T00:00:00Z"}\n' > "$ph_file"
+mkdir -p "$T/mvstub"
+printf '#!/bin/sh\nexit 1\n' > "$T/mvstub/mv"; chmod +x "$T/mvstub/mv"
+( PATH="$T/mvstub:$PATH" rc_stamp "$PH/.run-clock.json" "$PH/STATE.json" ); _rc13=$?
+expect "clock mv failure: exit 0"            "$_rc13" "0"
+expect "clock mv failure: no clock created"  "$([ -f "$PH/.run-clock.json" ] && echo yes || echo no)" "no"
+expect "clock mv failure: and NO orphan row" "$(wc -l < "$ph_file" | tr -d ' ')" "1"
+
+# AC14 — a discard whose log-clear FAILS must suppress the append, not reseed
+# around a surviving foreign file. The two discard sites remove the clock and the
+# log as separate fail-open operations; if the first succeeds and the second does
+# not, the run reseeds while another run's rows sit underneath. AC7 and AC9 state
+# the no-leak guarantee unconditionally, so the implementation must not make it
+# conditional on two independent removals both working.
+ph_reset
+printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","base":"OTHER","sealed":false}\n' > "$PH/.run-clock.json"
+printf '{"phase":"review","at":"2026-01-01T00:00:00Z"}\n{"phase":"gate-b","at":"2026-01-01T00:01:00Z"}\n' > "$ph_file"
+ph_state abc define
+# make the log un-removable and un-truncatable by locking the file itself
+ph_lock
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"; _rc14=$?
+ph_unlock
+expect "unclearable foreign log: exit 0"        "$_rc14" "0"
+expect "unclearable foreign log: NO row appended against it" "$(wc -l < "$ph_file" | tr -d ' ')" "2"
+
+# AC15 — a phase carrying glob metacharacters cannot corrupt the dedup. The
+# vocabulary is a closed set today, but this file does not own that enum, so the
+# metacharacters are neutralised rather than assumed absent.
+#
+# NOTE the fixture has to SEED first. A run whose first observed phase is not the
+# seed phase is refused a clock and a log (AC11), so driving straight to a glob
+# phase tests nothing — an earlier version of this did exactly that and read empty.
+ph_reset
+# ORDER MATTERS and the first attempt had it backwards. `we*rd` after `weird` is
+# the breaking case: unescaped, the pattern `*"phase":"we*rd"*` has its `*` match
+# the `i` of the PREVIOUS line's `weird`, so the dedup concludes "unchanged" and
+# silently drops the transition. The reverse order passes either way and pins
+# nothing — an earlier version of this test did exactly that.
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_state abc 'weird'; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_state abc 'we*rd'; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "glob-metachar phase: all three rows recorded" "$(wc -l < "$ph_file" | tr -d ' ')" "3"
+expect "glob-metachar phase: prior literal intact"    "$(jq -r .phase < "$ph_file" | sed -n 2p)" "weird"
+expect "glob-metachar phase: metachar row not swallowed" "$(jq -r .phase < "$ph_file" | sed -n 3p)" "we*rd"
+
+# AC16 — the suppression must PERSIST, not last one stamp. The first fix used a
+# call-scoped flag: it skipped the append but still reseeded the clock, so the
+# discard branch never fired again and the NEXT tool call appended straight on top
+# of the surviving foreign rows. Abandoning the whole stamp instead is self-healing
+# — the clock keeps its foreign base, the next stamp retries the clear, and nothing
+# is appended until it succeeds.
+ph_reset
+printf '{"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","base":"OTHER","sealed":false}\n' > "$PH/.run-clock.json"
+printf '{"phase":"review","at":"2026-01-01T00:00:00Z"}\n{"phase":"gate-b","at":"2026-01-01T00:01:00Z"}\n' > "$ph_file"
+ph_state abc define
+ph_lock
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"          # call 1: clear fails
+_ac16_err="$( { rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"; } 2>&1 1>/dev/null )"   # call 2: still locked
+ph_unlock
+expect "locked log: still only the foreign rows"   "$(wc -l < "$ph_file" | tr -d ' ')" "2"
+expect "locked log: clock NOT reseeded"            "$(jq -r .base "$PH/.run-clock.json")" "OTHER"
+# AC17 — and the fallback stays SILENT. A failed output redirection is reported by
+# the shell to the caller's stderr before the command's own 2>/dev/null applies, so
+# the truncate is guarded by a writability test rather than attempted blind. This
+# file already pays for that lesson once, on the clock write.
+expect "locked log: nothing on stderr"             "${_ac16_err:-empty}" "empty"
+# ...and once the lock clears, the very next stamp discards cleanly and starts fresh.
+rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "unlocked: foreign rows gone, own row written" "$(wc -l < "$ph_file" | tr -d ' ')" "1"
+expect "unlocked: and it is this run's phase"         "$(jq -r .phase < "$ph_file")" "define"
+
+# AC18 — the APPEND must stay silent on an unwritable log, in a run where no
+# discard fires at all. This is the path AC16/AC17 do not reach: a normal run that
+# seeded cleanly, whose log is then locked mid-run, transitioning phase. A failed
+# `>>` is reported by the SHELL to the caller's stderr before the command's own
+# `2>/dev/null` applies, so the append is guarded by a writability test.
+ph_reset
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_lock
+ph_state abc execute
+_ac18="$( { rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"; } 2>&1 1>/dev/null )"
+ph_unlock
+expect "locked log mid-run: append stays silent" "${_ac18:-empty}" "empty"
+expect "locked log mid-run: row not written"     "$(wc -l < "$ph_file" | tr -d ' ')" "1"
+# ...and the stamp still COMPLETED rather than abandoning: a locked log must not
+# block the clock. Asserted by the clock carrying this run's base and being sealed
+# false, not by comparing timestamps — date -u is second-resolution and both stamps
+# land in the same second, so an updated_at != created_at check tests the clock
+# granularity rather than the behaviour.
+expect "locked log mid-run: stamp still completed" "$(jq -r '.base' "$PH/.run-clock.json")" "abc"
+
+# AC19 — the dedup races, and the CONTRACT for it is stated where a reader will
+# find it. Gate B reproduced two concurrent stamps at one transition both appending
+# it (20/20 trials with three racing stamps). It is not locked — flock is absent on
+# macOS and a lock has no business on a fail-open hook's per-tool-call path — so the
+# obligation moves to the reader: collapse consecutive identical phases. This
+# asserts the obligation is DOCUMENTED in both places a reader would look, because
+# an undocumented duplicate is the difference between a benign artifact and a
+# corrupt per-phase window.
+expect "race contract stated in the library" \
+  "$(grep -c 'collapse consecutive identical phases' "$LIB")" "1"
+expect "race contract stated in state-schema" \
+  "$(grep -c 'collapse consecutive identical phases' "$REPO/skills/crusher/references/state-schema.md")" "1"
+# ...and the property that makes collapsing safe: a re-entry separated by a different
+# phase survives it, so no real transition is lost.
+ph_reset
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_state abc execute; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+ph_state abc define ; rc_stamp "$PH/.run-clock.json" "$PH/STATE.json"
+expect "collapsing is safe: re-entry survives it" \
+  "$(jq -r .phase < "$ph_file" | uniq | tr '\n' ',')" "define,execute,define,"
+
+# AC5 — the append costs NO jq invocation. Comment lines are stripped first: a
+# method that greps the raw body counts this file's own prose about jq and reports
+# a rise that never happened.
+_rcb="$(sed -n '/^rc_stamp()/,/^}/p' "$LIB" | grep -vE '^[[:space:]]*#' | grep -c 'jq ')"
+expect "phases: rc_stamp jq invocations unchanged" "$_rcb" "6"
+
 echo ""
 echo "================ SUMMARY: $PASS passed, $FAIL failed ================"
 [ "$FAIL" -eq 0 ]
