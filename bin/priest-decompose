@@ -151,9 +151,14 @@ bad() { printf '  INVALID %s\n' "$*"; fail=1; }
 ok()  { printf '  ok    %s\n' "$*"; }
 note(){ printf '  note  %s\n' "$*"; }
 
-for req in schema_version task produced_at sensitivity tasks rejected coverage fog; do
+for req in schema_version task produced_at sensitivity tasks coverage fog; do
   jq -e "has(\"$req\")" "$DEC" >/dev/null 2>&1 || bad "missing required field: $req"
 done
+# `rejected` left OUT of that loop because its obligation is verdict-scoped, and
+# it is re-imposed on `split-needed` in the assessment block below. A pass-through's
+# argument is `merged_max_dr` plus `reason` — the verdict there is a reading OF a
+# number rather than a choice among splits — so demanding the alternatives it did
+# not take asks it to justify a decision it never made.
 [ "$(jq -r '.schema_version' "$DEC")" = "1" ] || bad "schema_version must be 1"
 [ "$(jq '.tasks | length' "$DEC")" -gt 0 ] 2>/dev/null || bad "tasks[] is empty — that is not a decomposition"
 
@@ -203,15 +208,65 @@ if jq -e 'has("assessment")' "$DEC" >/dev/null 2>&1; then
     if [ -n "$aplace" ]; then
       bad "assessment reason is a placeholder rather than a reason: '$aplace' — it names the absence of a size argument, which is what a verdict with no reason already conveys"
     fi
+    # THE HEAVINESS GATE (R60 / USE-CASES.md §10.5). The verdict is a READING of
+    # this number, not a claim standing beside it: >= 6 is a split failure as one
+    # task (R56), so the ask is heavy and splitting is forced; <= 5 is one
+    # standard-size unit, so it is a pass-through. Refusing both directions is what
+    # turns "is this big enough to split" from taste into arithmetic a human can
+    # dispute at the gate.
+    #
+    # It is the same block that used to live inside the R59 serial branch, applied
+    # to the PARENT instead of to a chain — which is why R59's own size exception
+    # is gone below rather than duplicated: every split that clears this gate would
+    # have satisfied it, so keeping it would have left two thresholds in one file
+    # that could drift apart.
+    #
+    # TYPE-checked in jq, not pattern-matched in shell, for the same reason the
+    # difficulty/risk gate is: `jq -r` renders the string "7" as 7, so a shell regex
+    # on the rendered value accepts a value the schema calls an integer and rejects.
+    # The size gates must agree about what a number is.
+    mdr="$(jq -r 'if (.assessment.merged_max_dr | type) != "number"
+                  then "NaN"
+                  else (.assessment.merged_max_dr
+                        | if (floor != .) then "NaN" else tostring end) end' "$DEC" 2>/dev/null)"
+    if ! printf '%s' "$mdr" | grep -qE '^[0-8]$'; then
+      bad "assessment.merged_max_dr is not an integer 0-8 (got: ${mdr:-<absent>}) — it is the size the WHOLE ASK would carry AS ONE TASK on the plugin's D/R rubric, and the verdict is derived from it (R60). Without it the verdict is a size claim nobody at the gate can check"
+      # Said at the point of refusal rather than only in the CHANGELOG, because the
+      # reader who meets this break is running --check on an artifact they did not
+      # write, and the producer contract is not where they are looking.
+      note "a decomposition written before R60 carries an assessment and no merged_max_dr, so it stops validating here. That is the intended break: the field is what makes the verdict checkable, and the artifacts affected are the gitignored run artifacts under .priest/dispatch/, which are re-derivable rather than data"
+      mdr=""
+    fi
+
     if [ "$verdict" = "already-standard-size" ] && [ "$ntasks" -gt 1 ]; then
       bad "assessment says the ask was already standard-size, but tasks[] has $ntasks tasks — a pass-through restates ONE unit of work; a split that produced several is 'split-needed', whatever the verdict says"
     elif [ "$verdict" = "split-needed" ] && [ "$ntasks" -eq 1 ]; then
       bad "assessment says the ask needed splitting, but tasks[] has exactly one task — that is a pass-through wearing a split's verdict, and the gate would read it as a split that had been performed"
+    elif [ -n "$mdr" ] && [ "$verdict" = "split-needed" ] && [ "$mdr" -lt 6 ]; then
+      bad "split-needed with merged_max_dr=$mdr, which is INSIDE the standard-size band — as one task this ask is one standard-size unit, so it is a PASS-THROUGH, not a split (R60/R56). Splitting it multiplies runs and gates and buys nothing: the children would share the parent's files with no boundary between them"
+    elif [ -n "$mdr" ] && [ "$verdict" = "already-standard-size" ] && [ "$mdr" -ge 6 ]; then
+      bad "already-standard-size with merged_max_dr=$mdr, which is a SPLIT FAILURE as one task (R60/R56). An ask that heavy is not one unit of work — split it, or say in rejected[] why it cannot be split"
+    elif [ -z "$mdr" ]; then
+      # The number was already refused above. Print NO reassuring line about the
+      # verdict here: an `ok` asserting the size reading is sound, sitting under an
+      # `INVALID` refusing the field that reading is derived from, is the pairing
+      # this suite already tests for on fog[] — a reader scanning for the verdict
+      # takes the reassuring one.
+      :
     elif [ "$verdict" = "already-standard-size" ]; then
-      ok "assessment: already standard-size, and tasks[] agrees (1 task, the ask restated with criteria)"
+      ok "assessment: already standard-size at merged max(D,R)=$mdr, and tasks[] agrees (1 task, the ask restated with criteria)"
       note "this is a PASS-THROUGH, not a split. The gate is unchanged: a wrong size reading is exactly as unrecoverable downstream as a wrong split, because nothing after this is still holding the original ask"
+      note "the number is ripper's reading, not a measurement — whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict itself is"
     elif [ "$verdict" = "split-needed" ]; then
-      ok "assessment: split needed, and tasks[] agrees ($ntasks tasks)"
+      ok "assessment: split needed at merged max(D,R)=$mdr, a split failure as one task, and tasks[] agrees ($ntasks tasks)"
+      note "the number is ripper's reading, not a measurement — whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict itself is"
+    fi
+
+    # `rejected` is required HERE rather than in the presence loop above, because
+    # the obligation belongs to a split and not to a pass-through — see the note
+    # beside that loop.
+    if [ "$verdict" = "split-needed" ] && ! jq -e 'has("rejected")' "$DEC" >/dev/null 2>&1; then
+      bad "missing required field: rejected — a split that shows only the answer it took cannot be argued with at the gate, and arguing with it is what the gate is for"
     fi
   fi
 else
@@ -413,63 +468,169 @@ else
     # Printed always, asserted never (R7/R8). The width is what a human at the gate
     # is actually choosing an order within.
     ok "dependency shape: $ntasks task(s) in $nwaves wave(s)"
-    sj_present="$(jq -r 'if (.assessment.serial_justification? // null) == null then "no" else "yes" end' "$DEC" 2>/dev/null || echo "no")"
     if [ "$ntasks" -ge 2 ] && [ "$nwaves" -eq "$ntasks" ]; then
-      # The exception is SIZE, and it is computed rather than asserted: the chain
-      # stands only if merging it back would itself be a split failure (R56).
-      if [ "$sj_present" != "yes" ]; then
-        bad "fully serial: $ntasks tasks in $nwaves waves, width 1 — that is SEQUENCED, not split (R59). Merge the chain, or state assessment.serial_justification {merged_max_dr, reason} showing the merged task would breach the standard-size band"
-      else
-        # TYPE-checked in jq, not pattern-matched in shell, and for the same reason
-        # the difficulty/risk gate above is: `jq -r` renders the string "7" as 7, so
-        # a shell regex on the rendered value accepts a value the schema calls an
-        # integer and rejects. The two size gates must agree about what a number is.
-        mdr="$(jq -r 'if (.assessment.serial_justification.merged_max_dr | type) != "number"
-                      then "NaN"
-                      else (.assessment.serial_justification.merged_max_dr
-                            | if (floor != .) then "NaN" else tostring end) end' "$DEC" 2>/dev/null)"
-        if ! printf '%s' "$mdr" | grep -qE '^[0-8]$'; then
-          bad "serial_justification.merged_max_dr is not an integer 0-8 (got: ${mdr:-<absent>}) — the one checkable half of R59 cannot be checked"
-        else
-          # THE REASON IS VALIDATED BEFORE ANYTHING IS DECLARED SOUND, so no `ok`
-          # asserting R59 is satisfied can print above an `INVALID` refusing the very
-          # same field. That pairing is a defect this suite already tests for on
-          # fog[] ("a refusal must not be followed by a reassuring count of the same
-          # field") — the two lines are about one field, and a reader scanning for
-          # the verdict takes the reassuring one.
-          #
-          # Same content and placeholder discipline as assessment.reason: a number
-          # with no argument is a size claim nobody can dispute at the gate.
-          sj_ok=yes
-          sjr="$(jq -r '.assessment.serial_justification.reason // ""' "$DEC" 2>/dev/null)"
-          if ! printf '%s' "$sjr" | jq -Rr '
-              select((gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")) | test("[\\p{L}\\p{N}]"))' \
-              2>/dev/null | grep -q .; then
-            bad "serial_justification states no reason (absent, blank, or punctuation only) — a merged-size number with no argument is exactly the unarguable size claim R59 exists to prevent"
-            sj_ok=no
-          fi
-          # The same whole-string denylist assessment.reason and why_unsharp are held
-          # to, and whole-string for the same reason: a real argument that merely
-          # CONTAINS "too big" is an argument, and refusing it trains padding.
-          sjplace="$(printf '%s' "$sjr" | jq -Rr '
-            select(test("^\\s*(tbd|to be determined|unclear|unknown|not sure|big|small|too big|large|obvious|n/a|-|\\?)\\s*[.?]?\\s*$"; "i"))' 2>/dev/null)"
-          if [ -n "$sjplace" ]; then
-            bad "serial_justification reason is a placeholder rather than a reason: '$sjplace' — it names the absence of a size argument, which is what a bare number already conveys"
-            sj_ok=no
-          fi
-          if [ "$mdr" -lt 6 ]; then
-            bad "serial_justification says the merged task would be max(D,R)=$mdr, which is INSIDE the standard-size band — so it should have been one task (R56). A serial chain is only justified when merging it back would itself be a split failure (>= 6)"
-          elif [ "$sj_ok" = "yes" ]; then
-            ok "fully serial, but merging the chain would be max(D,R)=$mdr — a split failure as one task, so the chain is forced (R59)"
-            note "the number is ripper's reading, not a measurement — whether the merged task really would be that size is the human's judgement at the gate, exactly as the verdict itself is"
-          fi
-        fi
-      fi
-    elif [ "$sj_present" = "yes" ]; then
-      # Refused in the other direction too, for the reason the ratchet in
-      # tests/plugin-knowledge.test.sh is two-directional: a justification for a
-      # shape the graph does not have is a stale claim that reads as a live one.
-      bad "assessment.serial_justification is present, but the graph is $ntasks tasks in $nwaves waves — not fully serial, so there is nothing to justify. Remove it rather than leaving a justification for a shape this split does not have"
+      # UNCONDITIONAL. This refusal used to carry a size exception: a per-chain
+      # justification field asserting a merged max(D,R) >= 6, i.e. that the chain
+      # was forced because merging it back would itself be a split failure. R60
+      # moved that same test to the PARENT and made it the entry condition for
+      # splitting at all, so every split that reaches this line has already
+      # cleared merged_max_dr >= 6 and the exception is satisfied by every
+      # decomposition it could ever apply to. An escape hatch nothing can fail is
+      # not a safeguard, it is a second copy of a threshold, and two copies of one
+      # number in one file drift.
+      #
+      # What is left is the part R60 does not cover: a heavy ask can still be
+      # SEQUENCED rather than split. Width 1 throughout means every child is gated
+      # on the previous one, so the split bought no parallelism and opened a
+      # green-failure path — t1 lands wrong, t2 verifies green against a wrong
+      # foundation. That is true whatever the parent's size.
+      bad "fully serial: $ntasks tasks in $nwaves waves, width 1 — that is SEQUENCED, not split (R59). Merge the chain back into one task, or find the boundary that lets two of these children start independently. Never delete a depends_on edge to clear this: the edge is the floor under the human's chosen order, and hiding one starts a child on an unbuilt foundation with nothing downstream able to notice"
+    fi
+  fi
+fi
+
+
+# --- isolation: an unordered pair may not write the same path (R61 / §10.6) ----
+# The other half of "only heavy, isolated tasks". R59 above asks whether the graph
+# has any parallelism; this asks whether the parallelism it claims is REAL. Two
+# tasks with no dependency path between them in either direction are asserting they
+# can run at the same time — and if they modify the same file, that assertion is
+# false in a way nothing downstream can catch: both children verify green against
+# their own criteria, then land on the same lines with no edge to order them.
+#
+# WRITES, NEVER READS. A shared read is coordination-free; a shared write is not.
+# That is why the field is `writes[]` rather than a general "touches" list — a list
+# that included reads would fire on every pair in a repo with a shared library and
+# train people to declare less.
+#
+# THE REMEDY ORDER IS LOAD-BEARING, and it is the same disclosure asymmetry R59
+# argues from the other side. The refusal names `add the depends_on edge` FIRST and
+# `merge them` second, because a rule whose only escape was merging would make
+# UNDER-DECLARING a write the cheapest way through this gate — and an omitted write
+# is silent, where an added edge is one line and honest. The rule must punish the
+# undisclosed collision, never the disclosure.
+#
+# COMPARISON IS GIT-PATHSPEC GLOBBING, MATCHED BOTH WAYS. `*` crosses `/`, the same
+# convention CLAUDE.md's invariant locator settled on and for the same reason: a
+# `*` that stopped at a separator silently misses nested files, which is a MISSED
+# collision, and this rule's expensive error is the miss rather than the false
+# positive. Both ways, because neither entry is privileged: `bin/*` in one child and
+# `bin/priest-decompose` in another intersect regardless of which was written first.
+#
+# AND BOTH SIDES ARE NORMALISED FIRST, because a text comparison is exactly as blind
+# as its spelling. `./bin/x.sh`, `bin//x.sh`, `bin/../bin/x.sh` and `bin/x.sh/` all
+# name the file `bin/x.sh`, and without normalisation none of them intersects it —
+# two children writing one file were reported isolated and `--order` put them in the
+# same wave. Empty and `.` segments are dropped, `..` pops the segment before it (and
+# survives when there is nothing to pop, so `../x` stays outside), and a trailing
+# separator disappears. Globs normalise too: `./bin/*` still reaches `bin/x.sh`.
+#
+# THE INVISIBLE CHARACTERS ARE STRIPPED FIRST, and that is the two halves of this
+# rule agreeing about what a character is. The declaration check above strips them to
+# decide whether an entry NAMES a path; without the same strip here, `bin<ZWSP>/x.sh`
+# was accepted as a usable declaration and then compared as a wholly different string
+# from `bin/x.sh` — two entries that are indistinguishable in the transcript a human
+# reads at the gate, one of which matched nothing. The two functions now share one
+# definition of a meaningful character.
+#
+# WHITESPACE IS NOT STRIPPED, and that is where the two deliberately differ. For
+# EMPTINESS a space is not content, which is why the declaration check strips it; for
+# IDENTITY it is, because `my file.txt` is a real filename and folding the space would
+# make it collide with `myfile.txt`. Same class of invisibles, different treatment of
+# a visible character, for two different questions.
+#
+# CASE IS DELIBERATELY LEFT ALONE. Whether `BIN/X.SH` and `bin/x.sh` are one file is
+# a property of the filesystem the run will land on, which this command cannot see;
+# folding case here would refuse honest pairs on every case-sensitive checkout. That
+# is the one equivalence this gate does not claim, and it is stated rather than
+# omitted so its silence is not read as coverage (R3).
+#
+# The obligation to DECLARE is verdict-scoped — a `split-needed` decomposition owes
+# a non-empty writes[] on every task, a pass-through has no sibling to collide with
+# — but the overlap check itself runs on any pair that declares one, so a
+# decomposition that volunteers the field is checked on it whatever its verdict.
+if [ "$(jq -r '.tasks | type' "$DEC" 2>/dev/null)" = "array" ]; then
+  verdict_for_writes="$(jq -r '.assessment.verdict // ""' "$DEC" 2>/dev/null)"
+  if [ "$verdict_for_writes" = "split-needed" ]; then
+    # NON-EMPTY IS CHECKED PER ENTRY, NOT ONLY PER ARRAY, and that distinction is
+    # the whole check. `writes: [""]` has type array and length 1, so an array-level
+    # test passes it — and an empty string can never intersect a sibling's real path,
+    # so the pair is then reported isolated. That is the exact evasion the refusal
+    # below already warns against ("dropping the path does not clear it") reached by
+    # declaring a vacuous entry instead of omitting the field: cheaper than either
+    # remedy, and silent. An entry naming no path is not a declaration.
+    #
+    # Same content test the fog block applies to `why_unsharp` and the assessment
+    # block to `reason` — does this contain a letter or a digit once whitespace,
+    # separators, format characters and the invisible-letter fillers are stripped —
+    # and the same stated bound: it refuses a NON-path, not a crafted one.
+    # `or` short-circuits, so a non-string entry is caught before `blank` could
+    # error on it.
+    nowrites="$(jq -r '
+      def blank: (gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "") | test("[\\p{L}\\p{N}]") | not);
+      [ .tasks[]
+        | select((.writes | type) != "array"
+                 or (.writes | length) == 0
+                 or ((.writes | map(select((type != "string") or blank)) | length) > 0))
+        | .id ] | join(", ")' "$DEC" 2>&1)"
+    nw_rc2=$?
+    if [ "$nw_rc2" -ne 0 ]; then
+      bad "the writes[] declaration check itself failed to run ($nowrites) — treated as a failure, never as 'every child declared what it writes'"
+    elif [ -n "$nowrites" ]; then
+      bad "split-needed, but these tasks declare no usable writes[]: $nowrites — absent, empty, or carrying an entry that names no path. R61 cannot tell whether the children are isolated without knowing what each one MODIFIES, and a task with acceptance criteria that changes no file is a claim no gate can act on. Declare the repo-relative paths or globs each child will write"
+    fi
+  fi
+
+  # Reachability by repeated closure, the same shape as the cycle check above and
+  # for the same reason: a pair is ordered if EITHER can reach the other, so a
+  # direct-edge test would miss t1 -> t2 -> t3 and call t1 and t3 concurrent.
+  #
+  # Fails CLOSED. A pair check that errored and printed nothing would report perfect
+  # isolation for a decomposition it never examined, which is the one outcome this
+  # rule exists to prevent.
+  overlaps="$(jq -r '
+    def gl2re:
+      gsub("(?<c>[\\\\^$.|?*+()\\[\\]{}])"; "\\\(.c)")
+      | gsub("\\\\\\*"; ".*")
+      | gsub("\\\\\\?"; ".");
+    def norm:
+      gsub("[\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")
+      | split("/")
+      | reduce .[] as $seg ([];
+          if $seg == "" or $seg == "." then .
+          elif $seg == ".." then (if (length > 0) and (.[length-1] != "..") then .[0:length-1] else . + [$seg] end)
+          else . + [$seg] end)
+      | join("/");
+    def hits($a; $b):
+      ($a | norm) as $x | ($b | norm) as $y
+      | ($x == $y)
+        or ($y | test("^" + ($x | gl2re) + "$"))
+        or ($x | test("^" + ($y | gl2re) + "$"));
+    ([ .tasks[] | { key: .id, value: (.depends_on // []) } ] | from_entries) as $e
+    | def reach($from):
+        { seen: [], front: ($e[$from] // []) }
+        | until((.front | length) == 0;
+            ((.seen + .front) | unique) as $ns
+            | { seen: $ns, front: (([ .front[] | ($e[.] // [])[] ] | unique) - $ns) })
+        | .seen;
+    [ .tasks[] | { id, w: (.writes // []) } ] as $ts
+    | [ range(0; $ts | length) as $i | range($i + 1; $ts | length) as $j
+        | $ts[$i] as $a | $ts[$j] as $b
+        | select(((reach($a.id) | index($b.id)) == null) and ((reach($b.id) | index($a.id)) == null))
+        | ([ $a.w[] as $x | $b.w[] as $y | select(hits($x; $y))
+             | (if $x == $y then $x else $x + " ~ " + $y end) ] | unique) as $shared
+        | select(($shared | length) > 0)
+        | "\($a.id)/\($b.id) on \($shared | join(", "))" ]
+    | join("; ")' "$DEC" 2>&1)"
+  ov_rc=$?
+  if [ "$ov_rc" -ne 0 ]; then
+    bad "the write-set isolation check itself failed to run ($overlaps) — treated as a failure, never as 'the children are isolated'"
+  elif [ -n "$overlaps" ]; then
+    bad "unordered tasks writing the same path — $overlaps. Neither depends on the other, so the split says they may run at once, and they cannot (R61). ADD THE depends_on EDGE that is really there, or merge them into one task. Never drop the path from writes[] to clear this: the collision does not go away, it just stops being visible"
+  else
+    declared="$(jq -r '[ .tasks[] | select((.writes | type) == "array") ] | length' "$DEC" 2>/dev/null)"
+    if [ "${declared:-0}" -gt 0 ]; then
+      ok "write-set isolation: no unordered pair shares a path ($declared task(s) declaring writes)"
     fi
   fi
 fi

@@ -239,9 +239,13 @@ STOP   → present the split and wait. This gate has no exception rule, no
          A bad split fails GREEN downstream: each child passes its own criteria
          while the whole is unfinished. A PASS-THROUGH stops here too — a wrong
          size reading is as unrecoverable as a wrong split.
-ASK    two questions: approve the split, AND choose the run ORDER. The waves fix
-       only what cannot start before what; everything they leave free is the
-       human's call.
+ASK    on a SPLIT, two questions: approve the split, AND choose the run ORDER. The
+       waves fix only what cannot start before what; everything they leave free is
+       the human's call.
+       On a PASS-THROUGH, ONE question: is this really one unit, at the merged
+       max(D,R) recorded? There is no split to approve and a one-task graph has
+       exactly one legal ordering, so asking for it would be asking the human to
+       ratify a derivation.
 RUN    bin/priest-dispatch --record <id> --stage ripper=ok:<dec> --order t1,t3,t2
                                     → the order must be a PERMUTATION of tasks[];
                                       unknown / omitted / repeated ids are refused.

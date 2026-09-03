@@ -174,14 +174,27 @@ looks like it would benefit.
 nobody called big, so it sizes the ask first and records the verdict in
 `assessment` — a **pass-through** (one task, the ask restated with criteria) is a
 legitimate answer, and manufacturing a split is the failure mode of a decompositor
-that always splits. The other half of that failure mode is a split that *looks*
-performed and is not: **R59** refuses a decomposition whose dependency graph is
-fully serial (wave count == task count), because width 1 throughout means the ask
-was sequenced rather than split. The measure is waves against tasks and never the
-edge count — hub-and-spoke carries more edges than a chain and is the better shape
-— so declaring a dependency is never what gets refused. That asymmetry is
-deliberate: `depends_on` is the floor under the human's chosen order, and a rule
-that penalised the edge would make omitting it the cheapest way to pass. And `lurker`'s bundle is now handed to the workflow, which
+that always splits. Three rules bound it, each refusing a different way the split
+can be wrong. **R60** decides whether the ask was heavy enough to split at all:
+`assessment.merged_max_dr` records what the whole ask would score as one task, and
+the verdict is derived from it rather than argued beside it — `>= 6` splits, `<= 5`
+passes through. **R59** refuses a decomposition whose dependency graph is fully
+serial (wave count == task count), because width 1 throughout means the ask was
+sequenced rather than split; it carries no exception, since R60 asks the same size
+question of the parent and every legal split has already cleared it. **R61** refuses
+two tasks with no dependency path between them whose declared `writes[]` intersect:
+that pair claims it can run at once and cannot, and each child would verify green
+before they collided.
+
+The last two share one asymmetry, and it is the reason both are shaped as they are:
+**the disclosure is never what gets refused.** R59 measures waves against tasks and
+never the edge count — hub-and-spoke carries more edges than a chain and is the
+better shape — because `depends_on` is the floor under the human's chosen order, and
+a rule that penalised the edge would make omitting it the cheapest way to pass. R61
+names *add the edge* as its first remedy and *merge them* as its second, for the same
+reason from the other side: if merging were the only escape, under-declaring a path
+would be cheaper than either, and an omission is silent where an added edge is one
+line. And `lurker`'s bundle is now handed to the workflow, which
 makes the run **seeded**: under **R52** priest escalates that run's plan gate
 instead of judging it, so escalation there becomes the common case. Priest gives
 up authority in exchange for the run having read the context.
