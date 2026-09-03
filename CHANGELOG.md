@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.41.1] — 2026-09-03
+
+### Fixed
+
+- **No rule that governs `priest` or `crusher` may live in machine-global config.** This is a public repo, so the test is blunt: a fresh clone on a machine with an empty `~/.claude` must behave exactly as it does here.
+
+  The failure mode is silent, which is why this is an invariant rather than a preference. A clone missing a rule that lives in one person's home directory looks complete — nothing errors, the behaviour is just quietly different, and the person who has the file is the last one able to notice. It also goes stale invisibly: this project renamed its plugin, and a global file still naming the old reviewer skill and the old gate token pointed every run at a value `enforce-gates.sh` rejects, deadlocking the run at handover. A checked-in rule moves with the rename in the same commit; a global one cannot, because the commit cannot reach it.
+
+  Five tracked files deferred to `~/.claude/CLAUDE.md` and no longer do. `crusher-gc`'s destructive-action confirmation now cites the harness; `phase-5-handover` states the AI-attribution ban as the plugin's own rule and names `hooks/block-ai-attribution.sh` plus the path that hook cannot see (`--body-file`, or an editor); `ARCHITECTURE.md`'s "Global rules referenced from `~/.claude/CLAUDE.md`" becomes "Cross-cutting rules the pipeline enforces itself", each naming its in-repo hook, gate or phase contract. The references that survive are deliberate — they say what the pipeline must **not** depend on, which is the rule itself rather than a dependency on it.
+
+  `tests/no-global-config.test.sh` checks two different things, because only one is machine-independent: the repo's self-containment always, and this machine's global config when there is one to read.
+
 ## [0.41.0] — 2026-09-03
 
 ### Added
