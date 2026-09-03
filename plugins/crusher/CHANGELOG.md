@@ -4,6 +4,48 @@ All notable changes to `crusher-plugin` are documented here. The format follows 
 
 ## [Unreleased]
 
+### Fixed
+
+- **The dangerous-ops guard now blocks the working-tree and shared-stash command
+  families**, which `agents/task-execution-verifier.md` had forbidden in prose with
+  nothing enforcing them. A verifier agent spawned read-only could run `git checkout
+  <ref> -- <path>` or `git stash pop` and the hook allowed both — the second is worse
+  than it looks, because a clone's stash stack is shared across its worktrees, so a
+  `pop` can apply and drop an entry belonging to a concurrent session. Now blocked:
+  `git checkout` over a pathspec (and `checkout .` / `./x`), `git restore` touching
+  the worktree, `git checkout`/`git switch` with `-f`/`--force`/`--discard-changes`,
+  and `git stash` other than `push`/`apply`/`list`/`show`/`save`. `git restore
+  --staged` stays allowed — the commit path runs it before every commit — and so do
+  `git checkout <branch>`, `-b`, and `git switch -c`.
+
+  The force-checkout family was **not** in the original scope and was found by review:
+  it carries no pathspec, so the pathspec discriminator was structurally blind to it,
+  while `references/phase-1-preamble.md` already forbade discarding a user's work in
+  prose twice over.
+
+  Two limits are deliberate and stated rather than closed badly. `git checkout <ref>
+  <path>` with **no** `--` separator is unmatched, because no pattern separates it
+  from a branch name like `feature/foo`. And matching is lexical, so an alias or a
+  shell function shadowing `git` bypasses it.
+
+- **The guard's git branches now anchor at a command position.** Unanchored, they
+  refused read-only investigation — `rg "git checkout -- " docs/` and `echo "run git
+  stash pop"` — which the hook's own header forbids it from policing, and which bites
+  because this repo's docs contain those commands literally. The anchor is wider than
+  the `$cpos` used by the SQL and deploy tiers: it also treats a subshell, a brace
+  group, a shell keyword after punctuation, `bash -c`, `eval`, `timeout`/`nohup`/
+  `setsid`/`exec`/`builtin`, a leading redirection and a `!` negation as command
+  positions. That width is the point — an anchor that misses is worse than no anchor,
+  since the older unanchored block catches all of those. A shell keyword counts only
+  *after* punctuation, never at a line start, because `grep` is line-oriented and the
+  line-start form refused heredoc prose.
+
+  `guard-dangerous-ops.test.sh` grows **71 → 143 assertions**, and stripping the new
+  branches out of a scratch copy of the hook fails **47** of them — so the suite holds
+  the behaviour rather than describing it. Both figures are runtime counts from the
+  suite's own summary line, not `grep` over `expect` (which undercounts: 67 at base,
+  139 now, because some assertions span two lines).
+
 ### Changed
 
 - **Run state lives at `<worktree>/.priest/crusher/<branch>/`**, not
