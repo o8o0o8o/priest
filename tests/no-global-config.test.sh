@@ -71,6 +71,13 @@ cd "$REPO" || { printf 'cannot cd to %s\n' "$REPO" >&2; exit 1; }
 #
 #   CLAUDE.md                     states the invariant, so it must name the thing
 #                                 it forbids.
+#   CHANGELOG.md                  records what a change did, including the path a
+#                                 change REMOVED a dependency on. A changelog is
+#                                 history, not instruction: it is never read to
+#                                 decide behaviour, and an entry describing the
+#                                 removal cannot be written without naming it.
+#                                 Caught as a false positive the first time an
+#                                 entry for this very rule was written.
 #   docs/PROCESS-RULES.md         argues the repo-versioned-vs-personal trade and
 #                                 says copying to global is the reader's own call.
 #   ARCHITECTURE.md               its file inventory lists the global file in order
@@ -79,6 +86,7 @@ cd "$REPO" || { printf 'cannot cd to %s\n' "$REPO" >&2; exit 1; }
 #                                 forbids deferring it.
 #   <this file>                   spells the patterns out.
 ALLOWED="CLAUDE.md
+CHANGELOG.md
 docs/PROCESS-RULES.md
 plugins/crusher/skills/crusher/ARCHITECTURE.md
 plugins/crusher/skills/crusher/references/phase-5-handover.md
