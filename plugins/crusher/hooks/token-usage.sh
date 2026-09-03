@@ -111,16 +111,26 @@ logicalise(){
   return 0
 }
 
+# Every question below is about THIS DIRECTORY, so it must be answered from the
+# directory. GIT_DIR and GIT_COMMON_DIR override repository discovery, so with
+# either exported the probe answers for whatever repo they name instead: a cwd
+# that is no worktree at all can pass the linked-worktree test, and the main
+# worktree it then names can belong to an unrelated repo whose transcripts are
+# summed and reported as this run's cost. That figure is non-null and wrong
+# rather than fail-open, and nothing downstream can tell it from a correct one —
+# which is the one failure this helper's reach constraint exists to prevent.
+git_from_cwd(){ env -u GIT_DIR -u GIT_COMMON_DIR git "$@"; }
+
 main_worktree_paths(){
   command -v git >/dev/null 2>&1 || return 0
   local gd gcd recorded p l
-  gd="$(cd "$(git rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
-  gcd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+  gd="$(cd "$(git_from_cwd rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+  gcd="$(cd "$(git_from_cwd rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
   [ -n "$gd" ] && [ -n "$gcd" ] || return 0
   [ "$gd" != "$gcd" ] || return 0
 
   local out=("$(dirname "$gcd")")
-  recorded="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0,10); exit}')"
+  recorded="$(git_from_cwd worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0,10); exit}')"
   [ -n "$recorded" ] && out+=("$recorded")
 
   for p in "${out[@]}"; do

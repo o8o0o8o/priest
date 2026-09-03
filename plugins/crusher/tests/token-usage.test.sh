@@ -164,6 +164,25 @@ else
   NR="$T/norepo"; mkdir -p "$NR"
   W5="$(cd "$NR" && HOME="$E_HOME" bash "$TU" --since "$SINCE")"
   expect "non-repo cwd -> total null"               "$(field "$W5" .tokens_total)" "null"
+
+  # GIT_DIR / GIT_COMMON_DIR must not be able to answer the topology question:
+  # they name a repo, and the question is about this DIRECTORY. Point GIT_DIR at
+  # an UNRELATED repo's linked worktree and the unhardened probe answers for that
+  # repo — naming its main tree and summing its transcripts as this run's cost,
+  # non-null and wrong rather than fail-open. Repo B's decoy totals 7777, a value
+  # no other fixture here uses, so the figure alone says which repo was read.
+  BMAIN="$T/repoB"; mkdir -p "$BMAIN"
+  ( cd "$BMAIN" && git init -q -b main . && git config user.email t@t.t && git config user.name t \
+      && echo y > g && git add g && git commit -qm init ) >/dev/null 2>&1
+  ( cd "$BMAIN" && git worktree add "$T/repoB-wt" -b run/y ) >/dev/null 2>&1
+  BPROJ="$(slugdir "$WT_HOME" "$BMAIN")"; mkdir -p "$BPROJ"
+  mk_line "2026-07-07T01:00:00.800Z" 7000 700 70 7 > "$BPROJ/decoy.jsonl"
+  W6="$(cd "$WT" && HOME="$WT_HOME" GIT_DIR="$T/repoB/.git/worktrees/repoB-wt" \
+        bash "$TU" --since "$SINCE")"
+  expect "GIT_DIR cannot redirect the probe"        "$(field "$W6" .tokens_total)" "1160"
+  W7="$(cd "$WT" && HOME="$WT_HOME" GIT_COMMON_DIR="$T/repoB/.git" \
+        bash "$TU" --since "$SINCE")"
+  expect "GIT_COMMON_DIR cannot redirect it either" "$(field "$W7" .tokens_total)" "1160"
 fi
 
 echo ""
