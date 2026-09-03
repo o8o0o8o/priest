@@ -159,7 +159,7 @@ The block below is **abridged** for readability — the full JSON schema (includ
 
 ```json
 {
-  "phase": "define|execute|self-verify|gate-a|review|gate-b|handover|bot-review|preview|done",
+  "phase": "define|execute|self-verify|gate-a|review|gate-b|handover|bot-review|preview|external|release|done",
   "expected_next_action": "auto-continue|user-approval|user-push-prompt|awaiting-agent|null",
   "approved": true,
   "description": "<verbatim task input>",
@@ -187,6 +187,9 @@ The block below is **abridged** for readability — the full JSON schema (includ
   "pr_url": null
 }
 ```
+
+**The `phase` enum above is bound to `_VOCABULARY` in `lib/progress.jq`** and held by `tests/phase-enum-ratchet.test.sh`. It was missing `external` and `release` until that check existed — abridging this block means showing fewer *fields*, never truncating an enum's values.
+
 
 `.priest/crusher/` is **never committed**. Its root is added to the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude` — that is `.git/info/exclude` in a normal checkout and the shared common dir from any linked worktree; per-clone, never to the repo's `.gitignore`) and pre-stage-cleaned before every commit.
 

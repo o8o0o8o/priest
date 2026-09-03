@@ -93,6 +93,28 @@ def _tail_entered:
 
 def progress_ladder: _LADDER_CORE + _tail_entered + ["done"];
 
+# The phase vocabulary: every value `state.phase` may legally hold. Derived from
+# the ladder rather than declared beside it, so a phase that exists is necessarily
+# one `progress_ladder` can report -- there is no way to add one here without
+# adding it to _LADDER_CORE or _TAIL first.
+#
+# `done` is appended rather than laddered because the two defs answer different
+# questions: the ladder is HOW FAR ALONG a run is, and a terminal state is not a
+# rung on it. This is the same shape as progress_ladder above, with one
+# difference -- the full _TAIL, where progress_ladder uses the per-run filtered
+# _tail_entered. So _VOCABULARY is a fixed 12 while progress_ladder's length
+# varies by run, and the two are NOT equal for a run that has not entered every
+# tail phase.
+#
+# Held by tests/phase-enum-ratchet.test.sh, which binds the prose declarations of
+# this list to it. A phase added here and nowhere else fails that check.
+#
+# No path outside lib/ is named here on purpose: this module reads plugin-shaped
+# FIELD NAMES and never spells a plugin PATH, which is what keeps it clear of
+# tests/plugin-knowledge.test.sh. The ratchet caught an earlier draft of this very
+# comment for naming one.
+def _VOCABULARY: _LADDER_CORE + _TAIL + ["done"];
+
 def _phase: _st.phase | _str;
 def _idx($p): progress_ladder | index($p);
 def _here: _phase as $p | if $p == null then null else _idx($p) end;
