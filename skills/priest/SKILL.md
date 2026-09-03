@@ -685,6 +685,10 @@ reader can tell whose voice they are in.
 
 ### lurker — if context is wanted
 
+**Emit `summoning lurker` before the spawn, and the recorded outcome after
+step 4.** Those two lines are this stage's entire appearance in the main thread
+— see *The transcript contract*.
+
 **Step 1: Priest routes sources based on task.**
 
 Priest inspects the task and routes it to relevant sources — repos, boards, and docs.
@@ -741,6 +745,10 @@ discipline; conflating the two would spend R45's guard on something it was not
 built for.
 
 ### ripper — sizing the task, and splitting it if it needs it
+
+**Emit `summoning ripper` before the spawn, and the recorded outcome after step
+6.** The split itself is not an event: it goes to the human as the gate at step
+4, which is floor output and shown at every verbosity level.
 
 Ripper runs on **every** dispatched task now, not only on ones already judged too
 big, so its first job is to decide whether this one needs splitting at all.
@@ -828,6 +836,9 @@ there is no counterfactual to score, and a row here would inflate the denominato
 of every agreement rate priest publishes (**R49**).
 
 ### gleaner — if the issues a finished run recorded are wanted
+
+**Emit `summoning gleaner` before the spawn, and the recorded outcome after step
+3.** The report itself is floor output, not an event.
 
 Stage 3, and the only one that runs **after** the work rather than before it. Its
 deterministic half is `bin/priest-report`, which extracts every issue and insight
@@ -986,6 +997,12 @@ not a licence to override it silently.
 | `policy` | Read the standing answer: `priest-policy get <key> --repo <clone>`. Act on it. If it is `ask`, the Phase 0b prompt already collected the answer — use that. Only escalate if it was never asked (a `per-run` value, or a key that became relevant mid-run). |
 | `judge` | Phase 2e — the plan gate. |
 | `none` | Not a decision (finished, or a turn still in flight). Keep waiting. |
+
+**Emit `stopped at <surface>` before you act on the route** — the classifier's
+`surface`, and which of the six outcomes above you took. One line, and the
+evidence stays out of it: on `escalate` the evidence belongs in the 2d payload,
+and nowhere else. Emitting it *before* the payload is what keeps 2d's rule
+intact, since the ask must still be the last thing on screen.
 
 **On a landing surface — `merge-gate` or `push-prompt` — run 2h first.** The final
 review is an input to how you answer them, not something that happens afterwards.

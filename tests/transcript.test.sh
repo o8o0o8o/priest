@@ -201,6 +201,36 @@ grep -qi 'cannot ask the user' "$TMP/stages.flat" \
   && ok "the cost of the boundary (a subagent cannot ask) is named" \
   || bad "the cost is unstated — the next gated component gets put behind it too"
 
+# --- the events are INSTRUCTED, not merely defined -------------------------
+# The gap this closes was live: the contract's table specified `summoning
+# <stage>` and `stopped at <surface>` with a "when" column, and no section
+# anywhere told priest to emit either. A central list works for the
+# Non-negotiables because those are PROHIBITIONS — "never do X" needs no site.
+# These are PROCEDURES, and a procedure absent from the step that performs it is
+# the "a key nobody reads is worse than a missing one" defect the gleaner section
+# names. So each site is asserted individually.
+for stage in lurker ripper gleaner; do
+  if awk -v s="### $stage" '$0 ~ "^"s{f=1;next} /^### /{f=0} f' "$SKILL" \
+       | grep -q "summoning $stage"; then
+    ok "the $stage section instructs the summoning event"
+  else
+    bad "the $stage section defines no emission — the event exists only in the table"
+  fi
+done
+
+if awk '/^### 2c\. Route/{f=1} /^### 2d\./{f=0} f' "$SKILL" | grep -q 'stopped at'; then
+  ok "2c instructs the yield-point event where the route is taken"
+else
+  bad "no site emits 'stopped at' — every yield point is silent in practice"
+fi
+
+# And it must come BEFORE the escalation payload, or it breaks 2d's rule that the
+# ask is the last thing on screen.
+awk '/^### 2c\. Route/{f=1} /^### 2d\./{f=0} f' "$SKILL" | tr '\n' ' ' \
+  | grep -q 'before you act on the route' \
+  && ok "the yield event is ordered before the route is acted on" \
+  || bad "the yield event is unordered — it can land after an ask and push it off screen"
+
 # --- and the workflow did NOT ----------------------------------------------
 # The direction that matters. If this ever flips, a gate becomes an auto-answer
 # somewhere nobody can see it.
