@@ -28,7 +28,7 @@ Removal always **preserves the branch ref** (committed work is recoverable with 
 
 ## What to do when invoked
 
-1. **Locate the engine** `hooks/crusher-gc.sh`. `CLAUDE_PLUGIN_ROOT` is exported only to hooks, not into the Bash-tool environment, so probe across both install layouts (the same three-probe pattern the orchestrator uses for `check-version.sh`):
+1. **Locate the engine** `hooks/crusher-gc.sh`. `CLAUDE_PLUGIN_ROOT` is exported only to hooks, not into the Bash-tool environment, so probe across both install layouts (the same three-probe pattern the orchestrator uses for `settings.sh`):
 
    ```bash
    s=""

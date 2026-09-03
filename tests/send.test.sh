@@ -275,16 +275,6 @@ check "gate_b_sha_match"          "$(g .gate_b_sha_match)"          'true'
 # the failure that sharing it exists to prevent.
 check "flags_raised counts the clauses that fired" "$(g .flags_raised)" '2'
 
-# WHY THE PLUGIN REVISION COMES OFF THE DECISION LOG. `state.plugin_version` is
-# null on every real run sampled, and `plugin_commit` is not in the state schema
-# at all — so a run envelope built from state alone attributed nothing to a
-# pipeline revision, which is the entire purpose of the field. The rows priest
-# wrote at that run's own gates carry both, stamped while the run was live.
-# Reading the plugin checkout's HEAD here instead would stamp a run sent days
-# later with a revision it never ran under.
-check "plugin_version prefers what the run itself recorded" "$(g .plugin_version)" '"0.30.1"'
-check "plugin_commit is recovered from the decision log"    "$(g .plugin_commit)"  '"abc1234"'
-
 # --- 4c. the 2i retrospective (R0/R1) --------------------------------------
 #
 # Three claims, and the third is the one that would be expensive to get wrong.
@@ -366,11 +356,6 @@ check "a run with no plan-approval row has null approval scope" \
 # turned out to have gone wrong would be counted as a false quiet that never
 # happened. Unmeasured is its own answer (R9/R11).
 check "flags_raised is null when no detector could fire" "$(h .flags_raised)" 'null'
-# And a run the log knows nothing about reports no revision rather than one
-# invented from whatever the plugin checkout happens to be right now.
-check "a run with no decision rows has no plugin_commit"  "$(h .plugin_commit)"  'null'
-check "nor a plugin_version"                              "$(h .plugin_version)" 'null'
-
 # --- 5b. an ESCALATED plan gate still carries its approval-time scope -----
 # The exception rule (R27) routes a risky plan to `plan-approval-exception`. That
 # plan still reached a human and was still approved, so its scope snapshot still
@@ -397,74 +382,6 @@ check "so drift against the delivered ledger is computable"           "$(e .requ
 # The other half of the provenance pair: this run's state carries NO
 # plugin_version, which is what every real run looks like. Without the log
 # lookup the field is null here.
-check "a run with none in state recovers it from the log" "$(e .plugin_version)" '"0.30.1"'
-
-# --- 5c. an absence is an absence, however it was written -----------------
-# priest-decide writes the literal "unknown" when it could not locate the
-# plugin, and the poller writes rows for the same run. Taking the newest row
-# outright would let one such row erase a revision an earlier row on that run
-# recorded correctly — a worse answer than the one it replaced. An empty string
-# is the same absence wearing a value's clothes.
-for bad in unknown ""; do
-  cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T12:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa00000000001$RANDOM","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"$bad","plugin_commit":"$bad","priest_version":"0.5.1","mode":"shadow"}
-ROW
-  unk="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
-  label="${bad:-empty string}"
-  check "a newer '$label' row does not erase a known plugin_commit" \
-    "$(printf '%s' "$unk" | jq -c .plugin_commit)" '"abc1234"'
-done
-
-# Whitespace is the other way an absence gets written. The guard trims first and
-# then tests, so " unknown " is the same absence as "unknown" — before the trim
-# moved, it survived and would have shipped to the dashboard as a version.
-cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T13:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa000000000021","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"  unknown  ","plugin_commit":"  unknown  ","priest_version":"0.5.1","mode":"shadow"}
-ROW
-ws="$(send --repo "$CLONE" --run feat/full --dry-run 2>/dev/null | jq -c '.runs[0]')"
-check "a padded '  unknown  ' is an absence too" \
-  "$(printf '%s' "$ws" | jq -c .plugin_commit)" '"abc1234"'
-
-# --- 5d. state BEATS the log, and the fixture can tell the difference -----
-#
-# THE ASSERTION THAT HAD TO BE ABLE TO FAIL. The other precedence checks use a
-# run whose state and log agree on "0.30.1", so they pass identically whichever
-# source wins — they prove the field is populated, not that state is preferred.
-# This run disagrees on purpose: state says 9.9.9, the log says 0.30.1. Only a
-# state-first read reports 9.9.9.
-mkdir -p "$CLONE/.priest/crusher/fix/precedence"
-cat > "$CLONE/.priest/crusher/fix/precedence/STATE.json" <<'JSON'
-{ "branch": "fix/precedence", "title": "state and log disagree", "phase": "done",
-  "plugin_version": "9.9.9",
-  "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
-JSON
-cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T14:00:00Z","run":"fix/precedence","repo":"$CLONE","title":"state and log disagree","phase":"handover","state_path":"$CLONE/.priest/crusher/fix/precedence/STATE.json","state_sig":"aaaa000000000022","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"verdict":null,"snapshot":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.5.1","mode":"shadow"}
-ROW
-prec="$(send --repo "$CLONE" --run fix/precedence --dry-run 2>/dev/null | jq -c '.runs[0]')"
-p() { printf '%s' "$prec" | jq -c "$1"; }
-check "state's plugin_version wins over a differing log row" "$(p .plugin_version)" '"9.9.9"'
-# ...and the commit still comes from the log, because state has no such field at
-# all. The two resolve independently; this pins that they do.
-check "plugin_commit still comes from the log"               "$(p .plugin_commit)"  '"abc1234"'
-
-# --- 5e. state loses when what it holds is an absence ---------------------
-#
-# The other half of precedence, and the one that bites. In jq both "" and
-# "unknown" are TRUTHY, so an unguarded state field would not merely ship a
-# non-version — it would win the `//` and suppress a log fallback that had the
-# real answer. The absence guard therefore runs on both sources, from one
-# definition. `record-outcome.sh` in the plugin writes exactly the literal
-# "unknown" as its own absence marker, so this is the shape to expect.
-for empty_state in unknown "" "  unknown  "; do
-  cat > "$CLONE/.priest/crusher/fix/precedence/STATE.json" <<JSON
-{ "branch": "fix/precedence", "title": "state and log disagree", "phase": "done",
-  "plugin_version": "$empty_state",
-  "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
-JSON
-  pv="$(send --repo "$CLONE" --run fix/precedence --dry-run 2>/dev/null | jq -c '.runs[0].plugin_version')"
-  check "state '${empty_state:-empty string}' is an absence, so the log answers" "$pv" '"0.30.1"'
-done
 
 # --- 5f. an honest zero ---------------------------------------------------
 #

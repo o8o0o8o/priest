@@ -300,9 +300,9 @@ This was written as **"propose `findings.jsonl` to the plugin"**, exit **"the pr
 opened; acceptance is not ours to schedule"** — a long-lead change to a sibling repo,
 argued on that repo's own merits with priest unmentioned.
 
-**There is no longer a sibling to propose to.** `plugins/crusher/VENDORED` records it:
-`forked: true`, `vendored_from: "a sibling checkout, since renamed away"`, upstream
-deprecated at the commit it was forked from. The exit criterion was not *unmet*; it had
+**There is no longer a sibling to propose to.** The upstream was deprecated at the
+commit the plugin was cut from and the sibling checkout was renamed away; the plugin
+now ships as part of priest, with no separate version and no ancestry record. The exit criterion was not *unmet*; it had
 become **unmeetable**, and a rung whose exit no input can satisfy reads exactly like a rung
 nobody got to. That is the failure mode to watch for on 6 and 7 below, which are blocked on
 inputs that *can* arrive.

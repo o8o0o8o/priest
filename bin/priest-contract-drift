@@ -39,12 +39,10 @@ set -uo pipefail
 # --scan asks "does a real run's data still look like the contract says?" They are
 # independent and compose; one parser handles both, because two loops means the
 # first consumes the argv the second is waiting for.
-REPIN=0
 LOADED_ROOT="${PRIEST_LOADED_PLUGIN_ROOT:-}"
 SCAN="${PRIEST_DRIFT_SCAN_REPO:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repin)  REPIN=1; shift ;;
     --loaded) LOADED_ROOT="${2:-}"; shift 2 ;;
     --loaded=*) LOADED_ROOT="${1#--loaded=}"; shift ;;
     --scan) SCAN="${2:-}"; shift 2 ;;
@@ -87,113 +85,16 @@ priest_require jq
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 
 drift=0
-# Two counters, not one. `--repin` must be able to tell "the pin is behind" from "a
-# field the classifier reads has moved" -- re-pinning the second would launder a real
-# contract change into a green check, which is the one thing this script exists to
-# prevent. `bad_pin` is used ONLY by checks 1/2/2b; every other failure is `bad`.
-pin_drift=0
-field_drift=0
+# One counter. There is no pin any more — the plugin ships with priest, so there is
+# no separate version or revision to be behind. Every failure is a FIELD drift: a
+# field the classifier reads has moved, which is the only contract claim left.
 ok()      { printf '  ok    %s\n' "$*"; }
-bad()     { printf '  DRIFT %s\n' "$*"; drift=1; field_drift=1; }
-bad_pin() { printf '  DRIFT %s\n' "$*"; drift=1; pin_drift=1; }
+bad()     { printf '  DRIFT %s\n' "$*"; drift=1; }
 warn()    { printf '  warn  %s\n' "$*"; }
 
 printf 'priest-contract-drift — plugin at %s\n\n' "$PLUGIN"
 
-# 1 + 2 — the pin
-#
-# VENDORED vs EXTERNAL, and why the commit cannot be read the same way in both.
-#
-# When the plugin was a sibling checkout, `git rev-parse HEAD` inside it WAS the
-# plugin's commit. Vendored into plugins/, the same command returns PRIEST'S OWN
-# HEAD — the copy has no independent history. Observed 2026-08-25: the pin read
-# 12a42b3 (a priest commit) against CONTRACT.md's 4715760, reporting drift that
-# was an artifact of geography. Worse, every FIELD check passed, so `--repin`
-# would have pinned the contract to a priest commit, after which the pin moves on
-# every commit to this repo and detects nothing at all.
-#
-# So provenance comes from the VENDORED marker, which records what upstream
-# revision the tree was copied from. A marker nobody verifies is just a claim, so
-# vendor_tree_sha() recomputes the tree hash and check 1b compares it: a local
-# edit to the vendored plugin invalidates the provenance instead of inheriting it.
-# That check has no external equivalent — upstream's git history did the job.
-# The predicate itself lives in the lib, so the ledger writers (priest-decide,
-# priest-shadow) and this checker cannot disagree about what "vendored" means —
-# they read the same two fields off the back of it.
-plugin_is_vendored() { priest_plugin_is_vendored "$PLUGIN"; }
-vendor_tree_sha() {
-  local top rel
-  top="$(cd "$HERE/.." && pwd)"
-  rel="${PLUGIN#$top/}"
-  git -C "$top" ls-files -s "$rel" 2>/dev/null \
-    | grep -v '/VENDORED$' | shasum | awk '{print $1}' | cut -c1-16
-}
-
-VENDORED=0
-if plugin_is_vendored; then
-  VENDORED=1
-  have_commit="$(jq -r '.upstream_commit // "unknown"' "$PLUGIN/VENDORED" 2>/dev/null || printf 'unknown')"
-  have_version="$(jq -r '.upstream_version // "unknown"' "$PLUGIN/VENDORED" 2>/dev/null || printf 'unknown')"
-  printf '  note  vendored plugin — provenance read from VENDORED, not git HEAD\n'
-else
-  have_commit="$(git -C "$PLUGIN" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
-  have_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
-fi
-
-if [ "$have_commit" = "$PRIEST_PINNED_PLUGIN_COMMIT" ]; then
-  ok "commit $have_commit matches the pin"
-else
-  bad_pin "commit is $have_commit, CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_COMMIT"
-fi
-
-if [ "$have_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
-  ok "version $have_version matches the pin"
-else
-  bad_pin "version is $have_version, CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
-fi
-
-# 1b — the vendored tree still IS what VENDORED says it is.
-#
-# Only meaningful for a vendored plugin, and it is a FIELD drift, not a pin drift:
-# an edited vendored tree is not a stale pin someone can --repin away, it is a
-# local fork whose contract was verified against different bytes. Routing it to
-# field_drift is what stops --repin from papering over it.
-if [ "$VENDORED" -eq 1 ]; then
-  want_tree="$(jq -r '.tree_sha // ""' "$PLUGIN/VENDORED" 2>/dev/null || printf '')"
-  have_tree="$(vendor_tree_sha)"
-  # `forked` separates two things one hash cannot: whether the tree is what was
-  # RECORDED, and whether what was recorded is upstream VERBATIM. The rename made
-  # the second false while the first stayed true, and reporting only the first
-  # would have let a fork keep describing itself as upstream 4715760.
-  forked="$(jq -r '.forked // false' "$PLUGIN/VENDORED" 2>/dev/null || printf 'false')"
-  if [ -z "$want_tree" ]; then
-    warn "VENDORED carries no tree_sha — provenance is a claim, not a check"
-  elif [ -z "$have_tree" ]; then
-    warn "could not recompute the vendored tree hash (untracked copy?)"
-  elif [ "$want_tree" != "$have_tree" ]; then
-    bad "vendored tree is $have_tree, VENDORED claims $want_tree — the copy changed since it was recorded"
-  elif [ "$forked" = "true" ]; then
-    ok "fork tree matches VENDORED ($have_tree)"
-    note_fork=1
-  else
-    ok "vendored tree matches VENDORED verbatim ($have_tree)"
-  fi
-  if [ "${note_fork:-0}" = "1" ]; then
-    printf '  note  this copy is a FORK of %s %s, not a verbatim vendoring.\n' "$have_version" "$have_commit"
-    printf '  note  the pin above records ANCESTRY — what this was forked from — and\n'
-    printf '  note  upstream cannot be diffed against it. CONTRACT.md is checked against\n'
-    printf '  note  the fork by the field checks below, which is the only claim still meaningful.\n'
-  fi
-  # The copy's own plugin.json must agree with the marker, or one of the two is lying.
-  json_version="$(jq -r '.version // "unknown"' "$PLUGIN/.claude-plugin/plugin.json" 2>/dev/null || printf 'unknown')"
-  if [ "$json_version" = "$have_version" ]; then
-    ok "VENDORED and plugin.json agree on $have_version"
-  elif [ "$forked" = "true" ]; then
-    warn "VENDORED records ancestry $have_version; the fork's own plugin.json says $json_version"
-  else
-    bad "VENDORED says $have_version but the copy's plugin.json says $json_version"
-  fi
-fi
+printf '  note  plugin ships with priest — no version, no upstream, nothing to pin\n'
 
 # 2b — the version Claude Code actually LOADED
 #
@@ -237,13 +138,8 @@ if [ -z "$LOADED_ROOT" ]; then
   cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin/crusher" \
              -maxdepth 1 -mindepth 1 -type d -exec basename {} \; 2>/dev/null | sort -V | tr '\n' ' ')"
   [ -n "$cached" ] && warn "      versions present in the cache: $cached"
-elif [ -z "$loaded_version" ]; then
-  bad "could not read a version from the loaded root $LOADED_ROOT"
-elif [ "$loaded_version" = "$PRIEST_PINNED_PLUGIN_VERSION" ]; then
-  ok "loaded version $loaded_version matches the pin"
 else
-  bad_pin "LOADED version is $loaded_version but CONTRACT.md is pinned to $PRIEST_PINNED_PLUGIN_VERSION"
-  bad_pin "      (checks 1-2 read $have_version from $PLUGIN — a different install)"
+  ok "loaded root resolved — the path check below is what verifies it"
 fi
 
 # 2c — did the field-level checks read the loaded build, or a different one?
@@ -403,8 +299,8 @@ if [ -n "$SCAN" ] && [ -d "$SCAN" ]; then
   #
   # Gating both was a permanent, unclearable stop. A finished run's STATE.json sits
   # in its worktree forever, so ONE bad legacy row made `--scan` exit 3 on every
-  # future /priest invocation in that clone — un-repinnable (the pin is fine) and
-  # un-fixable without editing another run's state, which the invariants forbid.
+  # future /priest invocation in that clone — un-fixable without editing another
+  # run's state, which the invariants forbid.
   # A gate that can never be cleared is one everybody learns to wave through, and
   # then the live-run case gets waved through with it.
   #
@@ -475,107 +371,3 @@ if [ "$drift" -eq 0 ]; then
   printf 'in sync — CONTRACT.md may be trusted as written.\n'
   exit 0
 fi
-# ---- --repin ---------------------------------------------------------------
-# WHY THIS EXISTS. The pin goes stale on EVERY plugin release, by construction: it
-# records a version and a commit, and both move whenever crusher-plugin ships.
-# Two releases in one afternoon is enough to make the check look like noise, and a
-# check that looks like noise gets waved through — which is precisely how a real
-# drift would get waved through with it. Re-pinning by hand across two files is the
-# chore that was not happening; this makes it one command.
-#
-# WHY IT CANNOT LAUNDER A REAL DRIFT. It refuses unless `field_drift` is 0 — that
-# is, unless every check on a field the classifier actually READS still passes. A
-# version bump with no field movement is exactly the case where re-pinning is the
-# correct and complete answer; anything else needs a human to re-read CONTRACT.md,
-# and this script has no business pretending otherwise. The refusal is loud and
-# names the failing checks rather than silently doing nothing.
-#
-# WHY IT IS NOT AUTOMATIC. priest ships no hooks and runs only when a human runs it
-# (GOALS L8). A repin that fired on its own would be a trigger by another name, and
-# would also destroy the one signal that says "go re-read the contract" — the whole
-# point of the pin is that a human looks at what changed. So: opt-in flag, never a
-# side effect of the plain check.
-if [ "$REPIN" -eq 1 ]; then
-  if [ "$field_drift" -ne 0 ]; then
-    printf 'REFUSING TO REPIN — a field the classifier reads has drifted, not just the pin.\n'
-    printf 'Re-pinning now would record "verified against %s" for a contract nobody re-read.\n' "$have_version"
-    printf 'Fix the DRIFT lines above (or update CONTRACT.md to match the plugin), then re-run.\n'
-    exit 3
-  fi
-  # No `pin_drift == 0` branch here, deliberately: it would be unreachable. Reaching
-  # this block at all requires drift != 0 (an in-sync run already exited 0 above), and
-  # field_drift was just proven 0 by the refusal, so drift != 0 implies pin_drift == 1.
-  # A guard for it would read as defensive care while never executing — and an
-  # untestable branch in the one path that rewrites the contract is worse than none.
-  # `--repin` on an in-sync repo therefore prints the ordinary in-sync verdict.
-  # Repin target: prefer the LOADED version when it was verified, since that is the
-  # plugin this session is actually running (see the check-2b rationale at the top).
-  # Falling back to $have_version keeps --repin usable without --loaded, which the
-  # exit note below is explicit about.
-  new_version="$have_version"
-  [ -n "$LOADED_ROOT" ] && [ -n "${loaded_version:-}" ] && new_version="$loaded_version"
-  new_commit="$have_commit"
-  # A vendored plugin's commit is upstream's, recorded in VENDORED — never a commit
-  # of this repo. If they are equal, provenance was not read and the repin would
-  # pin the contract to priest's own HEAD, which then moves on every commit here.
-  # Membership, not equality. An earlier draft compared against HEAD alone and a
-  # marker naming any OLDER commit of this repo passed — caught by the test, which
-  # commits once more after planting the lie. "Is this commit in priest's history"
-  # is the question; upstream's revisions are in a different repo and resolve here
-  # as unknown objects, which is exactly the discrimination wanted.
-  if [ "$VENDORED" -eq 1 ]; then
-    if git -C "$HERE/.." cat-file -e "${new_commit}^{commit}" 2>/dev/null; then
-      printf 'REFUSING TO REPIN — %s is a commit of THIS repo, not an upstream revision.\n' "$new_commit"
-      printf 'A pin to priest'"'"'s own history advances on every commit here and detects nothing.\n'
-      printf 'Put the real upstream revision in plugins/*/VENDORED first.\n'
-      exit 1
-    fi
-  fi
-  if [ "$new_version" = "unknown" ] || [ "$new_commit" = "unknown" ]; then
-    printf 'REFUSING TO REPIN — could not read a version (%s) and/or commit (%s) from %s.\n' \
-      "$new_version" "$new_commit" "$PLUGIN"
-    exit 1
-  fi
-  lib="$HERE/../lib/priest-lib.sh"
-  con="$HERE/../docs/CONTRACT.md"
-  for f in "$lib" "$con"; do
-    [ -w "$f" ] || { printf 'REFUSING TO REPIN — %s is not writable.\n' "$f"; exit 1; }
-  done
-  # Write to a temp and move, so a failed sed cannot leave a half-written pin behind.
-  tmp="$(mktemp)" || { printf 'REFUSING TO REPIN — cannot create a temp file.\n'; exit 1; }
-  sed -e "s/^PRIEST_PINNED_PLUGIN_VERSION=\".*\"/PRIEST_PINNED_PLUGIN_VERSION=\"$new_version\"/" \
-      -e "s/^PRIEST_PINNED_PLUGIN_COMMIT=\".*\"/PRIEST_PINNED_PLUGIN_COMMIT=\"$new_commit\"/" \
-      "$lib" > "$tmp" && mv "$tmp" "$lib" || { rm -f "$tmp"; printf 'REFUSING TO REPIN — rewrite of %s failed.\n' "$lib"; exit 1; }
-  tmp="$(mktemp)" || { printf 'REFUSING TO REPIN — cannot create a temp file.\n'; exit 1; }
-  sed -e "s#^| Plugin version | \`.*\` (\`.claude-plugin/plugin.json\`) |#| Plugin version | \`$new_version\` (\`.claude-plugin/plugin.json\`) |#" \
-      -e "s#^| Commit | \`.*\` |#| Commit | \`$new_commit\` |#" \
-      "$con" > "$tmp" && mv "$tmp" "$con" || { rm -f "$tmp"; printf 'REFUSING TO REPIN — rewrite of %s failed.\n' "$con"; exit 1; }
-  # Verify the write landed rather than trusting sed's exit code: a pattern that
-  # stopped matching would exit 0 having changed nothing, and report success.
-  got_v="$(sed -n 's/^PRIEST_PINNED_PLUGIN_VERSION="\(.*\)"/\1/p' "$lib")"
-  got_c="$(sed -n 's/^PRIEST_PINNED_PLUGIN_COMMIT="\(.*\)"/\1/p' "$lib")"
-  got_cv="$(sed -n 's#^| Plugin version | `\([^`]*\)`.*#\1#p' "$con")"
-  got_cc="$(sed -n 's#^| Commit | `\([^`]*\)` |#\1#p' "$con")"
-  if [ "$got_v" != "$new_version" ] || [ "$got_c" != "$new_commit" ] ||
-     [ "$got_cv" != "$new_version" ] || [ "$got_cc" != "$new_commit" ]; then
-    printf 'REPIN FAILED — wrote %s/%s but read back lib=%s/%s contract=%s/%s.\n' \
-      "$new_version" "$new_commit" "$got_v" "$got_c" "$got_cv" "$got_cc"
-    printf 'One of the pin patterns no longer matches its file. Fix by hand.\n'
-    exit 1
-  fi
-  printf 'REPINNED to %s / %s (every field check passed first).\n' "$new_version" "$new_commit"
-  printf '  lib/priest-lib.sh   PRIEST_PINNED_PLUGIN_VERSION / _COMMIT\n'
-  printf '  docs/CONTRACT.md    pin table rows\n'
-  if [ -z "$LOADED_ROOT" ]; then
-    printf 'NOTE: --loaded was not passed, so the pin records %s from %s,\n' "$new_version" "$PLUGIN"
-    printf '      which is not provably the version this session loaded.\n'
-  fi
-  printf 'Commit both files. This is a claim that the contract was re-verified.\n'
-  exit 0
-fi
-
-printf 'DRIFTED — re-verify docs/CONTRACT.md against the plugin before trusting it,\n'
-printf 'then update the pin table in CONTRACT.md and lib/priest-lib.sh.\n'
-printf '%s\n' 'If the ONLY drift is the pin (every field check above reads ok), re-run with'
-printf '%s\n' '--repin to update both files in one step; it refuses if any field has moved.'
-exit 3

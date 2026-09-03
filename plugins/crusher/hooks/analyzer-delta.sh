@@ -169,7 +169,7 @@ find_settings_sh(){
   c="$HOME/.claude/plugins/cache/crusher-plugin/crusher"
   if [ -d "$c" ]; then
     # shellcheck disable=SC2010  # this is the plugin's own prescribed three-probe
-    # pattern, copied verbatim from check-version.sh and the Phase-1 preamble; the
+    # pattern, copied verbatim from the Phase-1 preamble; the
     # entries are version directories (X.Y.Z), so no odd filename can reach it, and
     # diverging here would leave one probe shaped unlike every other.
     v="$(ls -1 "$c" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"

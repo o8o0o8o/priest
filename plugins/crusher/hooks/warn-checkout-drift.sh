@@ -105,7 +105,7 @@ drifted="${others# }"   # strip the single leading space accumulated above
 msg="crusher checkout-drift WARNING: an active crusher run exists on branch(es) [$drifted], but the working tree is currently on \"$branch\" (which has no active run). crusher keys its state and safety hooks by the checked-out branch, so continuing here risks operating on / committing to the wrong branch — and \`git commit\` is HARD-BLOCKED until this is resolved. Resolve by ONE of: (a) \`git switch $drifted\` (or work in a dedicated git worktree) to resume that run; or (b) if that run is abandoned, \`rm -rf .priest/crusher/$drifted/\` to clear it."
 
 # Surface to the model via PreToolUse additionalContext (hookEventName MUST be
-# "PreToolUse" here — do not copy check-version.sh's "SessionStart"), and ALSO to
+# "PreToolUse" here — NOT "SessionStart"), and ALSO to
 # the transcript via stderr as a belt-and-suspenders in case additionalContext
 # injection is not honored on a given Claude Code version. Never block: exit 0.
 printf '%s\n' "$msg" >&2

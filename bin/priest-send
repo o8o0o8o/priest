@@ -119,10 +119,10 @@ LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 # The 2i retrospective store, read for the envelope's nullable `retro` object.
 # A SECOND store rather than a field on the log above, because that log is one row
 # per decision under R28's blind-labelling contract and a retrospective is per run
-# and deliberately not blind. Read here rather than passed as a flag for the same
-# reason `plugin_version` is recovered from the rows: the retrospective is produced
-# when the run ends and the send may happen days later, so a flag would carry
-# whatever the sender happened to type instead of what the run recorded.
+# and deliberately not blind. Read here rather than passed as a flag because the
+# retrospective is produced when the run ends and the send may happen days later,
+# so a flag would carry whatever the sender happened to type instead of what the
+# run recorded.
 RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
 FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
 
@@ -421,14 +421,11 @@ run_envelope() { # <repo> <state_path>
   #    matters most. Matching only `plan-approval` would report "not measurable"
   #    for every escalated plan and look like coverage.
   #
-  # 2. THE PLUGIN REVISION. `state.plugin_version` is null on every real run
-  #    sampled and `plugin_commit` is not in the state schema at all, so an
-  #    envelope built from state alone attributed nothing to a pipeline version —
-  #    which is the entire purpose of the field. The rows priest wrote standing at
-  #    that run's own gates carry both, stamped by priest-decide from the plugin
-  #    checkout WHILE THE RUN WAS LIVE. That is the honest source. Reading HEAD
-  #    here instead would stamp a run sent days later with a revision it never
-  #    executed under.
+  # 2. THE PLUGIN REVISION IS NO LONGER SENT. It used to be recovered from the
+  #    rows, because state carried nothing usable. Both fields are retired: the
+  #    workflow ships with priest and has no separate version or revision, so the
+  #    field either duplicated `priest_version` or said "unknown". Schema-1 rows
+  #    still carry theirs and are not reshaped; nothing reads them here.
   #
   # A missing log cannot reach this: the `[ -f "$LOG" ]` check above already died.
   # An unparseable one degrades to nulls via the fallback below.
@@ -444,10 +441,8 @@ run_envelope() { # <repo> <state_path>
       # would drop a revision an earlier row on this run recorded correctly.
       | def newest_known(f): [ $rows[] | f | known | select(. != null) ] | last;
         { requirements: ($ap.evidence.requirements // null),
-          acs: ($ap.evidence.acs // null),
-          plugin_version: newest_known(.plugin_version),
-          plugin_commit: newest_known(.plugin_commit) }' "$LOG" 2>/dev/null)"
-  [ -n "$logfacts" ] || logfacts='{"requirements":null,"acs":null,"plugin_version":null,"plugin_commit":null}'
+          acs: ($ap.evidence.acs // null) }' "$LOG" 2>/dev/null)"
+  [ -n "$logfacts" ] || logfacts='{"requirements":null,"acs":null}'
 
   # The 2i retrospective for this run, or null. Three things this lookup has to
   # get right, and each of them was a way to ship something false:
@@ -657,13 +652,6 @@ run_envelope() { # <repo> <state_path>
         # run sampled carries null in state, while the rows priest wrote standing
         # at the gates of that same run carry both fields.
         #
-        # `known` GUARDS BOTH SOURCES, not just the log. In jq `""` and "unknown"
-        # are both truthy, so an unguarded state field would not only ship a
-        # non-version — it would win the `//` and suppress a log fallback that
-        # had the real answer. The guard is one definition in lib/priest-lib.sh
-        # precisely because applying it to one of a pair of sources is the defect.
-        plugin_version: ((.plugin_version | known) // $log.plugin_version),
-        plugin_commit: $log.plugin_commit,
         priest_version: $pv,
         os: $os,
         client_id: $cid

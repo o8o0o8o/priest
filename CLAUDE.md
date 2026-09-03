@@ -29,7 +29,7 @@ lib/progress.jq               the phase ladder             │ half. These are
 lib/void-floor.jq             the Q4 dimensions            │ SUPPOSED to know.
 lib/findings.jq               the issue-feed extraction     ┘
 lib/priest-lib.sh, bin/       helpers, commands, read-only diagnostics
-plugins/crusher/              the vendored workflow fork (upstream deprecated)
+plugins/crusher/              the workflow itself, shipped as part of priest
 docs/CONTRACT.md              what priest needs from the workflow (§6), and its fields
 ```
 
@@ -149,8 +149,8 @@ names the route, and `priest` never infers one from the task text — the same r
 diff names what is *observed*.
 
 **`crusher` ships as part of `priest`, and is never distributed alone.** The
-vendored fork at `plugins/crusher/` lives in this repo and is released with it;
-there is no build in which one exists without the other. So the fork's Phase 1
+workflow at `plugins/crusher/` lives in this repo and is released with it;
+there is no build in which one exists without the other. So its Phase 1
 calling a `priest-*` command unconditionally is not a defect — the command is
 always installed. What that decision does *not* buy is a licence to make the
 plugin require a *dispatched* run: `/crusher` typed directly by a human, with no
@@ -212,7 +212,7 @@ exists only under the constraints that killed the first — adding a number or a
 paraphrased rule to it is the design smell there, and the test catches the number
 but only review catches the paraphrase.
 
-Sibling repo: the vendored fork at `plugins/crusher/`. Its `skills/crusher/SKILL.md`
+The workflow's own spec lives at `plugins/crusher/`. Its `skills/crusher/SKILL.md`
 and `references/state-schema.md` are the authority for anything `CONTRACT.md`
 summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 

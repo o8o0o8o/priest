@@ -28,7 +28,7 @@ bin/priest-contract-drift          # exits 3 when the pin is stale
 
 When the pin is stale, re-verify the field claims below against the plugin **before** trusting them. CLAUDE.md's rule stands: when the plugin and this document disagree, the plugin wins and this document is stale.
 
-> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `crusher` is vendored at `plugins/crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. What it may never require is a **dispatched** run: `/crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
+> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `crusher` lives at `plugins/crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. What it may never require is a **dispatched** run: `/crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
 
 ---
 
