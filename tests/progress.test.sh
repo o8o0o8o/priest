@@ -637,5 +637,112 @@ else
   ok "neutrality"
 fi
 
+# ── phase-name decoupling ────────────────────────────────────────────────────
+# Both defects this case guards are INVISIBLE at the shipped vocabulary: they bite
+# only when a phase is renamed. So the case renames phases in a COPY of the module
+# and drives that copy directly, comparing the module at HEAD against the one in
+# the tree. A case exercising only the shipped names passes against both and
+# proves nothing — which is exactly how both defects survived until now.
+#
+# SELF-CHECK FIRST, following tests/flow-drift.test.sh: every rename below is
+# asserted to have applied before anything is compared. A sed that stopped
+# matching would otherwise compare an unpatched module against an unpatched module
+# and report agreement it never checked.
+DEC="$TMP/decouple"; mkdir -p "$DEC/old" "$DEC/new"
+git -C "$REPO" show HEAD:lib/progress.jq > "$DEC/old/progress.jq" 2>/dev/null
+cp "$REPO/lib/progress.jq" "$DEC/new/progress.jq"
+
+# The core rename is identical on both modules: review -> auditor, gate-b -> inquisitor.
+for d in old new; do
+  sed -i.bak -e 's/"review", "gate-b"/"auditor", "inquisitor"/' "$DEC/$d/progress.jq"
+done
+# The tail rename lands in different places by design: on HEAD's module in _TAIL,
+# on the new one in _TAIL_MAP's `phase` field with `state` deliberately untouched.
+sed -i.bak -e 's/"bot-review", "preview", "external", "release"/"bot-review", "scout", "external", "release"/' "$DEC/old/progress.jq"
+sed -i.bak -e 's/{ phase: "preview",    state: "preview"    }/{ phase: "scout",      state: "preview"    }/' "$DEC/new/progress.jq"
+
+renames_ok=yes
+for d in old new; do
+  grep -q '"auditor", "inquisitor"' "$DEC/$d/progress.jq" || renames_ok="core rename missed on $d"
+  grep -q 'scout' "$DEC/$d/progress.jq"                   || renames_ok="tail rename missed on $d"
+done
+grep -q 'state: "preview"' "$DEC/new/progress.jq" || renames_ok="new module lost its preview state key"
+if [ "$renames_ok" = yes ]; then
+  ok "decoupling self-check — every rename applied to both modules"
+else
+  bad "decoupling self-check — $renames_ok (the comparison below would be vacuous)"
+fi
+
+# A run that entered `preview`, standing at handover with review rounds recorded
+# nowhere. Under the rename the tail rung is `scout`, but the STATE key stays
+# `preview` — the divergence the map exists to survive.
+DEC_LATE='{"phase":"handover","branch":"x","base":"b",
+           "preview":{"status":"verified"},
+           "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}}'
+DEC_EARLY='{"phase":"execute","branch":"x","base":"b",
+            "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}}'
+
+dec_ladder() { jq -rn -L "$DEC/$1" --argjson st "$2" \
+  'include "progress"; ({state:$st, clock:null, mtime:0, stale_sec:600} | progress_ladder) | index("scout") != null'; }
+dec_loop() { jq -rn -L "$DEC/$1" --argjson st "$2" \
+  'include "progress"; ({state:$st, clock:null, mtime:0, stale_sec:600} | progress_row.loops[0].state)'; }
+
+# AC 1 — the tail is still detected for a renamed post-PR phase.
+old_tail="$(dec_ladder old "$DEC_LATE" 2>/dev/null || echo error)"
+new_tail="$(dec_ladder new "$DEC_LATE" 2>/dev/null || echo error)"
+if [ "$old_tail" = "false" ] && [ "$new_tail" = "true" ]; then
+  ok "decoupling — renamed tail phase detected (HEAD missed it)"
+else
+  bad "decoupling — tail detection: HEAD gave '$old_tail' (want false), new gave '$new_tail' (want true)"
+fi
+
+# AC 2 — the three-way loop distinction survives a renamed CORE phase.
+#
+# HEAD passes "review"/"gate-b" as literals, so _idx returns null for them. Note
+# what that does NOT produce: `unknown` is reserved for a run whose OWN phase is
+# off the ladder, and this run's phase is fine. `$h <= null` is false for every
+# number in jq, so the read falls through to `not-recorded` — a run at `execute` is
+# told review already ran and recorded nothing. That is a false claim about the
+# past, and it is the exact confusion this module's header says it refuses to make.
+# The late run lands on `not-recorded` too, but there it happens to be correct, so
+# the EARLY read is the whole discriminator.
+old_early="$(dec_loop old "$DEC_EARLY" 2>/dev/null || echo error)"
+old_late="$(dec_loop old "$DEC_LATE"  2>/dev/null || echo error)"
+new_early="$(dec_loop new "$DEC_EARLY" 2>/dev/null || echo error)"
+new_late="$(dec_loop new "$DEC_LATE"  2>/dev/null || echo error)"
+if [ "$old_early" = "not-recorded" ] && [ "$new_early" = "not-yet-run" ] \
+   && [ "$new_late" = "not-recorded" ]; then
+  ok "decoupling — loop distinction survives a core rename (HEAD mis-read execute as not-recorded)"
+else
+  bad "decoupling — loops: HEAD gave early='$old_early' late='$old_late' (want not-recorded/not-recorded — the late read is coincidentally right, the early one is the defect), new gave early='$new_early' late='$new_late' (want not-yet-run/not-recorded)"
+fi
+
+# AC 6 — the rungs the module indexes into are pinned, so reordering _LADDER_CORE
+# fails here rather than silently pointing _loop at the wrong gate.
+rungs="$(jq -rn -L "$REPO/lib" 'include "progress";
+  [(_LADDER_CORE|index("review")), (_LADDER_CORE|index("gate-b"))] | @csv' 2>/dev/null)"
+if [ "$rungs" = "4,5" ]; then
+  ok "decoupling — _loop rung indices pinned (4,5)"
+else
+  bad "decoupling — rung indices are '$rungs', want '4,5'; _REVIEW_RUNG/_GATE_B_RUNG now name the wrong gates"
+fi
+
+# AC 7 — every pair in the map is exercised, so a wrong `state` value cannot hide
+# behind the one entry an older fixture happened to cover.
+map_ok=yes
+map_n="$(jq -rn -L "$REPO/lib" 'include "progress"; _TAIL_MAP | length')"
+for i in $(seq 0 $((map_n - 1))); do
+  got="$(jq -rn -L "$REPO/lib" --argjson i "$i" 'include "progress";
+    _TAIL_MAP[$i] as $e
+    | { state: ({ phase: "done" } + { ($e.state): {} }), clock: null, mtime: 0, stale_sec: 600 }
+    | (progress_ladder | index($e.phase) != null)')"
+  [ "$got" = "true" ] || map_ok="entry $i not detected via its state key"
+done
+if [ "$map_ok" = yes ] && [ "$map_n" = "4" ]; then
+  ok "decoupling — all $map_n _TAIL_MAP entries detected by their state key"
+else
+  bad "decoupling — _TAIL_MAP coverage: n=$map_n, $map_ok"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
