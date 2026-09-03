@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.40.1] — 2026-09-03
+
+### Fixed
+
+- **`priest-sustain` had never completed a single non-dry-run invocation.** It is the command five others name as your next step — `priest-attach`, `priest-withhold`, `priest-amend`, `priest-reconcile`, and `priest-dispatch`'s own header — and all five pointed at a command that died before printing anything. Three defects, all present since the file's first commit:
+
+  It recovered the run's worktree with `dirname "$(dirname "$STATE_FILE")"`. State lives at `<worktree>/<run-root>/<run-id>/STATE.json`, where the root is one or two path components and a run id is a branch name that usually carries a slash — so the strip is three to five deep and was always two. It landed inside the run store every time, the `.git` check failed, and the final echo block that is the command's entire purpose was unreachable. The derivation is **deleted rather than corrected**: the worktree is already known at both sites where the state path is resolved, so there is no level count to get wrong the next time the root moves — it moved once already, from `.crusher` to `.priest/crusher`, and both `dirname`s were migrated through that move verbatim.
+
+  The lookup searched only the invoking directory, so a run in a sibling worktree reported "not found" on a clone holding dozens. It now searches every worktree of the invoking clone through `git worktree list --porcelain` and `priest_state_path`, which stays the one place the run-root layout is named.
+
+  And `--dry-run` returned before any validation, so the single path that reported success printed a directory that did not exist and exited 0. Validation now precedes it.
+
+- **The refusal for an ambiguous run id discriminates by branch.** A worktree can hold state for a run it is not on — a pruned or re-pointed checkout leaves the directory behind — and such a residual holder could beat a live one, because the tie-break was a bare path comparison. Standing inside the residual holder selected it and died on the branch check while a live candidate sat in the same set; and from neither, one live plus one residual was reported as an ambiguity and refused, offering a `--worktree` choice in which one option could not work.
+
+  Candidates are now ranked: a holder on the run's own branch outranks one that is not, and the invoking worktree only breaks ties among equally live ones. A genuine ambiguity still refuses — **`git worktree add --force` really does put two worktrees on one branch**, so that case is reachable rather than theoretical, and the comment claiming otherwise is gone.
+
+  **Rank, never filter.** The branch check decides *which* candidate, never *whether* one exists, and nothing is removed from the set. Filtering is the obvious implementation and loses information: with only a residual holder the set empties, and `Branch mismatch: expected X, got Y` — which says the state exists and where — becomes a bare `Run not found`.
+
+  Root detection asks git rather than inferring. `git -C` walks up to the enclosing repository, so a directory that merely sits inside a worktree reports that worktree's branch, and the invoking directory is not guaranteed to be a root. Testing for `.git` looked like the fix and was half of one — an empty directory of that name passes it while git walks straight past, which resolved a non-worktree instead of refusing. Requiring `rev-parse --show-toplevel` to *be* the candidate settles the class at once.
+
+- **Every path the refusal prints is shell-quoted.** It is the second string this command tells a human to paste and it was raw, so a path containing a space or an apostrophe made the instruction unusable — the argument parser absorbed the fragment as a new run id and the command died naming a path nobody typed. `shell_quote` already existed for the `cd` line; the earlier change had fixed its reproducer rather than the class.
+
+- **A successful lookup no longer files defect candidates against itself.** Probing a worktree that does not hold the run returned non-zero from a bare assignment, which tripped the `ERR` trap: one `err` row per non-matching worktree, **25 per successful invocation** on a 26-worktree clone against **0** before the search existed, in a log `priest-send --errors` ships with `cwd` and `argv` attached.
+
+- **The command's own header and `--help` describe the rules it applies.** Both still stated the resolution order the ranking replaced, one of them in output a user reads, and the header documented an exit code 2 that `priest_die` has never returned.
+
+### Added
+
+- **`tests/sustain.test.sh` — the first behavioural coverage this command has ever had**, 88 assertions. The previous tests asserted only that the file is executable and that `--help` exits 0, which is how three defects survived every release. Its fixtures are real linked worktrees on slashed branches under both run roots, built from the layout rather than from what the code looks for, and it reads paths back out of the command's own output instead of recomputing them — the trap `331342b` recorded, where a suite agreed with the bug because test and code shared one misconception.
+
+  Covered: both run roots; a forced pair on one branch; the residual-loses cases from outside and from inside the residual; candidates at paths containing a space and an apostrophe, each round-tripped through `eval`; a lone residual holder; a plain directory carrying an empty `.git`; that a successful lookup writes no rows to the error log while a genuine refusal still writes one; and that the emitted `cd` line parses and resolves. One assertion is deliberately reversed, with the reason recorded beside it, because the behaviour it pinned is the behaviour this corrects.
+
+### Known
+
+- Three pre-existing paths can still drop a candidate before the ranking runs, each verified byte-identical to `0.40.0`: a `seen` dedup key matched at a space boundary, a worktree path containing a newline defeating the porcelain parse, and an invocation from outside any git repo never enumerating the clone at all. The rung-4 refusal heading also counts on-branch candidates while its sentence says "worktrees".
+
 ## [0.40.0] — 2026-09-03
 
 ### Removed

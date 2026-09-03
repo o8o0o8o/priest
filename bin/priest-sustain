@@ -6,8 +6,8 @@
 # The old header claimed it resumed the run by invoking the plugin's own resume
 # mechanism, and that the run picked up where it left off. This file has never
 # done that. What it does is locate the run, check that the run is resumable and
-# that you are on its branch, and then PRINT the two commands you would type.
-# `--directive` echoes your text to stderr; nothing carries it into the run.
+# that its worktree is on its branch, and then PRINT the two commands you would
+# type. `--directive` echoes your text to stderr; nothing carries it into the run.
 #
 # That gap is worth stating rather than quietly fixing, because the honest
 # version is the correct one: priest does not control the run. Resuming means a
@@ -17,12 +17,27 @@
 #
 # Usage:
 #   priest-sustain <run-id>                     locate the run by branch name
-#   priest-sustain --worktree <path>            locate the run in this worktree
+#   priest-sustain --worktree <path>            look only in this worktree
 #   priest-sustain --directive <text>           echo a directive for you to carry in
-#   priest-sustain --dry-run                    stop before the branch check
+#   priest-sustain --dry-run                    report the run, print no commands
+#   priest-sustain --help                       this usage
+#
+# WHERE IT LOOKS. Bare, it searches EVERY worktree of the clone you are standing
+# in, because a run lives in its own worktree and that is usually not the one you
+# are in. It used to search only the invoking directory, so a run in a sibling
+# worktree reported as "not found" while the clone held dozens of them.
+#
+# WHICH ONE IT PICKS when several worktrees hold state for one id. A holder that
+# is checked out on the run's own branch outranks one that is not — the latter is
+# residual state and could not be resumed there anyway. If that leaves exactly one
+# it is used; if it leaves several, the one you are standing in wins, and
+# otherwise the command REFUSES and names them, because picking one silently is
+# not a locator's job. `--worktree` disambiguates. Standing somewhere residual
+# never promotes it past a live holder.
 #
 # The run must exist and be in a paused state (expected_next_action != null).
-# Exit: 0 on success, 1 if run not found or invalid, 2 if run is not paused.
+# Exit: 0 on success, 1 on every refusal. There is no distinct code for "not
+# paused" — the header claimed a 2 that priest_die has never returned.
 
 set -uo pipefail
 
@@ -65,9 +80,20 @@ while [ $# -gt 0 ]; do
       DRY_RUN=1
       ;;
     --help)
-      echo "Usage: priest-sustain <run-id> [--worktree <path>] [--directive <text>] [--dry-run]"
+      echo "Usage: priest-sustain <run-id> [--worktree <path>] [--directive <text>] [--dry-run] [--help]"
       echo ""
-      echo "Resume an interrupted run at its last successful gate."
+      echo "Print the commands that would resume an interrupted run."
+      echo "IT DOES NOT RESUME ANYTHING — priest does not control the run."
+      echo ""
+      echo "  <run-id>            the run's branch name"
+      echo "  --worktree <path>   look only in this worktree, instead of searching the clone"
+      echo "  --directive <text>  echo a directive to stderr for you to carry in yourself"
+      echo "  --dry-run           report the run and stop, printing no resume commands"
+      echo "  --help              this usage"
+      echo ""
+      echo "Bare, it searches every worktree of the clone you are standing in."
+      echo "A worktree on the run's own branch beats one merely holding its state;"
+      echo "a tie between two of those is broken by where you stand, else refused."
       exit 0
       ;;
     -*)
@@ -82,74 +108,241 @@ done
 
 [ -n "$RUN_ID" ] || priest_die "Run ID is required"
 
-# Find the run's STATE.json
+# --- locate the run, and the worktree that holds it --------------------------
+#
+# WORKTREE_DIR is set in the SAME branch that resolves STATE_FILE. It is never
+# derived back out of it, and that is the whole fix: both call sites used to
+# recover the worktree with `dirname "$(dirname "$STATE_FILE")"`, which is
+# correct for no layout that exists. State lives at
+# `<worktree>/<run-root>/<run-id>/STATE.json`; the run root is one or two path
+# components depending on which layout the clone is on, and a run id is a branch
+# name that usually carries a slash — so the strip is three to five deep and was
+# always two. It therefore landed inside the run store on every invocation, the
+# `.git` check below failed, and the command died before printing anything.
+#
+# The root names themselves are deliberately not spelled here. They live in
+# `priest_state_path`, which is the one place on this side that may know them
+# (tests/plugin-knowledge.test.sh pins that, and this file carries no entry).
+#
+# The worktree is already known at both call sites, so there is nothing to
+# derive. `priest_state_path` stays the only thing that knows the run-root
+# layout, on this side of the codebase as everywhere else.
+
+state_in_worktree() {
+  local candidate
+  candidate="$(priest_state_path "$1" "$RUN_ID")"
+  [ -f "$candidate" ] && printf '%s\n' "$candidate"
+  # ALWAYS SUCCEED. "This worktree does not hold the run" is the ordinary answer
+  # for almost every worktree on a clone, not an error — but the caller consumes
+  # this in a bare assignment, which is not a condition context, so a non-zero
+  # return reaches the ERR trap and priest_record_error writes an `err` row. That
+  # log is a defect-tracking instrument and `priest-send --errors` ships it, so a
+  # successful read-only lookup was filing 25 identical defect candidates per
+  # invocation on a 26-worktree clone, each carrying the cwd and the run id.
+  return 0
+}
+
+physical_dir() { (cd -P "$1" 2>/dev/null && pwd); }
+
+# Is this worktree checked out on the run's own branch? A worktree can hold state
+# for a run it is not on — a pruned or re-pointed checkout leaves the directory
+# behind — and such a RESIDUAL holder must never outrank a live one. `git -C`, so
+# the process is not moved. A detached HEAD reports empty and is correctly not the
+# run's branch.
+#
+# ASK GIT WHERE THE ROOT IS; DO NOT INFER IT. `git -C <dir>` walks UP to the
+# enclosing repository, so an ordinary directory that merely SITS inside a
+# worktree reports that worktree's branch — verified: a directory with no `.git`
+# of its own still answers `branch --show-current`. One candidate is not
+# guaranteed to be a worktree root, because the invoking directory is pushed into
+# the stream as `here`, so a plain directory holding a state file was ranked LIVE
+# and outranked the genuine holder.
+#
+# Testing `-e "$1/.git"` looked like the fix and was only half of one: an *empty
+# directory* named `.git` passes `-e` while git walks straight past it, so the
+# same wrong candidate still ranked live — and worse than before, because it then
+# resolved and printed a non-worktree instead of dying. The proxy had to go.
+# `--show-toplevel` is git's own answer to "which directory is the root", so
+# requiring it to BE this directory settles the whole class at once: an empty
+# `.git`, a garbage `.git`, a dead `gitdir:` pointer, a symlink, or a plain
+# subdirectory all fail it, and a real worktree root — whose `.git` is a file
+# when linked and a directory when primary — passes without either case being
+# named here.
+on_run_branch() {
+  local top
+  top="$(priest_git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -n "$top" ] || return 1
+  [ "$(physical_dir "$top")" = "$1" ] || return 1
+  [ "$(priest_git -C "$1" branch --show-current 2>/dev/null)" = "$RUN_ID" ]
+}
+
+# The `cd` line below is this command's entire product — a string a human pastes
+# into a shell — so it has to survive the shell, not just look right. Bare single
+# quotes break on the first apostrophe, and `~/Sergey's Runs/` is an ordinary
+# directory name; a path crafted to close the quote could append a command that
+# runs on paste. POSIX escaping: close the quote, emit an escaped one, reopen.
+# Parameter expansion rather than a sed pipeline: the sed form needs its backslash
+# escaped twice over, and when that degrades it emits three bare quotes instead of
+# an escaped one — which looks right until a path actually contains an apostrophe.
+shell_quote() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
+
 STATE_FILE=""
+WORKTREE_DIR=""
+
 if [ -n "$WORKTREE_PATH" ]; then
-  # Direct path to worktree given
-  STATE_FILE="$(priest_state_path "$WORKTREE_PATH" "$RUN_ID")"
+  [ -d "$WORKTREE_PATH" ] || priest_die "No such worktree: $WORKTREE_PATH"
+  STATE_FILE="$(state_in_worktree "$WORKTREE_PATH")"
+  [ -n "$STATE_FILE" ] ||
+    priest_die "STATE.json not found: $(priest_state_path "$WORKTREE_PATH" "$RUN_ID")"
+  WORKTREE_DIR="$(physical_dir "$WORKTREE_PATH")"
 else
-  # Search for the run in current directory's worktrees
-  STATE_CANDIDATE="$(priest_state_path "." "$RUN_ID")"
-  if [ -f "$STATE_CANDIDATE" ]; then
-    STATE_FILE="$STATE_CANDIDATE"
-  else
+  # A run lives in its own worktree, which is usually NOT the one you are
+  # standing in — that is the whole reason this command exists. Searching only
+  # the invoking directory made every run in a sibling worktree report as "not
+  # found" while the clone held dozens.
+  #
+  # `sed -n 's/^worktree //p'`, never a field split: `git worktree list
+  # --porcelain` prints the path raw and unescaped, so taking the second field
+  # truncates at the first space and the fragment then fails the `-d` test and
+  # vanishes in silence. A worktree under `~/My Projects/` would be invisible.
+  # Recorded in priest_checkout_candidates, which was bitten by exactly this.
+  here="$(physical_dir .)"
+  invoking_wt="$(priest_git -C . rev-parse --show-toplevel 2>/dev/null || true)"
+  [ -n "$invoking_wt" ] && invoking_wt="$(physical_dir "$invoking_wt")"
+
+  found_wt=(); found_state=(); seen=" "
+  # `invoking_wt` and `here` are both pushed in so the set is complete even when
+  # git cannot enumerate — `worktree list` already yields the invoking worktree
+  # in the ordinary case, so these two exist for the case where it does not.
+  # ORDER decides nothing at all: `seen` admits each physical path once, so the
+  # tie-break below is an equality test against `invoking_wt` that finds it at
+  # whatever index it landed on. Stated precisely because the comment this
+  # replaced claimed the order settled the tie, and it does not.
+  while IFS= read -r wt; do
+    [ -n "$wt" ] || continue
+    [ -d "$wt" ] || continue
+    wt="$(physical_dir "$wt")" || continue
+    case "$seen" in *" $wt "*) continue ;; esac
+    seen="$seen$wt "
+    candidate="$(state_in_worktree "$wt")"
+    [ -n "$candidate" ] || continue
+    found_wt+=("$wt"); found_state+=("$candidate")
+  done < <(
+    { [ -n "$invoking_wt" ] && printf '%s\n' "$invoking_wt"
+      printf '%s\n' "$here"
+      [ -n "$invoking_wt" ] &&
+        priest_git -C "$invoking_wt" worktree list --porcelain 2>/dev/null |
+          sed -n 's/^worktree //p'
+    } || true
+  )
+
+  # RANK, NEVER FILTER. The branch check decides WHICH candidate, never whether one
+  # exists — nothing is dropped from found_wt. Filtering instead would empty the
+  # set whenever the only holder is residual, turning today's
+  # `Branch mismatch: expected X, got Y` — which tells you the state exists and
+  # where — into a bare `Run not found`. That message is the single-holder case's
+  # only clue, so it survives by letting rung 1 answer before the branch is
+  # consulted at all.
+  live=()
+  for i in "${!found_wt[@]}"; do
+    on_run_branch "${found_wt[$i]}" && live+=("$i")
+  done
+
+  refuse() {  # <heading-count> <index...> — name the candidates, then die
+    local n="$1"; shift
+    {
+      printf 'Run id "%s" matches a run in %d worktrees:\n' "$RUN_ID" "$n"
+      # shell_quote, because the next line tells a human to paste one of these.
+      # The `cd` line at the end of this command learned that already; this is
+      # the same lesson applied to the other string the command asks for.
+      for i in "$@"; do printf '  %s\n' "$(shell_quote "${found_wt[$i]}")"; done
+      printf 'Name one with --worktree <path>.\n'
+    } >&2
+    priest_die "Ambiguous run id: $RUN_ID"
+  }
+
+  pick() { WORKTREE_DIR="${found_wt[$1]}"; STATE_FILE="${found_state[$1]}"; }
+
+  if [ "${#found_wt[@]}" -eq 0 ]; then
     priest_die "Run not found: $RUN_ID. Use --worktree to specify the worktree path."
+  elif [ "${#found_wt[@]}" -eq 1 ]; then
+    # Rung 1. Whatever its branch — a lone residual holder resolves here and is
+    # refused a few lines below by the branch check, which says why.
+    pick 0
+  elif [ "${#live[@]}" -eq 1 ]; then
+    # Rung 2. One candidate is on the run's branch and the rest are residual, so
+    # there is no ambiguity to report — this is the false ambiguity the refusal
+    # used to raise.
+    pick "${live[0]}"
+  elif [ "${#live[@]}" -gt 1 ]; then
+    # Rungs 3 and 4. Several genuinely live candidates: git allows this via
+    # `worktree add --force`, so the ambiguity is real. Standing in one of them
+    # answers it, for any number of others. Whether the invoking worktree is
+    # itself a RESIDUAL holder is irrelevant here — the tiebreak is membership of
+    # `live`, so a residual invoker cannot promote itself past a live candidate by
+    # being where you happen to stand, which is the defect this rung replaced.
+    for i in "${live[@]}"; do
+      [ "${found_wt[$i]}" = "$invoking_wt" ] && { pick "$i"; break; }
+    done
+    [ -n "$WORKTREE_DIR" ] || refuse "${#live[@]}" "${live[@]}"
+  else
+    # Rung 5. Several candidates and none on the run's branch: every one of them
+    # would be refused by the branch check, so there is no right answer to pick —
+    # but each names a real directory holding real state, so naming them beats
+    # silence.
+    refuse "${#found_wt[@]}" "${!found_wt[@]}"
   fi
 fi
 
 [ -f "$STATE_FILE" ] || priest_die "STATE.json not found: $STATE_FILE"
 
-# Verify the STATE is readable
 if ! jq empty "$STATE_FILE" 2>/dev/null; then
   priest_die "STATE.json is not valid JSON: $STATE_FILE"
 fi
 
-# Check if the run is actually paused
 EXPECTED_NEXT=$(jq -r '.expected_next_action // "null"' "$STATE_FILE")
 if [ "$EXPECTED_NEXT" = "null" ] || [ "$EXPECTED_NEXT" = "" ]; then
   priest_die "Run is not paused (expected_next_action is null or missing). Phase: $(jq -r '.phase' "$STATE_FILE")"
 fi
 
-# Verify state signature matches (no external edits)
 STATE_SIG=$(jq -r '.gates.code_review.reviewed_diff_sha // "unknown"' "$STATE_FILE")
 if [ "$STATE_SIG" = "unknown" ] || [ "$STATE_SIG" = "" ]; then
   echo "WARNING: No state signature found (code_review gate not yet reached)" >&2
 fi
 
-# Extract run info for reporting
+# --- validate the worktree BEFORE reporting it -------------------------------
+#
+# `git -C`, never `cd`: this command must not move the process for effect. The
+# only `cd` it emits is the one it PRINTS for the human at the end, which is
+# output rather than an action.
+#
+# These checks used to sit after the `--dry-run` return, so the one path that
+# reported success was the one path that validated nothing — it printed a
+# worktree that did not exist and exited 0. Validating first means dry-run and a
+# real invocation report the same path, or neither does.
+
+if [ ! -e "$WORKTREE_DIR/.git" ]; then
+  priest_die "Not a git worktree: $WORKTREE_DIR"
+fi
+
+WORKTREE_BRANCH=$(priest_git -C "$WORKTREE_DIR" branch --show-current 2>/dev/null || echo "")
+if [ "$WORKTREE_BRANCH" != "$RUN_ID" ]; then
+  priest_die "Branch mismatch: expected $RUN_ID, got ${WORKTREE_BRANCH:-(detached)}"
+fi
+
 PHASE=$(jq -r '.phase' "$STATE_FILE")
 TITLE=$(jq -r '.title // "(untitled)"' "$STATE_FILE")
-LAST_ACTION="$EXPECTED_NEXT"
 
-# Report what we're about to do
 echo "Resuming run: $RUN_ID"
 echo "  Title:              $TITLE"
 echo "  Phase:              $PHASE"
-echo "  Next action:        $LAST_ACTION"
-echo "  Worktree:           $(dirname "$(dirname "$STATE_FILE")")"
+echo "  Next action:        $EXPECTED_NEXT"
+echo "  Worktree:           $WORKTREE_DIR"
 echo ""
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "DRY RUN: Would resume here (use without --dry-run to actually resume)"
   exit 0
-fi
-
-# Resolve worktree directory
-WORKTREE_DIR="$(cd "$(dirname "$(dirname "$STATE_FILE")")" && pwd)"
-
-# Resume the run using the plugin's mechanism
-# The plugin's claude -p invocation in the worktree will read STATE.json and resume
-cd "$WORKTREE_DIR" || priest_die "Cannot cd to worktree: $WORKTREE_DIR"
-
-# Verify we're in a git worktree
-if [ ! -f ".git" ] && [ ! -d ".git" ]; then
-  priest_die "Not a git worktree: $WORKTREE_DIR"
-fi
-
-# Verify current branch matches run ID
-CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || echo "")
-if [ "$CURRENT_BRANCH" != "$RUN_ID" ]; then
-  priest_die "Branch mismatch: expected $RUN_ID, got $CURRENT_BRANCH"
 fi
 
 # There used to be two assignments here — RESUME_AT and REPO_STORE — under a
@@ -159,7 +352,6 @@ fi
 # has no business in decisions.jsonl (R49), and priest does not perform the
 # resume, so there is no operator action to record either.
 
-# Report resumption directive if provided
 if [ -n "$DIRECTIVE" ]; then
   echo "Directive for resumed run: $DIRECTIVE" >&2
 fi
@@ -167,7 +359,7 @@ fi
 # priest is read-only and must not invoke runs. Report what should be resumed.
 echo "To resume this run, enter the worktree and run the resume command."
 echo ""
-printf "  cd '%s'\n" "$WORKTREE_DIR"
+printf '  cd %s\n' "$(shell_quote "$WORKTREE_DIR")"
 {
   c="claude"
   echo "  $c -p"
