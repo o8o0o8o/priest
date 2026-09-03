@@ -42,8 +42,14 @@ printf '{}\n' > "$PRIEST_CONFIG"
 # Every PRIEST_* var this suite reasons about, cleared. Inherited state here
 # would not fail the suite — it would silently satisfy the assertions that test
 # an absence, which is the failure mode that stays hidden.
+# PRIEST_TELEMETRY_TOKEN is here because sections 2d/2e assert an ABSENT token,
+# and `bin/priest-send`'s own setup instructions tell an operator to export it —
+# so on a configured machine three of those assertions would pass from the
+# environment rather than from the plant, and one would fail outright. That is
+# exactly the silent-satisfaction failure the comment above describes.
 unset PRIEST_CRASH_STALE_SEC PRIEST_STALE_SEC PRIEST_TELEMETRY_PROJECT PRIEST_N_FLOOR \
-      PRIEST_POLICY_PUSH PRIEST_PLUGIN_ROOT PRIEST_NOTIFY_CMD 2>/dev/null || true
+      PRIEST_POLICY_PUSH PRIEST_PLUGIN_ROOT PRIEST_NOTIFY_CMD \
+      PRIEST_TELEMETRY_TOKEN 2>/dev/null || true
 
 pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
@@ -126,7 +132,29 @@ jq -n '{endpoint:"https://x.invalid/i",token:"tok123",project:"acme"}' \
   > "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
 is "telemetry.json is consulted for project"  "acme"                "$("$CONFIG" get telemetry_project)"
 is "telemetry.json is consulted for endpoint" "https://x.invalid/i" "$("$CONFIG" get telemetry_endpoint)"
-is "telemetry.json is consulted for token"    "tok123"              "$("$CONFIG" get telemetry_token)"
+# The token's place in the chain is asserted through `show`'s SOURCE column, not
+# through its value — `get` masks a secret key now, so the old assertion (that
+# `get telemetry_token` equalled the planted "tok123") was both the proof of the
+# chain AND the leak this change exists to close. The source column carries the
+# same claim with nothing secret in it.
+# LINE-SCOPED, and two-sided. A whole-output glob for
+# *"telemetry_token"*"telemetry.json"* cannot discriminate: `show` prints
+# telemetry_token unconditionally (it is a registry key), and telemetry_project
+# — planted in telemetry.json by this very fixture — prints on a LATER line and
+# satisfies the second half. That assertion reported ok with no token planted at
+# all. Match the token's OWN line, and assert the negative too, or the positive
+# proves only that `show` has a source column.
+tokline() { "$CONFIG" show | grep -E '^ +telemetry_token +'; }
+case "$(tokline)" in
+  *"telemetry.json"*) ok "telemetry.json is consulted for token (via show's source)" ;;
+  *) bad "show does not attribute the token to telemetry.json: $(tokline)" ;;
+esac
+mv "$CLAUDE_CONFIG_DIR/priest/telemetry.json" "$CLAUDE_CONFIG_DIR/priest/telemetry.json.off"
+case "$(tokline)" in
+  *"telemetry.json"*) bad "show still attributes the token to telemetry.json after it was removed" ;;
+  *) ok "and stops attributing it there once the file is gone" ;;
+esac
+mv "$CLAUDE_CONFIG_DIR/priest/telemetry.json.off" "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
 
 # …but it sits BELOW config.json, matching priest-send's own order.
 printf '{"telemetry_project":"fromconfig"}\n' > "$PRIEST_CONFIG"
@@ -134,6 +162,70 @@ is "config.json outranks telemetry.json" "fromconfig" "$("$CONFIG" get telemetry
 printf '{}\n' > "$PRIEST_CONFIG"
 is "and the environment outranks both" "fromenv" \
    "$(PRIEST_TELEMETRY_PROJECT=fromenv "$CONFIG" get telemetry_project)"
+
+# A dedicated repo dir rather than $CLONE, which later assertions (the `show
+# --repo` case near the end) still read — writing a token into it would couple
+# two unrelated sections.
+SECRET_REPO="$TMP/repo-scope"; mkdir -p "$SECRET_REPO"
+
+# --- 2d. `get` answers WHETHER a secret is set, never WHAT it is --------------
+# `show` masked the token from the start; `get` did not, and the rationale
+# comment said so deliberately — "that path is for scripts, not for screens".
+# Recon found the path has no script: bin/priest-send reads the token through
+# priest_setting directly, and the only caller of `priest-config get
+# telemetry_token` anywhere in the repo was the assertion above, which existed
+# to prove the chain and leaked the value to do it.
+#
+# Two-sided, the same shape `show` is asserted in: the value must not appear,
+# AND the output must still say a token exists. One side alone is passable by
+# accident — printing nothing satisfies the first and destroys the second.
+jq -n '{endpoint:"https://x.invalid/i",token:"tok123",project:"acme"}' \
+  > "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
+printf '{}\n' > "$PRIEST_CONFIG"
+
+case "$("$CONFIG" get telemetry_token)" in
+  *tok123*) bad "get printed the telemetry token in plain text" ;;
+  *) ok "get does not print the telemetry token" ;;
+esac
+is "but it does report that one is set" "(set)" "$("$CONFIG" get telemetry_token)"
+
+# Unset must be distinguishable from set WITHOUT reading the value, or a script
+# has no way to branch and every caller is pushed back to wanting the secret.
+rm -f "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
+is "and reports an absent token as unset" "(unset)" "$("$CONFIG" get telemetry_token)"
+
+# A repo-scoped override resolves through the masked path too — the masking wraps
+# the resolved value, so scope cannot route around it.
+jq -n '{telemetry_token:"repotok"}' > "$TMP/repo-scope/.priest.json"
+is "a repo-scoped token is masked as well" "(set)" \
+   "$("$CONFIG" get telemetry_token --repo "$SECRET_REPO")"
+
+# Every non-secret key is untouched: `get` still returns values whole.
+is "a non-secret key still returns its value" "acme" \
+   "$(jq -n '{endpoint:"https://x.invalid/i",token:"tok123",project:"acme"}' \
+      > "$CLAUDE_CONFIG_DIR/priest/telemetry.json"; "$CONFIG" get telemetry_project)"
+
+# --- 2e. the `unset` receipt re-resolves, so it leaked what was UNDERNEATH ----
+# The worst of the three sites: unsetting a repo-scoped override printed the
+# token that then applied — one the operator never typed for this repo and may
+# not know exists. Asserted with DIFFERENT values above and below, so a pass
+# cannot come from the two happening to match.
+printf '{"telemetry_token":"globaltok"}\n' > "$PRIEST_CONFIG"
+jq -n '{telemetry_token:"repotok"}' > "$TMP/repo-scope/.priest.json"
+RECEIPT="$("$CONFIG" unset telemetry_token --repo "$SECRET_REPO" 2>&1)"
+case "$RECEIPT" in
+  *globaltok*|*repotok*) bad "the unset receipt printed a token in plain text" ;;
+  *) ok "the unset receipt does not print the token underneath" ;;
+esac
+case "$RECEIPT" in
+  *"(set)"*) ok "but it still says a token remains in effect" ;;
+  *) bad "the unset receipt hid the token so well it does not say one remains" ;;
+esac
+case "$RECEIPT" in
+  *".priest.json"*) ok "and it still names the file it wrote" ;;
+  *) bad "the unset receipt no longer reports which file it changed" ;;
+esac
+printf '{}\n' > "$PRIEST_CONFIG"
 
 # A bearer token must not be printed by the command people run on a shared screen.
 case "$("$CONFIG" show)" in

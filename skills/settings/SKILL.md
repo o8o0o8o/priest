@@ -86,9 +86,10 @@ Three pickers, asked with `AskUserQuestion`, one decision each:
    ask for the value as text and pass it through whole — paths, commands and
    numbers included. Mark the current value in the description so the user
    can see what they are changing from — take it from the `show` line already
-   printed in **View**, which is the only reader that masks `telemetry_token`.
-   **Never run `get` on `telemetry_token`, before or after an edit**, and never
-   read a config file to find a current value: `show` has it.
+   printed in **View**, which reports the token's length and source. `get` masks
+   it too, as `(set)`/`(unset)`, so running it is no longer a leak — but `show`
+   is still the right reader here because it names the source. Never read a
+   config file directly to find a current value: `show` has it.
 3. **Which scope.** *Global default* writes the user-wide file. *This repo*
    is offered only when `git rev-parse --show-toplevel` succeeds, and passes
    that path as `--repo`. The command then writes `.priest.json` next to the
@@ -103,19 +104,22 @@ priest-config unset <key>       [--repo <dir>]
 priest-policy set <key> <value> [--repo <dir>]
 ```
 
-**`telemetry_token` is a secret, and only `show` masks it.** `set` echoes the
-value it wrote and `unset` echoes the value that now resolves, so for that key
-run the command with its output captured and print only the file it named,
-never the value — a token in the transcript is a disclosure, and on `unset` it
-may be a token the user never typed. For every other key, print the command's
+**`telemetry_token` is a secret. `show`, `get` and the `unset` receipt all mask
+it; `set` does not.** `set` echoes the value it wrote — which the operator just
+typed, so it is a materially weaker exposure than the others were — so for that
+key run the command with its output captured and print only the file it named,
+never the value — a token in the transcript is a disclosure. (`unset` used to be
+the worse of the two, because its receipt re-resolved and printed a token the
+user never typed; it masks that now, so only `set` still needs this handling.) For every other key, print the command's
 own receipt — it says which file it wrote. Then run `priest-config show` (or
 `priest-policy show`) with the same `--repo` and print the line for that key:
 it carries the value that will actually resolve **and where it came from**, so
 a shadowing environment variable (`PRIEST_<KEY>` for a setting,
 `PRIEST_POLICY_<KEY>` for a gate key) or a repo-level override is visible
-immediately. **Never read a value back with `get`.** `get` prints the bare
-value for scripts; `show` is the human-facing reader and masks the token as
-`(set, N chars — hidden)`.
+immediately. **Prefer `show` for reading a value back**, because it carries the
+source and `get` does not. `get` prints the bare value for scripts — except for
+a secret key, where it prints `(set)` or `(unset)`; `show` masks the token more
+richly, as `(set, N chars — hidden)`.
 
 ## What this skill does not do
 

@@ -28,6 +28,7 @@
 # Usage:
 #   priest-config show [--repo <dir>]          every setting, resolved, with its source
 #   priest-config get <key> [--repo <dir>]     one value, bare, for scripting
+#                                              (a secret key answers (set)/(unset))
 #   priest-config set <key> <value>            write the global default
 #   priest-config set <key> <value> --repo <d> write the per-repo value
 #   priest-config unset <key> [--repo <dir>]   drop it, falling back to the next level
@@ -90,6 +91,28 @@ debug|off,on|off|Whether /priest persists the context it hands between phases �
 send|never,ask,per-run,always|ask|When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be.
 apply_suggestions|never,ask,per-run|ask|Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing.
 verbosity|quiet,normal,verbose|quiet|What /priest prints into the MAIN THREAD, and nothing else. `quiet` (the default) is the closed event vocabulary of the transcript contract in skills/priest/SKILL.md; `normal` adds the stage artifact summaries inline; `verbose` drops the contract and restores free narration, which is the debugging value. A PRESENTATION key: it changes what a human reads, never what priest decides, records or escalates. No level may suppress the one prompt, the split gate, an escalation, a clarify question, or the Phase 3 report. Those five are the floor, and a level that could hide a gate would be a consent form for a decision nobody saw.'
+
+# THE SECRET KEYS, IN ONE PLACE. Three commands read a value back to a human or a
+# script — `show`, `get` and the `unset` receipt — and each of them used to decide
+# secrecy for itself, or not at all. A key list written down three times is three
+# chances for the next secret key to be masked in two arms and leak from the
+# third, with nothing failing: that is the drift this file's own registry exists
+# to avoid, arriving by a different door. So the list lives here and the three
+# arms ask it.
+#
+# Space-delimited and matched with the surrounding spaces, so `token` cannot match
+# `telemetry_token` by being a substring of it.
+PRIEST_SECRET_KEYS='telemetry_token'
+cfg_is_secret() { case " $PRIEST_SECRET_KEYS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+
+# The two renderings differ ON PURPOSE, and the difference is the audience.
+# `show` is read by one person on one screen, so it can afford the length as a
+# "yes, and roughly this one" signal. `get` and the `unset` receipt are the
+# machine-readable paths — they land in logs, CI output and command
+# substitutions — so they carry presence and nothing else. A length is small
+# disclosure on a screen and a large one at scale.
+cfg_mask_screen() { [ -n "$1" ] && printf '(set, %s chars — hidden)' "${#1}" || printf '(unset)'; }
+cfg_mask_script() { [ -n "$1" ] && printf '(set)' || printf '(unset)'; }
 
 cfg_meta()    { printf '%s\n' "$PRIEST_CONFIG_KEYS" | awk -F'|' -v k="$1" '$1==k{print;exit}'; }
 cfg_allowed() { cfg_meta "$1" | cut -d'|' -f2; }
@@ -168,10 +191,8 @@ case "$CMD" in
       val="$PRIEST_SETTING_VALUE"; src="$PRIEST_SETTING_SOURCE"
       # `show` is the command someone runs while someone else is watching, so a
       # bearer token is reported as present-and-where rather than printed. `get`
-      # still returns it whole — that path is for scripts, not for screens.
-      case "$k" in
-        telemetry_token) [ -n "$val" ] && val="(set, ${#val} chars — hidden)" ;;
-      esac
+      # and the `unset` receipt mask it too, more tightly — see cfg_mask_script.
+      cfg_is_secret "$k" && val="$(cfg_mask_screen "$val")"
       printf '  %-20s %-34s  from %s\n' "$k" "${val:-(unset)}" "$src"
     done
 
@@ -236,7 +257,12 @@ case "$CMD" in
   get)
     k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "get needs a key (see: priest-config keys)"
     [ -n "$(cfg_meta "$k")" ] || priest_die "unknown key: $k (see: priest-config keys)"
-    printf '%s\n' "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
+    v="$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
+    # A secret key answers whether it is set, never what it is set to. `get` is
+    # the scripting path, so a caller that needs presence still gets it — and a
+    # caller that wanted the value never had a legitimate reason to read it from
+    # here: the one real consumer, bin/priest-send, calls `priest_setting` itself.
+    if cfg_is_secret "$k"; then printf '%s\n' "$(cfg_mask_script "$v")"; else printf '%s\n' "$v"; fi
     ;;
 
   set)
@@ -279,8 +305,12 @@ case "$CMD" in
     jq --arg k "$k" 'del(.[$k])' "$target" > "$tmp" || priest_die "failed to write $target"
     priest_replace_file "$tmp" "$target"
     trap - EXIT
-    printf 'unset %s in %s (now: %s)\n' "$k" "$target" \
-      "$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
+    # The receipt re-resolves, so for a secret key it would print the value that
+    # was UNDERNEATH the one just removed — a token the operator never typed for
+    # this repo, and may not know exists. Masked for that reason specifically.
+    nv="$(priest_setting "$k" "$(cfg_expand "$(cfg_default "$k")")" "$REPO" $(cfg_aliases "$k"))"
+    cfg_is_secret "$k" && nv="$(cfg_mask_script "$nv")"
+    printf 'unset %s in %s (now: %s)\n' "$k" "$target" "$nv"
     ;;
 
   *) priest_die "unknown command: $CMD (show | get | set | unset | keys | path)" ;;

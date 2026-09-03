@@ -132,8 +132,32 @@ careless `cat` from a screen share. The resolver consults it so that `show` and
 `get` report the value `priest-send` will actually use; before it did, `get
 telemetry_project` answered `priest` on a machine where the send used `acme`.
 
-`priest-config show` prints `telemetry_token` as `(set, N chars — hidden)`. `get`
-still returns it whole — that path is for scripts, not for screens.
+**No command reads `telemetry_token` back except `set`, which echoes the value you just typed.** `priest-config show` prints it as
+`(set, N chars — hidden)`; `priest-config get` and the `unset` receipt print
+`(set)` or `(unset)`. **`set` is the exception, deliberately:** its receipt
+still echoes the value, because that value came from the operator's own keystroke
+a moment earlier, which is a materially weaker exposure than a value a command
+resolved on its own. It is still an exposure — on a shared screen, `set` is the
+one settings command to run with its output captured. `skills/settings/SKILL.md`
+carries that instruction.
+
+The two renderings differ by audience rather than by
+accident — `show` is read by one person on one screen, where a length is a
+useful "yes, and roughly this one" signal, while `get` is the machine-readable
+path whose output lands in logs, CI output and command substitutions, where a
+length is disclosure at scale.
+
+`get` used to return it whole, on the stated grounds that the path was "for
+scripts, not for screens". No script used it: `bin/priest-send` reads the token
+through `priest_setting` directly, and the only caller of `priest-config get
+telemetry_token` in the repo was the test that asserted the cleartext. So the
+rationale described a consumer that did not exist while the leak was real —
+`get`'s output is captured by exactly the mechanisms a secret should not enter.
+
+A script that needs to branch on whether a token is configured still can: `(set)`
+and `(unset)` are distinguishable, and the exit status stays 0 either way. The
+key's place in the five-level resolution chain is now asserted through `show`'s
+source column, which names the resolving file without printing its contents.
 
 ### What each verbosity level shows
 
