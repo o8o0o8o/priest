@@ -649,26 +649,38 @@ fi
 # matching would otherwise compare an unpatched module against an unpatched module
 # and report agreement it never checked.
 DEC="$TMP/decouple"; mkdir -p "$DEC/old" "$DEC/new"
-git -C "$REPO" show HEAD:lib/progress.jq > "$DEC/old/progress.jq" 2>/dev/null
 cp "$REPO/lib/progress.jq" "$DEC/new/progress.jq"
+cp "$REPO/lib/progress.jq" "$DEC/old/progress.jq"
 
-# The core rename is identical on both modules: review -> auditor, gate-b -> inquisitor.
+# The "old" module is built by REVERSING the two constructs under test, not by
+# reading them out of git. `git show HEAD:lib/progress.jq` was the obvious source
+# and is wrong: it is the pre-change module only until the change is committed,
+# after which HEAD carries the fix and the comparison silently becomes
+# new-vs-new. That is not hypothetical — it fired on this run's own handover
+# merge, and the self-check below is what caught it.
+sed -i.bak 's#_TAIL_MAP\[\] | select( ($s\[\.state\] != null) or ($s\.phase == \.phase) ) | \.phase#_TAIL[] | select( ($s[(gsub("-"; "_"))] != null) or ($s.phase == .) )#' "$DEC/old/progress.jq"
+sed -i.bak 's#_loop(_st\.gates\.code_review\.rounds; _REVIEW_RUNG)#_loop(_st.gates.code_review.rounds; "review")#' "$DEC/old/progress.jq"
+sed -i.bak 's#_loop(_st\.gates\.gate_b\.passes; _GATE_B_RUNG)#_loop(_st.gates.gate_b.passes; "gate-b")#' "$DEC/old/progress.jq"
+
+# Then rename phases in BOTH, so the two modules differ only by the constructs.
 for d in old new; do
   sed -i.bak -e 's/"review", "gate-b"/"auditor", "inquisitor"/' "$DEC/$d/progress.jq"
+  sed -i.bak -e 's/{ phase: "preview",    state: "preview"    }/{ phase: "scout",      state: "preview"    }/' "$DEC/$d/progress.jq"
 done
-# The tail rename lands in different places by design: on HEAD's module in _TAIL,
-# on the new one in _TAIL_MAP's `phase` field with `state` deliberately untouched.
-sed -i.bak -e 's/"bot-review", "preview", "external", "release"/"bot-review", "scout", "external", "release"/' "$DEC/old/progress.jq"
-sed -i.bak -e 's/{ phase: "preview",    state: "preview"    }/{ phase: "scout",      state: "preview"    }/' "$DEC/new/progress.jq"
 
 renames_ok=yes
 for d in old new; do
   grep -q '"auditor", "inquisitor"' "$DEC/$d/progress.jq" || renames_ok="core rename missed on $d"
-  grep -q 'scout' "$DEC/$d/progress.jq"                   || renames_ok="tail rename missed on $d"
+  grep -q '"scout"' "$DEC/$d/progress.jq"                 || renames_ok="tail rename missed on $d"
+  grep -q 'state: "preview"' "$DEC/$d/progress.jq"        || renames_ok="$d lost its preview state key"
 done
-grep -q 'state: "preview"' "$DEC/new/progress.jq" || renames_ok="new module lost its preview state key"
+# The reversals are what make old differ from new; assert each one landed.
+grep -q 'gsub("-"; "_")'   "$DEC/old/progress.jq" || renames_ok="old module was not reverted to the gsub lookup"
+grep -q '; "review")'      "$DEC/old/progress.jq" || renames_ok="old module was not reverted to the review literal"
+grep -q '; "gate-b")'      "$DEC/old/progress.jq" || renames_ok="old module was not reverted to the gate-b literal"
+grep -q '_TAIL_MAP\[\] | select' "$DEC/new/progress.jq" || renames_ok="new module lost its map lookup"
 if [ "$renames_ok" = yes ]; then
-  ok "decoupling self-check — every rename applied to both modules"
+  ok "decoupling self-check — both reversals and both renames applied"
 else
   bad "decoupling self-check — $renames_ok (the comparison below would be vacuous)"
 fi
@@ -691,9 +703,9 @@ dec_loop() { jq -rn -L "$DEC/$1" --argjson st "$2" \
 old_tail="$(dec_ladder old "$DEC_LATE" 2>/dev/null || echo error)"
 new_tail="$(dec_ladder new "$DEC_LATE" 2>/dev/null || echo error)"
 if [ "$old_tail" = "false" ] && [ "$new_tail" = "true" ]; then
-  ok "decoupling — renamed tail phase detected (HEAD missed it)"
+  ok "decoupling — renamed tail phase detected (the reverted module missed it)"
 else
-  bad "decoupling — tail detection: HEAD gave '$old_tail' (want false), new gave '$new_tail' (want true)"
+  bad "decoupling — tail detection: the reverted module gave '$old_tail' (want false), new gave '$new_tail' (want true)"
 fi
 
 # AC 2 — the three-way loop distinction survives a renamed CORE phase.
@@ -712,9 +724,9 @@ new_early="$(dec_loop new "$DEC_EARLY" 2>/dev/null || echo error)"
 new_late="$(dec_loop new "$DEC_LATE"  2>/dev/null || echo error)"
 if [ "$old_early" = "not-recorded" ] && [ "$new_early" = "not-yet-run" ] \
    && [ "$new_late" = "not-recorded" ]; then
-  ok "decoupling — loop distinction survives a core rename (HEAD mis-read execute as not-recorded)"
+  ok "decoupling — loop distinction survives a core rename (the reverted module mis-read execute as not-recorded)"
 else
-  bad "decoupling — loops: HEAD gave early='$old_early' late='$old_late' (want not-recorded/not-recorded — the late read is coincidentally right, the early one is the defect), new gave early='$new_early' late='$new_late' (want not-yet-run/not-recorded)"
+  bad "decoupling — loops: reverted gave early='$old_early' late='$old_late' (want not-recorded/not-recorded — the late read is coincidentally right, the early one is the defect), new gave early='$new_early' late='$new_late' (want not-yet-run/not-recorded)"
 fi
 
 # AC 6 — the rungs the module indexes into are pinned, so reordering _LADDER_CORE
