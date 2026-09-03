@@ -53,13 +53,31 @@
 # Every decoy is a bold span followed by a space and ordinary prose. Measured on the
 # tree this was written against: 7 matched, 0 decoys.
 #
-# WHAT THIS SUITE DOES NOT COVER, so its silence is not read as coverage
-# (docs/RULES.md R3). It pins the dimension SET. It does not pin the clauses inside a
-# dimension: a bullet deleted from a dimension that keeps its heading changes a
-# printed number here and fails nothing. That is deliberate — asserting clause counts
-# would turn every prose edit into a red test, and two follow-ups already parked
-# against this checklist would each change a count. The counts are therefore reported
-# so a shrink is visible in a diff, and never asserted (R7/R8).
+# WHAT IT ASSERTS ABOUT CLAUSES, AND WHAT IT ONLY REPORTS.
+#
+# There is a floor and there is a measurement, and the difference is the difference
+# between a monotonic check and a threshold.
+#
+#   FLOOR (asserted)     every declared dimension carries at least one bullet. A
+#                        dimension whose heading survives while its body is deleted
+#                        is a gutted dimension, and it fails here.
+#   COUNTS (reported)    the per-dimension bullet totals are printed and nothing
+#                        compares them. A prose edit that moves a count from 5 to 4
+#                        is ordinary work and must not redden the suite.
+#
+# The first version of this file had no floor, on the reasoning that asserting
+# anything about counts would be an unmeasured threshold under docs/RULES.md R7/R8.
+# That reasoning was wrong, and the correction is worth keeping because the mistake is
+# an easy one: **R7/R8 forbids an ARBITRARY FIXED threshold, not a MONOTONIC check.**
+# "At least one" needs no sample behind it — zero bullets is not a small number of
+# bullets, it is an empty dimension. Skipping the floor did not avoid a threshold; it
+# left the exact defect this file exists to catch alive one level down.
+#
+# WHAT THIS SUITE STILL DOES NOT COVER, so its silence is not read as coverage
+# (docs/RULES.md R3). Between "all bullets" and "one bullet" it is blind: a dimension
+# cut from five clauses to one passes, showing a printed 1. Closing that needs a
+# committed baseline to compare against, which is a heavier mechanism than this file
+# carries — and it would go red on work already parked against this checklist.
 #
 # It also cannot prove a run HONOURS the checklist. This is a grep over spec prose: it
 # proves the contract is WRITTEN. Runtime behaviour needs a live review.
@@ -158,19 +176,75 @@ else
   bad "declared with no reason:$missing_reason"
 fi
 
-# --- the counts are reported, never asserted --------------------------------
-# R7/R8: no threshold here has a sample behind it. The per-dimension bullet counts are
-# printed so a deleted clause is visible in a diff of this test's own output; nothing
-# fails on their value. This is the documented limit in the header, made observable.
+# --- the bullet counts: one FLOOR asserted, the values only reported ---------
+# The counts are computed once and used twice, so the floor and the report cannot
+# disagree about what they saw.
+#
+# Two things the counter has to get right, both found by an adversarial pass on an
+# earlier version of this block that got them wrong:
+#
+#   FENCED LINES DO NOT COUNT. A `- ` inside a code fence is an example, not a
+#   checklist item. Without this, a dimension emptied of every real bullet but left
+#   with a fenced snippet containing one dash line satisfies the floor — which is the
+#   gutted-dimension defect the floor exists to catch, wearing a disguise.
+#
+#   `*` IS A BULLET TOO. CommonMark accepts `-`, `*` and `+`. Counting only `-` makes
+#   an editor's ordinary marker choice look like an emptied dimension, and a false
+#   alarm here is worse than the hole: a ratchet that cries wolf gets deleted. Today
+#   every bullet in the block uses `-`, so this is latent rather than active — which
+#   is exactly when it is cheap to fix.
+COUNTS="$(printf '%s\n' "$PHASE3" | awk -v disc='^\\*\\*[^*]+\\*\\*( —|$)' '
+  /^```/          { fence = !fence; next }
+  fence           { next }
+  $0 ~ disc { if (name != "") printf "%s|%d\n", name, n
+              name = $0; sub(/^\*\*/, "", name); sub(/\*\*.*$/, "", name); n = 0; next }
+  name != "" && /^[-*+] / { n++ }
+  END { if (name != "") printf "%s|%d\n", name, n }')"
+
+# THE TWO EXTRACTORS MUST AGREE — asserted before the floor, because the floor cannot
+# see a dimension that never reached it.
+#
+# `FOUND` is a grep over the block; `COUNTS` is an awk pass with its own control flow.
+# They should always name the same set. An adversarial pass found the case where they
+# do not: an UNBALANCED code fence — one opener, no closer, an ordinary authoring slip
+# — makes the awk `fence { next }` rule consume every later line INCLUDING dimension
+# headings, so those dimensions never enter `COUNTS` at all. The floor below iterates
+# `COUNTS` entries, so such a dimension is not checked, not printed, and not reported
+# as zero. It is invisible, and the suite still prints ok.
+#
+# The fix is not to teach the counter more markdown — that is a race with every future
+# authoring construct. It is to require the two extractors to agree, so a divergence
+# fails loudly whatever caused it.
+COUNTED="$(printf '%s\n' "$COUNTS" | cut -d'|' -f1 | sort)"
+LOST="$(comm -13 <(printf '%s\n' "$COUNTED") <(printf '%s\n' "$DECL") | tr '\n' ' ')"
+if [ -z "${LOST// /}" ]; then
+  ok "the heading scan and the bullet counter agree on the dimension set"
+else
+  bad "these dimensions were found as headings but never reached the counter:$LOST"
+  printf '       They are absent from the count set, not zero in it — so the floor below\n'
+  printf '       cannot see them. The usual cause is an UNBALANCED code fence earlier in\n'
+  printf '       the block swallowing the headings after it. Close the fence.\n'
+fi
+
+# THE FLOOR — asserted. A dimension whose heading survives while its body is deleted
+# would otherwise pass here, which is the defect this file exists to catch arriving one
+# level down. "At least one" is a monotonic check, not a threshold: it needs no sample.
+EMPTY="$(printf '%s\n' "$COUNTS" | awk -F'|' '$2 == 0 { print $1 }' | tr '\n' ' ')"
+if [ -z "${EMPTY// /}" ]; then
+  ok "every dimension carries at least one bullet — none has been gutted"
+else
+  bad "these dimensions have a heading and NO bullets under it:$EMPTY"
+  printf '       The heading survived and the body did not, so the dimension is present in\n'
+  printf '       name only. Restore its bullets, or remove the dimension and its declaration.\n'
+fi
+
+# THE VALUES — reported, never compared. A prose edit moving a count from 5 to 4 is
+# ordinary work; reddening the suite for it is what R7/R8 actually rules out.
 printf '  note dimensions declared: %s. Bullets per dimension (reported, not judged):\n' \
        "$(printf '%s\n' "$DECL" | wc -l | tr -d ' ')"
-printf '%s\n' "$PHASE3" | awk -v disc='^\\*\\*[^*]+\\*\\*( —|$)' '
-  $0 ~ disc { if (name != "") printf "         %-14s %d\n", name, n
-              name = $0; sub(/^\*\*/, "", name); sub(/\*\*.*$/, "", name); n = 0; next }
-  name != "" && /^- / { n++ }
-  END { if (name != "") printf "         %-14s %d\n", name, n }'
-printf '       A clause deleted from inside a dimension moves one of these numbers and\n'
-printf '       fails nothing — see the header. Asserting them would redden every prose edit.\n'
+printf '%s\n' "$COUNTS" | awk -F'|' '{ printf "         %-14s %d\n", $1, $2 }'
+printf '       Only the zero case is asserted, above. Between five clauses and one this\n'
+printf '       suite is blind — see the header for why that boundary is where it is.\n'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
