@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.42.1] — 2026-09-03
+
+### Fixed
+
+- **`priest-report` said why a Gate B pass yielded no row, and named the wrong reason.** The gap line gave one cause — that the pass does not carry `self_inflicted` — when `lib/findings.jq`'s `f_gate_b` skips for two, and the other is the common one: it selects entries that carry the field **and** whose value is `true`. A pass carrying `false` is a genuine no, not a measurement gap.
+
+  So a run whose Gate B found nothing self-inflicted reported `0 of 4 elements decomposed into rows` with a reason pointing at malformed data. Observed on a run whose four passes all carried the field: the reader went looking for a missing field that was present, and read a healthy result as contract drift. The line now gives both cases and says which is which.
+
 ## [0.42.0] — 2026-09-03
 
 ### Fixed
