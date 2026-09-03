@@ -102,7 +102,6 @@ if ! jq empty "$state" 2>/dev/null; then
 fi
 
 approved="$(jq -r '.approved // false' "$state" 2>/dev/null || echo false)"
-[ "$approved" = "true" ] || exit 0
 
 phase="$(jq -r '.phase // ""' "$state" 2>/dev/null || echo "")"
 if [ "$phase" = "done" ]; then
@@ -115,6 +114,52 @@ case "$expected" in
     exit 0  # the only legitimate mid-run yield points
     ;;
 esac
+
+# PRE-APPROVAL (approved != true) — Phase 1.
+#
+# This used to be an unconditional `exit 0` placed ABOVE the phase/field reads, on
+# the stated assumption that "a null/unset value is only legitimate while
+# approved=false or after phase=done, and BOTH are handled by the guards below".
+# That assumption covers the FIELD but not the PHASE: it left the pipeline's
+# longest phase mechanically unprotected. Recon, approach selection, crusher-plan,
+# the AC pre-flight and the critique agent all return structured reports inside
+# Phase 1, and a report that reads as complete is the documented commonest cause of
+# a stall — the skill's own forbidden-stop list names a sub-skill report first.
+# Observed: a run ended its turn immediately after crusher-plan returned, with
+# approved:false, and nothing blocked it.
+#
+# The gate is an ALLOW-LIST, not a block-list, and that direction is the whole
+# point. A block-list naming only "auto-continue" fails OPEN on everything else:
+# a state writer that typos `auto_continue`, or writes a value added to the spec
+# later than this hook, would be allowed to stop silently — which is the very bug
+# this branch exists to close, reopened by a one-character drift. The
+# post-approval path below already fails closed on an unknown value; pre-approval
+# now matches it.
+#
+# Exactly three values allow here:
+#   ""              — unset/null. The documented value between state init and
+#                     Phase 1's first prompt, so blocking it would fire on every
+#                     run before there is anything to gate. This is the ONE
+#                     deliberate asymmetry with the post-approval path, where a
+#                     null means "the field was not set" and must fail closed.
+#   user-approval   — every documented Phase-1 gate (the version ask, the clarify
+#   user-push-prompt  router, the clarify questions, the consent prompts, plan
+#                     approval) sets one of these before asking.
+#
+# Everything else — "auto-continue", "awaiting-agent", and any unrecognized
+# value — falls through to the block path, which is what bounds it. Routing
+# "awaiting-agent" through rather than allowing it here is deliberate: that value
+# is legitimate pre-approval (the Phase-1 critique agent sets it), but the code
+# below caps it at CRUSHER_AGENT_WAIT_LIMIT consecutive turn-ends and writes the
+# counter file. Allowing it here instead would leave a Phase-1 agent spawn that
+# never reports with NO backstop at all — no cap, no soft-lock release, no
+# counter — while the identical post-approval case is fully bounded.
+if [ "$approved" != "true" ]; then
+  case "$expected" in
+    ""|user-approval|user-push-prompt) exit 0 ;;
+    *) : ;;  # fall through to the bounded block path
+  esac
+fi
 
 # We are past the approved + done guards, so the run is mid-pipeline. ANY value
 # other than the two explicit user-gates blocks — including an unset/null field —
@@ -181,7 +226,22 @@ count_file="$project_dir/.priest/crusher/$branch/.stall-block-count"
 # blanks compare EQUAL, so the frozen-turn counter increments and this hook blocks a
 # turn-end it should have released. Every sibling field is error-proof (`// ""` plus
 # `tostring` cannot fail, booleans included), so the guard belongs here and only here.
-sig="$(jq -r '[(.base // ""), (.phase // ""), (.expected_next_action // ""), ((.iteration.review // 0)|tostring), ((.iteration.fix // 0)|tostring), (.gates.code_review.reviewed_diff_sha // ""), ((.preview.polls // 0)|tostring), ((.bot_review.polls // 0)|tostring), ((.external.polls // 0)|tostring), ((.gates.loop_budget.acked_through // 0)|tostring), ((.gates.code_review.rounds | if type == "array" then length else 0 end)|tostring)] | join("|")' "$state" 2>/dev/null || echo "")"
+# `.history | length` is in the signature because PHASE 1 advances nothing else in
+# this list. Through define, `phase` stays "define", `expected_next_action` stays
+# "auto-continue", both iteration counters stay 0, and every remaining field is
+# absent — so before this was added the signature was CONSTANT for the whole of
+# Phase 1, and the frozen-turn counter could not tell a run progressing through
+# clarify → recon → plan → pre-flight → critique from one that had genuinely
+# seized. That made the pre-approval block strictly weaker than the post-approval
+# block it mirrors, where phase/iteration/reviewed_diff_sha all move with real
+# progress. Phase 1 appends a `history` entry at each of those steps, so its
+# length is the progress signal that was missing.
+# TYPE-GUARDED for the same reason as `rounds` above, and it is not optional: `//
+# []` only replaces null/false, so a truthy non-array (`history: true`) would
+# reach `length`, error, and blank the ENTIRE signature via the `|| echo ""`
+# below — and two blanks compare EQUAL, which increments the frozen counter and
+# blocks a turn-end that should have been released.
+sig="$(jq -r '[(.base // ""), (.phase // ""), (.expected_next_action // ""), ((.iteration.review // 0)|tostring), ((.iteration.fix // 0)|tostring), (.gates.code_review.reviewed_diff_sha // ""), ((.preview.polls // 0)|tostring), ((.bot_review.polls // 0)|tostring), ((.external.polls // 0)|tostring), ((.gates.loop_budget.acked_through // 0)|tostring), ((.gates.code_review.rounds | if type == "array" then length else 0 end)|tostring), ((.history | if type == "array" then length else 0 end)|tostring)] | join("|")' "$state" 2>/dev/null || echo "")"
 # Appended to the block reason when the in-flight wait below exhausts its cap; empty
 # on every other path, so the ordinary block message is byte-identical to before.
 aw_note=""

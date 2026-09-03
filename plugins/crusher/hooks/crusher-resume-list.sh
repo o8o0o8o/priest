@@ -13,8 +13,10 @@
 #
 # ENUMERATION: a run is marked by a STATE.json file — NEVER by a bare worktree.
 # We scan every `git worktree list` path (incl. the main tree) for
-# .priest/crusher/**/STATE.json, de-duplicated by absolute path. A worktree with no
-# STATE.json is never surfaced as a run.
+# <run-root>/**/STATE.json, de-duplicated by absolute path, where <run-root> is
+# resolved per worktree by crusher_run_root — so a clone still holding runs under
+# the legacy `.crusher/` is enumerated, not silently reported as empty. A worktree
+# with no STATE.json is never surfaced as a run.
 #
 # ROBUSTNESS: every STATE.json is parsed defensively. Missing/renamed fields fall
 # back to explicit nulls (schema drift is tolerated); a genuinely unparseable /
@@ -61,6 +63,20 @@ command -v jq  >/dev/null 2>&1 || { echo "crusher-resume-list: jq is not install
 command -v git >/dev/null 2>&1 || { echo "crusher-resume-list: not a git environment." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
 git rev-parse --git-common-dir >/dev/null 2>&1 || { echo "crusher-resume-list: not in a git repo." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
 
+# The run root is named in ONE place — lib/run-root.sh — because a clone that
+# still holds runs under the legacy `.crusher/` must keep resolving to them.
+# shellcheck source=/dev/null
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/run-root.sh" 2>/dev/null || true
+# GUARDED, unlike the sibling `|| true` sourcing in hooks/lib/. Those are helper
+# libraries whose callers fail later and visibly; this file's failure mode is a
+# clean empty result. An undefined crusher_run_root would resolve every root to
+# "", `[ -d "" ]` is false, every worktree is skipped, and the script prints `[]`
+# — REPRODUCING the exact bug this resolver was adopted to fix, with no
+# diagnostic. So a missing resolver is a hard prerequisite, handled the same way
+# jq and git are above. An inline fallback is deliberately NOT the answer: it
+# would re-spell the literal this change exists to remove.
+command -v crusher_run_root >/dev/null 2>&1 || { echo "crusher-resume-list: hooks/lib/run-root.sh did not load, so the run root cannot be resolved (a hard prerequisite of this plugin)." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
+
 now="${CRUSHER_NOW:-$(date +%s 2>/dev/null || echo 0)}"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
 cur_top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$cur_top" ] && cur_top="$(cd "$cur_top" 2>/dev/null && pwd -P || true)"
@@ -101,15 +117,33 @@ done
 # --- collect STATE.json files across every worktree path (dedup by abs path) --
 declare -a STATE_FILES=()
 seen=" "
+# The root is resolved PER WORKTREE, not once: two worktrees of one clone can
+# legitimately differ in layout (a run in flight at the moment of the move keeps
+# its legacy root while a newer sibling uses the new one), so a single global
+# resolution would read one of them at the other's path.
+declare -a STATE_ROOTS=()
 for p in ${wt_paths[@]+"${wt_paths[@]}"}; do
-  [ -d "$p/.priest/crusher" ] || continue
+  proot="$(crusher_run_root "$p")"
+  [ -d "$proot" ] || continue
+  # `pwd -P` the root too, so it is comparable with the `pwd -P`-resolved $af
+  # below. Without this a symlinked worktree path yields a root that is not a
+  # textual prefix of its own state files, and the strip silently no-ops.
+  proot="$(cd "$proot" 2>/dev/null && pwd -P || printf '%s' "$proot")"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     af="$(cd "$(dirname "$f")" 2>/dev/null && pwd -P)/$(basename "$f")"
     case "$seen" in *" $af "*) continue ;; esac
     seen="${seen}${af} "
     STATE_FILES+=("$af")
-  done < <(find "$p/.priest/crusher" -maxdepth 4 -name STATE.json 2>/dev/null)
+    # The root this file was ACTUALLY found under, carried forward rather than
+    # re-derived later. Re-resolving per owner in the assembly loop looked
+    # equivalent and is not: crusher_run_root re-stats the filesystem, so a
+    # `.priest/crusher` created for this worktree by a concurrent run BETWEEN the
+    # two passes flips the answer, the strip then fails to match, and `bfp`
+    # becomes the whole absolute path — the exact pre-fix symptom, reached by a
+    # race instead of by the hardcoded literal. Same index as STATE_FILES.
+    STATE_ROOTS+=("$proot")
+  done < <(find "$proot" -maxdepth 4 -name STATE.json 2>/dev/null)
 done
 
 # --- build one JSON object per run -------------------------------------------
@@ -151,14 +185,28 @@ JQ_OBJ='
     }'
 
 objs=""
+_fi=0
 for f in ${STATE_FILES[@]+"${STATE_FILES[@]}"}; do
   # which worktree path owns this file? (longest matching prefix)
   owner="$cur_top"; best=0
   for p in ${wt_paths[@]+"${wt_paths[@]}"}; do
     case "$f" in "$p"/*) if [ "${#p}" -gt "$best" ]; then best="${#p}"; owner="$p"; fi ;; esac
   done
-  # branch from path: strip "<owner>/.priest/crusher/" and "/STATE.json"
-  rel="${f#"$owner"/.priest/crusher/}"; bfp="${rel%/STATE.json}"
+  # branch from path: strip the root this file was FOUND under, then "/STATE.json".
+  #
+  # Read from the parallel STATE_ROOTS array rather than re-resolving here. The
+  # re-resolution this replaces looked equivalent and was not: crusher_run_root
+  # re-stats the filesystem, so a `.priest/crusher` created by a concurrent run
+  # between the collection pass and this one flips its answer, the strip fails to
+  # match, and `bfp` becomes the entire absolute path — reproducing the pre-fix
+  # symptom via a race. The recorded root cannot drift because it is the one
+  # `find` actually walked.
+  #
+  # crusher_run_root returns a FULL path (<dir>/<root>), so the strip takes
+  # "$froot"/ — a bare-dirname strip would leave the worktree path in the branch.
+  froot="${STATE_ROOTS[$_fi]:-}"
+  _fi=$((_fi+1))
+  rel="${f#"$froot"/}"; bfp="${rel%/STATE.json}"
   # parsed branch (fallback bfp), and whether that branch has a live worktree
   sbranch="$(jq -r '.branch // empty' "$f" 2>/dev/null)"; [ -n "$sbranch" ] || sbranch="$bfp"
   if branch_has_worktree "$sbranch"; then wtp="true"; else wtp="false"; fi

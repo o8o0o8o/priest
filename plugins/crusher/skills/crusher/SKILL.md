@@ -275,14 +275,14 @@ The NON-YIELDING CONTRACT at the top of this skill is text. Models reliably viol
 | `"user-approval"` | A legitimate human gate. Stop hook allows. | Phase 1 plan-presentation point (before user types `approved` / `proceed`). Loop-rule surface (when the Surfacing protocol fires). The Phase-5 docs-update ask, when `docs_update_mode` is `ask` AND the step actually proposes a change (see Phase 5 step 1b). The Phase-9 release ask, when `release_mode` is `ask` AND there is actually something to release (see Phase 9 step 4). |
 | `"user-push-prompt"` | The single allowed Phase 5 push/PR/hold prompt. Stop hook allows. | Just before the `git push` / `gh pr create` permission ask in Phase 5. |
 | `"awaiting-agent"` | A spawned Agent is in flight; its report has not arrived. Stop hook allows the yield, **capped**. | Only when an `Agent` spawn returned launch metadata instead of a report. Reset to `"auto-continue"` when it lands. Spawn with `run_in_background: false` so this never applies. |
-| `null` | Pre-approval or terminal state. Stop hook allows. | While `approved: false` (Phase 1 setup, before user approves) OR after `phase: "done"`. |
+| `null` | Pre-approval or terminal state. Stop hook allows. | While `approved: false` (Phase 1 setup, before user approves) OR after `phase: "done"`. **Pre-approval is not a blanket exemption**, and it used to be: `"auto-continue"` and any unrecognized value block there too, so a Phase-1 step returning from a sub-skill sets `"auto-continue"` and is held to it. `"awaiting-agent"` is capped per its own row, on both sides of approval. |
 
 Set the field as part of EVERY state write — no exceptions. The discipline is: when you write `phase`, `gates.*`, `iteration.*`, or any history entry, also write `expected_next_action`. Default to `"auto-continue"` and only set the user-* values at the three legitimate yield points.
 
 The Stop hook reads `STATE.json` on every Stop event:
 
 - `phase === "done"` → allow stop.
-- `approved !== true` → allow stop.
+- `approved !== true` → allow `null`/unset and the two user-gate values only; every other value falls through to the rule below. **This is not a blanket pre-approval exemption, and it used to be** — an unconditional allow here left Phase 1, the phase with the most sub-skill returns, unprotected.
 - Otherwise (run is mid-pipeline) → allow only when `expected_next_action ∈ {"user-approval", "user-push-prompt"}`. **Every other value — `"auto-continue"`, an unknown string, or an unset/null field — blocks.** A missing field is treated as auto-continue (fail closed): per the default rule above, writing post-approval state without an explicit choice keeps the turn alive, which is the correct failure mode. `null` is only legitimate while `approved: false` or after `phase: "done"`, both of which are already handled by the two guards above — so a null encountered mid-pipeline means the field was not set and the hook blocks. **One bounded exception:** `"awaiting-agent"` releases the turn-end so the harness can deliver an in-flight Agent's report, for at most `CRUSHER_AGENT_WAIT_LIMIT` (default 3) consecutive turn-ends in an unchanged state, then blocks again — never a way to rest.
 
 **Setting the value at each phase / transition:**
@@ -292,7 +292,7 @@ The Stop hook reads `STATE.json` on every Stop event:
 | Phase 1 setup (branch created, before plan) | `null` (still `approved: false`) |
 | Phase 1 clarify routing question presented | `"user-approval"` (Step 4a router — the AskUserQuestion is itself a user gate) |
 | Phase 1 clarify questions presented (answer-here branch) | `"user-approval"` (Step 4b-answer — the AskUserQuestion is itself a user gate) |
-| Phase 1 clarify — comment forwarded, awaiting owner's answers | `"user-approval"` (Step 4b-forward pause; `approved:false`, so the Stop hook allows regardless) |
+| Phase 1 clarify — comment forwarded, awaiting owner's answers | `"user-approval"` (Step 4b-forward pause) |
 | Phase 1 clarify resume — pending questions re-surfaced | `"user-approval"` (resume without answers; `approved:false`) |
 | Phase 1 plan presented for approval | `"user-approval"` |
 | User types approval keyword | `"auto-continue"` (and `approved: true`) |
