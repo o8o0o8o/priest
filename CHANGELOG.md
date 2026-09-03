@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.1] — 2026-09-03
+
+### Fixed
+
+- **The transcript contract specified two of its events and instructed neither, so the curated log it describes was not produced.** `summoning <stage>` and `stopped at <surface>` were declared in the event table with a "when" column — *before each stage runs*, *each yield point* — and no section anywhere told the dispatcher to emit them. A run following the `lurker` section step by step reached the end of it having printed nothing, and every yield point in Phase 2 was silent in practice. The setting worked, the vocabulary was closed, and the thing a human was supposed to read did not exist.
+
+  **The reasoning that produced the gap is worth naming, because it is a shape that recurs.** A single cross-cutting section is the right home for the Non-negotiables, which is what the contract was modelled on — but those are **prohibitions**, and "never do X" needs no call site to be complete. These are **procedures**, and a procedure absent from the step that performs it is the defect the `gleaner` section already argues about its own key: *a key nobody reads is worse than a missing one*. The two cases do not generalise to each other.
+
+  Wired at four sites — the three stage sections emit the summoning line before the spawn and the recorded outcome after it, and 2c emits the yield event before it acts on the route. **That ordering is load-bearing rather than tidy:** on `escalate` the 2d payload follows immediately, and 2d requires the ask be the last thing on screen, so the event goes first and carries no evidence at all. Evidence belongs in the payload or nowhere.
+
+  `tests/transcript.test.sh` now asserts each site individually rather than checking the table, which is what let this through: the original assertions confirmed the vocabulary *existed* and never that it was *instructed*. All five new assertions fail against the previous revision.
+
 ## [0.43.0] — 2026-09-03
 
 ### Added
