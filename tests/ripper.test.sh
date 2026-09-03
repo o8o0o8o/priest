@@ -1117,6 +1117,49 @@ size_case 'a real path is still accepted as a declaration' \
 size_case 'a pass-through owes no writes[]' \
           0 '^WELL-FORMED' "$W/r60-pt5.json"
 
+# A DUPLICATE TASK ID IS REFUSED BEFORE THE GRAPH IS TRAVERSED. Three readings key
+# on `.id` — the cycle check, --order's waves, and R61's reachability map — and the
+# last builds `from_entries`, where a repeat REPLACES rather than collides. A pair
+# sharing a write is then read as ordered and the collision reported as isolation:
+# a green failure, which is the one outcome this command exists to prevent.
+jq '.tasks[1].id = "t1"' "$W/r61-disjoint.json" > "$W/r61-dupid.json"
+size_case 'a duplicate task id is refused' \
+          2 'duplicate task ids' "$W/r61-dupid.json"
+size_case 'the refusal says which readings it protects' \
+          2 'fails green' "$W/r61-dupid.json"
+
+# The degenerate normalisation cases stay UNREACHABLE for a split, and this pins
+# that rather than trusting the argument: `.` `/` `//` and `""` all normalise to
+# the same empty string, so if any of them survived the declaration check they
+# would compare equal to each other. The declaration check refuses each first.
+for degen in '"."' '"/"' '"//"' '""'; do
+  jq --argjson v "[$degen]" '.tasks[1].writes = $v' "$W/r61-disjoint.json" > "$W/r61-degen.json"
+  size_case "a writes[] entry of $degen is refused before it can normalise to nothing" \
+            2 'declare no usable writes' "$W/r61-degen.json"
+done
+
+# THE SKILL MAY NOT DEMAND `rejected[]` OF A PASS-THROUGH. The schema stopped
+# requiring it and the non-negotiable kept demanding it, so producers kept filling
+# it — measured at 3,970 of 13,586 bytes on a real pass-through, the largest field
+# in an artifact whose whole conclusion was "run the task as asked". A
+# non-negotiable outranks a field guide, so the contradiction has to be closed in
+# the non-negotiable, not only in the guide.
+# This file counts with printf + pass/fail, not with ok()/bad() — those live in a
+# sibling suite. Written with the helpers first, and because the suite runs under
+# `set -uo pipefail` WITHOUT `-e`, an unknown command printed "ok: command not
+# found" to stderr and the tally still read 0 failed. Two assertions that never
+# ran, reported as a clean suite.
+if grep -q 'A pass-through owes none, and must not manufacture them' "$RIPPER_SKILL"; then
+  printf 'ok   ripper scopes rejected[] to a split and forbids manufacturing them\n'; pass=$((pass+1))
+else
+  printf "FAIL ripper's non-negotiable still demands rejected[] unconditionally\n"; fail=$((fail+1))
+fi
+if grep -q 'On a pass-through keep it to the boundary count' "$RIPPER_SKILL"; then
+  printf 'ok     and it bounds signals[] on a pass-through too\n'; pass=$((pass+1))
+else
+  printf 'FAIL   signals[] is still unbounded on a pass-through\n'; fail=$((fail+1))
+fi
+
 check_contains "$ROOT/docs/USE-CASES.md" 'R61' 'USE-CASES.md carries R61'
 check_contains "$ROOT/docs/RULES.md" 'R61' 'RULES.md points at R61'
 check_contains "$RIPPER_SKILL" 'writes' 'ripper documents the field it must emit'

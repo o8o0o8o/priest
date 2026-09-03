@@ -67,9 +67,19 @@ a green one.
    Inventing edges serialises work that could run in parallel; missing one lets a
    child start against a contract that does not exist yet. A cycle deadlocks the
    pipeline with no run ever eligible.
-4. **Show your rejected splits.** A decomposition that presents only its answer
-   cannot be argued with at the gate, and the gate is the whole point. If you
-   considered a split and chose not to take it, explain why in `rejected[]`.
+4. **Show your rejected splits — on a SPLIT.** A decomposition that presents only
+   its answer cannot be argued with at the gate, and the gate is the whole point.
+   If you considered a split and chose not to take it, explain why in
+   `rejected[]`.
+
+   **A pass-through owes none, and must not manufacture them.** Its verdict is a
+   reading of `merged_max_dr`, not a choice among splits, so a list of splits it
+   never chose among argues for a decision it did not make. Measured on a real
+   pass-through before this was scoped: `rejected[]` was **3,970 of 13,586
+   bytes** — the largest single field in an artifact whose whole conclusion was
+   *run the task as asked*. The schema stopped requiring it and this rule still
+   demanded it; a non-negotiable outranks a field guide, so producers kept
+   filling it, and the contradiction cost that much on every pass-through.
 5. **Fog is declared, not swallowed.** A decision you can point at but cannot yet
    phrase sharply goes in `fog[]` — not into a task with a vague criterion, and not
    into `unaddressed[]`. Every entry states *why* it cannot be phrased;
@@ -241,7 +251,8 @@ bin/priest-decompose --check <decomposition.json> [--bundle <bundle.json>]
 
 Exit 0 means **well-formed, not approved**. Then present to the human: the size
 verdict and its reason, the task count, each title with its tier and criteria, the
-dependency order, what was rejected and why, the coverage claim, and **the fog —
+dependency order, what was rejected and why (on a split — a pass-through has
+none), the coverage claim, and **the fog —
 every open decision, its reason, and the children it blocks**. The validator
 prints fog and `coverage.unaddressed[]` adjacently under `STILL OPEN AT THIS
 GATE`, in that order, so an item claimed by both is visible; carry that block
@@ -442,7 +453,9 @@ refuses a blank one and refuses the placeholders that occupy the slot without
 filling it (`TBD`, `too big`, `unclear`, `obvious`, …), whole-string, so a real
 reason that merely *contains* one of those words passes. `signals[]` is optional
 and carries the volume evidence — count **verification boundaries**, never files or
-lines.
+lines. **On a pass-through keep it to the boundary count**, one line or none: the
+argument there is the number and its `reason`, and volume evidence for a split
+that did not happen is the same manufactured justification `rejected[]` would be.
 
 The validator cross-checks the verdict against `tasks[]` too, and refuses both of
 those contradictions: `already-standard-size` with more than one task,

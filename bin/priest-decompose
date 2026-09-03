@@ -380,6 +380,31 @@ else
 fi
 
 # --- dependencies -------------------------------------------------------------
+# A DUPLICATE TASK ID IS REFUSED BEFORE ANYTHING TRAVERSES THE GRAPH, because
+# three separate readings key on `.id` and every one of them collapses two tasks
+# into one when it repeats:
+#
+#   the cycle check below      indexes by id, so a repeated id hides one task's
+#                              edges behind another's
+#   `--order`'s Kahn recursion schedules by id, so a wave can carry a task whose
+#                              dependencies were never satisfied
+#   R61's reachability map     builds `from_entries` on id, where a later entry
+#                              REPLACES an earlier one — so a pair that shares a
+#                              write is read as ordered when it is not, and the
+#                              collision is reported as isolation
+#
+# The last is the one that matters: it fails GREEN, which is the single outcome
+# this command exists to prevent. Fixing it inside R61 alone would leave the
+# other two readings making the same assumption, so the id is made unique once,
+# here, and all three inherit it. Same discipline as the duplicate-fog-id check
+# further down — an id that names two things cannot identify either.
+duptask="$(jq -r '[ .tasks[].id ] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' "$DEC" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then
+  bad "the task id check itself failed to run ($duptask) — treated as a failure, never as 'the ids are unique'"
+elif [ -n "$duptask" ]; then
+  bad "duplicate task ids: $duptask — three readings key on .id (the cycle check, --order's waves, and R61's write-set reachability) and each collapses the repeats into one task. The isolation check would then report a real collision as isolation, which fails green"
+fi
+
 dangling="$(jq -r '[.tasks[].id] as $ids | [.tasks[] | . as $t | (.depends_on // [])[] as $d
   | select(($ids | index($d)) == null) | "\($t.id)->\($d)"] | join(", ")' "$DEC")"
 [ -z "$dangling" ] || bad "depends_on names tasks that do not exist: $dangling"
