@@ -904,13 +904,40 @@ if [ "$FROM_FINDINGS" -eq 1 ]; then
 
   # Absent is not an error and must not read as one: it is the opt-in gate, and
   # the honest first reading of any new ledger is its opt-in rate (SPEC 10).
+  #
+  # BUT AN ABSENT LOG IS TWO STATES, NOT ONE, and reporting them identically is
+  # how a feature nobody had enabled read as a healthy one for a whole release.
+  # A clone that never opted in and a clone whose human ASKED for collection and
+  # whose artifact is missing produce the same silence, and only one of them
+  # wants doing something about.
+  #
+  # The `findings` setting is what separates them: priest's own record of the
+  # answer, resolved against THIS CLONE so it tracks the log it describes. It is
+  # emphatically NOT what the workflow gates on — existence is, and that has to
+  # stay true or a run invoked with no dispatcher in the loop would start
+  # depending on a priest config. So `on` with no file means the write path is
+  # not armed and nothing is being collected: named as a misconfiguration, on its
+  # own field rather than by overloading `opted_in`, and still exit 0, because it
+  # is a state of the clone and not a misuse of this command.
   if [ ! -f "$FLOG" ]; then
+    FINDINGS_SETTING="$(priest_setting findings off "$repo")"
+    MISCONFIGURED=false
+    [ "$FINDINGS_SETTING" = "on" ] && MISCONFIGURED=true
     if [ "$JSON" -eq 0 ]; then
       printf '\npriest-harvest — no findings log at %s\n' "$FLOG"
-      printf '  This clone has not opted in. The plugin writes findings only when\n'
-      printf '  the file already exists:  : > %s\n\n' "$FLOG"
+      if [ "$MISCONFIGURED" = true ]; then
+        printf '  MISCONFIGURED: findings is set to on, so collection was asked for —\n'
+        printf '  but the plugin writes only when that file already exists, and it does\n'
+        printf '  not. Nothing is being collected. Create it with:\n'
+        printf '    priest-config set findings on --repo %s\n\n' "$repo"
+      else
+        printf '  This clone has not opted in (findings is %s). The plugin writes\n' "$FINDINGS_SETTING"
+        printf '  findings only when the file already exists. Opt in with:\n'
+        printf '    priest-config set findings on --repo %s\n\n' "$repo"
+      fi
     else
-      jq -nc --arg f "$FLOG" '{source:"findings",log:$f,opted_in:false,funnel:{in:0}}'
+      jq -nc --arg f "$FLOG" --arg s "$FINDINGS_SETTING" --argjson m "$MISCONFIGURED" \
+        '{source:"findings",log:$f,opted_in:false,setting:$s,misconfigured:$m,funnel:{in:0}}'
     fi
     exit 0
   fi

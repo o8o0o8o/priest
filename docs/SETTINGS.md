@@ -61,6 +61,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
 | `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the lurker bundle, the ripper decomposition and the gleaner report. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
 | `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
+| `findings` | off,on | `off` | Whether this clone collects the findings side-log a finished run writes — the reviewer **prose** behind each finding, a separate consent from the outcome counts. **The plugin never reads this key**: its opt-in is the log *file existing*, so this setting **acts** — `priest-config set findings on` creates that file (never truncating one that already holds rows) and `off` withdraws it. `off` on a **non-empty** log is refused with its row count rather than deleted; see [What is not configurable](#what-is-not-configurable--and-which-kind-of-not). The recorded value is what lets `priest-harvest --from-findings` tell an honest opt-out apart from a collection that was asked for and is not happening. |
 | `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `(root)/.claude/sources-manifest.json` | The source-routing manifest. How to write one: "Configuring source routing" below. |
 | `crash_stale_sec` | _free-form_ | `600` | Two uses, one threshold. Seconds of silence before an auto-continue run reads as crashed rather than in flight (`priest-shadow`); and how far the run clock may lag the state file before `priest-progress` stops believing it and withholds the elapsed bar. Tuning it for one moves the other. Also reads `$PRIEST_STALE_SEC`. |
@@ -320,6 +321,16 @@ and `tests/one-prompt.test.sh` assert them by name:**
   nothing.
 - Whether `priest`'s own judge and reviewer are subagents on a different model —
   see the asymmetry above.
+- **Deleting a non-empty findings log.** `findings` is symmetric in name and
+  deliberately asymmetric in effect: `on` creates the log, `off` removes it only
+  when it holds no rows, and on a populated one it **refuses** — printing the path
+  and the row count and leaving the file byte-identical. If existence is the
+  opt-in, a true `off` would mean deleting reviewer prose about someone else's
+  code on a config change, and a `set` is not consent to destroy a corpus. So the
+  value is recorded, the file is not touched, and the human is told which file to
+  move. The symmetric alternative reads better in this table and is wrong for the
+  same reason the two-file split exists (`hooks/lib/clone-scope.sh`,
+  `cs_findings_path`). Asserted by `tests/harvest.test.sh`.
 
 **Merely hardcoded. These are not commitments; nobody has parameterised them, and
 each is a candidate:**

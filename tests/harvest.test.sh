@@ -1084,6 +1084,174 @@ truthy "no findings log: in == 0"                              '.funnel.in == 0'
 eq     "no findings log: still exits 0" "0" \
        "$(PRIEST_LEDGER="$WORK/live-ledger" bash "$HARVEST" --from-findings --repo "$FREPO" --json >/dev/null 2>&1; printf '%s' $?)"
 
+# --- the `findings` setting: two readings of an absent log -------------------
+# An absent log was ONE reported state and is really two. A clone that never
+# opted in and a clone whose human ASKED for collection and whose artifact is
+# missing produce identical silence — and only the second wants doing something
+# about, which is how a feature nobody had enabled read as a healthy zero for a
+# whole release. The setting is priest's record of the answer; the FILE stays the
+# plugin's gate (AC6 below asserts that from the plugin's own side).
+#
+# BOTH directions, because "misconfigured" asserted alone passes just as happily
+# on a reader that calls every absent log misconfigured.
+PCONFIG="$HERE/../bin/priest-config"
+
+# AC1 — the DEFAULT, which needs its own two assertions because the registry is
+# not what the reader resolves. `priest_setting_resolve` never consults
+# PRIEST_CONFIG_KEYS: its last line hands back the CALLER's fallback argument, so
+# the registry's `off` and the `off` at the call site are two independent
+# declarations that can silently disagree. Measured: flipping the registry to
+# `on` left every suite green while `priest-config get findings` said `on` and
+# the reader still said `off`. The first assertion holds the registry to AC1's
+# stated default; the second holds the two declarations to EACH OTHER, which is
+# the half no count or grep can catch.
+FDEF="$(bash "$PCONFIG" get findings 2>/dev/null)"
+eq "AC1: the registry declares the findings default off" "off" "$FDEF"
+rm -f "$FREPO/.priest.json" "$FLOG"
+eq "AC1: and a config-free clone's reader resolves that same default" \
+   "$FDEF" "$(printf '%s' "$(fharvest)" | jq -r '.setting')"
+
+# AC3 — `off` and no log is an honest opt-out, and stays one. Declared in the
+# clone's own .priest.json rather than left to the built-in default, so the
+# assertion is about the setting being READ and not about it being absent.
+rm -f "$FLOG"
+printf '{"findings":"off"}\n' > "$FREPO/.priest.json"
+J="$(fharvest)"
+truthy "AC3: findings=off + no log reports opted_in false" '.opted_in == false'      "$J"
+truthy "AC3: findings=off + no log is NOT misconfigured"   '.misconfigured == false' "$J"
+truthy "AC3: findings=off + no log reports the setting"    '.setting == "off"'       "$J"
+eq     "AC3: findings=off + no log still exits 0" "0" \
+       "$(PRIEST_LEDGER="$WORK/live-ledger" bash "$HARVEST" --from-findings --repo "$FREPO" --json >/dev/null 2>&1; printf '%s' $?)"
+FOUT="$(PRIEST_LEDGER="$WORK/live-ledger" bash "$HARVEST" --from-findings --repo "$FREPO" 2>&1)"
+case "$FOUT" in
+  *MISCONFIGURED*)      bad "AC3: findings=off + no log reads as opted out, not broken" "got: $FOUT" ;;
+  *"has not opted in"*) ok  "AC3: findings=off + no log reads as opted out, not broken" ;;
+  *)                    bad "AC3: findings=off + no log reads as opted out, not broken" "got: $FOUT" ;;
+esac
+
+# The MISCONFIGURED reading. Collection was asked for, the artifact the plugin
+# gates on is absent, so nothing is being written. Not a usage error, so the exit
+# status stays 0 — but it must not be reportable as a healthy zero, and it must
+# be told apart from the case above in the JSON as well as in the prose.
+printf '{"findings":"on"}\n' > "$FREPO/.priest.json"
+J="$(fharvest)"
+truthy "findings=on + no log is named misconfigured"   '.misconfigured == true' "$J"
+truthy "findings=on + no log keeps opted_in false"     '.opted_in == false'     "$J"
+truthy "findings=on + no log reports the setting"      '.setting == "on"'       "$J"
+eq     "findings=on + no log still exits 0" "0" \
+       "$(PRIEST_LEDGER="$WORK/live-ledger" bash "$HARVEST" --from-findings --repo "$FREPO" --json >/dev/null 2>&1; printf '%s' $?)"
+FOUT="$(PRIEST_LEDGER="$WORK/live-ledger" bash "$HARVEST" --from-findings --repo "$FREPO" 2>&1)"
+case "$FOUT" in *MISCONFIGURED*) ok "findings=on + no log says so in the prose too" ;;
+  *) bad "findings=on + no log says so in the prose too" "got: $FOUT" ;; esac
+
+# --- AC4: `on` is CREATE-ONLY, asserted by ROW COUNT ------------------------
+# `> file` and `: > file` both TRUNCATE, and this command's own help text used to
+# recommend one of them — so an `on` written the obvious way destroys every
+# collected finding on its second run, on a switch whose entire purpose is to
+# make that corpus grow. An exit code proves nothing about that; the count does.
+rm -f "$FREPO/.priest.json" "$FLOG"
+bash "$PCONFIG" set findings on --repo "$FREPO" >/dev/null 2>&1
+eq "findings=on creates the artifact the plugin gates on" "yes" \
+   "$([ -f "$FLOG" ] && printf yes || printf no)"
+
+{
+  frow "src/live.ts optin row one"   "src/live.ts" "" "$FBASE"
+  frow "src/live.ts optin row two"   "src/live.ts" "" "$FBASE"
+  frow "src/live.ts optin row three" "src/live.ts" "" "$FBASE"
+} >> "$FLOG"
+FROWS="$(grep -c . "$FLOG")"
+FSUM="$(cksum < "$FLOG")"
+bash "$PCONFIG" set findings on --repo "$FREPO" >/dev/null 2>&1
+bash "$PCONFIG" set findings on --repo "$FREPO" >/dev/null 2>&1
+eq "AC4: a second and third findings=on leave every row in place" \
+   "$FROWS" "$(grep -c . "$FLOG")"
+eq "AC4: and the log is byte-identical after both" "$FSUM" "$(cksum < "$FLOG")"
+
+# --- AC5: `off` REFUSES a populated log -------------------------------------
+# If existence is the opt-in then a symmetric `off` means deleting reviewer prose
+# about code someone else wrote, on a config change. It does not: the value is
+# recorded, the path and row count are named, and the bytes are left alone.
+FOFF="$(bash "$PCONFIG" set findings off --repo "$FREPO" 2>&1)"
+case "$FOFF" in *"holding $FROWS row"*) ok "AC5: the refusal names the row count" ;;
+  *) bad "AC5: the refusal names the row count" "got: $FOFF" ;; esac
+case "$FOFF" in *"$FLOG"*) ok "AC5: the refusal names the path" ;;
+  *) bad "AC5: the refusal names the path" "got: $FOFF" ;; esac
+eq "AC5: the refused log is byte-identical afterwards" "$FSUM" "$(cksum < "$FLOG")"
+eq "AC5: and the setting is still recorded as off" "off" \
+   "$(jq -r '.findings // "<absent>"' "$FREPO/.priest.json" 2>/dev/null || printf '<unreadable>')"
+
+# The SCOPE NOTE. This action writes a file somewhere the caller did not name,
+# and the value it records does not share the file's scope: with no --repo the
+# value is a global default while the artifact is one clone's. Saying so is the
+# whole reason the block exists, and it was the one new output surface nothing
+# asserted — deletable with every suite still green, which is how an affordance
+# quietly stops being emitted.
+FNOTE="$(bash "$PCONFIG" set findings on --repo "$FREPO" 2>&1)"
+case "$FNOTE" in *"clone: $FREPO"*) ok "the apply action names the clone it acted on" ;;
+  *) bad "the apply action names the clone it acted on" "got: $FNOTE" ;; esac
+# This one needs a WRITABLE global config: the suite pins PRIEST_CONFIG to
+# /dev/null so nothing leaks into a real one, and a `set` with no --repo writes
+# globally — so without a scratch file here the command dies before it can emit
+# the note, and the assertion would be measuring the harness.
+FGCFG="$WORK/global-config.json"; printf '{}\n' > "$FGCFG"
+FNOTE_G="$(cd "$FREPO" && PRIEST_CONFIG="$FGCFG" bash "$PCONFIG" set findings on 2>&1)"
+case "$FNOTE_G" in *"NOTE:"*"global default"*) ok "and warns that value and file do not share a scope" ;;
+  *) bad "and warns that value and file do not share a scope" "got: $FNOTE_G" ;; esac
+
+# NEAR-MISS: an EMPTY log IS withdrawn. Without this, "off refuses" passes just
+# as happily on an `off` that refuses everything and never withdraws an opt-in.
+: > "$FLOG"
+bash "$PCONFIG" set findings off --repo "$FREPO" >/dev/null 2>&1
+eq "a log holding no rows is withdrawn rather than refused" "gone" \
+   "$([ -e "$FLOG" ] && printf present || printf gone)"
+rm -f "$FREPO/.priest.json"
+
+# --- AC6: the setting is NOT a plugin dependency ----------------------------
+# The non-negotiable, asserted from the PLUGIN's side rather than priest's. A
+# human typing the workflow directly, with no dispatcher in the loop, must still
+# get findings collection — so the plugin gates on the FILE and never on a priest
+# setting. With no priest config anywhere (PRIEST_CONFIG is /dev/null for this
+# whole suite, the fixture carries no .priest.json, and PRIEST_FINDINGS is
+# unset) and the log present, the Stop hook must still write.
+#
+# This is the one assertion in this block whose failure would be a design
+# regression rather than a bug: it goes red the moment anyone teaches the hook to
+# read the setting.
+FREC="$HERE/../plugins/crusher/hooks/record-outcome.sh"
+if [ -f "$FREC" ]; then
+  AC6="$WORK/ac6"
+  mkdir -p "$AC6/src"
+  ( cd "$AC6" && git init -q . \
+    && git config user.email t@example.invalid && git config user.name t \
+    && git checkout -q -b feat/ac6 \
+    && printf 'export function q() {\n  return 1;\n}\n' > src/q.ts \
+    && git add -A && git commit -qm init ) >/dev/null 2>&1
+  AC6SD="$AC6/.priest/crusher/feat/ac6"; mkdir -p "$AC6SD"
+  jq -nc '{phase:"done",approved:true,branch:"feat/ac6",base:"AC6BASE1",
+           description:"ac6 fixture",effort:{tier:"light",history:[]},
+           iteration:{review:0,fix:0},
+           history:[{phase:"handover",result:"done",at:"2026-01-01T10:30:00Z"}],
+           gates:{gate_b:{skipped_reason:"tier=light"}},
+           followups:[{at:"2026-01-01T10:00:00Z",source:"code-review",
+                       note:"src/q.ts:2 needs a bounds check"}]}' > "$AC6SD/STATE.json"
+  # The findings log is the SOLE opt-in here: outcomes.jsonl is deliberately
+  # absent, so nothing but the findings gate can be keeping this hook alive.
+  AC6LOG="$AC6/.priest/crusher/findings.jsonl"; : > "$AC6LOG"
+  # ASSERTED, not assumed. "No priest config at all" is the whole premise of this
+  # case, and a fixture that quietly grew one would make it pass for the wrong
+  # reason while still printing ok.
+  eq "AC6: the fixture really carries no priest config" "none" \
+     "$([ -e "$AC6/.priest.json" ] && printf present || printf none)"
+  AC6RC="$(printf '{"cwd":"%s"}' "$AC6" \
+    | env -u PRIEST_FINDINGS CLAUDE_PROJECT_DIR="$AC6" PRIEST_CONFIG=/dev/null \
+      bash "$FREC" >/dev/null 2>&1; printf '%s' $?)"
+  eq "AC6: the Stop hook exits 0 with no priest config" "0" "$AC6RC"
+  eq "AC6: and it STILL WROTE the finding — the plugin gates on the FILE" \
+     "1" "$(grep -c . "$AC6LOG" 2>/dev/null || true)"
+  eq "AC6: findings was the sole opt-in (no outcome ledger appeared)" "none" \
+     "$([ -e "$AC6/.priest/crusher/outcomes.jsonl" ] && printf present || printf none)"
+fi
+
 freset
 frow "src/live.ts leaks a handle" "src/live.ts" "" "$FBASE" >> "$FLOG"
 J="$(fharvest)"
