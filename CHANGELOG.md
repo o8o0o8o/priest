@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.42.2] — 2026-09-03
+
+### Fixed
+
+- **`ripper` accepted a duplicate task id, and a pass-through was charged for a split it never chose among.** Three readings key on `.id` and each collapsed repeats into one task: the cycle check indexes by id, `--order`'s Kahn recursion schedules by id, and R61's write-set reachability builds `from_entries` on id, where a later entry replaces an earlier one rather than colliding. That last one is what made it a defect rather than a tidiness note — a pair sharing a write was then read as ordered, and a real collision was reported as isolation. It failed green, which is the one outcome `priest-decompose` exists to prevent. The id is made unique once, so all three readings inherit it.
+
+  Separately, `rejected[]` is no longer owed on a pass-through. v0.42.0 made the field optional in the schema and left non-negotiable 4 demanding it unconditionally; a non-negotiable outranks a field guide, so producers kept filling it. Measured on a real pass-through, `rejected[]` was 3,970 of 13,586 bytes — the largest single field in an artifact whose whole conclusion was "run the task as asked". Its verdict is a reading of `merged_max_dr`, not a choice among splits, so a list of splits it never chose among argued for a decision it did not make. End to end, per pass-through: 13,920 → 9,789 bytes, about 1,030 tokens.
+
+- **`priest-progress` inferred a phase's state key from its name, and told a run that review had already happened.** `lib/progress.jq` resolved a post-PR phase's state object as `$s[(gsub("-"; "_"))]`. That was never a rule — the core ladder's `review` phase is recorded under `gates.code_review` — and it held for the four post-PR phases only by coincidence, which made the phase vocabulary un-renameable: rename one and the lookup missed silently, the tail stopped being detected, and the ladder length stopped varying. The pairing is now stated in `_TAIL_MAP`, with `_TAIL` derived from it.
+
+  The second half was worse than un-renameable. `progress_row` passed `"review"` and `"gate-b"` to `_loop` as bare literals, so a rung off the ladder made `_idx` return null — and because `$h <= null` is false for every number in jq, the read fell through to `not-recorded`. A run sitting at `execute` was told review had already run and recorded nothing: a false claim about the past, and the exact confusion the module's own header says it refuses to make. The rungs now come from `_LADDER_CORE[4]` and `[5]`.
+
+  Output is byte-identical at the shipped vocabulary — the change only bites under a rename, which is what makes the vocabulary movable at all. `tests/progress.test.sh` gains a case that builds the pre-change module by reversal rather than reading it from a ref, with a self-check that reports a vacuous comparison instead of passing quietly.
+
 ## [0.42.1] — 2026-09-03
 
 ### Fixed
