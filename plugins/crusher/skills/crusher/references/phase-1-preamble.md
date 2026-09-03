@@ -337,7 +337,7 @@ Skip reconnaissance for pure backend / library / config / refactor / type-only c
 
 Rules that apply to every MCP used in recon:
 
-1. **Read-only by default.** Do not mutate external state, send messages, post comments, create files in third-party systems, click destructive UI controls, submit forms, or sign in with real credentials unless the user explicitly authorized that specific write in the task description. Writes to MCPs are externally-visible actions per `~/.claude/CLAUDE.md` "Executing actions with care" — surface and ask first, otherwise stay read-only.
+1. **Read-only by default.** Do not mutate external state, send messages, post comments, create files in third-party systems, click destructive UI controls, submit forms, or sign in with real credentials unless the user explicitly authorized that specific write in the task description. Writes to MCPs are externally-visible actions per the harness's "Executing actions with care" guideline — surface and ask first, otherwise stay read-only.
 2. **Auth prompts are not a recon blocker.** If an MCP requires `__authenticate` / `__complete_authentication`, do NOT invoke it interactively during recon — log `result: "recon-blocked"` with reason `"<server> requires user auth"` and proceed to plan with the limitation called out in Unknowns.
 3. **Mandatory prerequisite skills still apply.** Before any `use_figma` call, load the `figma-use` skill; before any `generate_diagram` call, load the `figma-generate-diagram` skill. The skill's own instructions override generic recon guidance.
 4. **Stop as soon as the observation is sufficient.** Recon is not a full audit. One or two MCPs covering the relevant fact is enough.

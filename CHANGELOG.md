@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.41.1] — 2026-09-03
+
+### Fixed
+
+- **No rule that governs `priest` or `crusher` may live in machine-global config.** This is a public repo, so the test is blunt: a fresh clone on a machine with an empty `~/.claude` must behave exactly as it does here.
+
+  The failure mode is silent, which is why this is an invariant rather than a preference. A clone missing a rule that lives in one person's home directory looks complete — nothing errors, the behaviour is just quietly different, and the person who has the file is the last one able to notice. It also goes stale invisibly: this project renamed its plugin, and a global file still naming the old reviewer skill and the old gate token pointed every run at a value `enforce-gates.sh` rejects, deadlocking the run at handover. A checked-in rule moves with the rename in the same commit; a global one cannot, because the commit cannot reach it.
+
+  Five tracked files deferred to `~/.claude/CLAUDE.md` and no longer do. `crusher-gc`'s destructive-action confirmation now cites the harness; `phase-5-handover` states the AI-attribution ban as the plugin's own rule and names `hooks/block-ai-attribution.sh` plus the path that hook cannot see (`--body-file`, or an editor); `ARCHITECTURE.md`'s "Global rules referenced from `~/.claude/CLAUDE.md`" becomes "Cross-cutting rules the pipeline enforces itself", each naming its in-repo hook, gate or phase contract. The references that survive are deliberate — they say what the pipeline must **not** depend on, which is the rule itself rather than a dependency on it.
+
+  `tests/no-global-config.test.sh` checks two different things, because only one is machine-independent: the repo's self-containment always, and this machine's global config when there is one to read.
+
+## [0.41.0] — 2026-09-03
+
+### Added
+
+- **Token usage is now measured per phase, not only per run.** The question *"how much did each phase cost"* had no answer in this repo: per-phase tokens were recorded nowhere, and per-phase time existed only as model-authored `history[].at` timestamps, which narrate 118 minutes against 41 real — **3.0×** — and return `null` for five of six phases when you try to drive a split from them. Five changes make the measured version possible.
+
+  **A bounded window.** `hooks/token-usage.sh` had a lower bound only; a per-phase split needs an upper one. `--until` adds it, half-open `[since, until)`, resolved by the same `epoch` def that already resolved `--since`. The `until` key is echoed only when the flag was given, because `send-telemetry.sh` relies on byte-identical output. A malformed `--until` emits the null shape rather than falling back to an unbounded sum — a caller that asked for a window and silently got everything is the defect this exists to prevent. Deliberately asymmetric with `--since`, whose behaviour is unchanged.
+
+  **The sub-agent transcripts, which were 7.7% of output.** The reader globbed the main loop only. It now also reads `*/subagents/agent-*.jsonl`, and every emission carries a `counting_rule` marker (`explicit-transcript` or `main-loop+subagents`) so a figure can never be compared against one counted a different way without that being visible.
+
+  **Measured phase boundaries.** `hooks/lib/run-clock.sh` appends a row to a separate `.run-phases.jsonl` on each phase transition — separate and append-only, so a concurrent writer cannot interleave into the clock. Atomicity rests on `O_APPEND` on a local filesystem (**not** `PIPE_BUF`, which bounds pipes and FIFOs and was the wrong justification the first time this was written down). The append is anchored below every `return 0`, the clock write included, so a run that fails to stamp abandons the row rather than orphaning it. `done` is recorded as a phase row.
+
+  **The reader over those boundaries.** New `hooks/phase-tokens.sh` emits `tokens_by_phase`, `residual`, `counting_rule`, `windows` and `dropped_rows`. It collapses consecutive duplicate rows, drops rows whose `at` will not parse, and groups a re-entered phase by **summing** — `from_entries` silently dropped one, reading `execute` as 400 where it was 600 and reconciling 850 against 1050. An unmeasured whole is `null`, never `0`: `// 0` fabricated a negative residual. `--since` is required and must parse unless `--transcript` already bounds the read, because an unbounded whole-run scan was masked by every test passing `--transcript`.
+
+  Demonstrated end to end on a real transcript: four contiguous windows summing to 527,779 output tokens over 372 messages, **residual 0**.
+
+- **A ratchet so a new phase cannot be added in one place and missed in the others.** `lib/progress.jq` gains `_VOCABULARY`, **derived** from the ladder already in that file (`_LADDER_CORE + _TAIL + ["done"]`) rather than declared beside it — a second list would be one more thing to keep in sync, which is the defect restated as its own fix. Because it is derived, a phase that exists is necessarily one `priest-progress` can report; there is nowhere else to add one.
+
+  `tests/phase-enum-ratchet.test.sh` binds four prose declarations and the five phase literals that **route** (`lib/classify.jq` ×4, plus `RC_SEED_PHASE`) to it, failing in both directions and naming the offending phase. Every extraction is asserted non-empty before it is compared, following `tests/flow-drift.test.sh` — three of the four are regexes over English prose, so a reworded sentence turning the check silently green is likelier than the drift it hunts.
+
+  **Scope is narrowed and stated:** ~70 phase literals exist repo-wide; the uncovered ones are terminal `== "done"` tests, which a new phase does not force an edit to. The count is printed, never asserted.
+
 ### Changed
 
 - **`ripper` splits only tasks that are heavy, and only into children that are actually isolated.** Two rules, one deletion, and a smaller gate on the common path. The measurement that motivated all of it, over the 13 decompositions in this clone's dispatch store: **7 of 13 were pass-throughs** whose entire ~2,100-token artifact resolved to *run the task as asked*, with `rejected[]` running to 26,420 characters across the corpus against `tasks[]`'s 27,135 — the justification for splits **not** taken was as large as the splits themselves; and **4 of the 6 splits** declared a pair of tasks with no dependency path between them that named the same file in their own acceptance criteria.
@@ -23,6 +57,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Removed
 
 - **`assessment.serial_justification`** — the object, its schema block, its validator branch and its documentation. See `R59` above for why its replacement is an entry condition rather than an exception. **This is a breaking change to the decomposition contract**, and it is stated here as well as at the point of refusal: a decomposition written before `merged_max_dr` existed carries an `assessment` without it and **stops validating**. The artifacts affected are the gitignored run artifacts under `.priest/dispatch/`, which are re-derivable rather than data, and `bin/priest-decompose --check` names the field and the break in its own output — the person meeting the refusal is running `--check` on an artifact they did not write, which is not where a producer contract reaches them.
+
+### Fixed
+
+- **The `phase` enum in `plugins/crusher/skills/crusher/ARCHITECTURE.md` was missing `external` and `release`** — real drift, present in the tree, found by looking rather than by any check. It is the same JSON construct as `SKILL.md`'s, one directory away. Abridging a JSON block means showing fewer *fields*; truncating an enum's values while keeping the field is a wrong list. Fixing it was made a precondition of shipping the ratchet, because a ratchet whose first act is to certify the drift it was built to catch has negative value.
 
 ## [0.40.2] — 2026-09-03
 

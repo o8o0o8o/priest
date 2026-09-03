@@ -338,8 +338,13 @@ why *it* did not fire is the open question, and it belongs to the plugin, not he
 
 **What the numbers above are not.** They are proof the input existed, and nothing
 more. They were produced with an unbounded `--since`, which sums a whole session
-transcript rather than one run's window, and the helper's own header calls sub-agent
-sidechains and concurrent same-session work approximate. They must not be
+transcript rather than one run's window. Two things about the helper have since
+changed and neither retroactively rescues these figures: it now accepts `--until`,
+so a window can be bounded at both ends rather than only below; and it now reads
+`<session>/subagents/agent-*.jsonl`, so sub-agent tokens are counted rather than
+absent. Its header no longer calls sub-agent sidechains approximate — only
+concurrent unrelated same-session work. Figures produced before that change carry
+no `counting_rule` field, which is how they stay identifiable as main-loop-only. They must not be
 back-filled into `actuals` as though measured — a plausible number nobody can source
 is what §1 already warns about.
 

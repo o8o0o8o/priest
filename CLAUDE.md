@@ -242,6 +242,42 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 
   This is the other half of "optional", and the half that is easy to lose: a dispatcher that installs a trigger has stopped being optional no matter what its README says, because nobody chose it at the moment it acted. "Convenient" is not a reason — an automatic poll is indistinguishable from a dependency to the person whose run it touched. Enforced by `tests/no-silent-invocation.test.sh`, not by this paragraph.
 
+- **No rule that governs `priest` or `crusher` may live in machine-global config.** Every
+  instruction either project needs is checked in — this file, `docs/`, `skills/*/SKILL.md`,
+  `plugins/crusher/**`, the hooks — and **never** in `~/.claude/CLAUDE.md`, a global
+  `settings.json`, a personal skill, or any other untracked file in a developer's home
+  directory. This is a **public repo**, so the test is blunt: a fresh clone on a machine
+  with an empty `~/.claude` must behave exactly as it does here. Anything that fails that
+  test was never part of the project.
+
+  **The failure mode is silent, which is why this is an invariant and not a preference.** A
+  clone missing a rule that lives in one person's home directory looks complete. Nothing
+  errors; the behaviour is just quietly different, and the person who has the file is the
+  last one able to notice. A global rule also goes stale invisibly — this project renamed
+  its plugin, and a global file still naming the old reviewer skill (`auto-task-code-review`)
+  and the old gate token pointed every run at a value `enforce-gates.sh` rejects, which
+  deadlocks the run at handover. A checked-in rule moves with the rename in the same commit;
+  a global one cannot, because the commit cannot reach it.
+
+  Two corollaries worth stating, because each is a thing that looked reasonable at the time:
+
+  - **Never write "see your global CLAUDE.md" (or equivalent) in a tracked file.** A pointer
+    to an untracked file is the dependency, not a way around it.
+  - **`install.sh` never writes an instruction file.** It may symlink skills into
+    `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills` and put executables on `PATH` — that is
+    registration, which every install does — and it may not touch `CLAUDE.md`, a
+    `settings.json`, or any other file that carries *rules*.
+
+  What belongs in machine-global config is what is true of every project on that machine:
+  commit-message style, a personal stall rule, how to define "done". Phrased so it needs
+  none of this project's vocabulary — no skill name, no phase number, no `STATE.json` field.
+  Where a global file and a checked-in one disagree about *this project's own machinery*,
+  the checked-in one wins.
+
+  Enforced by `tests/no-global-config.test.sh`, and it checks two different things because
+  only one of them is machine-independent: the repo's self-containment always, and this
+  machine's global config when there is one to read. Its header says which is which.
+
 ## Design principles
 
 - **Route on surface class, not on a confidence score.** Model confidence is systematically miscalibrated, and that alone carries the rule. This used to add "a stated 0.9 is worth roughly 0.75", which is a dataset-specific figure quoted as a constant — and the strongest primary source cuts the other way, finding *verbalized* confidence better calibrated than the model's own conditional probabilities. The conclusion is unchanged and does not need the number: confidence may only downgrade an `answer` to an `escalate`, never the reverse. See `docs/RESEARCH.md`.

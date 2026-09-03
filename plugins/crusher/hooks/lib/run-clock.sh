@@ -142,6 +142,65 @@ rc_clock_path() {
   printf '%s/.run-clock.json\n' "$(dirname "$state")"
 }
 
+# rc_phases_path <state_path>
+#   The phase log that sits beside the clock: one JSON object per line,
+#   `{"phase":"<entered>","at":"<ISO-8601 Z>"}`, append-only.
+#
+#   WHY A SECOND FILE RATHER THAN AN ARRAY IN THE CLOCK. `rc_stamp` writes the clock
+#   read-modify-write, and it fires from a PreToolUse hook — so two Bash tool calls
+#   in one turn can overlap. Two concurrent writers appending to a JSON array each
+#   read the same snapshot and the later `mv -f` silently discards the other's row,
+#   with no error signal anywhere, because this whole file is fail-open by design.
+#   A single-line `>>` cannot lose a row that way: `O_APPEND` (which the shell's `>>`
+#   sets) makes seek-to-end-and-write atomic against other `O_APPEND` writers on a
+#   local filesystem. NOTE the guarantee is `O_APPEND`, NOT `PIPE_BUF` — that bounds
+#   writes to pipes and FIFOs and says nothing about regular files — and it is a
+#   documented non-guarantee on NFS.
+rc_phases_path() {
+  local state="${1:-}"
+  [ -n "$state" ] || return 0
+  printf '%s/.run-phases.jsonl\n' "$(dirname "$state")"
+}
+
+# _rc_discard_phases
+#   Clear the phase log that belongs to a run being discarded, and REPORT whether
+#   the clear actually happened. The two discard sites remove the foreign clock and
+#   the foreign log as separate operations, each fail-open. If the clock removal
+#   succeeds and this one does not — a permissions divergence between two sibling
+#   files — the run reseeds cleanly while the foreign rows survive underneath it,
+#   which is the leak the discard exists to prevent, arriving through a partial
+#   failure neither discard's own test drives.
+#
+#   So this does not assume: it removes, then checks, and falls back to truncating
+#   before giving up. It returns NON-ZERO when the log could not be cleared.
+#
+#   THE CALLER MUST THEN ABANDON THE WHOLE STAMP, not merely skip the append. An
+#   earlier version only suppressed the append, using a call-scoped flag — which
+#   lasted exactly one stamp. The clock was still reseeded with this run's `base`,
+#   so the discard branch never fired again, and the very next tool call appended
+#   straight on top of the surviving foreign rows. Suppressing one write while
+#   completing the one that makes the discard un-repeatable is worse than doing
+#   nothing: it hides the failure and then merges the history anyway.
+#
+#   Abandoning instead is self-healing. The clock keeps its foreign `base`, so the
+#   next stamp re-enters the same discard branch and retries the clear; nothing is
+#   appended until it succeeds. Fail-open is preserved — no error, no output, exit 0.
+#
+#   The truncate is guarded by an explicit writability test rather than a redirect
+#   with `2>/dev/null`. A failed output redirection is reported by the SHELL to the
+#   caller's stderr BEFORE the command's own redirection applies — the identical
+#   hazard this file already documents and pre-checks for the clock write. Hooks
+#   sourcing this must stay silent, so the check has to happen before the attempt.
+_rc_discard_phases() {
+  [ -n "$_rc_phases" ] || return 0
+  rm -f "$_rc_phases" 2>/dev/null
+  [ -e "$_rc_phases" ] || return 0
+  [ -w "$_rc_phases" ] || return 1
+  : > "$_rc_phases" 2>/dev/null || return 1
+  [ -s "$_rc_phases" ] && return 1
+  return 0
+}
+
 # rc_stamp <clock_path> [state_path]
 #   THE WRITER. Seeds `created_at` on first sight, always refreshes `updated_at`,
 #   and seals when <state_path> reports phase=="done". Never rewrites an existing
@@ -180,6 +239,8 @@ rc_stamp() {
   # single most likely half-written shape — a `Write` interrupted, or read while
   # being replaced. `jq empty` would wave it straight through into the "phase is not
   # done, so seed a clock" path this gate exists to block.
+  local _rc_phases=""
+  [ -n "$state" ] && _rc_phases="$(rc_phases_path "$state")"
   local st_base="" st_phase="" st_ok="" state_given=0
   if [ -n "$state" ]; then
     state_given=1
@@ -257,6 +318,17 @@ CEOF
   # sealed-beside-live test no longer applies.
   if [ "$state_given" -eq 1 ] && [ "$clock_existed" -eq 1 ] \
      && [ "$sealed" = "yes" ] && [ -n "$st_phase" ] && [ "$st_phase" != "done" ]; then
+    # ORDER IS LOAD-BEARING: clear the log BEFORE removing the clock. The log clear
+    # is the step that can fail persistently; the clock removal is the step that makes
+    # this discard UN-REPEATABLE, because the branch requires an existing clock. Doing
+    # them the other way round and abandoning on failure leaves the clock gone and the
+    # log foreign, so the next stamp cannot re-enter here — it seeds a fresh clock and
+    # appends straight onto another run's rows. Measured that way round, not theorised.
+    #
+    # The log is part of the discarded run's identity, not of the folder. This is the
+    # site `base` cannot see — a fork-point collision — so leaving it would let the
+    # next legitimate stamp compare against a FOREIGN last phase.
+    _rc_discard_phases || return 0
     rm -f "$clock" 2>/dev/null || true
     created=""; sealed="no"; clk_base=""
   # A BASE MISMATCH is the other identity signal, and it is deliberately handled
@@ -276,6 +348,7 @@ CEOF
   # untouched foreign clock already reads `absent`.
   elif [ "$state_given" -eq 1 ] && [ "$clock_existed" -eq 1 ] && [ "$clk_base" != "$st_base" ]; then
     if [ "$st_phase" = "$RC_SEED_PHASE" ]; then
+      _rc_discard_phases || return 0
       rm -f "$clock" 2>/dev/null || true
       created=""; sealed="no"; clk_base=""
     else
@@ -293,6 +366,8 @@ CEOF
     return 0
   fi
 
+
+
   [ -n "$created" ] || created="$now"
 
   # Seal on the first stamp that sees a completed run.
@@ -308,6 +383,8 @@ CEOF
   # by redirecting the command — and this helper is sourced by hooks that must
   # stay silent.
   [ -w "$dir" ] || return 0
+
+
 
   # NEVER ERASE AN IDENTITY WE CANNOT REPLACE. `out_base` is this run's base; when we
   # have none to write (no state argument, or a state whose `base` is unreadable) keep
@@ -326,7 +403,99 @@ CEOF
     rm -f "$tmp" 2>/dev/null || true
     return 0
   fi
-  mv -f "$tmp" "$clock" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+  # The phase row lands ONLY if the clock write succeeded. This is the THIRD and
+  # last position this block has occupied, and the reason is the same each time:
+  # the invariant below is only true if nothing can append ahead of the clock.
+  # Doors one and two were guards ABOVE the append (the seed gate, the directory
+  # writability check); this one is the write itself failing AFTER it — a jq that
+  # errors, an mv that loses a race, a disk that fills between the two. Appending
+  # first left a row describing a run whose clock was never created.
+  if ! mv -f "$tmp" "$clock" 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null || true
+    return 0
+  fi
+
+  # --- the phase log ----------------------------------------------------------
+  #
+  # ANCHORED AS LATE AS POSSIBLE, and the position is the contract: after every
+  # `return 0` and after both directory checks, so a row is written only where the
+  # clock itself is about to be. The invariant that buys is one sentence — **a phase
+  # row never exists without a clock behind it** — and a reader of this log may rely
+  # on it.
+  #
+  # THE POSITION WAS GOT WRONG TWICE, both times by anchoring too early, and both
+  # times it cost exactly that invariant:
+  #
+  #   1. Before the SEED GATE. The argument was that the stamp carrying a run into
+  #      `done` would otherwise be skipped — which conflated two guards. Sealing is
+  #      handled above; the seed gate fires only when `created` is empty, meaning no
+  #      clock exists at all, which is never the `done` transition of a real run. So
+  #      a run first seen past `RC_SEED_PHASE` was refused a clock and still got a
+  #      log. AC11 pins the fix.
+  #   2. Before the DIRECTORY-WRITABILITY check. Appending needs write permission on
+  #      the FILE; creating the clock needs it on the DIRECTORY. A folder that loses
+  #      write permission mid-run therefore accepted the append and refused the
+  #      clock — the same orphan shape, through a different door. AC12 pins that one.
+  #
+  # Neither was found by reasoning. Both were found by MOVING the block and
+  # reproducing the difference. If a third early-anchor argument ever looks
+  # convincing, that is the method to use on it.
+  #
+  # The comparison is a shell pattern match against the literal this function itself
+  # emits, NOT `jq -r .phase`. jq is the idiomatic move everywhere else in this file
+  # and would be the natural reach here, which is exactly why it is ruled out in
+  # writing: this runs on every Bash tool call for the life of every run, and the
+  # append must add no jq invocation at all. It is safe because the writer owns the
+  # byte format and the phase vocabulary is a closed set of lowercase hyphenated
+  # words with nothing escapable in it.
+  #
+  # Only the LAST line is compared, never the set of phases ever seen. Re-entering a
+  # phase — a resume, or Gate B reopening Phase 4 — is a real second entry, and
+  # collapsing it would erase the loop a per-phase reading exists to measure.
+  #
+  # THE DEDUP IS CHECK-THEN-ACT AND IT RACES. `O_APPEND` makes each write atomic, so
+  # no row is ever torn or lost — but two stamps hitting the same transition both read
+  # the last line before either has written, both conclude "changed", and both append.
+  # Measured at 20/20 trials with three concurrent stamps, so this is routine rather
+  # than rare, and it is the same concurrency this file's header calls ordinary.
+  #
+  # IT IS NOT LOCKED, deliberately. `flock` is absent on macOS, a mkdir-lock puts
+  # stale-lock recovery on the hot path of a fail-open hook that fires on every tool
+  # call, and the failure it would prevent is benign: the duplicate is the SAME
+  # boundary observed twice, not a wrong one.
+  #
+  # SO THE CONTRACT MOVES TO THE READER, and it is one line:
+  #     collapse consecutive identical phases
+  # That loses nothing, because a re-entry is only meaningful when
+  # separated by a different phase — `define,execute,execute` and `define,execute` are
+  # the same history, while `define,execute,define` is not and survives collapsing.
+  # A reader that does not collapse will manufacture a zero-length sub-window.
+  if [ -n "$_rc_phases" ] && [ -n "$st_phase" ]; then
+    local _rc_last=""
+    [ -f "$_rc_phases" ] && _rc_last="$(tail -n 1 "$_rc_phases" 2>/dev/null || true)"
+    # THE QUOTING IS THE GUARANTEE, and it is load-bearing — do not unquote the
+    # expansion below to "simplify" the pattern. `case` treats a double-quoted
+    # segment of a pattern as a LITERAL, so `$st_phase` cannot act as a glob no
+    # matter what it contains. Unquoted, a phase of `we*rd` would match a previous
+    # line reading `weird` and the transition would be silently dropped.
+    #
+    # A review round proposed escaping `*?[` here instead. That was written and then
+    # removed: it is dead code under the quoting, and the escaping version could not
+    # be shown to fail when reverted — which is the tell that it was guarding
+    # nothing. What guards this is the quotes, so that is what the test pins.
+    case "$_rc_last" in
+      *"\"phase\":\"$st_phase\""*) : ;;
+      *)
+        # `>>` on an unwritable path is reported by the SHELL to the caller's stderr
+        # BEFORE this command's own `2>/dev/null` applies — the same hazard the clock
+        # write already pre-checks for. Test before attempting, or a locked log turns
+        # a hook that must stay silent into a noisy one.
+        if [ ! -e "$_rc_phases" ] || [ -w "$_rc_phases" ]; then
+          printf '{"phase":"%s","at":"%s"}\n' "$st_phase" "$now" >> "$_rc_phases" 2>/dev/null || true
+        fi
+        ;;
+    esac
+  fi
   return 0
 }
 

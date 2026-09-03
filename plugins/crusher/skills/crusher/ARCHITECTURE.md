@@ -159,7 +159,7 @@ The block below is **abridged** for readability — the full JSON schema (includ
 
 ```json
 {
-  "phase": "define|execute|self-verify|gate-a|review|gate-b|handover|bot-review|preview|done",
+  "phase": "define|execute|self-verify|gate-a|review|gate-b|handover|bot-review|preview|external|release|done",
   "expected_next_action": "auto-continue|user-approval|user-push-prompt|awaiting-agent|null",
   "approved": true,
   "description": "<verbatim task input>",
@@ -187,6 +187,9 @@ The block below is **abridged** for readability — the full JSON schema (includ
   "pr_url": null
 }
 ```
+
+**The `phase` enum above is bound to `_VOCABULARY` in `lib/progress.jq`** and held by `tests/phase-enum-ratchet.test.sh`. It was missing `external` and `release` until that check existed — abridging this block means showing fewer *fields*, never truncating an enum's values.
+
 
 `.priest/crusher/` is **never committed**. Its root is added to the common-dir exclude (`$(git rev-parse --git-common-dir)/info/exclude` — that is `.git/info/exclude` in a normal checkout and the shared common dir from any linked worktree; per-clone, never to the repo's `.gitignore`) and pre-stage-cleaned before every commit.
 
@@ -250,9 +253,13 @@ flowchart LR
 
 ---
 
-## Global rules referenced from `~/.claude/CLAUDE.md`
+## Cross-cutting rules the pipeline enforces itself
 
-These rules are enforced project-wide and the pipeline depends on them:
+**These are the plugin's own rules, and each names its in-repo enforcement below.** They
+are the kind of rule a user may *also* keep in machine-global config, and that is their
+choice — but the pipeline must never depend on it. A clone on a machine with an empty
+`~/.claude` behaves identically, because every rule here is carried by a hook, a gate, or
+a phase contract that ships in this repo:
 
 - **Commit messages — no AI-attribution markers.** No `Co-Authored-By: Claude`, no `🤖 Generated with [Claude Code]`. Enforced both by the skill's Phase 5 instructions and by a global `PreToolUse` Bash hook that blocks any `git commit -m`/`gh pr create --body` containing those strings.
 - **Code review — always the skill.** Never a `code-reviewer` agent or a hand-rolled review prompt, whether the skill is invoked inline or from the spawned reviewer agent (`review_in_subagent`). Re-invoke after every fix. Mirrored by the pre-commit hook check on `gates.code_review.tool === "skill:crusher-code-review"`.
@@ -273,7 +280,8 @@ trigger: any command containing
   Co-Authored-By: Claude
   | Generated with [Claude Code]
   | 🤖 Generated
-action: exit 2 with explanation pointing at ~/.claude/CLAUDE.md
+action: exit 2, listing the banned markers and asking for a rewrite
+        (the message is self-contained — it cites no external file)
 ```
 
 ### Hook 2 — enforce gates on `git commit`
@@ -382,7 +390,7 @@ Run state is keyed by branch under `.priest/crusher/<branch>/`, and the gate + S
 | `~/.claude/skills/crusher-commit/SKILL.md` | Composed by Phase 5 |
 | `~/.claude/skills/crusher-docs/SKILL.md` | **Optional**, composed by Phase 5 step 1b when `docs_update_mode` is `always`/`ask` |
 | `~/.claude/skills/crusher-release/SKILL.md` | **Optional**, composed by Phase 9 when `release_mode` is `always`/`ask` |
-| `~/.claude/CLAUDE.md` | Global rules: commit-message ban, code-review-skill rule, non-yielding, DoD |
+| `~/.claude/CLAUDE.md` | A user's own machine-global instructions. **The pipeline reads nothing from it and must never depend on it** — every rule it needs ships in this repo (see "Cross-cutting rules the pipeline enforces itself"). Listed here only so its absence is not mistaken for a missing install. |
 | `~/.claude/settings.json` | Where the hooks are wired on the `install.sh`/manual fallback (marketplace installs use `hooks/hooks.json`): gate enforcement, AI-attribution ban, anti-stall, checkout-drift. The `git push` deny / `gh pr create` ask permissions are **opt-in, not shipped** (see "Recommended permissions"). |
 | `<project>/.priest/crusher/<branch>/STATE.json` | Per-run state machine (resumable) |
 | `<project>/.priest/crusher/<branch>/PLAN.md` | Per-run plan + Approach + AC + Effort + Critique |

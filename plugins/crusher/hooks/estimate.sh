@@ -72,10 +72,13 @@
 #      light run's duration estimate is proportionally tighter than its token
 #      estimate. Recorded because it is arbitrary, not because it is principled —
 #      the first measured light run should settle both.
-#   3. The measured output figures EXCLUDE sub-agent (Task/Agent) tokens, which
-#      do not appear in the transcript token-usage.sh reads. So this predicts
-#      MAIN-LOOP output tokens only — Gate A/B verifier and critique-agent cost
-#      is real but unmeasured, and therefore uncalibrated.
+#   3. The measured output figures now INCLUDE sub-agent (Task/Agent) tokens:
+#      token-usage.sh reads <session>/subagents/agent-*.jsonl alongside the
+#      session transcript, so Gate A/B verifier and critique-agent cost is
+#      measured rather than invisible. NOTE the calibration consequence — the
+#      constants below were fitted on MAIN-LOOP-ONLY actuals, so they under-
+#      predict against a subagent-inclusive measurement until refitted. A row's
+#      `counting_rule` says which rule produced it; absent means main-loop only.
 #
 # The acs/files coefficients are deliberately SMALL relative to the base. The
 # sample gives no support for a strong count coefficient: run 2 has 19 ACs

@@ -128,12 +128,15 @@ This field is mandatory on every state write after `approved: true`, and mechani
 
 | Field | Notes |
 |---|---|
-| `phase` | `define` → `execute` → `self-verify` → `gate-a` → `review` → `gate-b` → `handover` → (`bot-review` / `preview` / `external` / `release`) → `done`. Written explicitly on entry to each phase; it is the resume anchor. |
+| `phase` | <!-- phase-vocabulary:begin --> `define` → `execute` → `self-verify` → `gate-a` → `review` → `gate-b` → `handover` → (`bot-review` / `preview` / `external` / `release`) → `done`. <!-- phase-vocabulary:end --> Written explicitly on entry to each phase; it is the resume anchor. |
 | `approved` | `false` until the Phase-1 gate clears. |
 | `title` | Cosmetic run label. **Never** branch on it — the plugin's own rule is that the label never changes control flow. |
 | `effort.tier` | `light` \| `standard` \| `heavy`. Sets loop budgets. |
 | `iteration.fix`, `iteration.review` | Loop counters. The budget gate keys on `max(fix, review)`. |
 | `base` | Base commit; the staleness check reads it. |
+
+**The `phase` chain above is bound to `_VOCABULARY` in `lib/progress.jq`**, the one authority for this vocabulary, by `tests/phase-enum-ratchet.test.sh`. Two rules the delimiters impose: exactly **one** marker pair per file (so this convention cannot be demonstrated inside a file that uses it — a second pair is refused, because it is what silently corrupted the region before the refusal existed), and only declaration tokens between them (a backticked aside inside the region reads as a phase not in the vocabulary). Reword freely inside the markers; if you rewrite the declaration across a wider span, move the end marker.
+
 
 ### Identity
 
