@@ -23,6 +23,7 @@ skills/priest/SKILL.md        the /priest protocol
 skills/lurker/SKILL.md        stage 1 — read-only context gathering
 skills/ripper/SKILL.md        stage 2 — decomposition, always a human gate
 skills/gleaner/SKILL.md       stage 3 — the issue report over a finished run
+skills/settings/SKILL.md      view and edit settings through priest-config / priest-policy
 lib/classify.jq               the stop → route policy      ┐
 lib/observations.jq           the abnormality clauses      │ the plugin-shaped
 lib/progress.jq               the phase ladder             │ half. These are

@@ -84,7 +84,8 @@ than as a persistent setting. Measured on Claude Code 2.1.258.
 
 **Settings need no setting up.** Every knob resolves a working default with nothing
 configured; `priest-config show` lists them all and says where each value came from,
-and `docs/SETTINGS.md` is the reference. The two telemetry credentials are the
+and `docs/SETTINGS.md` is the reference. `/settings` walks the same two commands
+(`priest-config`, `priest-policy`) with pickers, and writes nothing itself. The two telemetry credentials are the
 deliberate exception — no default endpoint, no bundled token. Precedence is
 `$PRIEST_<KEY>` → `<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in.
 
