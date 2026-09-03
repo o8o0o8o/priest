@@ -87,6 +87,16 @@ each stage artifact inline instead of in one line.
 | the workflow rule | Phase 1, per child | one line marking where you stop writing and the workflow starts |
 | `stopped at <surface>` | each yield point | the classifier's `surface`, and the route taken — `answer`, `escalate` or `park` |
 | the progress row | when a run resumes after a long pass, or on request | whatever `priest-progress --line` printed |
+| `note` | a command failed in a way the protocol says to carry on from | the command's own error output, forwarded verbatim — never summarised |
+
+**`note` is the event that keeps the list closed and honest.** The protocol has
+instructions to surface a failure and continue — a failed debug write is the one
+that says so outright, since a run that changed course because its *debugging*
+broke would be a worse run to investigate than one with a gap in its store. A
+vocabulary with no room for that would leave you two bad options: break the
+contract, or swallow the error. Swallowing it is worse, so the event exists. It
+is for a failure the protocol has already decided is non-fatal, and never a
+substitute for an escalation.
 
 **Every event line is prefixed `priest ·`**, and nothing else you write is. The
 prefix is not decoration: a dispatched transcript has two authors in it, and it

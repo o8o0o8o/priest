@@ -100,6 +100,18 @@ grep -qi 'consent form' "$TMP/contract.flat" \
   && ok "the contract states WHY a suppressible gate is disqualifying" \
   || bad "the argument for the floor is gone, leaving it a list someone may prune"
 
+# --- the vocabulary has room for a non-fatal failure -----------------------
+# The protocol tells priest to print a failed debug write's error and carry on.
+# A closed vocabulary with no event for that forces either a broken contract or
+# a swallowed error, and swallowing is the worse of the two.
+grep -qi 'note' "$TMP/contract.flat" \
+  && ok "the vocabulary carries an event for a non-fatal failure" \
+  || bad "no event covers 'print the error and carry on' — the contract forces a swallow"
+
+grep -qi 'never a substitute for an escalation' "$TMP/contract.flat" \
+  && ok "the note event is bounded away from escalation" \
+  || bad "nothing stops a note being used where an escalation is required"
+
 # --- the prefix that makes the workflow rule a real boundary ---------------
 # Phase 1 tells the reader "everything until the next `priest ·` line is the
 # workflow". That is only a boundary if the marker is defined somewhere, and the
