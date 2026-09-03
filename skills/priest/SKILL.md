@@ -80,8 +80,9 @@ each stage artifact inline instead of in one line.
 
 | Event | When | What the line carries |
 |---|---|---|
+| `prior dispatches` | Phase 0a, when the resumable set is non-empty | how many records, the command that lists them, and how many hold a run **paused at a gate** |
 | `dispatch` | Phase 0a, once | the dispatch id, the task title **verbatim**, the clone, and which stages are on |
-| `summoning <stage>` | before each stage runs | the stage name, and what it was handed |
+| `summoning <stage>` | before each stage runs | the stage name, what it was handed, and that **no further line will appear until the outcome** |
 | `<stage> ok` / `<stage> invalid` / `<stage> failed` | after each stage | the outcome as `priest-dispatch --record` recorded it, and the artifact path |
 | `handing over` | Phase 1, per child | which child of how many, and its title |
 | the workflow rule | Phase 1, per child | one line marking where you stop writing and the workflow starts |
@@ -97,6 +98,21 @@ expanding would have duplicated. A central table could not have said that.
 `verbose` needs no per-site clause because it is the uniform case: the contract
 is off and you narrate freely, everywhere, which is why it is the debugging value
 rather than a third amount of detail.
+
+**A stage's silence is expected, and `summoning` is what makes it so.** A stage
+in a subagent emits nothing into this transcript — measured at **4m20s** for one
+`lurker` run — and the vocabulary deliberately has no heartbeat event for it. A
+row per poll is the same defect the progress row is bounded away from: it scrolls
+the gate off the screen. So the `summoning` line says outright that it is the
+last line until the outcome, which converts unexplained silence into expected
+silence at no cost in lines.
+
+**Be honest about what that does not buy.** It does not let a reader tell a
+working stage from a hung one, and neither can you: a subagent reports nothing
+until it returns, and `priest-progress` cannot help because it reads *run* state
+and no run exists until Phase 1. Promising a liveness signal priest cannot
+observe would be worse than the silence. If a stage has plainly overrun, the
+answer is the user asking and you saying you cannot tell — not an invented line.
 
 **`note` is the event that keeps the list closed and honest.** The protocol has
 instructions to surface a failure and continue — a failed debug write is the one
@@ -367,6 +383,11 @@ there is no third shape to resolve.
 question — and it may not be skipped either.** A non-empty resumable set costs one
 line: how many there are, the command that prints them, and **which of them have a
 run paused at a gate**. Reported, never asked.
+
+**Emit that as the `prior dispatches` event**, before the `dispatch` line, and
+carry all three counts — a set reported without the paused-at-a-gate count is the
+half that matters left out, since that is the population reaching a human here or
+nowhere. At `normal`, name each resumable dispatch and the phase it stopped at.
 
 **That line is the offer's replacement, not a courtesy, and the reason is
 specific.** The tempting argument is that nothing is lost because a dispatch only
@@ -819,9 +840,18 @@ big, so its first job is to decide whether this one needs splitting at all.
    that a small one is exempt from — a wrong size reading is exactly as
    unrecoverable downstream as a wrong split, and for the same reason: nothing
    after this point is still holding the original ask.
-5. **Ask two questions, not one, and ask them with `AskUserQuestion`.** Approving
-   the split is one; **which order to
-   run the children in** is the other, and it is the user's. The evidence above is
+5. **Ask with `AskUserQuestion`. Approval always; the order only when there is an
+   order to choose.** Approving the split is the first question; **which order to
+   run the children in** is the second, and it is the user's — but a
+   **pass-through has one task in one wave and therefore exactly one
+   permutation**, so asking it there manufactures a choice that does not exist.
+   Ask the order question when `tasks[]` holds more than one task, and on a
+   pass-through ask approval alone. This is an exception to the *question*, never
+   to the gate: a pass-through still goes to the human, still shows everything
+   below, and is still recorded with `--order t1`. Ripper now runs on every
+   dispatched task, so the pass-through is the common case rather than the rare
+   one, and a vacuous second question every time is how a real ordering choice
+   later gets clicked through without being read. The evidence above is
    prose — it has to be, it is a table and a verbatim block — but the two decisions
    are a picker, for the reason Phase 0b gives: an answer the user selects cannot be
    misread, and an answer they type can. The order question's first option is the

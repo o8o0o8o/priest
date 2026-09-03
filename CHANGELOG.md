@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.4] — 2026-09-03
+
+### Fixed
+
+Three gaps in the transcript contract, all found by **running a dispatched `/priest` end to end** rather than by reading it. Each had passed every test in `tests/transcript.test.sh`, because the suite checked that declared events were instructed and never that the vocabulary was *complete*.
+
+- **A stage in a subagent went silent for 4m20s with nothing saying that was expected.** The `summoning` event fires before the spawn and the outcome event after it, so a long stage leaves a gap the reader cannot interpret. The fix is **not** a heartbeat event — a row per poll is the same defect the progress row is already bounded away from, scrolling the gate off the screen. Instead `summoning` now states outright that no further line appears until the outcome, which converts unexplained silence into expected silence at no cost in lines.
+
+  **And the contract now admits what that does not buy:** it does not let a reader tell a working stage from a hung one, and neither can priest — a subagent reports nothing until it returns, and `priest-progress` cannot fill the gap because it reads *run* state and no run exists until Phase 1. Promising a liveness signal priest cannot observe would be worse than the silence, so the honest answer to "is it stuck" is that priest cannot tell.
+
+- **Phase 0a mandates reporting the resumable dispatch set, and the closed vocabulary had no line for it.** On the observed run that was 20 records, 4 attachable, 0 paused at a gate — reported by folding it into the `dispatch` line, which the contract does not sanction. Either it is an event or the vocabulary is not closed, so it is now the `prior dispatches` event, emitted before `dispatch` and carrying all three counts. The paused-at-a-gate count is not optional: that is the population which reaches a human here or nowhere, since most classifier surfaces are not escalations and `priest-pending` reports only escalations.
+
+- **The split gate asked a vacuous ordering question on a pass-through.** One task in one wave has exactly one permutation, so the second question offered a choice that did not exist — and since ripper now runs on *every* dispatched task, the pass-through is the common case rather than the rare one. A vacuous question asked every run is how a real ordering choice later gets clicked through without being read. The order question is now asked only when `tasks[]` holds more than one task; the exception is scoped to the **question** and never to the gate, which still surfaces everything and is still recorded with `--order`.
+
+- **The ratchet now counts the table, so an incomplete vocabulary fails.** Adding an event requires a declaration, a call site and a level clause, and the counts are compared in both directions. Verified against the previous revision: **8 failures**, including the row-count mismatch and the three unwired halves of the new event.
+
 ## [0.43.3] — 2026-09-03
 
 ### Changed

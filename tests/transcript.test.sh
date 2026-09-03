@@ -112,6 +112,34 @@ grep -qi 'never a substitute for an escalation' "$TMP/contract.flat" \
   && ok "the note event is bounded away from escalation" \
   || bad "nothing stops a note being used where an escalation is required"
 
+# --- a stage's silence is declared, not merely tolerated -------------------
+# Measured: one lurker run went 4m20s between `summoning` and its outcome with
+# nothing in between. The fix is NOT a heartbeat event — a row per poll is the
+# defect the progress row is already bounded away from — so `summoning` must say
+# it is the last line until the outcome, and the contract must admit that this
+# does not distinguish a working stage from a hung one.
+grep -qi 'no further line will appear until the outcome' "$TMP/contract.flat" \
+  && ok "the summoning event declares the silence that follows it" \
+  || bad "a long stage leaves unexplained silence — the reader cannot tell it is expected"
+
+grep -qi 'does not let a reader tell a working stage from a hung one' "$TMP/contract.flat" \
+  && ok "the contract is honest that silence carries no liveness signal" \
+  || bad "the limitation is unstated, which invites inventing a liveness line priest cannot observe"
+
+# --- the split gate does not manufacture an ordering choice ---------------
+# Ripper runs on every dispatched task, so a pass-through is the common case. One
+# task in one wave has exactly one permutation; asking anyway trains the user to
+# click through the question that will one day carry a real choice.
+awk '/^### ripper/{f=1} /^### gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
+  | grep -qi 'exactly one' \
+  && ok "the order question is skipped when there is no order to choose" \
+  || bad "a pass-through still asks a vacuous order question"
+
+awk '/^### ripper/{f=1} /^### gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
+  | grep -qi 'exception to the \*question\*, never' \
+  && ok "the exception is scoped to the question, not the gate" \
+  || bad "nothing stops the pass-through exception being read as skipping the gate"
+
 # --- the prefix that makes the workflow rule a real boundary ---------------
 # Phase 1 tells the reader "everything until the next `priest ·` line is the
 # workflow". That is only a boundary if the marker is defined somewhere, and the
@@ -221,7 +249,8 @@ grep -qi 'cannot ask the user' "$TMP/stages.flat" \
 # `normal` is checked: `verbose` is the uniform case (contract off, narrate
 # freely) and is stated once in the contract, so a per-site clause for it would
 # be eight copies of one sentence — the drift this file argues against elsewhere.
-EVENT_SITES='dispatch|Emit the `dispatch` event once, here|the four pre-flight readings print with it
+EVENT_SITES='prior dispatches|Emit that as the `prior dispatches` event|name each resumable dispatch and the phase
+dispatch|Emit the `dispatch` event once, here|the four pre-flight readings print with it
 summoning <stage>|summoning lurker|source list and its
 <stage> ok|recorded outcome|per-category counts, read
 handing over|handing over|names the bundle path and how many
