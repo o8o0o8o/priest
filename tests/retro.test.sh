@@ -452,7 +452,11 @@ untitled_mismatch="$(jq -r --slurpfile s "$SCHEMA" '
 # that — which is the same fail-green shape this whole block exists to pin.
 # =============================================================================
 T_NORM="$(mktemp -d)"
-NORM_REPO="$(cd -P "$HERE/.." && pwd)"
+# The CLONE, not this checkout — see the REPO_KEY note below. The commands under
+# test resolve --repo to the clone, so expecting the worktree fails from one.
+NORM_REPO="$( (cd -P "$REPO" 2>/dev/null && c="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+               && [ -n "$c" ] && cd "$c/.." && pwd) || printf '' )"
+[ -n "$NORM_REPO" ] || NORM_REPO="$(cd -P "$HERE/.." && pwd)"
 NORM_RUN="feat/repo-key-normalisation"
 
 cat > "$T_NORM/state.json" <<'JSON'

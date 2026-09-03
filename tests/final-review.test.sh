@@ -171,6 +171,23 @@ fi
 # ==========================================================================
 FR="$REPO/bin/priest-final-review"
 
+# THE REPO KEY IS THE CLONE, NOT THE CHECKOUT THIS FILE LIVES IN.
+#
+# `--repo` is half of the run identity (repo, run), and the commands under test
+# deliberately resolve it to the clone via `--git-common-dir` — every crusher run
+# works in its own linked worktree, so resolving to the worktree would make one
+# clone look like a dozen repositories. `$REPO` above is the checkout this test
+# lives in, which IS the clone only when the suite runs from the main working
+# tree. Keying a fixture row or an expectation on it therefore passed there and
+# failed from a worktree, and the failure read as the commands being broken
+# rather than as this file assuming.
+#
+# Resolved with git rather than with priest's own resolver, so the expectation is
+# independent of the code it checks. Falls back to $REPO outside a repo.
+REPO_KEY="$( (cd -P "$REPO" 2>/dev/null && c="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+              && [ -n "$c" ] && cd "$c/.." && pwd) || printf '' )"
+[ -n "$REPO_KEY" ] || REPO_KEY="$REPO"
+
 # The step must live INSIDE 2h. Written as a Phase-3 step it becomes "do it at the
 # end", which is how telemetry became never — the reason Phase 3 had to be made to
 # offer `priest-send` at all.
@@ -215,7 +232,7 @@ if [ -f "$FR" ]; then
     # An out-of-vocabulary verdict is REFUSED and nothing is written. A store that
     # accepts an unreadable value has moved the failure from one write to every
     # future read — which is precisely the free-text flag this replaces.
-    if "$FR" --repo "$REPO" --run fix/vocab --verdict maybe-ish >/dev/null 2>&1; then
+    if "$FR" --repo "$REPO_KEY" --run fix/vocab --verdict maybe-ish >/dev/null 2>&1; then
       bad "an out-of-vocabulary verdict was accepted"
     else
       ok "an out-of-vocabulary verdict is refused"
@@ -223,21 +240,21 @@ if [ -f "$FR" ]; then
       else bad "the refused verdict still wrote a row"; fi
     fi
 
-    "$FR" --repo "$REPO" --run fix/one --verdict shortfall --note n >/dev/null 2>&1
-    if [ "$("$FR" --repo "$REPO" --run fix/one --show --json 2>/dev/null | jq -r '.verdict')" = "shortfall" ]; then
+    "$FR" --repo "$REPO_KEY" --run fix/one --verdict shortfall --note n >/dev/null 2>&1
+    if [ "$("$FR" --repo "$REPO_KEY" --run fix/one --show --json 2>/dev/null | jq -r '.verdict')" = "shortfall" ]; then
       ok "a recorded verdict reads back"
     else bad "a recorded verdict did not read back"; fi
 
     # One row per run: the review runs once per run, so a second verdict is either
     # a re-review or a mistake and the two must not be indistinguishable.
-    if "$FR" --repo "$REPO" --run fix/one --verdict delivers >/dev/null 2>&1; then
+    if "$FR" --repo "$REPO_KEY" --run fix/one --verdict delivers >/dev/null 2>&1; then
       bad "a second verdict for one run was accepted without --replace"
     else ok "a second verdict needs --replace, so a re-review is explicit"; fi
 
     # --replace supersedes by APPENDING, and the reader takes the last. `first`
     # would ship a retracted verdict; double-counting would inflate the n.
-    "$FR" --repo "$REPO" --run fix/one --verdict delivers --replace >/dev/null 2>&1
-    if [ "$("$FR" --repo "$REPO" --run fix/one --show --json 2>/dev/null | jq -r '.verdict')" = "delivers" ]; then
+    "$FR" --repo "$REPO_KEY" --run fix/one --verdict delivers --replace >/dev/null 2>&1
+    if [ "$("$FR" --repo "$REPO_KEY" --run fix/one --show --json 2>/dev/null | jq -r '.verdict')" = "delivers" ]; then
       ok "--replace supersedes: the newest row wins"
     else bad "--replace did not supersede"; fi
     if [ "$("$FR" --tally --json 2>/dev/null | jq -r '.n')" = "1" ]; then
@@ -252,25 +269,25 @@ if [ -f "$FR" ]; then
     # A row recorded WITHOUT the flag carries an explicit null, not a missing key
     # and not "". "" is truthy in jq and would win a `//` downstream, suppressing
     # the fallback that had the real answer — the same reading the note field gets.
-    "$FR" --repo "$REPO" --run fix/nomodel --verdict delivers >/dev/null 2>&1
-    RM="$("$FR" --repo "$REPO" --run fix/nomodel --show --json 2>/dev/null | jq -r '.reviewer_model')"
+    "$FR" --repo "$REPO_KEY" --run fix/nomodel --verdict delivers >/dev/null 2>&1
+    RM="$("$FR" --repo "$REPO_KEY" --run fix/nomodel --show --json 2>/dev/null | jq -r '.reviewer_model')"
     if [ "$RM" = "null" ]; then ok "a verdict recorded with no reviewer carries an explicit null"
     else bad "reviewer_model was $RM, not null, when no model was passed"; fi
 
-    "$FR" --repo "$REPO" --run fix/model --verdict shortfall --reviewer-model m-1 >/dev/null 2>&1
-    if [ "$("$FR" --repo "$REPO" --run fix/model --show --json 2>/dev/null | jq -r '.reviewer_model')" = "m-1" ]; then
+    "$FR" --repo "$REPO_KEY" --run fix/model --verdict shortfall --reviewer-model m-1 >/dev/null 2>&1
+    if [ "$("$FR" --repo "$REPO_KEY" --run fix/model --show --json 2>/dev/null | jq -r '.reviewer_model')" = "m-1" ]; then
       ok "a recorded reviewer model reads back"
     else bad "the reviewer model did not read back"; fi
 
     # The null is announced at WRITE time, where the operator who could still fix
     # it is standing. Only at read time is the same shortfall reported to whoever
     # is left. This is the line bin/priest-decide prints for a judge row.
-    OUTW="$("$FR" --repo "$REPO" --run fix/warn --verdict delivers 2>&1)"
+    OUTW="$("$FR" --repo "$REPO_KEY" --run fix/warn --verdict delivers 2>&1)"
     hasre 'unauditable|no reviewer model' "$OUTW" \
           "recording without a reviewer model says so at the moment of the write"
 
     # --show must not present an unaudited row as if it were checked.
-    OUTS="$("$FR" --repo "$REPO" --run fix/nomodel --show 2>&1)"
+    OUTS="$("$FR" --repo "$REPO_KEY" --run fix/nomodel --show 2>&1)"
     has 'unaudited' "$OUTS" "--show marks a row with no reviewer as unaudited"
 
     # THE LOAD-BEARING ONE. An unaudited verdict is still a verdict: it counts
@@ -289,7 +306,7 @@ if [ -f "$FR" ]; then
     # unaudited rather than erroring or counting as recorded — it was no more
     # checkable than a row recorded without one.
     export PRIEST_FINAL_REVIEW_LOG="$T3/legacy.jsonl"
-    printf '%s\n' '{"schema":1,"at":"2026-01-01T00:00:00Z","repo":"'"$REPO"'","run":"fix/old","verdict":"delivers"}' \
+    printf '%s\n' '{"schema":1,"at":"2026-01-01T00:00:00Z","repo":"'"$REPO_KEY"'","run":"fix/old","verdict":"delivers"}' \
       > "$PRIEST_FINAL_REVIEW_LOG"
     JL="$("$FR" --tally --json 2>/dev/null)"
     if [ "$(jq -r '.unaudited' <<<"$JL")" = "1" ] && [ "$(jq -r '.n' <<<"$JL")" = "1" ]; then
@@ -302,7 +319,7 @@ if [ -f "$FR" ]; then
     # TRUE in jq, so the obvious null-test counts it as audited. The reader must
     # not depend on the writer having blanked it.
     export PRIEST_FINAL_REVIEW_LOG="$T3/empty-model.jsonl"
-    printf '%s\n' '{"schema":1,"at":"2026-01-01T00:00:00Z","repo":"'"$REPO"'","run":"fix/e","verdict":"delivers","reviewer_model":""}' \
+    printf '%s\n' '{"schema":1,"at":"2026-01-01T00:00:00Z","repo":"'"$REPO_KEY"'","run":"fix/e","verdict":"delivers","reviewer_model":""}' \
       > "$PRIEST_FINAL_REVIEW_LOG"
     JE="$("$FR" --tally --json 2>/dev/null)"
     if [ "$(jq -r '.unaudited' <<<"$JE")" = "1" ] && [ "$(jq -r '.reviewer_recorded' <<<"$JE")" = "0" ]; then
@@ -313,11 +330,11 @@ if [ -f "$FR" ]; then
     # readers disagreeing about one row is worse than either answer alone: a
     # bare `//` does not fire on "", so this printed a blank reviewer while
     # --tally counted the row unaudited.
-    OUTE="$("$FR" --repo "$REPO" --run fix/e --show 2>&1)"
+    OUTE="$("$FR" --repo "$REPO_KEY" --run fix/e --show 2>&1)"
     has 'unaudited' "$OUTE" "--show agrees with --tally that an empty reviewer is unaudited"
 
     # And the flag itself refuses the empty value that would create such a row.
-    if "$FR" --repo "$REPO" --run fix/empty --verdict delivers --reviewer-model "" >/dev/null 2>&1; then
+    if "$FR" --repo "$REPO_KEY" --run fix/empty --verdict delivers --reviewer-model "" >/dev/null 2>&1; then
       bad "--reviewer-model accepted an empty model id"
     else ok "--reviewer-model refuses an empty model id"; fi
 
@@ -351,9 +368,9 @@ if [ -f "$FR" ]; then
     # Five verdicts, one shortfall: the rate becomes reportable, and `unsure` is
     # folded into neither side.
     export PRIEST_FINAL_REVIEW_LOG="$T3/five.jsonl"
-    for i in 1 2 3; do "$FR" --repo "$REPO" --run "fix/d$i" --verdict delivers >/dev/null 2>&1; done
-    "$FR" --repo "$REPO" --run fix/s1 --verdict shortfall >/dev/null 2>&1
-    "$FR" --repo "$REPO" --run fix/u1 --verdict unsure    >/dev/null 2>&1
+    for i in 1 2 3; do "$FR" --repo "$REPO_KEY" --run "fix/d$i" --verdict delivers >/dev/null 2>&1; done
+    "$FR" --repo "$REPO_KEY" --run fix/s1 --verdict shortfall >/dev/null 2>&1
+    "$FR" --repo "$REPO_KEY" --run fix/u1 --verdict unsure    >/dev/null 2>&1
     J5="$("$FR" --tally --json 2>/dev/null)"
     if [ "$(jq -r '.n' <<<"$J5")" = "5" ] && [ "$(jq -r '.shortfall' <<<"$J5")" = "1" ] \
        && [ "$(jq -r '.unsure' <<<"$J5")" = "1" ] && [ "$(jq -r '.rate_reported' <<<"$J5")" = "true" ]; then
@@ -388,6 +405,64 @@ if [ -f "$SEND" ]; then
 else
   bad "bin/priest-send missing"
 fi
+
+# ── the repo key is the CLONE, written from inside a worktree ────────────────
+# THE DEFECT THIS PINS, because it is invisible from the main working tree.
+#
+# `--repo` is half of the run identity, and the read paths resolve it to the clone
+# via --git-common-dir. The WRITE path used `cd && pwd`, which yields an absolute
+# PATH — the clone only when you are standing in the main working tree. Every
+# crusher run works in its own linked worktree, so a verdict recorded inside a run
+# was stored under the worktree key while --show and --tally looked under the
+# clone key. The row was there and the reader said "no verdict recorded", which is
+# indistinguishable from the review never having happened.
+#
+# It could not be caught from the main tree, where the two resolutions coincide —
+# which is why every assertion above passed while four rows in the real store sat
+# keyed to `.claude/worktrees/...` paths and unreadable. So this case does the one
+# thing the others cannot: it writes from inside a linked worktree.
+#
+# Self-contained in a throwaway repo. It must never make a worktree of the repo
+# under test — a test that mutates its own checkout's worktree list is a test that
+# can strand a developer's tree.
+WT_TMP="$(mktemp -d)"
+(
+  cd "$WT_TMP" || exit 1
+  git init -q clone && cd clone || exit 1
+  git config user.email t@t && git config user.name t
+  git commit -q --allow-empty -m init
+  git worktree add -q -b wt-branch ../wt >/dev/null 2>&1
+) >/dev/null 2>&1
+
+if [ -d "$WT_TMP/wt" ] && [ -d "$WT_TMP/clone" ]; then
+  WT_CLONE="$(cd -P "$WT_TMP/clone" && pwd)"
+  export PRIEST_FINAL_REVIEW_LOG="$WT_TMP/wt.jsonl"
+
+  # Written from INSIDE the worktree, spelled `.` — the shape a run uses.
+  ( cd "$WT_TMP/wt" && "$FR" --repo . --run fix/wt --verdict delivers --note n ) >/dev/null 2>&1
+  wt_key="$(jq -r 'select(.run=="fix/wt") | .repo' "$PRIEST_FINAL_REVIEW_LOG" 2>/dev/null | tail -1)"
+
+  if [ "$wt_key" = "$WT_CLONE" ]; then
+    ok "a verdict written from inside a worktree is keyed to the CLONE"
+  else
+    bad "worktree write keyed to '$wt_key', want the clone '$WT_CLONE' — the write path is not normalising"
+  fi
+
+  # And both spellings read it back: the worktree's own path, and the clone's.
+  for wt_spelling in "$WT_TMP/wt" "$WT_CLONE"; do
+    wt_out="$(cd "$WT_TMP/wt" && "$FR" --repo "$wt_spelling" --run fix/wt --show 2>&1)"
+    case "$wt_out" in
+      *delivers*) ok "  and reads back with --repo '$(basename "$wt_spelling")'" ;;
+      *)          bad "  --show could not find it with --repo '$wt_spelling': $wt_out" ;;
+    esac
+  done
+
+  unset PRIEST_FINAL_REVIEW_LOG
+  ( cd "$WT_TMP/clone" && git worktree remove --force ../wt ) >/dev/null 2>&1
+else
+  bad "fixture: could not build a clone + linked worktree in $WT_TMP"
+fi
+rm -rf "$WT_TMP"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

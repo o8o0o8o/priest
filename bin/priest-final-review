@@ -398,7 +398,18 @@ if [ -z "$TARGET_REPO" ] && [ -n "$STATE" ]; then
   TARGET_REPO="$(resolve_repo_from "$(dirname "$STATE")")"
 fi
 [ -n "$TARGET_REPO" ] || priest_die "--repo <clone> is required — run identity is (repo, run), and a branch name is not unique across clones"
-TARGET_REPO="$(cd "$TARGET_REPO" 2>/dev/null && pwd)" || priest_die "--repo is not a directory: $TARGET_REPO"
+# THE SAME RESOLVER THE READ PATHS USE, and it has to be this one rather than a
+# `cd && pwd`. That older form resolved to an absolute PATH, which is the CLONE
+# only when you are standing in the main working tree — from a linked worktree it
+# is the worktree. So a verdict recorded inside a run (every run lives in its own
+# worktree) was stored under the worktree key while --show and --tally looked
+# under the clone key, and the reader answered "no verdict recorded" over a row
+# that was sitting right there. The comment above normalise_repo already described
+# the write path as resolving to a clone root; it did not, and that is the half the
+# read-side fix left behind.
+_repo_arg="$TARGET_REPO"
+TARGET_REPO="$(normalise_repo "$_repo_arg")" \
+  || priest_die "--repo cannot be resolved to a directory: $_repo_arg"
 
 existing="$(row_for "$TARGET_REPO" "$RUN")"
 if [ -n "$existing" ] && [ "$REPLACE" -eq 0 ]; then
