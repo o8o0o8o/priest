@@ -89,6 +89,15 @@ each stage artifact inline instead of in one line.
 | the progress row | when a run resumes after a long pass, or on request | whatever `priest-progress --line` printed |
 | `note` | a command failed in a way the protocol says to carry on from | the command's own error output, forwarded verbatim — never summarised |
 
+**`normal` is wired at each site; `verbose` is not, and deliberately.** Each
+emission instruction below carries its own `At \`normal\`, …` clause, because what
+one more level of detail *means* is different at every site — and twice it means
+**nothing extra**, since the ripper gate and the 2d payload already print what
+expanding would have duplicated. A central table could not have said that.
+`verbose` needs no per-site clause because it is the uniform case: the contract
+is off and you narrate freely, everywhere, which is why it is the debugging value
+rather than a third amount of detail.
+
 **`note` is the event that keeps the list closed and honest.** The protocol has
 instructions to surface a failure and continue — a failed debug write is the one
 that says so outright, since a run that changed course because its *debugging*
@@ -408,6 +417,9 @@ the run and the only place the human is told what was understood from their ask,
 so the title is copied rather than tidied: a task restated in the dispatcher's
 own words hides the one mistake this line exists to expose.
 
+At `normal`, the four pre-flight readings print with it rather than only their
+exit status.
+
 Then record each step as you reach it — `--phase`, `--run` and `--worktree` once
 Phase 1 has created the branch, and `--stage <name>=<status>[:<path>]` as each
 stage finishes:
@@ -460,7 +472,10 @@ One copy of each fact: a pruned worktree shows as `MISSING ON DISK` rather than
 as a stale duplicate here.
 
 **A failed debug write never stops or alters the run.** Emit the command's error
-as a `note` — verbatim, not summarised — and carry on. A run that changed course because its debugging failed would
+as a `note` — verbatim, not summarised — and carry on. At `normal`, name the
+failing command alongside it. The error text stays verbatim at **every** level,
+including `quiet`: a level that abbreviated an error would be a level that hid a
+failure, which is the one thing no presentation setting may do. A run that changed course because its debugging failed would
 be a worse run to investigate than one with a gap in its store.
 
 The capture points are named where they occur, each as a one-line *Debug store:*
@@ -699,6 +714,10 @@ reader can tell whose voice they are in.
 step 4.** Those two lines are this stage's entire appearance in the main thread
 — see *The transcript contract*.
 
+At `normal`, the outcome line expands into the bundle's source list and its
+`found` and `inferred` counts — read out of the validated bundle, never out of
+the subagent's report.
+
 **Step 1: Priest routes sources based on task.**
 
 Priest inspects the task and routes it to relevant sources — repos, boards, and docs.
@@ -759,6 +778,11 @@ built for.
 **Emit `summoning ripper` before the spawn, and the recorded outcome after step
 6.** The split itself is not an event: it goes to the human as the gate at step
 4, which is floor output and shown at every verbosity level.
+
+At `normal`, the outcome line expands into the size verdict and the reason it
+rests on — and **not** into the task table. The gate at step 4 already prints
+that verbatim at every level, so expanding it here would put two copies of the
+split in front of the human, and the gate's copy is the one they answer.
 
 Ripper runs on **every** dispatched task now, not only on ones already judged too
 big, so its first job is to decide whether this one needs splitting at all.
@@ -850,6 +874,9 @@ of every agreement rate priest publishes (**R49**).
 **Emit `summoning gleaner` before the spawn, and the recorded outcome after step
 3.** The report itself is floor output, not an event.
 
+At `normal`, the outcome line expands into the report's per-category counts, read
+out of the validated report.
+
 Stage 3, and the only one that runs **after** the work rather than before it. Its
 deterministic half is `bin/priest-report`, which extracts every issue and insight
 one run recorded as **one row per item** — the thing the run envelope could not
@@ -903,6 +930,12 @@ title — then the **workflow rule**: one line saying that everything below it
 until the next `priest ·` line is the workflow's own output, not yours. A reader
 who cannot tell whose voice they are in cannot tell a gate you are standing at
 from a question the run is asking, and those have different answers.
+
+At `normal`, the `handing over` line also names the bundle path and how many
+acceptance criteria travelled with the child. The handover **text** is not
+printed at any level: the debug store captures it verbatim when `debug` is on,
+and a transcript copy of what the workflow is about to restate is the kind of
+duplication this contract exists to remove.
 
 *Debug store:* write the handover text exactly as you pass it to the workflow
 with `priest-dispatch --debug-write <id> --repo <clone> --name handover`, and once the run has a
@@ -1013,6 +1046,11 @@ not a licence to override it silently.
 evidence stays out of it: on `escalate` the evidence belongs in the 2d payload,
 and nowhere else. Emitting it *before* the payload is what keeps 2d's rule
 intact, since the ask must still be the last thing on screen.
+
+At `normal`, the classifier's `reason` and `evidence` print with it on `answer`,
+`park` and `policy` — and **never on `escalate`**, where 2d's payload already
+carries them. Printing both would put the fuller copy above the ask and leave
+the human comparing two accounts of one stop.
 
 **On a landing surface — `merge-gate` or `push-prompt` — run 2h first.** The final
 review is an input to how you answer them, not something that happens afterwards.
@@ -1507,6 +1545,10 @@ reading with a narration, which is the one thing the contract forbids.
 Do not emit it every time round the loop. A row per iteration is a progress
 display that scrolls the gate off the screen, which is the failure this contract
 exists to prevent.
+
+At `normal`, print `priest-progress`'s **block** form instead of `--line` — the
+same command, its other mode, so this level costs nothing to implement and
+carries the ladder and the withheld-bar reason in full.
 
 ### 2h. The final review — before the work becomes shared
 

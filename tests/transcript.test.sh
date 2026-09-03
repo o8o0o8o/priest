@@ -217,18 +217,23 @@ grep -qi 'cannot ask the user' "$TMP/stages.flat" \
 # first column would grep for "dispatch", "note" and "ok" — words this document
 # uses constantly for other things — and report agreement it never checked,
 # which is the vacuous-green failure the self-checks in this file exist to avoid.
-EVENT_SITES='dispatch|Emit the `dispatch` event once, here
-summoning <stage>|summoning lurker
-<stage> ok|recorded outcome
-handing over|handing over
-the workflow rule|workflow rule
-stopped at <surface>|stopped at
-the progress row|priest-progress --line
-note|as a `note`'
+# Field 3 is the phrase proving `normal` is wired AT THAT SAME SITE. Only
+# `normal` is checked: `verbose` is the uniform case (contract off, narrate
+# freely) and is stated once in the contract, so a per-site clause for it would
+# be eight copies of one sentence — the drift this file argues against elsewhere.
+EVENT_SITES='dispatch|Emit the `dispatch` event once, here|the four pre-flight readings print with it
+summoning <stage>|summoning lurker|source list and its
+<stage> ok|recorded outcome|per-category counts, read
+handing over|handing over|names the bundle path and how many
+the workflow rule|workflow rule|the debug store captures it verbatim
+stopped at <surface>|stopped at|print with it on `answer`
+the progress row|priest-progress --line|block** form instead of `--line`
+note|as a `note`|name the failing command alongside it'
 
 # Everything OUTSIDE the contract section: the protocol steps that would emit.
 awk '/^## The transcript contract/{f=1} /^## Phase 0 — Pre-flight/{f=0;next} !f' "$SKILL" > "$TMP/outside.md"
 OUT_N="$(wc -l < "$TMP/outside.md" | tr -d ' ')"
+flat "$TMP/outside.md" > "$TMP/outside.flat"
 if [ "$OUT_N" -gt 500 ]; then
   ok "self-check: the outside-the-contract extraction is non-empty ($OUT_N lines)"
 else
@@ -247,7 +252,7 @@ else
 fi
 
 # And each declared event must be instructed somewhere a step performs it.
-printf '%s\n' "$EVENT_SITES" | while IFS='|' read -r ev phrase; do
+printf '%s\n' "$EVENT_SITES" | while IFS='|' read -r ev phrase lvl; do
   [ -n "$ev" ] || continue
   if grep -qF "$phrase" "$TMP/outside.md"; then
     printf 'ok   event instructed at a call site: %s\n' "$ev"
@@ -255,12 +260,40 @@ printf '%s\n' "$EVENT_SITES" | while IFS='|' read -r ev phrase; do
     printf 'FAIL event DEFINED ONLY, never instructed: %s (looked for: %s)\n' "$ev" "$phrase"
     echo x >> "$TMP/site.fails"
   fi
+  # The level must be wired at the SAME site. A site that emits at `quiet` and
+  # says nothing about `normal` leaves the level a value with no effect there,
+  # which is the "key nobody reads" defect one layer down.
+  if grep -qF "$lvl" "$TMP/outside.flat"; then
+    printf 'ok   normal wired at that site too: %s\n' "$ev"
+  else
+    printf 'FAIL event has no `normal` clause at its site: %s (looked for: %s)\n' "$ev" "$lvl"
+    echo x >> "$TMP/site.fails"
+  fi
 done
 if [ -f "$TMP/site.fails" ]; then
   fail=$((fail + $(grep -c . "$TMP/site.fails")))
 else
-  pass=$((pass + DECL_N))
+  pass=$((pass + DECL_N * 2))
 fi
+
+# Every site carries exactly one level clause. The count is asserted because the
+# per-phrase checks above would pass with all eight clauses piled into one site.
+CLAUSES="$(grep -c 'At `normal`' "$TMP/outside.md")"
+if [ "$CLAUSES" -eq "$DECL_N" ]; then
+  ok "one \`At normal\` clause per declared site ($CLAUSES for $DECL_N events)"
+else
+  bad "$CLAUSES \`At normal\` clauses for $DECL_N events — a site is unwired or one is doubled"
+fi
+
+# `verbose` is stated once, in the contract, and must NOT be wired per-site.
+VN="$(grep -c 'At `verbose`' "$TMP/outside.md")"
+[ "$VN" -eq 0 ] \
+  && ok "verbose is not restated per-site (it is the uniform case)" \
+  || bad "$VN per-site \`verbose\` clauses — eight copies of one sentence is the drift this file argues against"
+
+grep -qi 'verbose` needs no per-site clause' "$TMP/contract.flat" \
+  && ok "the contract says why verbose is uniform" \
+  || bad "nothing explains why only normal is wired per-site"
 
 # The three stage sections individually, because "summoning lurker" passing above
 # says nothing about ripper and gleaner.

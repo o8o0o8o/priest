@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.3] — 2026-09-03
+
+### Changed
+
+- **`verbosity`'s `normal` level is now wired at each of the eight emission sites rather than described once in the contract.** 0.43.2 left it central on the argument that a level modifies an instruction already present, unlike an event which needed a site of its own. Wiring it per-site disproves that in the useful direction: **what one more level of detail means is different at every site, and twice it means nothing extra.** At the ripper outcome, `normal` expands into the size verdict and its reason and explicitly **not** the task table — the gate already prints that verbatim at every level, so expanding would put two copies of the split in front of the human and the gate's copy is the one they answer. At the yield point, the classifier's `reason` and `evidence` print on `answer`, `park` and `policy` and **never on `escalate`**, where 2d's payload already carries them; printing both would put the fuller copy above the ask and leave the reader comparing two accounts of one stop. A central table could not have expressed either exclusion.
+
+  Elsewhere the clauses are ordinary: the pre-flight readings join the `dispatch` line, the stage outcomes expand into the bundle's source list and the report's per-category counts read from the validated artifacts, the handover line names the bundle path and the criteria count while the handover **text** stays unprinted at every level because the debug store already captures it, and the progress row switches to `priest-progress`'s block form — the same command's other mode, so the level costs nothing to implement.
+
+  **`verbose` is deliberately not wired per-site.** It is the uniform case — the contract is off and the dispatcher narrates freely everywhere — so eight copies of one sentence would be the drift this contract argues against. `tests/transcript.test.sh` asserts that it has **zero** per-site clauses, and that the contract says why.
+
+  The error text of a `note` stays verbatim at every level including `quiet`. A level that abbreviated an error would be a level that hid a failure, which is the one thing a presentation setting may not do.
+
+- **The event ratchet now checks the level at the same site as the event.** Each declared row carries the phrase proving its `normal` clause exists where the event is emitted, and the clause count is asserted against the event count — because the per-phrase checks alone would pass with all eight clauses piled into one section. Verified in both directions: removing a single site's clause fails on the count, and adding a per-site `verbose` clause fails on the prohibition.
+
+  Two of the declared phrases had to be chosen apostrophe-free, and the level phrases are matched against a whitespace-flattened copy. Both are the same traps this work has hit before — the declaration list is a single-quoted shell string, where one apostrophe ends it, and prose wraps, so a phrase can sit across a line break with no word of it changing.
+
 ## [0.43.2] — 2026-09-03
 
 ### Fixed
