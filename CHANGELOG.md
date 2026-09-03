@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.42.3] — 2026-09-03
+
+### Fixed
+
+- **A G7 verdict recorded inside a run was stored under a key no reader would look for, so `--show` reported the review as never having happened.** `--repo` is half the run identity `(repo, run)`, and the read paths resolve it to the clone via `--git-common-dir` — deliberately, since every crusher run works in its own linked worktree and resolving to the worktree would make one clone look like a dozen repositories. The write path used `cd && pwd`, which yields an absolute *path*: the clone only when you are standing in the main working tree. So a verdict written from inside a run went under the worktree key while `--show` and `--tally` looked under the clone key, and the reader answered "no verdict recorded" over a row that was sitting right there. That is the exact misreading the comment above `normalise_repo` describes, and it is the half the earlier read-side fix left behind — that comment already claimed the write path resolved to a clone root, and it did not.
+
+  Four rows in a local store were found keyed to `.claude/worktrees/...` paths and are unreadable by a clone-scoped read. They are **not** migrated: `bin/priest-migrate-stores` is where that belongs, and rewriting historical rows is a separate decision from stopping new ones being written wrong.
+
+- **`tests/final-review.test.sh` and `tests/retro.test.sh` could not see any of it, because they conflated the checkout with the clone.** `$REPO` was both "the directory this test lives in", used to locate the binary under test, and "the repo key", passed to `--repo` and written into fixture rows. Those coincide only in the main working tree. Run from a linked worktree the suites reported 58/5 and 76/4 — and their assertion *counts* dropped too, so they were quietly running fewer checks than they appeared to, which is how this read as somebody else's breakage. `REPO_KEY` now resolves the clone with git, independent of the resolver under test, while `$REPO` keeps locating binaries. Both suites now report identical counts from the main tree and from a linked worktree.
+
+  A new case writes a verdict from inside a linked worktree of a throwaway repo and asserts the stored key is the clone and that both spellings read it back. It fails 3/3 against the pre-fix binary; none of the existing assertions could have caught the defect, since from the main tree the two resolutions coincide.
+
 ## [0.42.2] — 2026-09-03
 
 ### Fixed
