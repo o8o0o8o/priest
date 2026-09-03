@@ -74,12 +74,13 @@
 
 set -uo pipefail
 
-transcript=""; since=""; until=""
+transcript=""; since=""; until=""; windows=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --transcript) transcript="${2:-}"; shift 2 || shift ;;
     --since)      since="${2:-}"; shift 2 || shift ;;
     --until)      until="${2:-}"; shift 2 || shift ;;
+    --windows)    windows="${2:-}"; shift 2 || shift ;;
     *) shift ;;
   esac
 done
@@ -107,6 +108,19 @@ until_json=""
 # counted at all. That is the one interpretation needing no migration, and it is
 # why this is not emitted as "" the way `since` is.
 counting_rule(){ if [ -n "$transcript" ]; then printf 'explicit-transcript'; else printf 'main-loop+subagents'; fi; }
+
+# ONE definition of the timestamp parser, shared by BOTH jq programs below.
+#
+# It was briefly two. The argument for putting `--windows` in this file rather than
+# in a helper was that a second copy of this parser is the drift the run-clock
+# library refused when it kept one `epoch` def for both of its bounds — and then the
+# `--windows` block was written with its own verbatim copy of it, reproducing inside
+# one file exactly the hazard the placement decision was meant to avoid. Gate A
+# caught it. Injected as a variable so there is genuinely one.
+#
+# Claude Code transcript timestamps carry fractional seconds (2026-07-07T05:46:30.170Z)
+# which jq's fromdateiso8601 cannot parse, so the ".<frac>" is stripped before the Z.
+RC_EPOCH_DEF='def epoch: if type=="string" then (sub("\\.[0-9]+";"") | fromdateiso8601? // null) else null end;'
 
 emit_null(){
   printf '{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null,"cache_read":null,"cache_creation":null},"model":null,"claude_code_version":null,"tokens_by_skill":{},"messages":0,"transcripts":%d,"since":"%s"%s,"counting_rule":"%s"}\n' "${1:-0}" "$since_esc" "$until_json" "$(counting_rule)"
@@ -221,13 +235,55 @@ else
   [ "${#files[@]}" -gt 0 ] || emit_null 0
 fi
 
+# --- --windows: N bounded windows, ONE pass ----------------------------------
+#
+# WHY THIS LIVES HERE rather than in a helper that calls this script N times. Timed
+# against a real corpus of 306 transcripts / 208 MB, one scan costs ~1.4s — so a
+# seven-phase run asking per-phase would add roughly 11 seconds to every handover,
+# and it would grow with the PROJECT'S whole transcript history rather than with the
+# run's own data. All windows cost one scan here.
+#
+# The alternative was a separate helper re-implementing the aggregation. That would
+# duplicate the `epoch` def, the `message.usage` summing and the sidechain glob —
+# three things this file owns — and a second copy of a timestamp parser is exactly
+# the drift the run-clock library refused when it kept ONE `epoch` def for both of
+# its bounds.
+#
+# Input is a JSON array of `[since, until]` pairs; either may be "" for unbounded.
+# Output is `{"windows":[{...breakdown...}, ...]}` in the SAME ORDER, one object per
+# window, each carrying the same null-not-zero contract as a single-window run: a
+# window matching no messages is null throughout, never 0.
+if [ -n "$windows" ]; then
+  printf '%s' "$windows" | jq empty 2>/dev/null || emit_null "${#files[@]}"
+  wout="$(jq -n --argjson w "$windows" "$RC_EPOCH_DEF"'
+    [ inputs | select(.type == "assistant" and .message.usage != null)
+      | { t: (.timestamp | epoch), u: .message.usage } ] as $m
+    | { windows: [ $w[] | . as $win
+        | ($win[0] | if . == "" or . == null then null else epoch end) as $a
+        | ($win[1] | if . == "" or . == null then null else epoch end) as $b
+        | [ $m[] | select( ($a == null or (.t != null and .t >= $a))
+                       and ($b == null or (.t != null and .t <  $b)) ) ] as $sel
+        | if ($sel | length) == 0
+          then { input: null, output: null, cache_read: null, cache_creation: null, total: null, messages: 0 }
+          else { input:          ([$sel[].u.input_tokens // 0]                | add),
+                 output:         ([$sel[].u.output_tokens // 0]               | add),
+                 cache_read:     ([$sel[].u.cache_read_input_tokens // 0]     | add),
+                 cache_creation: ([$sel[].u.cache_creation_input_tokens // 0] | add),
+                 messages:       ($sel | length) }
+               | . + { total: (.input + .output + .cache_read + .cache_creation) }
+          end ] }
+  ' "${files[@]}" 2>/dev/null || true)"
+  [ -n "$wout" ] && printf '%s' "$wout" | jq empty 2>/dev/null || emit_null "${#files[@]}"
+  printf '%s\n' "$(printf '%s' "$wout" | jq -c --arg cr "$(counting_rule)" '. + {counting_rule: $cr}')"
+  exit 0
+fi
+
 # --- Sum message.usage across all files in a single streaming jq pass ---------
-agg="$(jq -n --arg since "$since" --arg until "$until" '
+agg="$(jq -n --arg since "$since" --arg until "$until" "$RC_EPOCH_DEF"'
   # Claude Code transcript timestamps carry fractional seconds (e.g.
   # 2026-07-07T05:46:30.170Z), which jq fromdateiso8601 canNOT parse. Strip the
   # ".<frac>" before the Z (and any trailing offset colon is already absent for
   # UTC "Z") so both sides parse to epoch seconds and compare numerically.
-  def epoch: if type=="string" then (sub("\\.[0-9]+";"") | fromdateiso8601? // null) else null end;
   ($since | if . == "" then null else epoch end) as $s
   # $u is resolved by the SAME `epoch` def as $s, in the SAME invocation. A second
   # jq call or a bash-side date check would be a second parser, and a value the two
