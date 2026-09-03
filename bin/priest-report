@@ -292,7 +292,7 @@ build_report() { # <repo> <state-path>
              + (if .key == "history"
                 then " — `history[].result` is an OPEN vocabulary (260+ distinct values across the corpus, including free text); three values name a finding outright and the rest are not decomposable. Enumerating it is the partial-enumeration defect COST.md §5 records, so the rate is published instead."
                 elif .key == "gate-b"
-                then " — a pass is counted only where it CARRIES `self_inflicted`; an entry without it is unmeasured, not a no."
+                then " — a pass becomes a row only where `self_inflicted` is present AND true. An entry WITHOUT the field is unmeasured; one carrying `false` is a genuine no. Neither is a finding, so a shortfall here is usually a healthy run rather than a malformed one."
                 else " — the remainder carried no text this could read." end) ]
          + (if $ev then [] else ["the detector had no inputs on this run: every source array was empty or unreadable, so an empty issue list here is NOT MEASURED rather than NOTHING FOUND (R9/R11)"] end)
          + (if $retro == null then ["no 2i retrospective recorded for this run, so nothing is known about what context it lacked"] else [] end)
