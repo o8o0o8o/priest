@@ -287,6 +287,68 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 - **Log the would-be decision before escalating.** The human's answer is the label. Coverage grows from measured agreement, never from a model's self-report.
 - **Structured state in, never transcript prose.** `expected_next_action`, `gates.*`, `assumptions[]` are the inputs.
 
+## Code quality
+
+**These are the author's rules.** The reviewer's half already exists and is not
+repeated here: `plugins/crusher/skills/crusher-code-review/SKILL.md` carries the
+scope test and the Phase 3 dimensions, and both fire *after* the code is written. A rule that only exists in a
+reviewer's checklist arrives too late to stop the thing it is about, which is why
+these live where an author meets them and that one stays where it is. Two copies of
+one rule drift; a pointer does not.
+
+**The order is `correctness > readability > brevity`,** and it decides the arguments
+that actually come up.
+
+- **Correctness is first, and the case it decides is the untidy one.** A guard that
+  reads awkwardly, an extra branch for a real edge case, a check that spoils the
+  symmetry of the function around it — these stay. "This would be cleaner without it"
+  is not an argument against a line that is load-bearing, and simplifying away a case
+  the code actually meets is not a readability improvement, it is a defect with better
+  formatting. Where the two genuinely conflict, make the correct version as readable
+  as it can be and stop there.
+- **Brevity is last because length is not what makes code hard to read.** Ask whether
+  a line does one thing, not whether it is short.
+  The axis is **fewer concepts, not fewer characters**: a dense one-liner fusing
+  three steps is worse than the four lines it replaced, even though it deleted three. No line doing **two things**, and no
+  **clever density** — an expression that has to be decoded before it can be read has
+  spent the reader's attention to save the author's keystrokes.
+- **Changing the code outranks adding a comment.** Where a reader would be confused,
+  the first move is to make the code clear — rename, extract, name the constant,
+  return early. **A comment is the last resort, not the first.** The exception is the
+  thing code cannot say about itself: why this exists, what constraint it satisfies,
+  why not the obvious alternative. Those comments are the point, and deleting one is
+  a defect rather than a tidy-up.
+
+**Stay inside the change you were asked for.**
+
+- **Do not improve adjacent code, comments, or formatting.** Not while you are in
+  there, not because it is obviously better. An unrequested improvement is
+  indistinguishable from a mistake in review, and it makes the diff argue for two
+  things at once.
+
+  **The one exception is correctness, and it is not really an exception.** Where the
+  change cannot be correct unless an adjacent line moves — a signature it calls, a
+  type it depends on, a guard it relies on — that line is *part of the change*, not an
+  improvement to its surroundings. Change it, and say in the commit message why it had
+  to move. Everything else adjacent stays as it is, however tempting: this carve-out is
+  for what the change *requires*, never for what it *reveals*.
+- **Every changed line traces to the request.** If you cannot say which part of the
+  ask a line serves, it does not belong in this commit. Real improvements you spot on
+  the way are follow-ups, not cargo.
+
+**What holds these rules, stated plainly because the answer is "not much".** No test
+asserts any of them — `tests/review-checklist.test.sh` pins the review checklist's
+*dimension set* and that every dimension keeps at least one clause, which is a
+different subject in a different file. These are held by a human reading them and by
+the reviewer's own pass, and nothing else. Naming a test here that does not hold them
+would be the exact failure the rest of this document exists to prevent.
+
+**Nothing was removed to make room for this.** `CLAUDE.md` carried no code-quality
+prose before — the nearest thing was `## Design principles`, which is about priest's
+routing and escalation behaviour and would have buried these where nobody looks for
+them. So AP5's prune-don't-only-append is satisfied by there being nothing to prune,
+which is worth saying rather than leaving as a silent append.
+
 ## Commit conventions
 
 **Work lands on `main`, and `main` is where you commit.** Do not create a branch

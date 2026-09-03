@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.42.0] — 2026-09-03
+
+### Fixed
+
+- **`--repo` is now resolved the same way on every side of a ledger key.** `repo` is half of run identity — every row is keyed `(repo, run)` — and four commands disagreed about how to canonicalise it. None failed loudly, because a row keyed on a value nobody queries is indistinguishable from a row that was never written.
+
+  `priest-final-review` normalised on **write** and compared the caller's raw string on **read**, so a row written with `--repo .` could not be read back with `--repo .`. `priest-retro` normalised on **neither**, storing the literal `.`. `priest-report` did not normalise at all, and turned the resulting empty match into a claim — *"no G7 final review recorded for this run"* — over a run that had one. `priest-send` used `cd && pwd`, which is absolute but worktree-blind, and every run lives in a worktree.
+
+  Measured when the bug was found: **18 of 36 rows** in this machine's `retro.jsonl` carried `.` — half the retrospective corpus, invisible to its own readers. The `final-review` half had been logged as a defect twice before anyone diagnosed it, both times as "a G7 verdict that was recorded reading as never recorded".
+
+  All four now route `--repo` through `priest_run_repo_root`, the hardened resolver already in `lib/priest-lib.sh`: it accepts a directory or a file path, resolves a worktree to its clone, and treats an unresolvable hint as an error rather than falling back to `$PWD`. The refusal names the condition it actually tests — *cannot be resolved to a directory* — because the resolver's third rung returns a non-clone directory as itself, so a message about clones would name a check that does not exist.
+
+  **Rows already written are not repaired**, and are now strictly harder to reach: a raw `.` used to match them by accident. `priest-retro` carries the one-off `jq` an operator can run and says why it is not automated — guessing which clone a `.` meant would put a real row under a *wrong* key, which is worse than an unusable one.
+
+- **The code-review checklist ratchet pinned dimension names and only printed clause counts**, so a dimension that kept its heading and lost every bullet passed while showing a printed zero — the defect the ratchet exists to catch, one level down. It now asserts a bullet floor, and its two extractors are made to agree.
+
+### Added
+
+- **The code-review checklist states its precedence, protects why-comments, and obliges a duplication search.** Its Phase 3 Comments section had six bullets, every one of them negative, so the review was structurally biased toward deleting comments and had nothing to say about when one should exist. Duplication was a single bullet with no obligation behind it.
+
+- **A ratchet over the code-review checklist's Phase 3 dimensions.** `enforce-gates.sh` blocks a run's commit unless `gates.code_review.tool == "skill:crusher-code-review"` — that checks *which* skill ran, and nothing had ever checked *what that skill checked*.
+
+### Documentation
+
+- **`CLAUDE.md` states the author-side code-quality rules.** They existed only in the review checklist, which fires after the code is written — so an author met them at the point where following them is remedial rather than preventive.
+
 ## [0.41.1] — 2026-09-03
 
 ### Fixed

@@ -139,8 +139,14 @@ usage() { sed -n '2,81p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    # `cd && pwd` made this absolute but left a WORKTREE a worktree, and every
+    # run lives in one — so --repo <worktree> compared a worktree path against
+    # rows keyed on the clone and matched nothing, silently. Same resolver the
+    # ledger writers use, so both halves of the key agree.
     --repo) shift; [ -d "${1:-}" ] || priest_die "--repo is not a directory: ${1:-}"
-            REPOS+=("$(cd "$1" && pwd)") ;;
+            priest_run_repo_root "$1" >/dev/null 2>&1 \
+              || priest_die "--repo cannot be resolved to a directory: $1"
+            REPOS+=("$PRIEST_RUN_REPO_VALUE") ;;
     --run) shift; RUN="${1:-}" ;;
     --log) shift; LOG="${1:-}" ;;
     --retro-log) shift; RETRO_LOG="${1:-}" ;;

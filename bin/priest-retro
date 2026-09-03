@@ -202,6 +202,46 @@ resolve_repo_from() { # <a path inside the clone>
   [ -n "$common" ] && (cd "$common/.." && pwd)
 }
 
+# NORMALISE AN EXPLICIT --repo TOO, not only a repo derived from --state.
+#
+# `repo` is half of run identity, and the two halves were held to different
+# standards: a DERIVED repo went through the resolver above, while one the caller
+# passed was written down exactly as typed. So `--repo .` stored the literal `.`
+# — a key that identifies no clone, matches no normalised reader, and silently
+# leaves the row out of every reading grouped by (repo, run).
+#
+# Measured on this machine when the bug was found: 18 of 36 rows in retro.jsonl
+# carried `.`. Half the retrospective corpus was invisible to its own readers,
+# and nothing reported a problem, because a row keyed on a value nobody queries
+# is indistinguishable from a row that was never written.
+#
+# ROWS ALREADY WRITTEN ARE NOT REPAIRED BY THIS FIX, and are now strictly harder
+# to reach: a raw `.` used to match them by accident, and the normalisation below
+# means nothing does. bin/priest-migrate-stores is not the tool — it consolidates
+# whole per-checkout FILES, it does not rewrite a field inside a row. Repairing
+# them is a one-off the operator runs knowingly, because only they can say which
+# clone a `.` meant:
+#
+#   jq -c 'if .repo == "." then .repo = "/abs/path/to/the/clone" else . end' \
+#     ~/.claude/priest/retro.jsonl > /tmp/r && mv /tmp/r ~/.claude/priest/retro.jsonl
+#
+# Deliberately not automated: guessing the clone would put a real row under a
+# wrong key, which is worse than leaving it under an unusable one.
+#
+# priest_run_repo_root() is the shared resolver in lib/priest-lib.sh — it accepts
+# a directory or a file path, resolves a worktree to its clone, and treats an
+# unresolvable hint as an ERROR rather than falling back to $PWD, which is what
+# stops a typo'd path from writing into whichever repo the operator was standing
+# in. Use it rather than a second copy of the same idea.
+# It resolves rather than VALIDATES: a directory outside any clone resolves to
+# itself (the resolver's third rung), so this refuses an unresolvable path and
+# not a non-clone one. The message says so — a check that names a condition it
+# does not test is worse than no message, because a reader trusts it.
+normalise_repo() { # <the caller's --repo>, echoes the clone root
+  priest_run_repo_root "$1" >/dev/null 2>&1 || return 1
+  printf '%s' "$PRIEST_RUN_REPO_VALUE"
+}
+
 # =============================================================================
 # --show
 # =============================================================================
@@ -213,6 +253,10 @@ if [ "$SHOW" -eq 1 ]; then
   fi
   if [ -z "$TARGET_REPO" ] && [ -n "$STATE" ]; then
     TARGET_REPO="$(resolve_repo_from "$(dirname "$STATE")")"
+  elif [ -n "$TARGET_REPO" ]; then
+    _repo_arg="$TARGET_REPO"
+    TARGET_REPO="$(normalise_repo "$_repo_arg")" \
+      || priest_die "--repo cannot be resolved to a directory: $_repo_arg"
   fi
   [ -n "$TARGET_REPO" ] || priest_die "--show needs --repo <clone> — run identity is (repo, run), and a branch name is not unique across clones"
 
@@ -325,7 +369,13 @@ done
 
 RUN="$(jq -r '.branch // ""' "$STATE" 2>/dev/null)"
 [ -n "$RUN" ] || priest_die "the state file names no branch — cannot key a row without a run identity"
-[ -n "$TARGET_REPO" ] || TARGET_REPO="$(resolve_repo_from "$(dirname "$STATE")")"
+if [ -n "$TARGET_REPO" ]; then
+  _repo_arg="$TARGET_REPO"
+  TARGET_REPO="$(normalise_repo "$_repo_arg")" \
+    || priest_die "--repo cannot be resolved to a directory: $_repo_arg"
+else
+  TARGET_REPO="$(resolve_repo_from "$(dirname "$STATE")")"
+fi
 [ -n "$TARGET_REPO" ] || priest_die "cannot resolve the clone for $STATE — pass --repo <clone>"
 
 existing="$(row_for "$TARGET_REPO" "$RUN")"

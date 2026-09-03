@@ -171,11 +171,45 @@ resolve_repo_from() {
   [ -n "$common" ] && (cd "$common/.." && pwd)
 }
 
+# NORMALISE ON READ THE SAME WAY THE WRITE PATH DOES.
+#
+# The write path below resolves --repo to an absolute clone root before storing
+# it; --show and --tally compared the caller's string to the stored one RAW. So a
+# row written with `--repo .` — normalised to /abs/path on the way in — could not
+# be read back with `--repo .`, because `row_for` does `.repo == $repo` and `.`
+# is not `/abs/path`. The row was there the whole time and the reader said
+# "no verdict recorded", which reads exactly like the review never happened.
+#
+# That misreading was logged as a defect twice before it was diagnosed, and it is
+# worse than a plain miss: a G7 verdict that reads as absent makes priest-report
+# publish "no G7 final review recorded for this run" over a run that had one.
+#
+# Asymmetric normalisation is the general shape — one half of a key canonicalised
+# and the other not — so both halves now go through the same resolver.
+# It resolves rather than VALIDATES: a directory outside any clone resolves to
+# itself (the resolver's third rung), so this refuses an unresolvable path and
+# not a non-clone one. The message says so — a check that names a condition it
+# does not test is worse than no message, because a reader trusts it.
+normalise_repo() { # <the caller's --repo>, echoes the clone root
+  priest_run_repo_root "$1" >/dev/null 2>&1 || return 1
+  printf '%s' "$PRIEST_RUN_REPO_VALUE"
+}
+
 # =============================================================================
 # --tally — the Q3 reading
 # =============================================================================
 if [ "$TALLY" -eq 1 ]; then
   [ "$SHOW" -eq 1 ] && priest_die "--tally and --show are different readings; pass one"
+
+  # Same normalisation as --show, for the same reason: an unnormalised --repo
+  # here silently scopes the tally to nothing and reports the empty result as a
+  # rate over that clone. An empty scope must come from an empty corpus, never
+  # from a path spelled differently than the one on the rows.
+  if [ -n "$TARGET_REPO" ]; then
+    _repo_arg="$TARGET_REPO"
+    TARGET_REPO="$(normalise_repo "$_repo_arg")" \
+      || priest_die "--repo cannot be resolved to a directory: $_repo_arg"
+  fi
 
   counts="$(store_rows | jq -s -c --arg repo "$TARGET_REPO" '
     [ .[]
@@ -292,6 +326,10 @@ if [ "$SHOW" -eq 1 ]; then
   fi
   if [ -z "$TARGET_REPO" ] && [ -n "$STATE" ]; then
     TARGET_REPO="$(resolve_repo_from "$(dirname "$STATE")")"
+  elif [ -n "$TARGET_REPO" ]; then
+    _repo_arg="$TARGET_REPO"
+    TARGET_REPO="$(normalise_repo "$_repo_arg")" \
+      || priest_die "--repo cannot be resolved to a directory: $_repo_arg"
   fi
   [ -n "$TARGET_REPO" ] || priest_die "--show needs --repo <clone> — run identity is (repo, run), and a branch name is not unique across clones"
 

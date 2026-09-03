@@ -428,5 +428,174 @@ untitled_mismatch="$(jq -r --slurpfile s "$SCHEMA" '
 [ -z "$untitled_mismatch" ] && ok "  and that row also matches the schema types" \
   || bad "  and that row also matches the schema types — $untitled_mismatch"
 
+# =============================================================================
+# THE REPO KEY IS NORMALISED ON BOTH SIDES — write and read.
+#
+# `repo` is half of run identity, and the two halves were held to different
+# standards. priest-final-review normalised --repo on WRITE and compared the
+# caller's raw string on READ, so a row written with `--repo .` could not be read
+# back with `--repo .`; priest-retro normalised on NEITHER, so it stored the
+# literal `.` — a key that identifies no clone and matches no normalised reader.
+#
+# Neither failed loudly. A row keyed on a value nobody queries is indistinguish-
+# able from a row that was never written, which is why the final-review half was
+# logged as a defect twice before anyone diagnosed it, and why the retro half was
+# found only by counting: 18 of 36 rows in this machine's retro.jsonl carried `.`.
+# Half the retrospective corpus was invisible to its own readers.
+#
+# Both directions are pinned, on both commands, because fixing one side alone
+# reproduces the original bug with the halves swapped.
+#
+# NO SUBSHELLS HERE. `( ... )` would scope the env vars tidily and discard every
+# `fail=$((fail+1))` with them, so a failing assertion would print FAIL and the
+# suite would still report 0 failed. Written that way first, and it did exactly
+# that — which is the same fail-green shape this whole block exists to pin.
+# =============================================================================
+T_NORM="$(mktemp -d)"
+NORM_REPO="$(cd -P "$HERE/.." && pwd)"
+NORM_RUN="feat/repo-key-normalisation"
+
+cat > "$T_NORM/state.json" <<'JSON'
+{"branch":"feat/repo-key-normalisation","effort":{"tier":"standard","risk":2},
+ "gates":{"code_review":{"rounds":[{"n":1,"required":0,"reopened":0}]},"gate_b":{"passes":[]}},
+ "followups":[],"requirements":[]}
+JSON
+
+# --- priest-retro: written with `.`, stored absolute, readable both ways -------
+PRIEST_RETRO_LOG="$T_NORM/retro.jsonl" "$REPO/bin/priest-retro" \
+  --repo . --state "$T_NORM/state.json" \
+  --loop-cause not-determinable --no-context-gaps >/dev/null 2>&1
+norm_stored="$(jq -r --arg r "$NORM_RUN" 'select(.run==$r) | .repo' "$T_NORM/retro.jsonl" 2>/dev/null | tail -1)"
+case "$norm_stored" in
+  /*) ok "priest-retro --repo . stores an absolute clone root, not the literal '.'" ;;
+  *)  bad "priest-retro stored a non-absolute repo key: '${norm_stored:-<none>}'" ;;
+esac
+[ "$norm_stored" = "$NORM_REPO" ] \
+  && ok "  and it is THIS clone, resolved rather than copied" \
+  || bad "  and it is THIS clone — got '$norm_stored', want '$NORM_REPO'"
+
+for spelling in "." "$NORM_REPO"; do
+  # CAPTURED FIRST, never piped into `grep -q` — this suite runs under
+  # `set -uo pipefail` and grep -q closes the pipe on match, so the producer
+  # takes SIGPIPE and the PIPELINE reports 141: a successful match read as a
+  # failure. The same trap this file already documents in its R59 block.
+  norm_out="$(PRIEST_RETRO_LOG="$T_NORM/retro.jsonl" "$REPO/bin/priest-retro" \
+       --repo "$spelling" --run "$NORM_RUN" --show 2>&1)"
+  if printf '%s' "$norm_out" | grep -q 'not-determinable'; then
+    ok "  priest-retro --show finds it with --repo $spelling"
+  else
+    bad "  priest-retro --show cannot find it with --repo $spelling — the read is not normalised"
+  fi
+done
+
+# --- priest-final-review: the READ side, which was the half that was broken ----
+PRIEST_FINAL_REVIEW_LOG="$T_NORM/fr.jsonl" "$REPO/bin/priest-final-review" \
+  --repo . --run "$NORM_RUN" --verdict delivers \
+  --note "a normalisation probe" --reviewer-model probe >/dev/null 2>&1
+for spelling in "." "$NORM_REPO"; do
+  norm_out="$(PRIEST_FINAL_REVIEW_LOG="$T_NORM/fr.jsonl" "$REPO/bin/priest-final-review" \
+       --repo "$spelling" --run "$NORM_RUN" --show 2>&1)"
+  if printf '%s' "$norm_out" | grep -q 'delivers'; then
+    ok "priest-final-review --show finds the row with --repo $spelling"
+  else
+    bad "priest-final-review --show cannot find the row with --repo $spelling"
+  fi
+done
+
+# --tally scopes on the same key. An unnormalised scope silently selects nothing
+# and then reports that emptiness as a reading — a wrong number, not a missing one
+# — so the property asserted is that the scope it ECHOES is the resolved clone.
+norm_tally="$(PRIEST_FINAL_REVIEW_LOG="$T_NORM/fr.jsonl" "$REPO/bin/priest-final-review" \
+  --repo . --tally 2>&1 | sed -n 's/^ *scoped to *: *//p' | head -1)"
+[ "$norm_tally" = "$NORM_REPO" ] \
+  && ok "  --tally scopes to the resolved clone, not the string it was handed" \
+  || bad "  --tally scoped to '$norm_tally', want '$NORM_REPO'"
+
+# --- the same key, in the two READERS that compare it --------------------------
+# priest-report and priest-send filter stored rows on `.repo`. Scoping the fix to
+# the two ledger WRITERS left both comparing an unnormalised string, and
+# priest-report is the one whose symptom started the hunt: with a raw `--repo .`
+# it found no final-review row and reported that as a GAP — "no G7 final review
+# recorded for this run" over a run that had one. A reader that turns a spelling
+# mismatch into a factual claim about the run is worse than one that errors.
+#
+# THIS NEEDS A REAL RUN ON DISK, and the first version of this check did not have
+# one. It pointed priest-report at a branch with no `.priest/crusher/<b>/STATE.json`,
+# so the command died at "no run '<b>' in <repo>" long before the final-review
+# lookup — and the assertion, grepping for a string neither branch prints, passed
+# against the FIXED and the UNFIXED tree alike. Vacuous in both worlds, which is
+# the same fail-green shape this whole block exists to pin.
+#
+# Two further things that version got wrong, both worth stating because they are
+# what makes this one real: the gap is written into the report JSON's `gaps[]`,
+# NOT to stdout, so the grep has to read the artifact; and the discriminator is
+# the gap's ABSENCE once a row exists, so the fixture must record one.
+NORM_CLONE="$T_NORM/clone"
+mkdir -p "$NORM_CLONE/.priest/crusher/feat/probe"
+cat > "$NORM_CLONE/.priest/crusher/feat/probe/STATE.json" <<'JSON'
+{"branch":"feat/probe","phase":"done","approved":true,"effort":{"tier":"standard","risk":2},
+ "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}},
+ "followups":[],"requirements":[],"assumptions":[],"history":[]}
+JSON
+norm_git_ok=1
+git -C "$NORM_CLONE" init -q . >/dev/null 2>&1 || norm_git_ok=0
+git -C "$NORM_CLONE" config user.email t@example.invalid >/dev/null 2>&1
+git -C "$NORM_CLONE" config user.name t >/dev/null 2>&1
+printf 'x\n' > "$NORM_CLONE/f.txt"
+git -C "$NORM_CLONE" add -A >/dev/null 2>&1
+git -C "$NORM_CLONE" commit -qm init >/dev/null 2>&1 || norm_git_ok=0
+
+if [ "$norm_git_ok" -eq 0 ]; then
+  ok "priest-report repo-key check SKIPPED — could not build a git fixture here"
+else
+  NORM_FR="$T_NORM/report-fr.jsonl"
+  # The row is written with `.` from inside the fixture clone; the writer
+  # normalises it, so it lands keyed on the clone root.
+  norm_out="$(cd "$NORM_CLONE" && PRIEST_FINAL_REVIEW_LOG="$NORM_FR" \
+    "$REPO/bin/priest-final-review" --repo . --run feat/probe \
+    --verdict delivers --note "a normalisation probe" --reviewer-model probe 2>&1)"
+
+  # The control: with the row present, a reader that resolves the key finds it and
+  # raises no gap. A reader that compares raw strings misses it and invents one.
+  for norm_spelling in "." "$NORM_CLONE"; do
+    norm_out="$(cd "$NORM_CLONE" && PRIEST_FINAL_REVIEW_LOG="$NORM_FR" \
+      "$REPO/bin/priest-report" --repo "$norm_spelling" --run feat/probe \
+      --out "$T_NORM/rep.json" 2>&1)"
+    norm_gap="$(jq -r '[.gaps[]? | select(test("no G7 final review"))] | length' \
+      "$T_NORM/rep.json" 2>/dev/null || printf '0')"
+    if [ "$norm_gap" = "0" ]; then
+      ok "priest-report --repo $norm_spelling finds the row and raises no G7 gap"
+    else
+      bad "priest-report --repo $norm_spelling invented a G7 gap — the scope is not normalised"
+    fi
+  done
+
+  # ...and the check is not vacuous the other way: with NO row, the gap IS raised.
+  norm_out="$(cd "$NORM_CLONE" && PRIEST_FINAL_REVIEW_LOG="$T_NORM/empty.jsonl" \
+    "$REPO/bin/priest-report" --repo . --run feat/probe --out "$T_NORM/rep2.json" 2>&1)"
+  norm_gap="$(jq -r '[.gaps[]? | select(test("no G7 final review"))] | length' \
+    "$T_NORM/rep2.json" 2>/dev/null || printf '0')"
+  [ "$norm_gap" = "1" ] \
+    && ok "  and it DOES raise the gap when no verdict was recorded (not vacuous)" \
+    || bad "  but it raises no gap even with an empty store — the check proves nothing"
+fi
+
+norm_out="$("$REPO/bin/priest-send" --repo /does/not/exist --run x --dry-run 2>&1)"
+if printf '%s' "$norm_out" | grep -q 'not a directory'; then
+  ok "priest-send still refuses a path that is not a directory"
+else
+  bad "priest-send accepted a non-directory --repo"
+fi
+
+# --- an unresolvable --repo is an ERROR, and the message names what was typed --
+for norm_cmd in priest-retro priest-final-review; do
+  norm_out="$("$REPO/bin/$norm_cmd" --repo /does/not/exist --run x --show 2>&1)"
+  case "$norm_out" in
+    *"/does/not/exist"*) ok "$norm_cmd names the path it could not resolve" ;;
+    *) bad "$norm_cmd refused an unresolvable --repo without naming it: $norm_out" ;;
+  esac
+done
+rm -rf "$T_NORM"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
