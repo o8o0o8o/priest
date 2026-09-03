@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.40.2] — 2026-09-03
+
+### Fixed
+
+- **`token-usage.sh` measured nothing for a run that executed in its own worktree**, which is every dispatched run. It derived the transcript directory from `$PWD` and nothing else, while Claude Code names that directory after the path the *session* started in — so a run working inside a linked worktree pointed the helper at a directory that had never been created, and the measurement returned its null shape for the whole run. Measured over the 27 runs on this clone: 22 reached `done` and 6 carried real token figures, while 5 wrote `actuals.at` with every token value null, which is this defect's signature. Both callers hit it — the Phase-5 handover and `send-telemetry.sh`'s phase-done measurement — because neither passes an explicit path.
+
+  Resolution is now an ordered candidate list. The cwd's own slug directory comes first and is unchanged, so nothing that already resolved can move; the main worktree's comes second, and only when the cwd is a linked worktree of the same repo. A candidate must exist **and hold at least one transcript** to win, so an existing-but-empty directory falls through rather than summing to a `0` where the contract requires `null`. The reach stops at the main worktree — never a sibling worktree, never a nested repo, because a wrong target would bill one run for another repository's tokens and nothing downstream could tell that figure from a correct one.
+
+  The symlink case is why the first attempt still failed its own test: git reports every path with symlinks resolved, while the projects directory is named from the logical path — on macOS `/var` against `/private/var`. `logicalise()` recovers the prefix substitution `$PWD` and `pwd -P` differ by and applies it to each candidate.
+
+- **The same topology probe could be redirected by the environment.** `GIT_DIR` and `GIT_COMMON_DIR` override repository discovery, and the probe asked git without neutralising them — so with either exported it answered for whatever repo they named: a directory that is no worktree at all could pass the linked-worktree test, and the main worktree it then named could belong to an unrelated repository whose transcripts were summed and reported as this run's cost. Reproduced rather than argued: with `GIT_DIR` pointing at an unrelated repo's linked worktree, the helper returned that repo's decoy total instead of the one belonging to the tree it was invoked from. The topology calls now drop both variables; only discovery is affected, and a missing `git` still degrades to the null shape.
+
+- **`docs/COST.md` §7's diagnosis is corrected rather than left standing.** It had described the `$PWD` derivation in the present tense and framed the worktree hypothesis as refuted without qualification. The refutation holds for its own population — four runs that wrote no `actuals` at all, where the `handover-metrics` sub-step never ran — and that scope is now stated. The mechanism is recorded as **established** for the neighbouring five-run set the section never separated out, while the attribution of those five to it stays **inferred**: they were identified by their `STATE.json` signature, and nobody read their session transcripts to confirm it. Keeping the two apart is that section's own discipline.
+
+  `tests/token-usage.test.sh` goes from 22 assertions to **35**, covering the worktree fallback, the cwd's-own-directory precedence, the main-tree pass-through, sibling-worktree exclusion, the empty-target-directory `null`, and both environment variables. Eleven of them fail against the previous helper.
+
 ## [0.40.1] — 2026-09-03
 
 ### Fixed
