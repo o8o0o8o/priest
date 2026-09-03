@@ -75,7 +75,14 @@ ADAPTER="crusher"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --repo)     REPOS+=("${2:?--repo needs a path}"); shift 2 ;;
+    # Normalised, because .repo is compared against stored rows below and the
+    # stored value is a resolved clone root. Raw, `--repo .` matched nothing and
+    # the empty result was reported as a GAP — "no G7 final review recorded for
+    # this run" over a run that had one.
+    --repo)     _rr="${2:?--repo needs a path}"
+                priest_run_repo_root "$_rr" >/dev/null 2>&1 \
+                  || priest_die "--repo cannot be resolved to a directory: $_rr"
+                REPOS+=("$PRIEST_RUN_REPO_VALUE"); shift 2 ;;
     --run)      RUN="${2:?--run needs a branch}"; shift 2 ;;
     --state)    STATE="${2:?--state needs a path}"; shift 2 ;;
     --validate) MODE=validate; ARTIFACT="${2:-}"; shift 2 ;;
