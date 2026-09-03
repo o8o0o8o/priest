@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.5] — 2026-09-03
+
+### Fixed
+
+- **`enforce-gates.sh` had one message for a review-staleness block, and it named the likelier cause rather than the one that fired.** It said *"Code was modified after gates.code_review went clean"* and prescribed re-reviewing and refreshing `reviewed_diff_sha`. That is wrong for one real cause, and wrong in the direction that costs something: `git diff <base>` cannot see an untracked file, so a file a run **creates** is absent from the diff when the sha is pinned, and Phase 5 staging then pulls it in and moves the hash. Nothing was modified — the diff **gained a path** — and the review never covered that file at all. An operator told that code was modified refreshes the sha and thereby accepts bytes no review has read; the single message made the wrong response look like the instructed one.
+
+  `hooks/intent-add-untracked.sh` already prevents this and `references/phase-3-gates.md` mandates running it on entry to Phase 3 and before every recomputation of a diff-pinned hash. The block message named neither, which is the gap the fix closes: that same reference concedes a deadlocked operator has *"no path forward except an intent-add nobody instructed"*, and the block is the one place the instruction can arrive.
+
+  **The new message fires only when the cause is proven.** The probe recomputes the diff with the added paths excluded and requires that to reproduce `reviewed_diff_sha` exactly, so a gained path *alongside* a real edit does not qualify and correctly falls back to the generic wording. With `--no-renames` pinned a rename surfaces as D+A and only the A half is excluded, so that fails safe the same way. It runs on the block path only, so an ordinary commit pays nothing.
+
+  The merge-in-progress branch is deliberately unchanged: by the time a conflict finalize runs, Phase 5 has released the run's intent-added entries with `--undo` and committed them, so a path gained in a merge diff comes from the merged-in upstream — a different cause whose remedy that message already names.
+
+  `tests/intent-add-untracked.test.sh` gains 15 assertions beside the deadlock regression it already held, including **three negative controls**: an ordinary edit must keep the generic message, a gained path alongside a real edit must fall back, and the plural branch must never render the awkward `path(s)`. Without those a hook that merely reworded its one message would still pass.
+
 ## [0.43.4] — 2026-09-03
 
 ### Fixed
