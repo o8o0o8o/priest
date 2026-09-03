@@ -71,7 +71,33 @@
 # because a bar sitting at 0% is a claim that no time has passed.
 
 def _LADDER_CORE: ["define", "execute", "self-verify", "gate-a", "review", "gate-b", "handover"];
-def _TAIL:        ["bot-review", "preview", "external", "release"];
+
+# Each post-PR phase paired with the state object that records it. The pairing is
+# stated rather than derived because deriving it is wrong in general: `review` is
+# recorded under `gates.code_review`, so no transformation of a phase name yields
+# its state key. It happened to hold for these four, and that coincidence made the
+# names un-renameable — rename one and the lookup missed silently, the tail stopped
+# being detected, and the ladder length stopped varying.
+#
+# tests/phase-enum-ratchet.test.sh counts the distinct phase names per def and
+# treats >= 6 as an enumeration, failing when it finds more than one under lib/.
+# This def holds 5 — bot-review, review (from bot_review), preview, external,
+# release — so a fifth pair can push it over. That is the loud failure to want, not
+# a reason to split the def in two.
+def _TAIL_MAP: [ { phase: "bot-review", state: "bot_review" },
+                 { phase: "preview",    state: "preview"    },
+                 { phase: "external",   state: "external"   },
+                 { phase: "release",    state: "release"    } ];
+def _TAIL: [ _TAIL_MAP[].phase ];
+
+# The rungs the two bounded loops belong to, held as POSITIONS rather than names.
+# _empty_reason places a loop by comparing the run's position against its rung, so
+# a name that has drifted off the ladder makes every loop read "unknown" instead of
+# telling not-yet-run from not-recorded. Positions cannot drift that way — but they
+# do mean reordering _LADDER_CORE changes which gate these describe, so
+# tests/progress.test.sh pins both indices.
+def _REVIEW_RUNG: _LADDER_CORE[4];
+def _GATE_B_RUNG: _LADDER_CORE[5];
 
 def _st:        .state;
 def _clk:       .clock;
@@ -89,7 +115,7 @@ def _list: if type == "array"  then . else null end;
 # three when a run opens a PR is not a denominator.
 def _tail_entered:
   _st as $s
-  | [ _TAIL[] | select( ($s[(gsub("-"; "_"))] != null) or ($s.phase == .) ) ];
+  | [ _TAIL_MAP[] | select( ($s[.state] != null) or ($s.phase == .phase) ) | .phase ];
 
 def progress_ladder: _LADDER_CORE + _tail_entered + ["done"];
 
@@ -278,11 +304,11 @@ def progress_row:
     # the neutral layer. The driver renders whatever loops it is handed and knows
     # none of their names.
     loops: [
-      ( _loop(_st.gates.code_review.rounds; "review")
-        + { label: "review", unit_one: "round", unit_many: "rounds",
+      ( _loop(_st.gates.code_review.rounds; _REVIEW_RUNG)
+        + { label: _REVIEW_RUNG, unit_one: "round", unit_many: "rounds",
             budget: _budget, stop_signal: null } ),
-      ( _loop(_st.gates.gate_b.passes; "gate-b")
-        + { label: "gate-b", unit_one: "pass", unit_many: "passes",
+      ( _loop(_st.gates.gate_b.passes; _GATE_B_RUNG)
+        + { label: _GATE_B_RUNG, unit_one: "pass", unit_many: "passes",
             budget: null,
             stop_signal: (if _self_inflicted_stop == true
                           then "TWO self-inflicted passes — stop signal" else null end) } )
