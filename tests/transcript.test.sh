@@ -201,35 +201,91 @@ grep -qi 'cannot ask the user' "$TMP/stages.flat" \
   && ok "the cost of the boundary (a subagent cannot ask) is named" \
   || bad "the cost is unstated — the next gated component gets put behind it too"
 
-# --- the events are INSTRUCTED, not merely defined -------------------------
-# The gap this closes was live: the contract's table specified `summoning
-# <stage>` and `stopped at <surface>` with a "when" column, and no section
-# anywhere told priest to emit either. A central list works for the
-# Non-negotiables because those are PROHIBITIONS — "never do X" needs no site.
-# These are PROCEDURES, and a procedure absent from the step that performs it is
-# the "a key nobody reads is worse than a missing one" defect the gleaner section
-# names. So each site is asserted individually.
+# --- EVERY event is INSTRUCTED, not merely defined ------------------------
+# THE RATCHET, and the reason it is one. The first version of this check
+# hand-listed the three stage events and `stopped at`, which is how three more
+# rows — `dispatch`, the progress row and `note` — sat in the table instructed
+# NOWHERE while the suite went green. A subset asserted by memory tests the
+# author's recall, not the document.
+#
+# So the table drives it: every row must be declared below with the literal
+# phrase that proves its call site exists, and the counts must agree in BOTH
+# directions. Add a row to the contract and this fails until you say where it is
+# emitted; delete one and it fails until the declaration goes too.
+#
+# The phrases are literal and DISTINCTIVE on purpose. A generic sweep over the
+# first column would grep for "dispatch", "note" and "ok" — words this document
+# uses constantly for other things — and report agreement it never checked,
+# which is the vacuous-green failure the self-checks in this file exist to avoid.
+EVENT_SITES='dispatch|Emit the `dispatch` event once, here
+summoning <stage>|summoning lurker
+<stage> ok|recorded outcome
+handing over|handing over
+the workflow rule|workflow rule
+stopped at <surface>|stopped at
+the progress row|priest-progress --line
+note|as a `note`'
+
+# Everything OUTSIDE the contract section: the protocol steps that would emit.
+awk '/^## The transcript contract/{f=1} /^## Phase 0 — Pre-flight/{f=0;next} !f' "$SKILL" > "$TMP/outside.md"
+OUT_N="$(wc -l < "$TMP/outside.md" | tr -d ' ')"
+if [ "$OUT_N" -gt 500 ]; then
+  ok "self-check: the outside-the-contract extraction is non-empty ($OUT_N lines)"
+else
+  bad "self-check: the outside-the-contract extraction is only $OUT_N lines — every site check below is vacuous"
+  printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+
+# Count the declared rows in the contract's event table.
+TABLE_N="$(awk '/^## The transcript contract/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' "$SKILL" \
+  | grep -E '^\| ' | grep -vE '^\| Event|^\|---' | grep -c .)"
+DECL_N="$(printf '%s\n' "$EVENT_SITES" | grep -c .)"
+if [ "$TABLE_N" -eq "$DECL_N" ]; then
+  ok "every event in the table is declared here ($TABLE_N rows, $DECL_N declarations)"
+else
+  bad "the table has $TABLE_N events and this test declares $DECL_N — an undeclared row is an unchecked event"
+fi
+
+# And each declared event must be instructed somewhere a step performs it.
+printf '%s\n' "$EVENT_SITES" | while IFS='|' read -r ev phrase; do
+  [ -n "$ev" ] || continue
+  if grep -qF "$phrase" "$TMP/outside.md"; then
+    printf 'ok   event instructed at a call site: %s\n' "$ev"
+  else
+    printf 'FAIL event DEFINED ONLY, never instructed: %s (looked for: %s)\n' "$ev" "$phrase"
+    echo x >> "$TMP/site.fails"
+  fi
+done
+if [ -f "$TMP/site.fails" ]; then
+  fail=$((fail + $(grep -c . "$TMP/site.fails")))
+else
+  pass=$((pass + DECL_N))
+fi
+
+# The three stage sections individually, because "summoning lurker" passing above
+# says nothing about ripper and gleaner.
 for stage in lurker ripper gleaner; do
   if awk -v s="### $stage" '$0 ~ "^"s{f=1;next} /^### /{f=0} f' "$SKILL" \
        | grep -q "summoning $stage"; then
-    ok "the $stage section instructs the summoning event"
+    ok "the $stage section instructs its own summoning event"
   else
     bad "the $stage section defines no emission — the event exists only in the table"
   fi
 done
 
-if awk '/^### 2c\. Route/{f=1} /^### 2d\./{f=0} f' "$SKILL" | grep -q 'stopped at'; then
-  ok "2c instructs the yield-point event where the route is taken"
-else
-  bad "no site emits 'stopped at' — every yield point is silent in practice"
-fi
-
-# And it must come BEFORE the escalation payload, or it breaks 2d's rule that the
-# ask is the last thing on screen.
+# Ordering at the yield point: the event must precede the route, or on `escalate`
+# it lands after the payload and pushes the ask off screen (2d).
 awk '/^### 2c\. Route/{f=1} /^### 2d\./{f=0} f' "$SKILL" | tr '\n' ' ' \
   | grep -q 'before you act on the route' \
   && ok "the yield event is ordered before the route is acted on" \
   || bad "the yield event is unordered — it can land after an ask and push it off screen"
+
+# The progress row must NOT be a per-iteration display, which would scroll the
+# gate away and defeat the whole contract.
+awk '/^### 2g\./{f=1} /^### 2h\./{f=0} f' "$SKILL" | tr '\n' ' ' \
+  | grep -qi 'not emit it every time round the loop' \
+  && ok "the progress row is bounded away from a per-iteration display" \
+  || bad "nothing stops a progress row per loop iteration — that scrolls the gate off screen"
 
 # --- and the workflow did NOT ----------------------------------------------
 # The direction that matters. If this ever flips, a gate becomes an auto-answer

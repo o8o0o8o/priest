@@ -402,6 +402,12 @@ never look identical to no dispatch at all.
 priest-dispatch --open "<the task verbatim>" --repo <clone>   # prints the id
 ```
 
+**Emit the `dispatch` event once, here** — the id the command just printed, the
+task title verbatim, the clone, and which stages are on. It is the first line of
+the run and the only place the human is told what was understood from their ask,
+so the title is copied rather than tidied: a task restated in the dispatcher's
+own words hides the one mistake this line exists to expose.
+
 Then record each step as you reach it — `--phase`, `--run` and `--worktree` once
 Phase 1 has created the branch, and `--stage <name>=<status>[:<path>]` as each
 stage finishes:
@@ -453,8 +459,8 @@ priest-dispatch --record <id> --repo <clone> \
 One copy of each fact: a pruned worktree shows as `MISSING ON DISK` rather than
 as a stale duplicate here.
 
-**A failed debug write never stops or alters the run.** Print the command's
-error and carry on. A run that changed course because its debugging failed would
+**A failed debug write never stops or alters the run.** Emit the command's error
+as a `note` — verbatim, not summarised — and carry on. A run that changed course because its debugging failed would
 be a worse run to investigate than one with a gap in its store.
 
 The capture points are named where they occur, each as a one-line *Debug store:*
@@ -658,7 +664,11 @@ its prose was never the input. That is §2a — *read structured state, never pr
 puts every source it read, every file it opened and every intermediate judgement
 into the main thread, which is most of priest's own noise and none of its own
 output. Behind a subagent the human gets the `summoning` line, then the recorded
-outcome read back from the artifact.
+outcome read back from the artifact. Those two lines are what `verbosity`
+varies — at `normal` the outcome line expands into the artifact's own summary,
+the bundle's source list or the decomposition's task table, and at `quiet` it
+stays one line. The stage still runs identically either way; the setting has no
+say in what a stage does, only in how much of its result is printed.
 
 **What it costs, named rather than waived.** A stage in a subagent cannot ask the
 user anything. That is fine for these three and only because none of them is
@@ -1485,6 +1495,18 @@ decision, not once per run.
 
 Back to 2a until the run is terminal, parked, or escalated. An escalation blocks
 **one run**, never the queue.
+
+**Emit the progress row when you come back from a long pass** — a phase that ran
+without yielding, a subagent you waited on — and whenever the user asks where the
+run stands. It is whatever `priest-progress --line` printed, forwarded: the row
+already carries the phase, its position in the ladder, the loop counts and the
+bar, and it withholds the bar with a named reason rather than drawing 0% when the
+clock cannot be believed. Recomputing any of that into a sentence would replace a
+reading with a narration, which is the one thing the contract forbids.
+
+Do not emit it every time round the loop. A row per iteration is a progress
+display that scrolls the gate off the screen, which is the failure this contract
+exists to prevent.
 
 ### 2h. The final review — before the work becomes shared
 

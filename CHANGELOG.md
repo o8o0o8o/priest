@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.2] — 2026-09-03
+
+### Fixed
+
+- **Three more transcript events were defined and never instructed — 0.43.1 fixed four of eight and stopped there.** `dispatch`, the progress row and `note` sat in the contract's event table with a "when" column and no site anywhere emitting them. So the first line of a run did not exist, no yield point reported where the run stood, and the debug store's *print the error and carry on* instruction had no event to print under. Each is now wired where the step performs it: `dispatch` at the `priest-dispatch --open` that creates the id, the progress row at 2g, and `note` at the debug failure path that the event was created for in the first place.
+
+  **The progress row is explicitly bounded away from a per-iteration display.** A row every time round the loop is a progress readout that scrolls the gate off the screen, which is the exact failure the contract exists to prevent — so it fires when a long pass ends or when the user asks, and not otherwise.
+
+- **The test that was supposed to catch this asserted a hand-listed subset, so it tested the author's recall rather than the document.** That is why 0.43.1 shipped three unwired events under a green suite. `tests/transcript.test.sh` now drives the check off the table itself: every row must be declared with the literal phrase proving its call site, and the counts must agree in **both** directions — add a row to the contract and it fails until you say where it is emitted, delete one and it fails until the declaration goes with it.
+
+  The declared phrases are literal and distinctive rather than derived from the first column, and that is not incidental: a generic sweep would grep for `dispatch`, `note` and `ok`, words this document uses constantly for other things, and report agreement it never checked. Verified in both directions — four failures against the previous revision, and a count failure against a table row added without a declaration.
+
+  The `normal` and `verbose` levels are **not** wired per-site, deliberately. Unlike an event, they modify an instruction that is already there, so the stage rule names the expansion point — at `normal` the outcome line becomes the artifact's own summary — and the setting is stated to have no say in what a stage does, only in how much of its result is printed.
+
 ## [0.43.1] — 2026-09-03
 
 ### Fixed
