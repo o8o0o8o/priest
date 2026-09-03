@@ -76,7 +76,7 @@ LITERALS='\.priest/crusher/|crusher-resume-list\.sh|plugins/crusher|skill:crushe
 # needs in order to decide whether the entry may be removed.
 DECLARED='
 lib/priest-lib.sh|LEAK: plugin-root discovery, run enumeration, state-path strip, and priest_run_root/priest_state_path — the ONE place the run root is named on this side. VISION.md V3a
-bin/priest-attach|LEAK: locates STATE.json by literal path
+bin/priest-attach|LEAK: names the run-state layout in two explanatory comments only — the code resolves through priest_state_path and hardcodes no path, so this entry goes when those comments do
 bin/priest-decide|LEAK: locates STATE.json by literal path
 bin/priest-harvest|LEAK: reads the findings side-log by literal path
 bin/priest-inquest|LEAK: locates STATE.json by literal path

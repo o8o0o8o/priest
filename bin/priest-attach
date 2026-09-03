@@ -94,7 +94,7 @@ read_one() {
     return
   fi
 
-  local run worktree state statejson decisions repo
+  local run worktree state rel statejson decisions repo
   run="$(jq -r '.run // ""' "$rec")"
   worktree="$(jq -r '.worktree // ""' "$rec")"
   repo="$(jq -r '.repo // ""' "$rec")"
@@ -109,10 +109,23 @@ read_one() {
   if [ -n "$worktree" ]; then
     if [ ! -d "$worktree" ]; then
       statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "worktree is gone — pruned, or moved"}')"
+    elif [ -z "$run" ]; then
+      # A record can carry a worktree and no run — `--run` and `--worktree` are
+      # independent flags and `--record` requires only one of them. With no run
+      # id there is nothing to join a state path out of, which is a different
+      # "no" from the file being absent: the run was never handed over, rather
+      # than handed over and then lost. Collapsing the two would report a
+      # dispatch that never reached Phase 1 as one whose state went missing.
+      statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "the record names no run, so there is no state path to resolve"}')"
     else
-      state="$(priest_run_root "$worktree")/STATE.json"
+      # The run id is part of the path — `.priest/crusher/<branch>/STATE.json` —
+      # so it has to be joined in rather than appended to the root. The helper
+      # does that and prefers a candidate that exists, which is what carries a
+      # run still living under the legacy layout.
+      state="$(priest_state_path "$worktree" "$run")"
+      rel="${state#"$worktree"/}"
       if [ ! -f "$state" ]; then
-        statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "no .priest/crusher/STATE.json in the worktree"}')"
+        statejson="$(jq -n --arg w "$worktree" --arg s "$rel" '{worktree: $w, present: false, reason: ("no run state at " + $s)}')"
       elif ! jq -e . "$state" >/dev/null 2>&1; then
         # A truncated STATE.json is a real corpus state, not a hypothetical.
         statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "STATE.json is not valid JSON — truncated or mid-write"}')"
