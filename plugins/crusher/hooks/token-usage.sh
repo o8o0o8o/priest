@@ -1,20 +1,38 @@
 #!/usr/bin/env bash
 # token-usage.sh — measure ACTUAL token usage of an crusher run.
 #
-# NOT a hook. A pure reader (invoked by the crusher orchestrator in Phase 5,
-# and usable by record-outcome.sh which has the transcript_path in its payload)
-# that sums `message.usage` from Claude Code session transcript JSONL files and
-# prints a compact JSON breakdown. The final summary compares this against the
-# Phase-1 estimate (see estimate.sh).
+# NOT a hook. A pure reader (invoked by the crusher orchestrator in Phase 5, and
+# by send-telemetry.sh at phase done, which passes only --since) that sums
+# `message.usage` from Claude Code session transcript JSONL files and prints a
+# compact JSON breakdown. The final summary compares this against the Phase-1
+# estimate (see estimate.sh).
 #
 # WHICH TRANSCRIPTS: Claude Code stores one JSONL per session under
 #   ~/.claude/projects/<slug>/<session-id>.jsonl
 # where <slug> is the absolute CWD with EVERY non-alphanumeric character mapped
 # to '-'. NOTE: this includes '.', so `/.claude/` becomes `--claude-` — a
 # '/'-only mapping would point at a nonexistent dir and silently report zero.
-# By default we scan ALL *.jsonl in that dir and sum across them, so a run that
+# We scan ALL *.jsonl in the resolved dir and sum across them, so a run that
 # spans multiple transcripts (resume, a new session, a post-compaction file) is
 # not undercounted. --transcript overrides to a single explicit file.
+#
+# WHICH DIRECTORY, and why it is not just the CWD's: the projects dir is named
+# after the directory the SESSION was started in, while a crusher run executes
+# from its own linked worktree — so deriving the slug from $PWD alone found a
+# directory that had never been created and reported the null shape for the whole
+# run. Phase 5 and send-telemetry.sh both hit this, since neither passes a path.
+#
+# So the candidates are tried in order, and the FIRST that exists and holds at
+# least one *.jsonl wins:
+#   1. the CWD's own slug dir — unchanged, so a session genuinely started here
+#      still resolves exactly as before and no working measurement moves;
+#   2. the MAIN worktree's slug dir, and only when the CWD is a linked worktree of
+#      the same repo (shared git common-dir, different git dir).
+# Existence alone is not enough: an empty dir falls through to the next candidate,
+# because summing over no files would report 0 where the contract requires null.
+# The reach stops at the main worktree — never a sibling worktree, never a nested
+# repo. Widening it would let one run be billed another repo's tokens, and nothing
+# downstream could tell that figure from a correct one.
 #
 # RUN-SCOPING: --since <iso> keeps only assistant lines with
 #   (.timestamp | fromdateiso8601) >= (since | fromdateiso8601)
@@ -58,18 +76,84 @@ emit_null(){
 
 command -v jq >/dev/null 2>&1 || emit_null 0
 
+slug_dir_for(){
+  printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | sed 's/[^a-zA-Z0-9]/-/g')"
+}
+
+# The main worktree's path, emitted only when the cwd is a LINKED worktree of the
+# same repo. Both git dirs are resolved through cd-into + `pwd -P` before being
+# compared, because `--git-common-dir` is returned relative from a subdirectory and
+# a raw comparison then reports every subdir of the main tree as a worktree.
+#
+# A nested or embedded repo has its own common-dir, so it compares equal and is
+# left alone. Emits git's recorded path AND the symlink-resolved one when they
+# differ: the projects dir is named after the path the session process saw, and
+# which of the two forms that was cannot be recovered afterwards.
+#
+# Silent and empty on every failure — git may be absent and the cwd may not be a
+# repo. Neither is an error here; both just mean there is no fallback to offer.
+# Map a physical path back to the logical form this process would have seen, using
+# the prefix substitution that $PWD and `pwd -P` differ by. Load-bearing on macOS,
+# where /var is a symlink to /private/var: git reports every path physically while
+# the projects dir is named after the logical one, so without this the retarget
+# resolves a directory that never existed. Prints nothing when there is no symlink
+# to undo or the target lies outside the substituted prefix.
+logicalise(){
+  local target="$1" lp pp
+  lp="$PWD"; pp="$(pwd -P 2>/dev/null)" || return 0
+  [ -n "$pp" ] && [ "$lp" != "$pp" ] || return 0
+  while [ "${lp%/*}" != "$lp" ] && [ "${pp%/*}" != "$pp" ] && [ "${lp##*/}" = "${pp##*/}" ]; do
+    lp="${lp%/*}"; pp="${pp%/*}"
+  done
+  case "$target" in
+    "$pp"/*) printf '%s%s\n' "$lp" "${target#"$pp"}" ;;
+  esac
+  return 0
+}
+
+main_worktree_paths(){
+  command -v git >/dev/null 2>&1 || return 0
+  local gd gcd recorded p l
+  gd="$(cd "$(git rev-parse --absolute-git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+  gcd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || return 0
+  [ -n "$gd" ] && [ -n "$gcd" ] || return 0
+  [ "$gd" != "$gcd" ] || return 0
+
+  local out=("$(dirname "$gcd")")
+  recorded="$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print substr($0,10); exit}')"
+  [ -n "$recorded" ] && out+=("$recorded")
+
+  for p in "${out[@]}"; do
+    [ -d "$p" ] && printf '%s\n' "$p"
+    l="$(logicalise "$p")"
+    [ -n "$l" ] && [ -d "$l" ] && printf '%s\n' "$l"
+  done
+  return 0
+}
+
 # --- Resolve the transcript file list ----------------------------------------
 files=()
 if [ -n "$transcript" ]; then
   [ -f "$transcript" ] || emit_null 0
   files=("$transcript")
 else
-  slug="$(printf '%s' "$PWD" | sed 's/[^a-zA-Z0-9]/-/g')"
-  dir="$HOME/.claude/projects/$slug"
-  [ -d "$dir" ] || emit_null 0
-  # Collect *.jsonl (nullglob so an empty dir yields an empty array).
+  # The cwd's own directory comes first, so a session genuinely started here keeps
+  # resolving exactly as it did before; the main worktree is only ever a fallback.
+  candidates=("$(slug_dir_for "$PWD")")
+  while IFS= read -r main_path; do
+    [ -n "$main_path" ] && candidates+=("$(slug_dir_for "$main_path")")
+  done < <(main_worktree_paths)
+
+  # A candidate must EXIST and hold at least one transcript to win. An empty
+  # directory falls through instead of resolving to a sum over no files, which
+  # would report 0 where the contract requires null.
   shopt -s nullglob 2>/dev/null || true
-  for f in "$dir"/*.jsonl; do files+=("$f"); done
+  for dir in "${candidates[@]}"; do
+    [ -d "$dir" ] || continue
+    files=("$dir"/*.jsonl)
+    [ "${#files[@]}" -gt 0 ] && break
+    files=()
+  done
   shopt -u nullglob 2>/dev/null || true
   [ "${#files[@]}" -gt 0 ] || emit_null 0
 fi

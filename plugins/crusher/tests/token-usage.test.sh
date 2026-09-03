@@ -4,9 +4,16 @@
 # Asserts: exact sums + breakdown from a fixture transcript; --since numeric
 # filtering (excludes older lines, ignores non-assistant lines); slug-based
 # auto-discovery INCLUDING dot-mapping (`.` -> `-`) and multi-transcript
-# summation across a slug dir; and null-not-zero on a missing transcript/dir.
+# summation across a slug dir; null-not-zero on a missing transcript/dir; and
+# worktree resolution — a run executing in a linked worktree finds the MAIN
+# tree's transcripts, its own dir still wins when it has one, a SIBLING
+# worktree's are never summed, and an existing-but-empty target dir yields null
+# rather than 0.
 #
-# Controls $HOME + cwd so slug discovery targets a throwaway projects dir.
+# Controls $HOME + cwd so slug discovery targets a throwaway projects dir. The
+# worktree block additionally builds a real repo with real linked worktrees,
+# because the defect it pins only exists when cwd and the projects dir disagree —
+# which a fixture keyed to its own cwd can never reproduce.
 # Usage: tests/token-usage.test.sh   Exit 0 = all passed.
 
 set -uo pipefail
@@ -97,6 +104,67 @@ expect "no matching msgs -> total null" "$(field "$FUT" .tokens_total)" "null"
 BADQ="$(bash "$TU" --transcript /no/such.jsonl --since 'x"y')"
 expect "quote in --since -> valid JSON" "$(printf '%s' "$BADQ" | jq empty >/dev/null 2>&1; echo $?)" "0"
 expect "quote in --since -> exit 0"     "$(bash "$TU" --transcript /no/such.jsonl --since 'x\"y' >/dev/null 2>&1; echo $?)" "0"
+
+# --- Worktree resolution -----------------------------------------------------
+# The projects dir is named after the directory the SESSION started in, but a
+# crusher run executes from its own linked worktree — so a $PWD-only slug found a
+# dir that was never created and reported null for the whole run. These pin the
+# candidate order that fixes it, including the cases where it must NOT resolve.
+if ! command -v git >/dev/null 2>&1; then
+  echo "  SKIP  worktree resolution (git not installed)"
+else
+  WT_HOME="$T/wthome"
+  GT="$T/gitrepo"                      # the main worktree
+  mkdir -p "$GT"
+  ( cd "$GT" && git init -q -b main . && git config user.email t@t.t && git config user.name t \
+      && echo x > f && git add f && git commit -qm init ) >/dev/null 2>&1
+  ( cd "$GT" && git worktree add "$T/gitrepo-wt" -b run/x ) >/dev/null 2>&1
+  ( cd "$GT" && git worktree add "$T/gitrepo-sib" -b run/sib ) >/dev/null 2>&1
+  WT="$T/gitrepo-wt"; SIB="$T/gitrepo-sib"
+  slugdir(){ printf '%s/.claude/projects/%s' "$1" "$(printf '%s' "$2" | sed 's/[^a-zA-Z0-9]/-/g')"; }
+
+  # Transcripts under the MAIN tree's slug only. Total 100+10+1000+50 = 1160.
+  MAIN_PROJ="$(slugdir "$WT_HOME" "$GT")"; mkdir -p "$MAIN_PROJ"
+  mk_line "2026-07-07T01:00:00.170Z" 100 10 1000 50 > "$MAIN_PROJ/main.jsonl"
+
+  W1="$(cd "$WT" && HOME="$WT_HOME" bash "$TU" --since "$SINCE")"
+  expect "worktree cwd finds main-tree transcripts" "$(field "$W1" .tokens_total)" "1160"
+  expect "worktree cwd counts one transcript"       "$(field "$W1" .transcripts)"  "1"
+
+  # cwd IS the main worktree: candidate 1 wins and nothing about it changes.
+  M1="$(cd "$GT" && HOME="$WT_HOME" bash "$TU" --since "$SINCE")"
+  expect "main-tree cwd unchanged"                  "$(field "$M1" .tokens_total)" "1160"
+
+  # A session genuinely started IN the worktree keeps its own dir. Total 1+1 = 2,
+  # deliberately different from the main tree's so the winner is identifiable.
+  WT_PROJ="$(slugdir "$WT_HOME" "$WT")"; mkdir -p "$WT_PROJ"
+  mk_line "2026-07-07T01:00:00.500Z" 1 1 0 0 > "$WT_PROJ/own.jsonl"
+  W2="$(cd "$WT" && HOME="$WT_HOME" bash "$TU" --since "$SINCE")"
+  expect "worktree's own non-empty dir wins"        "$(field "$W2" .tokens_total)" "2"
+  rm -rf "$WT_PROJ"
+
+  # A SIBLING worktree's transcripts must never be summed. Total 5000+4000+500+499
+  # = 9999, so the figure alone identifies which dir was read.
+  SIB_PROJ="$(slugdir "$WT_HOME" "$SIB")"; mkdir -p "$SIB_PROJ"
+  mk_line "2026-07-07T01:00:00.700Z" 5000 4000 500 499 > "$SIB_PROJ/sib.jsonl"
+  W3="$(cd "$WT" && HOME="$WT_HOME" bash "$TU" --since "$SINCE")"
+  expect "sibling worktree is not summed"           "$(field "$W3" .tokens_total)" "1160"
+
+  # Target dir EXISTS but holds no transcripts -> null, never 0.
+  E_HOME="$T/ehome"
+  mkdir -p "$(slugdir "$E_HOME" "$GT")"
+  W4="$(cd "$WT" && HOME="$E_HOME" bash "$TU" --since "$SINCE")"
+  expect "empty target dir -> total null"           "$(field "$W4" .tokens_total)" "null"
+  expect "empty target dir -> input null"           "$(field "$W4" .tokens_breakdown.input)" "null"
+  expect "empty target dir -> exit 0" \
+    "$(cd "$WT" && HOME="$E_HOME" bash "$TU" --since "$SINCE" >/dev/null 2>&1; echo $?)" "0"
+
+  # Not a worktree of any repo holding transcripts -> the fail-open shape holds at
+  # the new boundary too.
+  NR="$T/norepo"; mkdir -p "$NR"
+  W5="$(cd "$NR" && HOME="$E_HOME" bash "$TU" --since "$SINCE")"
+  expect "non-repo cwd -> total null"               "$(field "$W5" .tokens_total)" "null"
+fi
 
 echo ""
 echo "================ SUMMARY: $PASS passed, $FAIL failed ================"
