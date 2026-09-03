@@ -382,10 +382,54 @@ fi
 if [ -n "$base" ] && [ -n "$reviewed_sha" ]; then
   current_sha="$(cd "$project_dir" && git diff $DIFF_FLAGS "$base" 2>/dev/null | git hash-object --stdin 2>/dev/null || true)"
   if [ -n "$current_sha" ] && [ "$current_sha" != "$reviewed_sha" ]; then
+    # Two different causes reach this block and they need different fixes, so the
+    # message names which one fired rather than assuming the common one:
+    #
+    #   an existing file changed  -> the review is stale. Re-review, refresh.
+    #   the diff GAINED a path    -> a file the run CREATED was still untracked
+    #                                when the sha was pinned, so `git diff <base>`
+    #                                could not see it and the hash was pinned over
+    #                                a diff that omits it. Staging has just pulled
+    #                                it in. The review never covered that file at
+    #                                all, and hooks/intent-add-untracked.sh is the
+    #                                step that prevents this (see
+    #                                references/phase-3-gates.md, which mandates it
+    #                                on entry to Phase 3 and again before every
+    #                                recomputation of a diff-pinned hash).
+    #
+    # Which cause it is, is PROVEN rather than guessed: recompute with the added
+    # paths excluded. That reproduces the pinned hash exactly when the gained
+    # paths are the whole of the difference, and not otherwise — so a match is
+    # evidence, and a mismatch correctly falls through to the generic message.
+    # This only runs on the block path, so it costs an already-failing commit and
+    # nothing on the hot path.
+    gained_n=0; gained_list=""; gained_only=0; excl=()
+    while IFS= read -r -d '' gained_p; do
+      gained_n=$((gained_n + 1))
+      [ "$gained_n" -le 3 ] && gained_list="$gained_list${gained_list:+, }$gained_p"
+      excl[${#excl[@]}]=":(exclude,literal)$gained_p"
+    done < <(cd "$project_dir" && git diff $DIFF_FLAGS --diff-filter=A --name-only -z "$base" 2>/dev/null || true)
+    [ "$gained_n" -gt 3 ] && gained_list="$gained_list, and $((gained_n - 3)) more"
+    if [ "$gained_n" -eq 1 ]; then gained_noun="path"; else gained_noun="paths"; fi
+    if [ "$gained_n" -gt 0 ]; then
+      without_gained="$(cd "$project_dir" && git diff $DIFF_FLAGS "$base" -- "${excl[@]}" 2>/dev/null | git hash-object --stdin 2>/dev/null || true)"
+      if [ -n "$without_gained" ] && [ "$without_gained" = "$reviewed_sha" ]; then
+        gained_only=1
+      fi
+    fi
+    # The merge branch below is deliberately NOT given this diagnosis. By the time
+    # a conflict finalize runs, Phase 5 has already released the run's intent-added
+    # entries with `--undo` and committed them (references/phase-5-handover.md step
+    # 6), so a path gained in a merge diff comes from the merged-in upstream — a
+    # different cause, whose remedy is the re-review that message already names.
     if [ "$merge_in_progress" -eq 1 ]; then
       printf 'Blocked by crusher-plugin: a merge is in progress and the working-tree diff does not match the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nThe merged / conflict-resolved tree has not been re-reviewed. BEFORE finalizing the merge commit: re-run the crusher-code-review skill on the post-merge diff, drive it to a clean pass, refresh gates.code_review.reviewed_diff_sha to the resolved tree (and on STANDARD/HEAVY reset gates.gate_b.passed=false and re-run Gate B).\n' "$reviewed_sha" "$current_sha" "$base" >&2
     else
-      printf 'Blocked by crusher-plugin: the working-tree diff changed since the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nCode was modified after gates.code_review went clean, so the review no longer covers what you are about to commit.\nRe-run the crusher-code-review skill on the current diff, drive it to a clean pass, then refresh gates.code_review.reviewed_diff_sha before committing.\n' "$reviewed_sha" "$current_sha" "$base" >&2
+      if [ "$gained_only" -eq 1 ]; then
+        printf 'Blocked by crusher-plugin: the diff GAINED %d %s since the last clean code-review pass; no existing file changed.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\n  gained:            %s\nExcluding those paths reproduces reviewed_diff_sha exactly, so they are the whole difference. They were created by this run and were still untracked when the sha was pinned — `git diff <base>` cannot see an untracked file — so the review never covered them and staging has now pulled them in.\nDo NOT just refresh the sha: that would accept files no review has read. Instead run hooks/intent-add-untracked.sh (it intent-to-adds run-created paths, stages no content, and is what references/phase-3-gates.md mandates on entry to Phase 3 and before every recomputation of a diff-pinned hash), then re-run the crusher-code-review skill on the now-complete diff, drive it to a clean pass, and refresh gates.code_review.reviewed_diff_sha from that pass.\n' "$gained_n" "$gained_noun" "$reviewed_sha" "$current_sha" "$base" "$gained_list" >&2
+      else
+        printf 'Blocked by crusher-plugin: the working-tree diff changed since the last clean code-review pass.\n  reviewed_diff_sha: %s\n  current diff sha:  %s   (git diff %s)\nCode was modified after gates.code_review went clean, so the review no longer covers what you are about to commit.\nRe-run the crusher-code-review skill on the current diff, drive it to a clean pass, then refresh gates.code_review.reviewed_diff_sha before committing.\n' "$reviewed_sha" "$current_sha" "$base" >&2
+      fi
     fi
     exit 2
   fi

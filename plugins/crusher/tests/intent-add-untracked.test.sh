@@ -116,6 +116,83 @@ expect "deadlock closed: the pinned sha is not the empty hash" \
   "$([ "$PINNED" != "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" ] && echo real || echo empty)" "real"
 
 # =============================================================================
+# 2b. The BLOCK MESSAGE names which cause fired.
+#     The deadlock above is not "code was modified" — nothing was modified, a
+#     file entered the diff. Those need different fixes, so the hook must not
+#     report them identically. Asserted WITH A NEGATIVE CONTROL: an ordinary
+#     edit must still get the generic message, or this proves nothing.
+# =============================================================================
+EG_PAYLOAD='{"tool_input":{"command":"git commit -m wip"}}'
+# Reaches the staleness check with the smallest fixture that gets there: LIGHT
+# tier skips Gate B, and the three code_review flags precede staleness in the
+# hook's own order.
+# `.priest/` goes in the git-common-dir exclude, which is exactly where the real
+# branch setup puts it — and unlike .gitignore it needs no commit, so the pinned
+# base stays HEAD. Without this the fixture stages STATE.json alongside the
+# created file and the assertions below count two paths instead of one.
+mkstate(){ printf '.priest/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
+  mkdir -p .priest/crusher/"$1"; cat > .priest/crusher/"$1"/STATE.json <<EOF
+{"approved":true,"phase":"handover","expected_next_action":"auto-continue","base":"$B",
+ "effort":{"tier":"light"},
+ "gates":{"code_review":{"passed":true,"tool":"skill:crusher-code-review",
+   "clean_pass_after_last_fix":true,"reviewed_diff_sha":"$2"},"gate_b":{"passed":true}}}
+EOF
+}
+gate_err(){ printf '%s' "$EG_PAYLOAD" | CLAUDE_PROJECT_DIR="$PWD" bash "$EG" 2>&1 >/dev/null; }
+
+# --- the gained-path case ----------------------------------------------------
+mkrepo "$T/msg-gained"; git checkout -q -b feat/msg
+echo created > new.txt                  # created in Phase 2, still untracked
+PINNED="$(sha_of "$B")"                 # pinned while it is invisible
+mkstate feat/msg "$PINNED"
+git add -A                              # Phase 5 staging pulls it into the diff
+ERR="$(gate_err)"
+expect "gained: the hook still blocks"   "$(printf '%s' "$EG_PAYLOAD" | CLAUDE_PROJECT_DIR="$PWD" bash "$EG" >/dev/null 2>&1; echo $?)" "2"
+expect "gained: message says the diff GAINED a path"   "$(printf '%s' "$ERR" | grep -c 'diff GAINED 1 path')" "1"
+expect "gained: message says no existing file changed"   "$(printf '%s' "$ERR" | grep -c 'no existing file changed')" "1"
+expect "gained: message names the gained path"   "$(printf '%s' "$ERR" | grep -c 'new\.txt')" "1"
+expect "gained: message names the helper that prevents it"   "$(printf '%s' "$ERR" | grep -c 'intent-add-untracked\.sh')" "1"
+expect "gained: message warns against just refreshing the sha"   "$(printf '%s' "$ERR" | grep -c 'Do NOT just refresh the sha')" "1"
+expect "gained: message does NOT claim code was modified"   "$(printf '%s' "$ERR" | grep -c 'Code was modified')" "0"
+
+# --- the singular/plural branch, both sides -----------------------------------
+mkrepo "$T/msg-plural"; git checkout -q -b feat/msg
+echo one > one.txt; echo two > two.txt
+PINNED="$(sha_of "$B")"
+mkstate feat/msg "$PINNED"
+git add -A
+ERR="$(gate_err)"
+expect "plural: two gained paths read as 'paths'" \
+  "$(printf '%s' "$ERR" | grep -c 'GAINED 2 paths')" "1"
+expect "plural: never the awkward 'path(s)' form" \
+  "$(printf '%s' "$ERR" | grep -c 'path(s)')" "0"
+expect "plural: both paths named" \
+  "$(printf '%s' "$ERR" | grep -c 'one\.txt, two\.txt')" "1"
+
+# --- NEGATIVE CONTROL: an existing file changed keeps the generic message ----
+# Without this the assertions above would pass against a hook that had simply
+# had its one message rewritten, and the distinction would be untested.
+mkrepo "$T/msg-changed"; git checkout -q -b feat/msg
+PINNED="$(sha_of "$B")"                 # pinned over a clean tree
+mkstate feat/msg "$PINNED"
+echo edited >> tracked.txt              # an EXISTING file changes
+ERR="$(gate_err)"
+expect "changed: the hook still blocks"   "$(printf '%s' "$EG_PAYLOAD" | CLAUDE_PROJECT_DIR="$PWD" bash "$EG" >/dev/null 2>&1; echo $?)" "2"
+expect "changed: message keeps the generic wording"   "$(printf '%s' "$ERR" | grep -c 'Code was modified')" "1"
+expect "changed: message does NOT claim a gained path"   "$(printf '%s' "$ERR" | grep -c 'diff GAINED')" "0"
+
+# --- a gained path ALONGSIDE a real edit is NOT the gained-only case ---------
+# The diagnosis is proof, not a guess: excluding the added paths must reproduce
+# the pinned sha exactly. When an existing file also changed, it does not.
+mkrepo "$T/msg-both"; git checkout -q -b feat/msg
+PINNED="$(sha_of "$B")"
+mkstate feat/msg "$PINNED"
+echo created > new.txt; git add -A; echo edited >> tracked.txt
+ERR="$(gate_err)"
+expect "both: falls back to the generic message"   "$(printf '%s' "$ERR" | grep -c 'Code was modified')" "1"
+expect "both: does not claim the gained path is the whole difference"   "$(printf '%s' "$ERR" | grep -c 'diff GAINED')" "0"
+
+# =============================================================================
 # 3. Stages no content; commit finds nothing staged; idempotent.
 # =============================================================================
 mkrepo "$T/nocontent"
