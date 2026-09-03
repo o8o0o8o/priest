@@ -9,7 +9,6 @@
     "produced_at",
     "sensitivity",
     "tasks",
-    "rejected",
     "coverage",
     "fog"
   ],
@@ -51,8 +50,8 @@
     "assessment": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["verdict", "reason"],
-      "description": "Ripper's SIZE READING of the ask, recorded before the split. Optional, for decompositions written before it existed \u2014 but when it is absent the gate cannot tell 'this did not need splitting' from 'this was split into one task', which look identical in tasks[] and mean different things.",
+      "required": ["verdict", "reason", "merged_max_dr"],
+      "description": "Ripper's SIZE READING of the ask, recorded before the split. Optional AS A WHOLE, for decompositions written before it existed \u2014 but when it is absent the gate cannot tell 'this did not need splitting' from 'this was split into one task', which look identical in tasks[] and mean different things. When it IS present it must be complete: a size reading missing the number the verdict is derived from is the same unarguable claim a verdict with no reason is. Decompositions written before merged_max_dr existed therefore stop validating, deliberately \u2014 they carry a verdict nothing can check.",
       "properties": {
         "verdict": {
           "enum": ["split-needed", "already-standard-size"],
@@ -63,24 +62,11 @@
           "minLength": 1,
           "description": "Why, in the ask's own terms: what made it too big, or what makes it already one unit. A verdict with no reason is a size claim nobody can argue with at the gate, and the gate is the whole point."
         },
-        "serial_justification": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["merged_max_dr", "reason"],
-          "description": "REQUIRED when the dependency graph is fully serial (wave count == task count) and refused as surplus otherwise \u2014 R59, USE-CASES.md \u00a710.4. A serial chain is zero parallelism, i.e. the ask was sequenced rather than split; the only thing that redeems it is that merging the chain back would breach the standard-size band. priest-decompose enforces both directions, because the schema cannot express 'required iff the graph has this shape'.",
-          "properties": {
-            "merged_max_dr": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 8,
-              "description": "The max(difficulty, risk) the chain would carry AS ONE TASK. Must be >= 6 to justify the split (R56: that is a split failure as a single task, so the chain is forced). A TYPED integer rather than prose in signals[] because a COMMAND reads it \u2014 grepping a number out of a sentence would make the one checkable half of R59 depend on phrasing."
-            },
-            "reason": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Why the merged task would carry that size, in the ask's own terms. Held to the same non-placeholder standard as assessment.reason and fog[].why_unsharp: a number with no argument is a size claim nobody can dispute at the gate."
-            }
-          }
+        "merged_max_dr": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "The max(difficulty, risk) the WHOLE ASK would carry AS ONE TASK, on the plugin's own D/R rubric \u2014 USE-CASES.md \u00a710.5, R60. This is what makes the verdict derivable rather than asserted: >= 6 is a split failure as one task (R56), so the ask is heavy and splitting is forced; <= 5 is one standard-size unit, so the ask is a pass-through. priest-decompose refuses `split-needed` at <= 5 and `already-standard-size` at >= 6, which leaves the verdict as a reading OF this number rather than a claim beside it. A TYPED integer rather than prose in signals[] because a COMMAND reads it \u2014 grepping a number out of a sentence would make the one checkable half of the rule depend on phrasing. The number itself is ripper's reading, not a measurement; whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict was."
         },
         "signals": {
           "type": "array",
@@ -150,6 +136,15 @@
               "pattern": "^t[0-9]+$"
             }
           },
+          "writes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The repo-relative paths or globs this child will MODIFY — USE-CASES.md §10.6, R61. Not what it reads: a shared read is coordination-free, a shared write is not. priest-decompose refuses two tasks with no dependency path between them in either direction whose write sets intersect, because that pair claims an independence it does not have and nothing downstream can notice — the children land on the same lines with no edge to order them. Entries compare under git-pathspec semantics, where `*` crosses `/`, matched both ways: `bin/*` and `bin/priest-decompose` intersect. NOT in the required list above, because the obligation is verdict-scoped — a split-needed decomposition owes a non-empty writes[] on every task, a pass-through has no sibling to collide with — and the schema cannot express 'required iff'. priest-decompose enforces that half, the same division of labour the size fields already use."
+          },
           "context_refs": {
             "type": "array",
             "items": {
@@ -163,7 +158,7 @@
     },
     "rejected": {
       "type": "array",
-      "description": "Splits considered and not taken, with the reason. A decomposition that shows only its answer cannot be argued with at the gate.",
+      "description": "Splits considered and not taken, with the reason. A decomposition that shows only its answer cannot be argued with at the gate. NOT in the root required list, because the obligation is verdict-scoped: a split-needed decomposition owes its rejected alternatives, while a pass-through's argument is merged_max_dr plus reason — the verdict is a reading of a number there, not a choice among splits, so demanding the alternatives it did not take is asking it to justify a decision it never made. priest-decompose enforces the split-needed half; the schema cannot express 'required iff'.",
       "items": {
         "type": "object",
         "required": [

@@ -746,11 +746,15 @@ the *unit of measure* and no *quantity*:
 That is the right currency. What follows attaches a number to it, so a size reading
 can be wrong rather than merely unargued.
 
-**Numbering note.** These rules are **R56–R57**, not in this doc's R29–R40 block —
-that block is exhausted (R29–R40 are all spoken for, R33 and R34 having landed in
-`RULES.md`). `RULES.md` continues to own R41+; these two live here because the
-definition they rest on is here, and `RULES.md` says at its numbering note which
-block belongs to whom.
+**Numbering note.** These rules are **R56–R57**, **R59**, **R60** and **R61**, not
+in this doc's R29–R40 block — that block is exhausted (R29–R40 are all spoken for,
+R33 and R34 having landed in `RULES.md`). `RULES.md` continues to own R41+ and R58;
+these five live here because the definition they rest on is here, and `RULES.md`
+says at its numbering note which block belongs to whom. They are one doctrine read
+at four scopes: **R56/R57** size and verify a *child*, **R59** judges the *shape*
+of the graph they sit in, **R60** asks whether the *parent* was heavy enough to
+split at all, and **R61** asks whether the children the split produced are really
+independent.
 
 ### 10.1 The definition
 
@@ -857,10 +861,13 @@ chain**: every child gated on the previous one, width 1 throughout.
 
 > **R59** — A decomposition of two or more tasks whose wave count equals its task
 > count is refused. Zero parallelism means the ask was **sequenced, not split** —
-> a work plan for one task wearing a split's verdict. The exception is size, and it
-> is computed rather than asserted: the shape stands only when merging the chain
-> back into one task would breach the standard-size band (`merged_max_dr >= 6`,
-> **R56**), stated in `assessment.serial_justification` and arguable at the gate.
+> a work plan for one task wearing a split's verdict. **There is no exception.**
+> The size escape this rule used to carry — a per-chain justification asserting the
+> merged task would breach the standard-size band — was made redundant by **R60**
+> below, which asks that same question of the *parent* and makes it the entry
+> condition for splitting at all. Every split that reaches this rule has already
+> cleared it, so the exception could not fail; an escape hatch nothing can fail is
+> a second copy of a threshold, and two copies of one number drift apart.
 
 **The rule punishes the shape, never the disclosure, and that asymmetry is the whole
 design.** `depends_on` is load-bearing — a child whose dependency has not landed does
@@ -872,10 +879,141 @@ metric-corruption this doc refuses everywhere else — it is why `n=0` is report
 `n=0` and why counts are printed rather than asserted. Hub-and-spoke is legal at any
 edge count. Only width 1 across the whole graph is refused.
 
-**Why the justification is a typed field and not prose.** `signals[]` stays free text
-for the volume evidence, because a human reads it. `merged_max_dr` is an integer,
-because a *command* reads it, and grepping a number out of a sentence would make the
-one checkable part of R59 depend on phrasing. The paired `reason` is held to the same
-non-placeholder standard as `assessment.reason` and `why_unsharp`: a number with no
-argument is a size claim nobody can dispute at the gate, which is what the gate is
-for.
+**What survives the deletion is the asymmetry, not the escape.** A heavy ask can
+still be *sequenced* rather than split, and R60 cannot see that — it reads a single
+number about the parent and knows nothing about the shape the children were given.
+So this rule keeps its whole job on the shape and gives up only the arm that had
+stopped being reachable.
+
+### 10.5 Heaviness — only a heavy ask is split
+
+**§10.1 said what one standard-size unit is, and nothing asked whether the ask was
+more than one.** `already-standard-size` and `split-needed` were a closed vocabulary
+with a required `reason` and no quantity: the verdict was an argument, and the gate's
+only recourse was to find the argument unconvincing. Splitting is not free — every
+child is another run, another plan gate, another review loop — so a decompositor with
+no floor drifts toward splitting, which is the failure mode §10.2 already names from
+the inside.
+
+**The measurement is `max(difficulty, risk)` scored on the ask AS ONE TASK**, on the
+plugin's own rubric (`plugins/crusher/skills/crusher/SKILL.md` — four additive 0/1/2
+dimensions per axis), recorded as `assessment.merged_max_dr`.
+
+> **R60** — A decomposition records `assessment.merged_max_dr`: the
+> `max(difficulty, risk)` the whole ask would carry as a single task. The verdict is
+> **derived** from it, not asserted beside it: `>= 6` is a split failure as one task
+> (**R56**) and the ask is heavy, so `split-needed`; `<= 5` is one standard-size unit,
+> so `already-standard-size`. `priest-decompose` refuses both contradictions, and
+> refuses an absent, non-integer or out-of-range value — a verdict derived from a
+> field that is not there is a size claim nobody at the gate can check.
+
+**What it is measured against.** Over the 13 decompositions in this clone's dispatch
+store: 7 were pass-throughs whose entire ~2,100-token artifact resolved to *run the
+task as asked*, and across the corpus `rejected[]` ran to 26,420 characters against
+`tasks[]`'s 27,135 — the justification for splits not taken was as large as the
+splits. The one decomposition a human overrode at the gate was overridden in the
+**over-split** direction: ripper read `split-needed` on three verification
+instruments and the human re-read the ask as one unit at D5/R4, which is `max(D,R)=5`
+and exactly what this threshold now concludes without them. `n=1` on the override, so
+it is a data point rather than a rate, and it is reported as one.
+
+**Why not more tiers instead.** §10.3 already refuses that, and this rule is the
+reason it did not need to: the granularity comes from the nine-level `max(D,R)` axis
+that already exists, and the tier stays a reporting label. No fitted constant is
+added.
+
+**The number is a reading, not a measurement, and the command says so.** Whether the
+merged ask really would score that is a judgement about the ask, which is the human's
+at the gate — the same standing the verdict itself always had. What changed is that
+the judgement is now attached to something that can be wrong.
+
+**Why it is a typed integer and not prose in `signals[]`.** `signals[]` stays free
+text, because a human reads it. This is read by a *command*, and grepping a number out
+of a sentence would make the one checkable half of the rule depend on phrasing. The
+paired `reason` is held to the same non-placeholder standard as `why_unsharp`: a
+number with no argument is a size claim nobody can dispute at the gate, which is what
+the gate is for.
+
+**`rejected[]` follows the verdict.** A split owes its rejected alternatives — that
+is what makes it arguable. A pass-through's argument is `merged_max_dr` and its
+`reason`; the verdict there is a reading of a number rather than a choice among
+splits, so demanding the alternatives it never chose among asks it to justify a
+decision it did not make. `priest-decompose` requires the field on `split-needed`
+only.
+
+### 10.6 Isolation — only isolated tasks are split apart
+
+§10.4 asks whether the graph has **any** parallelism. This asks whether the
+parallelism it claims is **real**.
+
+Two tasks with no dependency path between them in either direction are asserting they
+may run at the same time. Nothing checked what they would *touch*. If both modify the
+same file the assertion is false, and false in the shape this whole section exists
+for: each child verifies green against its own criteria, and then the two land on the
+same lines with no edge to order them.
+
+> **R61** — A decomposition declares `tasks[].writes`: the repo-relative paths or
+> globs each child will **modify**, non-empty on every task when the verdict is
+> `split-needed`. Two tasks with no dependency path between them in either direction
+> may not declare intersecting write sets. The remedy is to **add the `depends_on`
+> edge that is really there**, or to merge the two — never to drop the path from the
+> declaration.
+
+**Writes, never reads.** A shared read is coordination-free; a shared write is not. A
+field that meant "touches" would fire on every pair in a repo with a shared library,
+and a check that fires on everything trains people to declare less — which is the one
+outcome this rule cannot survive.
+
+**The remedy order is the rule's shape, and it is §10.4's asymmetry seen from the
+other side.** That rule punishes the shape and never the disclosure, because
+penalising a declared edge would make omitting one the cheapest way through. Here the
+same hazard runs through `writes[]`: if the only escape from a collision were merging
+two tasks, under-declaring a path would be cheaper than either remedy — and an
+omission is silent, where an added edge is one line. So the refusal names the edge
+first and the merge second, and says outright that deleting the path does not clear
+it.
+
+**Entries are normalised, then compared as git pathspecs, matched both ways.**
+Normalisation first, because a text comparison is exactly as blind as its spelling:
+`./bin/x.sh`, `bin//x.sh`, `bin/../bin/x.sh` and `bin/x.sh/` all name `bin/x.sh`, and
+without it none of them intersected — two children writing one file were reported
+isolated and the execution order put them in the same wave. Empty and `.` segments
+are dropped, `..` pops the segment before it and survives when there is nothing to
+pop, and a trailing separator disappears. Then `*` crosses `/`, the convention
+`CLAUDE.md`'s invariant locator settled on after a version that assumed otherwise
+returned nothing for a repo whose architecture lived one directory down. Both ways
+because neither entry is privileged: `bin/*` in one child and `bin/priest-decompose`
+in another intersect regardless of which was written first. The matcher deliberately
+over-refuses — this rule's expensive error is the **missed** collision, which fails
+green, while its false positive costs one honest edge.
+
+**Invisible characters are stripped before the comparison, and that is the two halves
+of this rule agreeing about what a character is.** The declaration check strips them
+to decide whether an entry *names* a path at all; until the comparison did the same,
+`bin<ZWSP>/x.sh` was accepted as a usable declaration and then matched nothing — two
+entries a human cannot tell apart in the transcript they read at the gate, one of them
+inert. **Whitespace is deliberately not stripped**, and that is where the two checks
+differ on purpose: for *emptiness* a space is not content, for *identity* it is, since
+`my file.txt` is a real filename and folding the space would collide it with
+`myfile.txt`.
+
+**Case is deliberately not folded, and that is the one equivalence this rule does
+not claim.** Whether `BIN/X.SH` and `bin/x.sh` are one file is a property of the
+filesystem the run will land on, which the command cannot see; folding it here would
+refuse honest pairs on every case-sensitive checkout. It is stated rather than
+omitted so the silence is not read as coverage (**R3**).
+
+**What it is measured against.** Of the 6 splits in this clone's dispatch store, **4**
+declared a pair of tasks with no dependency path between them that named the same file
+in their acceptance criteria. One of those two splits reached execution and hit it: a
+7-task decomposition with **zero** `depends_on` edges, whose dispatch note records a
+child being re-based onto its sibling's tip by hand because both edited the same test
+file. That run stalled at the third of seven children.
+
+**Both halves of this rule were found by an adversarial pass, not by its own tests,
+and the pattern is worth naming.** The declaration check first accepted `writes: [""]`
+— an entry that satisfies "non-empty array" and can never intersect anything — and
+then the comparison accepted four spellings of one path. Each is the same shape: a
+check that reads as satisfied while measuring nothing. A rule whose failure mode is a
+green result has to be attacked rather than confirmed, which is what the second gate
+is for.

@@ -536,19 +536,29 @@ echo "=== size (R56/R57) ==="
 # tier is passed explicitly: the tier/bucket agreement check is itself under test,
 # so a builder that derived the tier would make that case unwritable.
 mkdec() {
-  # mkdec <tier> <difficulty> <risk> <acceptance-json-array> [verdict]
+  # mkdec <tier> <difficulty> <risk> <acceptance-json-array> [verdict] [merged_max_dr]
+  #
+  # merged_max_dr defaults to 7 because the default verdict is `split-needed`, and
+  # R60 refuses that below 6. A caller flipping the verdict to a pass-through must
+  # pass a value inside the band too — the two are one reading, not two fields.
+  # writes[] are disjoint by construction so R61 stays quiet on every fixture that
+  # is not about R61; a shared path here would refuse decompositions the size tests
+  # need accepted, for a reason those tests are not measuring.
   jq -n --arg tier "$1" --argjson d "$2" --argjson r "$3" --argjson ac "$4" \
-        --arg verdict "${5:-split-needed}" '
+        --arg verdict "${5:-split-needed}" --argjson mdr "${6:-7}" '
     { schema_version: 1, task: "the ask, verbatim",
       produced_at: "2026-09-01T00:00:00Z", sensitivity: "local-only",
       assessment: { verdict: $verdict,
                     reason: "two independent verification boundaries, counted",
+                    merged_max_dr: $mdr,
                     signals: ["2 boundaries"] },
       tasks: [ { id: "t1", title: "first boundary", tier: $tier,
-                 difficulty: $d, risk: $r, acceptance: $ac, depends_on: [] },
+                 difficulty: $d, risk: $r, acceptance: $ac, depends_on: [],
+                 writes: ["src/first.ts"] },
                { id: "t2", title: "second boundary", tier: "standard",
                  difficulty: 4, risk: 2,
-                 acceptance: ["the cache evicts on write"], depends_on: [] } ],
+                 acceptance: ["the cache evicts on write"], depends_on: [],
+                 writes: ["src/second.ts"] } ],
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
 
@@ -623,7 +633,8 @@ size_case 'the undersize note names the pass-through/merge alternatives' \
           0 'undersize children' "$W/sz-under.json"
 # A pass-through is ONE task, so the undersize note must not fire on it: at
 # already-standard-size there is no sibling to merge into and nothing to say.
-jq '.tasks = [.tasks[0]] | .assessment.verdict = "already-standard-size"' \
+jq '.tasks = [.tasks[0]] | .assessment.verdict = "already-standard-size"
+    | .assessment.merged_max_dr = 4' \
    "$W/sz-under.json" > "$W/sz-passthru.json"
 out="$("$DECOMPOSE" --check "$W/sz-passthru.json" 2>&1)"
 if printf '%s' "$out" | grep -q 'undersize children'; then
@@ -654,7 +665,7 @@ check_contains "$RIPPER_SKILL" 'difficulty' 'ripper emits difficulty'
 check_contains "$RIPPER_SKILL" 'risk' 'ripper emits risk'
 
 # ==========================================================================
-# R59 / §10.4 — a serial chain is not a split.
+# R59 / §10.4 — a serial chain is not a split, and now with NO exception.
 #
 # The rule is measured in WAVES AGAINST TASKS, and the whole point is that edge
 # count cannot substitute: the 4-task hub-and-spoke below has THREE edges and is
@@ -665,37 +676,43 @@ check_contains "$RIPPER_SKILL" 'risk' 'ripper emits risk'
 # and never the DISCLOSURE. `depends_on` gates a child from starting on an unlanded
 # dependency, so if declaring an edge were what got refused, omitting one would be
 # the cheapest way to pass — silently.
+#
+# THE SIZE EXCEPTION IS GONE, and its absence is asserted below rather than merely
+# not tested. It was a per-chain justification field carrying a merged max(D,R) >= 6;
+# R60 moved that same test onto the PARENT and made it the entry condition for
+# splitting at all, so every split reaching this rule already clears it. An escape
+# hatch nothing can fail is a second copy of a threshold, and two copies drift.
 # ==========================================================================
 echo
-echo "=== R59 — dependency shape (waves vs tasks) ==="
+echo "=== R59 — dependency shape (waves vs tasks), unconditional ==="
 
 mkchain() {
-  # mkchain <depends_on-json-for-t2> [serial_justification-json]
-  jq -n --argjson dep "$1" --argjson sj "${2:-null}" '
+  # mkchain <depends_on-json-for-t2> [merged_max_dr]
+  jq -n --argjson dep "$1" --argjson mdr "${2:-7}" '
     { schema_version: 1, task: "add rate limiting to the public API",
       produced_at: "2026-09-01T00:00:00Z", sensitivity: "local-only",
-      assessment: ({ verdict: "split-needed",
-                     reason: "the limiter and its middleware are separate boundaries",
-                     signals: ["2 boundaries"] }
-                   + (if $sj == null then {} else { serial_justification: $sj } end)),
+      assessment: { verdict: "split-needed",
+                    reason: "the limiter and its middleware are separate boundaries",
+                    merged_max_dr: $mdr,
+                    signals: ["2 boundaries"] },
       tasks: [ { id: "t1", title: "token bucket lib", tier: "standard",
                  difficulty: 3, risk: 1,
-                 acceptance: ["unit tests in tests/bucket.test.sh pass"], depends_on: [] },
+                 acceptance: ["unit tests in tests/bucket.test.sh pass"], depends_on: [],
+                 writes: ["src/bucket.ts"] },
                { id: "t2", title: "middleware using it", tier: "standard",
                  difficulty: 3, risk: 2,
                  acceptance: ["429 after the limit, asserted in an integration test"],
-                 depends_on: $dep } ],
+                 depends_on: $dep, writes: ["src/middleware.ts"] } ],
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
 
-# The case that motivated the rule: two tasks, one edge, width 1.
 mkchain '["t1"]' > "$W/r59-serial.json"
 size_case 'a fully serial chain is refused' \
           2 'that is SEQUENCED, not split' "$W/r59-serial.json"
 size_case 'the refusal reports waves against tasks, not edges' \
           2 '2 tasks in 2 waves, width 1' "$W/r59-serial.json"
 # Removing the edge makes the same two tasks one wave — accepted. This is the
-# control proving the refusal is about the SHAPE and not about the task count.
+# control that keeps the refusal about the SHAPE rather than about the tasks.
 mkchain '[]' > "$W/r59-parallel.json"
 size_case 'the same two tasks with no edge are accepted' \
           0 '^WELL-FORMED' "$W/r59-parallel.json"
@@ -705,9 +722,11 @@ size_case 'the same two tasks with no edge are accepted' \
 # and is the better split. If this ever starts failing, the rule has been rewritten
 # into one that rewards hiding a dependency.
 jq '.tasks += [{"id":"t3","title":"admin bypass","tier":"standard","difficulty":3,"risk":1,
-                "acceptance":["an admin token bypasses the limit"],"depends_on":["t1"]},
+                "acceptance":["an admin token bypasses the limit"],"depends_on":["t1"],
+                "writes":["src/admin.ts"]},
                {"id":"t4","title":"throttle metrics","tier":"light","difficulty":2,"risk":1,
-                "acceptance":["counter increments on a throttled request"],"depends_on":["t1"]}]' \
+                "acceptance":["counter increments on a throttled request"],"depends_on":["t1"],
+                "writes":["src/metrics.ts"]}]' \
    "$W/r59-serial.json" > "$W/r59-hub.json"
 size_case 'hub-and-spoke is accepted with THREE edges' \
           0 '^WELL-FORMED' "$W/r59-hub.json"
@@ -724,12 +743,14 @@ else
 fi
 # A three-task chain is serial too. Pinned so the rule is not read as "two tasks".
 jq '.tasks += [{"id":"t3","title":"admin bypass","tier":"standard","difficulty":3,"risk":1,
-                "acceptance":["an admin token bypasses the limit"],"depends_on":["t2"]}]' \
+                "acceptance":["an admin token bypasses the limit"],"depends_on":["t2"],
+                "writes":["src/admin.ts"]}]' \
    "$W/r59-serial.json" > "$W/r59-chain3.json"
 size_case 'a three-task chain is serial as well' \
           2 '3 tasks in 3 waves, width 1' "$W/r59-chain3.json"
 # A single task can never be serial — a pass-through has no chain to be one.
-jq '.tasks = [.tasks[0]] | .assessment.verdict = "already-standard-size"' \
+jq '.tasks = [.tasks[0]] | .assessment.verdict = "already-standard-size"
+    | .assessment.merged_max_dr = 4' \
    "$W/r59-parallel.json" > "$W/r59-one.json"
 out="$("$DECOMPOSE" --check "$W/r59-one.json" 2>&1)"
 if printf '%s' "$out" | grep -q 'SEQUENCED'; then
@@ -738,48 +759,28 @@ else
   printf 'ok   a single-task pass-through is never "serial"\n'; pass=$((pass+1))
 fi
 
-# The exception is SIZE, and it is computed rather than asserted.
-mkchain '["t1"]' '{"merged_max_dr":7,"reason":"one task would touch the limiter, the middleware chain and the admin path, with three unrelated criteria"}' > "$W/r59-sj7.json"
-size_case 'a serial chain WITH a >= 6 merged size is accepted' \
-          0 '^WELL-FORMED' "$W/r59-sj7.json"
-size_case '...and says the chain is forced rather than chosen' \
-          0 'so the chain is forced' "$W/r59-sj7.json"
-mkchain '["t1"]' '{"merged_max_dr":5,"reason":"the bucket and the middleware are really one feature"}' > "$W/r59-sj5.json"
-size_case 'a merged size INSIDE the band is refused — it was one task' \
-          2 'INSIDE the standard-size band' "$W/r59-sj5.json"
-# 6 is the boundary, matching R56's own threshold rather than a second one.
-mkchain '["t1"]' '{"merged_max_dr":6,"reason":"as one task it carries three unrelated criteria across two layers"}' > "$W/r59-sj6.json"
-size_case '6 is the boundary, and it is the same 6 R56 uses' \
-          0 '^WELL-FORMED' "$W/r59-sj6.json"
-for badm in 9 -1 '"7"' null; do
-  mkchain '["t1"]' "{\"merged_max_dr\":$badm,\"reason\":\"a real argument about the merged size\"}" > "$W/r59-badm.json"
-  size_case "merged_max_dr $badm is refused as unreadable" \
-            2 'not an integer 0-8' "$W/r59-badm.json"
-done
-# The number needs an argument, held to the SAME discipline as assessment.reason.
-mkchain '["t1"]' '{"merged_max_dr":7,"reason":"   "}' > "$W/r59-blank.json"
-size_case 'a blank justification reason is refused' \
-          2 'states no reason' "$W/r59-blank.json"
-for ph in 'TBD' 'unclear' 'too big' 'n/a' '?'; do
-  mkchain '["t1"]' "{\"merged_max_dr\":7,\"reason\":\"$ph\"}" > "$W/r59-ph.json"
-  size_case "the placeholder justification '$ph' is refused" \
-            2 'placeholder rather than a reason' "$W/r59-ph.json"
-done
-# Whole-string anchoring, the same near-miss the fog block is held to: a real
-# argument that CONTAINS a placeholder word is an argument.
-mkchain '["t1"]' '{"merged_max_dr":7,"reason":"unclear how the limiter will be consumed, but as one task it carries three unrelated criteria"}' > "$W/r59-contains.json"
-size_case 'a real reason CONTAINING a placeholder word is accepted' \
-          0 '^WELL-FORMED' "$W/r59-contains.json"
+# THE EXCEPTION IS GONE — asserted, not assumed. A serial chain whose parent is
+# heavy is still refused: under R60 that is EVERY legal split, so if a merged size
+# could still buy the shape, the rule would be unfalsifiable.
+mkchain '["t1"]' 8 > "$W/r59-serial-heavy.json"
+size_case 'a serial chain is refused even at the heaviest merged size' \
+          2 'that is SEQUENCED, not split' "$W/r59-serial-heavy.json"
+# And the identifier itself is gone from every tracked file but the changelog, which
+# is where a removed field is supposed to survive.
+#
+# ASSEMBLED FROM PARTS so this file does not match its own sweep. Spelling it out
+# would make the check permanently red on the one file that cannot be excluded
+# without the sweep going blind to a regression re-introduced HERE — and excluding
+# the test that owns the rule is how a ratchet quietly stops holding.
+gone_field="serial_""justification"
+leftover="$(cd "$ROOT" && git grep -l "$gone_field" -- . 2>/dev/null | grep -v '^CHANGELOG.md$' | tr '\n' ' ')"
+if [ -n "$leftover" ]; then
+  printf 'FAIL the removed exception field still appears in: %s\n' "$leftover"; fail=$((fail+1))
+else
+  printf 'ok   the removed exception field survives only in CHANGELOG.md\n'; pass=$((pass+1))
+fi
 
-# Refused in the OTHER direction too: a justification for a shape the graph does
-# not have is a stale claim that reads as a live one — the same two-directional
-# discipline tests/plugin-knowledge.test.sh applies to its ratchet.
-jq '.assessment.serial_justification = {"merged_max_dr":7,"reason":"left over from an earlier shape"}' \
-   "$W/r59-hub.json" > "$W/r59-surplus.json"
-size_case 'a justification on a NON-serial graph is refused as surplus' \
-          2 'not fully serial, so there is nothing to justify' "$W/r59-surplus.json"
-
-# THE TWO WAVE DERIVATIONS MUST AGREE, and this is the test priest-decompose's own
+# --order and --check derive waves SEPARATELY, which is the cost the validator's own
 # comment now names. `--order` builds the wave LIST the human reads at the gate;
 # `--check` counts waves to refuse. They are separate recursions, so nothing but
 # this holds them together — and a disagreement is the worst kind: the gate would
@@ -801,35 +802,6 @@ done
 check_contains "$DECOMPOSE" 'tests/ripper.test.sh` asserts the two agree' \
                'priest-decompose names the test that holds the non-drift claim'
 
-# A refusal of serial_justification must NOT be preceded by an ok asserting R59 is
-# satisfied — the same rule the fog block is held to, applied to the same field.
-jq '.assessment.serial_justification = {"merged_max_dr":7,"reason":"TBD"}' \
-   "$W/r59-serial.json" > "$W/r59-noisy.json"
-out="$("$DECOMPOSE" --check "$W/r59-noisy.json" 2>&1)"
-if printf '%s' "$out" | grep -q 'ok .*the chain is forced'; then
-  printf 'FAIL a refused serial_justification still printed an ok claiming R59 satisfied\n'; fail=$((fail+1))
-else
-  printf 'ok   a refused serial_justification prints no reassuring ok above it\n'; pass=$((pass+1))
-fi
-# ...and the sound case still gets its ok, so the guard above is not vacuous.
-# CAPTURED FIRST, never piped straight into `grep -q`. This suite runs under
-# `set -uo pipefail`, and `grep -q` closes the pipe the instant it matches, so a
-# still-writing producer takes SIGPIPE and the PIPELINE reports 141 — a successful
-# match read as a failure. Piping `$DECOMPOSE` straight in is what that looks like,
-# and it cost a false FAIL here before this line was added.
-#
-# Capture is sufficient at THIS size and is not a general fix: it only moves the
-# producer to `printf`, which still loses the race once the string outgrows the pipe
-# buffer (~24 KB on this platform). A validator report is a couple of KB, so it is
-# safe here. `docs/PITFALLS.md` carries the reproducer for both halves, including the
-# size at which capture stops working.
-out="$("$DECOMPOSE" --check "$W/r59-sj7.json" 2>&1)"
-if printf '%s' "$out" | grep -q 'ok .*the chain is forced'; then
-  printf 'ok   a sound serial_justification still gets its ok (guard is not vacuous)\n'; pass=$((pass+1))
-else
-  printf 'FAIL the sound case lost its ok — the ok-suppression is over-broad\n'; fail=$((fail+1))
-fi
-
 # The shape is PRINTED on every decomposition, not only the refused ones (R7/R8:
 # counts are printed, never asserted) — the width is what the human at the gate is
 # choosing an order within.
@@ -841,12 +813,313 @@ check_contains "$ROOT/docs/USE-CASES.md" 'R59' 'USE-CASES.md carries R59'
 check_contains "$ROOT/docs/USE-CASES.md" 'waves against tasks' 'the doc states the metric'
 check_contains "$ROOT/docs/RULES.md" 'R59' 'RULES.md points at R59'
 check_contains "$RIPPER_SKILL" 'R59' 'ripper cites R59'
-check_contains "$RIPPER_SKILL" 'serial_justification' 'ripper documents the exception field'
 if grep -q 'Never omit an edge to pass this check' "$RIPPER_SKILL"; then
   printf 'ok   ripper warns against hiding an edge to clear the check\n'; pass=$((pass+1))
 else
   printf 'FAIL ripper does not warn against hiding an edge — the rule invites it\n'; fail=$((fail+1))
 fi
+
+# ==========================================================================
+# R60 / §10.5 — only a HEAVY ask is split.
+#
+# The verdict is a READING of assessment.merged_max_dr, not a claim beside it:
+# >= 6 is a split failure as one task (R56) so splitting is forced; <= 5 is one
+# standard-size unit so the ask is a pass-through. Both directions are refused,
+# because the failure this rule exists for was measured in both: 7 of 13 dispatched
+# decompositions were pass-throughs whose whole artifact resolved to "run the task
+# as asked", and the one human override at the gate went the OVER-split way.
+# ==========================================================================
+echo
+echo "=== R60 — the heaviness gate (merged_max_dr) ==="
+
+mkchain '[]' 6 > "$W/r60-six.json"
+size_case 'split-needed at the boundary merged_max_dr=6 is accepted' \
+          0 '^WELL-FORMED' "$W/r60-six.json"
+mkchain '[]' 5 > "$W/r60-five.json"
+size_case 'split-needed at merged_max_dr=5 is refused as a pass-through' \
+          2 'INSIDE the standard-size band' "$W/r60-five.json"
+size_case 'the refusal says what the ask actually is, not just that it is wrong' \
+          2 'PASS-THROUGH, not a split' "$W/r60-five.json"
+mkchain '[]' 0 > "$W/r60-zero.json"
+size_case 'split-needed at merged_max_dr=0 is refused too' \
+          2 'INSIDE the standard-size band' "$W/r60-zero.json"
+
+# The other direction. A pass-through whose merged size is a split failure is an
+# ask that was NOT one unit of work, whatever the verdict says.
+passthru() { jq --argjson m "$1" '.tasks = [.tasks[0]]
+    | .assessment.verdict = "already-standard-size"
+    | .assessment.merged_max_dr = $m' "$W/r59-parallel.json"; }
+passthru 5 > "$W/r60-pt5.json"
+size_case 'a pass-through at merged_max_dr=5 is accepted' \
+          0 '^WELL-FORMED' "$W/r60-pt5.json"
+passthru 6 > "$W/r60-pt6.json"
+size_case 'a pass-through at merged_max_dr=6 is refused as a SPLIT FAILURE' \
+          2 'SPLIT FAILURE as one task' "$W/r60-pt6.json"
+passthru 8 > "$W/r60-pt8.json"
+size_case 'a pass-through at merged_max_dr=8 is refused too' \
+          2 'SPLIT FAILURE as one task' "$W/r60-pt8.json"
+
+# The field must be READABLE before either threshold means anything. TYPE-checked
+# in jq rather than pattern-matched in shell, for the reason the difficulty/risk
+# gate already is: `jq -r` renders the string "7" as 7, so a shell regex would
+# accept a value the schema calls an integer and rejects.
+jq 'del(.assessment.merged_max_dr)' "$W/r59-parallel.json" > "$W/r60-absent.json"
+size_case 'an absent merged_max_dr is refused' \
+          2 'merged_max_dr is not an integer 0-8' "$W/r60-absent.json"
+for badm in '"7"' '7.5' 'null' '9' '-1' '[]'; do
+  jq --argjson m "$badm" '.assessment.merged_max_dr = $m' "$W/r59-parallel.json" > "$W/r60-bad.json"
+  size_case "merged_max_dr $badm is refused as unreadable" \
+            2 'merged_max_dr is not an integer 0-8' "$W/r60-bad.json"
+done
+
+# THE BREAK IS STATED WHERE THE READER IS. A decomposition written before this field
+# existed carries an assessment and no number, so it stops validating — and the
+# person meeting that refusal is running --check on an artifact they did not write,
+# which is not where a producer contract reaches them.
+out="$("$DECOMPOSE" --check "$W/r60-absent.json" 2>&1)"
+if printf '%s' "$out" | grep -q 'intended break'; then
+  printf 'ok   the refusal names the break rather than leaving it to the changelog\n'; pass=$((pass+1))
+else
+  printf 'FAIL a pre-R60 artifact is refused with no word about why it used to pass\n'; fail=$((fail+1))
+fi
+# ...and no reassuring line about the verdict may follow that refusal, the same rule
+# the fog block is held to: a reader scanning for the verdict takes the ok.
+if printf '%s' "$out" | grep -q 'ok    assessment'; then
+  printf 'FAIL a refused merged_max_dr still printed an ok about the size reading\n'; fail=$((fail+1))
+else
+  printf 'ok   a refused merged_max_dr prints no reassuring ok beside it\n'; pass=$((pass+1))
+fi
+# The guard is not vacuous — a sound reading still gets its ok.
+out="$("$DECOMPOSE" --check "$W/r59-parallel.json" 2>&1)"
+if printf '%s' "$out" | grep -q 'ok    assessment: split needed at merged max(D,R)=7'; then
+  printf 'ok   a sound merged_max_dr still gets its ok (guard is not vacuous)\n'; pass=$((pass+1))
+else
+  printf 'FAIL the sound case lost its ok — the ok-suppression is over-broad\n'; fail=$((fail+1))
+fi
+# The number is ripper's reading, never a measurement, and the gate is told so.
+size_case 'the accepted reading is flagged as a reading, not a measurement' \
+          0 "ripper's reading, not a measurement" "$W/r59-parallel.json"
+
+# rejected[] follows the verdict, because a pass-through's argument is the number
+# and its reason — not a list of splits it never chose among.
+jq 'del(.rejected)' "$W/r60-pt5.json" > "$W/r60-pt-norej.json"
+size_case 'a pass-through may omit rejected[]' \
+          0 '^WELL-FORMED' "$W/r60-pt-norej.json"
+jq 'del(.rejected)' "$W/r59-parallel.json" > "$W/r60-split-norej.json"
+size_case 'a split may NOT omit rejected[]' \
+          2 'missing required field: rejected' "$W/r60-split-norej.json"
+
+check_contains "$ROOT/docs/USE-CASES.md" 'R60' 'USE-CASES.md carries R60'
+check_contains "$ROOT/docs/RULES.md" 'R60' 'RULES.md points at R60'
+check_contains "$RIPPER_SKILL" 'merged_max_dr' 'ripper documents the field it must emit'
+
+# ==========================================================================
+# R61 / §10.6 — only ISOLATED tasks are split apart.
+#
+# Two tasks with no dependency path between them assert they can run at once. If
+# they modify the same path that assertion is false, and false in the way this whole
+# command exists for: both children verify green against their own criteria, then
+# land on the same lines with no edge to order them. Measured: 4 of 6 dispatched
+# splits carried such a pair, and the one that reached execution hit it — a child
+# had to be re-based onto its sibling's tip by hand.
+#
+# THE REMEDY ORDER IS THE RULE'S SHAPE. `add the depends_on edge` comes FIRST and
+# `merge them` second, because a rule whose only escape was merging would make
+# under-declaring a write the cheapest way through — and an omission is silent where
+# an added edge is one line.
+# ==========================================================================
+echo
+echo "=== R61 — write-set isolation ==="
+
+# Three tasks, so adding the ordering edge does not turn the graph fully serial and
+# collide with R59: the two rules must be separately observable.
+mkiso() {
+  # mkiso <t2-writes-json> [t2-depends_on-json]
+  jq -n --argjson w2 "$1" --argjson dep "${2:-[]}" '
+    { schema_version: 1, task: "the ask, verbatim",
+      produced_at: "2026-09-01T00:00:00Z", sensitivity: "local-only",
+      assessment: { verdict: "split-needed",
+                    reason: "three independent verification boundaries, counted",
+                    merged_max_dr: 7 },
+      tasks: [ { id: "t1", title: "first", tier: "standard", difficulty: 4, risk: 2,
+                 acceptance: ["the limiter refuses over budget"], depends_on: [],
+                 writes: ["bin/first.sh"] },
+               { id: "t2", title: "second", tier: "standard", difficulty: 3, risk: 2,
+                 acceptance: ["the middleware returns 429"], depends_on: $dep,
+                 writes: $w2 },
+               { id: "t3", title: "third", tier: "light", difficulty: 1, risk: 1,
+                 acceptance: ["the counter increments"], depends_on: [],
+                 writes: ["bin/third.sh"] } ],
+      rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
+}
+
+mkiso '["bin/first.sh"]' > "$W/r61-literal.json"
+size_case 'an unordered pair writing the same literal path is refused' \
+          2 'unordered tasks writing the same path' "$W/r61-literal.json"
+size_case 'the refusal names the pair and the path' \
+          2 't1/t2 on bin/first.sh' "$W/r61-literal.json"
+
+# The two remedies, and their ORDER. Named rather than grepped as a pair, because
+# the order is the anti-incentive: disclosure must be the cheap answer.
+out="$("$DECOMPOSE" --check "$W/r61-literal.json" 2>&1 | grep 'unordered tasks writing')"
+edge_at="$(printf '%s' "$out" | awk '{ print index($0, "ADD THE depends_on EDGE") }')"
+merge_at="$(printf '%s' "$out" | awk '{ print index($0, "merge them") }')"
+if [ "${edge_at:-0}" -gt 0 ] && [ "${merge_at:-0}" -gt 0 ] && [ "$edge_at" -lt "$merge_at" ]; then
+  printf 'ok   the refusal names the depends_on remedy BEFORE the merge remedy (%s < %s)\n' "$edge_at" "$merge_at"
+  pass=$((pass+1))
+else
+  printf 'FAIL remedy order wrong or missing (edge=%s merge=%s) — under-declaring becomes the cheap way out\n' "${edge_at:-0}" "${merge_at:-0}"
+  fail=$((fail+1))
+fi
+if printf '%s' "$out" | grep -q 'Never drop the path from writes'; then
+  printf 'ok   the refusal forbids clearing it by deleting the declaration\n'; pass=$((pass+1))
+else
+  printf 'FAIL the refusal does not forbid under-declaring, which is the cheapest evasion\n'; fail=$((fail+1))
+fi
+
+# The two ways out, each accepted.
+mkiso '["bin/first.sh"]' '["t1"]' > "$W/r61-edged.json"
+size_case 'the same pair is accepted once the depends_on edge is declared' \
+          0 '^WELL-FORMED' "$W/r61-edged.json"
+size_case '...and the graph is still not fully serial, so R59 stays quiet' \
+          0 '3 task(s) in 2 wave(s)' "$W/r61-edged.json"
+mkiso '["bin/second.sh"]' > "$W/r61-disjoint.json"
+size_case 'the same pair is accepted once the write sets are disjoint' \
+          0 '^WELL-FORMED' "$W/r61-disjoint.json"
+size_case 'an isolated split reports the count it checked' \
+          0 'no unordered pair shares a path' "$W/r61-disjoint.json"
+
+# GLOBS, under git-pathspec semantics: `*` crosses `/`. Matched BOTH ways, because
+# neither entry is privileged. A `*` that stopped at a separator would silently miss
+# nested files — and a MISS is this rule's expensive error, not a false positive.
+mkiso '["bin/*"]' > "$W/r61-glob-lit.json"
+size_case 'a glob overlapping a literal is refused' \
+          2 'unordered tasks writing the same path' "$W/r61-glob-lit.json"
+jq '.tasks[0].writes = ["bin/lib/deep.sh"]' "$W/r61-glob-lit.json" > "$W/r61-glob-deep.json"
+size_case 'a glob crosses / like a git pathspec' \
+          2 'unordered tasks writing the same path' "$W/r61-glob-deep.json"
+jq '.tasks[0].writes = ["docs/*"] | .tasks[1].writes = ["docs/*.md"]' \
+   "$W/r61-literal.json" > "$W/r61-glob-glob.json"
+size_case 'two overlapping globs are refused' \
+          2 'unordered tasks writing the same path' "$W/r61-glob-glob.json"
+# ...and a glob that genuinely does not reach is NOT refused, so the matcher is not
+# just "any glob collides with anything".
+jq '.tasks[1].writes = ["src/other.ts"]' "$W/r61-glob-lit.json" > "$W/r61-glob-miss.json"
+size_case 'a glob that does not reach the sibling path is accepted' \
+          0 '^WELL-FORMED' "$W/r61-glob-miss.json"
+# A regex metacharacter in a path is a LITERAL, not a wildcard — otherwise `a.b`
+# would silently collide with `axb`.
+jq '.tasks[0].writes = ["a.b"] | .tasks[1].writes = ["axb"]' \
+   "$W/r61-literal.json" > "$W/r61-dot.json"
+size_case 'a dot in a path is literal, not a regex wildcard' \
+          0 '^WELL-FORMED' "$W/r61-dot.json"
+
+# PATHS ARE NORMALISED BEFORE THEY ARE COMPARED, because a text comparison is
+# exactly as blind as its spelling. All four of these name the same file as
+# `bin/first.sh`, and before normalisation none of them intersected it: the pair was
+# reported ISOLATED and --order put both children in one wave. Found by the
+# adversarial gate at its cap, not by this suite, whose fixtures had only ever
+# spelled a path one way.
+jq '.tasks[1].writes = ["./bin/first.sh"]' "$W/r61-disjoint.json" > "$W/r61-dotslash.json"
+for spell in "./bin/first.sh" "bin//first.sh" "bin/../bin/first.sh" "bin/first.sh/"; do
+  jq --arg s "$spell" '.tasks[1].writes = [$s]' "$W/r61-disjoint.json" > "$W/r61-spell.json"
+  size_case "a collision spelled $spell is still a collision" \
+            2 'unordered tasks writing the same path' "$W/r61-spell.json"
+done
+# The refusal shows BOTH spellings, so the human can see why two strings that do not
+# look alike are one file.
+size_case 'the refusal quotes both spellings of a normalised collision' \
+          2 'bin/first.sh ~ ./bin/first.sh' "$W/r61-dotslash.json"
+# Normalisation must not fold paths that are genuinely different. A deeper path is
+# not its parent, and `..` that cannot be popped stays outside the tree.
+jq '.tasks[1].writes = ["bin/lib/first.sh"]' "$W/r61-disjoint.json" > "$W/r61-deeper.json"
+size_case 'a deeper path is not folded into its parent' \
+          0 '^WELL-FORMED' "$W/r61-deeper.json"
+jq '.tasks[0].writes = ["../outside/a.sh"] | .tasks[1].writes = ["../outside/b.sh"]' \
+   "$W/r61-disjoint.json" > "$W/r61-dotdot.json"
+size_case 'a leading .. survives normalisation and does not collapse two paths' \
+          0 '^WELL-FORMED' "$W/r61-dotdot.json"
+# THE TWO HALVES OF THIS RULE AGREE ABOUT WHAT A CHARACTER IS. The declaration check
+# strips invisibles to decide whether an entry NAMES a path; before the comparison did
+# the same, `bin<ZWSP>/x.sh` was accepted as usable and then matched nothing — two
+# entries a human cannot tell apart in the transcript, one of which was inert. Found by
+# the adversarial gate on its third pass, and pinned across the whole code-point family
+# rather than the one that was reported.
+for inv in '\u200b' '\ufeff' '\u200d' '\u2060' '\u3164' '\u115f'; do
+  jq --argjson v "[\"bin${inv}/first.sh\"]" '.tasks[1].writes = $v' \
+     "$W/r61-disjoint.json" > "$W/r61-inv.json"
+  size_case "an invisible ${inv} inside a path does not hide a collision" \
+            2 'unordered tasks writing the same path' "$W/r61-inv.json"
+done
+# WHITESPACE IS NOT STRIPPED, and that is where the two checks deliberately differ: for
+# EMPTINESS a space is not content, for IDENTITY it is. Folding it would make a real
+# filename collide with a different real filename.
+jq '.tasks[0].writes = ["my file.txt"] | .tasks[1].writes = ["myfile.txt"]' \
+   "$W/r61-disjoint.json" > "$W/r61-space.json"
+size_case 'a space is path CONTENT and is not folded away' \
+          0 '^WELL-FORMED' "$W/r61-space.json"
+jq '.tasks[0].writes = ["my file.txt"] | .tasks[1].writes = ["my file.txt"]' \
+   "$W/r61-disjoint.json" > "$W/r61-space2.json"
+size_case '...and two paths that really do share a space still collide' \
+          2 'unordered tasks writing the same path' "$W/r61-space2.json"
+
+# CASE IS DELIBERATELY NOT FOLDED. Whether these are one file is a property of the
+# filesystem the run lands on, which this command cannot see; folding it here would
+# refuse honest pairs on every case-sensitive checkout. Pinned so the omission reads
+# as a decision rather than as an oversight (R3).
+jq '.tasks[1].writes = ["BIN/FIRST.SH"]' "$W/r61-disjoint.json" > "$W/r61-case.json"
+size_case 'case differences are NOT folded, deliberately' \
+          0 '^WELL-FORMED' "$W/r61-case.json"
+# ...and a normalised GLOB still reaches what it reached before.
+jq '.tasks[0].writes = ["./bin/*"] | .tasks[1].writes = ["bin/first.sh"]' \
+   "$W/r61-disjoint.json" > "$W/r61-globnorm.json"
+size_case 'a glob normalises too and still reaches its target' \
+          2 'unordered tasks writing the same path' "$W/r61-globnorm.json"
+
+# ORDER IS TRANSITIVE. t1 -> t2 -> t3 makes t1 and t3 ordered, so a shared path
+# between them is not a collision. A direct-edge test would get this wrong.
+jq '.tasks[1].depends_on = ["t1"] | .tasks[2].depends_on = ["t2"]
+    | .tasks[2].writes = ["bin/first.sh"] | .tasks[1].writes = ["bin/second.sh"]' \
+   "$W/r61-literal.json" > "$W/r61-transitive.json"
+out="$("$DECOMPOSE" --check "$W/r61-transitive.json" 2>&1)"
+if printf '%s' "$out" | grep -q 'unordered tasks writing'; then
+  printf 'FAIL the isolation check ignored a TRANSITIVE dependency path\n'; fail=$((fail+1))
+else
+  printf 'ok   a transitively ordered pair may share a path\n'; pass=$((pass+1))
+fi
+
+# The obligation to DECLARE is verdict-scoped, and non-empty. A task with acceptance
+# criteria that claims it modifies nothing is a claim no gate can act on.
+jq 'del(.tasks[1].writes)' "$W/r61-disjoint.json" > "$W/r61-nowrites.json"
+size_case 'a split-needed task declaring no writes[] is refused' \
+          2 'declare no usable writes' "$W/r61-nowrites.json"
+jq '.tasks[1].writes = []' "$W/r61-disjoint.json" > "$W/r61-emptywrites.json"
+size_case 'an empty writes[] is refused as an empty declaration' \
+          2 'declare no usable writes' "$W/r61-emptywrites.json"
+
+# AND NON-EMPTY IS PER ENTRY, NOT PER ARRAY. `writes: [""]` has type array and
+# length 1, so an array-level test passes it — and an empty string can never
+# intersect a sibling's real path, so the pair is then reported ISOLATED. That is
+# the refusal's own forbidden evasion ("dropping the path does not clear it")
+# reached by declaring a vacuous entry rather than by omitting the field: cheaper
+# than either remedy, and silent. Found by the adversarial gate, not by this suite,
+# which is why the whole invisible-character family is pinned here rather than just
+# the empty string that was reported.
+for vac in '""' '"   "' '"\u200b"' '"\ufeff"' '"\u3164"' '"..."' '"-"' 'null' '123' '[]'; do
+  jq --argjson v "[$vac]" '.tasks[1].writes = $v' "$W/r61-disjoint.json" > "$W/r61-vac.json"
+  size_case "a writes[] entry of $vac names no path and is refused" \
+            2 'declare no usable writes\|check itself failed to run' "$W/r61-vac.json"
+done
+# ...and the guard is not vacuous: a real path is still a declaration.
+size_case 'a real path is still accepted as a declaration' \
+          0 '^WELL-FORMED' "$W/r61-disjoint.json"
+# A pass-through has no sibling to collide with, so it owes nothing.
+size_case 'a pass-through owes no writes[]' \
+          0 '^WELL-FORMED' "$W/r60-pt5.json"
+
+check_contains "$ROOT/docs/USE-CASES.md" 'R61' 'USE-CASES.md carries R61'
+check_contains "$ROOT/docs/RULES.md" 'R61' 'RULES.md points at R61'
+check_contains "$RIPPER_SKILL" 'writes' 'ripper documents the field it must emit'
 
 # ==========================================================================
 # R58 — the child's approved acceptance[] IS the run's Acceptance Criteria.

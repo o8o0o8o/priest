@@ -95,11 +95,28 @@ the first question is whether this one needs splitting at all. Answer it in
   criteria. That is a **pass-through**, not a split.
 - `verdict: "split-needed"` — it is not, and the rest of this procedure applies.
 
-`reason` says why in the ask's own terms, and `signals[]` carries the volume
-evidence it rests on: independent verification boundaries counted, surfaces or
-layers touched, unrelated acceptance criteria. A verdict with no reason is a size
-claim nobody can argue with at the gate, and `priest-decompose` refuses one — the
-same discipline `why_unsharp` is held to, with the same stated bound.
+**The verdict is not a separate judgement. It is a reading of one number** —
+`assessment.merged_max_dr`, the `max(difficulty, risk)` the **whole ask** would
+carry **as one task**, scored on the plugin's own D/R rubric exactly as you score a
+child. **R60**, [`USE-CASES.md`](../../docs/USE-CASES.md) §10.5:
+
+| `merged_max_dr` | what the ask is | verdict |
+|---|---|---|
+| **≥ 6** | a split failure as one task (**R56**) — too heavy to be one unit | `split-needed` |
+| **≤ 5** | one standard-size unit | `already-standard-size` |
+
+`priest-decompose` refuses both contradictions, so the verdict cannot disagree with
+the number and the number cannot be left out. **Only a heavy ask is split.** A
+decomposition that splits an ask which was one unit multiplies runs, multiplies
+gates, and buys nothing — the children then share the parent's files with no
+boundary between them, which is what §10.6 refuses from the other side.
+
+`reason` says why in the ask's own terms — it is the argument for the *number* —
+and `signals[]` carries the volume evidence it rests on: independent verification
+boundaries counted, surfaces or layers touched, unrelated acceptance criteria. A
+verdict with no reason is a size claim nobody can argue with at the gate, and
+`priest-decompose` refuses one — the same discipline `why_unsharp` is held to, with
+the same stated bound.
 
 **Count verification boundaries, never files or line estimates.** The whole basis
 of the split is "what can be checked on its own", so the size question has to be
@@ -167,20 +184,42 @@ the graph is the floor under that choice. The rule refuses the *shape*, never th
 disclosure, and hiding an edge to get a greener gate starts a child on an unbuilt
 foundation with nothing downstream able to notice.
 
-**The exception is size, and it is computed rather than asserted.** A serial chain
-stands only if merging it back into one task would itself breach the standard-size
-band. State that in `assessment.serial_justification`:
+**There is no exception.** A fully serial graph is refused outright — merge the
+chain, or find the boundary that lets two of these children start independently.
+This rule used to carry a size escape hatch (a per-chain merged-size justification),
+and **R60** removed the need for it: the merged size is now the *entry condition*
+for splitting at all, so every split that reaches this check has already cleared it.
+An escape hatch nothing can fail is a second copy of a threshold, and two copies of
+one number drift apart.
 
-```json
-"serial_justification": {
-  "merged_max_dr": 7,          // must be >= 6: a split failure AS ONE TASK (R56)
-  "reason": "one task would touch the limiter, the middleware chain and the admin path, with three unrelated criteria"
-}
-```
+**3c. Declare what each child WRITES, and keep unordered children apart.** Every
+task carries `writes[]` — the repo-relative paths or globs it will **modify**.
+**R61**, [`USE-CASES.md`](../../docs/USE-CASES.md) §10.6:
 
-`merged_max_dr` below 6 is refused — that says the merged task is inside the band, so
-it should have been one task. The field is refused as **surplus** on a non-serial
-graph too, so a justification cannot outlive the shape it was written for.
+> Two tasks with **no dependency path between them in either direction** may not
+> declare intersecting write sets.
+
+Such a pair is claiming it can run at once, and if both modify the same file that
+claim is false in the way this whole stage exists to prevent: each child verifies
+green against its own criteria, and then they land on the same lines with no edge to
+order them. `priest-decompose` refuses it.
+
+- **Writes, never reads.** A shared read is coordination-free. A list that included
+  reads would fire on every pair in a repo with a shared library, and train you to
+  declare less.
+- **Entries are normalised, then compared as git pathspecs where `*` crosses `/`**,
+  matched both ways — `bin/*` and `bin/priest-decompose` intersect, and so do `bin/*`
+  and `bin/lib/x.sh`. Normalisation drops empty and `.` segments, resolves `..`,
+  strips a trailing separator and removes invisible characters, so `./bin/x.sh` and
+  `bin/x.sh` are one path and a zero-width space cannot make two identical-looking
+  paths differ. **Whitespace is kept**, because a space is real path content. **Case
+  is not folded**: whether `BIN/X.SH` is the same file depends on the filesystem the
+  run lands on, which this gate cannot see.
+- **Two ways out, and the cheap one is first: add the `depends_on` edge that is
+  really there, or merge the two into one task.** Never clear it by dropping the
+  path from `writes[]`. The collision does not go away when the declaration does —
+  it just stops being visible, which is the same disclosure asymmetry the rule above
+  argues from the other side.
 
 **4. Check coverage against the original ask, deliberately.** Walk the ask
 clause by clause and find the task that covers each. Anything left over goes in
@@ -208,7 +247,25 @@ prints fog and `coverage.unaddressed[]` adjacently under `STILL OPEN AT THIS
 GATE`, in that order, so an item claimed by both is visible; carry that block
 through to the human rather than summarising it.
 
-**5b. Ask two questions, not one: approve the split, and choose the order.**
+**5b. Ask the human. How many questions depends on what you produced.**
+
+**On a pass-through — ONE question.** There is no split to approve and no order to
+choose: `tasks[]` holds a single task, and a one-task graph has exactly one legal
+ordering. Asking a human to pick it is asking them to ratify a derivation, which
+teaches them to answer this gate without reading it. Ask the one thing that is
+genuinely theirs:
+
+> *Read as one unit, merged max(D,R)=N — is that right?*
+
+That is the whole gate on this path, and it is still unconditional. A wrong size
+reading is exactly as unrecoverable downstream as a wrong split, for the same
+reason: nothing after this point is still holding the original ask. The evidence
+you put in front of them is `merged_max_dr`, the `reason` arguing it, and the one
+task's criteria — `rejected[]` is optional here, because the verdict was a reading
+of a number rather than a choice among splits, and demanding the alternatives you
+never chose among asks you to justify a decision you did not make.
+
+**On a split — TWO questions: approve the split, and choose the order.**
 
 ```
 bin/priest-decompose --order <decomposition.json>
@@ -335,7 +392,8 @@ Here is the structure and how to fill each field:
   "profile": "profile name or null",
   "assessment": {
     "verdict": "split-needed | already-standard-size",
-    "reason": "why, in the ask's own terms",
+    "reason": "why, in the ask's own terms — the argument for the number below",
+    "merged_max_dr": 7,
     "signals": [ /* the volume evidence: boundaries counted, layers touched */ ]
   },
   "tasks": [ /* array of task objects */ ],
@@ -370,20 +428,29 @@ travel to the adapter.
 **`profile`**: The profile name from the bundle (e.g., `"acme"`, `"client-x"`), or
 `null` if no bundle. Matches the bundle's `profile` exactly or validation fails.
 
-**`assessment`**: Your size reading of the ask, from step 1b. `verdict` is
-`already-standard-size` (a **pass-through** — exactly one task, the ask restated
-with criteria) or `split-needed` (several). `reason` is required and must be an
-argument, not a label: `priest-decompose` refuses a blank one and refuses the
-placeholders that occupy the slot without filling it (`TBD`, `too big`,
-`unclear`, `obvious`, …), whole-string, so a real reason that merely *contains*
-one of those words passes. `signals[]` is optional and carries the volume
-evidence — count **verification boundaries**, never files or lines.
+**`assessment`**: Your size reading of the ask, from step 1b. `merged_max_dr` is
+the `max(difficulty, risk)` the **whole ask** would carry **as one task**, on the
+plugin's own 0-8 rubric — and the `verdict` is a reading of it, not a claim beside
+it: `>= 6` is `split-needed`, `<= 5` is `already-standard-size` (a **pass-through**
+— exactly one task, the ask restated with criteria). `priest-decompose` refuses
+both contradictions and refuses an absent, non-integer or out-of-range number,
+because a verdict derived from a field that is not there is a size claim nobody at
+the gate can check.
 
-The validator cross-checks the verdict against `tasks[]` and refuses both
-contradictions: `already-standard-size` with more than one task, `split-needed`
-with exactly one. The field is optional only so decompositions written before it
-existed still validate; when it is absent the gate cannot tell *did not need
-splitting* from *split into one task*, and those mean different things.
+`reason` is required and must be an argument, not a label: `priest-decompose`
+refuses a blank one and refuses the placeholders that occupy the slot without
+filling it (`TBD`, `too big`, `unclear`, `obvious`, …), whole-string, so a real
+reason that merely *contains* one of those words passes. `signals[]` is optional
+and carries the volume evidence — count **verification boundaries**, never files or
+lines.
+
+The validator cross-checks the verdict against `tasks[]` too, and refuses both of
+those contradictions: `already-standard-size` with more than one task,
+`split-needed` with exactly one. `assessment` is optional **as a whole** only so
+decompositions written before it existed still validate; when it is present it must
+be complete. A decomposition written before `merged_max_dr` existed therefore stops
+validating — that break is deliberate, and `--check` says so at the point of
+refusal rather than leaving it to a changelog nobody is reading at that moment.
 
 **`tasks[]`**: Array of child tasks. Each task object:
 
@@ -396,6 +463,7 @@ splitting* from *split into one task*, and those mean different things.
   "risk": 2,        // 0-8, the plugin's own scale
   "acceptance": [ "criterion 1", ... ],  // 1-4, objective, all checking the SAME boundary
   "depends_on": [ "t1", "t3" ],  // ids of tasks this cannot start until
+  "writes": [ "src/limiter.ts", "tests/limiter.test.ts" ],  // paths/globs this child MODIFIES
   "context_refs": [ "f1", "f5" ]  // optional: bundle finding ids this task relies on
 }
 ```
@@ -435,6 +503,23 @@ splitting* from *split into one task*, and those mean different things.
 - No self-dependencies (`t1` depending on itself is refused)
 - No cycles (t1→t2→t3→t1 is refused)
 - If there are no dependencies, use an empty array: `"depends_on": []`
+
+**`writes`** (required on every task when the verdict is `split-needed`):
+- The repo-relative paths or globs this child will **MODIFY**. Not what it reads.
+- Must be **non-empty**: a task carrying acceptance criteria that claims it changes
+  no file is a claim no gate can act on.
+- Two tasks with **no dependency path between them in either direction** may not
+  declare intersecting sets (**R61**). Fix it by adding the `depends_on` edge that
+  is really there, or by merging them — never by dropping the path.
+- Entries are normalised (`./`, `//`, `..`, a trailing `/`) and then compared as git
+  pathspecs, where `*` crosses `/`, matched both ways: `bin/*` intersects both
+  `bin/priest-decompose` and `bin/lib/x.sh`, and `./bin/x.sh` is `bin/x.sh`. Case is
+  not folded.
+- Every entry must name a path: an empty string, whitespace, or an invisible
+  character is refused the same way a blank `why_unsharp` is. A declaration that
+  names nothing cannot collide with anything, which is the cheapest way to look
+  isolated without being it.
+- A **pass-through** owes none: one task has no sibling to collide with.
 
 **context_refs** (optional):
 - Array of bundle finding IDs this task relies on (e.g., `["f1", "f3"]`)
@@ -524,12 +609,19 @@ Common refusals:
 - "tier disagrees with max(difficulty,risk)" → the tier is a bucketing of that axis
   (`0-2 light, 3-5 standard, 6-8 heavy`), not a separate judgement — fix whichever is wrong
 - "more than four acceptance criteria" → that is more than one verification boundary; split
-- "fully serial: N tasks in N waves, width 1" → merge the chain, or state
-  `assessment.serial_justification` — never delete a `depends_on` edge to clear it
-- "serial_justification says the merged task would be max(D,R)=N, which is INSIDE the
-  standard-size band" → it should have been one task; merge it
-- "serial_justification is present, but the graph is not fully serial" → remove the
-  stale justification
+- "fully serial: N tasks in N waves, width 1" → merge the chain, or find the
+  boundary that lets two children start independently — never delete a `depends_on`
+  edge to clear it, and there is no size exception any more
+- "split-needed with merged_max_dr=N, which is INSIDE the standard-size band" → the
+  ask is one unit; emit it as a pass-through
+- "already-standard-size with merged_max_dr=N, which is a SPLIT FAILURE as one task"
+  → the ask is heavy; split it, or say in `rejected[]` why it cannot be split
+- "assessment.merged_max_dr is not an integer 0-8" → score the whole ask as one task
+  on the D/R rubric and record the number
+- "unordered tasks writing the same path" → add the `depends_on` edge, or merge the
+  two; never drop the path from `writes[]`
+- "split-needed, but these tasks declare no writes[]" → every child of a split
+  declares what it modifies
 - "`complete` with unaddressed" → change claim to `partial` or cover those items
 - "no acceptance criteria" → add at least one objective criterion per task
 - "dependency cycle" → reorder or remove edges
