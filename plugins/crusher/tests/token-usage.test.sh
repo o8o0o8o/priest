@@ -229,7 +229,15 @@ expect "bare --until = not set"  "$(field "$(bash "$TU" --transcript "$TR" --unt
 # output 10+20, cache_read 1000+2000, cache_creation 50+80), which the individual
 # assertions at the top of this file already establish independently. What this
 # adds is the WHOLE emission: key order, and the absence of an `until` key.
-PIN='{"tokens_total":3460,"tokens_breakdown":{"input":300,"output":30,"cache_read":3000,"cache_creation":130},"model":null,"claude_code_version":null,"tokens_by_skill":{"base":30},"messages":2,"transcripts":1,"since":"2026-07-07T00:00:00Z"}'
+#
+# RE-PINNED, deliberately. This assertion originally pinned the pre-`--until`
+# emission byte-for-byte, to guarantee the one existing caller saw no change. The
+# subagents change then ADDED a `counting_rule` key, which alters those bytes on
+# purpose. The guarantee it was protecting still holds — send-telemetry.sh parses
+# with `jq empty` and reads named fields, so an added key cannot break it — so the
+# assertion is re-pinned to the new exact shape rather than deleted. Deleting it
+# would remove the only check that catches an UNINTENDED shape change.
+PIN='{"tokens_total":3460,"tokens_breakdown":{"input":300,"output":30,"cache_read":3000,"cache_creation":130},"model":null,"claude_code_version":null,"tokens_by_skill":{"base":30},"messages":2,"transcripts":1,"since":"2026-07-07T00:00:00Z","counting_rule":"explicit-transcript"}'
 expect "no --until -> byte-identical output" "$(bash "$TU" --transcript "$TR" --since 2026-07-07T00:00:00Z)" "$PIN"
 
 # Regression guard for the SAME bug class since_esc exists for: a quote in the
@@ -270,6 +278,87 @@ expect "discovery path: window excludes both" "$(field "$DISCX" .tokens_total)" 
 # stripping, so a .900Z bound excludes them exactly as a flat 01:00:00Z does.
 DISCF="$(cd "$WORK" && HOME="$T/home" bash "$TU" --since "$SINCE" --until 2026-07-07T01:00:00.900Z)"
 expect "--until fractional part is stripped" "$(field "$DISCF" .tokens_total)" "null"
+
+# --- subagent transcripts: the files the file list never opened -------------
+#
+# Two shapes in one fixture: the session's own transcript at the top level, and
+# one spawned-agent file under <session>/subagents/. Expected sums are arithmetic
+# over the fixture — top level output 100+200=300 over 2 messages, subagent
+# 300+400=700 over 2 — so dropping EITHER shape fails. Baseline before the glob
+# existed was [300,2] with transcripts=1.
+SA="$T/sa"; mkdir -p "$SA"
+sa_slug="$(printf '%s' "$SA" | sed 's/[^a-zA-Z0-9]/-/g')"
+SAP="$T/sahome/.claude/projects/$sa_slug"
+mkdir -p "$SAP/sess-1/subagents" "$SAP/sess-2/tool-results"
+sa_line(){ printf '{"type":"assistant","isSidechain":%s,"attributionSkill":%s,"timestamp":"%s","message":{"usage":{"input_tokens":%s,"output_tokens":%s,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n' "$1" "$2" "$3" "$4" "$5"; }
+sa_line false '"crusher:crusher"'        "2026-07-07T01:00:00.100Z" 10 100 >  "$SAP/sess-1.jsonl"
+sa_line false null                       "2026-07-07T01:00:01.100Z" 20 200 >> "$SAP/sess-1.jsonl"
+sa_line true  '"crusher:crusher-verify"' "2026-07-07T01:00:02.100Z" 30 300 >  "$SAP/sess-1/subagents/agent-aaa.jsonl"
+sa_line true  '"code-review"'            "2026-07-07T01:00:03.100Z" 40 400 >> "$SAP/sess-1/subagents/agent-aaa.jsonl"
+# A .meta.json sidecar sits beside every real agent transcript on disk (185 of each
+# were counted in one project). The .jsonl suffix is what excludes it — assert that,
+# because a glob widened to agent-* would swallow it and emit garbage.
+printf '{"not":"a transcript"}\n' > "$SAP/sess-1/subagents/agent-aaa.meta.json"
+# tool-results/ is the only other directory shape under a session and holds no
+# .jsonl at all. Assert the glob does not wander into it.
+printf 'not a transcript\n' > "$SAP/sess-2/tool-results/x.txt"
+
+SAOUT="$(cd "$SA" && HOME="$T/sahome" bash "$TU")"
+expect "subagents: output summed across both shapes" "$(field "$SAOUT" .tokens_breakdown.output)" "1000"
+expect "subagents: message count across both shapes" "$(field "$SAOUT" .messages)"                 "4"
+expect "subagents: transcripts counts every file opened" "$(field "$SAOUT" .transcripts)"          "2"
+expect "subagents: sidecar .meta.json excluded"   "$(field "$SAOUT" .transcripts)"                 "2"
+# Attribution: a sidechain line is bucketed by its OWN attributionSkill, with the
+# crusher: prefix stripped exactly as a top-level line's is. Neither of these two
+# skills appears at the top level, so a run that ignored subagents cannot produce them.
+expect "subagents: prefixed skill attributed"    "$(field "$SAOUT" '.tokens_by_skill["crusher-verify"]')" "300"
+expect "subagents: bare skill attributed"        "$(field "$SAOUT" '.tokens_by_skill["code-review"]')"    "400"
+expect "subagents: top-level skills unaffected"  "$(field "$SAOUT" '.tokens_by_skill["crusher"]')"        "100"
+
+# counting_rule names the RULE APPLIED, not what was found, so it is a usable
+# corpus key: two runs under identical code carry the same value whether or not
+# either happened to spawn an agent.
+expect "counting_rule on the scan path"    "$(field "$SAOUT" .counting_rule)" "main-loop+subagents"
+expect "counting_rule on --transcript"     "$(field "$(bash "$TU" --transcript "$SAP/sess-1.jsonl")" .counting_rule)" "explicit-transcript"
+# Present on the fail-open path too, and still naming the branch that was taken —
+# a null emission missing it would be indistinguishable from an OLD-rule figure.
+expect "counting_rule survives emit_null (transcript)" "$(field "$(bash "$TU" --transcript /no/such.jsonl)" .counting_rule)" "explicit-transcript"
+expect "counting_rule survives emit_null (scan)"       "$(field "$(cd / && HOME=/nonexistent bash "$TU")" .counting_rule)"   "main-loop+subagents"
+# A scan finding no subagents/ anywhere still reports the rule it ran.
+SB="$T/sb"; mkdir -p "$SB"; sb_slug="$(printf '%s' "$SB" | sed 's/[^a-zA-Z0-9]/-/g')"
+mkdir -p "$T/sbhome/.claude/projects/$sb_slug"
+sa_line false null "2026-07-07T01:00:00.100Z" 1 1 > "$T/sbhome/.claude/projects/$sb_slug/only.jsonl"
+expect "counting_rule when no subagents exist" "$(field "$(cd "$SB" && HOME="$T/sbhome" bash "$TU")" .counting_rule)" "main-loop+subagents"
+
+# AC4, in two halves — and the method here is deliberately NOT a bare
+# grep-for-absence. That was the first design and Gate A broke it: a sweep whose
+# patterns are fitted to the wording it already knows about misses a site phrased
+# differently (docs/COST.md said "sub-agent sidechains ... approximate", a word
+# order none of the patterns matched), and widening the patterns then flags the
+# CORRECTIONS themselves, because "X is no longer true" contains "X". Absence of a
+# phrase cannot distinguish asserting a claim from retiring it.
+#
+# Half 1 — the specific retired assertions are gone. Narrow and literal, because
+# these exact strings only ever appeared as the old claim.
+REPO="$(cd "$(dirname "$TU")/../../.." && pwd)"
+gone="$(grep -rlE 'tokens are NOT in the transcript|do not appear in the transcript|approximate for sub-agent sidechains' \
+  "$REPO/plugins/crusher/hooks" "$REPO/plugins/crusher/docs" "$REPO/plugins/crusher/skills" "$REPO/docs" 2>/dev/null \
+  | grep -vc CHANGELOG || true)"
+expect "retired subagent-gap assertions gone" "$gone" "0"
+
+# Half 2 — every file that substantively documents how token measurement treats
+# sub-agent work now NAMES the new behaviour. This is the half that survives a
+# reworded site: a file cannot pass by deleting a sentence, only by carrying the
+# correction. Each must reference the subagents/ path or the counting_rule field.
+for doc in \
+  "$REPO/plugins/crusher/hooks/token-usage.sh" \
+  "$REPO/plugins/crusher/hooks/estimate.sh" \
+  "$REPO/plugins/crusher/docs/telemetry.md" \
+  "$REPO/plugins/crusher/skills/crusher/references/phase-5-handover.md" \
+  "$REPO/docs/COST.md" ; do
+  expect "correction present in $(basename "$doc")" \
+    "$(grep -qE 'subagents/|counting_rule' "$doc" 2>/dev/null && echo yes || echo no)" "yes"
+done
 
 echo ""
 echo "================ SUMMARY: $PASS passed, $FAIL failed ================"

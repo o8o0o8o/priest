@@ -51,8 +51,9 @@
 #     unreadable --since still means "no lower bound". The asymmetry is
 #     deliberate -- --since's behaviour is pinned by an existing caller.
 #
-# Caveat (approximate, by design): sub-agent sidechain lines and concurrent
-# unrelated same-session work inside the window are still counted; tokens spent
+# Caveat (approximate, by design): sub-agent sidechain lines ARE counted as of
+# the subagents/ glob below; what stays approximate is concurrent unrelated
+# same-session work inside the window, which is still counted; tokens spent
 # before the first STATE write (version check, worktree setup) are a minor
 # undercount.
 #
@@ -96,8 +97,19 @@ until_esc="$(printf '%s' "$until" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\
 until_json=""
 [ -n "$until" ] && until_json="$(printf ',"until":"%s"' "$until_esc")"
 
+# Which counting rule produced a figure. It names the RULE APPLIED, not what was
+# found: a directory scan that happens to encounter no subagents/ still reports
+# main-loop+subagents, because that is the rule it ran. Naming what was found
+# would make the field unreadable as a corpus key, since two runs under identical
+# code would carry different values.
+#
+# ABSENT means an old-rule figure, produced before sub-agent transcripts were
+# counted at all. That is the one interpretation needing no migration, and it is
+# why this is not emitted as "" the way `since` is.
+counting_rule(){ if [ -n "$transcript" ]; then printf 'explicit-transcript'; else printf 'main-loop+subagents'; fi; }
+
 emit_null(){
-  printf '{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null,"cache_read":null,"cache_creation":null},"model":null,"claude_code_version":null,"tokens_by_skill":{},"messages":0,"transcripts":%d,"since":"%s"%s}\n' "${1:-0}" "$since_esc" "$until_json"
+  printf '{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null,"cache_read":null,"cache_creation":null},"model":null,"claude_code_version":null,"tokens_by_skill":{},"messages":0,"transcripts":%d,"since":"%s"%s,"counting_rule":"%s"}\n' "${1:-0}" "$since_esc" "$until_json" "$(counting_rule)"
   exit 0
 }
 
@@ -184,10 +196,24 @@ else
   # A candidate must EXIST and hold at least one transcript to win. An empty
   # directory falls through instead of resolving to a sum over no files, which
   # would report 0 where the contract requires null.
+  #
+  # TWO shapes count as a transcript, because a session's sub-agent work is stored
+  # separately and was invisible here until this glob existed: the session's own
+  # transcript at the top level, and one file per spawned agent under
+  # <session-uuid>/subagents/. Enumerated against a real tree rather than assumed --
+  # every sub-agent transcript is <session>/subagents/agent-<hex>.jsonl, one level
+  # deep, and the sibling agent-<hex>.meta.json sidecars are excluded by the .jsonl
+  # suffix. The glob is deliberately NOT recursive: `tool-results/` is the only other
+  # directory shape under a session and holds no .jsonl at all.
+  #
+  # Both shapes are gathered BEFORE the emptiness test, so a candidate holding only
+  # sub-agent transcripts wins rather than falling through to a later one.
   shopt -s nullglob 2>/dev/null || true
   for dir in "${candidates[@]}"; do
     [ -d "$dir" ] || continue
-    files=("$dir"/*.jsonl)
+    files=()
+    for f in "$dir"/*.jsonl; do files+=("$f"); done
+    for f in "$dir"/*/subagents/agent-*.jsonl; do files+=("$f"); done
     [ "${#files[@]}" -gt 0 ] && break
     files=()
   done
@@ -224,9 +250,10 @@ agg="$(jq -n --arg since "$since" --arg until "$until" '
         | .version      = (if (($l.version // "") == "") then .version else $l.version end)
         # output tokens bucketed by the skill that produced them (deterministic,
         # from attributionSkill; "crusher:" prefix stripped, unattributed -> "base").
-        # This is the reliable "where did the cost go" split. NOTE: sub-agent
-        # (Task/Agent) verifier + review-subagent tokens are NOT in the transcript
-        # and are therefore NOT counted here — a documented gap, not a guess.
+        # This is the reliable "where did the cost go" split, and it now spans
+        # sub-agent work too: Task/Agent verifier and review-subagent tokens ARE
+        # counted, read from <session>/subagents/agent-*.jsonl. They were never
+        # missing from disk — the file list simply did not look there.
         | ( ($l.attributionSkill // "base") | sub("^crusher:"; "") ) as $sk
         | .by_skill[$sk] = ((.by_skill[$sk] // 0) + ($l.message.usage.output_tokens // 0))
       else . end
@@ -267,7 +294,7 @@ ccver_json="null"; [ -n "$ccver" ] && ccver_json="\"$ccver\""
 by_skill_json="$(printf '%s' "$agg" | jq -c '.by_skill // {}' 2>/dev/null || echo '{}')"
 [ -n "$by_skill_json" ] || by_skill_json='{}'
 
-printf '{"tokens_total":%s,"tokens_breakdown":{"input":%s,"output":%s,"cache_read":%s,"cache_creation":%s},"model":%s,"claude_code_version":%s,"tokens_by_skill":%s,"messages":%s,"transcripts":%d,"since":"%s"%s}\n' \
-  "$total" "$in_tok" "$out_tok" "$cr_tok" "$cc_tok" "$model_json" "$ccver_json" "$by_skill_json" "$messages" "${#files[@]}" "$since_esc" "$until_json"
+printf '{"tokens_total":%s,"tokens_breakdown":{"input":%s,"output":%s,"cache_read":%s,"cache_creation":%s},"model":%s,"claude_code_version":%s,"tokens_by_skill":%s,"messages":%s,"transcripts":%d,"since":"%s"%s,"counting_rule":"%s"}\n' \
+  "$total" "$in_tok" "$out_tok" "$cr_tok" "$cc_tok" "$model_json" "$ccver_json" "$by_skill_json" "$messages" "${#files[@]}" "$since_esc" "$until_json" "$(counting_rule)"
 
 exit 0
