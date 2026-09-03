@@ -110,14 +110,14 @@ while [ $# -gt 0 ]; do
     --name)     shift; [ -n "${1:-}" ] || priest_die "--name needs a slug"; NAME="$1" ;;
     --debug-link) shift; [ -n "${1:-}" ] || priest_die "--debug-link needs <trace|context>=<path>"; DEBUG_LINKS+=("$1") ;;
     -h|--help)
-      sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) priest_die "unknown argument: $1" ;;
   esac
   shift
 done
 
-[ -n "$MODE" ] || { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+[ -n "$MODE" ] || { sed -n '2,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 # The artifact vocabulary is CLOSED, and it lives in one place. A fourth stage
 # artifact means a value here, a default path in that stage's SKILL.md and a case

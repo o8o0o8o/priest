@@ -334,6 +334,15 @@ else
   ok "priest-send does not read the dispatch store"
 fi
 
+# --help renders the header comment, and the header grows. A fixed line range
+# truncated it silently once (the debug-store lines pushed --validate past line
+# 42), so the window is anchored to the `Exit:` line and asserted here.
+HELP="$("$BIN/priest-dispatch" --help 2>&1)"
+check "--help reaches the Exit line" "$(printf '%s\n' "$HELP" | grep -c '^Exit:')" "1"
+check "--help still documents --validate" "$(printf '%s\n' "$HELP" | grep -c -- '--validate <file>')" "1"
+check "--help documents --debug-write" "$(printf '%s\n' "$HELP" | grep -c -- '--debug-write <id>')" "1"
+check "--help renders no source below the header" "$(printf '%s\n' "$HELP" | grep -c 'set -uo pipefail')" "0"
+
 # The debug object is the one optional field a later feature added to the record.
 # It must validate when written through --record and be refused when malformed,
 # by the same schema every other field is held to — tests/debug-store.test.sh
