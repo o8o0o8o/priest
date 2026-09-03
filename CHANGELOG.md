@@ -6,6 +6,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.40.0] — 2026-09-03
+
+### Removed
+
+- **`crusher` no longer has a release identity of its own.** It ships as part of `priest` and is never distributed alone, so its `version` field, its upstream update check and its release-notes pipeline all answered a question with no subject left: *"is there a newer crusher upstream, and what did it contain?"* The upstream is deprecated and the sibling checkout renamed away, so the check polled for a release that does not describe these bytes.
+
+  Gone, with what each was for: `hooks/check-version.sh` and `hooks/apply-update.sh` (the SessionStart update notice and the Phase-1 auto-apply — `bin/priest-check-version` is the one updater in the pair and already covers the plugin); `hooks/release-notes.sh`, `hooks/lib/release-notes-render.sh`, `hooks/lib/changelog-notes.sh`, `scripts/build-release-notes.sh` and the generated `.claude-plugin/release-notes.json` (the "what's new" notice); `plugins/crusher/VENDORED` and `tests/contract-repin.test.sh` (the fork-ancestry record and its upstream-pin check); and `version` from `plugin.json` and `marketplace.json`. Net **−4008 lines**.
+
+  **Re-keying release-notes onto priest's CHANGELOG was considered and rejected.** It would render priest's changes under a crusher-branded notice, and it would put the release pipeline's own rework inside the release that ships it. The plugin's `CHANGELOG.md` is kept as history — its versioned headings record the releases it had while it was published separately, and are deliberately not re-keyed.
+
+  **`plugin_version` survives on telemetry rows and now resolves to `"unknown"`, which is the contract rather than a degradation.** `crusher-stats` already excludes `"unknown"` from its version-pair comparison, so rows written before the absorption stay comparable among themselves instead of being retro-blanked. `tests/send-telemetry.test.sh` asserts that value directly rather than asserting the field is merely non-empty, which is what would have let it silently become absent.
+
+### Changed
+
+- **`lib/schema/decisions.schema.json` goes to schema 2**, dropping `plugin_version` and `plugin_commit`. A schema-1 row must still carry both and a schema-2 row must not — an `allOf`/`if-then` pair enforces each direction, so rows already written stay valid and are never reshaped in place. The legacy properties remain declared, marked LEGACY, solely so those rows validate.
+
+- **Ten cross-references used `check-version.sh` as the exemplar for the three-probe locate pattern** and are re-anchored to `settings.sh`, which survives and is now the first thing Phase 1 does.
+
+### Fixed
+
+- **The Phase-5 visual-evidence section is owed to captured pixels, not to the diagram row.** A run whose fix forwarded a missing prop correctly picked a `flowchart` and shipped a PR with no `## Visual changes` section, no coverage line and no `handover-visual` history row — while a before/after pair, an overlay, a zoom and a `visual-diff.png` measuring a **12.39% delta** sat unused in `recon/`. Every setting was right and the upload worked on the first manual try; the section was never reached, because reaching it had been made a consequence of picking the visual Mermaid row.
+
+  Four of the five PR evidence categories are read off the changed lines; `visual` is not, and that asymmetry is where it got missed. A cascade bug fixed in JavaScript moves every pixel on the page, and a CSS diff can move none. The visual step now runs on every path and branches on the evidence the run captured. Input resolution is a three-rung ladder — manifest, canonical names, then whatever `recon/` actually holds per the Phase-3 TRACE line — so a task-specific filename is a naming deviation to note, never a reason to ship a PR without pictures. A logging floor makes `handover-visual` write a row on all six result paths, `not-applicable` included: a missing row is indistinguishable from the step never having run, which is exactly how this shipped. `tests/visual-diff.test.sh` 96 → 112 assertions.
+
+- **`priest-attach` joins the run id into the state path**, so a run is findable at all.
+
+- **The guard blocks working-tree and shared-stash git commands.** New `hooks/guard-dangerous-ops.sh` with 167 assertions of cover.
+
+- **The resume enumerator resolves legacy run roots and blocks Phase-1 stalls.** The Stop hook's `approved !== true → allow` guard was an unconditional pre-approval exemption, which left Phase 1 — the phase with the most sub-skill returns — with no anti-stall protection at all. It now allows `null`/unset and the two user-gate values only; `auto-continue` and any unrecognized value block on that side of approval too.
+
+### Known
+
+- **The always-loaded spine is over its own cap and was already over it before this release.** `enforcement-spine.test.sh` reports the spine at **124,482 B** against a 122,880 B budget, while `README.md` and the plugin `CHANGELOG.md` both still claim **122,546 B**. This release moved the number (the retired version-check spec removed bytes, the visual-evidence and Stop-hook corrections added more) but did not close the gap. Three assertions fail on it. Fixing it means either carving the spine or re-stating the cap, and neither is a changelog's business.
+- Four plugin suites fail on this tree and failed identically before it: `ac-preflight-polarity` (1), `enforcement-spine` (4, three of them the spine-size item above), `local-dev-verify` (2), `release-step` (2). None is touched by this release's changes.
+- `README.md` and `docs/FLOW.md` still assert `install.sh` *"only place(s) executables on `PATH`"*, which the plugin symlink falsifies. Carried from v0.38.0.
+
 ## [0.39.0] — 2026-09-02
 
 ### Added
