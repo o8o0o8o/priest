@@ -284,7 +284,7 @@ never an `actuals` field — so a run that skips the measurement still passes ev
 gate and reaches `done` looking complete.
 
 **Refuted, and worth recording because it is the plausible answer.** The obvious
-cause is that a run lives in a worktree, and `token-usage.sh` derives its transcript
+cause is that a run lives in a worktree, and `token-usage.sh` derived its transcript
 directory from `$PWD`, so a worktree's slug would have no transcripts. The 2×2 kills
 it in both directions:
 
@@ -295,6 +295,34 @@ it in both directions:
 
 Two runs with a transcript dir wrote nothing; two without one wrote actuals anyway.
 Uncorrelated. A patch built on this would have been §2's defect for the third time.
+
+**The refutation holds for this population, and the hypothesis was not dead in
+general — both halves matter.** A later run found the cwd mechanism to be real and
+fixed it, but for a **different** set of runs than the four above. The population
+here is *no `actuals` at all* — no `actuals.at`, `tokens_by_skill` `{}`, the
+`handover-metrics` sub-step never run — and for that set the 2×2 stands: the step
+was skipped, and where it goes looking is beside the point when it never looked.
+The mechanism concerns a neighbouring set this section never separated out: **5**
+runs that wrote `actuals.at` with **every token value null**, where the step *did*
+run and the measurement came back empty.
+
+**The mechanism is established; the attribution of those 5 runs to it is not.**
+Keeping the two apart is this section's own discipline, so it applies here too.
+*Established:* a run executes from a linked worktree while the transcripts sit under
+the slug of the directory the session started in, and the helper derived its
+directory from `$PWD` alone — reproduced A/B before the fix, `null` from the
+worktree against real figures from the main tree over the identical `--since`
+window. So there is a findable switch after all: cwd at invocation, and
+`token-usage.sh` now tries the cwd's own slug dir first and the main worktree's
+second. *Inferred:* that this is what happened to each of those 5. They were
+identified by their `STATE.json` signature — `actuals.at` present, every token value
+null — and nobody read their session transcripts to confirm the helper was invoked
+from the worktree. The signature is consistent with the mechanism and with nothing
+else anyone has proposed, which is a reason to believe it and not a reason to record
+it as checked.
+
+Read the refutation above as scoped to its four runs, not as a verdict on the
+mechanism.
 
 **Not established.** *Why* the sub-step was skipped on those four. The correlation
 above says precisely which instruction went unexecuted; it does not say what made a
