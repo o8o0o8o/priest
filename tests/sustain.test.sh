@@ -174,10 +174,27 @@ has "AC6 docs/FLOW.md's claim still holds of the shipped command" \
 has "AC6 README.md still lists the command" \
   "$(cat "$REPO/README.md")" "bin/priest-sustain"
 
-# --- 6. AC7 — an ambiguous id is refused, unless you are standing in one ------
-# Real case on a live clone: one worktree holds state for two different runs, and
-# a pruned worktree leaves a residual third. Picking one silently is the same
-# quiet wrong answer as defect 3, so the command names the candidates instead.
+# --- 6. AC7 — an ambiguous id is refused, but only when it is GENUINELY ambiguous
+#
+# THIS SECTION'S FIRST ASSERTION WAS REVERSED, DELIBERATELY. It used to assert
+# that this fixture — one LIVE candidate plus one RESIDUAL — refuses. It now
+# asserts that the live candidate wins. The reversal is the point of the change,
+# not an accident of it, so it is recorded here rather than left for a reader to
+# infer from a diff.
+#
+# Why it was wrong: a RESIDUAL holder is a worktree checked out on some other
+# branch that happens to hold this run's state. It can never be resumed — the
+# branch check refuses it — so calling it a candidate and refusing the whole
+# lookup handed the user a --worktree choice in which one option was guaranteed
+# to fail, while a live candidate sat in the same set. Standing inside the
+# residual holder was worse still: the old path-equality carve-out preferred it
+# over the live one and died.
+#
+# Why the refusal itself SURVIVES, and why the old comment here was also wrong:
+# it claimed "git forbids two worktrees on one branch, so a second holder is
+# always residual". That is false. `git worktree add --force` puts a second
+# worktree on a branch that already has one — reproduced, and asserted below — so
+# two genuinely live candidates exist and refusing between them is correct.
 mk_run "$TMP/wt-dup-a" "feat/dup-run" ".priest/crusher" \
   '{"phase":"review","expected_next_action":"auto-continue","title":"dup-a"}'
 git -C "$CLONE" worktree add -q -b feat/dup-other "$TMP/wt-dup-b" >/dev/null 2>&1
@@ -186,31 +203,35 @@ printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":
   > "$TMP/wt-dup-b/.priest/crusher/feat/dup-run/STATE.json"
 WT_DUP_A="$(phys "$TMP/wt-dup-a")"; WT_DUP_B="$(phys "$TMP/wt-dup-b")"
 
+# AC2 — REVERSED from the old AC7a. One live, one residual: no ambiguity.
 OUT="$(cd "$CLONE" && "$SUSTAIN" feat/dup-run 2>&1)"; RC=$?
-check "AC7a refuses an ambiguous id (exit non-zero)" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
-has   "AC7a names the first candidate"  "$OUT" "$WT_DUP_A"
-has   "AC7a names the second candidate" "$OUT" "$WT_DUP_B"
-has   "AC7a names the disambiguator"    "$OUT" "--worktree"
-hasnt "AC7a picks nothing"              "$OUT" "To resume this run"
+check "AC2 a residual holder no longer creates a false ambiguity" "$RC" "0"
+check "AC2 resolves to the LIVE candidate" "$(printed_cd "$OUT")" "$WT_DUP_A"
+hasnt "AC2 does not refuse" "$OUT" "Ambiguous run id"
 
 OUT="$(cd "$WT_DUP_A" && "$SUSTAIN" feat/dup-run 2>&1)"; RC=$?
-check "AC7b standing in one candidate resolves to it, no refusal" "$RC" "0"
+check "AC7b standing in the live candidate resolves to it" "$RC" "0"
 check "AC7b resolves to the worktree you are standing in" "$(printed_cd "$OUT")" "$WT_DUP_A"
+
+# AC3 — standing in the RESIDUAL holder must NOT prefer it. This is the exact
+# defect: path equality used to win here, so the run died on a branch mismatch
+# while the live candidate was already in the same candidate set.
+OUT="$(cd "$WT_DUP_B" && "$SUSTAIN" feat/dup-run 2>&1)"; RC=$?
+check "AC3 standing in the residual holder still resolves" "$RC" "0"
+check "AC3 resolves to the LIVE candidate, not the invoking one" \
+  "$(printed_cd "$OUT")" "$WT_DUP_A"
 
 # --worktree still disambiguates, which is what the refusal points the user at.
 OUT="$(cd "$CLONE" && "$SUSTAIN" feat/dup-run --worktree "$WT_DUP_A" 2>&1)"; RC=$?
 check "AC7c --worktree resolves the ambiguity the refusal names" "$RC" "0"
 check "AC7c --worktree selects the named worktree" "$(printed_cd "$OUT")" "$WT_DUP_A"
 
-# WHY ONLY ONE CANDIDATE IS EVER RESUMABLE, and why that is not this fix's job.
-# git forbids two worktrees on one branch, so a second holder of the same run id
-# is always RESIDUAL — state left under a worktree checked out on some other
-# branch. Naming it with --worktree reaches the branch check and is refused. That
-# check is a known follow-up (bin/priest-sustain, "Branch mismatch"), parked
-# because no acceptance criterion covers it and the ask does not name it. It is
-# asserted here so the behaviour is pinned rather than discovered later as a
-# regression: before this change the same run died "Run not found" instead, so
-# the fix MOVES the residual case between two refusals and creates neither.
+# THE RESIDUAL --worktree CASE IS STILL PARKED, and this run did not touch it.
+# `--worktree` takes the other arm of the `if` in bin/priest-sustain and never
+# enters the search at all, so nothing the ranking above does can reach it:
+# naming a residual holder explicitly still reaches the branch check and is still
+# refused. That remains a known follow-up. The assertion below is left exactly as
+# it was, which is what keeps it a pin rather than a casualty.
 OUT="$(cd "$CLONE" && "$SUSTAIN" feat/dup-run --worktree "$WT_DUP_B" 2>&1)"; RC=$?
 check "a residual holder is refused, not resumed" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
 has   "the residual refusal names the branch mismatch" "$OUT" "Branch mismatch"
@@ -282,6 +303,191 @@ if mk_run "$APOS_WT" "feat/apos-run" ".priest/crusher" \
 else
   bad "fixture: could not create a worktree at a path containing an apostrophe"
 fi
+
+# --- 11. ranking candidates by branch: the five rungs -----------------------
+# The refusal used to fire on any two holders of one run id, and the
+# invoking-worktree carve-out was a bare path comparison. Both are now ranked by
+# whether a candidate is actually ON the run's branch. Section 6 covers the
+# one-live-plus-one-residual shape; these are the shapes its fixture could not
+# reach.
+#
+# RANK, NEVER FILTER — the constraint the whole design turns on. A branch FILTER
+# would drop residual candidates from the set, which empties it whenever the only
+# holder is residual and degrades `Branch mismatch: expected X, got Y` into a bare
+# `Run not found`. AC5a below is what holds that.
+
+# AC1 — a GENUINE ambiguity: two worktrees BOTH on the run's branch. git refuses
+# this by default and allows it under --force, so the case is reachable and the
+# refusal is correct. The old comment in section 6 claimed it was impossible.
+git -C "$CLONE" worktree add -q -b feat/two-live "$TMP/live-a" >/dev/null 2>&1
+mkdir -p "$TMP/live-a/.priest/crusher/feat/two-live"
+printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"la"}' \
+  > "$TMP/live-a/.priest/crusher/feat/two-live/STATE.json"
+if git -C "$CLONE" worktree add -q --force "$TMP/live-b" feat/two-live >/dev/null 2>&1; then
+  mkdir -p "$TMP/live-b/.priest/crusher/feat/two-live"
+  printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"lb"}' \
+    > "$TMP/live-b/.priest/crusher/feat/two-live/STATE.json"
+  LIVE_A="$(phys "$TMP/live-a")"; LIVE_B="$(phys "$TMP/live-b")"
+  check "self-check: --force really put two worktrees on one branch" \
+    "$(git -C "$CLONE" worktree list --porcelain | grep -c 'branch refs/heads/feat/two-live')" "2"
+
+  OUT="$(cd "$CLONE" && "$SUSTAIN" feat/two-live 2>&1)"; RC=$?
+  check "AC1 two live candidates is a genuine ambiguity, and refuses" \
+    "$([ "$RC" -ne 0 ] && echo yes)" "yes"
+  has   "AC1 names the first candidate"  "$OUT" "$LIVE_A"
+  has   "AC1 names the second candidate" "$OUT" "$LIVE_B"
+  has   "AC1 names the disambiguator"    "$OUT" "--worktree"
+  # Two independent absences: the literal, and the shape of the line itself. One
+  # substring alone weakens silently if it is ever reused in other refusal text.
+  hasnt "AC1 prints no resume block"     "$OUT" "To resume this run"
+  check "AC1 prints no cd line at all" \
+    "$(printf '%s\n' "$OUT" | grep -c '^  cd ')" "0"
+
+  # Rung 3 — standing in one of several live candidates answers it.
+  OUT="$(cd "$LIVE_B" && "$SUSTAIN" feat/two-live 2>&1)"; RC=$?
+  check "AC1/rung3 standing in one live candidate resolves to it" "$RC" "0"
+  check "AC1/rung3 resolves to the invoking worktree" "$(printed_cd "$OUT")" "$LIVE_B"
+else
+  bad "fixture: git worktree add --force did not create a second worktree on one branch"
+fi
+
+# AC5a — a LONE residual holder must still reach the branch check. This is the
+# case a filter would have destroyed, so it is asserted by its message, not just
+# by an exit code.
+git -C "$CLONE" worktree add -q -b feat/elsewhere "$TMP/lonely" >/dev/null 2>&1
+mkdir -p "$TMP/lonely/.priest/crusher/feat/lonely-run"
+printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"lonely"}' \
+  > "$TMP/lonely/.priest/crusher/feat/lonely-run/STATE.json"
+OUT="$(cd "$CLONE" && "$SUSTAIN" feat/lonely-run 2>&1)"; RC=$?
+check "AC5a a lone residual holder is still found" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
+has   "AC5a it reaches the branch check and says so" "$OUT" "Branch mismatch"
+hasnt "AC5a it is NOT reported as missing" "$OUT" "Run not found"
+
+# AC5b — several candidates, none on the run's branch. Every one would be refused
+# by the branch check, so there is no right answer to pick; naming them all still
+# beats silence, because each is a real directory holding real state.
+for n in o1 o2; do
+  git -C "$CLONE" worktree add -q -b "feat/orph-$n" "$TMP/orph-$n" >/dev/null 2>&1
+  mkdir -p "$TMP/orph-$n/.priest/crusher/feat/orphan-run"
+  printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"o"}' \
+    > "$TMP/orph-$n/.priest/crusher/feat/orphan-run/STATE.json"
+done
+OUT="$(cd "$CLONE" && "$SUSTAIN" feat/orphan-run 2>&1)"; RC=$?
+check "AC5b several candidates, none on-branch, refuses" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
+has   "AC5b names the first"  "$OUT" "$(phys "$TMP/orph-o1")"
+has   "AC5b names the second" "$OUT" "$(phys "$TMP/orph-o2")"
+
+# AC4 — the refusal's own instruction must be pasteable. The AC7 fixture paths
+# carry no spaces or apostrophes, which is exactly why the suite passed over this
+# until now. shell_quote existed and was applied at one call site; the refusal is
+# the OTHER string this command tells a human to paste.
+mkdir -p "$TMP/Ambiguous Runs" "$TMP/Sergey's Ambiguity"
+QA="$TMP/Ambiguous Runs/wt"; QB="$TMP/Sergey's Ambiguity/wt"
+git -C "$CLONE" worktree add -q -b feat/quoted-a "$QA" >/dev/null 2>&1
+git -C "$CLONE" worktree add -q -b feat/quoted-b "$QB" >/dev/null 2>&1
+for d in "$QA" "$QB"; do
+  mkdir -p "$d/.priest/crusher/feat/quoted-run"
+  printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"q"}' \
+    > "$d/.priest/crusher/feat/quoted-run/STATE.json"
+done
+OUT="$(cd "$CLONE" && "$SUSTAIN" feat/quoted-run 2>&1)"; RC=$?
+check "AC4 a quoted-path ambiguity refuses" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
+# Every candidate line must survive the shell it is pasted into AND resolve back
+# to the real directory. A substring check would pass on an unquoted path.
+CAND_LINES="$(printf '%s\n' "$OUT" | grep "^  '" || true)"
+check "AC4 both candidates were listed" "$(printf '%s\n' "$CAND_LINES" | grep -c .)" "2"
+# GATE B pass 2: this loop used to leave q_ok at its initialised value when
+# CAND_LINES was empty, so removing shell_quote made it report ok — the adjacent
+# count check was doing all the work. Start from the failing value.
+q_ok=no
+[ -n "$CAND_LINES" ] && q_ok=yes
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  back="$(eval "printf '%s' ${line# }" 2>/dev/null)" || { q_ok=no; continue; }
+  [ -d "$back" ] || q_ok=no
+done <<< "$CAND_LINES"
+check "AC4 every printed candidate round-trips through eval to a real directory" "$q_ok" "yes"
+
+# --- 12. a candidate that is not a worktree root must not rank as live --------
+# GATE B, pass 1, blocker. `git -C <dir>` walks UP to the enclosing repository, so
+# an ordinary directory sitting inside a worktree reports that worktree's branch.
+# One candidate is not guaranteed to be a worktree root — the invoking directory
+# is pushed into the stream as `here` — so a plain directory holding a state file
+# was ranked LIVE, outranked the genuine holder, and the command died
+# `Not a git worktree` while naming nothing. The base commit printed both
+# candidates, so this was a strict regression.
+#
+# Every other fixture in this file is built with `git worktree add`, which is
+# exactly why the suite could not see it: `on_run_branch` was only ever handed a
+# worktree root.
+git -C "$CLONE" worktree add -q -b feat/vv-run "$TMP/vvW" >/dev/null 2>&1
+git -C "$CLONE" worktree add -q -b feat/vv-oth "$TMP/vvR" >/dev/null 2>&1
+mkdir -p "$TMP/vvW/backup/.priest/crusher/feat/vv-run" "$TMP/vvR/.priest/crusher/feat/vv-run"
+for d in "$TMP/vvW/backup" "$TMP/vvR"; do
+  printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"v"}' \
+    > "$d/.priest/crusher/feat/vv-run/STATE.json"
+done
+# self-check: the trap is real — a plain directory really does report a branch
+check "self-check: git -C on a non-worktree dir reports the enclosing branch" \
+  "$(git -C "$TMP/vvW/backup" branch --show-current)" "feat/vv-run"
+check "self-check: and that directory holds no .git of its own" \
+  "$([ -e "$TMP/vvW/backup/.git" ] && echo yes || echo no)" "no"
+
+OUT="$(cd "$TMP/vvW/backup" && "$SUSTAIN" feat/vv-run 2>&1)"; RC=$?
+check "a non-worktree candidate does not rank as live, so this refuses" \
+  "$([ "$RC" -ne 0 ] && echo yes)" "yes"
+has   "and the genuine holder is still named" "$OUT" "$(phys "$TMP/vvR")"
+hasnt "it does not resolve to the plain directory" "$OUT" "To resume this run"
+hasnt "and it does not die on the worktree check instead" "$OUT" "Not a git worktree"
+
+# GATE B pass 2: the first fix for the above tested `-e "$dir/.git"`, which an
+# EMPTY DIRECTORY named .git satisfies while git walks straight past it. That
+# left the same wrong candidate ranking live and made it worse — it resolved and
+# printed a non-worktree instead of dying. The predicate now asks git which
+# directory is the root (`rev-parse --show-toplevel`) and requires it to BE this
+# one, so the whole class closes at once. These assertions cover the shapes a
+# `-e` proxy cannot tell apart.
+mkdir -p "$TMP/vvW/emptygit/.git"
+mkdir -p "$TMP/vvW/emptygit/.priest/crusher/feat/vv-run"
+printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"eg"}' \
+  > "$TMP/vvW/emptygit/.priest/crusher/feat/vv-run/STATE.json"
+check "self-check: an empty dir named .git satisfies -e, so the old proxy passed it" \
+  "$([ -e "$TMP/vvW/emptygit/.git" ] && echo yes)" "yes"
+check "self-check: but git does not treat it as a root" \
+  "$(git -C "$TMP/vvW/emptygit" rev-parse --show-toplevel)" "$(phys "$TMP/vvW")"
+OUT="$(cd "$TMP/vvW/emptygit" && "$SUSTAIN" feat/vv-run 2>&1)"; RC=$?
+check "an empty .git does not make a plain directory a live candidate" \
+  "$([ "$RC" -ne 0 ] && echo yes)" "yes"
+hasnt "and it is NOT resolved to and printed as a worktree" "$OUT" "To resume this run"
+has   "the genuine holder is still named" "$OUT" "$(phys "$TMP/vvR")"
+
+# --- 13. the command's own prose describes the rules it actually applies ------
+# GATE B, pass 1, required. Three statements survived the ranking change and
+# contradicted it, one of them in `--help` output a user reads. AC6 pinned that
+# `--help` names every flag and that the header still disclaims resuming, so both
+# assertions stayed green over sentences that had become false. These assert the
+# CLAIMS, not just the flags.
+HELPTXT="$("$SUSTAIN" --help 2>&1)"
+SRC="$(cat "$SUSTAIN")"
+hasnt "--help no longer claims yours is simply tried first" \
+  "$HELPTXT" "yours is tried first"
+has   "--help states the branch actually decides" \
+  "$HELPTXT" "on the run's own branch"
+hasnt "the header no longer claims the invoking worktree is tried first" \
+  "$SRC" "The worktree you are standing in is tried first"
+has   "the header states the ranking rule" \
+  "$SRC" "outranks one that is not"
+# THE THIRD STATEMENT. Section 13's comment said three statements were stale and
+# asserted two — the two a user reads. The third is an inline comment, and that
+# is precisely why its replacement shipped false: nothing pinned it. The order of
+# collection settles nothing (`seen` admits each path once, so the tie-break is
+# an order-independent equality test), so any comment claiming order settles the
+# tie is wrong whichever wording it uses.
+hasnt "the collection comment no longer claims the ORDER settles the tie" \
+  "$SRC" "it is what settles a tie"
+hasnt "nor the older wording of the same false claim" \
+  "$SRC" "which is also what settles a tie"
+has   "it states that order decides nothing" "$SRC" "ORDER decides nothing at all"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
