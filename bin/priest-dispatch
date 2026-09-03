@@ -37,9 +37,20 @@
 #   priest-dispatch --record <id> [--phase P] [--run B] [--worktree W]
 #                                 [--stage <name>=<status>[:<path>]] [--note T]
 #                                 [--order t1,t3,t2]
+#                                 [--debug-link trace=<path>] [--debug-link context=<path>]
+#   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
+#                                                      only when the `debug` setting is on
 #   priest-dispatch --validate <file>                  schema check, exit 2 if bad
 #
 # --artifact is one of: bundle (lurker), decomposition (ripper), report (gleaner).
+#
+# THE DEBUG STORE is the one thing here that is gated by a setting. With `debug`
+# off (the default) --debug-write consumes its input and writes nothing, so a run
+# that never turned it on leaves no trace beyond the record. With it on, every
+# capture lands as its own timestamped file beside dispatch.json — the same
+# directory that already holds the lurker bundle, so it inherits the same
+# handling: under `.priest/`, never committed, never read by priest-send. The
+# run's own TRACE.md and CONTEXT.md are LINKED (--debug-link), never copied.
 #
 # --order records the execution order a HUMAN chose at ripper's split gate, as a
 # comma-separated list of task ids. It applies to the `ripper` stage and to no
@@ -72,10 +83,10 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 [ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
 
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""
-STAGES=(); ORDER=""
+STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 
 set_mode() {
-  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --show, --path, --record or --validate"
+  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --show, --path, --record, --debug-write or --validate"
   MODE="$1"; ARG="${2:-}"
 }
 
@@ -95,6 +106,9 @@ while [ $# -gt 0 ]; do
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
     --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
     --order)    shift; [ -n "${1:-}" ] || priest_die "--order needs a comma-separated list of task ids"; ORDER="$1" ;;
+    --debug-write) shift; [ -n "${1:-}" ] || priest_die "--debug-write needs a dispatch id"; set_mode debug-write "$1" ;;
+    --name)     shift; [ -n "${1:-}" ] || priest_die "--name needs a slug"; NAME="$1" ;;
+    --debug-link) shift; [ -n "${1:-}" ] || priest_die "--debug-link needs <trace|context>=<path>"; DEBUG_LINKS+=("$1") ;;
     -h|--help)
       sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
@@ -247,6 +261,35 @@ if [ "$MODE" = "path" ]; then
   exit 0
 fi
 
+if [ "$MODE" = "debug-write" ]; then
+  [ -n "$NAME" ] || priest_die "--debug-write needs --name <slug>"
+  case "$NAME" in
+    *[!A-Za-z0-9._-]*|"") priest_die "--name wants a slug of letters, digits, dot, underscore or dash — got: $NAME" ;;
+  esac
+  DEBUG="$(priest_setting debug off "$REPO")"
+  if [ "$DEBUG" != "on" ]; then
+    # Off is the default and the common case: swallow the input so a caller
+    # piping into us never sees SIGPIPE, create nothing, say nothing.
+    cat > /dev/null
+    exit 0
+  fi
+  mkdir -p "$DIR/debug" || priest_die "cannot create $DIR/debug"
+  stamp="$(date -u +'%Y%m%dT%H%M%SZ')"
+  target="$DIR/debug/$stamp-$NAME"
+  # Two captures in one second get .1 … .99. Never overwrite: a debug file that
+  # silently replaced an earlier one is exactly the evidence an investigation
+  # would have wanted.
+  n=0
+  while [ -e "$target" ]; do
+    n=$((n + 1))
+    [ "$n" -le 99 ] || priest_die "too many debug files named $NAME in one second"
+    target="$DIR/debug/$stamp-$NAME.$n"
+  done
+  cat > "$target" || priest_die "cannot write $target"
+  printf '%s\n' "$target"
+  exit 0
+fi
+
 if [ "$MODE" = "show" ]; then
   jq -r '
     "dispatch : \(.id)",
@@ -258,6 +301,14 @@ if [ "$MODE" = "show" ]; then
     "worktree : \(.worktree // "(none yet)")",
     "task     : \(.task)",
     "notes    : \(.notes // "-")"' "$REC"
+  if [ -d "$DIR/debug" ]; then
+    printf 'debug    : %s (%s files)\n' "$DIR/debug" "$(find "$DIR/debug" -type f | wc -l | tr -d ' ')"
+  fi
+  jq -r '(.debug.links // {}) | to_entries[] | select(.value != null) | "\(.key)\t\(.value)"' "$REC" \
+    | while IFS=$'\t' read -r k p; do
+        if [ -f "$p" ]; then exists='present'; else exists='MISSING ON DISK'; fi
+        printf 'debug %-7s: %-16s %s\n' "$k" "$exists" "$p"
+      done
   printf 'stages   :\n'
   if [ "$(jq -r '(.stages // {}) | length' "$REC")" = "0" ]; then
     # ABSENT is not `skipped`. No entry means the stage was never run — a
@@ -285,8 +336,8 @@ if [ "$MODE" = "show" ]; then
 fi
 
 # --- record -------------------------------------------------------------------
-[ -n "$PHASE$RUN$WORKTREE$NOTE" ] || [ "${#STAGES[@]}" -gt 0 ] \
-  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order or --note"
+[ -n "$PHASE$RUN$WORKTREE$NOTE" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
+  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link or --note"
 
 if [ -n "$PHASE" ]; then
   jq -e --arg v "$PHASE" '(.properties.phase.enum // []) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
@@ -313,6 +364,23 @@ fi
 if [ -n "$NOTE" ]; then
   jq --arg v "$NOTE" '.notes = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 fi
+
+for i in $(seq 0 $(( ${#DEBUG_LINKS[@]} - 1 )) ); do
+  [ "${#DEBUG_LINKS[@]}" -gt 0 ] || break
+  spec="${DEBUG_LINKS[$i]}"
+  kind="${spec%%=*}"; lpath="${spec#*=}"
+  [ "$kind" != "$spec" ] && [ -n "$lpath" ] || priest_die "--debug-link wants <trace|context>=<path>, got: $spec"
+  case "$kind" in
+    trace|context) ;;
+    *) priest_die "unknown debug link '$kind' — one of: trace, context" ;;
+  esac
+  # Stored as given, like --worktree: a link recorded before the run's worktree
+  # exists, or one whose worktree was later pruned, is a fact --show reports as
+  # MISSING rather than a value to drop.
+  jq --arg k "$kind" --arg p "$lpath" --arg d "$DIR/debug" \
+    '.debug = ((.debug // {dir: $d, links: {}}) | .dir = $d | .links = ((.links // {}) + {($k): $p}))' \
+    "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+done
 
 for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
   [ "${#STAGES[@]}" -gt 0 ] || break

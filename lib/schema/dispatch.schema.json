@@ -59,6 +59,25 @@
     "notes": {
       "type": ["string", "null"],
       "description": "Free text for the operator, advisory only. Nothing branches on it. It is not a second reason field: a dispatch has no decision in it to justify."
+    },
+    "debug": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The debug store's record-side half, written by `priest-dispatch --record --debug-link` and absent until the first link is recorded. Its presence says a link was recorded, nothing more: the `debug` setting gates the CAPTURES (`--debug-write` writes nothing when it is off), not this object, and `--show` reads the directory's existence and this object's links independently. `dir` is the directory `--debug-write` fills with timestamped captures; `links` point at the run's own TRACE.md and CONTEXT.md, which live in the run's worktree and are LINKED, never copied — one copy of each fact, and a pruned worktree is reported by --show as MISSING rather than silently duplicated here. Nothing sends this object and nothing branches on it.",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "Absolute path of the debug directory, `<dispatch dir>/debug`."
+        },
+        "links": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "trace":   { "type": ["string", "null"], "description": "Path to the run's TRACE.md, as given by the caller; stored whether or not it exists yet." },
+            "context": { "type": ["string", "null"], "description": "Path to the run's CONTEXT.md, as given by the caller; stored whether or not it exists yet." }
+          }
+        }
+      }
     }
   },
   "$defs": {

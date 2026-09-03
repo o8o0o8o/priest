@@ -93,6 +93,9 @@ priest-update --auto --repo <clone>       # …and what the user standing-answer
 priest-contract-drift --loaded "<dir>"    # is the workflow's contract still accurate?
 ```
 
+*Debug store:* once the dispatch is open (Phase 0a), write the four checks'
+output verbatim with `priest-dispatch --debug-write <id> --repo <clone> --name preflight`.
+
 **A pin-only drift is a one-command fix — do not carry it into the run as a
 question.** `exit 3` with every field-level check reading `ok` means the plugin
 released and the pin has not moved; it is not evidence that anything the classifier
@@ -285,6 +288,47 @@ machine.
 **Record the phase as you leave it, not at the end.** A record written only at
 Phase 3 is a record that exists for exactly the runs that did not need it.
 
+## The debug store
+
+An investigation aid, **off by default**: `priest-config get debug` is `off`
+unless the user set it. When it is `on`, everything priest hands from one phase to
+the next — and everything it is handed back — is written as its own timestamped
+file under the dispatch record's directory, through one command:
+
+```bash
+priest-dispatch --debug-write <id> --repo <clone> --name <slug> <<'EOF'
+<the text, verbatim>
+EOF
+```
+
+It prints the file it wrote. With `debug` off it consumes the input, writes
+nothing, creates nothing and prints nothing, so a run that never turned it on
+leaves no trace beyond the record itself. Nothing in the store is ever sent —
+`priest-send` does not read the dispatch store — and nothing in it is committed,
+because the store sits under `.priest/`. It holds the same kind of content a
+lurker bundle does (task text, other people's words), and gets the same handling.
+
+**The run's own `TRACE.md` and `CONTEXT.md` are linked, never copied.** Once the
+worktree exists, record their paths so `priest-dispatch --show <id>` can point at
+them and say whether each is still on disk:
+
+```bash
+priest-dispatch --record <id> --repo <clone> \
+  --debug-link trace=<worktree>/.priest/crusher/<branch>/TRACE.md \
+  --debug-link context=<worktree>/.priest/crusher/<branch>/CONTEXT.md
+```
+
+One copy of each fact: a pruned worktree shows as `MISSING ON DISK` rather than
+as a stale duplicate here.
+
+**A failed debug write never stops or alters the run.** Print the command's
+error and carry on. A run that changed course because its debugging failed would
+be a worse run to investigate than one with a gap in its store.
+
+The capture points are named where they occur, each as a one-line *Debug store:*
+note; the slugs are `preflight`, `prompt-0b`, `handover`, `classify`,
+`judge-brief`, `judge-verdict`, `directive`, `review-brief`, `review-answer`.
+
 ## Phase 0b — The one prompt
 
 **Everything answerable before implementation is asked here, once, or not at all.**
@@ -379,6 +423,9 @@ missed — a drifted contract or a run already blocked on the user is surfaced h
 seconds after they typed the command and turned away. The sound is fire-and-forget:
 it never fails, never prints, and never delays the prompt. Skip it when no prompt is
 raised, which is the configured case and the common one.
+
+*Debug store:* write the questions as asked and the answers as given with
+`priest-dispatch --debug-write <id> --repo <clone> --name prompt-0b`, once the answers are in.
 
 Then **wait**. A timeout is not consent (non-negotiable #5), and an unanswered
 prompt degrades to the conservative option: do not proceed on a drift, do not
@@ -637,6 +684,11 @@ Invoke the workflow with the task, verbatim. For `crusher`: invoke the
 `run_in_background` or any async flag — the skill must return its output so you
 can proceed to Phase 2 immediately after).
 
+*Debug store:* write the handover text exactly as you pass it to the workflow
+with `priest-dispatch --debug-write <id> --repo <clone> --name handover`, and once the run has a
+worktree, record `--debug-link trace=…` and `--debug-link context=…` as the
+debug-store section describes.
+
 Do not pre-plan the task yourself, do not rewrite the description, and do not
 pass hints about what you think the plan should be. The workflow's own Phase 1 is
 the contract — corrupting its input to make your later judging easier defeats the
@@ -721,6 +773,9 @@ It returns `{ surface, outcome, reason, evidence }`. **Route on `surface`.** Nev
 on a confidence number, and never on your own read of the situation over the
 classifier's — if you disagree with the classifier, that is a finding to report,
 not a licence to override it silently.
+
+*Debug store:* write the classifier's JSON for this yield point, unedited, with
+`priest-dispatch --debug-write <id> --repo <clone> --name classify`.
 
 ### 2c. Route
 
@@ -964,6 +1019,10 @@ produced. LLM judges measurably favour their own generations, so approving it
 inline is a *self-signature*, not a gate — functionally identical to setting the
 plugin's own autonomous mode, which non-negotiable #4 forbids.
 
+*Debug store:* write the brief exactly as handed to the judge with
+`priest-dispatch --debug-write <id> --repo <clone> --name judge-brief`, and its answer exactly as
+returned with `--name judge-verdict`.
+
 Spawn the judge with:
 
 - **a different model** than this session (`model:` on the Agent call). Same-family
@@ -1085,6 +1144,9 @@ For each decision, append to the run's own decision ledger — for `crusher`,
 `state.assumptions[]` with kind `dispatcher-<surface>` — **by including it in the
 directive you resume the run with.** Never write the state file yourself
 (non-negotiable #3).
+
+*Debug store:* write every resume directive, verbatim, with
+`priest-dispatch --debug-write <id> --repo <clone> --name directive` before you resume the run.
 
 **`<surface>` is the classifier's surface name, and only those.** The allowed set
 is the `surface` enum in `lib/schema/decisions.schema.json` — one list, printed by:
@@ -1244,6 +1306,10 @@ never saw:**
    `requirements[]` entries with `status: "dropped"`.
 4. What was decided without the user: `assumptions[]`, including every
    `dispatcher-*` entry you added at 2f.
+
+*Debug store:* write the brief exactly as handed to the reviewer with
+`priest-dispatch --debug-write <id> --repo <clone> --name review-brief`, and its answer exactly
+as returned with `--name review-answer`.
 
 **How — spawn a subagent. Never review it inline.**
 

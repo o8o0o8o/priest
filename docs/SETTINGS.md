@@ -16,6 +16,9 @@ priest-config unset <k>     # drop it, falling back to the next level
 priest-config path          # which file `set` writes to
 ```
 
+`/settings` walks the same commands — and `priest-policy` for the three gate
+keys — with pickers, and writes nothing itself.
+
 Everything above also accepts `--repo <dir>` to scope a value to one clone.
 
 ## Precedence
@@ -59,7 +62,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `final_review_log` | _free-form_ | `(claude)/priest/final-review.jsonl` | The G7 final-review verdict store. Machine-wide, same reason. |
 | `corpus` | _free-form_ | `(claude)/priest/corpus` | The frozen run corpus the readings are computed over. |
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
-| `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the lurker bundle, the ripper decomposition and the gleaner report. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
+| `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the lurker bundle, the ripper decomposition and the gleaner report — and, when `debug` is on, a `debug/` directory of timestamped captures plus links to the run's own `TRACE.md` and `CONTEXT.md`. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
 | `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
 | `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `(root)/.claude/sources-manifest.json` | The source-routing manifest. How to write one: "Configuring source routing" below. |
@@ -78,6 +81,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `lurker` | off,ask,on | `on` | Stage 1, read-only context gathering, and the **default first step** of a dispatched run. `ask` puts it in the one prompt; `off` goes straight to the workflow. On by default because the alternative is the workflow gathering the same external context itself, later, with the plan already half-formed around what it had not read yet. |
 | `ripper` | off,ask,on | `on` | Stage 2, decomposition, and the **default second step**. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it, and ripper decides for itself whether the task needs splitting at all. |
 | `gleaner` | `off` \| `ask` \| `on` | `on` | Stage 3, the issue report over a finished run, and the **default closing step**. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
+| `debug` | off,on | `off` | Whether `/priest` persists the context it hands between phases — the pre-flight outputs, the one prompt and its answers, the verbatim handover, the classifier JSON at every yield point, the judge and final-review briefs with their raw answers, every resume directive — as timestamped files under `dispatch_store/<id>/debug/`, plus **links** to the run's own `TRACE.md` and `CONTEXT.md` (paths, never copies). Written only through `priest-dispatch --debug-write`; `priest-dispatch --show` names the directory when it exists. Local only: it sits under the dispatch store, which nothing sends and nothing commits. Off by default because the store is as identified as a lurker bundle. |
 | `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
 | `apply_suggestions` | never,ask,per-run | `ask` | Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing. |
 

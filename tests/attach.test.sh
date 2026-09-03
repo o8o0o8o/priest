@@ -334,6 +334,17 @@ else
   ok "priest-send does not read the dispatch store"
 fi
 
+# The debug object is the one optional field a later feature added to the record.
+# It must validate when written through --record and be refused when malformed,
+# by the same schema every other field is held to — tests/debug-store.test.sh
+# holds the store itself; this holds only the record's shape.
+DID="$(D --open "debug link shape" | sed 's#.*/##')"
+D --record "$DID" --debug-link "trace=$CLONE/t/TRACE.md" --debug-link "context=$CLONE/t/CONTEXT.md" >/dev/null 2>&1
+check "--debug-link writes a record the schema accepts" "$?" "0"
+check "both links are read back" "$(jq -r '[.debug.links.trace, .debug.links.context] | map(. != null) | all' "$CLONE/.priest/dispatch/$DID/dispatch.json")" "true"
+D --record "$DID" --debug-link "nope=/x" >/dev/null 2>&1
+check "an out-of-vocabulary link kind is refused" "$?" "1"
+
 # attach must not write the record it reads, either. The clearest form of that
 # claim is a content check: no redirection into a dispatch record anywhere in it.
 if grep -nE '>[[:space:]]*"?[^|]*dispatch\.json' "$BIN/priest-attach" >/dev/null 2>&1; then
