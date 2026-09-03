@@ -84,6 +84,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `debug` | off,on | `off` | Whether `/priest` persists the context it hands between phases — the pre-flight outputs, the one prompt and its answers, the verbatim handover, the classifier JSON at every yield point, the judge and final-review briefs with their raw answers, every resume directive — as timestamped files under `dispatch_store/<id>/debug/`, plus **links** to the run's own `TRACE.md` and `CONTEXT.md` (paths, never copies). Written only through `priest-dispatch --debug-write`; `priest-dispatch --show` names the directory when it exists. Local only: it sits under the dispatch store, which nothing sends and nothing commits. Off by default because the store is as identified as a lurker bundle. |
 | `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
 | `apply_suggestions` | never,ask,per-run | `ask` | Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing. |
+| `verbosity` | `quiet` \| `normal` \| `verbose` | `quiet` | What `/priest` prints into the **main thread**. A presentation key — it changes what a human reads, never what priest decides, records or escalates, and no level may suppress a gate. See [What each verbosity level shows](#what-each-verbosity-level-shows). |
 
 `(claude)` is `$CLAUDE_CONFIG_DIR`, defaulting to `~/.claude`. `(root)` is the
 priest install root. Both are expanded by `priest-config`, so `show` and `get`
@@ -133,6 +134,60 @@ telemetry_project` answered `priest` on a machine where the send used `acme`.
 
 `priest-config show` prints `telemetry_token` as `(set, N chars — hidden)`. `get`
 still returns it whole — that path is for scripts, not for screens.
+
+### What each verbosity level shows
+
+A dispatched run has two authors writing into one transcript: `priest`, and the
+workflow it is driving. This key governs **only the first**. The workflow's own
+output is not priest's to suppress — see the floor below for why that is a
+property rather than a limitation.
+
+| Level | What `priest` puts in the main thread |
+|---|---|
+| `quiet` (default) | Only the closed event vocabulary: the dispatch line, one line per stage summoned, one line per stage outcome, the separator that marks where the workflow's own output begins, the progress row, and the floor below. |
+| `normal` | The above, plus each stage artifact summarised inline — the bundle's source list, the decomposition's full task table — instead of collapsed to one line. |
+| `verbose` | No contract. `priest` narrates its classification, routing and receipts as it goes. This is the debugging value: use it when you are working on `priest` itself, not when you are using it. |
+
+**The vocabulary itself is not listed here.** It lives in the transcript contract
+in [`skills/priest/SKILL.md`](../skills/priest/SKILL.md), which is the only place
+it is defined, because a mapping written down twice is a mapping that drifts and
+the copy nothing holds true is the one that goes stale. This table says how *much*
+is shown; that section says *what* the lines are.
+
+#### The floor — five things no level may suppress
+
+`quiet` is quiet about `priest`, not about the run. These are emitted at every
+level, including `quiet`:
+
+1. the Phase 0b **one prompt**
+2. the **ripper split gate** — approve the split, choose the order
+3. any **escalation**
+4. any **clarifying question** the workflow asks the user
+5. the **Phase 3 report**
+
+This is the whole safety argument for having the key at all. A verbosity setting
+that could hide a gate is not a display preference, it is a consent form for a
+decision nobody saw — and items 2 and 4 are the two hard stops that survive even
+the plugin's own autonomous mode. A key that could turn them off would remove the
+thing that makes optional plan-approval defensible.
+
+So the key is deliberately *not* named `quiet`/`silent` as a boolean. There is no
+value that means "say nothing", because there is no run in which `priest` has
+nothing a human must see.
+
+#### Why `quiet` is the default
+
+The noisy transcript was not a design choice anybody made; it was the sum of a
+dispatcher narrating every step it took. What a human watching a run actually
+wants is the question in front of them, and the failure mode of a full transcript
+is stated in `SKILL.md` at the escalation rule: an ask buried in a long report is
+an ask they have to scroll back up to find, and a gate nobody can see is a gate
+nobody answers.
+
+The detail is not lost by defaulting to `quiet`, only moved somewhere better than
+scrollback: `priest-report` for what a run recorded, `priest-progress` for where
+it stands, and the decisions ledger for every call priest made in a human place.
+Those are queryable and they survive the session.
 
 ### The sound, and the Stop hook you may already have
 

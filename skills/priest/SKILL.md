@@ -60,6 +60,75 @@ Break any of these and the run is invalid, no matter how well it went.
    will see it — in the run's own decision ledger, written by the resumed run.
    Anything less means "unattended" quietly became "silently decided".
 
+## The transcript contract — the main thread is for the human
+
+Everything you write into the conversation is read by a person who is waiting to
+be asked something. That is the entire audience. A dispatched run has two authors
+writing into one transcript — you, and the workflow you are driving — and this
+section governs **only your half**. The workflow's output is not yours to
+suppress, and §2d already says why that is a property: the run's own gates and
+clarifying questions must reach the person, so the part of the transcript that
+carries them stays visible.
+
+Governed by `priest-config get verbosity` — `quiet` (the default), `normal`, or
+`verbose`. Read it once, in Phase 0, and carry it. At `verbose` this contract is
+off and you narrate freely; that value exists for working *on* priest, not with
+it. Everything below describes `quiet`, and `normal` differs only by summarising
+each stage artifact inline instead of in one line.
+
+**The vocabulary is closed.** At `quiet` you emit these events and nothing else:
+
+| Event | When | What the line carries |
+|---|---|---|
+| `dispatch` | Phase 0a, once | the dispatch id, the task title **verbatim**, the clone, and which stages are on |
+| `summoning <stage>` | before each stage runs | the stage name, and what it was handed |
+| `<stage> ok` / `<stage> invalid` / `<stage> failed` | after each stage | the outcome as `priest-dispatch --record` recorded it, and the artifact path |
+| `handing over` | Phase 1, per child | which child of how many, and its title |
+| the workflow rule | Phase 1, per child | one line marking where you stop writing and the workflow starts |
+| `stopped at <surface>` | each yield point | the classifier's `surface`, and the route taken — `answer`, `escalate` or `park` |
+| the progress row | when a run resumes after a long pass, or on request | whatever `priest-progress --line` printed |
+
+**Every event line is prefixed `priest ·`**, and nothing else you write is. The
+prefix is not decoration: a dispatched transcript has two authors in it, and it
+is what lets a reader tell a gate *you* are standing at from a question the run
+is asking — which have different answers and different consequences for guessing
+wrong. It is also what the workflow rule points at, since "everything until the
+next `priest ·` line" is only a boundary if the marker is reliable. The floor
+below is exempt: a prompt, a gate and an escalation are addressed to the person
+directly and are not events about the run.
+
+And **the floor**, which no verbosity level may suppress: the Phase 0b one
+prompt, the ripper split gate, every escalation, every clarifying question the
+workflow asks the user, and the Phase 3 report. A setting that could hide one of
+those would not be a display preference, it would be a consent form for a
+decision nobody saw — and two of them are the hard stops that survive even the
+plugin's own autonomous mode (non-negotiable #2).
+
+**Everything else is silent.** Do not narrate a classification you are about to
+make, a receipt you just read, a jq result, a file you opened, a command you are
+about to run, what you concluded from `STATE.json`, or what you plan to do next.
+None of those is addressed to anyone. The tool calls remain visible in the
+transcript as tool calls — that is the harness rendering them, not you — and a
+prose restatement of a command's output is a second copy of it in the one place
+nothing can check.
+
+**A line that carries a count or an outcome is printed by a command, never typed
+by you.** §2i states the general form — *a count you narrate is a different
+measurement from a count you read* — and the transcript is where the two are
+easiest to confuse, because a narrated number looks exactly like a read one. So
+the progress row is whatever `priest-progress --line` emitted, the stage outcome
+is what `priest-dispatch --record` recorded, and the size verdict is what
+`priest-decompose --check` printed. Forward those bytes. Do not recompute them
+into a nicer sentence.
+
+**This is §2d generalised from one moment to the whole run.** That section already
+carries the strongest version of the rule — *the ask goes last, and nothing goes
+after it* — for the two surfaces with the most context in front of them. The
+argument there was mechanical rather than aesthetic, and it does not stop at the
+gate: output that lands between the gates is output the human scrolls past on the
+way to the one that matters. A quiet run is not a tidier run, it is a run whose
+gates are findable.
+
 ## Phase 0 — Pre-flight checks
 
 **Every relative path in this document — `lib/`, `bin/`, `docs/` — is
@@ -83,6 +152,16 @@ into `lib/`, so the plugin-shaped jq modules sit at a fixed path and
 `priest_jq_module` resolves them with no setting and no lookup. The five things
 `priest` needs from the workflow are `docs/CONTRACT.md` §6; reading them is not a
 precondition for starting a run.
+
+**Read the transcript setting before anything else you print**, because it
+governs every line you emit from here to the end of the run:
+
+```bash
+priest-config get verbosity               # quiet (default) | normal | verbose
+```
+
+It is not a check and it gates nothing — it never fails and has no exit-3 path.
+Carry the value; the contract it selects is *The transcript contract* above.
 
 Then four checks, once, before starting:
 
@@ -549,6 +628,51 @@ changed nothing about priest reading a task and deciding a stage is warranted.
   is the price of the seam, and it is the right way round: priest gives up
   authority in exchange for the run having read the context.
 
+### Every stage runs in a subagent — the workflow does not
+
+Spawn `lurker`, `ripper` and `gleaner` as **subagents**, each invoking its own
+skill. Do not invoke a stage skill inline in this context.
+
+**Why this is safe for a stage, stated as the property rather than the
+convenience.** [`docs/PIPELINE.md`](../../docs/PIPELINE.md) defines a stage as a
+bounded producer that runs to completion and hands on a **validated artifact** —
+which is what a subagent is. And the trust model this protocol already applies to
+stage output does not change: every stage writes to a path
+(`priest-dispatch --path <id> --artifact …`), and you validate **the file**
+(`priest-context --validate`, `priest-decompose --check`, the report schema),
+never the agent's account of it. A subagent boundary weakens nothing here because
+its prose was never the input. That is §2a — *read structured state, never prose*
+— applied one level out.
+
+**What it buys** is the transcript contract above: a stage doing its work inline
+puts every source it read, every file it opened and every intermediate judgement
+into the main thread, which is most of priest's own noise and none of its own
+output. Behind a subagent the human gets the `summoning` line, then the recorded
+outcome read back from the artifact.
+
+**What it costs, named rather than waived.** A stage in a subagent cannot ask the
+user anything. That is fine for these three and only because none of them is
+gated: `lurker` is read-only, `gleaner` is read-only and grants no authority, and
+`ripper` **produces** a human gate rather than standing at one — the gate is
+yours, at step 4 below, after the artifact is on disk and validated. A stage that
+needed to ask a question mid-flight would be the wrong shape for a subagent, and
+the right response to that would be to question the stage, not to widen this rule.
+
+**The workflow is the exception, and it is not an oversight.** `crusher` is
+invoked inline, synchronously, exactly as Phase 1 says. A subagent has no human in
+front of it, and `crusher` stops at its gates by *asking a question* — so a run
+driven from inside a subagent puts that question to a model that was told to
+finish a task. The failure mode is not that it stalls; it is that it answers.
+That converts a visible gate into an invisible auto-answer, which is
+non-negotiables #1 and #2 in the one place nobody could see it happen. Trading a
+noisy transcript for that is trading the thing the transcript is *for*.
+
+It is also blocked from the plugin side: a yield-and-return mode added to
+`crusher` so a dispatcher could drive it quietly is a field the direct-invocation
+path never reads, which `CLAUDE.md` names as the design smell under **AP3**. The
+run stays loud, and the `workflow rule` event marks where its output begins so a
+reader can tell whose voice they are in.
+
 ### lurker — if context is wanted
 
 **Step 1: Priest routes sources based on task.**
@@ -568,11 +692,16 @@ Routing happens in order — first pattern to match wins.
 **Step 2: Invoke lurker with the routed sources.**
 
 1. `bin/priest-context --profiles` — ensure the profile is available.
-2. Invoke `skill:lurker --sources <routed-sources> --profile <primary-profile>`,
+2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that
+   invokes `skill:lurker --sources <routed-sources> --profile <primary-profile>`,
    telling it where to write:
    `bin/priest-dispatch --path <id> --artifact bundle` is the path, and it is the
    only one an attach can find. The bundle used to go to either of two places
    `skills/lurker/SKILL.md` offered, which is why nothing could locate it.
+
+   Have it report the bundle path and nothing else. Its prose is not an input —
+   step 3 validates the file, and a bundle the agent describes as complete but
+   which fails `--validate` is an `invalid` bundle, not a disagreement to settle.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
 4. Record the outcome, including a bad one:
@@ -606,8 +735,12 @@ built for.
 Ripper runs on **every** dispatched task now, not only on ones already judged too
 big, so its first job is to decide whether this one needs splitting at all.
 
-1. Invoke `skill:ripper` with the task verbatim, and the bundle if there is one,
-   writing to `bin/priest-dispatch --path <id> --artifact decomposition`. Before
+1. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
+   `skill:ripper` with the task verbatim, and the bundle if there is one,
+   writing to `bin/priest-dispatch --path <id> --artifact decomposition`. The
+   split it produces is an artifact, not an answer — the gate at step 4 is yours
+   and comes after the file is on disk, so nothing about the subagent boundary
+   moves that decision. Before
    the dispatch store existed, a decomposition had no prescribed location at all
    — the skill said "your output is a JSON file" and `--check` took whatever you
    handed it, so an interrupted session lost the split entirely.
@@ -697,7 +830,8 @@ nothing about what any of them said.
    way out. `--out` took whatever the caller chose before the dispatch store
    existed, so a report survived only as long as whoever ran it remembered where
    it went.
-2. Invoke `skill:gleaner` to wrap and send it, if the user wants it sent.
+2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
+   `skill:gleaner` to wrap and send it, if the user wants it sent.
 3. `bin/priest-dispatch --record <id> --stage gleaner=ok:<report>`.
 
 Read the `gleaner` key in Phase 0b like the other two: `on` (the default) runs it
@@ -726,6 +860,18 @@ Invoke the workflow with the task, verbatim. For `crusher`: invoke the
 `crusher` skill with the user's task description, **synchronously** (do not use
 `run_in_background` or any async flag — the skill must return its output so you
 can proceed to Phase 2 immediately after).
+
+**Inline, and specifically not a subagent.** The three stages run behind a
+subagent boundary; the workflow does not, for the reason Phase 0c gives — a
+subagent has no human, and a gate put to a model that was told to finish a task
+gets answered rather than surfaced. The run is the loud part of the transcript on
+purpose.
+
+So mark it. Emit the `handing over` event — which child of how many, and its
+title — then the **workflow rule**: one line saying that everything below it
+until the next `priest ·` line is the workflow's own output, not yours. A reader
+who cannot tell whose voice they are in cannot tell a gate you are standing at
+from a question the run is asking, and those have different answers.
 
 *Debug store:* write the handover text exactly as you pass it to the workflow
 with `priest-dispatch --debug-write <id> --repo <clone> --name handover`, and once the run has a

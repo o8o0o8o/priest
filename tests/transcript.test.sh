@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# transcript.test.sh — priest's half of the main thread is a closed vocabulary,
+# and the `verbosity` key that selects it can never hide a gate.
+#
+# WHAT THIS PROTECTS. The transcript contract exists because an ask buried in a
+# long report is an ask the human scrolls past, which §2d already argues for the
+# two biggest surfaces. Generalising it to the whole run buys a readable
+# transcript and introduces exactly one hazard: a verbosity setting is one edit
+# away from being able to suppress something a human had to see. That edit reads
+# as harmless — adding a value, or dropping an item from the floor — which is why
+# the floor is asserted ITEM BY ITEM below rather than by one "the floor still
+# applies" grep that would pass while an item had quietly left it.
+#
+# THE SECOND HAZARD is the stage/workflow split. Three stages moved behind a
+# subagent boundary because their output is a validated artifact and their prose
+# was never an input. The workflow did NOT move, because a gate put to a subagent
+# gets answered rather than surfaced (non-negotiables #1 and #2). A later change
+# that "finishes the job" by moving crusher too would be a safety regression
+# wearing a consistency argument, so both directions are asserted.
+#
+# SELF-CHECK FIRST, per tests/one-prompt.test.sh and tests/settings-drift.test.sh:
+# a section that stopped extracting makes every assertion over it vacuously true,
+# which is a green tick over an unexamined claim.
+#
+# MULTI-WORD PHRASES ARE MATCHED AGAINST A FLATTENED COPY, and that is not a
+# convenience. These assertions are greps over prose, and prose gets reflowed:
+# a phrase this file requires can sit across a line break without one word of it
+# changing. Matching line-by-line makes every future paragraph edit a spurious
+# failure, and a test that cries wolf on reflow is a test someone eventually
+# reaches for `sed` to silence. So `flat()` squeezes newlines to spaces and the
+# phrase checks run over that. Single-token checks stay line-oriented.
+#
+# Usage: bash tests/transcript.test.sh
+
+set -uo pipefail
+
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd -P "$HERE/.." && pwd)"
+SKILL="$REPO/skills/priest/SKILL.md"
+CONFIG="$REPO/bin/priest-config"
+DOC="$REPO/docs/SETTINGS.md"
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+export PRIEST_CONFIG="$TMP/config.json"; printf '{}\n' > "$PRIEST_CONFIG"
+
+pass=0; fail=0
+ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
+bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
+
+# --- extract the contract section, and self-check the extraction -----------
+awk '/^## The transcript contract/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' "$SKILL" > "$TMP/contract.md"
+N="$(wc -l < "$TMP/contract.md" | tr -d ' ')"
+if [ "$N" -gt 20 ]; then
+  ok "self-check: the transcript contract extracted ($N lines)"
+else
+  bad "self-check: the transcript contract did not extract — every assertion below is vacuous"
+  printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+
+# --- extract the stage-subagent rule, and self-check it too ----------------
+awk '/^### Every stage runs in a subagent/{f=1} /^### lurker/{f=0} f' "$SKILL" > "$TMP/stages.md"
+M="$(wc -l < "$TMP/stages.md" | tr -d ' ')"
+if [ "$M" -gt 15 ]; then
+  ok "self-check: the stage-subagent rule extracted ($M lines)"
+else
+  bad "self-check: the stage-subagent rule did not extract — the split assertions are vacuous"
+  printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+
+# --- flattened copies, for the phrase assertions ---------------------------
+flat() { tr '\n' ' ' < "$1" | tr -s ' '; }
+flat "$TMP/contract.md" > "$TMP/contract.flat"
+flat "$TMP/stages.md"   > "$TMP/stages.flat"
+
+# --- the vocabulary is closed, and says so ---------------------------------
+grep -q 'vocabulary is closed' "$TMP/contract.flat" \
+  && ok "the contract states the vocabulary is closed" \
+  || bad "the closed-vocabulary claim is gone — an open list is not a contract"
+
+grep -q 'Everything else is silent' "$TMP/contract.flat" \
+  && ok "the contract states everything outside the vocabulary is silent" \
+  || bad "the silence rule is gone; a vocabulary with no exclusion clause constrains nothing"
+
+# --- THE FLOOR, item by item ------------------------------------------------
+# Five things no verbosity level may suppress. Asserted individually and by the
+# words the protocol uses for them, because the failure this catches is one item
+# being dropped from the list while the surrounding paragraph still reads right.
+grep -qi 'floor' "$TMP/contract.md" \
+  && ok "the contract names a floor" || bad "the floor is not named at all"
+
+for item in "one prompt" "split gate" "escalation" "clarif" "Phase 3 report"; do
+  if grep -qi "$item" "$TMP/contract.flat"; then
+    ok "floor item present: $item"
+  else
+    bad "floor item MISSING from the contract: $item — a level could now hide it"
+  fi
+done
+
+grep -qi 'consent form' "$TMP/contract.flat" \
+  && ok "the contract states WHY a suppressible gate is disqualifying" \
+  || bad "the argument for the floor is gone, leaving it a list someone may prune"
+
+# --- the prefix that makes the workflow rule a real boundary ---------------
+# Phase 1 tells the reader "everything until the next `priest ·` line is the
+# workflow". That is only a boundary if the marker is defined somewhere, and the
+# contract is the only place it can be.
+grep -q 'priest ·' "$TMP/contract.flat" \
+  && ok "the contract defines the event-line prefix the workflow rule relies on" \
+  || bad "the prefix is undefined, so Phase 1's separator points at nothing"
+
+awk '/^## Phase 1 — Hand the task over/{f=1} /^## Phase 2/{f=0} f' "$SKILL" \
+  | tr '\n' ' ' | grep -q 'priest ·' \
+  && ok "Phase 1 marks the workflow boundary with that same prefix" \
+  || bad "Phase 1 no longer names the prefix — the two halves have drifted apart"
+
+# --- counts are read, never narrated ---------------------------------------
+grep -q 'priest-progress --line' "$TMP/contract.md" \
+  && ok "the progress row is delegated to priest-progress --line" \
+  || bad "the contract no longer names the command that prints the progress row"
+
+grep -qi 'printed by a command, never typed by you' "$TMP/contract.flat" \
+  && ok "the read-not-narrated rule (R7/R8) is stated for the transcript" \
+  || bad "the read-not-narrated rule is gone — a narrated number looks like a read one"
+
+# --- Phase 0 actually reads the key ----------------------------------------
+# A key SKILL.md never reads is the defect the gleaner section calls out: `set`
+# succeeds, changes nothing, and reports success.
+grep -q 'priest-config get verbosity' "$SKILL" \
+  && ok "SKILL.md reads the verbosity key" \
+  || bad "nothing in SKILL.md reads verbosity — the key would be unsettable in effect"
+
+awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL" \
+  | grep -q 'priest-config get verbosity' \
+  && ok "the key is read in Phase 0, before anything is printed" \
+  || bad "verbosity is not read in Phase 0 — it would be consulted after output began"
+
+# --- the registry side ------------------------------------------------------
+[ "$("$CONFIG" get verbosity)" = "quiet" ] \
+  && ok "verbosity defaults to quiet" \
+  || bad "verbosity does not default to quiet (got: $("$CONFIG" get verbosity))"
+
+for v in quiet normal verbose; do
+  "$CONFIG" set verbosity "$v" >/dev/null 2>&1 \
+    && ok "verbosity accepts '$v'" || bad "verbosity rejects the documented value '$v'"
+done
+"$CONFIG" set verbosity loud >/dev/null 2>&1 \
+  && bad "verbosity accepted an undeclared value — the enum is not enforced" \
+  || ok "verbosity refuses a value outside the enum"
+
+# No value may mean "say nothing". There is no run in which priest has nothing a
+# human must see, so a silent level would contradict the floor above.
+for v in off silent none no never; do
+  if "$CONFIG" set verbosity "$v" >/dev/null 2>&1; then
+    bad "verbosity accepted '$v' — a level meaning 'say nothing' contradicts the floor"
+  fi
+done
+ok "no verbosity level means 'say nothing'"
+"$CONFIG" set verbosity quiet >/dev/null 2>&1
+
+# --- the doc does not keep a second copy of the vocabulary -----------------
+# CLAUDE.md's rule: two copies of a mapping drift, and the copy no test holds is
+# the one that goes stale. SETTINGS.md says how MUCH is shown; SKILL.md says WHAT
+# the lines are. The event tokens must live in exactly one of them.
+for tok in "handing over" "stopped at"; do
+  if grep -qi "$tok" "$DOC"; then
+    bad "docs/SETTINGS.md carries the event token '$tok' — that is the second copy"
+  else
+    ok "the event token '$tok' lives only in SKILL.md"
+  fi
+done
+grep -q 'skills/priest/SKILL.md' "$DOC" \
+  && ok "SETTINGS.md points at the contract instead of restating it" \
+  || bad "SETTINGS.md does not point at the one place the vocabulary is defined"
+
+# --- the stages moved -------------------------------------------------------
+for stage in lurker ripper gleaner; do
+  if grep -B4 "skill:$stage" "$SKILL" | grep -qi 'spawn a subagent'; then
+    ok "$stage is spawned as a subagent"
+  else
+    bad "$stage is invoked inline — its working output lands in the main thread"
+  fi
+done
+
+grep -qi 'validated artifact' "$TMP/stages.flat" \
+  && ok "the rule rests on the artifact, not the agent's account of it" \
+  || bad "the artifact-not-prose argument is gone; the boundary now rests on convenience"
+
+grep -qi 'cannot ask the user' "$TMP/stages.flat" \
+  && ok "the cost of the boundary (a subagent cannot ask) is named" \
+  || bad "the cost is unstated — the next gated component gets put behind it too"
+
+# --- and the workflow did NOT ----------------------------------------------
+# The direction that matters. If this ever flips, a gate becomes an auto-answer
+# somewhere nobody can see it.
+PHASE1="$TMP/phase1.md"
+awk '/^## Phase 1 — Hand the task over/{f=1} /^## Phase 2/{f=0} f' "$SKILL" > "$PHASE1"
+P="$(wc -l < "$PHASE1" | tr -d ' ')"
+if [ "$P" -gt 15 ]; then
+  ok "self-check: Phase 1 extracted ($P lines)"
+else
+  bad "self-check: Phase 1 did not extract — the crusher-inline assertions are vacuous"
+  printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+
+grep -q 'synchronously' "$PHASE1" \
+  && ok "the workflow is still invoked synchronously" \
+  || bad "Phase 1 no longer says synchronously"
+
+grep -qi 'not a subagent' "$PHASE1" \
+  && ok "Phase 1 states the workflow is NOT a subagent" \
+  || bad "Phase 1 does not exclude a subagent — the stage rule will be generalised onto it"
+
+grep -qi 'run_in_background' "$PHASE1" \
+  && ok "the async flags are still forbidden for the workflow" \
+  || bad "the run_in_background prohibition is gone"
+
+# The reason lives in the stage rule, in its own words. Both halves are checked:
+# WHAT goes wrong (the gate is answered, not surfaced) and WHICH invariant that
+# breaks. Without the second, "move crusher too" reads as a consistency cleanup.
+grep -qi 'invisible auto-answer' "$TMP/stages.flat" \
+  && ok "the stage rule records what breaks if the workflow moves (an unseen auto-answer)" \
+  || bad "the reason is gone — 'move crusher too' now looks like a tidy-up"
+
+grep -qi 'non-negotiables #1 and #2' "$TMP/stages.flat" \
+  && ok "the stage rule names the invariants that a moved workflow would break" \
+  || bad "the exception is unattributed — nothing tells a later editor what it costs"
+
+# And the plugin-side blocker, which is a second independent reason.
+grep -qi 'AP3' "$TMP/stages.flat" \
+  && ok "the stage rule cites AP3 — crusher may not be made to require a dispatcher" \
+  || bad "AP3 is not cited; the plugin-side half of the argument is gone"
+
+echo
+printf '%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
