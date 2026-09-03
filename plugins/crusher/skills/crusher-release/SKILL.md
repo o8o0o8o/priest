@@ -22,7 +22,7 @@ Turn work that is already committed into a release: a version bump, a changelog 
 **In scope — the only things this skill may change:**
 
 - `CHANGELOG.md` — the release entry. (This is the file the `crusher-docs` skill is explicitly forbidden to touch, because the release flow owns it. The two skills are complements, not overlaps.)
-- **Version manifests, but only ever via the project's `release_command`** — never by hand. A repo can keep its version in two or five places (this plugin keeps it in `.claude-plugin/plugin.json` *and* `.claude-plugin/marketplace.json`, plus a generated `release-notes.json`), and only the project knows the full set. When no `release_command` is configured, you do not guess: you emit a runbook (step 3).
+- **Version manifests, but only ever via the project's `release_command`** — never by hand. A repo can keep its version in two or five places (a plugin might keep it in `.claude-plugin/plugin.json` *and* `.claude-plugin/marketplace.json`, plus a generated notes file), and only the project knows the full set. When no `release_command` is configured, you do not guess: you emit a runbook (step 3).
 - One `chore(release): vX.Y.Z` commit and one **annotated** tag `vX.Y.Z`, both local.
 
 **Explicitly OUT of scope — never do these, even when they look like the obvious next step:**

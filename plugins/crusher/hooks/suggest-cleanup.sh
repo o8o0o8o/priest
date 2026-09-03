@@ -5,7 +5,7 @@
 # only suggests running `/crusher-gc`, which does the sizing and the (confirmed)
 # removal.
 #
-# Design contract (same as check-version.sh): a SessionStart hook must NEVER
+# Design contract: a SessionStart hook must NEVER
 # break or noticeably slow a session. So this is deliberately CHEAP — LOCAL git
 # only. It runs NO `du` (multi-GB node_modules scans are seconds of I/O) and NO
 # network / `gh` (PR-merge lookups); those belong in the on-demand engine. Every

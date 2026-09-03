@@ -2,7 +2,6 @@
 
 - [Marketplace install (recommended)](#marketplace-install-recommended)
 - [Updating](#updating)
-- [Release notes — what you just got](#release-notes--what-you-just-got)
 - [Offline / development install (fallback)](#offline--development-install-fallback)
 - [Optional / opt-in extras](#optional--opt-in-extras)
 - [Hard prerequisites](#hard-prerequisites)
@@ -28,56 +27,19 @@ and the siblings as `/crusher:crusher-plan`, `/crusher:crusher-fix`, and so on.
 
 ## Updating
 
-### Auto-apply (no command to type)
+`crusher` ships as part of [`priest`](https://github.com/o8o0o8o/priest) and is
+never distributed on its own, so it has no version of its own to check and nothing
+to update *from*. **You update the plugin by updating priest** — `priest-update` in
+an `install.sh` clone, or `git pull` in the repo — and the plugin comes with it.
 
-When a newer version exists, the next `/crusher` run offers to update. Choose **"Update it for me (auto-apply)"** and the bundled `hooks/apply-update.sh` applies it, detecting your install layout automatically:
+There is deliberately no update-notice hook and no auto-apply step. Both existed
+while the plugin had an upstream repository of its own; polling that repository for
+a version this build no longer publishes would report a release that does not
+describe these bytes. Priest's own `priest-check-version` is the one updater in the
+pair, and it already covers the plugin.
 
-| Your install | What auto-apply runs |
-|---|---|
-| Marketplace | `claude plugin update crusher@crusher-plugin`, at your install scope |
-| Offline / dev (`install.sh`) | `git pull --ff-only` in the clone |
-| Copy (`install.sh --copy`) | Nothing — re-run `install.sh` from your clone |
-
-The git path is **fast-forward only**. It never forces and never switches your branch, so be on the release-tracking branch (`main`) to pull a release. A dirty, diverged, or upstream-less tree fails cleanly with a message rather than clobbering your work. A copy install has no source link to pull from, which is why it can't self-update.
-
-### Restart to load
-
-An update *stages* the new version, but the running session keeps the old code — hooks load at session start, and a marketplace update needs a restart to apply.
-
-So after auto-apply: **restart Claude Code**, then re-run `/crusher`. Re-invoking in the same session would reload nothing.
-
-### Updating by hand
-
-```
-/plugin update crusher@crusher-plugin
-```
-
-You can also run the updater standalone with `bash hooks/apply-update.sh`.
-
-The bundled `check-version.sh` SessionStart hook reminds you at most once per day when a newer version is published, so you don't have to remember to check. Updates ship only when the maintainer bumps `version` in `plugin.json`.
-
-## Release notes — what you just got
-
-You never have to read the changelog to find out what an update did. The first session on a new version, the bundled `release-notes.sh` hook prints a short, **user-facing** summary:
-
-```
-crusher is now on 0.24.0 — what's new:
-  • 0.24.0 — Tightens both main-sync points so a run always starts from the latest default branch…
-  • 0.23.0 — Reshapes run-outcome telemetry to be actionable, not vanity…
-```
-
-It reads `.claude-plugin/release-notes.json`, which ships with the plugin — **no network request** — and shows each version exactly once, tracked by a single stamp at `~/.claude/crusher/last-seen-version`.
-
-A few deliberate behaviors:
-
-- **A fresh install stays silent.** There is no delta to report.
-- **Several versions at once** shows the newest three plus a `(+N earlier releases in these notes)` line. That qualifier is deliberate: the bundled file keeps only the newest ten releases, so for a wider gap, that count is what these notes hold — not everything you gained.
-- **Only user-visible changes appear.** A release that changes nothing you can observe (an internal refactor, dev-only tooling, a docs sync) is marked `<!-- release-notes: skip -->` in the changelog and produces no note at all, rather than filler.
-- **Strictly best-effort.** A missing or unreadable notes file, or no `jq`, means you simply see nothing — never an error, never a slower session. If the "already shown" stamp can't be written, the notice is suppressed rather than repeated every session.
-
-> **Not included: a "what *would* I get?" preview before updating.**
->
-> An earlier version of this feature also fetched notes for versions you did not have yet. It was dropped: rendering a file fetched over the network kept opening ways for hostile JSON to forge notice lines or blow up the message size, and the input space is unbounded. Reading only the bundled artifact removes that trust boundary instead of adding another validation layer on top of it.
+Restart Claude Code after updating: hooks load at session start, so a running
+session keeps the old code until it is restarted.
 
 ## Offline / development install (fallback)
 
@@ -99,9 +61,7 @@ With this path the skills use their bare names (`/crusher`), not the namespaced 
 
 - `--copy` copies files instead of symlinking.
 - `--uninstall` removes the links.
-- To update: `git pull` inside the clone. Symlinks pick up changes automatically; if you used `--copy`, re-run `./install.sh`.
-
-The SessionStart update-notice fires under either install path — `check-version.sh` self-locates its manifest, via `${CLAUDE_PLUGIN_ROOT}` on a marketplace install or relative to its own path on the symlink layout.
+- To update: `git pull` inside the priest clone. Symlinks pick up changes automatically; if you used `--copy`, re-run `./install.sh`.
 
 ## Optional / opt-in extras
 
@@ -128,5 +88,4 @@ It's opt-in for two reasons: the skill already prompts once, and the block affec
 - `git` ≥ 2.30
 - `gh` (GitHub CLI) for PR creation
 - `jq` (used by the hook scripts)
-- `curl` (used by the SessionStart update-notice hook; absence just disables the notice)
 - `bash` ≥ 3.2 — the version macOS ships with works, but POSIX `sh` does not, since the hook scripts use bash features

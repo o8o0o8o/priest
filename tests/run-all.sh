@@ -45,7 +45,7 @@ done
 
 # --- contract drift ---------------------------------------------------------
 #
-# Run bare, this check verifies the VENDORED copy, exits 0, and prints that the
+# Run bare, this check verifies the in-repo copy, exits 0, and prints that the
 # LOADED plugin — the one a session actually runs — was not verified: "this is
 # not a clean bill of health". A suite that accepts its own disclaimer as a pass
 # cannot fail on the drift class that matters most, which is the whole reason

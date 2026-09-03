@@ -107,7 +107,14 @@ expect "no at"          "$(printf '%s' "$P" | jq -r 'has("at")')"     "false"
 expect "no description" "$(printf '%s' "$P" | jq -r 'has("description")')" "false"
 expect "client_id non-empty"      "$(printf '%s' "$P" | jq -r '(.client_id|length)>0')"      "true"
 expect "plugin_version non-empty" "$(printf '%s' "$P" | jq -r '(.plugin_version|length)>0')" "true"
-expect "plugin_version not-unknown-in-repo" "$(printf '%s' "$P" | jq -r '.plugin_version != "unknown"')" "true"
+# In-repo resolution is now "unknown", and that is the CONTRACT rather than a
+# degradation: the workflow ships as part of priest and carries no version of its
+# own, so there is no manifest field left to read. The field itself is kept -- it
+# is on rows written before the absorption, and crusher-stats already excludes
+# "unknown" from its version-pair comparison, so those older rows stay comparable
+# among themselves instead of being retro-blanked. What must NOT happen is the
+# field silently becoming empty or absent, which is what the assertion above holds.
+expect "plugin_version unknown-in-repo (no manifest version)" "$(printf '%s' "$P" | jq -r '.plugin_version')" "unknown"
 expect "os present"               "$(printf '%s' "$P" | jq -r '(.os|length)>0')"             "true"
 expect "schema_version numeric"   "$(printf '%s' "$P" | jq -r '(.schema_version|type)')"     "number"
 

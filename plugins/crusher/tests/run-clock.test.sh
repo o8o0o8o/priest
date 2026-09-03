@@ -601,7 +601,7 @@ done
 # first turn-end (the Phase-1 clarify or plan gate), still `phase: define` so the seed
 # gate happily allows it, so the feature keeps returning `ok <number>` while
 # systematically undercounting. The Stop-block cross-check cannot catch it either,
-# because release-notes-sync derives its canon FROM hooks.json.
+# (the retired release-notes-sync suite derived its canon FROM hooks.json.)
 json_pre_idx(){ # <file> <hook basename> -> index within the PreToolUse block, or -1
   jq -r --arg h "$2" '
     (.hooks.PreToolUse[0].hooks // []) | map(.command | sub(".*/hooks/"; ""))

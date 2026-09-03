@@ -766,9 +766,10 @@ test goes red. A test a mutation does not fail is not a test.
 ## 10. The continuous write side (Step 5) — **built, fork-local**
 
 **This section was written as a proposal to a sibling repo, and that framing is now
-wrong.** `plugins/crusher/VENDORED` records the plugin as a **fork** whose upstream is
-deprecated and whose sibling checkout has been renamed away, so there is no third party
-whose merits had to be argued to and no acceptance to schedule. The design below is
+wrong.** The plugin is no longer a fork of anything: its upstream was deprecated, its
+sibling checkout renamed away, and it now ships as part of priest with no separate
+version or ancestry record. So there is no third party whose merits had to be argued
+to and no acceptance to schedule. The design below is
 unchanged and is what was built; only the venue moved. The original framing is kept
 visible rather than edited away, because "argued on the plugin's own merits, priest
 unmentioned" is still the right discipline for the *content* of a plugin-side change —

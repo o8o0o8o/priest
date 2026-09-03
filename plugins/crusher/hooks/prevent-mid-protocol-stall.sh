@@ -398,7 +398,7 @@ if command -v lb_cap_for_effort >/dev/null 2>&1 && command -v lb_effective_budge
           # which would be precisely the run this release exists for (one that keeps
           # churning without updating expected_next_action, i.e. with nothing telling it
           # the budget is blown). `systemMessage` is this repo's established surfacing
-          # field (check-version.sh, release-notes.sh, suggest-cleanup.sh all use it) and
+          # field (suggest-cleanup.sh uses it) and
           # carries no `decision`, so the stop is still ALLOWED. stderr stays as the
           # belt-and-suspenders, exactly as warn-checkout-drift.sh pairs the two.
           # Emitted best-effort: if jq is somehow unavailable here the release still fires.

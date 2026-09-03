@@ -34,7 +34,7 @@ The repo root matters: the ledger is clone-wide, so one created *inside* a workt
 
 ## What to do when invoked
 
-1. **Locate the aggregator** `hooks/crusher-stats.sh`. `CLAUDE_PLUGIN_ROOT` is exported only to hooks, not into the Bash-tool environment, so probe across both install layouts (same three-probe pattern the orchestrator uses for `check-version.sh`):
+1. **Locate the aggregator** `hooks/crusher-stats.sh`. `CLAUDE_PLUGIN_ROOT` is exported only to hooks, not into the Bash-tool environment, so probe across both install layouts (same three-probe pattern the orchestrator uses for `settings.sh`):
 
    ```bash
    s=""

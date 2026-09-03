@@ -46,8 +46,8 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 #
 # Filenames: every tracked path, minus this file (which necessarily names the
 # forbidden things).
-# `plugins/` is EXCLUDED, and the exclusion is the narrow one: it holds VENDORED
-# plugins, which ship hooks because that is what a plugin is. The invariant was
+# `plugins/` is EXCLUDED, and the exclusion is the narrow one: it holds the bundled
+# workflow plugin, which ships hooks because that is what a plugin is. The invariant was
 # never "this git repo contains no hook" — it is "PRIEST registers no hook", and
 # those stopped being the same sentence when the plugin moved in-repo.
 #

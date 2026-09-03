@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/o8o0o8o/priest/lib/schema/decisions.schema.json",
   "title": "priest decisions.jsonl row",
-  "description": "One row per decision priest made or would have made. Pinned and versioned on purpose: this log is both the calibration corpus (DESIGN \u00a75) and the ONLY source of human-surface data for the deferred outer loop, because crusher's outcomes.jsonl records none and Rule 0 forbids adding it. An outer loop reading a log whose shape drifted mid-corpus finds patterns that are artifacts of the schema change.",
+  "description": "One row per decision priest made or would have made. Pinned and versioned on purpose: this log is both the calibration corpus (DESIGN §5) and the ONLY source of human-surface data for the deferred outer loop, because crusher's outcomes.jsonl records none and Rule 0 forbids adding it. An outer loop reading a log whose shape drifted mid-corpus finds patterns that are artifacts of the schema change.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -91,7 +91,7 @@
         "judge",
         "none"
       ],
-      "description": "What priest did, or would have done. In shadow mode this is the class default; the per-run caps in DESIGN \u00a73 are applied by the caller, which is the only layer that can see priest's own history."
+      "description": "What priest did, or would have done. In shadow mode this is the class default; the per-run caps in DESIGN §3 are applied by the caller, which is the only layer that can see priest's own history."
     },
     "reason": {
       "type": "string"
@@ -141,7 +141,7 @@
         "descope",
         null
       ],
-      "description": "WHAT priest decided, where `outcome` is only HOW it routed. Required on `judge` AND on `escalate`, and refused at the boundary by bin/priest-decide when absent on either. The escalate half is DESIGN \u00a75's \"before escalating, log what priest would have decided\", specified since the beginning and unimplemented until R33: without it `outcome: \"escalate\"` is all a label has to agree with, so every escalation agrees with itself and the agreement rate measures nothing. Without this, a plan-approval row can say `judge` \u2014 'this class gets judged' \u2014 but never what the judge said, so there is nothing for the human's label to agree or disagree WITH. That is the deadlock this field breaks: ROADMAP \u00a7113 gates Step 4 on measured plan-approval agreement, while bin/priest-label held every `judge` row out as unscorable, so Step 1 could not produce the number Step 4 requires. Agreement on a judged row is `verdict` vs `human`, which is why the two share a vocabulary. Optional rather than required, and absent on rows written before it existed: the schema's own rule is to never reshape rows in place, and an absent verdict already means the same as a null one \u2014 unscorable."
+      "description": "WHAT priest decided, where `outcome` is only HOW it routed. Required on `judge` AND on `escalate`, and refused at the boundary by bin/priest-decide when absent on either. The escalate half is DESIGN §5's \"before escalating, log what priest would have decided\", specified since the beginning and unimplemented until R33: without it `outcome: \"escalate\"` is all a label has to agree with, so every escalation agrees with itself and the agreement rate measures nothing. Without this, a plan-approval row can say `judge` \u2014 'this class gets judged' \u2014 but never what the judge said, so there is nothing for the human's label to agree or disagree WITH. That is the deadlock this field breaks: ROADMAP §113 gates Step 4 on measured plan-approval agreement, while bin/priest-label held every `judge` row out as unscorable, so Step 1 could not produce the number Step 4 requires. Agreement on a judged row is `verdict` vs `human`, which is why the two share a vocabulary. Optional rather than required, and absent on rows written before it existed: the schema's own rule is to never reshape rows in place, and an absent verdict already means the same as a null one \u2014 unscorable."
     },
     "snapshot": {
       "type": [

@@ -93,8 +93,6 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
 | `send-telemetry.sh` | Stop | **Opt-in, off by default.** The remote counterpart — POSTs an anonymized row to your HTTPS endpoint. See [Remote telemetry](telemetry.md#remote-telemetry-opt-in-off-by-default). |
-| `release-notes.sh` | SessionStart | Best-effort "what's new" notice, read from the bundled `.claude-plugin/release-notes.json`. No network, no changelog parsing. See [Release notes](install.md#release-notes--what-you-just-got). |
-| `check-version.sh` | SessionStart | Best-effort update notice, at most once per 24h. See [Updating](install.md#updating). |
 | `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-crusher-gc). |
 | `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
@@ -142,12 +140,6 @@ Findings reach Phase 4 as **advisory context**: severity comes from the tool, an
 - The two row writers stamp the clock themselves immediately before reading it, so the recorded row includes the final turn regardless of hook execution order. An event's hooks run in parallel, so registration order is not a contract.
 
 It never writes `STATE.json`, and fails open and silent (`tests/run-clock.test.sh`).
-
-### Per-run version check
-
-On top of `check-version.sh`'s cached SessionStart notice, Phase 1 runs a fresh **per-run version check** — the same script via `--plain`, throttle bypassed — at the start of every NEW run. If you're behind, it asks once whether to auto-apply the update via `hooks/apply-update.sh` or proceed on the current version.
-
-It is separately bounded (`--connect-timeout 2 -m 5`), fully fail-open, never touches the SessionStart throttle stamp, and is skipped on resume.
 
 ### `settings-fragment.json`
 
@@ -197,10 +189,10 @@ Committing while the working tree sits on a branch other than an active in-place
 
 ## Test coverage
 
-**`tests/enforcement-spine.test.sh`** — 584 assertions covering the full STANDARD + LIGHT lifecycle, gate ordering, review-staleness (including enforcement during a merge and under hostile git config), raw-mode commit detection, the Stop-hook stall-breaker, the AI-attribution block, the fail-open/fail-closed edges, per-worktree / subdirectory / nested-repo state resolution, worktree-isolated-run resolution with `CLAUDE_PROJECT_DIR` pinned to the main checkout, the checkout-drift block and warning, and `check-version.sh --plain` behavior.
+**`tests/enforcement-spine.test.sh`** — 578 assertions covering the full STANDARD + LIGHT lifecycle, gate ordering, review-staleness (including enforcement during a merge and under hostile git config), raw-mode commit detection, the Stop-hook stall-breaker, the AI-attribution block, the fail-open/fail-closed edges, per-worktree / subdirectory / nested-repo state resolution, worktree-isolated-run resolution with `CLAUDE_PROJECT_DIR` pinned to the main checkout and the checkout-drift block and warning.
 
 **`tests/enforce-gates-hygiene.test.sh`** — 139 assertions on the commit-time diff-hygiene gate: non-ASCII, tab-bearing, pathspec-magic and option-shaped paths (including a file named `-`); a credential on a `++`-prefixed line; an invalid-UTF-8 byte under a UTF-8 locale; the commit detector under a multi-line command padded past the pipe buffer, with a padded non-commit negative control; each blocking row; the `warn`-demotion pass-through; the index scan, including a staged secret whose file was deleted from the worktree; the fail-closed cases both symmetric and *asymmetric*; the `.gitattributes` / `diff.external` off-switches with a genuinely-binary negative control; **large** diffs above the pipe buffer in both the attribute-marked and plain shapes; every non-array shape of the override record; the override's pinning under tracked/untracked/index drift; the hook's own printed override snippet executed as-shipped from a path containing a space; and the ordinary diffs that trip the rename-blind scanner.
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 34 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 31 other suites. Every measurement helper has a focused test under `tests/`.

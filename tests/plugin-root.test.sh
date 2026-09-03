@@ -4,7 +4,7 @@
 # Two defects, both silent, both found by reading what the code actually resolved
 # on a real machine rather than what its comments said it resolved:
 #
-#   1. `plugin_commit` was read with `git -C <root> rev-parse HEAD`. A VENDORED
+#   1. `plugin_commit` was read with `git -C <root> rev-parse HEAD`. An in-repo
 #      copy has no history of its own, so git walked up and answered about
 #      PRIEST — stamping this repo's commit into the field that identifies the
 #      PIPELINE, and silently making it a duplicate of `priest_version`. The

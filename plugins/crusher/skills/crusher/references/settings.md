@@ -18,7 +18,7 @@ Per-project, per-user configuration for the pipeline. **Optional and fully defau
 
 - **Where they live (deliberately OUTSIDE the user's repo).** `${CRUSHER_HOME:-$HOME/.claude}/crusher/<project-key>/settings.json` (i.e. under `~/.claude/crusher/` by default), where `<project-key>` is `<repo-basename>-<12-char-hash>` derived from the git **common dir** (`git rev-parse --git-common-dir`) — which every linked worktree of one clone shares. So settings are **project-specific and per-clone** (all worktrees of a repo resolve to the same file), and a setting **never alters the tracked repo** (nothing is written inside the working tree; it never shows in `git status`). This satisfies the "keep them elsewhere, don't touch my repo" contract.
 - **Format: JSON.** A flat object of `key: value`. Any key the user omits **falls back to the built-in default** (the single source of truth is the `default_for` table in `hooks/settings.sh`). A missing file, malformed JSON, or an absent key all resolve to defaults — the helper is fail-open and never errors a run. Note `false`/`0`/`""` file values are honored (the helper tests key *presence*, not jq's `//`).
-- **Reading them.** Locate `hooks/settings.sh` via the same three-probe pattern used for `check-version.sh`/`estimate.sh` (`CLAUDE_PLUGIN_ROOT` is empty in the Bash-tool env), substituting `hooks/settings.sh`. Then:
+- **Reading them.** Locate `hooks/settings.sh` via the same three-probe pattern used for `settings.sh`/`estimate.sh` (`CLAUDE_PLUGIN_ROOT` is empty in the Bash-tool env), substituting `hooks/settings.sh`. Then:
   - `bash "$settings_sh" get <key>` → the value (file override, else default).
   - `bash "$settings_sh" all` → the merged (defaults ⊔ file) JSON.
   - `bash "$settings_sh" path` → the resolved file path (for surfacing to the user).
@@ -78,7 +78,7 @@ Unknown keys present in the file are preserved by `all` (forward-compatible) and
 
 ### First-run setup (one-time, per project)
 
-On a NEW run, after the version check and BEFORE branch setup, resolve `settings.sh schema-status`. If it returns `unconfigured` or `stale`, run the one-time setup (skipped on resume; fail-open — any error/headless → keep safe defaults and proceed):
+On a NEW run, first and BEFORE branch setup, resolve `settings.sh schema-status`. If it returns `unconfigured` or `stale`, run the one-time setup (skipped on resume; fail-open — any error/headless → keep safe defaults and proceed):
 
 1. If `stale`, first `bash "$settings_sh" reset --backup` (see "Settings reset").
 2. Ask the user **five policy questions** in one pass (each recorded immediately via `settings.sh set`, project scope):
