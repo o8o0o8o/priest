@@ -112,7 +112,7 @@ else
   bad "the refusal does not name the edge it caught: $out"
 fi
 
-# --- 3. the four guard arms, each probed where it is SEPARATELY reachable -----
+# --- 3. the guard arms, each probed where it is SEPARATELY reachable ---------
 # (a) the status rule, and ONLY the status rule. Deliberately passes NO --order:
 #     with one, this probe also reaches the file-existence arm below and stops
 #     pinning the rule it names — verified by deleting the status rule, after which
@@ -121,6 +121,17 @@ fi
 "$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:/nonexistent.json" >/dev/null 2>&1
 if [ "$?" -ne 0 ]; then ok "ripper=ok naming a missing artifact is refused by the status rule alone"
 else bad "ripper=ok naming a missing artifact recorded at exit 0"; fi
+
+# (a2) NO artifact named at all. This was the one arm left skipping, and skipping
+#      here is what left the whole check one status value away from being bypassed:
+#      a status other than `ok` carries no path, so `ripper=invalid --order` reached
+#      none of the checks and recorded at exit 0. The order it recorded is not inert
+#      — `--show` prints it back as the order chosen by the human at the gate, and
+#      `--child` enforces every child against it. So an absent graph is a reason to
+#      refuse the order, not a licence to accept it unverified.
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=invalid" --order t2,t1,t3 >/dev/null 2>&1
+if [ "$?" -ne 0 ]; then ok "an order with NO artifact to check it against is refused, not accepted unchecked"
+else bad "a stage naming no artifact recorded an unchecked order — the check is bypassable by status"; fi
 
 # (b) a NAMED artifact that is missing, with a non-ok status so the status rule does
 #     not stop it first. Stated precisely, because an earlier version of this comment
