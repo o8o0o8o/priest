@@ -200,6 +200,32 @@ def _elapsed_min:
 
 def _estimate_min: _st.estimate.duration_min | _num;
 
+# A SPAN EXISTS is not the same claim as A SPAN IS THIS RUN'S. What matters is
+# not which reason `_bar` gave — a reason does not partition the span cleanly, and
+# an earlier version of this comment claimed it did. `clock-from-another-run` is
+# reported ahead of the null test, so it covers both a foreign clock with readable
+# timestamps and one with unreadable ones, and `no-clock` covers the rest of the
+# null cases. What partitions cleanly is the question this def asks directly:
+#
+#   the span is this run's and not negative   -> a real lower bound. The clock may
+#       lag, or there may be no estimate to divide it by; a lag is exactly what a
+#       stated LOWER bound already allows for, and `no-estimate` is the case where
+#       the elapsed figure is the only one there is.
+#   anything else                             -> not a bound on anything about this
+#       row. A foreign clock measures a different run, a backwards span measures
+#       nothing, and an absent one measures nothing.
+#
+# So this is not `_elapsed_min != null`. That predicate rendered `at least 500m
+# elapsed` for a run two minutes old whose folder held an earlier run's sidecar,
+# and `at least -30m elapsed` for a clock that spans backwards. `_bar` tests the
+# identity BEFORE the span for this very reason; the elapsed cell has to make the
+# same test rather than inherit the span the test was there to reject.
+def _elapsed_is_bound:
+  _clk as $c
+  | ($c | type) == "object"
+    and ($c.base == null or (_st.base | _str) == null or $c.base == _st.base)
+    and (_elapsed_min != null) and (_elapsed_min >= 0);
+
 # The order of these tests is the order in which a reason stops being worth
 # reporting: a clock belonging to a different run tells you nothing about this
 # one, so it is checked before the span it would otherwise contribute.
@@ -281,6 +307,49 @@ def progress_status:
     else "unrecognised next action: \($raw)"
     end;
 
+# THE TOKEN SLOT, in the bar's own shape and for the bar's own reason. A run's
+# token figure is read by a SEPARATE command, so this module never measures it —
+# it is handed the reading (`.tokens` on the input document) and places it, the
+# same way it is handed the clock sidecar rather than stamping one.
+#
+# The reading arrives already worded: `priest-tokens` names five reasons a figure
+# is unreadable, so a reason is FORWARDED and never re-mapped here. Mapping it
+# again would put a third copy of one vocabulary in a second file, and the copy is
+# the one that goes stale.
+#
+# TWO strings this module authors, because the reader has no concept of either
+# and they are not the same fact. Nothing read, because reading costs seconds per
+# run and the board is left running under `watch` — versus asked for and not
+# obtainable, which is what a missing or unrunnable reader is.
+#
+# They were one string in the first draft, and that told a user who had just
+# passed `--tokens` to pass `--tokens`. The case is reachable rather than
+# theoretical: this command and the reader are separate files, so any install
+# carrying one without the other lands here.
+def progress_tokens_not_read: "not read — pass --tokens";
+def progress_tokens_unreadable: "--tokens was passed, but the reader could not be run";
+
+# The two authored reasons, for a renderer that has to tell them from a forwarded
+# one. Asked for by name so a rewording cannot silently change which branch a row
+# takes.
+def progress_tokens_own_reasons: [progress_tokens_not_read, progress_tokens_unreadable];
+
+def progress_tokens:
+  # `.tokens` and not `.tokens // null`: the alternative operator treats `false`
+  # as empty, so it mapped the unreadable-reader sentinel straight back onto the
+  # nothing-was-asked branch — the exact message this discrimination exists to
+  # stop printing. An absent key is already null.
+  .tokens as $t
+  | if $t == null
+    then { state: "withheld", figure: null, withheld_reason: progress_tokens_not_read }
+    elif ($t | type) != "object"
+    then { state: "withheld", figure: null, withheld_reason: progress_tokens_unreadable }
+    elif $t.state == "shown" and ($t.figure | type) == "number"
+    then { state: "shown", figure: $t.figure, withheld_reason: null }
+    else { state: "withheld", figure: null,
+           withheld_reason: ($t.withheld_reason | _str // "not measurable") }
+    end;
+
 def progress_row:
   {
     readable:  true,
@@ -324,12 +393,15 @@ def progress_row:
     estimate_min: _estimate_min,
     elapsed_min:  (_elapsed_min | if . == null then null else (. | floor) end),
 
-    # Always true when an elapsed figure exists at all. A reader may not stamp the
-    # clock, so `updated_at` is as of the last turn that ended, never as of now.
-    elapsed_is_lower_bound: (_elapsed_min != null),
+    # NOT "an elapsed figure exists" — see `_elapsed_is_bound`. A reader may not
+    # stamp the clock, so `updated_at` is as of the last turn that ended and the
+    # figure is a lower bound; but a foreign or backwards clock is not a bound at
+    # all, and this field is what a renderer keys the `at least` wording on.
+    elapsed_is_lower_bound: _elapsed_is_bound,
     clock_sealed: (_clk.sealed | if type == "boolean" then . else null end),
 
-    bar: _bar
+    bar: _bar,
+    tokens: progress_tokens
   };
 
 # What the driver checks before trusting anything above. A state file that parses

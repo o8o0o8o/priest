@@ -21,8 +21,16 @@
 #   priest-progress --repo <clone>     clone to read; repeatable; defaults to $PWD
 #   priest-progress --line             one line per run, for a loop to print
 #   priest-progress --json             the rows, machine-readable
+#   priest-progress --tokens           read each run's tokens-so-far figure too
 #   priest-progress --stale-sec <n>    how far the run clock may lag the state file
 #                                      before it stops being believed
+#
+# WHAT `--tokens` COSTS, which is why it is a flag and not the default. The board is
+# cheap — measured at 2s for 24 runs — and one token reading is ~4s, because the
+# measuring hook rescans every transcript on the machine. Read per row that is
+# ~96s for a command this repo's README tells people to leave running under
+# `watch -n 10`. So the token cell is WITHHELD by default and names the flag,
+# which is strictly more than the row said before and costs the board nothing.
 #
 # WHAT THE BAR IS AND IS NOT. It is elapsed against the run's own
 # `estimate.duration_min`, and it does NOT stop at 100% — a run at three times
@@ -67,11 +75,13 @@ priest_require jq
 STALE_SEC="$(priest_setting crash_stale_sec 600)"
 MODE=block
 TARGETS=()
+WANT_TOKENS=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --line|--tick) MODE=line ;;
     --json)        MODE=json ;;
+    --tokens)      WANT_TOKENS=1 ;;
     --stale-sec) shift; STALE_SEC="${1:-}"
                  case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
     --repo)      shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
@@ -93,7 +103,7 @@ done
 # adapter layer is gone — it is what makes the driver testable against a module
 # rather than against a plugin. `tests/plugin-knowledge.test.sh` is what holds it;
 # the swappable `--adapter` seam that used to hold it was removed with the layer.
-ADAPTER_DEFS=(progress_row progress_ladder progress_evaluable progress_clock_file)
+ADAPTER_DEFS=(progress_row progress_ladder progress_evaluable progress_clock_file progress_tokens progress_tokens_own_reasons)
 ADAPTER_DIR="$(priest_jq_module progress "${ADAPTER_DEFS[@]}")" || case $? in
   2) priest_die "lib/progress.jq is missing — progress cannot be rendered without it" ;;
   3) priest_die "lib/progress.jq does not load, or is missing a definition this command calls — run: jq -n -L lib/ 'include \"progress\"; [ $(printf '%s, ' "${ADAPTER_DEFS[@]}" | sed 's/, $//') ] | empty'" ;;
@@ -113,6 +123,12 @@ file_mtime() {
 # file's.
 CLOCK_FILE="$(jq -n -r -L "$ADAPTER_DIR" 'include "progress"; progress_clock_file' 2>/dev/null)"
 [ -n "$CLOCK_FILE" ] || CLOCK_FILE=""
+
+# The withheld reasons the module authors itself, asked for by name rather than
+# matched by substring: the tick tells its own reasons from a forwarded one, and it
+# must do so by identity or a rewording silently changes which branch a row takes.
+OWN_REASONS="$(jq -n -c -L "$ADAPTER_DIR" 'include "progress"; progress_tokens_own_reasons' 2>/dev/null)"
+[ -n "$OWN_REASONS" ] || OWN_REASONS='[]'
 
 # One row per run, in the enumerator's own order. That order is most-recent-first
 # by last activity (CONTRACT §1), and it is PRESERVED rather than re-sorted, so
@@ -140,6 +156,27 @@ while IFS=$'\037' read -r state_path branch repo; do
     fi
   fi
 
+  # The figure comes from priest-tokens or not at all — this command measures
+  # nothing itself. A failure is TOLERATED into a withheld slot rather than a die:
+  # one unmeasurable run must not take the board down, which is the same stance
+  # priest-tokens takes toward one unmeasurable run.
+  #
+  # THREE inputs, not two, because the module has to tell three states apart.
+  # `null` is nobody asked. `false` is asked and unobtainable — the reader is a
+  # separate file, so any install carrying this command without it lands here, and
+  # reporting that as "pass --tokens" tells the user to do what they just did.
+  # An object is a real reading, whose own withheld reason is forwarded as-is.
+  #
+  # The emptiness guard is what carries the failure, not the `||`: jq is last in
+  # the pipe, so the pipeline reports jq's exit and not the reader's. The `||`
+  # stays for the case jq itself fails.
+  tokens='null'
+  if [ "$WANT_TOKENS" -eq 1 ]; then
+    tokens="$( "$HERE/priest-tokens" --repo "$repo" --run "$branch" --json 2>/dev/null \
+                 | jq -c '.rows[0] // null' 2>/dev/null )" || tokens='false'
+    [ -n "$tokens" ] && [ "$tokens" != "null" ] || tokens='false'
+  fi
+
   # Unreadable is a row, never a dropped run and never a crash. A run missing from
   # the board reads as "no such run", which is the one thing it is not.
   if [ ! -f "$state_path" ] || ! jq empty "$state_path" >/dev/null 2>&1; then
@@ -151,9 +188,11 @@ while IFS=$'\037' read -r state_path branch repo; do
              --argjson clk "$clock" \
              --argjson mtime "$(file_mtime "$state_path")" \
              --argjson stale "$STALE_SEC" \
+             --argjson tok "$tokens" \
              --arg b "$branch" --arg r "$repo" --arg sp "$state_path" \
              'include "progress";
-              { state: ., clock: $clk, mtime: $mtime, stale_sec: $stale } as $in
+              { state: ., clock: $clk, mtime: $mtime, stale_sec: $stale,
+                tokens: $tok } as $in
               | if ($in | progress_evaluable)
                 then ($in | progress_row) + {repo:$r, state_path:$sp}
                      | .branch = (.branch // $b)
@@ -254,7 +293,7 @@ render_bar() { # row json
 }
 
 if [ "$MODE" = line ]; then
-  printf '%s' "$ROWS" | jq -r '
+  printf '%s' "$ROWS" | jq -r --argjson own "$OWN_REASONS" '
     .[] |
     if .readable == false then
       "  \(.branch)  ·  UNREADABLE — \(.unreadable_reason)"
@@ -262,6 +301,24 @@ if [ "$MODE" = line ]; then
       "  \(.branch)  ·  \(.phase // "phase not recorded") \(if .position then "\(.position)/\(.total)" else "?/\(.total)" end)"
       + "  ·  " + ([ .loops[]? | "\(.label) \(if .state == "counted" then "\(.n)" else "–" end)" ] | join(", "))
       + "  ·  \(if .bar.state == "shown" then "\(.bar.pct)% of estimate" else "bar withheld" end)"
+      # Keyed on `elapsed_is_lower_bound`, which is neither the bar nor the mere
+      # existence of a span — both were wrong, in opposite directions. Keyed on the
+      # bar, a run with no estimate loses the only figure it has; keyed on
+      # non-nullness, a folder holding the sidecar of an EARLIER run reported that
+      # run at 500 minutes as though it were this one. The module owns the test,
+      # because the identity of a clock is the module fact. `at least` is carried
+      # verbatim from the block
+      # renderer: two phrasings of one hedge is how a hedge gets dropped.
+      + "  ·  \(if .elapsed_is_lower_bound then "at least \(.elapsed_min)m elapsed" else "elapsed not measurable" end)"
+      # Two kinds of withheld read differently HERE and only here. The two reasons
+      # this module authors are short and each names what to do about it, so they go on
+      # a row somebody is watching; a reason forwarded from the reader runs to a
+      # hundred and fifty characters and would push the status cell off the screen
+      # — which is the noise this row is bounded away from. The full text is in
+      # block mode, exactly where the bar puts its own reason.
+      + "  ·  \(if .tokens.state == "shown" then "\(.tokens.figure) output tokens"
+              elif (.tokens.withheld_reason | IN($own[])) then "tokens \(.tokens.withheld_reason)"
+              else "tokens withheld" end)"
       + "  ·  \(.status)"
     end'
 else
@@ -289,6 +346,9 @@ else
     printf '  reqs     %s\n' "$(printf '%s' "$row" | jq -r '
       if .reqs.total == null then "none recorded"
       else "\(.reqs.done)/\(.reqs.total) marked done — fills at handover, so not a progress axis" end')"
+    printf '  tokens   %s\n' "$(printf '%s' "$row" | jq -r '
+      if .tokens.state == "shown" then "\(.tokens.figure) output tokens in this run'"'"'s window"
+      else .tokens.withheld_reason end')"
     printf '  %s\n\n' "$(printf '%s' "$row" | jq -r '.status')"
     i=$((i + 1))
   done
