@@ -1486,7 +1486,18 @@ priest_dispatch_dir() {
 # reconstructs it from here.
 priest_dispatch_id() {
   local task="${1:-}" slug
+  # NEWLINES ARE FLATTENED FIRST, and that is a correctness fix rather than
+  # tidying. `sed` and `cut` are line-oriented, so a multi-line task produced a
+  # slug — and therefore an ID, and therefore a DIRECTORY NAME — with a literal
+  # newline inside it. Everything downstream enumerates that store one path per
+  # line, so a single dispatch then read as TWO records: `priest-attach` rendered
+  # two rows and reported a record count one too high, and `priest-dispatch
+  # --list` split it the same way. Observed on a real dispatch whose task text ran
+  # to two lines, and the record had to be renamed by hand to be addressable at
+  # all. Fixing it at the point the id is MINTED is what makes the invariant
+  # hold for every reader at once, rather than teaching each enumerator to cope.
   slug="$(printf '%s' "$task" \
+    | tr '\n\r' '  ' \
     | tr '[:upper:]' '[:lower:]' \
     | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-*//' -e 's/-*$//' \
     | cut -c1-40 | sed -e 's/-*$//')"

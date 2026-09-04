@@ -350,10 +350,118 @@ if [ "$JSON" -eq 1 ]; then
 fi
 
 # --- the render ---------------------------------------------------------------
+#
+# TWO RENDERS, chosen by whether an id was named, because the command answers two
+# different questions and only one of them wants the full reading.
+#
+# Naming an id asks "what does it take to continue THIS one", which needs every
+# field. Naming none is the question the protocol asks at Phase 0a, and its
+# contract is ONE LINE: `skills/priest/SKILL.md` specifies the `prior dispatches`
+# event as how many records, the command that lists them, and how many hold a run
+# PAUSED AT A GATE. The full reading was being spent on it — measured on the
+# development clone at 25 records, 354 lines and 96,252 bytes, of which almost all
+# was one field: `task`, which runs to ~2000 characters per record. A preflight
+# read that costs a hundred kilobytes scrolls the gate it is meant to announce off
+# the screen, which is the failure the event's one-line contract exists to prevent.
+#
+# The `--json` branch has already returned above, so neither render can affect it.
+# That is deliberate rather than incidental: it is what makes the machine-readable
+# output byte-identical across this change, and `tests/preflight-volume.test.sh`
+# asserts it against a pinned pre-change copy of this file rather than trusting it.
 N="$(printf '%s' "$ALL" | jq 'length')"
 if [ "$N" = "0" ]; then
   printf 'No dispatches under %s.\n' "$ROOT"
   printf 'Nothing to attach to.\n'
+  exit 0
+fi
+
+if [ -z "$ID" ]; then
+  # --- the bounded summary: one line per record, five of chrome ---------------
+  #
+  # PAUSED IS NOT RESUMABLE, and the two are counted separately because on the
+  # development clone they read 0 and 7. `resumable` is also true for a dispatch
+  # that never reached handover, so it over-reports by the whole never-started
+  # population — and the paused figure is the one that matters here, since it is
+  # the count of runs with a human actually on the hook. SKILL.md says so in as
+  # many words: a set reported without the paused-at-a-gate count is the half that
+  # matters left out.
+  #
+  # THE PREDICATE IS THE ONE `read_one` ALREADY APPLIES, not a second opinion on
+  # the same question. It selects `$paused` on `state.present` plus a non-null
+  # `expected_next_action` and nothing else; so does this. `read_one` does not
+  # emit a paused boolean into its JSON, so this has to recompute rather than
+  # read — which is exactly how two notions of one word come to disagree on one
+  # record, and why the test asserts the two agree instead of assuming they were
+  # typed alike. No `gates.*` field is involved: a gate flag records that a gate
+  # was PASSED, never that a run is SITTING at one. A record whose state is absent
+  # or unreadable is not paused, because an unknown is not a yes.
+  printf '%s' "$ALL" | jq -r --arg store "$ROOT" '
+    # ONE definition, used by both the store-wide count and the per-record child
+    # count. It was written out twice in the first draft of this block — which is
+    # the same two-derivations-of-one-answer defect the paragraph above is about,
+    # reproduced inside the very filter that exists to avoid it. A future edit to
+    # one copy and not the other would drift silently, exactly as `read_one` and
+    # `unreadable_children` once did.
+    def paused_children: (.children // {}) | to_entries
+      | map(select(.value.state != null and .value.state.present
+                   and .value.state.expected_next_action != null));
+    # BRANCHED THE WAY `read_one` BRANCHES, not OR-ed across both. This was an
+    # `or` in the first draft, and the `or` made the claim above false in exactly
+    # one shape: `read_one` stops consulting the top-level `.state` the moment
+    # `children` is non-empty (its split arm derives everything from the children),
+    # so a record carrying BOTH a paused top-level run and a children map was
+    # counted as paused here while the by-id reading reported no paused child and
+    # no paused-at-a-gate verdict. The summary then contradicted itself on one
+    # screen — `1 paused at a gate` beside a record rendering `0 paused`.
+    #
+    # `priest-dispatch --record` refuses to mint that shape (single-run xor
+    # multi-child, refused in both directions), so it arrives only from a
+    # hand-edited record, a restored older layout, or a write torn across two
+    # invocations. That is not a reason to leave it: this file already reports an
+    # unreadable record rather than skipping it, on the same principle that a
+    # corrupt store is a real state and not a hypothetical.
+    def paused:
+      if ((.children // {}) | length) > 0
+        then (paused_children | length) > 0
+        else (.state != null and .state.present and .state.expected_next_action != null)
+      end;
+    ([.[] | select(paused)] | length) as $p
+    | ([.[] | select(.resumable)] | length) as $r
+    | (length) as $n
+    | "dispatch store: \($store)",
+      "\($n) records · \($p) paused at a gate · \($r) resumable",
+      "list: priest-dispatch --list · full reading for one: priest-attach <dispatch-id>",
+      "",
+      (.[] |
+        # An UNREADABLE record has no phase, so it must not render `Phase null`,
+        # and must not be dropped either: a dispatch directory whose record is
+        # gone looks identical to no dispatch and means something quite different.
+        # The one field this line drops is `.dir`, which the by-id render spends a
+        # whole line on — it is `<store>/<id>`, and the store is the first line
+        # above, so it is reconstructible from the summary rather than lost.
+        if (.readable | not) then
+          "  \(.id)  UNREADABLE  \(.reason)"
+        else
+          "  \(.id)  Phase \(.phase // "?")  \(if .resumable then "YES" else "no " end)"
+          # A split parent is distinguishable from a leaf at a glance. Per-child
+          # detail stays in the by-id render; the count of children and of those
+          # waiting is what a resuming session needs in order to pick one.
+          + (if ((.children // {}) | length) > 0 then
+               "  \((.children | length)) children, \((paused_children | length)) paused"
+             else "" end)
+          # THE ORDER THE HUMAN CHOSE AT THE SPLIT GATE. Rendered here and not
+          # only in the by-id view because the protocol sends a resuming session
+          # to this command, and an answer it cannot see is an answer it will
+          # reach for the derived default instead of. Read from the flattened
+          # `.order` — the same field the split branch ranks children by — so the
+          # order shown and the order acted on cannot disagree.
+          + (if (.order // null) != null then "  order \(.order | join(" -> "))" else "" end)
+        end)'
+  # No trailing blank line here, and the omission is load-bearing rather than
+  # tidy: the chrome budget is FIVE lines against AC1's bound of records+5, and a
+  # second blank spends the sixth. The by-id render below can afford one because
+  # nothing bounds it.
+  printf 'This command wrote nothing and resumed nothing; naming an id prints the full reading.\n'
   exit 0
 fi
 
