@@ -935,7 +935,12 @@ big, so its first job is to decide whether this one needs splitting at all.
 6. Record both, together:
    `bin/priest-dispatch --record <id> --stage ripper=ok:<decomposition> --order t1,t3,t2`.
    The order must be a permutation of `tasks[]` — an unknown id, an omitted task
-   or a repeat is refused. It is stored rather than recomputed because it is an
+   or a repeat is refused — and it must also **respect `depends_on`**: an order
+   placing a child before one it depends on is refused too, naming the edge, so
+   the floor below cannot be dug under by the order recorded here rather than only
+   by the scheduling that reads it. Recording `ripper=ok:<path>` additionally
+   refuses a path naming no file, since `ok` claims a validator accepted one.
+   The order is stored rather than recomputed because it is an
    **answer**: a resume that re-derived it would replace the user's choice with
    the default they chose instead of. `priest-dispatch --show <id>` reads it back.
 7. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
