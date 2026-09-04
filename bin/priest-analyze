@@ -131,6 +131,11 @@ report() {
     jq -c -L "$ADAPTER_DIR" --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
           --argjson caps "$CAPS_JSON" \
           --arg clone "$CLONE_ID" 'include "observations";
+      # `_unwalkable` marks a container jq cannot walk at all — not an array and
+      # not an object. It exists because COERCION LOSES A FACT, which
+      # lib/observations.jq states directly, and a count of 0 that means "could
+      # not read it" is the loss that matters here.
+      def _unwalkable: (. != null) and (type != "array") and (type != "object");
       # --- the capture reading (H0) -------------------------------------------
       #
       # Two ledgers, and the whole difficulty is that they describe DIFFERENT
@@ -243,8 +248,21 @@ report() {
         tokens_est:  .estimate.tokens_output,
 
         # Where effort went. Loop length is the cheapest stall signal there is.
-        loops: { fix: (.iteration.fix // 0), review: (.iteration.review // 0) },
-        review_rounds: [ (.gates.code_review.rounds // [])[] | .reopened ],
+        #
+        # ABSENT IS NOT ZERO (R9). A counter nobody wrote down is not a counter
+        # that read zero, and `// 0` cannot tell the reader which it saw. This is
+        # the same argument lib/progress.jq makes at length for this very field,
+        # where it also names the trap the next line used to fall into: writing
+        # `(… | length) // 0` collapses ABSENT into EMPTY, which is the one
+        # distinction worth drawing. Absent stays null out to the renderer, and
+        # the renderer says so in words.
+        loops: { fix: .iteration.fix, review: .iteration.review },
+        # `_arr` rather than `// []`. The alternative operator only catches null,
+        # so a `rounds` carrying a NUMBER — which one run in the frozen corpus
+        # does, and lib/observations.jq records — reached the iterator and aborted
+        # jq mid-report. The whole run then vanished from `--json`, which returned
+        # `[]`: a malformed counter deleted the run rather than the counter.
+        review_rounds: [ (.gates.code_review.rounds | _arr)[] | .reopened ],
         # A pass entry counts only if it carries the fields CONTRACT §226 names.
         # One real run wrote `{scope, result, findings{blocker,required,followup}}`
         # instead, and mapping that shape produced `#null reopened=null` rendered
@@ -254,6 +272,18 @@ report() {
         # a detector to a no-op without anything saying so.
         gate_b_passes: [ gb_readable[] | { n, reopened, self_inflicted } ],
         gate_b_unreadable: (gb_broken | length),
+        # Same reason as `gate_b_unreadable` directly above: `_arr` makes an
+        # unreadable list render as an empty one, and a count of 0 that means
+        # "could not read it" is exactly the silent downgrade the comment above
+        # rejects. Carried as its own field so the renderer can say which it saw.
+        deferred_unreadable: (.gates.code_review.deferred | _malformed),
+        # And the same for `rounds`, for the same reason and one line sooner than
+        # it was learned: the `not_checked` section already distinguished the three
+        # states, but WHERE EFFORT WENT read `review_rounds | length` and so told
+        # the reader "none recorded" for a counter that was present and unreadable
+        # — the exact sentence the comment above that split rejects. A rule applied
+        # in three places and omitted in a fourth is not applied.
+        review_rounds_unreadable: (.gates.code_review.rounds | _malformed),
         budget_acked_through: .gates.loop_budget.acked_through,
 
         # THE ACTING CAPS, counted per run rather than remembered.
@@ -274,8 +304,16 @@ report() {
                 | { surface: $c.surface, cap: $c.cap, used: $used,
                     exceeded: ($used > $c.cap) } ],
 
-        deferred: [ (.gates.code_review.deferred // [])[] | { label, location } ],
-        followups: ((.followups // []) | length),
+        deferred: [ (.gates.code_review.deferred | _arr)[] | { label, location } ],
+        # null when nobody wrote the list down, a number when they did — including
+        # 0 for a list written down as empty. `(… | length) // 0` cannot express
+        # the first of those three, which is why it is not used here.
+        followups: (if (.followups | type) == "array" or (.followups | type) == "object" then (.followups | length) else null end),
+        # Same three states again, and the same trap in the other direction: the
+        # line above sends ABSENT and MALFORMED both to null, and the renderer
+        # says "not recorded" — which is false for a field that WAS recorded,
+        # just unreadably.
+        followups_unreadable: (.followups | _unwalkable),
 
         # Signals worth naming at the plugin level, each with the evidence inline
         # so a reader can dispute it rather than take it on faith. The clause set
@@ -297,7 +335,15 @@ report() {
           (if .actuals.duration_min == null
            then "Duration — unmeasured or rejected by the run clock (negative or over 12h), so excluded rather than defaulted."
            else empty end),
-          (if (cr_all | length) == 0
+          # THREE states, not two, and the malformed one used to answer as both.
+          # A `rounds` that is not an array reduces to [] through `_arr`, so the
+          # "none recorded" test below saw length 0 and fired — while the
+          # unreadable clause fired too and rendered "0 of 0 round(s)", counting
+          # a list that was never a list. Nobody recorded nothing here; somebody
+          # recorded something unreadable, which is a different report.
+          (if (.gates.code_review.rounds | _malformed)
+           then "Per-round review data — present but not a list (\(.gates.code_review.rounds | type)), so it could not be read at all. Convergence over the Phase-4 loop is unknown, and the shape has drifted from the contract."
+           elif (cr_all | length) == 0
            then "Per-round review data — none recorded, so convergence over the Phase-4 loop is unknown."
            else empty end),
           # Present but unreadable — a SEPARATE line from "none recorded", for the
@@ -306,7 +352,9 @@ report() {
           # something about the plugin, and saying nothing here would let a
           # `flags_raised: 0` read as "looked and found nothing" when the detector
           # never got to look.
-          (if cr_unreadable
+          # Guarded on the array case: the malformed case is answered above, and
+          # answering it here too produced "0 of 0 round(s)" beside it.
+          (if cr_unreadable and ((.gates.code_review.rounds | _malformed) | not)
            then "Per-round review data — \((cr_all | length) - (cr_reopened | length)) of \(cr_all | length) round(s) carry no numeric `reopened`, so they were excluded rather than compared as zeros. Convergence over the Phase-4 loop is incomplete on this run, and the contract may have drifted."
            else empty end),
           # Readability for the self-inflicted DETECTOR, which is a different
@@ -428,11 +476,11 @@ printf '%s\n' "$ROWS" | jq -r '
   "  since an escalated crash asked a human rather than deciding for one.",
   "",
   "WHERE EFFORT WENT",
-  "  loops        : fix \(.loops.fix), review \(.loops.review)\(if .budget_acked_through then " (budget acked through \(.budget_acked_through))" else "" end)",
-  "  review rounds: \(if (.review_rounds | length) > 0 then "\(.review_rounds | length), reopened \(.review_rounds | tostring)" else "none recorded" end)",
+  "  loops        : fix \(.loops.fix // "not recorded"), review \(.loops.review // "not recorded")\(if .budget_acked_through then " (budget acked through \(.budget_acked_through))" else "" end)",
+  "  review rounds: \(if .review_rounds_unreadable then "not readable — the field is present but is not a list" elif (.review_rounds | length) > 0 then "\(.review_rounds | length), reopened \(.review_rounds | tostring)" else "none recorded" end)",
   "  gate B       : \(if (.gate_b_passes | length) > 0 then (.gate_b_passes | map("#\(.n) reopened=\(.reopened)\(if .self_inflicted then " SELF-INFLICTED" else "" end)") | join("; ")) else "none" end)",
-  "  deferred     : \(.deferred | length)",
-  "  follow-ups   : \(.followups)",
+  "  deferred     : \(if .deferred_unreadable then "not readable — the field is present but is not a list" else (.deferred | length) end)",
+  "  follow-ups   : \(if .followups_unreadable then "not readable — the field is present but is not a list" else (.followups // "not recorded") end)",
   # R23: cost is reported whether or not it is unflattering. R2: with its comparand.
   "  output tokens: \(if .tokens_out == null then "not recorded" else "\(.tokens_out)\(if .tokens_est == null then " (no estimate to compare)" else " vs \(.tokens_est) estimated" end)" end)",
   "",
