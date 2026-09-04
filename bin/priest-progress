@@ -117,11 +117,13 @@ CLOCK_FILE="$(jq -n -r -L "$ADAPTER_DIR" 'include "progress"; progress_clock_fil
 # One row per run, in the enumerator's own order. That order is most-recent-first
 # by last activity (CONTRACT §1), and it is PRESERVED rather than re-sorted, so
 # two renders of an unchanged clone are byte-identical.
-RUNS="$(
-  for t in "${TARGETS[@]}"; do
-    priest_enumerate_runs "$t" | jq -c --arg repo "$t" '[ .[] | . + {priest_repo: $repo} ]' 2>/dev/null
-  done | jq -s -c 'add // []'
-)"
+# `|| exit 1` rather than `|| priest_die`: the helper has already named the target
+# on stderr and the enumerator's own die has already recorded the error row, so
+# dying again here would print a third line and file a duplicate. What was missing
+# was never the diagnostic — it was the exit code. Without this the assignment just
+# sets RUNS to the empty string and the script reports `no runs found` at exit 0,
+# which is byte-identical to a clone that genuinely holds none.
+RUNS="$(priest_enumerate_runs_targets "${TARGETS[@]}")" || exit 1
 [ -n "$RUNS" ] || RUNS='[]'
 
 ROWS='[]'
