@@ -131,6 +131,48 @@ cls_cause="$(printf '%s' "$cls" | jq -r '.cause // ""')"
 eff_outcome="${OUTCOME:-$cls_outcome}"
 cls_surface="$(printf '%s' "$cls" | jq -r '.surface // ""')"
 
+# --outcome MAY ONLY TIGHTEN. The enum check above proves the value is a route the
+# schema names; it says nothing about DIRECTION, and both are needed. Every rule in
+# this repo about routing tightens one way only — R27, DESIGN §101 on confidence,
+# R52 on a seeded plan — and the flag that overrides the classifier was the one
+# place that could run them backwards.
+#
+# What it bought, concretely, and why the risk is not theoretical: the classifier
+# routes `merge-gate` to `escalate` because irreversibility stays human, and
+# `--outcome answer` turned that into a row saying priest ANSWERED the merge gate,
+# at exit 0. That row is what every published agreement rate is computed over, so
+# the invariant was intact in the classifier and forgeable one flag away.
+#
+# The split is between routes where PRIEST decides and routes where it does not.
+# `escalate` hands the decision to a human and `park` declines to make it; both
+# leave the human holding it. `answer`, `judge` and `policy` are priest deciding,
+# by itself, by a spawned judge, or from a standing answer. Moving from the first
+# group to the second is the loosening, and it is the only move refused here —
+# `escalate` to `park` stays legal, and that needs its own sentence rather than a
+# general licence, because DESIGN.md §169 says the opposite about this very class:
+# "Never escalate the always-park classes, never park the always-escalate classes.
+# They mean different things to the person on the other end." A merge gate IS an
+# always-escalate class. What is accepted here is narrower than the licence an
+# earlier draft of this comment claimed: the direction check is about who ends up
+# HOLDING the decision, and both routes leave it with a human, so neither can
+# forge a record of priest having taken it. Whether parking an always-escalate
+# class is the right thing to do to the person waiting is DESIGN §169's question
+# and is not settled here — this guard is not the place that would enforce it, and
+# an existing test depends on the override being permitted.
+_decides() { case "$1" in answer|judge|policy) return 0 ;; *) return 1 ;; esac; }
+_defers()  { case "$1" in escalate|park) return 0 ;; *) return 1 ;; esac; }
+# The test is `NOT _decides`, not `_defers`. Naming the deferring routes
+# positively left `none` in neither group and so outside the guard — and `none`
+# is the one the classifier is most emphatic about: lib/classify.jq says an
+# outcome of none means THIS IS NOT A DECISION, and the schema says such rows are
+# never written. A terminal run overridden to `answer` therefore recorded priest
+# as having answered a gate that does not exist, which is a worse row than the
+# merge-gate one this guard was written for. Anything that is not priest deciding
+# may not become priest deciding, whatever it is called.
+if [ -n "$OUTCOME" ] && ! _decides "$cls_outcome" && _decides "$OUTCOME"; then
+  priest_die "refusing to loosen a route: the classifier returned '$cls_outcome' for surface '$cls_surface', and --outcome $OUTCOME would record priest as having decided it. An override may only ever tighten. $(if [ "$cls_outcome" = "none" ]; then printf 'none means there is no decision here to make, and a row claiming one would count a decision that never happened'; else printf "%s leaves the decision with a human" "$cls_outcome"; fi), and $OUTCOME records priest as having made it. Nothing is written."
+fi
+
 # --surface: the caller names the gate it believes it is standing at, and a
 # disagreement with live state is refused rather than recorded.
 #
