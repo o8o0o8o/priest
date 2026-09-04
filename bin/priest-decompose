@@ -13,6 +13,13 @@
 #
 # So the checks here are the ones a producer cannot be trusted to run on itself:
 #
+#   THIS IS A PARTIAL SCHEMA CHECK, stated because the command used to imply more.
+#   It enforces the required fields listed below, the rules named here, and no
+#   top-level key lib/schema/decomposition.schema.json does not declare. It does
+#   NOT execute the schema: nested constraints and types beyond those named are
+#   unchecked, because no JSON-Schema validator is reachable here. Held by
+#   tests/schema-enforcement.test.sh.
+#
 #   coverage      `unaddressed` non-empty REQUIRES claim=partial. A split that
 #                 lists what it missed and calls itself complete is the exact
 #                 failure above, self-reported and then overridden.
@@ -85,7 +92,16 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-usage() { sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# THE WINDOW ENDS AT THE HEADER'S LAST LINE, deliberately, rather than at a count
+# that happens to look right. It was 2,54 until a paragraph was added above, which
+# silently pushed the "NEVER approves" contract out of --help — caught by
+# tests/pipeline.test.sh while it was testing an unrelated rule. Widening it to a
+# guessed 2,62 then cut the --order paragraph off mid-sentence, caught by the next
+# gate. A line count is the wrong thing to pin: it encodes where the prose happened
+# to end on the day it was written. tests/schema-enforcement.test.sh now asserts
+# --help ends on the Exit line, so a third edit above breaks a test rather than the
+# output.
+usage() { sed -n '2,71p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 DEC=""; BUNDLE=""; MODE="check"
 while [ $# -gt 0 ]; do
@@ -154,6 +170,22 @@ note(){ printf '  note  %s\n' "$*"; }
 for req in schema_version task produced_at sensitivity tasks coverage fog; do
   jq -e "has(\"$req\")" "$DEC" >/dev/null 2>&1 || bad "missing required field: $req"
 done
+
+# THE SCHEMA PATH IS NEW HERE, and its absence is why this check could not exist.
+# This command validated a decomposition without ever opening
+# lib/schema/decomposition.schema.json — the required list above is hardcoded and
+# happens to match it. The other three validators read `required` from the schema;
+# this one duplicates it, which is a second defect and is PARKED rather than fixed
+# here, because closing it is a different change from enforcing the constraint the
+# schema declares.
+DEC_SCHEMA="$HERE/../lib/schema/decomposition.schema.json"
+UNKNOWN="$(priest_schema_unknown_keys "$DEC_SCHEMA" "$DEC" || true)"
+while IFS= read -r k; do
+  [ -n "$k" ] || continue
+  bad "key the schema does not declare: $k"
+# A here-string, not a pipe: `bad` assigns `fail`, and a piped `while` runs in a
+# subshell that discards it.
+done <<< "$UNKNOWN"
 # `rejected` left OUT of that loop because its obligation is verdict-scoped, and
 # it is re-imposed on `split-needed` in the assessment block below. A pass-through's
 # argument is `merged_max_dr` plus `reason` — the verdict there is a reading OF a
