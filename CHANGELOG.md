@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.6] — 2026-09-04
+
+### Fixed
+
+- **`priest-config get telemetry_token` printed the bearer token in cleartext, and so did the `unset` receipt.** `show` had masked it from the start; `get` did not, and the rationale comment said so deliberately — *"that path is for scripts, not for screens."* No script used it: `bin/priest-send` reads the token through `priest_setting` itself, and the only caller of `priest-config get telemetry_token` anywhere in the repo was the test that asserted the cleartext. The justification described a consumer that did not exist while the leak was real, on the one path whose output lands in logs, CI output and command substitutions.
+
+  The `unset` receipt was worse and was found during the run rather than named in the ask: it re-resolves the key and prints the value that now applies, so `priest-config unset telemetry_token --repo <dir>` printed the token **underneath** — one the operator never typed for that repo and may not know exists. `priest-config set` is deliberately unchanged; its receipt echoes a value the operator typed a moment earlier, a materially weaker exposure.
+
+  One secret-key list (`PRIEST_SECRET_KEYS`) and one predicate (`cfg_is_secret`), consulted by all three read-back sites, rather than a `case` arm per site — three copies of a key list is three chances for a later secret key to be masked in some arms and leak from another with nothing failing. Two renderings split by audience: `show` keeps `(set, N chars — hidden)` for one person on one screen; `get` and the `unset` receipt answer `(set)`/`(unset)`, because a length on a machine-readable path is disclosure at scale. A script can still branch on presence, and the exit status stays 0 either way. `telemetry_endpoint` is not in the set: it is a URL `show` prints in full, and only the token is a bearer credential.
+
+  **The run's own first attempt at the replacement test was vacuous, and the adversarial gate caught it.** The assertion proving `telemetry.json`'s place in the resolution chain globbed the whole `show` output for `*"telemetry_token"*"telemetry.json"*` — which matched with no token planted at all, because `telemetry_token` always prints and `telemetry_project`, planted by the same fixture, printed on a later line and supplied the second half. It is now line-scoped and two-sided, and was verified by fault injection: deleting the token from the resolver's `telemetry.json` level turns it red. `PRIEST_TELEMETRY_TOKEN` joins the suite's env-clearing list, since three of the new assertions would otherwise pass from the environment on a machine configured the way `bin/priest-send`'s own instructions describe.
+
+  Prose corrected at every site stating the superseded contract, including the `--help` line, which is the only specification of `get` inside the executable. Filed rather than fixed: `cfg_meta` (`awk -v`, which expands backslash escapes) and `cfg_is_secret` (a literal match) disagree about what string "the key" is, so `set 'telemetry\_token' V` validates and `get` returns `V` in cleartext — pre-existing leniency, and nothing resolves that spelling.
+
+  This was the first task driven end to end by `/priest` under the transcript contract, with `lurker` and `ripper` in subagents and every gate escalated to the human: the clarify Asked bucket, the plan gate under **R52** (a run priest seeded with a bundle is a run priest may not judge), the scope widening, and the land. `assumptions[]` is empty. The G7 final review returned `delivers` on a different model after probing all three read-back paths by hand.
+
 ## [0.43.5] — 2026-09-03
 
 ### Fixed
