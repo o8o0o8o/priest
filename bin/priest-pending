@@ -29,9 +29,16 @@
 # decision log. Checking whether anything is blocked must not add rows to the
 # calibration corpus, or the corpus would count how often you looked.
 #
-# Exit: 0 always, whether or not anything is blocked. This is a report, not a
-#       gate — a non-zero exit here would turn "you have work" into a failure in
+# Exit: 0 whether or not anything is blocked. This is a report, not a gate — a
+#       non-zero exit for HAVING work would turn "you have work" into a failure in
 #       every caller that runs it.
+#
+#       The one non-zero is a report that could not be produced at all: if the
+#       poller cannot enumerate runs, this command exits non-zero rather than
+#       printing "nothing is blocked on you." That line is what /priest opens
+#       every dispatched run with, and it is the most confident answer available —
+#       so it must never be reached by a read that did not happen. Held by
+#       tests/enumerate-runs.test.sh.
 
 set -uo pipefail
 
@@ -78,8 +85,31 @@ done
 args=( --dry-run --json --log /dev/null )
 for t in "${TARGETS[@]}"; do args+=( --repo "$t" ); done
 
+# The poller's call is SPLIT OUT of the jq pipeline, and its stderr is captured
+# rather than discarded. Both halves are load-bearing and neither is tidiness:
+#
+#   - `ROWS="$( poller | jq | jq )"` reports the LAST stage's status, so a poller
+#     that could not enumerate a single run was indistinguishable from one that
+#     found nothing blocked. This command then printed `nothing is blocked on you.`
+#     at exit 0 — the most confident possible answer, from a reading that never
+#     happened. It is also the answer /priest opens every dispatched run with.
+#   - `2>/dev/null` could not simply be dropped. The poller writes its ROUTINE
+#     summary to stderr on the success path (`priest-shadow (dry run): N run(s)
+#     seen …`), so removing the redirect would print that on every invocation.
+#     Capturing it and replaying only on failure keeps a quiet success exactly as
+#     quiet while letting a real diagnostic through.
+shadow_err="$(mktemp)" || priest_die "cannot create a temporary file"
+# Trapped rather than removed on each path: this command is on the pre-flight path
+# and is meant to be safe to interrupt, so a SIGINT between the mktemp and the rm
+# would otherwise leave the file behind.
+trap 'rm -f "$shadow_err"' EXIT INT TERM HUP
+if ! shadow_out="$( "$HERE/priest-shadow" "${args[@]}" 2>"$shadow_err" )"; then
+  cat "$shadow_err" >&2
+  priest_die "cannot read run state — the poller could not enumerate runs, so whether anything is blocked is unknown"
+fi
+
 # fromjson? drops the human-readable summary line the poller prints alongside.
-ROWS="$( "$HERE/priest-shadow" "${args[@]}" 2>/dev/null \
+ROWS="$( printf '%s\n' "$shadow_out" \
          | jq -R -c 'fromjson? // empty' \
          | jq -s -c '[ .[] | select(.outcome == "escalate") ]' )"
 [ -n "$ROWS" ] || ROWS='[]'

@@ -307,11 +307,13 @@ if [ -f "$LOG" ]; then
   SEEN="$(jq -r "$PRIEST_ROW_KEY_JQ" "$LOG" 2>/dev/null | sort -u)"
 fi
 
-RUNS="$(
-  for t in "${TARGETS[@]}"; do
-    priest_enumerate_runs "$t" | jq -c --arg repo "$t" '[ .[] | . + {priest_repo: $repo} ]' 2>/dev/null
-  done | jq -s -c 'add // []'
-)"
+# `|| exit 1` rather than `|| priest_die`: the helper has already named the target
+# on stderr and the enumerator's own die has already recorded the error row, so
+# dying again here would print a third line and file a duplicate. What was missing
+# was never the diagnostic — it was the exit code. Without this the assignment just
+# sets RUNS to the empty string and the script reports `no runs found` at exit 0,
+# which is byte-identical to a clone that genuinely holds none.
+RUNS="$(priest_enumerate_runs_targets "${TARGETS[@]}")" || exit 1
 total=0; considered=0; appended=0; skipped=0; newrows=0; live=0
 
 # IFS is the unit separator, NOT a tab. Tab is IFS *whitespace*, so bash collapses

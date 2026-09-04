@@ -997,6 +997,56 @@ priest_enumerate_runs() {
   ( cd "$repo" && bash "$plugin/hooks/crusher-resume-list.sh" --json 2>/dev/null ) || printf '[]'
 }
 
+# Enumerate runs across SEVERAL target clones, annotating each row with the clone
+# it came from, and emit one merged JSON array.
+#
+# THE POINT OF THIS FUNCTION IS THE ERROR PATH, not the merge. `priest_die` inside
+# `priest_enumerate_runs` runs in whatever subshell the caller put it in, so a
+# caller that reads it as a PIPELINE ELEMENT — `priest_enumerate_runs "$t" | jq …`
+# — loses the status twice over: once to the pipe, once to the outer `done | jq -s`.
+# The result was `[]`, and `[]` is indistinguishable from a clone that genuinely
+# holds no runs. Measured before this existed: an unlocatable plugin and an empty
+# clone printed the SAME `no runs found.` at exit 0.
+#
+# So the enumeration is a command-substitution ASSIGNMENT here, whose status the
+# shell does propagate, and the die names the target rather than only the plugin —
+# with several targets, which one failed is half the diagnosis.
+#
+# Seven callers already spell this guard out inline (priest-estimator, priest-report,
+# priest-send twice, priest-rework, priest-void-floor); this is that same pattern for
+# the callers that take more than one target, so it cannot be adopted in one and
+# missed in the other again.
+#
+# The failure is ALL-OR-NOTHING across targets, deliberately: a reading that cannot
+# be trusted must not be presented as a partial one. That is a behaviour change for a
+# legitimate multi-target caller, and it is the intended direction.
+priest_enumerate_runs_targets() {
+  local t one parts=()
+  for t in ${@+"$@"}; do
+    # RETURN, never priest_die. The caller reads this function through a command
+    # substitution, so a die here would run in that subshell and kill it rather
+    # than the script — which is the very defect this function exists to close.
+    # It would also file a SECOND error row on top of the one the inner die just
+    # recorded. So: name the target, hand the status back, and let the caller stop.
+    if ! one="$(priest_enumerate_runs "$t")"; then
+      printf 'priest: cannot enumerate runs in %s — refusing to report an unreadable clone as '\''no runs'\''\n' "$t" >&2
+      return 1
+    fi
+    # jq's own stderr stays suppressed, exactly as it was in the inline loops this
+    # replaced — a raw `jq: parse error: Invalid numeric literal at line 1, column
+    # 4` is noise the reader cannot act on. What changed is the STATUS, not the
+    # redirect: a target whose run list cannot be parsed used to contribute nothing
+    # and let the whole enumeration succeed, which is the same "unreadable read as
+    # empty" this function exists to stop, arriving one stage later.
+    if ! one="$(printf '%s' "$one" | jq -c --arg repo "$t" '[ .[] | . + {priest_repo: $repo} ]' 2>/dev/null)"; then
+      printf 'priest: cannot read the run list for %s — the enumerator returned something jq could not parse\n' "$t" >&2
+      return 1
+    fi
+    parts+=( "$one" )
+  done
+  printf '%s\n' ${parts[@]+"${parts[@]}"} | jq -s -c 'add // []'
+}
+
 # Seconds since a run's STATE.json was last WRITTEN, or -1 if that cannot be read.
 #
 # This is the only truthful "is the run moving right now" signal, and it is
