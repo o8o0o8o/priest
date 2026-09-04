@@ -420,9 +420,22 @@ never look identical to no dispatch at all.
 - **`attach: YES` with no run** → the dispatch never reached handover. Re-enter
   **Phase 0c/1** with the task **verbatim from the record**, and keep the stage
   artifacts already listed rather than re-running those stages.
+- **`attach: YES` with children** → a split, part-way through. The reading names
+  which child is next **in the order the human chose at the gate**, and that
+  order is the answer to act on: it is re-read, never re-derived, because a
+  resume that recomputed it would replace the human choice with the default they
+  chose instead of. A **paused** child outranks an unstarted one — there is work
+  in flight — and an unstarted child is entered at its own Phase 1, carrying the
+  `acceptance[]` the split gate approved. A child whose worktree was pruned is
+  named beside the verdict and does not block the others.
 - **`attach: no`** → the reason is printed. A dispatch at `done`, a pruned
   worktree, or a run that is not paused each needs a different response and none
-  of them is "start over quietly".
+  of them is "start over quietly". *"Every child in the recorded order is
+  finished or mid-turn"* is one of these, and the hedge in it is load-bearing:
+  `expected_next_action: null` means a run is **not paused**, which is finished
+  **or** a turn still in flight, and those two are not distinguishable from state
+  alone. So it is not a licence to declare the split complete — read the children
+  with `priest-progress` first, and go to Phase 3 on what that shows.
 - **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
   identical to no dispatch at all and means something quite different.
 
@@ -446,8 +459,20 @@ Phase 1 has created the branch, and `--stage <name>=<status>[:<path>]` as each
 stage finishes:
 
 ```bash
+# one child of a split — the id is the task id the split gate approved
+priest-dispatch --record <id> --repo <clone> --phase 2 --child t1 --run <branch> --worktree <path>
+
+# a dispatch with no split (ripper passed through) — no --child
 priest-dispatch --record <id> --repo <clone> --phase 2 --run <branch> --worktree <path>
 ```
+
+**`--child` is not optional on a split, and leaving it off is how the record used
+to lose a child.** The record holds one pointer per child, keyed by task id; a
+bare `--run` writes the single top-level pointer, so recording child 2 without
+`--child` overwrote child 1 and the first was gone, silently, at exit 0. A
+dispatch is **single-run xor multi-child** and `priest-dispatch` now refuses to
+mix them in either direction, so the mistake fails loudly rather than costing a
+run. `tests/dispatch-children.test.sh` holds both refusals.
 
 **A dispatch record is not a decision and not a fifth ledger.** Opening one
 answers nothing in a human's place, so it must never reach a `decisions.jsonl`

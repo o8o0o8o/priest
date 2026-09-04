@@ -80,31 +80,13 @@ fi
 # cannot disagree about what was found. The two used to be separate renders in
 # an earlier draft of this file and that is exactly how a dashboard comes to
 # publish a number the terminal does not show.
-read_one() {
-  local dir="$1" rec
-  rec="$dir/dispatch.json"
-  if [ ! -f "$rec" ] || ! jq -e . "$rec" >/dev/null 2>&1; then
-    # Reported, never skipped. A dispatch directory whose record is gone or
-    # unreadable is the state an attach must not silently miss — it looks
-    # identical to "no dispatch" and means something quite different.
-    jq -n --arg id "$(basename "$dir")" --arg dir "$dir" \
-      '{id: $id, dir: $dir, readable: false, phase: null, run: null,
-        resumable: false, reason: "dispatch record is missing or unreadable",
-        stages: {}, state: null, decisions: null, next: null}'
-    return
-  fi
-
-  local run worktree state rel statejson decisions repo
-  run="$(jq -r '.run // ""' "$rec")"
-  worktree="$(jq -r '.worktree // ""' "$rec")"
-  repo="$(jq -r '.repo // ""' "$rec")"
-
-  # --- the run's own state, through the POINTER the record holds --------------
-  # Never a copy. `.priest/crusher/STATE.json` belongs to the plugin and stays in the
-  # worktree. crusher ships inside priest, but a run invoked as plain /crusher
-  # has no .priest/ store to look in — a second copy of a run's state there
-  # would make the plugin depend on being DISPATCHED, which the invariants name
-  # outright, wearing a cache's clothes.
+# The run state, read through the POINTER the record holds. EXTRACTED so a CHILD
+# of a split is read exactly the way a single run is: a finished child, a paused
+# one and one whose worktree was pruned are the same three states, and two
+# readers that drifted would be two answers to the one question an attach
+# exists to answer.
+read_state() {
+  local worktree="${1:-}" run="${2:-}" state rel statejson
   statejson='null'
   if [ -n "$worktree" ]; then
     if [ ! -d "$worktree" ]; then
@@ -138,6 +120,52 @@ read_one() {
       fi
     fi
   fi
+  printf %s "$statejson"
+}
+
+read_one() {
+  local dir="$1" rec
+  rec="$dir/dispatch.json"
+  if [ ! -f "$rec" ] || ! jq -e . "$rec" >/dev/null 2>&1; then
+    # Reported, never skipped. A dispatch directory whose record is gone or
+    # unreadable is the state an attach must not silently miss — it looks
+    # identical to "no dispatch" and means something quite different.
+    jq -n --arg id "$(basename "$dir")" --arg dir "$dir" \
+      '{id: $id, dir: $dir, readable: false, phase: null, run: null,
+        resumable: false, reason: "dispatch record is missing or unreadable",
+        stages: {}, state: null, decisions: null, next: null}'
+    return
+  fi
+
+  local run worktree statejson decisions repo childrenjson cid crun cwt
+  run="$(jq -r '.run // ""' "$rec")"
+  worktree="$(jq -r '.worktree // ""' "$rec")"
+  repo="$(jq -r '.repo // ""' "$rec")"
+
+  # --- the run's own state, through the POINTER the record holds --------------
+  # Never a copy. `.priest/crusher/STATE.json` belongs to the plugin and stays in the
+  # worktree. crusher ships inside priest, but a run invoked as plain /crusher
+  # has no .priest/ store to look in — a second copy of a run's state there
+  # would make the plugin depend on being DISPATCHED, which the invariants name
+  # outright, wearing a cache's clothes.
+  statejson="$(read_state "$worktree" "$run")"
+
+  # --- each CHILD of a split, through its own pointer -------------------------
+  # A dispatch is single-run xor multi-child, so exactly one of these two reads
+  # finds anything.
+  childrenjson='{}'
+  if jq -e '((.children // {}) | length) > 0' "$rec" >/dev/null 2>&1; then
+    while IFS=$'\037' read -r cid crun cwt; do
+      [ -n "${cid:-}" ] || continue
+      childrenjson="$(jq -c --arg id "$cid" --arg r "$crun" --arg w "$cwt" \
+        --argjson st "$(read_state "$cwt" "$crun")" \
+        '. + {($id): {run: (if ($r|length)>0 then $r else null end),
+                      worktree: (if ($w|length)>0 then $w else null end),
+                      state: $st}}' <<<"$childrenjson")"
+    done < <(jq -r '(.children // {}) | to_entries[]
+                    | [.key, (.value.run // ""), (.value.worktree // "")] | @tsv' "$rec" \
+             | tr '\t' '\037')
+  fi
 
   # --- what priest already logged for this run --------------------------------
   # Read, never written. It answers the question a fresh session most needs:
@@ -158,12 +186,15 @@ read_one() {
     --slurpfile rec "$rec" \
     --argjson state "$statejson" \
     --argjson decisions "$decisions" \
+    --argjson children "$childrenjson" \
     --arg dir "$dir" \
     '($rec[0]) as $r
      | {id: $r.id, dir: $dir, readable: true,
         task: $r.task, phase: $r.phase, run: $r.run, worktree: $r.worktree,
         repo: $r.repo, opened_at: $r.opened_at, updated_at: $r.updated_at,
         stages: ($r.stages // {}),
+        order: ($r.stages.ripper.order // null),
+        children: $children,
         state: $state,
         decisions: $decisions}
      # RESUMABILITY IS DERIVED, NEVER STORED. A stored flag would be a claim about
@@ -171,6 +202,95 @@ read_one() {
      | . + (
          if .phase == "done" or .phase == "abandoned"
            then {resumable: false, reason: "dispatch is \(.phase)", next: null}
+         # --- a SPLIT, resumed child by child ------------------------------
+         # Derived from the ORDER RECORDED AT THE SPLIT GATE, never from which
+         # child happens to have finished. The graph fixes only what cannot start
+         # before what; everything it leaves free is the answer a human gave, and
+         # re-deriving from completion would replace that answer with the default
+         # they chose instead of.
+         elif ($children | length) > 0
+           then (.order // []) as $ord
+              # PAUSED CHILDREN ARE RANKED BY THE RECORDED ORDER, not by the order
+              # they were recorded in. `$children | to_entries` iterates the map as
+              # it was built, which is whichever child reached `--record --child`
+              # first — so with the gate order t2,t1 and t1 recorded first, this
+              # reported t1 as the one to resume while the human had asked for t2
+              # to lead. That is the same substitution of a default for an answer
+              # the whole feature exists to prevent, and it contradicted the
+              # comment above. A paused child outside the order is still reported,
+              # appended rather than dropped: an id the order does not name is a
+              # child that should not exist, and losing it would hide that.
+              | (($ord | map(select($children[.] != null)))
+                 + (($children | keys) - $ord)) as $ranked
+              | ($ranked
+                 | map(select($children[.].state != null and $children[.].state.present
+                              and $children[.].state.expected_next_action != null))) as $paused
+              # ONE definition of "state could not be read", used by both the
+              # count and the reported list. These were two predicates before, and
+              # the narrower one excluded a child recorded with --run and no
+              # --worktree (state is null rather than not-present) — so the prose
+              # named a child that unreadable_children did not, which is the same
+              # two-fields-disagree defect this branch exists to prevent, one
+              # trigger narrower.
+              | ($ranked
+                 | map(select($children[.].run != null
+                              and (($children[.].state == null)
+                                   or ($children[.].state.present | not))))) as $unreadable
+              | (if ($ord | length) == 0
+                   # Children with no order is a record whose split gate was never
+                   # recorded. Reported as exactly that: an attach never states a
+                   # next step it cannot derive, and there is no order to derive
+                   # one from.
+                   then {resumable: false,
+                         reason: "\($children | length) child run(s) recorded but no order from the split gate — nothing says which is next",
+                         next: "recover the order: priest-decompose --order <decomposition>"}
+                 elif ($paused | length) > 0
+                   then {resumable: true,
+                         reason: "child \($paused[0]) is paused at \($children[$paused[0]].state.expected_next_action)",
+                         next: "re-enter Phase 2 for child \($paused[0]). Locate it with: priest-sustain \($children[$paused[0]].run)"}
+                 else ($ord | map(select((($children[.] // null) == null)
+                                         or ($children[.].run == null)))) as $unstarted
+                   # AN UNREADABLE CHILD IS NOT A FINISHED CHILD. The finished
+                   # count used to be arithmetic — the order length minus the
+                   # unstarted — which swept every child whose state could not be
+                   # read into "done" and reported it in the one field a human
+                   # acts on, while `unreadable_children` said the opposite two
+                   # lines away. A count that cannot be checked must not be
+                   # presented as one that was: this is the same rule as refusing
+                   # to report an unreadable clone as an empty one, applied to a
+                   # child instead of a store.
+                   | ($ord | map(select(. as $k | $unreadable | index($k) != null))) as $unverified
+                   # `expected_next_action: null` is NOT the same claim as
+                   # finished, and the single-run branch below refuses to guess
+                   # the two apart in as many words: "finished, or a turn is
+                   # still in flight. Those two are not distinguishable from
+                   # state alone." A count here may not claim more about the same
+                   # field than the reader beside it does, so the wording says
+                   # both.
+                   | ($ord | map(select(($children[.] // null) != null
+                                        and $children[.].run != null
+                                        and $children[.].state != null
+                                        and $children[.].state.present
+                                        and $children[.].state.expected_next_action == null))) as $settled
+                   | (if ($unverified | length) > 0
+                        then " — \($unverified | length) whose state could not be read (\($unverified | join(", "))), so whether they finished is unknown"
+                      else "" end) as $caveat
+                   | (if ($unstarted | length) > 0
+                        then {resumable: true,
+                              reason: "\($settled | length) of \($ord | length) children finished or mid-turn\($caveat); \($unstarted[0]) is next in the recorded order",
+                              next: "hand over child \($unstarted[0]) — its Phase 1, with the acceptance[] the split gate approved"}
+                      elif ($unverified | length) > 0
+                        then {resumable: false,
+                              reason: "\($settled | length) of \($ord | length) children finished or mid-turn, and nothing is left to start\($caveat)",
+                              next: "read those children yourself before calling the split done: priest-progress"}
+                      else {resumable: false,
+                            reason: "every child in the recorded order is finished or mid-turn — none is paused and none is unstarted",
+                            next: null} end) end)
+              # One pruned worktree is a fact about that child, not about the
+              # dispatch, so it is reported beside the verdict rather than
+              # blocking the other children.
+              | . + (if ($unreadable | length) > 0
+                       then {unreadable_children: $unreadable} else {} end)
          elif .run == null
            # No branch exists, so the dispatch never reached handover. It resumes
            # at a STAGE, and the artifacts already beside it are what it keeps.
@@ -204,7 +324,14 @@ collect() {
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     out+=("$(read_one "$d")")
-  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d | sort -r)
+  # NEWEST FIRST, keyed on the id trailing UTC timestamp rather than the whole
+  # string. An id is <slug>-<YYYYMMDDTHHMMSSZ> and the slug leads, so a plain
+  # `sort -r` ordered these ALPHABETICALLY BY SLUG while every caller reads the
+  # first entry as the most recent. The key is prefixed and stripped rather than
+  # delimited, because a slug carries hyphens of its own.
+  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d \
+             | sed -E "s|^(.*/([^/]*-([0-9]{8}T[0-9]{6}Z)))$|\3\t\1|" \
+             | sort -r | cut -f2-)
   if [ "${#out[@]}" -eq 0 ]; then printf '[]'; return; fi
   printf '%s\n' "${out[@]}" | jq -s -c .
 }
@@ -249,8 +376,17 @@ printf '%s' "$ALL" | jq -r '.[] |
       elif .run != null then
         "  logged    : no decision rows for this run — priest stood at no gate, or stood at one and did not record it"
       else empty end),
+     (if ((.children // {}) | length) > 0 then
+        "  children  :",
+        ((.children | to_entries[] | "              \(.key) \(.value.run // "(no branch)") \(if .value.state != null and .value.state.present then "phase \(.value.state.phase // "?"), ena \(.value.state.expected_next_action // "null")" else "state unreadable" end)"))
+      else empty end),
      (if (.stages | length) > 0 then
-        "  stages    :", ((.stages | to_entries[] | "              \(.key) \(.value.status) \(.value.artifact // "-")"))
+        "  stages    :", ((.stages | to_entries[] | "              \(.key) \(.value.status) \(.value.artifact // "-")")),
+        # The order the human chose at the split gate. Rendered because THIS is
+        # the view a resuming session is sent to, and an answer it cannot see is
+        # an answer it will reach for the default instead of.
+        ((.stages | to_entries[] | select(.value.order != null)
+          | "              order chosen at the gate: \(.value.order | join(" -> "))"))
       else
         "  stages    : none recorded — no stage ran. All three default to on, so past phase 0c this means they were turned off" end),
      "  attach    : \(if .resumable then "YES" else "no" end) — \(.reason)",
