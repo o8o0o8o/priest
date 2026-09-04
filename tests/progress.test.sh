@@ -756,5 +756,301 @@ else
   bad "decoupling — _TAIL_MAP coverage: n=$map_n, $map_ok"
 fi
 
+# ── elapsed-on-the-tick ──────────────────────────────────────────────────────
+# The tick carried no elapsed figure at all: it lived only in the block form. The
+# wording is `at least`, carried verbatim, because the clock advances only when a
+# turn ends and this command will not stamp it — two phrasings of one hedge is
+# how a hedge gets dropped.
+TICK="$(run --line)"
+tick_elapsed="$(printf '%s' "$TICK" | grep -c 'at least [0-9]\{1,\}m elapsed' || true)"
+if [ "$tick_elapsed" -ge 1 ] && has "$TICK" 'at least '; then
+  ok "elapsed-on-the-tick — $tick_elapsed rows carry a lower-bound elapsed figure"
+else
+  bad "elapsed-on-the-tick — no row carries 'at least Nm elapsed'"
+fi
+
+# ── elapsed-outlives-the-bar ─────────────────────────────────────────────────
+# THE case, and the one a first draft got wrong. Four of the six reasons a bar is
+# withheld also null the elapsed span — but `no-estimate` does not, and a run with
+# no estimate is exactly the run where "at least 40m elapsed" is the only figure
+# there is. Keying the cell on `.bar.state` would have hidden it, so it is keyed on
+# the elapsed figure itself.
+mk "feat/noestimate" '{
+  "branch":"feat/noestimate","phase":"review","title":"no estimate recorded","approved":true,
+  "expected_next_action":"auto-continue","base":"nnn",
+  "effort":{"tier":"standard"},
+  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]},
+           "loop_budget":{"acked_through":0},"merge":{"required":false}}}'
+clock "feat/noestimate" "{\"created_at\":\"$(iso $((NOW - 2400)))\",\"updated_at\":\"$(iso "$NOW")\",\"base\":\"nnn\",\"sealed\":false}"
+ne_json="$(run --json | jq -r '.[] | select(.branch=="feat/noestimate") | "\(.bar.withheld_reason)|\(.elapsed_min)"')"
+ne_line="$(run --line | grep 'feat/noestimate' || true)"
+if [ "$ne_json" = "no-estimate|40" ] && has "$ne_line" 'bar withheld' \
+   && has "$ne_line" 'at least 40m elapsed'; then
+  ok "elapsed-outlives-the-bar — bar withheld for no-estimate, elapsed still read"
+else
+  bad "elapsed-outlives-the-bar — json='$ne_json' line='$ne_line'"
+fi
+
+# ── block-elapsed-wording-unchanged ──────────────────────────────────────────
+# The tick borrowed this sentence; it must not have moved it.
+BLK="$(run)"
+if has "$BLK" 'at least .*m elapsed of a .*m estimate'; then
+  ok "block-elapsed-wording-unchanged"
+else
+  bad "block-elapsed-wording-unchanged — the block renderer's elapsed sentence is gone or reworded"
+fi
+
+# ── the token slot ───────────────────────────────────────────────────────────
+# A REAL COPY OF THE COMMAND, with the reader replaced by a stub that logs every
+# call. The count is the assertion and the wording is not: a row that says
+# "withheld" would read identically whether the reader was called or not, and a
+# check that passes without checking is the defect this whole change is guarding
+# against.
+FAKE="$TMP/fake"
+mkdir -p "$FAKE"
+cp -R "$REPO/bin" "$FAKE/bin"; cp -R "$REPO/lib" "$FAKE/lib"
+ln -s "$REPO/plugins" "$FAKE/plugins"
+CALLS="$TMP/tokens-calls.log"
+STUBOUT="$TMP/tokens-stub-out.json"
+cat > "$FAKE/bin/priest-tokens" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$PRIEST_TEST_CALLS"
+cat "$PRIEST_TEST_STUBOUT"
+STUB
+chmod +x "$FAKE/bin/priest-tokens"
+export PRIEST_TEST_CALLS="$CALLS" PRIEST_TEST_STUBOUT="$STUBOUT"
+frun() { "$FAKE/bin/priest-progress" --repo "$CLONE" "$@" 2>/dev/null; }
+# `grep -c ''` exits 1 on an empty file, so an `|| printf 0` fallback appends a
+# SECOND value to a line that already read 0 — which failed the zero case, the one
+# assertion here that must be exact.
+calls() { grep -c '' "$CALLS" 2>/dev/null || true; }
+
+# The fake copy must render the same board the real one does, or every count
+# below is measured against something else.
+printf '{"rows":[]}' > "$STUBOUT"
+: > "$CALLS"
+if [ "$(frun --line | grep -c 'feat/noestimate')" = "1" ]; then
+  ok "token-slot — the copied command renders the same board"
+else
+  bad "token-slot — the copied command does not render the fixture clone; every count below is void"
+fi
+
+# AC5, the half that matters: NOT ONE invocation without the flag.
+: > "$CALLS"
+DEF="$(frun --line)"
+n_default="$(calls)"
+if [ "$n_default" = "0" ] && has "$DEF" 'tokens not read — pass --tokens'; then
+  ok "token-slot — 0 reader invocations by default, and the row names the flag"
+else
+  bad "token-slot — default run invoked the reader $n_default times (want 0)"
+fi
+
+# AC5, the other half: with the flag it is actually called, once per run rather
+# than once per board — a single call could not have read twenty runs.
+: > "$CALLS"
+n_runs="$(frun --json | jq 'length')"
+: > "$CALLS"
+frun --line --tokens >/dev/null
+n_flag="$(calls)"
+if [ "$n_flag" = "$n_runs" ] && [ "$n_flag" -ge 2 ]; then
+  ok "token-slot — --tokens invokes the reader once per run ($n_flag calls, $n_runs runs)"
+else
+  bad "token-slot — --tokens made $n_flag calls for $n_runs runs"
+fi
+
+# The stub proves it can discriminate: a figure it returns must actually appear,
+# or the two withheld assertions below would pass against a renderer that ignores
+# the reader entirely.
+printf '{"rows":[{"state":"shown","figure":31337,"withheld_reason":null}]}' > "$STUBOUT"
+SHOWN="$(frun --line --tokens)"
+if has "$SHOWN" '31337 output tokens'; then
+  ok "token-slot — a figure from the reader reaches the row"
+else
+  bad "token-slot — the reader returned 31337 and the row does not show it"
+fi
+
+# AC2: unreadable is WITHHELD, never 0. And the reason is FORWARDED, not
+# re-mapped — the reader owns that vocabulary, and a second copy of it here is
+# the copy that would go stale.
+printf '{"rows":[{"state":"withheld","figure":null,"withheld_reason":"the run recorded no history, so there is no window start to measure from"}]}' > "$STUBOUT"
+WH="$(frun --tokens)"
+WHL="$(frun --line --tokens)"
+zero_tok=0
+printf '%s' "$WHL" | grep -qE 'tokens( withheld)? 0( |$)' && zero_tok=1
+if has "$WH" 'no window start to measure from' && has "$WHL" 'tokens withheld' \
+   && [ "$zero_tok" -eq 0 ]; then
+  ok "token-slot — withheld forwards the reader's own reason, and never prints 0"
+else
+  bad "token-slot — withheld handling: block-has-reason/line-withheld/printed-0=$zero_tok"
+fi
+
+# A reader that dies takes its own row's figure down and nothing else. One
+# unmeasurable run must not take the board with it.
+cat > "$FAKE/bin/priest-tokens" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$PRIEST_TEST_CALLS"
+echo "priest: no such run in the target clone(s)" >&2
+exit 1
+STUB
+chmod +x "$FAKE/bin/priest-tokens"
+DIE="$(frun --line --tokens)"
+if [ "$(printf '%s' "$DIE" | grep -c 'feat/')" = "$n_runs" ] && has "$DIE" 'tokens'; then
+  ok "token-slot — a reader exiting 1 leaves the board intact"
+else
+  bad "token-slot — a failing reader lost rows: got $(printf '%s' "$DIE" | grep -c 'feat/') of $n_runs"
+fi
+
+# ASKED AND NOT OBTAINABLE is a different fact from NOBODY ASKED, and the first
+# draft printed the second for both — telling a user who had just passed --tokens
+# to pass --tokens. Two distinct reasons, so the two cases cannot re-merge:
+# a reader that cannot be run at all is the reachable case, because this command
+# and the reader are separate files and an install can carry one without the other.
+rm -f "$FAKE/bin/priest-tokens"
+GONE="$(frun --line --tokens)"
+GONE_BLK="$(frun --tokens)"
+if has "$GONE" 'the reader could not be run' && has "$GONE_BLK" 'the reader could not be run' \
+   && ! has "$GONE" 'pass --tokens' \
+   && [ "$(printf '%s' "$GONE" | grep -c 'feat/')" = "$n_runs" ]; then
+  ok "token-slot — an absent reader says so, and never says 'pass --tokens'"
+else
+  bad "token-slot — an absent reader under --tokens reported the wrong reason"
+fi
+
+# The discrimination is the module's, and it is asked for by name. `false` is the
+# sentinel for asked-and-unobtainable; `//` treats false as empty and mapped it
+# back onto the not-read branch, which is how the defect above survived its first
+# fix. Both directions pinned.
+sent_false="$(jq -rn -L "$REPO/lib" 'include "progress";
+  { state: {}, tokens: false } | progress_tokens.withheld_reason')"
+sent_absent="$(jq -rn -L "$REPO/lib" 'include "progress";
+  { state: {} } | progress_tokens.withheld_reason')"
+own_n="$(jq -rn -L "$REPO/lib" 'include "progress"; progress_tokens_own_reasons | length')"
+if [ "$sent_false" = "$(jq -rn -L "$REPO/lib" 'include "progress"; progress_tokens_unreadable')" ] \
+   && [ "$sent_absent" = "$(jq -rn -L "$REPO/lib" 'include "progress"; progress_tokens_not_read')" ] \
+   && [ "$own_n" = "2" ]; then
+  ok "token-slot — false and absent map to different reasons, both declared"
+else
+  bad "token-slot — sentinel mapping: false='$sent_false' absent='$sent_absent' own=$own_n"
+fi
+
+# The tick is bounded on purpose. A forwarded reason runs to ~150 characters, and
+# a row somebody watches under `watch` must not have its status pushed off the
+# screen — which is the noise this change exists to reduce. Full text in block
+# mode, exactly where the bar puts its own reason.
+if ! has "$WHL" 'no window start to measure from'; then
+  ok "token-slot — the tick does not carry the long forwarded reason"
+else
+  bad "token-slot — the tick printed the full forwarded reason"
+fi
+
+# ── token-reason-not-duplicated ──────────────────────────────────────────────
+# The one string this change authors is the not-read case. Every other reason
+# belongs to lib/tokens.jq, and neither bin/priest-progress nor lib/progress.jq
+# may spell one — a third copy of one vocabulary in a second file.
+dup=0
+while IFS= read -r r; do
+  [ -n "$r" ] || continue
+  grep -Fq -- "$r" "$REPO/bin/priest-progress" && dup=$((dup+1))
+  grep -Fq -- "$r" "$REPO/lib/progress.jq"     && dup=$((dup+1))
+done <<< "$(jq -rn -L "$REPO/lib" 'include "tokens";
+  [tokens_why_no_history, tokens_why_unreadable, tokens_why_no_figure,
+   tokens_why_hook_gone, tokens_why_bad_json, tokens_why_finished] | .[]')"
+if [ "$dup" -eq 0 ]; then
+  ok "token-reason-not-duplicated — no reader reason is spelled in the progress files"
+else
+  bad "token-reason-not-duplicated — $dup of the reader's reasons are copied into the progress files"
+fi
+
+# ── tokens-in-json ───────────────────────────────────────────────────────────
+# The slot is on the row, in the bar's own three-field shape, so a machine reader
+# can tell a figure from its absence without parsing the rendered line.
+shape="$(run --json | jq -r '.[0] | [(.tokens|type), (.tokens.state), (.tokens.figure|type), (.tokens.withheld_reason|type)] | join(",")')"
+if [ "$shape" = "object,withheld,null,string" ]; then
+  ok "tokens-in-json — the slot carries state/figure/withheld_reason"
+else
+  bad "tokens-in-json — shape is '$shape'"
+fi
+
+# ── the blocker Gate B found: a span that is not this run's ──────────────────
+# `at least Nm elapsed` is a LOWER BOUND CLAIM, and two of the six withheld-bar
+# reasons leave a non-null span that bounds nothing: a sidecar left by an earlier
+# run in the same branch folder measures a different run, and a backwards span
+# measures nothing at all. The first draft keyed the cell on `elapsed_min != null`
+# and printed 500 minutes for a run two minutes old. Both directions are pinned
+# here, because the fix before this one over-corrected in the other direction —
+# keyed on the bar, `no-estimate` lost the only figure it had.
+mk "feat/foreignclock" '{
+  "branch":"feat/foreignclock","phase":"review","title":"someone elses clock","approved":true,
+  "expected_next_action":"auto-continue","base":"MINE",
+  "effort":{"tier":"light"},"estimate":{"duration_min":30},
+  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]},"loop_budget":{"acked_through":0},"merge":{"required":false}}}'
+clock "feat/foreignclock" "{\"created_at\":\"$(iso $((NOW - 30000)))\",\"updated_at\":\"$(iso "$NOW")\",\"base\":\"THEIRS\",\"sealed\":false}"
+
+mk "feat/negspan" '{
+  "branch":"feat/negspan","phase":"review","title":"backwards clock","approved":true,
+  "expected_next_action":"auto-continue","base":"nsp",
+  "effort":{"tier":"light"},"estimate":{"duration_min":30},
+  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]},"loop_budget":{"acked_through":0},"merge":{"required":false}}}'
+clock "feat/negspan" "{\"created_at\":\"$(iso "$NOW")\",\"updated_at\":\"$(iso $((NOW - 1800)))\",\"base\":\"nsp\",\"sealed\":false}"
+
+fc_line="$(run --line | grep 'feat/foreignclock' || true)"
+ns_line="$(run --line | grep 'feat/negspan' || true)"
+bounds="$(run --json | jq -r '[ .[] | select(.branch=="feat/foreignclock" or .branch=="feat/negspan")
+                                | "\(.branch)=\(.elapsed_is_lower_bound)" ] | sort | join(" ")')"
+neg=0
+printf '%s' "$ns_line" | grep -q 'at least -' && neg=1
+if has "$fc_line" 'elapsed not measurable' && has "$ns_line" 'elapsed not measurable' \
+   && [ "$neg" -eq 0 ] && ! has "$fc_line" 'at least ' \
+   && [ "$bounds" = "feat/foreignclock=false feat/negspan=false" ]; then
+  ok "elapsed-is-a-real-bound — a foreign clock and a backwards span print no figure"
+else
+  bad "elapsed-is-a-real-bound — foreign='$fc_line' neg='$ns_line' bounds='$bounds'"
+fi
+
+# The predicate must still be TRUE for the two reasons that only make the figure
+# stale, since "at least" is exactly the hedge staleness needs. Otherwise the fix
+# above would have silently thrown away the case the earlier one existed for.
+still="$(run --json | jq -r '[ .[] | select(.branch=="feat/noestimate" or .branch=="feat/late")
+                               | "\(.branch)=\(.elapsed_is_lower_bound)" ] | sort | join(" ")')"
+if [ "$still" = "feat/late=true feat/noestimate=true" ]; then
+  ok "elapsed-is-a-real-bound — a stale or estimate-less run keeps its lower bound"
+else
+  bad "elapsed-is-a-real-bound — over-corrected: $still"
+fi
+
+# ── a wrong-shaped reading is not "nobody asked" ─────────────────────────────
+# The reader always builds rows as objects today, so this is robustness rather
+# than a live lie — but the two facts reached one string by a second route, and
+# the whole point of two reasons is that they cannot re-merge.
+shape_reason="$(jq -rn -L "$REPO/lib" 'include "progress";
+  { state: {}, tokens: "oops" } | progress_tokens.withheld_reason')"
+if [ "$shape_reason" = "$(jq -rn -L "$REPO/lib" 'include "progress"; progress_tokens_unreadable')" ]; then
+  ok "token-slot — a valid-but-wrong-shaped reading reads as unobtainable, not unasked"
+else
+  bad "token-slot — wrong-shaped reading said: $shape_reason"
+fi
+
+# ── no apostrophe inside a single-quoted jq program ──────────────────────────
+# A COMMENT with an apostrophe in it closes the shell string early. `bash -n`
+# passes, the renderer silently emits nothing, and the failure looks like a jq
+# bug. It happened three times while this change was written, so it is a check
+# rather than a memory: every renderer must produce a non-empty line for every
+# readable row, in both modes.
+# One line per row, unreadable rows included — that is the tick contract, and it
+# is the count a half-parsed program cannot satisfy.
+rows_n="$(run --json | jq 'length')"
+readable_n="$(run --json | jq '[.[] | select(.readable != false)] | length')"
+tick_n="$(run --line | grep -c '[^[:space:]]' || true)"
+# NON-EMPTY CELLS, not label lines. `printf '  tokens   %s\n' "$(jq …)"` prints the
+# label whatever the substitution returns, so counting labels cannot go red for the
+# empty-substitution class this group exists to catch — Gate B proved that by
+# breaking the block program and watching this term stay at 9.
+blk_n="$(run | grep -cE '^  tokens   [^[:space:]]' || true)"
+if [ "$rows_n" -gt 0 ] && [ "$tick_n" = "$rows_n" ] && [ "$blk_n" = "$readable_n" ]; then
+  ok "renderers-emit — $rows_n rows, $tick_n tick lines, $blk_n block token lines"
+else
+  bad "renderers-emit — rows=$rows_n readable=$readable_n tick=$tick_n block=$blk_n (a renderer went silent)"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
