@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# priest-tokens — how many tokens a run has spent so far, scoped to that run.
+#
+# THE DEFECT THIS CLOSES. The measurement already existed and was already
+# correct; nothing called it in a way that meant anything. The plugin's usage
+# hook, invoked bare, sums EVERY session transcript on the machine — measured at
+# 9,444,767,871 tokens over 461 transcripts on the development machine. That is
+# not a useless number, it is a harmful one: it is the same shape and units as a
+# run reading, so it looks like an answer. Given the run's own earliest recorded
+# timestamp as a window start, the same hook returns a figure worth printing.
+#
+# WHAT THE FIGURE IS, AND WHY THAT WAS NOT OURS TO CHOOSE. `tokens_breakdown.output`,
+# answered by a human at a decomposition gate. `tokens_total` is dominated by
+# cache reads (220.8M of 224.9M on one heavy run) so it tracks context size, not
+# work; `tokens_by_phase` only exists after the final phase, so it is blank for
+# exactly the period somebody watching a live run cares about. `output` is also
+# the only figure the Phase-1 estimate has a counterpart for.
+#
+# WHAT IT IS NOT, both stated because both are easy to assume:
+#
+#   NOT this run's tokens. `--since` is a WALL-CLOCK window. Anything else the
+#   session did inside it is counted, and on a dispatched child that measurably
+#   included two upstream stages. The reading is "tokens in this run's window",
+#   and the renderer says so rather than rounding it up to a cleaner claim.
+#
+#   NOT a quality measure. USE-CASES.md §2.1 disqualifies token counts as one and
+#   COST.md forbids judging work by cost. Nothing here ranks a run.
+#
+# ONE ROW PER RUN, because "the live run" is not a well-defined subject. Twenty
+# runs coexisted on the development clone at the time this was written, which is
+# the ordinary state of a clone whose dispatch split into children. A command
+# that silently picked one of twenty would be the defect, so this reports them
+# all and `--run` narrows to one.
+#
+# NO NUMBER IS INVENTED. When a figure cannot be read the row is WITHHELD with a
+# named reason — the same shape `priest-progress` already uses for an
+# unbelievable bar — and never `0`. Zero is a measurement; this is its absence.
+#
+# READ-ONLY, and strictly: it writes no run state, no clock, no decision row and
+# no log. Checking a run's cost must not alter the run.
+#
+# Usage:
+#   priest-tokens                    every LIVE run in this clone, one row each
+#   priest-tokens --run <branch>     just that run, finished or not
+#   priest-tokens --all              read finished runs too — SLOW, see below
+#   priest-tokens --repo <clone>     look in another clone; repeatable
+#   priest-tokens --json             machine-readable, same content
+#
+# WHAT IT COSTS, because the first draft did not say and that was the defect a
+# final review caught rather than any of eight code-review rounds: the hook
+# rescans every session transcript on the machine per invocation, so the cost is
+# O(runs read x all transcripts). Measured on a clone with 22 runs and 461
+# transcripts: 49s reading them all, 3s for one, against 2s for priest-progress.
+# So finished runs are NOT read by default — their windows are closed and their
+# figures final, so re-deriving them buys nothing — and `--all` is the opt-in for
+# the expensive form.
+#
+# Exit: 0 when it could read the store, whether or not any figure was available —
+# a withheld row is an answer. 1 only if --run names nothing, or a target is
+# unreadable.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+for _a in "$@"; do
+  case "$_a" in
+    # ANCHORED TO THE COMMENT BLOCK, not to a line number. `sed -n '2,50p'` was
+    # here and it rotted the moment this header grew: the cost note pushed the
+    # `Exit:` clause past line 50 and help silently truncated mid-sentence. This
+    # prints the contiguous comment block after the shebang and stops at the
+    # first line that is not a comment, so the header can grow freely.
+    # tests/attach.test.sh records the same defect for a sibling command, where
+    # the window was anchored to the `Exit:` line for exactly this reason.
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
+  esac
+done
+
+# ABOVE `priest_require`, and that is the last piece of the claim above. The
+# scan renders help with `sed` alone, so it needs no jq — but `priest_require jq`
+# exits 1 when jq is missing, and it used to run first, which made the guarantee
+# false for exactly the user it was written for: someone whose environment is
+# already broken. Reproduced with a PATH holding only bash, sed, cat and printf:
+# help exited 1 before this move.
+#
+# This DIVERGES from the sibling commands, which all call priest_require before
+# matching -h. That is deliberate and narrow: making four other files better is
+# not this change's business, so it is recorded as a follow-up instead.
+priest_require jq
+
+# HELP IS ANSWERED BEFORE ANYTHING IS RESOLVED, IN ANY ARGUMENT POSITION, and
+# from ONE call site. `--help` must never depend on a module, a plugin root or a
+# jq call: it is the path a user reaches when something is already broken, and
+# tests/install.test.sh asserts it is a success path for every command.
+#
+# Two drafts got this wrong in different ways, both worth recording. The first
+# left help inside the argument loop, below the unconditional module resolution,
+# so a missing lib/tokens.jq made `--help` die. The second answered it early but
+# matched only `$1`, so `--repo X --help` still fell through to the old loop
+# branch and still died — the comment claimed a guarantee the code gave only in
+# first position. Reproduced with the module moved away: leading exited 0,
+# trailing exited 1. It also left the same `sed` range in two places, which is a
+# drift point rather than a duplicate: a header edit would have had to be made
+# twice. Scanning every argument, from one site, is what actually holds the claim.
+# lib/tokens.jq owns every plugin-shaped fact this command needs: the hook's
+# filename, the directory it lives in, its flag, and the field paths in its
+# output. Nothing in THIS file knows any of them — that is what
+# tests/plugin-knowledge.test.sh holds, and it is why the reader can be tested
+# against a stub module rather than against an installed plugin.
+# Arity-0 names ONLY, plus tokens_evaluable. priest_jq_module verifies a module
+# by referencing each name at top level, and jq can only resolve a bare name to
+# an arity-0 def — so listing `tokens_read` (which takes an argument) makes the
+# probe fail against a module that defines it perfectly well. `tokens_evaluable`
+# is how the argument-taking defs still get checked: it calls them, so resolving
+# it resolves their bodies.
+ADAPTER_DEFS=(tokens_hook_dir tokens_hook_name tokens_since_flag tokens_figure_path
+              tokens_window_start tokens_window_end tokens_until_flag tokens_evaluable
+              tokens_why_no_history tokens_why_unreadable tokens_why_hook_gone
+              tokens_why_no_figure tokens_why_bad_json tokens_why_finished)
+LIBDIR="$(priest_jq_module tokens "${ADAPTER_DEFS[@]}")" || case $? in
+  2) priest_die "lib/tokens.jq is missing — a tokens reading cannot be rendered without it" ;;
+  3) priest_die "lib/tokens.jq does not load, or is missing a definition this command calls" ;;
+esac
+
+# RESOLVED ONCE, UP FRONT, AND FATAL IF IT CANNOT BE. Not a style choice: the
+# enumerator needs the same root, and it resolves it inside a command
+# substitution — where `priest_die` cannot take the parent down. So a pin that
+# does not validate produced an empty enumeration and this command rendered it as
+# "No runs found", which is an UNREADABLE store reported as an EMPTY one. That is
+# the confidently-wrong reading this repo refuses everywhere else (bin/priest-attach
+# says so in as many words about an absent dispatch store), and it is worse here
+# than a withheld row, because a withheld row at least admits it could not
+# measure. Failing loudly is the only honest answer when nothing can be read.
+require_plugin_root() {
+  priest_plugin_root >/dev/null 2>&1 && return 0
+  priest_die "cannot locate the crusher plugin — set PRIEST_PLUGIN_ROOT, or the plugin_root setting, to a checkout that carries its hooks. Refusing to report 'no runs', which is what an unreadable plugin used to look like here."
+}
+
+# READ ONCE, HERE, and fatal if they cannot be read. `priest_jq_module` has just
+# validated that these defs resolve, so re-reading them per run could only fail
+# through a race — and round 3 was right that shipping a withheld reason for a
+# path only a race can reach is unverified logic dressed as a closed gap. Hoisting
+# them deletes the branch instead of testing dead code: if the module cannot be
+# read at startup, that is a fault in priest and the command has no business
+# rendering nineteen withheld rows about it.
+SINCE_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_since_flag')" \
+  || priest_die "lib/tokens.jq loaded but its flag names could not be read"
+UNTIL_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_until_flag')" \
+  || priest_die "lib/tokens.jq loaded but its flag names could not be read"
+
+MODE=rows; WANT_RUN=""; READ_ALL=0; TARGETS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --json) MODE=json ;;
+    --all)  READ_ALL=1 ;;
+    --run)  shift; [ -n "${1:-}" ] || priest_die "--run needs a branch name"; WANT_RUN="$1" ;;
+    --repo) shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
+            [ -d "$1" ] || priest_die "--repo is not a directory: $1"
+            TARGETS+=( "$( cd "$1" && pwd )" ) ;;
+    *)      priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
+require_plugin_root
+
+# The hook path is JOINED here from names the module supplied, and the root comes
+# from priest_plugin_root. Two halves, neither of them spelled in this file.
+hook_path() {
+  local root seg name
+  root="$(priest_plugin_root)" || return 1
+  seg="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_hook_dir')"  || return 1
+  name="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_hook_name')" || return 1
+  printf '%s/%s/%s' "$root" "$seg" "$name"
+}
+
+# One run's reading. Every branch that cannot produce a number produces a NAMED
+# withheld reason instead, and the reason is read out of the module so the
+# wording lives with the vocabulary rather than here.
+why() { jq -L "$LIBDIR" -rn "include \"tokens\"; $1"; }
+withheld() { jq -L "$LIBDIR" -cn --arg w "$1" 'include "tokens"; tokens_withheld($w)'; }
+
+read_one_run() {
+  local state="$1" since raw hook until_at
+  if ! jq -e . "$state" >/dev/null 2>&1; then
+    withheld "$(why tokens_why_unreadable)"; return 0
+  fi
+  since="$(jq -L "$LIBDIR" -r 'include "tokens"; tokens_window_start // "" ' "$state")"
+  if [ -z "$since" ] || [ "$since" = "null" ]; then
+    withheld "$(why tokens_why_no_history)"; return 0
+  fi
+  # A finished run's window is CLOSED at its own last recorded timestamp. Without
+  # this the figure keeps growing after the run ends — measured at 382,897 during
+  # one run and 991,609 an hour after it finished, against 839,087 bounded. A live
+  # run gets no upper bound, because "so far" is the question.
+  until_at="$(jq -L "$LIBDIR" -r 'include "tokens"; tokens_window_end // "" ' "$state")"
+  # A CLOSED WINDOW MEANS A FINAL FIGURE, so it is not re-derived on a listing.
+  # This is the whole of the cost fix: the hook is the expensive part, and the
+  # rows that dominate a real clone are the finished ones. Naming the run, or
+  # passing --all, still reads it.
+  if [ "$READ_ALL" -eq 0 ] && [ -z "$WANT_RUN" ] \
+     && [ -n "$until_at" ] && [ "$until_at" != "null" ]; then
+    withheld "$(why tokens_why_finished)"; return 0
+  fi
+  hook="$(hook_path)" || { withheld "$(why tokens_why_hook_gone)"; return 0; }
+  [ -f "$hook" ]      || { withheld "$(why tokens_why_hook_gone)"; return 0; }
+  # Read-only invocation, and the failure path is a withheld row rather than a
+  # die: one unmeasurable run must not take the other nineteen down with it.
+  # The flags were read once at startup, so there is no substitution here to mask
+  # a failure — which is what the SC2155 trap in the first draft of this block
+  # did (`local a=( "$(false)" )` reports local's own exit 0 and leaves a[0]="").
+  local args=( "$SINCE_FLAG" "$since" )
+  if [ -n "$until_at" ] && [ "$until_at" != "null" ]; then
+    args+=( "$UNTIL_FLAG" "$until_at" )
+  fi
+  raw="$(bash "$hook" "${args[@]}" 2>/dev/null)" \
+    || { withheld "$(why tokens_why_hook_gone)"; return 0; }
+  # tokens_read decides whether what came back is a figure — including the
+  # exited-0-but-not-JSON case, which is why the raw text is passed as a string
+  # and parsed inside jq rather than validated here.
+  jq -L "$LIBDIR" -cn --arg raw "$raw" --arg until "$until_at" \
+    'include "tokens"; tokens_read(($raw | fromjson? // null);
+                                   (if ($until | length) > 0 then $until else null end))'
+}
+
+ROWS='[]'
+for repo in "${TARGETS[@]}"; do
+  while IFS=$'\037' read -r branch worktree; do
+    [ -n "${branch:-}" ] || continue
+    [ -z "$WANT_RUN" ] || [ "$branch" = "$WANT_RUN" ] || continue
+    state="$(priest_state_path "$worktree" "$branch")"
+    if [ -f "$state" ]; then reading="$(read_one_run "$state")"
+    else reading="$(withheld "$(why tokens_why_unreadable)")"; fi
+    ROWS="$(jq -c --arg r "$repo" --arg b "$branch" --argjson x "$reading" \
+      '. + [{repo: $r, run: $b} + $x]' <<<"$ROWS")"
+  done < <(priest_enumerate_runs "$repo" \
+             | jq -r '.[]? | [(.branch // .run // ""), (.worktree // .dir // "")] | @tsv' \
+             | tr '\t' '\037')
+done
+
+if [ -n "$WANT_RUN" ] && [ "$(jq 'length' <<<"$ROWS")" = "0" ]; then
+  priest_die "no such run in the target clone(s): $WANT_RUN"
+fi
+
+if [ "$MODE" = json ]; then
+  jq -n --argjson r "$ROWS" '{rows: $r}'
+  exit 0
+fi
+
+if [ "$(jq 'length' <<<"$ROWS")" = "0" ]; then
+  printf 'No runs found in: %s\n' "${TARGETS[*]}"
+  exit 0
+fi
+
+jq -r '.[] |
+  if .state == "shown" then
+    "  \(.run)  \(.figure) output tokens  ·  rule \(.counting_rule // "?")  ·  window \(.since // "?") -> \(.until // "now, still open")\(if .messages then "  ·  \(.messages) messages" else "" end)"
+  else
+    "  \(.run)  withheld — \(.withheld_reason)"
+  end' <<<"$ROWS"
+# Said every time rather than once in the help, because the number's units invite
+# exactly the two readings it does not support.
+printf '\nFinished runs are not re-read: their figures are final. --run <branch> or\n'
+printf -- '--all reads them, at ~2-3s per run because the hook rescans every\n'
+printf 'transcript on the machine.\n'
+printf '\nTokens in each run'"'"'s WINDOW, not each run'"'"'s own tokens: the window is\n'
+printf 'wall-clock, so anything else the session did inside it is counted. Not a\n'
+printf 'quality measure — see USE-CASES.md 2.1 and COST.md.\n'
+exit 0
