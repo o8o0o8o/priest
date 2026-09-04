@@ -75,7 +75,10 @@ check "a fresh dispatch has updated_at null, not opened_at repeated into it" \
   "$(jq -r '.updated_at // "null"' "$REC")" "null"
 
 # The id carries a UTC stamp so two dispatches of the same task cannot collide,
-# and so a reverse sort of the directory is chronological.
+# and so the listings have something chronological to sort ON. They do NOT sort
+# on the whole id: the slug leads, so a plain reverse sort was alphabetical by
+# slug while every caller reads the first entry as the most recent. The listing
+# order is asserted separately below.
 case "$ID" in
   *-????????T??????Z) ok "the id ends in a UTC compact timestamp" ;;
   *) bad "the id has no timestamp: $ID" ;;
@@ -373,6 +376,46 @@ for st in $SCH_STAGES; do
     *) bad "the schema declares stage '$st' and the command refuses it" ;;
   esac
 done
+
+# --- the recorded order is RENDERED, not merely stored (t13) ---------------
+# The protocol sends a resuming session to `priest-attach`, not to `--show`, so
+# an order the render drops is an answer that session never sees — and it then
+# reaches for `priest-decompose --order`, the default the human chose INSTEAD OF.
+ORD_DEC="$TMP/ord-dec.json"
+cat > "$ORD_DEC" <<'JSON'
+{"schema":1,"assessment":{"verdict":"split-needed"},
+ "tasks":[{"id":"t1","title":"one","tier":"standard","difficulty":3,"risk":3,"acceptance":["a"],"depends_on":[]},
+          {"id":"t2","title":"two","tier":"standard","difficulty":3,"risk":3,"acceptance":["b"],"depends_on":[]},
+          {"id":"t3","title":"three","tier":"standard","difficulty":3,"risk":3,"acceptance":["c"],"depends_on":[]}]}
+JSON
+ORD_ID="$(D --open "a split whose order was chosen" 2>/dev/null | tail -1 | sed 's|.*/||')"
+D --record "$ORD_ID" --stage "ripper=ok:$ORD_DEC" --order t3,t1,t2 >/dev/null 2>&1
+# Captured BEFORE grepping, not piped into `grep -q`. This file runs under
+# `set -o pipefail`, and `grep -q` exits as soon as it matches, so the producer
+# takes SIGPIPE and the pipeline reports failure ON A SUCCESSFUL MATCH.
+ord_render="$(A 2>/dev/null)"
+if printf '%s' "$ord_render" | grep -q "t3 -> t1 -> t2"; then
+  ok "the recorded order is rendered in the text view"
+else
+  bad "the recorded order is not rendered — a resuming session cannot see the human answer"
+fi
+
+# --- both listings are newest-first BY TIME, not by slug --------------------
+# Three ids whose slug order and timestamp order disagree: zulu is opened first,
+# alpha last, so alphabetical and chronological are opposites.
+D --open "zulu first"  >/dev/null 2>&1; sleep 1
+D --open "mike second" >/dev/null 2>&1; sleep 1
+D --open "alpha last"  >/dev/null 2>&1
+first_listed="$(D --list 2>/dev/null | sed -n '2p' | awk '{print $1}')"
+case "$first_listed" in
+  alpha-last-*) ok "priest-dispatch --list leads with the newest, not the alphabetically-last" ;;
+  *) bad "priest-dispatch --list led with [$first_listed], expected alpha-last-*" ;;
+esac
+first_attached="$(A --json 2>/dev/null | jq -r '.dispatches[0].id')"
+case "$first_attached" in
+  alpha-last-*) ok "priest-attach leads with the newest, not the alphabetically-last" ;;
+  *) bad "priest-attach led with [$first_attached], expected alpha-last-*" ;;
+esac
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

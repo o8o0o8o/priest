@@ -46,6 +46,23 @@
       "type": ["string", "null"],
       "description": "Absolute path of the run's worktree, once known. A POINTER, never a copy: the run's `.priest/crusher/STATE.json` and `.priest/crusher/findings.jsonl` stay where the plugin puts them. Relocating them under `.priest/` would make crusher-plugin depend on being dispatched — a plain `/crusher` run has no dispatch store — which is the design smell CLAUDE.md names outright — so what lives here is the path, and the state is read through it."
     },
+    "children": {
+      "type": "object",
+      "description": "One POINTER PER CHILD of a ripper split, keyed by the child's task id. A dispatch is single-run XOR multi-child — `priest-dispatch --record` refuses to mix them in either direction — because a record carrying both has no answer to \"which run is this dispatch on\" that is not a guess, and an attach that guessed would be stating a next step it cannot derive. Like `worktree`, each entry is a pointer and never a copy. Resumability is still DERIVED from each child's live state, never stored here. Absent on every record written before this existed, which is why it is optional. Held by tests/dispatch-children.test.sh.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^t[0-9]+$": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["run"],
+          "properties": {
+            "run": { "type": ["string", "null"], "description": "The child's branch, once its Phase 1 created one. Null before that — the same load-bearing null the top-level `run` carries, per child." },
+            "worktree": { "type": ["string", "null"], "description": "Absolute path of the child's worktree. Stored as given if it does not resolve, so a pruned worktree is a fact an attach reports rather than an absence it hides." },
+            "at": { "type": "string", "description": "When this child's pointer was last recorded." }
+          }
+        }
+      }
+    },
     "stages": {
       "type": "object",
       "additionalProperties": false,

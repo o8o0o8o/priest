@@ -82,7 +82,7 @@ priest_require jq
 SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 [ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
 
-MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""
+MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""; CHILD=""
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 
 set_mode() {
@@ -101,6 +101,7 @@ while [ $# -gt 0 ]; do
     --repo)     shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"; REPO="$1" ;;
     --phase)    shift; [ -n "${1:-}" ] || priest_die "--phase needs a value"; PHASE="$1" ;;
     --run)      shift; [ -n "${1:-}" ] || priest_die "--run needs a branch"; RUN="$1" ;;
+    --child)    shift; [ -n "${1:-}" ] || priest_die "--child needs a task id"; CHILD="$1" ;;
     --worktree) shift; [ -n "${1:-}" ] || priest_die "--worktree needs a path"; WORKTREE="$1" ;;
     --note)     shift; [ -n "${1:-}" ] || priest_die "--note needs text"; NOTE="$1" ;;
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
@@ -211,7 +212,14 @@ if [ "$MODE" = "list" ]; then
             ((.stages // {}) | to_entries | map("\(.key):\(.value.status)") | join(",") | if . == "" then "-" else . end)]
            | @tsv' "$rec" \
       | while IFS=$'\t' read -r i p r s; do printf '%-46s %-6s %-28s %s\n' "$i" "$p" "$r" "$s"; done
-  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d | sort -r)
+  # NEWEST FIRST, and sorted on the id's trailing UTC timestamp rather than on the
+  # whole string. An id is `<slug>-<YYYYMMDDTHHMMSSZ>` and the slug leads, so a
+  # plain `sort -r` ordered these ALPHABETICALLY BY SLUG while every caller reads
+  # the first entry as the most recent. The key is prefixed and stripped rather
+  # than delimited, because a slug contains hyphens of its own.
+  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d \
+             | sed -E 's|^(.*/([^/]*-([0-9]{8}T[0-9]{6}Z)))$|\3\t\1|' \
+             | sort -r | cut -f2-)
   exit 0
 fi
 
@@ -297,8 +305,13 @@ if [ "$MODE" = "show" ]; then
     "updated  : \(.updated_at // "never — opened and not yet advanced")",
     "phase    : \(.phase)",
     "repo     : \(.repo // "(unrecorded)")",
-    "run      : \(.run // "(none yet — no branch exists, so this resumes at a stage)")",
-    "worktree : \(.worktree // "(none yet)")",
+    (if ((.children // {}) | length) > 0 then
+       "run      : \((.children | length)) child run(s) — this dispatch is a split",
+       (.children | to_entries[] | "             \(.key)  \(.value.run // "(no branch yet)")  \(.value.worktree // "(no worktree)")")
+     else
+       "run      : \(.run // "(none yet — no branch exists, so this resumes at a stage)")",
+       "worktree : \(.worktree // "(none yet)")"
+     end),
     "task     : \(.task)",
     "notes    : \(.notes // "-")"' "$REC"
   if [ -d "$DIR/debug" ]; then
@@ -351,15 +364,54 @@ cp "$REC" "$TMP" || priest_die "cannot read $REC"
 if [ -n "$PHASE" ]; then
   jq --arg v "$PHASE" '.phase = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 fi
-if [ -n "$RUN" ]; then
-  jq --arg v "$RUN" '.run = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
-fi
+# A worktree is stored as given if it does not resolve, rather than dropped: one
+# that has been pruned is a fact an attach should report, and an absent field
+# would read as "no run yet" instead. Resolved once here, for either destination.
+W=""
 if [ -n "$WORKTREE" ]; then
-  # Stored as given if it does not resolve, rather than dropped: a worktree that
-  # has been pruned is a fact an attach should report, and an absent field would
-  # read as "no run yet" instead.
   W="$(cd "$WORKTREE" 2>/dev/null && pwd)" || W="$WORKTREE"
-  jq --arg v "$W" '.worktree = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+
+if [ -n "$CHILD" ]; then
+  # A DISPATCH IS SINGLE-RUN XOR MULTI-CHILD, and the refusals below are what make
+  # `next` well-defined for every record shape. A record carrying both a top-level
+  # run and a children map has no answer to "which run is this dispatch on" that is
+  # not a guess, and an attach that guessed would be stating a next step it cannot
+  # derive — the one thing this store refuses to do.
+  case "$CHILD" in
+    t[0-9]*) ;;
+    *) priest_die "--child wants a task id like t1, t2 — got: $CHILD" ;;
+  esac
+  [ -n "$RUN" ] || [ -n "$WORKTREE" ] \
+    || priest_die "--child needs a --run or a --worktree to record against it"
+  jq -e '.run == null' "$TMP" >/dev/null 2>&1 \
+    || priest_die "this dispatch already records a single top-level run ($(jq -r '.run' "$TMP")) — a dispatch is single-run or multi-child, never both"
+  # The order is the human's answer at the split gate, so a child id it does not
+  # name is a child the human never approved. Checked only when an order exists:
+  # a dispatch whose ripper stage has not been recorded yet has nothing to check
+  # against, and refusing there would block the first child of every split.
+  ord="$(jq -r '.stages.ripper.order // empty | join(" ")' "$TMP" 2>/dev/null)"
+  if [ -n "$ord" ]; then
+    case " $ord " in
+      *" $CHILD "*) ;;
+      *) priest_die "--child $CHILD is not in the order recorded at the split gate ($ord)" ;;
+    esac
+  fi
+  jq --arg id "$CHILD" --arg r "$RUN" --arg w "$W" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    '.children = ((.children // {}) + {($id): (((.children // {})[$id] // {run: null, worktree: null})
+       + (if ($r|length) > 0 then {run: $r} else {} end)
+       + (if ($w|length) > 0 then {worktree: $w} else {} end)
+       + {at: $at})})' \
+    "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+else
+  if [ -n "$RUN" ]; then
+    jq -e '(.children // {}) | length == 0' "$TMP" >/dev/null 2>&1 \
+      || priest_die "this dispatch already records children ($(jq -r '.children | keys | join(", ")' "$TMP")) — pass --child <task-id>, or it is single-run and this is a mistake"
+    jq --arg v "$RUN" '.run = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+  fi
+  if [ -n "$WORKTREE" ]; then
+    jq --arg v "$W" '.worktree = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+  fi
 fi
 if [ -n "$NOTE" ]; then
   jq --arg v "$NOTE" '.notes = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
