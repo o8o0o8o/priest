@@ -40,10 +40,20 @@
 # no log. Checking a run's cost must not alter the run.
 #
 # Usage:
-#   priest-tokens                    every run in this clone, one row each
+#   priest-tokens                    every LIVE run in this clone, one row each
+#   priest-tokens --run <branch>     just that run, finished or not
+#   priest-tokens --all              read finished runs too — SLOW, see below
 #   priest-tokens --repo <clone>     look in another clone; repeatable
-#   priest-tokens --run <branch>     just that run
 #   priest-tokens --json             machine-readable, same content
+#
+# WHAT IT COSTS, because the first draft did not say and that was the defect a
+# final review caught rather than any of eight code-review rounds: the hook
+# rescans every session transcript on the machine per invocation, so the cost is
+# O(runs read x all transcripts). Measured on a clone with 22 runs and 461
+# transcripts: 49s reading them all, 3s for one, against 2s for priest-progress.
+# So finished runs are NOT read by default — their windows are closed and their
+# figures final, so re-deriving them buys nothing — and `--all` is the opt-in for
+# the expensive form.
 #
 # Exit: 0 when it could read the store, whether or not any figure was available —
 # a withheld row is an answer. 1 only if --run names nothing, or a target is
@@ -67,7 +77,14 @@ priest_trap_errors "$@"
 
 for _a in "$@"; do
   case "$_a" in
-    -h|--help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    # ANCHORED TO THE COMMENT BLOCK, not to a line number. `sed -n '2,50p'` was
+    # here and it rotted the moment this header grew: the cost note pushed the
+    # `Exit:` clause past line 50 and help silently truncated mid-sentence. This
+    # prints the contiguous comment block after the shebang and stops at the
+    # first line that is not a comment, so the header can grow freely.
+    # tests/attach.test.sh records the same defect for a sibling command, where
+    # the window was anchored to the `Exit:` line for exactly this reason.
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
   esac
 done
 
@@ -111,7 +128,7 @@ priest_require jq
 ADAPTER_DEFS=(tokens_hook_dir tokens_hook_name tokens_since_flag tokens_figure_path
               tokens_window_start tokens_window_end tokens_until_flag tokens_evaluable
               tokens_why_no_history tokens_why_unreadable tokens_why_hook_gone
-              tokens_why_no_figure tokens_why_bad_json)
+              tokens_why_no_figure tokens_why_bad_json tokens_why_finished)
 LIBDIR="$(priest_jq_module tokens "${ADAPTER_DEFS[@]}")" || case $? in
   2) priest_die "lib/tokens.jq is missing — a tokens reading cannot be rendered without it" ;;
   3) priest_die "lib/tokens.jq does not load, or is missing a definition this command calls" ;;
@@ -143,10 +160,11 @@ SINCE_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_since_flag')" \
 UNTIL_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_until_flag')" \
   || priest_die "lib/tokens.jq loaded but its flag names could not be read"
 
-MODE=rows; WANT_RUN=""; TARGETS=()
+MODE=rows; WANT_RUN=""; READ_ALL=0; TARGETS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --json) MODE=json ;;
+    --all)  READ_ALL=1 ;;
     --run)  shift; [ -n "${1:-}" ] || priest_die "--run needs a branch name"; WANT_RUN="$1" ;;
     --repo) shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
             [ -d "$1" ] || priest_die "--repo is not a directory: $1"
@@ -188,6 +206,14 @@ read_one_run() {
   # one run and 991,609 an hour after it finished, against 839,087 bounded. A live
   # run gets no upper bound, because "so far" is the question.
   until_at="$(jq -L "$LIBDIR" -r 'include "tokens"; tokens_window_end // "" ' "$state")"
+  # A CLOSED WINDOW MEANS A FINAL FIGURE, so it is not re-derived on a listing.
+  # This is the whole of the cost fix: the hook is the expensive part, and the
+  # rows that dominate a real clone are the finished ones. Naming the run, or
+  # passing --all, still reads it.
+  if [ "$READ_ALL" -eq 0 ] && [ -z "$WANT_RUN" ] \
+     && [ -n "$until_at" ] && [ "$until_at" != "null" ]; then
+    withheld "$(why tokens_why_finished)"; return 0
+  fi
   hook="$(hook_path)" || { withheld "$(why tokens_why_hook_gone)"; return 0; }
   [ -f "$hook" ]      || { withheld "$(why tokens_why_hook_gone)"; return 0; }
   # Read-only invocation, and the failure path is a withheld row rather than a
@@ -246,6 +272,9 @@ jq -r '.[] |
   end' <<<"$ROWS"
 # Said every time rather than once in the help, because the number's units invite
 # exactly the two readings it does not support.
+printf '\nFinished runs are not re-read: their figures are final. --run <branch> or\n'
+printf -- '--all reads them, at ~2-3s per run because the hook rescans every\n'
+printf 'transcript on the machine.\n'
 printf '\nTokens in each run'"'"'s WINDOW, not each run'"'"'s own tokens: the window is\n'
 printf 'wall-clock, so anything else the session did inside it is counted. Not a\n'
 printf 'quality measure — see USE-CASES.md 2.1 and COST.md.\n'

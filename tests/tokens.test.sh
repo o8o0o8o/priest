@@ -170,13 +170,17 @@ case "$argv" in
 esac
 WT2="$TMP/wt2"; mk_run "$WT2" "feat/done" "done" "2026-03-02T10:00:00Z" "2026-03-02T12:00:00Z"
 mk_enumerator "feat/done:$WT2"
-: > "$ARGV_LOG"; T --json >/dev/null 2>&1
+# `--all` IS REQUIRED HERE NOW, and the requirement is the point rather than a
+# workaround: after the cost fix a plain listing does not read a finished run at
+# all, so this group's own premise moved. Asking for it explicitly is what keeps
+# the terminal-window assertion testing the window rather than the skip.
+: > "$ARGV_LOG"; T --all --json >/dev/null 2>&1
 argv_done="$(cat "$ARGV_LOG")"
 case "$argv_done" in
   *"--until 2026-03-02T12:00:00Z"*) ok "a finished run's window closes at its last recorded timestamp" ;;
   *) bad "a finished run got no upper bound — argv was [$argv_done]" ;;
 esac
-row="$(T 2>&1 | head -1)"
+row="$(T --all 2>&1 | head -1)"
 case "$row" in
   *"-> 2026-03-02T12:00:00Z"*) ok "the closed window is visible on the row" ;;
   *) bad "the row does not show the closed window: [$row]" ;;
@@ -328,6 +332,54 @@ if [ "$before_ls" = "$(find "$WT4/.priest" "$WT5/.priest" "$WT6/.priest" -type f
 else
   bad "the run directories changed — the reader wrote something"
 fi
+
+# --- 7. a finished run is not re-read on a listing -----------------------------
+# THE COST FIX, and it is a functional criterion rather than a performance nit:
+# the ask was "readable DURING a run" and the hook rescans every transcript on
+# the machine per invocation, so reading every run measured 49 SECONDS on a clone
+# with 22 of them against 2s for priest-progress. Eight code-review rounds and
+# two adversarial passes all missed it, because every one of them measured
+# correctness and none measured cost. A finished run's window is closed and its
+# figure final, so re-deriving it on a listing buys nothing.
+FIN="$TMP/fin"; mkdir -p "$FIN"; git -C "$FIN" init -q . 2>/dev/null
+WTD="$TMP/wt-done"; mk_run "$WTD" "feat/finished" "done" "2026-05-01T10:00:00Z" "2026-05-01T11:00:00Z"
+WTL="$TMP/wt-live"; mk_run "$WTL" "feat/living"  "execute" "2026-05-02T10:00:00Z"
+mk_enumerator "feat/finished:$WTD" "feat/living:$WTL"
+mk_usage_hook '{"tokens_breakdown":{"output":555},"counting_rule":"main-loop"}'
+F() { "$BIN/priest-tokens" --repo "$FIN" "$@"; }
+
+: > "$ARGV_LOG"
+fin_out="$(F 2>&1)"
+# The hook must have been invoked for the LIVE run and not the finished one, so
+# the argv log carries exactly one entry. Asserted on the count, because "the
+# finished row says finished" would pass even if the hook had been called anyway.
+check "the hook is invoked once, not twice, when one of two runs is finished" \
+  "$(grep -c . "$ARGV_LOG" | tr -d ' ')" "1"
+case "$fin_out" in
+  *"finished — its figure is final"*) ok "a finished run says why it was not read" ;;
+  *) bad "the finished run's row does not explain itself: [$fin_out]" ;;
+esac
+case "$fin_out" in
+  *"555 output tokens"*) ok "the live run still gets its figure" ;;
+  *) bad "the live run lost its figure: [$fin_out]" ;;
+esac
+
+# --all is the opt-in for the expensive form, and --run reads a finished run by
+# name — both must actually invoke the hook for it.
+: > "$ARGV_LOG"; F --all >/dev/null 2>&1
+check "--all reads both runs" "$(grep -c . "$ARGV_LOG" | tr -d ' ')" "2"
+: > "$ARGV_LOG"; fin_named="$(F --run feat/finished 2>&1)"
+check "--run reads a finished run by name" "$(grep -c . "$ARGV_LOG" | tr -d ' ')" "1"
+case "$fin_named" in
+  *"555 output tokens"*) ok "naming a finished run gives its figure" ;;
+  *) bad "naming a finished run withheld it: [$fin_named]" ;;
+esac
+# And the cost is STATED, not left for a user to discover by waiting.
+help_out="$("$BIN/priest-tokens" --help 2>&1)"
+case "$help_out" in
+  *"49s"*) ok "the help states the measured cost" ;;
+  *) bad "the help does not state what the command costs" ;;
+esac
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -114,6 +114,14 @@ def tokens_why_unreadable: "the run state could not be read as JSON";
 def tokens_why_no_figure:  "the window is valid but the measurement carries no output figure — usually too early in the run for a transcript to fall inside it";
 def tokens_why_hook_gone:  "the measuring hook could not be located, or it exited non-zero";
 def tokens_why_bad_json:   "the measuring hook exited 0 but did not emit valid JSON";
+# NOT AN ERROR — a deliberate refusal to spend 2s on a figure nobody asked for.
+# The hook rescans every transcript on the machine per invocation, so reading
+# every run cost 49 SECONDS on a clone with 22 of them while the sibling
+# priest-progress renders in 2. And the expensive rows are the ones whose answer
+# cannot change: a finished run's window is closed, so its figure is FINAL and
+# re-deriving it on every listing buys nothing. The question this command exists
+# to answer is "so far", which is a question about a run still going.
+def tokens_why_finished:   "finished — its figure is final, so it is not re-read on every listing; ask for it by name with --run, or pass --all";
 # THERE IS NO REASON FOR "THE MODULE COULD NOT BE READ", and its absence is the
 # point. One was added and then removed: the reader validates this module once at
 # startup, so a later read could only fail through a race, and a withheld reason
