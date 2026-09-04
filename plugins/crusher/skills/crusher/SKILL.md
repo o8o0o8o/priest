@@ -315,31 +315,7 @@ The Stop hook reads `STATE.json` on every Stop event:
 | Phase 5 push/PR done, no post-PR phase applicable (`bot_review_autofix` false AND preview not applicable AND no external actions declared; or push held with no external actions declared) | `null` (and `phase: "done"`) |
 | Phase 5 push/PR done, bot-review applicable → entering Phase 6 | `"auto-continue"` (and `phase: "bot-review"`) |
 | Phase 5 push/PR done, bot-review not applicable, preview applicable → entering Phase 7 | `"auto-continue"` (and `phase: "preview"`) |
-| Phase 6 polling for bot comments (`poll`) — bump `bot_review.polls`, wait, re-poll | `"auto-continue"` (the `bot_review.polls` bump advances the anti-stall signature) |
-| Phase 6 applying a bot-fix / re-review / commit / push | `"auto-continue"` |
-| Phase 6 completes → hands off to Phase 7 (preview applicable) | `"auto-continue"` (and `phase: "preview"`) |
-| Phase 6 completes → no preview, but external actions declared → entering Phase 8 | `"auto-continue"` (and `phase: "external"`) |
-| Phase 6 completes → no preview applicable AND no external actions declared | `null` (and `phase: "done"`) |
-| Phase 6 surfaces an ambiguous bot-flagged blocker for user judgment | `"user-approval"` (and `phase: "bot-review"`) |
-| Phase 7 polling for the preview deployment (`poll` mode) | `"auto-continue"` |
-| Phase 7 handoff mode (wait deferred to a later resume) | `"user-approval"` (and `phase: "preview"`) |
-| Phase 7 timeout — deploy not ready within `preview_timeout_min` | `"user-approval"` (and `phase: "preview"`, `preview.status: "pending"`) |
-| Phase 7 poll cycle (not yet ready) — bump `preview.polls`, wait, re-poll | `"auto-continue"` (the `preview.polls` bump advances the anti-stall signature) |
-| Phase 7 verdict written, external actions applicable → entering Phase 8 | `"auto-continue"` (and `phase: "external"`) |
-| Phase 7 verdict PASS / FAIL / INCONCLUSIVE, no external actions | `null` (and `phase: "done"`) — a completed verification is terminal; FAIL is reported prominently but the run is done (fix = new run) |
-| Phase 5/6/7 done, external actions declared but push HELD → entering Phase 8 | `"auto-continue"` (and `phase: "external"`, `external.status: "declared"`) |
-| Phase 8 per-run apply prompt (`ask` mode, or any `reversible:false` action) — permission + credentials | `"user-push-prompt"` (the externally-consequential apply is a single allowed prompt, like the Phase-5 push) |
-| Phase 8 applying / verifying (running the script, post-apply checks) | `"auto-continue"` |
-| Phase 8 `auto`-run in-session settle-poll (waiting for an async external apply to propagate before verifying) — bump `external.polls`, wait, re-poll | `"auto-continue"` (the `external.polls` bump advances the anti-stall signature) |
-| Phase 8 `awaiting-external` (runbook handed to a human) / `declared` (push held) — yields and waits for `/crusher` resume; crusher does NOT poll a human | `"user-approval"` (and `phase: "external"`) |
-| Phase 8 settle-poll timeout — an `auto`-run async external apply did not settle within `external_actions_timeout_min` | `"user-approval"` (and `phase: "external"`, `external.status: "applied-unverified"`) — surfaced; resume re-verifies (does not re-apply) |
-| Phase 8 completes, release applicable → entering Phase 9 | `"auto-continue"` (and `phase: "release"`) |
-| Phase 8 `applied-verified` / accepted `applied-unverified` / descope / `none`, **no release applicable** | `null` (and `phase: "done"`) — a completed application is terminal |
-| Phase 8 `failed` (apply or post-apply verify failed, or partial-failure) | `"user-approval"` (and `phase: "external"`, `external.status: "failed"`) — surfaced, not auto-looped |
-| Phase 9 steps 1-3 (resolve mode, `report-only` release plan) and steps 5-8 (authorize, re-gate, commit, tag, record) | `"auto-continue"` |
-| Phase 9 release ask (step 4 — `release_mode == "ask"` AND the `report-only` pass found something to release; skipped entirely on `skip`/`always`/nothing-to-release, and degraded without yielding under `autonomous`/headless) | `"user-approval"` |
-| Phase 9 `applied` / `nothing-to-release` / `declined` / `runbook` / `deferred-pr` / any `skipped-*` | `null` (and `phase: "done"`) — a completed release step is terminal |
-| Phase 9 `partial-failure` (release commit landed, tag missing) / `failed` (a blocker, or a non-clean re-gate) / `in-progress` (a mutating action was interrupted) | `"user-approval"` (and `phase: "release"`) — **surfaced for the user to resolve by hand; Phase 9 never auto-resumes, auto-retries or auto-reverts** (see Phase 9 step 1) |
+| Phases 6-9 — every post-PR transition | relocated, byte-exact, to the reference each of those phases already makes a MANDATORY READ: `references/phase-6-8-post-pr.md` (Phases 6, 7, 8) and `references/phase-9-release.md` (Phase 9). A row consulted only while executing a phase lives with that phase. |
 | Loop-rule surface (anywhere) | `"user-approval"` |
 | Destructive action confirmation prompt | `"user-approval"` |
 
