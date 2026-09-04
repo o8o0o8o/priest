@@ -702,12 +702,30 @@ def classify:
           { status: .release.status })
 
   # --- procedural asks, answerable from policy ---------------------------
-  elif (settings_known and .settings.resolved.docs_update_mode == "ask") then
+  # THE PHASE TEST IS WHAT KEEPS THE FAIL-CLOSED BRANCH REACHABLE. Without it
+  # these two arms matched a user-approval stop at ANY phase, so on a repo with
+  # either setting at `ask` the `unclassified -> escalate` branch below could
+  # never be reached — and that branch is what catches a loop-rule clause 1-3
+  # surface or a destructive-op confirmation, neither of which is recorded in
+  # structured state. A configured repo therefore resumed the run with the docs
+  # answer at a stop that was never a docs ask.
+  #
+  # The phase names are the plugin's own, not this file's reading of CONTRACT.md:
+  # the workflow sets `phase: "handover"` on entry to Phase 5, where the docs ask
+  # lives, and `phase: "release"` on entry to Phase 9, where the release ask does.
+  # They are DIFFERENT phases, so the two arms cannot share one test.
+  #
+  # A null or unrecognised phase fails the comparison and falls through to the
+  # fail-closed branch, which is the safe direction: the cost is asking a human
+  # too often, never answering in their place.
+  elif (settings_known and $phase == "handover"
+        and .settings.resolved.docs_update_mode == "ask") then
       out("docs-ask"; "policy";
           "Phase-5 docs-update ask. Cheaper to settle as a standing policy (always/skip) than to answer per run.";
           { docs_update_mode: .settings.resolved.docs_update_mode })
 
-  elif (settings_known and .settings.resolved.release_mode == "ask") then
+  elif (settings_known and $phase == "release"
+        and .settings.resolved.release_mode == "ask") then
       out("release-ask"; "policy";
           "Phase-9 release ask. Same reasoning as the docs ask.";
           { release_mode: .settings.resolved.release_mode })
