@@ -1242,7 +1242,7 @@ expect "spine: AC rule 2 bound to a check"    "$(spine_has "$SPINE_ONLY" '**Boun
 expect "spine: AC rule 3 falsifiable"         "$(spine_has "$SPINE_ONLY" '**Falsifiable** —')"                                                   "yes"
 expect "spine: AC rule 4 gate-bound"          "$(spine_has "$SPINE_ONLY" '**Gate-bound** — every row')"                                          "yes"
 expect "spine: AC rule 5 complete"            "$(spine_has "$SPINE_ONLY" '**Complete** — together, the AC rows cover every behavior')"           "yes"
-expect "spine: AC rule 9 local dev first"     "$(spine_has "$SPINE_ONLY" '**Local dev first, then preview** —')"                                  "yes"
+expect "spine: AC rule 9 prod first"          "$(spine_has "$SPINE_ONLY" '**Prod first, then preview, then local dev** —')"                       "yes"
 expect "spine: AC rule 6 method is binding"   "$(spine_has "$SPINE_ONLY" '**Verification method is binding**')"                                  "yes"
 expect "spine: AC rule 7 data precondition"   "$(spine_has "$SPINE_ONLY" '**Data precondition is explicit**')"                                   "yes"
 expect "spine: AC rule 8 visual-by-default"   "$(spine_has "$SPINE_ONLY" '**Visual-by-default for UI changes**')"                                "yes"
