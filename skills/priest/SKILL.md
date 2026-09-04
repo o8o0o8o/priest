@@ -131,6 +131,51 @@ next `priest ·` line" is only a boundary if the marker is reliable. The floor
 below is exempt: a prompt, a gate and an escalation are addressed to the person
 directly and are not events about the run.
 
+**And the prefix carries the speaking component's glyph, which ACCOMPANIES it and
+never replaces it.** Four components, one glyph each, declared here and nowhere
+else:
+
+- `◇` **priest** — its own events: `◇ priest · dispatch during-run-…`
+- `○` **lurker** — `○ priest · summoning lurker`
+- `△` **ripper** — `△ priest · ripper ok`
+- `▶` **crusher** — `▶ priest · handing over`
+
+**A list rather than a table, and the reason is mechanical.** `tests/transcript.test.sh`
+counts every table row inside this section and holds the total against its own
+declaration of the event vocabulary, so a four-row table here read as five more
+events and took that check from 8 to 13. The check is right and the table was
+wrong: this block declares *components*, not events, and it has no business
+being counted among them.
+
+The glyph says **which** of the four is being spoken about; the prefix says priest
+wrote the line. A reader scanning a long transcript finds the stage they care
+about by shape, which is what the prefix alone could not give them — it marks
+authorship and says nothing about subject.
+
+**Geometric, not emoji, and that is a compatibility choice rather than a taste
+one.** All four are single-width single codepoints in Unicode's Geometric Shapes
+block, so they render in any monospace font, need no variation selector, and
+occupy one column — which matters because these lines are read beside a run's own
+output. Emoji are double-width and terminal-dependent. The precedent is already
+in this codebase: the workflow's own banner is `▶ crusher:`, which is why crusher
+keeps `▶`.
+
+**No emitted line may BEGIN with a glyph and lack the prefix.** That is the
+invariant, and it is stated on the line's opening rather than on the whole line
+for a reason worth recording: a glyph *mentioned* in prose — this section names
+all four, and the pipeline diagram below carries `►`, which is a different
+character — is not a line that was emitted. Two drafts of the guarding test got
+this wrong in the same direction, first sweeping the whole Geometric Shapes block
+and failing on that diagram, then sweeping whole lines and failing on the
+sentence you are reading. An emitted event line starts with its glyph, so the
+line's start is where the rule lives.
+
+It is not a substitute marker: the prefix is what the workflow rule points at and
+what a test can hold, and a glyph is decoration a font may fail to draw. A line
+opening with a glyph and no `priest ·` would trade a checkable boundary for a
+picture of one. `tests/icons.test.sh` asserts that negative rather than trusting
+this paragraph.
+
 And **the floor**, which no verbosity level may suppress: the Phase 0b one
 prompt, the ripper split gate, every escalation, every clarifying question the
 workflow asks the user, and the Phase 3 report. A setting that could hide one of
