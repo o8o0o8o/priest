@@ -130,3 +130,32 @@ Read the live settings (do not trust only the Phase-1 snapshot): `mode = setting
    Mirror the Phase-7 `handoff` resume anchor. The invariant: **crusher auto-applies an external action at most once, and only on a path where it is itself the applier (`declared`/in-session auto-run); a human-owned (`awaiting-external`) apply is only ever verified, never repeated.**
 
 **No external actions?** The default. A task that touches only code declares none, `external` stays `null`, Phase 8 is a no-op, and the run reaches `done` exactly as before. Detection + the not-done marking are always-on honesty; only *live auto-execution* is gated by `external_actions_mode`.
+
+
+## yield-point rows for Phases 6-8 — relocated verbatim from SKILL.md
+
+_These rows were carved out of the spine's Yield-point contract table under its 122,880 B cap. They are reproduced **byte-exact** — not a single character was reworded — so the union of the spine and its references still carries every line the table had. The spine keeps the five permitted `expected_next_action` values, the Stop-hook rules and every transition up to the end of Phase 5, and points here for the post-PR ones. A row consulted only while executing Phase 6, 7 or 8 belongs in the file those phases already make a MANDATORY READ, which is this one._
+
+| Transition / phase point | Set `expected_next_action` to |
+|---|---|
+| Phase 6 polling for bot comments (`poll`) — bump `bot_review.polls`, wait, re-poll | `"auto-continue"` (the `bot_review.polls` bump advances the anti-stall signature) |
+| Phase 6 applying a bot-fix / re-review / commit / push | `"auto-continue"` |
+| Phase 6 completes → hands off to Phase 7 (preview applicable) | `"auto-continue"` (and `phase: "preview"`) |
+| Phase 6 completes → no preview, but external actions declared → entering Phase 8 | `"auto-continue"` (and `phase: "external"`) |
+| Phase 6 completes → no preview applicable AND no external actions declared | `null` (and `phase: "done"`) |
+| Phase 6 surfaces an ambiguous bot-flagged blocker for user judgment | `"user-approval"` (and `phase: "bot-review"`) |
+| Phase 7 polling for the preview deployment (`poll` mode) | `"auto-continue"` |
+| Phase 7 handoff mode (wait deferred to a later resume) | `"user-approval"` (and `phase: "preview"`) |
+| Phase 7 timeout — deploy not ready within `preview_timeout_min` | `"user-approval"` (and `phase: "preview"`, `preview.status: "pending"`) |
+| Phase 7 poll cycle (not yet ready) — bump `preview.polls`, wait, re-poll | `"auto-continue"` (the `preview.polls` bump advances the anti-stall signature) |
+| Phase 7 verdict written, external actions applicable → entering Phase 8 | `"auto-continue"` (and `phase: "external"`) |
+| Phase 7 verdict PASS / FAIL / INCONCLUSIVE, no external actions | `null` (and `phase: "done"`) — a completed verification is terminal; FAIL is reported prominently but the run is done (fix = new run) |
+| Phase 5/6/7 done, external actions declared but push HELD → entering Phase 8 | `"auto-continue"` (and `phase: "external"`, `external.status: "declared"`) |
+| Phase 8 per-run apply prompt (`ask` mode, or any `reversible:false` action) — permission + credentials | `"user-push-prompt"` (the externally-consequential apply is a single allowed prompt, like the Phase-5 push) |
+| Phase 8 applying / verifying (running the script, post-apply checks) | `"auto-continue"` |
+| Phase 8 `auto`-run in-session settle-poll (waiting for an async external apply to propagate before verifying) — bump `external.polls`, wait, re-poll | `"auto-continue"` (the `external.polls` bump advances the anti-stall signature) |
+| Phase 8 `awaiting-external` (runbook handed to a human) / `declared` (push held) — yields and waits for `/crusher` resume; crusher does NOT poll a human | `"user-approval"` (and `phase: "external"`) |
+| Phase 8 settle-poll timeout — an `auto`-run async external apply did not settle within `external_actions_timeout_min` | `"user-approval"` (and `phase: "external"`, `external.status: "applied-unverified"`) — surfaced; resume re-verifies (does not re-apply) |
+| Phase 8 completes, release applicable → entering Phase 9 | `"auto-continue"` (and `phase: "release"`) |
+| Phase 8 `applied-verified` / accepted `applied-unverified` / descope / `none`, **no release applicable** | `null` (and `phase: "done"`) — a completed application is terminal |
+| Phase 8 `failed` (apply or post-apply verify failed, or partial-failure) | `"user-approval"` (and `phase: "external"`, `external.status: "failed"`) — surfaced, not auto-looped |

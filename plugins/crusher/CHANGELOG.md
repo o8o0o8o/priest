@@ -6,6 +6,38 @@ All notable changes to `crusher-plugin` are documented here. The format follows 
 
 ### Fixed
 
+- **The always-loaded spine is back under its own byte cap, and every count the docs
+  claim about it is true.** `skills/crusher/SKILL.md` had been **2,466 B over** its
+  122,880 B ceiling. `tests/enforcement-spine.test.sh` has asserted that ceiling all
+  along and had been **red for nine commits** — the first breach was the visual-
+  verification-rules change, and eight more landed on top of it — because nothing runs
+  `plugins/crusher/tests/`. The three places that state the spine's size had rotted
+  apart in the meantime and disagreed with each other *and* with the file: `README`'s
+  companion `docs/components.md` said 122,546 B, this changelog said 122,546 B, and
+  `docs/LESSONS.md` said 122,842 B. Two suite counts had rotted the same way, against
+  a tree that now holds 34 test files.
+
+  **Spec accounting.** The always-loaded spine is a **121,546 B spine**, leaving
+  **1,334 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
+  subject is a post-PR phase — Phases 6, 7, 8, 9, and the one Phase-5 row that routes
+  into Phase 8 — were relocated **byte-exact** into `references/phase-6-8-post-pr.md`
+  and `references/phase-9-release.md`, the two files those phases already make a
+  MANDATORY READ; the spine keeps the five permitted `expected_next_action` values,
+  the Stop-hook rules and every transition through Phase 5, plus a pointer row. A row
+  consulted only while executing a phase now lives with that phase.
+
+  **What the carve did NOT get to touch, and why it matters here.**
+  `tests/spec-inventory.sh` is the designed counterweight to this cap — its own header
+  says the cap "*rewards deletion*" and that nothing else in the suite would notice a
+  section quietly reduced to a summary, "because the tests grep for phrases, not mass."
+  It **cannot run in this repository**: its base revision lives in the plugin's upstream
+  history, and repointing it through its own `SPEC_BASE_REF` hatch reports `missing=62`
+  against a retired-prefix inventory calibrated to that base. So conservation was
+  verified over this change's own diff instead — 25 non-blank lines left the spine and
+  all 25 are present verbatim across `references/`, with exactly one line added. That
+  is the same property `spec-inventory.sh` asserts, checked for this commit only; the
+  general guard remains inert and that is a known gap, not a fixed one.
+
 - **The dangerous-ops guard now blocks the working-tree and shared-stash command
   families**, which `agents/task-execution-verifier.md` had forbidden in prose with
   nothing enforcing them. A verifier agent spawned read-only could run `git checkout
