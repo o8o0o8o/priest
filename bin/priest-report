@@ -30,7 +30,14 @@
 # Usage:
 #   priest-report --repo <clone> [--run <branch>]   report the runs in that clone
 #   priest-report --state <path>                    report one STATE.json directly
-#   priest-report --validate <file>                 check an artifact against the schema
+#   priest-report --validate <file>                 partial schema check of an artifact
+#
+#   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
+#   it did: the file parses, every field in the schema's `required` is present,
+#   the enums and patterns named below, and no top-level key the schema does not
+#   declare. It does NOT execute the schema — nested constraints, types and
+#   patterns beyond those named are unchecked, because no JSON-Schema validator is
+#   reachable here. Held by tests/schema-enforcement.test.sh.
 #   priest-report --json                            emit the artifact (default: render)
 #   priest-report --out <path>                      write it (a directory when >1 run)
 #
@@ -121,6 +128,20 @@ if [ "$MODE" = validate ]; then
   # a subshell where that assignment is discarded — the validator would print
   # INVALID and still exit 0.
   done <<< "$REQUIRED"
+
+  # The one constraint every schema in lib/schema/ declares and that none of them
+  # enforced until now. Read from the schema, never restated here — a hardcoded
+  # key list beside the schema it duplicates is how the required-field check went
+  # wrong once already.
+  #
+  # A here-string for the same reason the loop above uses one: `say_bad` assigns
+  # `fail`, and a piped `while` runs in a subshell that discards it.
+  UNKNOWN="$(priest_schema_unknown_keys "$SCHEMA" "$ARTIFACT" || true)"
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    say_bad "key the schema does not declare: $k"
+  done <<< "$UNKNOWN"
+
   [ "$(jq -r '.schema' "$ARTIFACT")" = "1" ] || say_bad "schema must be 1"
   jq -e '.sensitivity | IN("identified","local-only")' "$ARTIFACT" >/dev/null 2>&1 \
     || say_bad "sensitivity must be identified|local-only"

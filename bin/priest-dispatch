@@ -40,7 +40,14 @@
 #                                 [--debug-link trace=<path>] [--debug-link context=<path>]
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
 #                                                      only when the `debug` setting is on
-#   priest-dispatch --validate <file>                  schema check, exit 2 if bad
+#   priest-dispatch --validate <file>                  partial schema check, exit 2 if bad
+#
+#   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
+#   it did: the file parses, every field in the schema's `required` is present,
+#   the enums and patterns named below, and no top-level key the schema does not
+#   declare. It does NOT execute the schema — nested constraints, types and
+#   patterns beyond those named are unchecked, because no JSON-Schema validator is
+#   reachable here. Held by tests/schema-enforcement.test.sh.
 #
 # --artifact is one of: bundle (lurker), decomposition (ripper), report (gleaner).
 #
@@ -153,6 +160,20 @@ if [ "$MODE" = "validate" ]; then
   # A here-string, not a pipe: say_bad assigns `fail`, and a piped while runs in
   # a subshell where that assignment is discarded.
   done <<< "$REQUIRED"
+
+  # The one constraint every schema in lib/schema/ declares and that none of them
+  # enforced until now. Read from the schema, never restated here — a hardcoded
+  # key list beside the schema it duplicates is how the required-field check went
+  # wrong once already.
+  #
+  # A here-string for the same reason the loop above uses one: `say_bad` assigns
+  # `fail`, and a piped `while` runs in a subshell that discards it.
+  UNKNOWN="$(priest_schema_unknown_keys "$SCHEMA" "$F" || true)"
+  while IFS= read -r k; do
+    [ -n "$k" ] || continue
+    say_bad "key the schema does not declare: $k"
+  done <<< "$UNKNOWN"
+
 
   [ "$(jq -r '.schema' "$F")" = "1" ] || say_bad "schema must be 1"
 

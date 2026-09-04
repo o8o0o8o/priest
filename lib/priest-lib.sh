@@ -990,6 +990,71 @@ priest_tier_cap() {
 # the clone the plugin lives in. priest dispatches for other repositories, so the
 # target is always explicit — running it from priest's own directory finds
 # nothing, which reads as "no runs pending" and is the wrong kind of silence.
+# Report top-level keys a record carries that its schema does not declare.
+#
+# WHY THIS EXISTS AT ALL. Every schema in lib/schema/ declares
+# `"additionalProperties": false` at its root, and until this function nothing
+# enforced it. Four commands validate against one of those schemas — dispatch,
+# context, decompose and report — and all four accepted a record carrying an
+# arbitrary unknown top-level key at exit 0, because each is hand-rolled bash
+# checking required fields and a few enums rather than executing the schema. The
+# constraint was declared in ten files and honoured in none.
+#
+# It reads `properties | keys` rather than restating the field list, so a command
+# cannot drift from the schema it claims to enforce — the drift being the thing
+# that produced the defect.
+#
+# It is a NO-OP unless the schema asks for the constraint. That keeps it a reader
+# of the schema rather than a policy of its own: a schema that permits extra keys
+# gets them.
+#
+# NOTE ON SCOPE, so nobody reads more into this than it does. It enforces exactly
+# one constraint, at the ROOT only. Nested `additionalProperties`, `type`,
+# `pattern` and the rest are still unenforced — no JSON-Schema validator is
+# reachable here (jq is the only tool, and there is no package manifest), and a
+# partial hand-rolled imitation of the rest is precisely how the original defect
+# arose. `patternProperties` at the root would also need consulting; no schema
+# has one there today, and that is luck of scope rather than handling.
+#
+# Prints the offending keys, one per line, and returns 1. Returns 0 silently when
+# the record is clean or the schema does not ask.
+priest_schema_unknown_keys() {
+  local schema="${1:?priest_schema_unknown_keys needs a schema path}" \
+        file="${2:?priest_schema_unknown_keys needs a file path}" n
+  # `has()`, never `// false`: in jq the alternative operator treats `false` like
+  # `null`, so `.additionalProperties // "absent"` reports EVERY schema here as
+  # absent. That misread is the same shape as the bug this function fixes, and it
+  # cost a survey before it was caught.
+  jq -e 'has("additionalProperties") and .additionalProperties == false' "$schema" >/dev/null 2>&1 \
+    || return 0
+  # A record that is not an object has no keys to compare, and `keys` would error
+  # on it. Refused rather than passed through: an array where an object belongs is
+  # exactly the malformed input this is here to catch.
+  jq -e 'type == "object"' "$file" >/dev/null 2>&1 || {
+    printf '(the record is a JSON %s, not an object)\n' "$(jq -r 'type' "$file" 2>/dev/null || echo 'value that will not parse')"
+    return 1
+  }
+  # THE COUNT DECIDES, NOT THE TEXT, and each key is printed @json-encoded. Both
+  # halves close a real bypass rather than tidying:
+  #
+  #   - `$(...)` strips ALL trailing newlines, so a record whose only undeclared
+  #     key is the string "\n" produced empty output, `[ -n "$extra" ]` read it as
+  #     clean, and the function returned 0. The key was there; the transport ate
+  #     it. Asking jq for a NUMBER cannot be eaten that way. This is the same
+  #     class as the `//` versus `has()` trap in the guard above, one layer lower:
+  #     trusting the transport instead of the payload.
+  #   - The callers loop over this output with `while read`, so a key CONTAINING a
+  #     newline would have arrived as two lines and reported one fake finding
+  #     beside a real one. `@json` makes every key exactly one line, and renders
+  #     an invisible one as "\n" rather than as blank space in a diagnostic.
+  n="$(jq -r --slurpfile sch "$schema" \
+    '($sch[0].properties // {} | keys) as $known | (keys - $known) | length' "$file" 2>/dev/null)" || return 0
+  case "$n" in ''|0) return 0 ;; esac
+  jq -r --slurpfile sch "$schema" \
+    '($sch[0].properties // {} | keys) as $known | (keys - $known)[] | @json' "$file" 2>/dev/null
+  return 1
+}
+
 priest_enumerate_runs() {
   local repo="${1:?priest_enumerate_runs needs a target repo path}" plugin
   plugin="$(priest_plugin_root)" || priest_die "cannot locate the crusher plugin at plugins/crusher (set PRIEST_PLUGIN_ROOT)"

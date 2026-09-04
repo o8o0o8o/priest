@@ -13,7 +13,15 @@
 #   --sources           which of them are configured on this machine RIGHT NOW,
 #                       so an unconfigured source reports `unconfigured` instead
 #                       of silently contributing nothing
-#   --validate          the bundle matches lib/schema/context-bundle.schema.json
+#   --validate          the bundle passes a PARTIAL check against
+#                       lib/schema/context-bundle.schema.json
+#
+#   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
+#   it did: the file parses, every field in the schema's `required` is present,
+#   the enums and patterns named below, and no top-level key the schema does not
+#   declare. It does NOT execute the schema — nested constraints, types and
+#   patterns beyond those named are unchecked, because no JSON-Schema validator is
+#   reachable here. Held by tests/schema-enforcement.test.sh.
 #   --require-profile   the structural guard against cross-profile contamination
 #
 # THE GUARD IS THE POINT. Multi-account support is an authorisation problem, not
@@ -182,6 +190,16 @@ while IFS= read -r req; do
 # subshell where that assignment is discarded — the validator would print INVALID
 # and still exit 0.
 done <<< "$REQUIRED"
+
+# The one constraint every schema in lib/schema/ declares and that none of them
+# enforced until now. Read from the schema, never restated here.
+UNKNOWN="$(priest_schema_unknown_keys "$SCHEMA" "$BUNDLE" || true)"
+while IFS= read -r k; do
+  [ -n "$k" ] || continue
+  say_bad "key the schema does not declare: $k"
+# A here-string for the same reason the loop above uses one.
+done <<< "$UNKNOWN"
+
 [ "$(jq -r '.schema_version' "$BUNDLE")" = "1" ] || say_bad "schema_version must be 1"
 jq -e '.profile | test("^[a-z0-9][a-z0-9-]{0,63}$")' "$BUNDLE" >/dev/null 2>&1 \
   || say_bad "profile is missing or not a slug"
