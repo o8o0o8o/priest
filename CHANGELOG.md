@@ -6,6 +6,64 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.44.0] — 2026-09-04
+
+Four children of one dispatch, answering one ask: *the main thread is too noisy during a run, and can we see a progress bar, elapsed time, total tokens, and an icon per component.* Each child was verified against its own criteria and landed separately; the ask itself is only partly answered, and the last section says which part is not.
+
+### Added
+
+- **`bin/priest-tokens` — how many tokens a run has spent so far, scoped to that run.** The measurement already existed and was already correct; nothing called it in a way that meant anything. The plugin's usage hook invoked bare sums EVERY session transcript on the machine — measured at 9,444,767,871 tokens over 461 transcripts on the development machine, which is not a useless number but a harmful one: same shape, same units, so it looks like an answer. Given the run's own earliest recorded timestamp as a window start, the same hook returns a figure worth printing.
+
+  The figure is `tokens_breakdown.output`, and that was not the run's choice — it was answered by a human at a decomposition gate. `tokens_total` is dominated by cache reads (220.8M of 224.9M on one heavy run), so it tracks context size rather than work; `tokens_by_phase` only exists after the final phase, so it is blank for exactly the period somebody watching a live run cares about. Two things it is NOT, both stated in the command's own header because both are easy to assume: not this run's tokens (the window is wall-clock, so anything else the session did inside it is counted — on a dispatched child that measurably included two upstream stages), and not a quality measure (`USE-CASES.md` §2.1 disqualifies token counts as one).
+
+  No number is invented: when a figure cannot be read the row is withheld with one of five named reasons, never `0`. Zero is a measurement; this is its absence.
+
+  **Its final review returned `shortfall` and the verdict is recorded unsoftened.** The first version took 49 seconds by default against an ask for something readable during a run — eight review rounds and two adversarial passes had every one of them measuring correctness and none measuring cost. Fixed to 13s by not re-reading finished runs, whose figures are final; `--all` is the opt-in. That verdict is why the next child measured cost *before* it was planned.
+
+- **One glyph per component on priest's transcript lines** — `◇ priest`, `○ lurker`, `△ ripper`, `▶ crusher`. Geometric rather than emoji, following `crusher`'s own `▶ crusher:` precedent, and chosen by a human at the gate. A dispatched transcript has two authors writing into it, and the prefix is what lets a reader tell a gate priest is standing at from a question the run is asking — the glyph makes that distinction visible at a glance instead of on a re-read.
+
+  The declaration is a **list and not a table**, which is not a formatting preference: a table in that section broke `tests/transcript.test.sh`'s row counter, which read 8 events as 13. Converted rather than working around the test.
+
+### Changed
+
+- **`priest-progress --line` now carries elapsed time and a token slot.** The row had phase, loop counters, a bar and a status; it carried no elapsed figure at all — that lived only in the block renderer — and no token figure anywhere.
+
+  Elapsed reuses the block form's `at least Nm elapsed` wording verbatim, because the run clock advances only when a turn ends and this command will not stamp it: the figure is a lower bound, and two phrasings of one hedge is how a hedge gets dropped. **`elapsed_is_lower_bound` had to change meaning to be usable.** It read `_elapsed_min != null`, which is *a span exists* rather than *a span is this run's* — and the two come apart. Keyed on the bar instead, a run with no estimate loses the only figure it has; keyed on mere non-nullness, a folder holding an earlier run's sidecar reports **that** run's 500 minutes as this row's lower bound, and a backwards clock reports `at least -30m`. `_elapsed_is_bound` now shares `_bar`'s identity and sign tests, so the two cannot disagree. Both wrong answers were real: the first was written, reviewed, and caught by the adversarial gate.
+
+  **The token slot is withheld by default and `--tokens` opts in, and the reason is a measurement rather than a preference.** The board renders 24 runs in ~1.2s; one token reading costs ~4s, because the measuring hook rescans every transcript on the machine — ~87s for a command this repo's README tells people to leave running under `watch -n 10`. That cost was measured before the plan was written, put to a human as the design question it is, and answered: the row always says a figure exists and how to get it, which is strictly more than it said before, at no cost to the board.
+
+  Three withheld states, not two, because they are three different facts: nothing was read, the reader could not be run, and the reader answered with a reason of its own. The third is forwarded verbatim — `priest-tokens` owns that vocabulary, and a second copy of it here is the copy that goes stale. The first two are the only strings this change authors. An earlier version collapsed the first two into one and told a user who had just passed `--tokens` to pass `--tokens`.
+
+- **`bin/priest-attach` with no dispatch id prints a bounded summary** — 5 chrome lines plus exactly one line per record, measured at 30 lines / 2,710 bytes against 353 lines / 96,152 bytes before. The bulk was one field, `task`, at ~2,000 characters per record. Called WITH an id, and on `--json`, the output is byte-identical: the `--json` branch returns before the render.
+
+  The paused-at-a-gate count is derived independently of `resumable` — they read 0 and 7 on the clone this was measured on — and branches the way `read_one` branches rather than OR-ing, so the summary cannot contradict the by-id reading. **v0.43.7 retracted the task-carrying invocation's read of this store entirely**, so this bound now serves the bare `/priest` resume branch, which still reads it.
+
+### Fixed
+
+- **`priest_dispatch_id()` minted an id containing a literal newline for a multi-line task.** `sed` and `cut` are line-oriented, so the store then enumerated one dispatch as TWO records — which broke the line bound above and inflated every count taken over it. Newlines are flattened before slugifying. Found because the bound could not be made correct without it, and fixed at the minting helper so `priest-dispatch --list` gets it too.
+
+### Testing
+
+Four new suites and 296 lines added to an existing one, and the shape of the assertions is the substance of this section rather than the count. **The dominant defect of this dispatch was a check that passed without checking** — eight-plus instances, at least three of them inside a fix for an earlier instance of the same class:
+
+- A record counter used `find | wc -l`, counting lines rather than directories, so a bound test passed 24/0 over a **violated** bound. Now counted NUL-safely.
+- An assertion read a name through `tr '\0' '\n' | head -1`, truncating at the very character under test.
+- A `hash_or_absent` fix only **renamed** the sentinel: `UNHASHABLE == UNHASHABLE` passed exactly as `"" == ""` had. Closed by declaring `shasum` as a dependency scoped to the one group needing it, plus a self-check that each operand is a real hash.
+- `renderers-emit`, written specifically to catch a renderer that silently emits nothing, counted block-mode **label lines** — which `printf` emits whatever the substitution returns. The adversarial gate broke the renderer and watched the guard report `ok`. It now counts non-empty cells and goes red on that exact mutation.
+
+The load-bearing assertion for the token slot is a **count of reader invocations** against a stubbed copy of the command, not a string match: a row saying *withheld* reads identically whether the reader was called or not. Every one of the new groups was mutated red before being trusted.
+
+`tests/icons.test.sh`'s own load-bearing assertion is the **negative** one — a glyph appearing on a line that is not a `priest ·` event line — anchored at the line's opening, admitting markdown markers, and shipped with a discriminator that plants every shape it claims to catch. Its byte-range check is bounded at both ends (`e296[ab]?|e297[89ab]?`, exactly U+25A0–U+25FF) because the obvious wider range also covers Block Elements.
+
+### Not delivered
+
+Two parts of the original ask, recorded rather than quietly dropped:
+
+- **"no additional words."** priest's own transcript is bounded by the contract in `skills/priest/SKILL.md`; the *workflow's* output is not, and §2d requires that half stay visible so a run's gates and clarifying questions reach the person waiting for them. Nothing here narrows that, and no line was drawn for it.
+- **A live in-place progress bar.** The existing row shown more often was chosen instead, so nothing redraws in place.
+
+And one cost now visible rather than hidden: `priest-progress --tokens` takes ~87s for a full board. The per-run cost is the measuring hook's transcript scan and is parked as a follow-up on `priest-tokens`, not solved here.
+
 ## [0.43.7] — 2026-09-04
 
 ### Changed
