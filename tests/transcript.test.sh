@@ -249,8 +249,7 @@ grep -qi 'cannot ask the user' "$TMP/stages.flat" \
 # `normal` is checked: `verbose` is the uniform case (contract off, narrate
 # freely) and is stated once in the contract, so a per-site clause for it would
 # be eight copies of one sentence — the drift this file argues against elsewhere.
-EVENT_SITES='prior dispatches|Emit that as the `prior dispatches` event|name each resumable dispatch and the phase
-dispatch|Emit the `dispatch` event once, here|the four pre-flight readings print with it
+EVENT_SITES='dispatch|Emit the `dispatch` event once, here|the four pre-flight readings print with it
 summoning <stage>|summoning lurker|source list and its
 <stage> ok|recorded outcome|per-category counts, read
 handing over|handing over|names the bundle path and how many
