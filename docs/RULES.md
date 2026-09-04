@@ -638,7 +638,7 @@ on disk.
 
 | # | Rule | Checked |
 |---|---|---|
-| **R62** | **A `/priest` that carried a task is a new run and is never offered an attach; a bare `/priest` is the resume, and opens no dispatch.** The condition is whether a task arrived, never how the host renders its absence. | `tests/attach-invocation.test.sh` |
+| **R62** | **A `/priest` that carried a task is a new run and does not read the dispatch store at all; a bare `/priest` is the resume, and opens no dispatch.** So the task-carrying branch is offered no attach *and* reports nothing about earlier dispatches. The condition is whether a task arrived, never how the host renders its absence. | `tests/attach-invocation.test.sh` |
 
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 
@@ -654,7 +654,7 @@ exception* — unconditional, so an invocation that arrived carrying a freshly t
 task was offered four old records instead. The generalisation was a step the
 argument never took, and R62 is that step retracted rather than a change of mind.
 
-**What the retraction costs, and what pays for it.** The instruction the old
+**What the retraction costs, and who accepted it.** The instruction the old
 sentence carried was *do not silently start a second run on top of a first one that
 is waiting on an answer*, and retracting the offer does put pressure on it. The
 comfortable answer would be that a dispatch only this reading can see has no run,
@@ -670,11 +670,26 @@ escalation reaches a human through that reading or through no part of this proto
 An enumeration here would be a second copy of a table `classify.jq` owns, and the
 copy is the one that goes stale.
 
-So the guarantee is not free, and R62 pays for it in the same clause that retracts
-the offer: on a task-carrying invocation the reading still **runs**, and its
-non-empty result is **reported** — the count, the command, and which of them hold a
-paused run. What R62 forbids is turning that into a question, not looking. A rule
-that dropped the read as well would hand the reported defect straight back.
+So the guarantee is not free, and **nothing pays for it.** R62 once did: the clause
+that retracted the offer kept the reading, and reported its non-empty result as one
+line. That clause is gone. A task-carrying invocation does not read the dispatch
+store at all, so a run paused anywhere in the class above reaches a person through
+a bare `/priest` and through no other door — and reaching that door means
+remembering to type it. The same retraction gives up a second, smaller thing:
+`UNREADABLE`, a dispatch directory whose record has vanished, was worth telling
+apart from no dispatch at all, and only a branch that reads the store can tell.
+
+**This is an accepted cost, not a solved one, and the distinction is the point.**
+**Two** alternatives were put to a human running `/priest` and refused by name: a
+compact counts-only mode on `bin/priest-attach`, and widening `bin/priest-pending`
+past `escalate`. They chose to drop the payment and record the trade rather than
+replace it. A third — a lightweight existence check reporting `UNREADABLE` alone —
+was **ruled out by the run rather than by the human**, as the same shape as the mode
+already declined; nobody was shown it. Say which is which, because a cost recorded
+as refused-by-a-person carries an authority that a cost ruled out by analogy does
+not. So this section keeps the cost passage above — the gap it documents is real in
+the code, and deleting it would delete the accounting rather than the debt — and
+stops claiming the gap is covered.
 
 **And the condition is deliberately not about the transport.** Whether a
 no-argument invocation reaches the model as an absent arguments block or an empty
