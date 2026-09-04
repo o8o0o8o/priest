@@ -471,6 +471,12 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
     || priest_die "stage status '$status' is not in the vocabulary: $(jq -r '.["$defs"].stage.properties.status.enum | join(" ")' "$SCHEMA")"
   [ "$status" != "ok" ] || [ -n "$path" ] \
     || priest_die "stage $name=ok needs an artifact path (<name>=ok:<path>) — ok means its validator accepted one"
+  # …and a path that names no file is the same claim with nothing behind it. `ok`
+  # asserts a validator accepted the artifact, and nothing can have accepted a file
+  # that is not there. Deliberately shared by all three stages rather than scoped to
+  # ripper: the claim means the same thing whichever stage made it.
+  [ "$status" != "ok" ] || [ -f "$path" ] \
+    || priest_die "stage $name=ok names an artifact that does not exist: $path — ok means its validator accepted one, and nothing accepts a file that is not there"
   # --order is ripper's alone. Accepting it on lurker or gleaner would record a
   # field neither produces and nothing reads, which is the "a field added for the
   # dispatcher that nothing on the direct path reads" smell CLAUDE.md names.
@@ -483,15 +489,68 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
       || priest_die "--order wants task ids like t1,t2,t3 — got: $ORDER"
     printf '%s' "$ord_json" | jq -e '(length) == (unique | length)' >/dev/null 2>&1 \
       || priest_die "--order repeats a task id: $ORDER — an order that names a task twice is not an order"
-    # Cross-check against the artifact when one is being recorded alongside. An
-    # order naming a task the split does not contain, or omitting one it does, is
-    # a run about to start the wrong set — and it is silent downstream, which is
-    # the same failure the gate itself exists to catch.
-    if [ -n "$path" ] && [ -f "$path" ] && jq -e '.tasks | type == "array"' "$path" >/dev/null 2>&1; then
-      miss="$(jq -r --argjson o "$ord_json" '[.tasks[].id] as $ids
-        | (($o - $ids) | map("unknown: " + .)) + (($ids - $o) | map("omitted: " + .)) | join(", ")' "$path")"
-      [ -z "$miss" ] || priest_die "--order does not match the decomposition at $path ($miss) — an order that is not a permutation of tasks[] starts the wrong set, and nothing downstream is still holding the split"
-    fi
+    # Cross-check the order against the artifact. An order naming a task
+    # the split does not contain, or omitting one it does, is a run about to start
+    # the wrong set — and it is silent downstream, which is the same failure the
+    # gate itself exists to catch.
+    #
+    # EVERY ARM BELOW REFUSES; NONE SKIPS — INCLUDING THE ABSENT-ARTIFACT ARM.
+    # An arm that falls through on an artifact it cannot read disables the only
+    # check standing between a wrong order and a run that starts the wrong set,
+    # turning it off exactly where it is least able to be spared.
+    #
+    # "No artifact named" looks like the one case where skipping is right, since
+    # there is no graph to check against — and that reading is what left the whole
+    # check one status value away from being bypassed. A status other than `ok`
+    # carries no path, so `--stage ripper=invalid --order <violating>` reached none
+    # of this and recorded at exit 0. The order it recorded is not inert: `--show`
+    # prints it back as the order chosen by the human at the gate, and `--child`
+    # enforces every child against it. So the absence of a graph is a reason to
+    # REFUSE the order, never a reason to accept it unchecked.
+    #
+    # The two captures below let jq's own stderr through, unlike the type test
+    # above, and that is a decision rather than an oversight. The test's stderr is
+    # noise; a capture's failure message names the record that broke the read,
+    # which is the most useful thing a human gets out of the refusal.
+    [ -n "$path" ] \
+      || priest_die "--order needs the decomposition it orders — this stage names no artifact, so there is nothing to check the order against. An order recorded unchecked is still printed by --show as the order chosen at the gate and still enforced against every child by --child, so it cannot be accepted on the grounds that it could not be verified"
+    [ -f "$path" ] \
+      || priest_die "--order names an artifact that does not exist: $path — an order cannot be checked against a decomposition that is not there, and recording it unchecked is how a wrong order starts the wrong set"
+    jq -e '.tasks | type == "array"' "$path" >/dev/null 2>&1 \
+      || priest_die "--order cannot be checked against $path — it does not parse as JSON, or it carries no tasks[] array to check against"
+    # `|| priest_die` on the capture, not just on the value. A `$(jq …)` that
+    # ABORTS returns empty, and an empty result here is indistinguishable from
+    # "nothing wrong found" — so a reader that crashed would read as a clean
+    # order and record it. That is the same fail-open this whole block exists to
+    # remove, one level down, and `set -uo pipefail` without `-e` will not catch
+    # it: a failing assignment does not end the script.
+    miss="$(jq -r --argjson o "$ord_json" '[.tasks[].id] as $ids
+      | (($o - $ids) | map("unknown: " + .)) + (($ids - $o) | map("omitted: " + .)) | join(", ")' "$path")" \
+      || priest_die "--order could not be checked against $path — reading tasks[] failed, and an unread graph must not pass for an unviolated one"
+    [ -z "$miss" ] || priest_die "--order does not match the decomposition at $path ($miss) — an order that is not a permutation of tasks[] starts the wrong set, and nothing downstream is still holding the split"
+    # The permutation check above proves the order and tasks[] name the same set,
+    # so every id below has a position. What it cannot see is the ORDER WITHIN
+    # that set: `depends_on` is a floor the human's chosen order may not dig under
+    # (skills/priest/SKILL.md), and a set check cannot reach it.
+    #
+    # `.depends_on // []` is not incidental — it is the normalisation
+    # `bin/priest-decompose` uses everywhere it walks this graph, so a missing key
+    # and an explicit null mean "no edges" in both. Reading it any other way here
+    # would let this refusal enforce a graph different from the wave order the
+    # human was shown at the split gate, which is the one thing a second reader of
+    # a graph must not do.
+    viol="$(jq -r --argjson o "$ord_json" '
+      [ .tasks[]
+        | . as $t
+        | ($o | index($t.id)) as $pt
+        | (($t.depends_on // [])[]
+           | . as $d
+           | ($o | index($d)) as $pd
+           | select($pd != null and $pt != null and $pd >= $pt)
+           | "\($t.id) is ordered before \($d), which it depends on") ]
+      | unique | join("; ")' "$path")" \
+      || priest_die "--order could not be checked against the dependency graph in $path — reading depends_on failed, and an unread graph must not pass for an unviolated one"
+    [ -z "$viol" ] || priest_die "--order digs under the dependency graph in $path ($viol) — the graph is the floor the chosen order cannot dig under, so this would start a child on a foundation that is not built yet, with nothing downstream able to notice"
   fi
   jq --arg n "$name" --arg s "$status" --arg p "$path" --argjson o "$ord_json" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
     '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at, order: $o}})' \

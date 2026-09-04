@@ -301,7 +301,9 @@ bin/priest-dispatch --record <id> --stage ripper=ok:<path> --order t1,t3,t2
 ```
 
 The order must be a permutation of `tasks[]` — `priest-dispatch` refuses one that
-names an unknown task, omits a known one, or repeats an id. It is stored because
+names an unknown task, omits a known one, or repeats an id — and it must respect
+`depends_on`: an order placing a task before one it depends on is refused as well,
+with the offending edge named. It is stored because
 it is an **answer**, and a resume that re-derived it would silently replace the
 human's choice with the default they chose instead of.
 
