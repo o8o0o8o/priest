@@ -159,39 +159,40 @@ you are running on came from the old checkout while `bin/` is now the new one.
 The branch is decided by the invocation, not by the store.
 
 ```
-RUN    priest-attach --repo <clone>          → read-only; writes nothing, resumes nothing
-
 IF     the invocation carried NO task        → this is a RESUME.
+                                               RUN priest-attach --repo <clone>
+                                                   → read-only; writes nothing, resumes nothing
                                                Put the resumable dispatches to the human,
                                                let them pick, re-enter at the phase the
                                                reading names. Open NO dispatch.
                                                Empty store → priest-attach says so;
                                                ask for a task, do not invent one.
 
-ELSE   (the invocation carried a task)       → this is a NEW RUN. No attach is offered.
+ELSE   (the invocation carried a task)       → this is a NEW RUN. The dispatch store is
+                                               NOT read: no attach, no counts, nothing
+                                               about earlier dispatches.
                                                RUN priest-dispatch --open "<task verbatim>"
-                                               A non-empty resumable set costs ONE line:
-                                               reported, never asked.
 ```
 
 An argument that is empty or whitespace-only carried no task, so it takes the
 resume branch. The condition is the ask, never how the host renders its absence.
 
 ```
-THE ROUTING TABLE IS THE RESUME BRANCH'S:
+THE ROUTING TABLE IS THE RESUME BRANCH'S, ENTIRELY:
        attach: YES + a run     → re-enter Phase 2 at the paused surface
        attach: YES + no run    → re-enter Phase 0c/1 with the record's own task
        attach: no              → the printed reason decides; none of them is "start over quietly"
-       UNREADABLE              → BOTH branches report it. The read happens either way,
-                                 and a record that is gone must not look like no record.
+       UNREADABLE              → the resume branch reports it. A task-carrying invocation
+                                 does not, because it does not read the store.
 ```
 
-A dispatch is not a decision and reaches no denominator. The one-line report is not
-optional, and the reason is a difference between two commands rather than a rule
-this file may state: `priest-attach` marks a dispatch resumable whenever its run is
-paused, while Step 1's `priest-pending` filters to escalations, so the two readings
-do not cover the same set. **R62** is the rule and `RULES.md` carries its argument —
-`tests/attach-invocation.test.sh` holds it.
+A dispatch is not a decision and reaches no denominator. The task-carrying branch
+reads nothing, which costs a real guarantee rather than a courtesy:
+`priest-attach` marks a dispatch resumable whenever its run is paused, while Step
+1's `priest-pending` filters to escalations, so the two readings do not cover the
+same set and nothing now covers the difference. That cost was put to a human and
+accepted, with no replacement. **R62** is the rule, `RULES.md` carries the argument
+and what it supersedes, and `tests/attach-invocation.test.sh` holds both.
 
 ### Step 2 — The one prompt: build it, or do not ask
 
@@ -1001,13 +1002,13 @@ flowchart TD
     P0Gate -- "field drift · blocked run · auto_update=ask" --> P0a
     P0Repin --> P0a
 
-    P0a{Phase 0a — attach, or open a dispatch<br/>priest-attach --repo, read-only<br/>the INVOCATION decides, not the store}
-    P0a -- "no task passed: a RESUME" --> P0aAtt[put the resumable dispatches to the human<br/>open NO dispatch · empty store → ask for a task<br/>attach: no → the printed reason decides,<br/>and none of them is 'start over quietly']
+    P0a{Phase 0a — attach, or open a dispatch<br/>the INVOCATION decides, not the store}
+    P0a -- "no task passed: a RESUME" --> P0aAtt[priest-attach --repo, read-only<br/>put the resumable dispatches to the human<br/>open NO dispatch · empty store → ask for a task<br/>attach: no → the printed reason decides,<br/>and none of them is 'start over quietly']
     P0aAtt -- "attach: YES · a run exists" --> L2a
     P0aAtt -- "attach: YES · no run yet" --> P0c
-    P0a -- "a task passed: a NEW RUN" --> P0aNew[priest-dispatch --open '&lt;task verbatim&gt;'<br/>no attach offered · a non-empty set is ONE line<br/>reported, never asked]
+    P0a -- "a task passed: a NEW RUN" --> P0aNew[priest-dispatch --open '&lt;task verbatim&gt;'<br/>the store is NOT read: no attach, no counts,<br/>nothing about earlier dispatches]
     P0aNew --> P0b
-    P0a -.- P0aUnr["UNREADABLE is reported on BOTH branches<br/>a record that is gone must not look like no record"]
+    P0a -.- P0aUnr["UNREADABLE is reported on the RESUME branch only<br/>the task-carrying branch reads nothing, so it reports nothing"]
 
     P0b[Phase 0b — The one prompt<br/>every answerable ask, once, or not at all<br/>11 candidate items, each included ONLY if unresolved<br/>resolve against priest-config / priest-policy first]
     P0b --> P0bAll{every row resolves?}

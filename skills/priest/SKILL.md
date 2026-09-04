@@ -80,7 +80,6 @@ each stage artifact inline instead of in one line.
 
 | Event | When | What the line carries |
 |---|---|---|
-| `prior dispatches` | Phase 0a, when the resumable set is non-empty | how many records, the command that lists them, and how many hold a run **paused at a gate** |
 | `dispatch` | Phase 0a, once | the dispatch id, the task title **verbatim**, the clone, and which stages are on |
 | `summoning <stage>` | before each stage runs | the stage name, what it was handed, and that **no further line will appear until the outcome** |
 | `<stage> ok` / `<stage> invalid` / `<stage> failed` | after each stage | the outcome as `priest-dispatch --record` recorded it, and the artifact path |
@@ -342,8 +341,11 @@ actually drifted reaches the prompt.
 
 **Which of the two you are doing is decided by the invocation, not by what is on
 disk.** **R62**: `/priest <task>` is a new run, and a bare `/priest` is a resume.
+**The store is read on the resume branch only** — a task-carrying invocation does
+not read the dispatch store at all, and therefore reports nothing about it.
 
 ```bash
+# the resume branch only — a bare `/priest`
 priest-attach --repo <clone>
 ```
 
@@ -379,38 +381,36 @@ about that rendering. The workflow's own skill draws the same distinction for
 `/crusher` and specifies no mechanism either. Priest's skill accepts no flags, so
 there is no third shape to resolve.
 
-**The reading still runs on a task-carrying invocation. It may not become a
-question — and it may not be skipped either.** A non-empty resumable set costs one
-line: how many there are, the command that prints them, and **which of them have a
-run paused at a gate**. Reported, never asked.
+**A task-carrying invocation does not read the dispatch store.** No block is
+printed, no count is taken, and nothing about earlier dispatches enters the
+transcript. Open the dispatch and carry on.
 
-**Emit that as the `prior dispatches` event**, before the `dispatch` line, and
-carry all three counts — a set reported without the paused-at-a-gate count is the
-half that matters left out, since that is the population reaching a human here or
-nowhere. At `normal`, name each resumable dispatch and the phase it stopped at.
+**That is a retraction, and it overrules a written argument rather than tidying one
+away.** The store used to be read here and reported as one line, because this
+reading is the only part of the protocol that can see a run paused at a surface
+which is not an escalation. **And most surfaces are not escalations**, so that is a
+class rather than a short list of
+exceptions: `push-prompt` is `policy`, a `crash` and a `flakiness` retry are
+`answer`, a judgeable `plan-approval` is `judge`, every `park` class is its own.
+`priest-attach` marks a dispatch `resumable` whenever its run is paused at all,
+while Phase 0's `priest-pending` selects only what classifies as an **escalation**,
+so the two readings never covered the same set. `RULES.md` said a rule dropping the
+read would hand the reported defect straight back, and it was right about the cost.
 
-**That line is the offer's replacement, not a courtesy, and the reason is
-specific.** The tempting argument is that nothing is lost because a dispatch only
-this reading can see has no run — and it is **false**. `priest-attach` reports
-`resumable` for *any* dispatch whose run is paused at all, not only for one that
-never reached handover, and Phase 0's `priest-pending` reports only what classifies
-as an **escalation**.
+**A human accepted that cost, and nothing replaces it.** No widened
+`priest-pending`, no compact mode on `priest-attach`, no setting, no notification —
+each was available and none was chosen. A run paused anywhere in that class now
+reaches a person through a bare `/priest` and through no other door, and reaching
+that door means remembering to type it. State the trade in the run's handover
+rather than restating it at each gate; **R62** carries the argument and
+`RULES.md` carries what it supersedes.
 
-**And most surfaces are not escalations**, so this is a class rather than a short
-list of exceptions: `push-prompt` is `policy`, a `crash` and a `flakiness` retry are
-`answer`, a judgeable `plan-approval` is `judge`, every `park` class is its own. A
-run paused at any of them is surfaced by this reading and by **nothing else in the
-protocol**. Naming three would understate it, which is why the rule is stated on the
-class: *a paused run whose surface is not an escalation reaches a human here or
-nowhere.* Dropping the *offer* is right. Dropping the *line* would put those runs out
-of sight, which is the defect the attach reading exists to fix, coming back through
-the one door left open.
-
-**The four readings below are the bare branch's routing table** — they are how a
-resume decides where to re-enter, and on a task-carrying invocation none of the
-first three fires. **`UNREADABLE` is the exception and applies on both**, because
-the read happens either way and a dispatch directory whose record is gone must
-never look identical to no dispatch at all.
+**The four readings below are the bare branch's routing table**, entirely — they are
+how a resume decides where to re-enter, and none of them fires on a task-carrying
+invocation. `UNREADABLE` included: a dispatch directory whose record is gone is
+worth telling apart from no dispatch at all, and only a branch that reads the store
+can tell. That is the second thing the retraction gives up, and it is given up
+knowingly.
 
 - **`attach: YES` with a run** → do not re-open Phase 1. Re-enter **Phase 2** at
   the surface the run is actually paused at, and classify it fresh. Do **not**

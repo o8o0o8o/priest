@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
-# Structural regression guard for LOCAL-DEV-FIRST VISUAL VERIFICATION (v0.12.0).
+# Structural regression guard for VISUAL VERIFICATION — the environment ordering,
+# the never-hard-block rule, and the scoped mock/cut-corners allowance.
 #
 # v0.11.0 made "missing visual proof" a HARD BLOCKER in three spots and uploaded
 # images via a fragile authenticated-browser user-attachments flow. v0.12.0
-# reworks this: verify on local dev first (then preview), never hard-block
-# (unreachable UI -> INCONCLUSIVE, embed failure -> note), mock/cut-corners to
-# reach the REAL UI (scoped so it never replaces the visual observation), close
-# Playwright sessions when done, and embed via an OPT-IN Cloudinary unsigned
-# upload (cloud_name + upload_preset) instead of user-attachments or an assets repo.
+# reworks this: never hard-block (unreachable UI -> INCONCLUSIVE, embed failure ->
+# note), mock/cut-corners to reach the REAL UI (scoped so it never replaces the
+# visual observation), close Playwright sessions when done, and embed via an
+# OPT-IN Cloudinary unsigned upload (cloud_name + upload_preset) instead of
+# user-attachments or an assets repo.
+#
+# THE ORDERING THIS FILE GUARDS WAS REVERSED, and the file's name predates that.
+# v0.12.0 established "verify on local dev first, then preview", which is what this
+# file was built for and named after. `43347a1` ("update visual verification rules —
+# prioritize deployed environments") replaced rule 9 with its opposite:
+#
+#   -  9. **Local dev first, then preview** — …
+#   +  9. **Prod first, then preview, then local dev** — …
+#
+# That commit touched skills/crusher/SKILL.md and nothing else, so the three
+# assertions here kept asserting a retired policy and had been red ever since —
+# unnoticed, because nothing runs plugins/crusher/tests/. They now assert the rule
+# actually in force. The filename is left alone deliberately: renaming it is a path
+# change other work may reference, and this note is the durable way to explain why
+# a file called local-dev-verify guards a prod-first rule.
 #
 # This pins the load-bearing literals so the rework can't silently regress.
 # What it does NOT cover: runtime behavior (needs a live `/crusher` run).
@@ -71,9 +87,25 @@ if [ "$hb" -le 3 ]; then PASS=$((PASS+1)); else
 # and the embedding step must explicitly never block
 assert_ge "$SKILL" 1 "nothing in this step ever blocks the run"
 
-# --- AC3 / rule 9: local-dev-first, then preview (AC contract + Phase 3) ---
-assert_gei "$SKILL" 2 "local dev first"
-assert_ge  "$SKILL" 1 "Local dev first, then preview"
+# --- AC3 / rule 9: prod first, then preview, then local dev (AC contract + Phase 3) ---
+# Two assertions with different jobs, and the split matters.
+#
+# The SECOND is the rule-9 detector: the literal, exact, once. Delete rule 9 from
+# the spec and this is what fires.
+#
+# The FIRST guards the deployed-first FRAMING across the whole AC contract, not
+# rule 9 alone. `deployed environments` appears three times — rules 8, 9 and the
+# before/after rule — so the floor is 3 rather than 2 deliberately: at 2 it would
+# survive rule 9's deletion (3 - 1 = 2) and guard nothing. The cost of 3 is that a
+# rewording of rule 8 or the before/after rule fails it too. That is intended. A
+# partial revert to local-dev-first would erode those mentions first, and it should
+# be shown to a human rather than absorbed.
+#
+# assert_ge, not assert_gei: the retired assertion needed the case-insensitive
+# helper because "local dev first" appeared in varying case. This phrase occurs in
+# exactly one case, and assert_ge greps -F (fixed string) rather than -i (regex).
+assert_ge "$SKILL" 3 "deployed environments"
+assert_ge "$SKILL" 1 "Prod first, then preview, then local dev"
 
 # --- AC4 / rule 8: mock/cut-corners scoped to reaching the REAL UI ---
 assert_ge "$SKILL" 1 "mock/seed data or cut corners to reach the *real* UI"

@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.43.7] — 2026-09-04
+
+### Changed
+
+- **`/priest <task>` no longer reads the dispatch store at all.** The pre-flight ran `bin/priest-attach` on every invocation and reported a one-line summary of earlier dispatches before the task's own work began; on the clone this was measured against, that read is 337 lines / 94834 bytes of output. A bare `/priest` already exists for resuming, so the read is now scoped to that branch alone and the `prior dispatches` event is deleted from the transcript contract's closed vocabulary — its only call site was the branch being retracted. **R62** now covers the read as well as the offer.
+
+  **The cost is accepted, not solved, and it is the substance of this entry.** That reading was the only part of the protocol that could see a run paused at a surface which is not an escalation — a class rather than a short list: `push-prompt` routes as `policy`, a `crash` or `flakiness` retry as `answer`, a judgeable `plan-approval` as `judge`, every `park` class its own. `bin/priest-pending` selects rows whose outcome is `escalate` and nothing else, so it never covered them. A run stopped anywhere in that class now reaches a person through a bare `/priest` and through no other door, and reaching that door means remembering to type it.
+
+  A second thing goes with it. `UNREADABLE` — a dispatch directory whose record has vanished — was reported on both branches *because the read happened either way*; a task-carrying invocation reads nothing, so it reports nothing, and a corrupted record now looks like no record. That consequence was not among the questions the human was asked; the run raised it against itself and it was accepted at the plan gate with all three costs named.
+
+  **Nothing replaces either.** A counts-only mode on `bin/priest-attach` and widening `bin/priest-pending` past `escalate` were both put to a human and refused by name; a lightweight `UNREADABLE`-only check was ruled out by the run rather than by the human, and `docs/RULES.md` says which is which. `bin/priest-attach` itself is unmodified. `docs/RULES.md` argued against this in writing — *"A rule that dropped the read as well would hand the reported defect straight back"* — and is overruled rather than deleted, keeping its cost passage because the gap it documents is real in the code.
+
+  How often the retracted line mattered is unmeasured and unmeasurable from any clone: every reading taken during the change reported `run paused at a gate: 0`, and no history of that count is kept. The retraction rests on a recorded argument against an unquantified frequency.
+
+  **Four of the guarding test's assertions were found not to discriminate, and two of them were disarmed by prose this same change added** — a pattern that also matched a `priest-send` sentence inside the extracted range, a bare `priest-pending` token that stopped discriminating once the retraction's own prose added a second occurrence, a bare adverb over a 190-line span, and a fragment occurring twice in `docs/RULES.md`. Each was re-anchored to its subject. `tests/attach-invocation.test.sh` now sweeps `docs/RULES.md` and `docs/FLOW.md` in both directions and carries two more file-under-test overrides so the negative case is runnable; demonstrated fail-to-pass at 26 passed / 25 failed against the pre-change tree and 51 / 0 after.
+
 ## [0.43.6] — 2026-09-04
 
 ### Fixed
