@@ -169,6 +169,22 @@ R="$(row 1)"
 [ "$(printf '%s' "$R" | jq -rc .argv)" = '["--repo","/nope"]' ] \
   && ok "…and the argv that produced it" || bad "argv missing on a die row"
 
+# The recorded STATUS, which "still exits 1" above does not cover: that asserts
+# what the process returns, this asserts what the row claims. `priest_die` reads
+# `$?` on entry, and the status in flight when it is reached is usually ZERO —
+# most dies are reached from an `if` or a `[ ]` that just succeeded. Without the
+# `rc=1` floor the row records exit:0, so a written error path files itself as a
+# success. That is worse than a missing row: `exit` is a field every analysis
+# groups on, so the failures would not vanish from the log, they would sit inside
+# the population of things that worked.
+reset
+mkcmd zerodie 'true' 'priest_die "reached with a zero status in flight"'
+run zerodie >/dev/null 2>&1
+DR="$(row 1)"
+[ "$(printf '%s' "$DR" | jq -r .exit)" = "1" ] \
+  && ok "a die reached after a successful command still records exit=1" \
+  || bad "die recorded exit=$(printf '%s' "$DR" | jq -r .exit) — an error path filed as a success"
+
 # --- no network, ever -----------------------------------------------------
 # The user's framing was "send a beacon". This is the half that says it does not:
 # capture is a local append, and the only thing that transmits is priest-send,

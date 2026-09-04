@@ -223,6 +223,28 @@ if [ "$(read_one "$TMP/rescore.json" | jq -r '.outcome')" = "decomposable" ]; th
   ok "precedence: a re-scored run resolves on its strongest entry, not its earliest"
 else bad "precedence read the run on a weaker entry"; fi
 
+# THE OTHER PRECEDENCE PAIR, and the one the rank map loses most quietly. The
+# case above pins `clean` against `decomposable`; this pins `undecomposable`
+# against `clean`, and nothing else in this suite distinguishes them. Swap those
+# two ranks and every assertion in this file still passes.
+#
+# What the swap does is not a mis-labelled outcome, it is the R9/R11 substitution
+# the map's own comment forbids: a run that re-scored from `not-required` to a
+# risk this read cannot decompose resolves as `clean`, which is a MEASURED
+# NEGATIVE. It then enters the rate's denominator as a run that was read and
+# found floor-free, rather than being excluded as unreadable — so the swap moves
+# a published number while leaving the corpus looking better than it is.
+jq -n '{branch:"fix/h", phase:"done", history:[
+  {phase:"define-disclaimer", result:"not-required"},
+  {phase:"define-disclaimer", result:"required: a risk this read cannot parse"}]}' > "$TMP/mixed.json"
+M="$(read_one "$TMP/mixed.json")"
+if [ "$(jq -r '.outcome' <<<"$M")" = "undecomposable" ]; then
+  ok "precedence: undecomposable outranks clean — a re-declared risk is not read as clean"
+else bad "precedence: a declared risk resolved as '$(jq -r '.outcome' <<<"$M")', not undecomposable"; fi
+if [ "$(jq -r '.measurable' <<<"$M")" = "false" ] && [ "$(jq -r '.test_coverage_2' <<<"$M")" = "null" ]; then
+  ok "...and stays unmeasurable rather than entering the rate as a measured negative"
+else bad "an undecomposable run reported measurable=$(jq -r '.measurable' <<<"$M") test_coverage_2=$(jq -r '.test_coverage_2' <<<"$M")"; fi
+
 # ==========================================================================
 # D — no rate below n=5, printed as a refusal (R8)
 # ==========================================================================
