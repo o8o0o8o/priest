@@ -26,6 +26,7 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLASSIFY="$HERE/../lib/classify.jq"
+REPO_ROOT="$(cd "$HERE/.." && pwd)"
 pass=0; fail=0
 
 # assert <name> <expected-surface> <expected-outcome> <state-json> [cap] [age_sec] [stale_sec]
@@ -154,9 +155,19 @@ assert "merge gate present with required ABSENT still escalates" merge-gate esca
   '{"phase":"code-review","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}},
     "gates":{"merge":{"reason":"land it","disclaimer":"irreversible"}}}'
+# THREE ASSERTIONS BELOW CHANGED THEIR EXPECTED SURFACE, and the reason is the
+# subject of this file's newest cases. They used `docs-ask` / `release-ask` as the
+# place a near-miss LANDS after failing the arm under test — a convenient sink,
+# not the thing being asserted. Those two arms now require their own phase, and
+# these fixtures sit at `code-review` and `execute`, so the same near-misses fall
+# further down the same ladder to the fail-closed branch. The subject of each is
+# untouched: a near-miss must not match the arm above it. The fixtures are left
+# exactly as they were, because each is a real corpus shape and rewriting one to
+# keep its old landing place would trade a true fixture for a tidy expectation.
+#
 # NEAR-MISS: required explicitly false is a run that has no merge gate. It must
 # fall through — this is the commonest shape in the corpus (51 of 60 runs).
-assert "near-miss: required:false is not a merge gate" docs-ask policy \
+assert "near-miss: required:false is not a merge gate" unclassified escalate \
   '{"phase":"code-review","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}},
     "gates":{"merge":{"required":false,"acked":false}}}'
@@ -167,7 +178,7 @@ assert "near-miss: passed:true with required absent is terminal" terminal none \
   '{"phase":"done","expected_next_action":null,
     "gates":{"merge":{"passed":true,"at":"2026-07-27T15:38:00Z","evidence":"merged c680e102 clean"}}}'
 # NEAR-MISS: gates.merge absent entirely — no gate object, no gate.
-assert "near-miss: no gates.merge object at all is not a merge gate" docs-ask policy \
+assert "near-miss: no gates.merge object at all is not a merge gate" unclassified escalate \
   '{"phase":"code-review","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}},"gates":{}}'
 
@@ -178,7 +189,7 @@ assert "clarify questions with pending ABSENT still escalates" clarify-forwarded
     "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask","docs_update_mode":"auto"}},
     "clarify_forward_pending":{"questions":[{"id":"q1","text":"which API?"}]}}'
 # NEAR-MISS: an EMPTY bucket with pending:false is a run with nothing forwarded.
-assert "near-miss: empty bucket with pending:false falls through" release-ask policy \
+assert "near-miss: empty bucket with pending:false falls through" unclassified escalate \
   '{"phase":"execute","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask","docs_update_mode":"auto"}},
     "clarify_forward_pending":{"pending":false,"questions":[]}}'
@@ -731,6 +742,43 @@ assert "docs ask is policy" docs-ask policy \
 assert "release ask is policy" release-ask policy \
   '{"phase":"release","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask"}}}'
+# == the ask arms are bound to their own phase ==============================
+# Both arms sit ABOVE the fail-closed `unclassified -> escalate` branch and used
+# to test only their setting, so on a repo with either at `ask` that branch was
+# unreachable for every post-define user-approval stop — and it is the branch that
+# catches a loop-rule clause 1-3 surface or a destructive-op confirmation, neither
+# of which is recorded in structured state. A configured repo therefore resumed
+# the run with the docs answer at a stop that was never a docs ask.
+#
+# The phases are the PLUGIN's, not this file's reading of a doc: the workflow
+# writes `phase: "handover"` on entry to Phase 5 where the docs ask lives, and
+# `phase: "release"` on entry to Phase 9 where the release ask does. They differ,
+# so each arm is asserted at its own phase AND at the other's.
+assert "docs ask does not fire at execute" unclassified escalate \
+  '{"phase":"execute","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}}}'
+assert "docs ask does not fire at review" unclassified escalate \
+  '{"phase":"review","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}}}'
+assert "docs ask does not fire at the RELEASE phase either" unclassified escalate \
+  '{"phase":"release","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}}}'
+assert "release ask does not fire at execute" unclassified escalate \
+  '{"phase":"execute","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask"}}}'
+assert "release ask does not fire at HANDOVER, the docs arm phase" unclassified escalate \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask"}}}'
+# A phase the vocabulary does not name, and an absent phase, both fail the
+# comparison and fall through. The safe direction: the cost is asking a human too
+# often, never answering in their place.
+assert "an unknown phase falls through rather than matching" unclassified escalate \
+  '{"phase":"not-a-real-phase","approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}}}'
+assert "an absent phase falls through rather than matching" unclassified escalate \
+  '{"approved":true,"expected_next_action":"user-approval",
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}}}'
+
 assert "unresolved settings is not a defaulted policy" unclassified escalate \
   '{"phase":"handover","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":null,"resolved":{}}}'
@@ -911,5 +959,148 @@ else
 fi
 
 echo
+# == the doc says what the code does, and no more ============================
+# CRITERION 4. This asserts an INVARIANT OVER THE FILE, never a diff shape.
+#
+# The first version diffed docs/FLOW.md against this run's base SHA and required
+# exactly four changed lines. That is a one-time property written into a permanent
+# test: once this lands, the SHA still resolves but the diff against it grows with
+# every later FLOW.md edit, so the next author to touch the precedence table gets a
+# failure that reads like a criterion-4 regression on THIS change and is nothing of
+# the kind. A committed test may not assert what a single commit happened to look
+# like.
+#
+# The durable form of the same subject: the two predicate rows say what the code
+# says, and the predicate column publishes no number. CLAUDE.md is explicit that
+# FLOW.md carries no published number and paraphrases no rule; flow-drift already
+# holds surface and outcome, and holds the predicate not at all, so this is the
+# only check on that column.
+pred_row() { sed -n '/<!-- flow-logic:precedence -->/,/^```$/p' "$REPO_ROOT/docs/FLOW.md" \
+             | grep -E "^[0-9]+ +$1 +" ; }
+
+# The row's PREDICATE COLUMN is derived from the arm and compared whole, not
+# probed for two substrings. Substring probes hold the two clauses they name and
+# leave the connective structure free: `when settings are configured AND
+# phase=="handover" AND docs_update_mode == "ask" (see below)` satisfies every
+# probe while being exactly the paraphrase CLAUDE.md forbids. Canonicalising both
+# sides to one string holds the whole predicate, so a reworded row fails.
+# The two forms differ only in jq syntax the doc column drops by convention:
+# the `elif (`/`) then` wrapper, the `$` on phase, the `.settings.resolved.`
+# prefix, the doc's `AND` for jq's `and`, and spacing around `==`.
+#
+# CASE IS FOLDED ON THE CONNECTIVE ONLY, NEVER ON THE WHOLE STRING. A blanket
+# `tr '[:upper:]' '[:lower:]'` also folds the STRING LITERALS, and jq compares
+# strings case-sensitively — so a row reading `phase=="Handover"` (not a phase
+# the classifier can ever match) or `docs_update_mode == "ASK"` (a value the
+# arm never sees) canonicalised to the same string as the correct arm and the
+# assertion reported ok. Demonstrated on both. That is the whole failure this
+# block exists to catch, arriving through the normaliser meant to enable it.
+# The arm's own source already spells `and` lowercase, so only the row folds.
+canon_arm() { sed -E -e 's/^ *elif *\(//' -e 's/\) *then *$//' -e 's/\$//g' \
+                     -e 's/\.settings\.resolved\.//g' -e 's/ *== */==/g' \
+                     -e 's/  +/ /g' -e 's/^ *//' -e 's/ *$//'; }
+canon_row() { awk '{$1="";$2="";$3=""; print}' \
+              | sed -E -e 's/(^| )AND( |$)/\1and\2/g' -e 's/ *== */==/g' \
+                       -e 's/  +/ /g' -e 's/^ *//' -e 's/ *$//'; }
+
+for pair in "docs-ask:handover:docs_update_mode" "release-ask:release:release_mode"; do
+  surface="${pair%%:*}"; rest="${pair#*:}"; phase="${rest%%:*}"; setting="${rest##*:}"
+  row="$(pred_row "$surface")"
+  if [ -z "$row" ]; then
+    bad "docs/FLOW.md has no precedence row for $surface — the extraction has stopped matching; fix the test, not the doc"
+    continue
+  fi
+  # One row, or the comparison below is meaningless: every check downstream would
+  # be satisfied by DIFFERENT lines of a multi-line match, each holding half.
+  rows="$(printf '%s\n' "$row" | wc -l | tr -d ' ')"
+  if [ "$rows" != 1 ]; then
+    bad "docs/FLOW.md has $rows precedence rows named $surface — the name must be unique for this comparison to mean anything"
+    continue
+  fi
+  # THE CHECK IS BOUND TO THE ARM THAT EMITS THIS SURFACE, not to the file. A bare
+  # `grep "phase == \"release\"" classify.jq` passes while the release-ask arm has
+  # no phase test at all, because the release-FAILURE arm above it also tests that
+  # phase — verified by stripping the guard and watching that assertion report ok.
+  # The arm is extracted by the `out("<surface>"` it emits.
+  arm="$(awk -v want="$surface" '
+    /elif *\(/ { buf = $0; inarm = 1 }
+    inarm && !/elif *\(/ { buf = buf " " $0 }
+    inarm && /then *$/ { cond = buf; inarm = 0; next }
+    cond != "" && $0 ~ ("out\\(\"" want "\"") { print cond; exit }
+    cond != "" && /out\(/ { cond = "" }
+  ' "$CLASSIFY")"
+  if [ -z "$arm" ]; then
+    bad "could not locate the classify.jq arm emitting $surface — the extraction has stopped matching; fix the test, not the classifier"
+    continue
+  fi
+  arm_canon="$(printf '%s' "$arm" | canon_arm)"
+  row_canon="$(printf '%s' "$row" | canon_row)"
+  if [ "$arm_canon" = "$row_canon" ]; then
+    ok "docs/FLOW.md's $surface row IS the arm's predicate, whole ($phase / $setting)"
+  else
+    bad "docs/FLOW.md's $surface row is not the predicate of the arm emitting it.
+       arm: $arm_canon
+       row: $row_canon"
+  fi
+  # No published number: the leading row identifier is stripped, and what remains
+  # must carry no digit at all. Separate from the comparison above, which a row
+  # and an arm carrying the SAME digit would pass.
+  digits="$(printf '%s' "$row" | sed -E 's/^[0-9]+ +//' | grep -oE '[0-9]+' | tr '\n' ' ')"
+  if [ -z "$digits" ]; then
+    ok "docs/FLOW.md's $surface row publishes no number"
+  else
+    bad "docs/FLOW.md's $surface row publishes a number: $digits"
+  fi
+done
+
+# == no arm reads a setting without testing the phase =======================
+# CRITERION 5, enumerated by every `.settings.resolved.` read INSIDE the ladder
+# rather than by the literal string `settings_known`. That distinction is not
+# hypothetical: clause_merge_bound elsewhere in the same file reads
+# `.settings.resolved.risk_gate_threshold` behind its own type-guard and never
+# calls settings_known, so a future ladder arm copying that shape would slip past
+# a grep keyed on the helper's name.
+ladder="$(sed -n '/=== ena == "user-approval"/,/^  else$/p' "$CLASSIFY" 2>/dev/null)"
+[ -n "$ladder" ] || ladder="$(sed -n '/procedural asks, answerable from policy/,/fail closed/p' "$CLASSIFY")"
+# Each ARM is examined whole, not line by line: a condition split across two
+# lines puts the phase test on a different line from the settings read, and a
+# per-line check would report a guarded arm as unguarded. awk joins each `elif`
+# up to its `then` before testing.
+# A SINGLE-LINE ARM CLOSES ON ITS OWN LINE, and missing that is not cosmetic:
+# the pre-fix shape of both arms was exactly one line, so an extractor that only
+# closed on a LATER `then` dropped them and reported "ok" over an empty set. A
+# mutation test caught it — stripping the phase test made the count fall from 2
+# to 1 while the assertion still passed. Hence the count is asserted too.
+arms="$(printf '%s' "$ladder" | awk '
+  /elif *\(/ && /then *$/ { print; next }
+  /elif *\(/ { buf = $0; inarm = 1; next }
+  inarm { buf = buf " " $0 }
+  inarm && /then *$/ { print buf; inarm = 0; buf = "" }
+')"
+total="$(printf '%s' "$arms" | grep -c '\.settings\.resolved\.' || true)"
+printf 'note settings-keyed arms in the user-approval ladder: %s\n' "$total"
+# The count is part of the assertion, not decoration. An extractor that silently
+# stops matching reports a clean sweep over nothing, which is the failure this
+# whole file is about, one level up.
+if [ "$total" -ge 2 ]; then
+  ok "the ladder extractor still finds both settings-keyed arms"
+else
+  bad "the ladder extractor found $total settings-keyed arm(s) — it has stopped matching; fix the test, not the classifier"
+fi
+unguarded=0
+while IFS= read -r arm; do
+  [ -n "$arm" ] || continue
+  case "$arm" in *'.settings.resolved.'*) ;; *) continue ;; esac
+  case "$arm" in
+    *'$phase =='*) ;;
+    *) unguarded=$((unguarded+1)); printf '     unguarded arm: %s\n' "$(printf '%s' "$arm" | cut -c1-100)" ;;
+  esac
+done <<< "$arms"
+if [ "$unguarded" -eq 0 ]; then
+  ok "every settings-keyed arm in the ladder also tests the phase"
+else
+  bad "$unguarded settings-keyed arm(s) in the ladder do not test the phase"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

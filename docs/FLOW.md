@@ -393,8 +393,8 @@ cannot forget it (**R34**).
 19  loop-budget-ack          answer    loop_count > effective_budget
 20  external-handoff         park      phase=="external" AND status in {awaiting-external, declared}
 21  release-failure          park      phase=="release" AND status in {partial-failure, failed}
-22  docs-ask                 policy    settings_known AND docs_update_mode == "ask"
-23  release-ask              policy    settings_known AND release_mode == "ask"
+22  docs-ask                 policy    settings_known AND phase=="handover" AND docs_update_mode == "ask"
+23  release-ask              policy    settings_known AND phase=="release" AND release_mode == "ask"
 24  unclassified             escalate  FAIL CLOSED — a user-approval stop matching no branch
 ```
 

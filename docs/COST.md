@@ -155,7 +155,9 @@ corpus has the same shape at n=2.
   reproduces identically. `CONTRACT.md` §271 had already stated each trigger as a
   conjunction (`"ask"` **and** a non-empty staleness report); only the settings half
   was implemented. The diagnosis above is the durable part of this entry and it
-  holds; the fix does not ship here.
+  holds; the fix did not ship here, and a later attempt shipped **half** of it —
+  see *What the next attempt actually did* below, which is the record that stops
+  this page arguing against the tree it describes.
 
   **Why it was descoped, because the attempt is the more useful record.** Adding
   the phase conjunct to both branches was implemented and reviewed clean. Gate B
@@ -177,6 +179,51 @@ corpus has the same shape at n=2.
   keeps failing until the enumeration is complete — which is what four rounds of
   hand-grepping siblings did not achieve. Prevents: reading a push policy while a
   code-quality surface is live.
+
+  **What the next attempt actually did, and why it is not the descoped one.** The
+  conjunct shipped, on branch `fix/ask-arms-test-phase`. It is not a reversal of the
+  descope, because it omits the part that caused it: this attempt adds the phase test
+  to the two arms and **records every residual as a follow-up** rather than chasing
+  them. The three defects that ended the first attempt all came from the chase —
+  widening the park branch, closing `regate:docs` but not `regate:merge`, an
+  allow-list short by five values — and none is attempted here.
+
+  **The direction was checked against the base classifier, and no figure is published
+  here — for a reason three drafts of this paragraph had to find.** Sweeping the phase
+  vocabulary against both settings keys and classifying every cell under `10d46ad` and
+  under this branch, the change only ever tightens: cells move from an answerable
+  `policy` to the fail-closed `unclassified` / `escalate`, one moves sideways between
+  two `policy` outcomes, and none moves toward being answerable.
+
+  **Why the counts are not here.** The first draft published a tally transcribed from a
+  matrix other than the one it named. The second withheld any tally, on the ground that
+  a count depends on an enumeration nobody had stated. The third called that evasive,
+  named the enumeration — the vocabulary and each key's values — and published a figure
+  that a reader following its own *re-run this* instruction still could not reproduce,
+  because the count also turns on state the sentence never mentioned: the sweep's
+  fixture carried `approved: true`, without which a `define` branch intercepts before
+  either arm and five cells vanish. **The provenance of a count here is the whole
+  fixture, not the dimensions that varied**, and prose is a poor place to specify a
+  fixture — which is exactly why this repo's rule is that a doc claim names the test
+  that holds it. The enum-coverage test above is that home. Until it exists, the
+  direction is what this page can state and hold; a number is not.
+
+  The residual this page named is `handover` **with `docs_update_mode` at `ask`**, and
+  that cell is unchanged for every value of `release_mode`: it still answers a merge
+  re-gate from the docs setting. Say it at that precision or not at all — `handover`
+  as a whole did change, and in the intended direction. With the docs setting anything
+  but `ask` and the release setting at `ask`, the release arm used to capture a
+  handover stop and now escalates. The `in-progress` release residual likewise still
+  routes to an answerable class, and is **not** unchanged in every case: where
+  `docs_update_mode` is also `ask` it moves from `docs-ask` to `release-ask`, which is
+  the one sideways cell named above. Both residuals are recorded as follow-ups rather
+  than silently closed.
+
+  **The enumeration test above is still unbuilt, and is still the right next change.**
+  Shipping the conjunct did not make it unnecessary; it made its subject smaller. That
+  is why this paragraph exists rather than a rewrite of the one above it — the
+  prescription was not wrong, it was not followed, and a page that quietly dropped it
+  once the conjunct landed would be a decision with nothing left holding it true.
 
   **The mislabelled rows stay mislabelled.** `--stats` shows `docs-ask: 2`, and the
   two rows carry *different* outcomes — `escalate` at 2026-08-24T18:18:54Z and
@@ -217,18 +264,21 @@ corpus has the same shape at n=2.
 ## 6. Ranked, with the reason each is ranked there
 
 Item 3 is **done** — struck through rather than deleted, because what it turned out
-to be is the useful part. **Item 2 is not.** It was attempted in this run and
-descoped; §5 records the attempt and what the next one should start with. It is
-left unstruck deliberately, so this list cannot be read as finished.
+to be is the useful part. **Item 2 is not.** It was attempted by the run that
+produced this page and descoped; a **later** run then shipped the phase conjunct
+while leaving the general defect open. §5 records both, and what the attempt after
+them should start with. It is left unstruck deliberately, so this list cannot be
+read as finished.
 
 1. **Apply the sibling-grep rule.** Free, already written down, and it was a third of
-   this run's cost. Still first, and still the only item on this page that is a
-   practice rather than a change — and this run is now its own best evidence. It was
-   applied by hand while attempting item 2 and still missed three siblings in one
-   round: a second re-gate scope at the same phase, five statuses in one allow-list,
+   the cost of the run that produced this page. Still first, and still the only item
+   on this page that is a practice rather than a change — and that run is its own best
+   evidence. It applied the rule by hand while attempting item 2 and still missed three
+   siblings in one round: a second re-gate scope at the same phase, five statuses in one allow-list,
    and a gate surface converted to a `park`. A rule applied by hand at the moment of
    fixing is weaker than the same rule expressed as a test that fails.
-2. **Fix the classifier misroute.** **Still open — attempted and descoped, see §5.**
+2. **Fix the classifier misroute.** **Still open as the general defect; a conjunct
+   has since shipped — see §5.**
    The cause recorded in §5 was the symptom; the defect is more general and is
    restated there. Start with the enum-coverage test, not with another conjunct.
 3. ~~**Diagnose why 4 of 7 runs wrote no actual.**~~ **Done — see §7.** The
