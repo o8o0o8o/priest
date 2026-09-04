@@ -710,5 +710,108 @@ for f in "$REPO/skills/priest/SKILL.md" "$REPO/docs/FLOW.md"; do
   fi
 done
 
+# === a MALFORMED counter must not delete the run (R9, lib/observations.jq) ===
+# One run in the frozen corpus writes `gates.code_review.rounds` as a NUMBER where
+# the schema says array — lib/observations.jq records it. `// []` only catches
+# null, so that number reached the iterator, jq aborted mid-report, and `--json`
+# returned `[]`: the malformed counter deleted the whole RUN rather than itself.
+# A report that silently drops the runs least like the others is the one
+# measurement nobody can notice is missing.
+mk "feat/numcount" '{
+  "branch":"feat/numcount","phase":"done","title":"rounds as a number",
+  "expected_next_action":null,
+  "gates":{"code_review":{"rounds":6,"deferred":7}},
+  "iteration":{"fix":1,"review":2},"followups":[]
+}'
+out="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/numcount --json 2>/dev/null)"
+if [ "$(printf '%s' "$out" | jq -r 'length' 2>/dev/null)" = "1" ]; then
+  ok "a run whose rounds is a number is still reported, not dropped"
+else
+  bad "the malformed run was dropped from --json"
+fi
+if [ "$(printf '%s' "$out" | jq -r '.[0].review_rounds | type' 2>/dev/null)" = "array" ]; then
+  ok "...and its unreadable counter degrades to an empty array rather than aborting jq"
+else
+  bad "review_rounds is not an array for the malformed run"
+fi
+# `deferred` is asserted separately: it carried the identical unguarded idiom and
+# could be fixed one at a time.
+if [ "$(printf '%s' "$out" | jq -r '.[0].deferred | type' 2>/dev/null)" = "array" ]; then
+  ok "...and so does deferred, which carried the identical unguarded iteration"
+else
+  bad "deferred is not an array for the malformed run"
+fi
+
+# === ABSENT is not ZERO (R9) ==============================================
+# lib/progress.jq argues this at length for these very fields, and names the trap:
+# `(... | length) // 0` collapses ABSENT into EMPTY. A counter nobody wrote down is
+# not a counter that read zero, and the reader cannot tell a guess from a reading.
+mk "feat/nocounters" '{
+  "branch":"feat/nocounters","phase":"done","title":"no counters at all",
+  "expected_next_action":null,
+  "gates":{"code_review":{"rounds":[],"deferred":[]}}
+}'
+j="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/nocounters --json 2>/dev/null)"
+if [ "$(printf '%s' "$j" | jq -r '.[0].loops.fix' 2>/dev/null)" = "null" ] && \
+   [ "$(printf '%s' "$j" | jq -r '.[0].loops.review' 2>/dev/null)" = "null" ]; then
+  ok "absent loop counters stay null out to the caller, never 0"
+else
+  bad "an absent loop counter was rendered as a number"
+fi
+if [ "$(printf '%s' "$j" | jq -r '.[0].followups' 2>/dev/null)" = "null" ]; then
+  ok "an absent followups list is null, not a length of 0"
+else
+  bad "an absent followups list rendered as a number"
+fi
+txt="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/nocounters 2>/dev/null)"
+has "loops        : fix not recorded, review not recorded" "$txt" "...and the renderer says 'not recorded' in words rather than printing a zero"
+has "follow-ups   : not recorded" "$txt" "...and says it for an absent follow-up list too"
+
+# === UNREADABLE is not EMPTY, for deferred too ==============================
+# `_arr` makes an unreadable list render as an empty one, so a count of 0 can
+# mean "there were none" or "it could not be read". The file already carries a
+# separate field for exactly this on the Gate-B passes; deferred had none, and
+# reported a malformed value as `0` with nothing saying so.
+mk "feat/maldef" '{
+  "branch":"feat/maldef","phase":"done","expected_next_action":null,
+  "gates":{"code_review":{"rounds":[],"deferred":7}}
+}'
+d="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/maldef 2>/dev/null)"
+has "deferred     : not readable" "$d" "an unreadable deferred says so rather than reporting a count of 0"
+
+# === a malformed rounds gets ONE coherent line, not two contradictory ones ===
+# It used to answer as both "none recorded" and "0 of 0 round(s) carry no numeric
+# reopened" — the second counting a list that was never a list. Nobody recorded
+# nothing here; somebody recorded something unreadable, which is a different
+# report and the only one of the three states that was missing.
+mk "feat/malrounds" '{
+  "branch":"feat/malrounds","phase":"done","expected_next_action":null,
+  "gates":{"code_review":{"rounds":6,"deferred":[]}}
+}'
+rraw="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malrounds 2>/dev/null)"
+r="$(printf '%s' "$rraw" | grep -c 'Per-round review data')"
+if [ "$r" = "1" ]; then
+  ok "a malformed rounds produces exactly one Per-round line, not two"
+else
+  bad "a malformed rounds produced $r Per-round lines"
+fi
+pr="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malrounds 2>/dev/null)"
+has "present but not a list (number)" "$pr" "...and that line names what was actually found rather than counting 0 of 0"
+# The count assertion above cannot see this: it matches only lines carrying
+# "Per-round review data", and the contradiction it exists to prevent reappeared
+# in a DIFFERENT section, where the renderer read a length and said "none
+# recorded" for a counter that was present and unreadable.
+hasnt "review rounds: none recorded" "$pr" "...and WHERE EFFORT WENT does not call an unreadable counter none recorded"
+has "review rounds: not readable" "$pr" "...and names it unreadable there too"
+
+# === a malformed followups is unreadable, not absent =======================
+mk "feat/malfollow" '{
+  "branch":"feat/malfollow","phase":"done","expected_next_action":null,
+  "followups":3,"gates":{"code_review":{"rounds":[],"deferred":[]}}
+}'
+mf="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malfollow 2>/dev/null)"
+has   "follow-ups   : not readable" "$mf" "an unreadable followups says so rather than 'not recorded'"
+hasnt "follow-ups   : not recorded" "$mf" "...because it WAS recorded, just unreadably"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
