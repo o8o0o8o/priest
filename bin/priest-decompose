@@ -104,14 +104,22 @@ priest_trap_errors "$@"
 usage() { sed -n '2,71p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 DEC=""; BUNDLE=""; MODE="check"
+usage_die() { printf 'priest-decompose: %s\n' "$1" >&2; usage 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --check)  DEC="${2:-}"; shift 2 ;;
-    --order)  DEC="${2:-}"; MODE="order"; shift 2 ;;
-    --bundle) BUNDLE="${2:-}"; shift 2 ;;
+    # `shift 2` where a flag's value is missing shifts NOTHING — bash refuses to
+    # shift past the end rather than erroring — so `$1` stays the flag, the case
+    # re-matches, and the loop spins forever on a terminal nobody can interrupt
+    # without a signal. The pattern below is bin/priest-dispatch's: shift ONTO the
+    # value, then require it, so the argument is consumed exactly once whether or
+    # not it exists.
+    --check)  shift; [ -n "${1:-}" ] || usage_die "--check needs a decomposition file"; DEC="$1" ;;
+    --order)  shift; [ -n "${1:-}" ] || usage_die "--order needs a decomposition file"; DEC="$1"; MODE="order" ;;
+    --bundle) shift; [ -n "${1:-}" ] || usage_die "--bundle needs a bundle path"; BUNDLE="$1" ;;
     -h|--help) usage 0 ;;
     *) printf 'priest-decompose: unknown argument %s\n' "$1" >&2; exit 1 ;;
   esac
+  shift
 done
 [ -n "$DEC" ] || usage 1
 [ -f "$DEC" ] || priest_die "no such decomposition: $DEC"
