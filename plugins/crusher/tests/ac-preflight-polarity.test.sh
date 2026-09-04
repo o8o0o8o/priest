@@ -184,11 +184,29 @@ CLAIMS=(
 # TWO mutants, because "the claim is real" and "the claim is anchored" are
 # different properties and a single strip conflates them.
 #
-# M1 = the spec at HEAD, i.e. the feature never added. Every claim must be ABSENT
-# there, which is what "this change introduced it" means. This is the control that
-# catches a tautological assertion — one pinning text that already existed, and so
-# would stay green if the whole feature were reverted. It is not circular: HEAD is
-# an independent artifact, not a strip of the strings under test.
+# M1 = the spec with the WHOLE AC-preflight feature excised, i.e. the feature never
+# added. Every claim must be ABSENT there, which is what "this change introduced it"
+# means. This is the control that catches a tautological assertion — one pinning text
+# that already existed, and so would stay green if the feature were reverted.
+#
+# NOT `git show HEAD:`, which is what this used to read. That works only until the
+# feature it mutates away is committed: afterwards HEAD contains the block, every
+# claim is found there, and the control is red forever. A control correct only until
+# its own feature merges is not a control.
+#
+# HOW CIRCULAR THIS IS, stated honestly rather than denied. The excision is keyed to
+# DOCUMENT STRUCTURE — a heading and a paragraph anchor — never to the claim strings,
+# so no claim is removed for being a claim. But the anchor WIDTHS were chosen by
+# checking which excision makes every claim vanish, so the boundaries are informed by
+# where the claims live. That is weaker than independence and stronger than a strip of
+# the strings themselves. What it buys is a real question: would this claim survive the
+# feature's removal? One that does is pinning text the feature does not own.
+#
+# M1 vs M2 are NOT redundant, and the case that separates them is a claim appearing
+# BOTH inside the discrimination block and elsewhere in the `## ac-preflight` section.
+# M2 flags it — anchored to the block, yet still alive once the block is cut, so its
+# attribution is wrong. M1 misses it, because the wider strip removes both copies.
+# M2 asks WHERE a claim lives; M1 asks WHETHER any survives at all.
 #
 # M2 = the discrimination block excised from the contract. Only the claims whose
 # home IS that block are required to die here; the rest legitimately live in step
@@ -200,22 +218,28 @@ M2="$(mktemp "${TMPDIR:-/tmp}/ac-preflight-m2.XXXXXX")"
 BLOCK="$(mktemp "${TMPDIR:-/tmp}/ac-preflight-blk.XXXXXX")"
 trap 'rm -f "$M1" "$M2" "$BLOCK"; _spec_concat_cleanup' EXIT
 
-# The spec is read out of git, so the path must be relative to the REPOSITORY
-# root, which is not the plugin root once the plugin is vendored inside another
-# repo. Derived rather than assumed: standalone the prefix is empty and this is
-# what it always was; vendored it becomes `plugins/<name>/` and the same two
-# shows resolve. Hardcoding `skills/...` made the control below report the spec
-# as unreadable, which is a FAIL rather than a vacuous pass only because that
-# control exists.
-_gitroot="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)"
-_prefix=""
-if [ -n "$_gitroot" ] && [ "$_gitroot" != "$(cd "$ROOT" && pwd)" ]; then
-  _prefix="$(cd "$ROOT" && pwd)"; _prefix="${_prefix#$_gitroot/}/"
-fi
-git -C "$ROOT" show "HEAD:${_prefix}skills/crusher/SKILL.md"                        >  "$M1" 2>/dev/null
-git -C "$ROOT" show "HEAD:${_prefix}skills/crusher/references/phase-1-preamble.md"  >> "$M1" 2>/dev/null
-# Fail closed: an empty M1 would make every absence assertion pass vacuously.
-expect "control premise: HEAD spec readable"         "$([ -s "$M1" ] && echo yes || echo no)" "yes"
+# The feature's footprint is two regions, and both must go or the strip is partial:
+# the spine's AC-preflight paragraphs (the contract, its MANDATORY READ, the
+# five-outcomes restatement and the evidence line), and the preamble's whole
+# `## ac-preflight` section. Excising only the second leaves four claims findable in
+# the spine, so the control would still be red.
+#
+# Nothing here reads git, so the repository-root prefix derivation the old `git show`
+# needed when the plugin is vendored went with it.
+awk '/^\*\*AC pre-flight \(NON-NEGOTIABLE/{s=1} /^\*\*Difficulty \/ Risk rubric\.\*\*/{s=0} !s' \
+  "$ROOT/skills/crusher/SKILL.md"  >  "$M1"
+awk '/^## ac-preflight/{s=1} /^## critique-and-disclaimer/{s=0} !s' "$PRE" >> "$M1"
+
+# Fail closed, in BOTH directions, because an excision has two opposite failure modes
+# and only one of them is loud. Anchors that match nothing leave M1 equal to the full
+# spec: every claim is found and M1 fails noisily, which is safe. Anchors that match
+# too much leave M1 empty: every claim is absent and the assertion passes VACUOUSLY,
+# which is the exact defect this file exists to catch. The first check guards the
+# dangerous direction, the second the useless one. M2 below carries the same pair;
+# M1 needed only the first while it read git, because a `git show` cannot over-match.
+expect "control premise: M1 non-empty"               "$([ -s "$M1" ] && echo yes || echo no)" "yes"
+expect "control premise: M1 excision removed something" \
+  "$([ "$(wc -l < "$M1")" -lt "$(( $(wc -l < "$ROOT/skills/crusher/SKILL.md") + $(wc -l < "$PRE") ))" ] && echo yes || echo no)" "yes"
 
 # The block under test, and the contract without it.
 awk '/^3\. \*\*Discrimination check/{s=1} /^4\. \*\*Sample-verify when the AC depends/{s=0} s' "$PRE" > "$BLOCK"
@@ -227,7 +251,7 @@ real_held=0; m1_held=0; anchored=0; m2_held=0
 for c in "${CLAIMS[@]}"; do
   [ "$(has "$SKILL" "$c")" = yes ] && real_held=$((real_held+1))
   if [ "$(has "$M1" "$c")" = yes ]; then
-    m1_held=$((m1_held+1)); printf '        PRE-EXISTING at HEAD (tautological?): %s\n' "$c"
+    m1_held=$((m1_held+1)); printf '        SURVIVES the feature (tautological?): %s\n' "$c"
   fi
   # Anchored claims: those whose text lives inside the discrimination block.
   if [ "$(has "$BLOCK" "$c")" = yes ]; then
@@ -238,7 +262,7 @@ for c in "${CLAIMS[@]}"; do
   fi
 done
 expect "battery: every claim holds on the real spec"  "$real_held" "${#CLAIMS[@]}"
-expect "M1: no claim pre-exists at HEAD"              "$m1_held"   "0"
+expect "M1: no claim survives the feature's excision" "$m1_held"   "0"
 expect "M2: the block owns a real share of claims"    "$([ "$anchored" -ge 8 ] && echo yes || echo no)" "yes"
 expect "M2: no anchored claim survives excision"      "$m2_held"   "0"
 
