@@ -154,5 +154,64 @@ is "and priest-config reads the same file" "crusher" \
 "$POLICY" set push >/dev/null 2>&1 && bad "set with no value succeeded" || ok "set with no value is an error"
 "$POLICY" frobnicate >/dev/null 2>&1 && bad "an unknown command succeeded" || ok "an unknown command is an error"
 
+# === the READ path validates too, not only the write path ==================
+# `set` refuses a value outside the closed vocabulary, which made the vocabulary
+# look enforced. It is not the only way a value arrives: a hand-edited
+# `.priest.json` and a `PRIEST_POLICY_*` variable both bypass `set` entirely, and
+# the reader returned whatever they held at exit 0.
+#
+# The cost is not tidiness. SKILL.md's routing says that on a `policy` surface
+# priest reads the standing answer and ACTS on it, so a file carrying
+# `push=merge` — the one value the whole merge-gate invariant exists to make
+# impossible, and one `set` refuses by name — was a standing instruction to land.
+echo "== get validates the value, not only the key =="
+
+HAND="$TMP/handedited"; mkdir -p "$HAND"
+COMMA="$TMP/commajoined"; mkdir -p "$COMMA"; printf '{"push":"ask,hold"}\n' > "$COMMA/.priest.json"
+printf '{"push":"merge"}\n' > "$HAND/.priest.json"
+out="$("$POLICY" get push --repo "$HAND" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ]; then ok "a hand-edited out-of-vocabulary value is refused, not returned"
+else bad "get returned an out-of-vocabulary value at exit 0"; fi
+# THE CRITERION SAYS "prints no out-of-vocabulary value", AND THE REFUSAL NAMES IT.
+# Those look contradictory and are not, but only because the two streams differ,
+# so the reading is written down here rather than left to be re-derived. What the
+# criterion protects is that no caller can CONSUME the bad value: `$(priest-policy
+# get push)` must come back empty, and it does — priest_die writes only to stderr.
+# What stderr carries is a diagnostic for the human, and naming the offending value
+# is what makes it actionable; a refusal that withheld it would send someone to
+# search three settings sources for a value the tool had already read. Both
+# properties are asserted, separately, because they are separate claims.
+case "$out" in
+  *merge*allowed*) ok "  and the refusal names the value found and the vocabulary" ;;
+  *) bad "  the refusal does not name both: $out" ;;
+esac
+first="$("$POLICY" get push --repo "$HAND" 2>/dev/null)"
+[ -z "$first" ] && ok "  and prints nothing on stdout for a caller to consume" \
+                || bad "  it still printed '$first' on stdout"
+
+envout="$(PRIEST_POLICY_PUSH=merge "$POLICY" get push 2>&1)"; envrc=$?
+[ "$envrc" -ne 0 ] && ok "the same value from the environment is refused the same way" \
+                   || bad "an environment override bypassed the check (rc=$envrc)"
+
+# The control. Without it a reader that refused everything would pass every
+# assertion above.
+legal="$(PRIEST_POLICY_PUSH=hold "$POLICY" get push 2>/dev/null)"; legalrc=$?
+[ "$legalrc" -eq 0 ] && [ "$legal" = "hold" ] \
+  && ok "a value inside the vocabulary still returns at exit 0" \
+  || bad "a legal value was refused (rc=$legalrc, got '$legal')"
+
+# The membership test used to be a SUBSTRING match against a comma-joined string,
+# so any contiguous run of legal tokens passed it: `,ask,hold,` is a substring of
+# `,ask,hold,push,push-and-pr,`. A caller told to act on `ask,hold` matches no
+# documented arm, which is the same standing-instruction-of-unknown-meaning the
+# value check exists to stop. Asserted on BOTH paths, because the read path copied
+# the predicate from the write path and fixing one would have left the other live.
+"$POLICY" get push --repo "$COMMA" >/dev/null 2>&1
+[ "$?" -ne 0 ] && ok "a comma-joined run of legal values is not a legal value (read path)" \
+               || bad "get accepted a comma-joined run of legal tokens"
+"$POLICY" set push ask,hold >/dev/null 2>&1
+[ "$?" -ne 0 ] && ok "…nor on the write path it was copied from" \
+               || bad "set accepted a comma-joined run of legal tokens"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
