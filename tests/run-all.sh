@@ -60,21 +60,49 @@ cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin/crusher"
 if [ -n "${PRIEST_LOADED_PLUGIN:-}" ] && [ -d "${PRIEST_LOADED_PLUGIN}" ]; then
   loaded="$PRIEST_LOADED_PLUGIN"
 elif [ -d "$cache" ]; then
-  d="$(ls -1 "$cache" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' \
+  # ANCHORED at both ends, and the `$` is the whole point. Unanchored, this matched
+  # `0.41.0.bak-20260902113112` — a BACKUP directory — and the suite then reported
+  # `mode: --loaded <that backup>`, which is a stronger claim than anything it ran.
+  # A cache holding only backups must resolve to nothing, so the BARE block prints
+  # and says so.
+  d="$(ls -1 "$cache" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
        | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
   [ -n "$d" ] && [ -d "$cache/$d" ] && loaded="$cache/$d"
 fi
 
+# The root the FIELD checks will read, which is not necessarily the one resolved
+# above. `priest_plugin_root()` returns the pin when set and otherwise falls through
+# to the vendored copy, so a `--loaded` root that is neither produces a check about
+# a different plugin than the mode line names. Mirrored here for those two cases
+# rather than assumed.
+checked="${PRIEST_PLUGIN_ROOT:-$(cd "$HERE/../plugins/crusher" 2>/dev/null && pwd)}"
+
 printf '\n=== contract drift ===\n'
 if [ -n "$loaded" ]; then
-  printf 'mode: --loaded %s\n' "$loaded"
-  bash "$HERE/../bin/priest-contract-drift" --loaded "$loaded"
+  if [ -z "$checked" ]; then
+    # An empty `checked` is a FAILED RESOLUTION, not a root that happens to differ.
+    # Routing it through the mismatch template printed "the field checks read  — a
+    # DIFFERENT root": a blank where a path should be, which reads as a comparison
+    # that was made rather than one that could not be. Say which it was.
+    printf 'mode: --loaded %s\n' "$loaded"
+    printf '      but the root the field checks read could NOT be resolved here, so\n'
+    printf '      whether it matches is unknown. Treat the check below as covering an\n'
+    printf '      unidentified root.\n'
+  elif [ "$loaded" != "$checked" ]; then
+    printf 'mode: --loaded %s\n' "$loaded"
+    printf '      but the field checks read %s — a DIFFERENT root.\n' "$checked"
+    printf '      Two roots can carry one version, so the version match does not close\n'
+    printf '      this. Set PRIEST_PLUGIN_ROOT to the same root to check what ran.\n'
+  else
+    printf 'mode: --loaded %s (the field checks read this same root)\n' "$loaded"
+  fi
+  bash "$HERE/../bin/priest-contract-drift" --loaded "$loaded" --scan "$HERE/.."
 else
   printf 'mode: BARE — no loaded plugin could be resolved on this machine, so only\n'
   printf '      the vendored copy was checked and only prose was compared to prose.\n'
   printf '      A drift in the plugin a session actually runs would NOT fail here.\n'
   printf '      Set PRIEST_LOADED_PLUGIN=<plugin root> to close that gap.\n'
-  bash "$HERE/../bin/priest-contract-drift"
+  bash "$HERE/../bin/priest-contract-drift" --scan "$HERE/.."
 fi
 status=$?
 if [ "$status" -ne 0 ]; then
