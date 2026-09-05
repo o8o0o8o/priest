@@ -233,10 +233,13 @@ printf '%s' '{"phase":"define","approved":false,"expected_next_action":"user-app
 # before the guards: jq: error … number (5) cannot be matched, as it is not a string
 ```
 
-**What is still blind here.** Only the fields this ladder reads are guarded. The
-same class of assumption lives in every other clause in `classify.jq`, and no
-test sweeps them; `history[]` entries that are not objects at all still throw on
-`.phase`, which predates this work and is untouched by it.
+**What was still blind here, and where it went.** Only the fields this ladder
+reads were guarded, and the same class of assumption lived in every other clause
+in `classify.jq` — `history[]` entries that are not objects threw on `.phase`,
+and the loop-counter containers threw on iteration. That is now **§5**, with its
+own measurement. This paragraph is kept rather than deleted because the
+*sequence* is the useful part: the first fix guarded the fields it touched and
+said so, and the second one found the rest by sweeping instead of reasoning.
 
 ---
 
@@ -253,3 +256,132 @@ Recorded here so the exclusion stays visible rather than looking like an
 oversight. `tests/classify.test.sh` holds it out, so a future promotion has to
 argue with the measurement. `SKILL.md` 2e routes it where it belongs: payload for
 the judge, never the detector.
+
+---
+
+## 5. Loop counters and the other containers — iteration, not interpretation · **open, with a standing number**
+
+**The fields.** `gates.code_review.rounds`, `gates.gate_b.passes`, `history`,
+`requirements`, and `clarify_forward_pending`. Every one is a container the
+classifier iterates or indexes without asking what shape it is.
+
+**What was blind.** The same kind as §3 rather than §1 or §2 — a value that stops
+the read from happening. `jq` iterating a number is not a soft failure, it aborts
+the program:
+
+```
+jq: error (at <stdin>:0): Cannot iterate over number (3)
+jq: error (at <stdin>:0): Cannot check whether number has a string key
+jq: error (at <stdin>:0): Cannot index string with string "pending"
+```
+
+Six shapes did it: either loop counter as a number, a scalar element inside
+either series, `history` as a non-list, `requirements` as a non-list, and
+`clarify_forward_pending` as a string. The criteria named five; `requirements`
+was found by sweeping rather than by reading the list, and is asserted as an
+eighth case in the test. The asymmetry §3 tabulates applies unchanged — `priest-shadow` degrades,
+`priest-decide` dies with the operator's command.
+
+**The measurement, over the frozen corpus (n=60 states, all parseable, all
+objects at top level).** Counts, not rates, because four of the five cells are
+whole numbers of states and a percentage would dress them up:
+
+| field | array/object | absent | **off-shape** |
+|---|---|---|---|
+| `gates.code_review.rounds` | 36 | 23 | **1** |
+| `gates.gate_b.passes` | 47 | 13 | 0 |
+| `history` | 60 | 0 | 0 |
+| `requirements` | 59 | 1 | 0 |
+| `clarify_forward_pending` | 58 | 2 | 0 |
+
+Element shapes inside the two series: 142 round entries and 92 pass entries, all
+objects. No scalar element occurs in the corpus.
+
+**The one off-shape row is real and it is `021.STATE.json`, which carries
+`gates.code_review.rounds: 6`** — a count where the contract specifies a series.
+
+**And the classifier aborts on 0 of those 60 states, before the fix as well as
+after.** That number is the interesting one, and reporting it without the reason
+would be misleading in both directions. 021 is `phase: "done"`, which routes to
+`terminal` above the `$ena` dispatch and never reaches the iteration. The defect
+is present in the corpus and latent: one route away, not zero occurrences away.
+Forced onto the convergence route, the same state aborts the old classifier and
+classifies under the new one:
+
+```bash
+S=~/.claude/priest/corpus/state/021.STATE.json
+jq -c '.phase="implement" | .approved=true | .expected_next_action="user-approval"
+       | del(.gates.merge) | del(.clarify_forward_pending)' "$S" \
+| jq -c --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 -f lib/classify.jq
+# now:    {"surface":"unclassified","outcome":"escalate",…}
+# before: jq: error (at <stdin>:0): Cannot iterate over number (6)
+```
+
+**Coerced, and the direction differs by field.** `as_list_or_empty` maps a
+malformed container to empty — the name is not `as_list`, which is a
+different def in the same file that wraps a scalar INTO a one-item list — because every caller reads a list to prove something is
+*present* — so empty means "not proven" and the arm falls through to the
+escalating side, which is where absent already went. `clarify_forward_pending`
+goes the other way and fails **closed**: it is one of the two stops priest may
+never answer, so an unreadable bucket must route like a full one. `reopened_of`
+keeps its own third state, `null` for unevaluable, so a malformed loop counter
+cannot read as a converged `[0,0]` — a fabricated series is the failure that
+def already existed to prevent.
+
+Two fields on the escalating rows now say *why* they are empty:
+`container_type` on a clarify row and `history_type` on a pre-approval row are
+`null` when the container was well-formed and carry its type when it was not. An
+empty history and an unreadable one are different facts, and R39 is the rule
+against rendering them alike.
+
+**Reproduce it.**
+
+```bash
+bash tests/classify.test.sh | grep 'off-type container'
+```
+
+**What is still blind here, with the number.** The sweep covered the containers
+this classifier *iterates*. It did not cover the parent objects it *indexes*, and
+those still abort. Sweeping 29 paths × 6 shapes × 5 `expected_next_action`
+values — **870 cases** — leaves **44 surviving aborts** across **seven paths**,
+every one an intermediate object given as a number, string, boolean or array:
+
+    .gates  .gates.code_review  .gates.gate_b  .gates.loop_budget
+    .quality  .iteration  .settings
+
+`.gates = 3` still produces `jq: error: Cannot index number with string "merge"`
+and exit 5 at every route, and `priest-decide` still dies with the operator's
+command on it.
+
+**The path list is published because the count alone is not checkable.** An
+earlier draft of this paragraph said 840 cases and 36 aborts over five paths;
+the arithmetic did not close (5 × 29 × 6 is 870, not 840), the abort count was
+low, and the two paths it omitted — `.gates.loop_budget` and `.settings` — feed
+`effective_budget` and `settings_known`. A reader closing this entry against that
+list would have left both unguarded without knowing it. Re-derive with:
+
+```bash
+for p in .gates .gates.code_review .gates.gate_b .gates.loop_budget \
+         .quality .iteration .settings; do
+  jq -cn "{phase:\"implement\",approved:true,expected_next_action:\"user-approval\"} | $p = 3" \
+  | jq --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 -f lib/classify.jq \
+  >/dev/null 2>&1 || echo "aborts: $p"
+done
+``` That is
+not a regression — the same states abort the previous classifier identically —
+but this section's own opening sentence says "iterates **or indexes**", so the
+scope named there is wider than what was fixed, and the entry stays **open**
+rather than claiming a close it has not earned.
+
+Two element-level holes were closed after the container-level ones, and the order
+is the lesson rather than a footnote: guarding the container made the classifier
+answer *more* confidently on a record with a hole in it, because
+`select(type == "object")` silently drops an unreadable ROW — and the dropped row
+may be the `gate-a-ac` entry carrying the INCONCLUSIVE verdict. Measured: two
+readable history entries plus a bare `7` returned `plan-approval` / `judge` where
+the old classifier aborted. `history` and `requirements` now fail closed on an
+unreadable row as well as an unreadable container.
+
+Also unmeasured: `bin/`'s other jq programs, which make the same assumptions
+against the same states. `bin/priest-analyze` was fixed for its own subset
+separately; the rest have no number.

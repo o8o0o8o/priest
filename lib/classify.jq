@@ -39,6 +39,42 @@
 
 def num($v): if ($v | type) == "number" then $v else 0 end;
 
+# OFF-TYPE CONTAINERS. jq iterating a number is not a soft failure — it aborts
+# the program, so the classifier exits 5 with no JSON at all and `priest-decide`
+# dies rather than routing. A run whose state is malformed is exactly the run a
+# dispatcher most needs a verdict on, and "no verdict" is the one answer that
+# helps nobody.
+#
+# WHICH DIRECTION EACH COERCION FAILS IN IS THE WHOLE DESIGN, and it is not the
+# same everywhere:
+#
+#   `as_list_or_empty` maps a malformed container to EMPTY. Every caller reads a
+#     list to prove something is PRESENT — a requirement, a history entry, a
+#     dropped AC. Empty therefore means "not proven", and the arms that depend on
+#     it fall through to the escalating side. Absent already meant that, so a
+#     malformed value joins it rather than inventing a third behaviour.
+#
+#     THE NAME IS NOT `as_list`, because this file already has one and it goes
+#     the other way: `as_list($x)` wraps a scalar into a one-item list, which is
+#     right for a disclaimer dimension and wrong for a container being iterated
+#     to prove presence. Two coercions with opposite directions must not share a
+#     name in one program.
+#
+#     AND EMPTY IS NOT ALWAYS THE SAFE DIRECTION. Where a container is read to
+#     decide whether a HARD STOP fires, "not proven" and "not present" are
+#     different facts and collapsing them answers confidently on data nobody
+#     could read — see `history_unreadable` below, which is that case.
+#
+#   `as_obj` is used ONLY where the surrounding predicate then decides for
+#     itself; it never stands in for a judgement.
+#
+# What neither does is turn unreadable into measured. `reopened_of` keeps its own
+# third state (null = unevaluable) precisely because a convergence park read off
+# [0,0] would be a fabricated series, and that distinction is extended below to
+# the shapes that used to abort instead.
+def as_list_or_empty: if type == "array" then . else [] end;
+def as_obj:  if type == "object" then . else {} end;
+
 def loop_count: [ num(.iteration.fix), num(.iteration.review) ] | max;
 
 # max(cap, acked_through) — mirrors lb_effective_budget(cap, acked).
@@ -64,10 +100,13 @@ def effective_budget: [ num($cap), num(.gates.loop_budget.acked_through) ] | max
 #      requirement `status: "dropped"` (phase-3-gates.md:86). A dropped AC is no
 #      longer a criterion of this run.
 def dropped_acs:
-  [ (.requirements // [])[] | select(.status == "dropped") | (.covered_by_acs // [])[] ];
+  [ (.requirements | as_list_or_empty)[]
+    | select((type == "object") and .status == "dropped")
+    | (.covered_by_acs | as_list_or_empty)[] ];
 
 def latest_ac_verdicts:
-  [ (.history // [])[] | select(.phase == "self-verify-ac" or .phase == "gate-a-ac") ]
+  [ (.history | as_list_or_empty)[]
+    | select((type == "object") and (.phase == "self-verify-ac" or .phase == "gate-a-ac")) ]
   | group_by(.ac) | map(last);
 
 def inconclusive:
@@ -119,12 +158,22 @@ def merge_gate_open:
 # own summary flag, and the bucket is what the invariant names. A run that filled
 # `questions` without setting `pending` was answerable, and with `approved:true`
 # the `phase1-preapproval` net below is gone too, so nothing else caught it.
+# FAILS CLOSED, unlike as_list_or_empty's callers. This is one of the two stops priest may
+# never answer, so "the bucket is unreadable" must route the same way as "the
+# bucket is full". A string here used to abort the classifier; treating it as
+# empty would have been worse than the abort, because it would have produced a
+# confident answer on a run whose Asked bucket nobody could read.
 def clarify_open:
-  (.clarify_forward_pending.pending == true)
-  or (((.clarify_forward_pending.questions // []) | length) > 0);
+  if (.clarify_forward_pending != null)
+     and ((.clarify_forward_pending | type) != "object")
+  then true
+  else (.clarify_forward_pending.pending == true)
+       or (((.clarify_forward_pending.questions | as_list_or_empty) | length) > 0)
+  end;
 
 def self_inflicted_passes:
-  [ (.gates.gate_b.passes // [])[] | select(.self_inflicted == true) ];
+  [ (.gates.gate_b.passes | as_list_or_empty)[]
+    | select((type == "object") and .self_inflicted == true) ];
 
 # A row that does not CARRY `reopened` is not a row whose count is zero, and the
 # difference is the whole class. num() maps an absent field to 0 — correct for a
@@ -142,11 +191,22 @@ def self_inflicted_passes:
 # It flows into the evidence block too, so a row that cannot be judged shows null
 # rather than a fabricated series.
 def reopened_of($arr):
-  ($arr // []) as $a
-  | if ($a | length) == 0 then []
-    elif ([ $a[] | has("reopened") ] | all) then [ $a[] | num(.reopened) ]
-    else null
-    end;
+  if $arr == null then []
+  # A container that is not a list cannot be a series of rounds. `null` here is
+  # the file's existing word for "unevaluable", and non_decreasing already
+  # refuses to fire on it — so a malformed loop counter ends the same way an
+  # unreadable one does, rather than aborting the classifier or, worse, reading
+  # as a converged [0,0].
+  elif ($arr | type) != "array" then null
+  else $arr as $a
+    | if ($a | length) == 0 then []
+      # A scalar element has no `reopened` to ask about, and `has` on a number is
+      # itself a hard error — this is the shape that took the classifier down.
+      elif ([ $a[] | type ] | any(. != "object")) then null
+      elif ([ $a[] | has("reopened") ] | all) then [ $a[] | num(.reopened) ]
+      else null
+      end
+  end;
 
 # Loop rule clause 5: "a round whose count fails to DECREASE". One such round
 # fires it, so only the latest adjacent pair is compared.
@@ -167,9 +227,46 @@ def non_decreasing($s):
 # `define-estimate` is deliberately excluded: its step is fail-open, so its
 # absence would not prove the gate was unreached.
 def plan_assembled:
-  (((.requirements // []) | length) > 0)
-  and ((.history // []) | any(.phase == "define-requirements" and .all_covered == true))
-  and ((.history // []) | any(.phase == "define-disclaimer"));
+  (((.requirements | as_list_or_empty) | length) > 0)
+  and ((.history | as_list_or_empty) | any((type == "object") and .phase == "define-requirements" and .all_covered == true))
+  and ((.history | as_list_or_empty) | any((type == "object") and .phase == "define-disclaimer"));
+
+# THE STOP THIS CHANGE NEARLY BROKE. `inconclusive` reads `history` to decide
+# whether an AC was left unverified, and that is one of the three things priest
+# may never answer. Coercing an unreadable `history` to `[]` makes the list empty
+# — which reads as "no inconclusive AC" and lets the run route to `policy` or to
+# an unlogged `none`, on three of the four `expected_next_action` values. The old
+# classifier ABORTED on the same input, which is louder and, on this one arm,
+# safer.
+#
+# So the container's readability is tested where the stop is raised rather than
+# inside the coercion: an unreadable history is unevaluable, and unevaluable
+# escalates. Absent is still absent — a run with no history has nothing
+# inconclusive in it, which is a fact rather than a gap.
+# THE ELEMENT COUNTS TOO, and the first version of this predicate tested only the
+# container. `select((type == "object") and …)` silently drops an unreadable ROW,
+# and the dropped row may be the `gate-a-ac` entry carrying result:"inconclusive"
+# or the `define-disclaimer` entry carrying the dimensions R36 reads. Both reads
+# then run against a record with a hole in it and the plan gate answers `judge`.
+# Measured: a history of two good entries plus a bare `7` aborted the old
+# classifier and returned plan-approval/judge under the first fix.
+#
+# So the same argument this file already makes for the container applies to the
+# row: dropping what cannot be read turns a gap into a clean record, and a clean
+# record is answerable.
+def rows_unreadable($c):
+  ($c != null)
+  and ((($c | type) != "array")
+       or ([ $c[] | type ] | any(. != "object")));
+
+def history_unreadable: rows_unreadable(.history);
+
+# `requirements` is read the same way and feeds the same plan gate: an unreadable
+# entry is dropped from `dropped_acs` while `approval_snapshot.requirements`
+# still counts it with `length`, so the scope snapshot recorded at the gate shows
+# a requirement whose ACs are structurally unknowable as one that simply has
+# none.
+def requirements_unreadable: rows_unreadable(.requirements);
 
 def settings_known: (.settings.source != null);
 
@@ -189,7 +286,7 @@ def settings_known: (.settings.source != null);
 # The rule only ever TIGHTENS. There is no clause that turns an escalate into a
 # judge, and adding one would invert R27.
 def disclaimer_entries:
-  [ (.history // [])[] | select(.phase == "define-disclaimer") ];
+  [ (.history | as_list_or_empty)[] | select((type == "object") and .phase == "define-disclaimer") ];
 
 # --- the dimension vocabulary (USE-CASES §5.2, R36) ------------------------
 #
@@ -429,8 +526,8 @@ def exception_clauses:
 # per surface, routes nothing) so `priest-send` can pair it with the terminal
 # counts.
 def approval_snapshot:
-  { requirements: ((.requirements // []) | length),
-    acs: ([ (.requirements // [])[] | (.covered_by_acs // [])[] ]
+  { requirements: ((.requirements | as_list_or_empty) | length),
+    acs: ([ (.requirements | as_list_or_empty)[] | (.covered_by_acs | as_list_or_empty)[] ]
           | unique | length),
     effort: .effort.tier,
     risk: .effort.risk,
@@ -493,9 +590,15 @@ def classify:
   | if clarify_open then
       out("clarify-forwarded"; "escalate";
           "Run is paused waiting on a task owner's answers. Never dispatcher-answerable.";
-          { kind: .clarify_forward_pending.kind,
-            questions: (.clarify_forward_pending.questions // []),
-            pending: .clarify_forward_pending.pending,
+          { kind: (.clarify_forward_pending | as_obj | .kind),
+            questions: (.clarify_forward_pending | as_obj | .questions | as_list_or_empty),
+            pending: (.clarify_forward_pending | as_obj | .pending),
+            # ALWAYS present on this row: null when the container was readable,
+            # its type when it was not. jq emits the key either way, and the
+            # first version of this comment said "present only when…", which
+            # would have had a reader treat a missing key as meaningful.
+            container_type: (if (.clarify_forward_pending | type) == "object"
+                             then null else (.clarify_forward_pending | type) end),
             phase: $phase, expected_next_action: $ena })
 
   elif merge_gate_open then
@@ -526,6 +629,32 @@ def classify:
   elif $phase == "done" then
       out("terminal"; "none"; "Run reached phase:done — nothing to decide.";
           { phase: $phase })
+
+  # --- hard stop: the INCONCLUSIVE-AC read cannot be performed --------------
+  # Immediately above the stop it protects, and BELOW `terminal` for the same
+  # reason that one is: an unreadable history on a finished run is a gap in the
+  # record, not a gate anyone can still answer, and escalating it would turn
+  # every such run into a permanent stop.
+  #
+  # This arm exists because coercing `history` to `[]` made the inconclusive list
+  # empty, which reads as "nothing unverified" — a confident answer on a
+  # container nobody could read. It escaped notice because the marker that would
+  # have shown it (`history_type`) is only emitted on the pre-approval arm, and
+  # that arm is reachable only at `user-approval`; the three other
+  # `expected_next_action` values routed to `policy` or to an unlogged `none`.
+  elif history_unreadable or requirements_unreadable then
+      out("unclassified"; "escalate";
+          "The run\u0027s record cannot be read end to end: \(if history_unreadable then "history" else "requirements" end) is \(if ((if history_unreadable then .history else .requirements end) | type) != "array" then "a \((if history_unreadable then .history else .requirements end) | type) rather than a list" else "a list holding an entry that is not an object" end). Whether an AC was left INCONCLUSIVE cannot be read from a record with a hole in it, and unevaluable is not the same as none.";
+          # ABSENT counts as readable, so it reports null exactly as a list
+          # does. `(.history | type)` returns the STRING "null" for a missing
+          # key, which made the commonest pre-approval shape — no history at
+          # all — render identically to a malformed one. This field exists to
+          # tell those apart, so getting that wrong defeated the field.
+          { history_type: (if ((.history | type) as $t | $t == "array" or $t == "null")
+                            then null else (.history | type) end),
+            history_rows_unreadable: history_unreadable,
+            requirements_rows_unreadable: requirements_unreadable,
+            phase: $phase, expected_next_action: $ena })
 
   # --- hard stop: unresolved INCONCLUSIVE AC -------------------------------
   # Above the $ena dispatch, so it holds for auto-continue, awaiting-agent and
@@ -629,12 +758,17 @@ def classify:
       else
         out("phase1-preapproval"; "escalate";
             "A Phase-1 human surface that is not provably plan approval — assume the clarify Asked bucket. Fail closed: never auto-answered, and never parked either, because parking would drop an under-specified task on the floor.";
-            { requirements: ((.requirements // []) | length),
+            { requirements: ((.requirements | as_list_or_empty) | length),
               have_define_requirements:
-                ((.history // []) | any(.phase == "define-requirements" and .all_covered == true)),
+                ((.history | as_list_or_empty) | any((type == "object") and .phase == "define-requirements" and .all_covered == true)),
               have_define_disclaimer:
-                ((.history // []) | any(.phase == "define-disclaimer")),
-              last_history_phase: ((.history // []) | last | .phase) })
+                ((.history | as_list_or_empty) | any((type == "object") and .phase == "define-disclaimer")),
+              last_history_phase: ((.history | as_list_or_empty) | last | (if type == "object" then .phase else null end)),
+              # null when history is a list; its type when it is not. An empty
+              # history and an unreadable one are different facts and a report
+              # that renders them alike is the one R39 exists to stop.
+              history_type: (if ((.history | type) as $t | $t == "array" or $t == "null")
+                            then null else (.history | type) end) })
       end
 
   # --- park: the fixes have become the defect source ----------------------
