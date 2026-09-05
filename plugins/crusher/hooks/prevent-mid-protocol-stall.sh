@@ -143,8 +143,13 @@ esac
 #                     deliberate asymmetry with the post-approval path, where a
 #                     null means "the field was not set" and must fail closed.
 #   user-approval   — every documented Phase-1 gate (the version ask, the clarify
-#   user-push-prompt  router, the clarify questions, the consent prompts, plan
-#                     approval) sets one of these before asking.
+#   user-push-prompt  router, the clarify questions, plan approval) sets one of
+#                     these before asking. The CONSENT prompts deliberately do
+#                     not: they ask a question, but they do not gate the work —
+#                     the run proceeds either way and only a setting changes — so
+#                     marking them made a dispatcher escalate a question it may
+#                     not answer. See "A consent prompt does not gate the work" in
+#                     skills/crusher/references/phase-1-preamble.md.
 #
 # Everything else — "auto-continue", "awaiting-agent", and any unrecognized
 # value — falls through to the block path, which is what bounds it. Routing
