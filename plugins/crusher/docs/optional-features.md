@@ -98,7 +98,9 @@ Off by default, because enabling it lets the pipeline push bot-derived fixes to 
 
 ### Verification (always on for UI changes)
 
-For UI and visual changes, `/crusher` verifies on **local dev first** — reusing a running dev server, or improvising a bounded, disposable render (Storybook, a test harness, a static build, a mock server) and mocking or seeding only what's needed to reach the *real* UI. It then re-checks on the preview when one exists.
+For UI and visual changes, `/crusher` verifies on the **deployed environments first** — prod if there is one, then preview — and treats **local dev as the fallback** when neither is reachable. On that fallback it reuses a running dev server, or improvises a bounded, disposable render (Storybook, a test harness, a static build, a mock server), mocking or seeding only what's needed to reach the *real* UI.
+
+The order is **prod first, then preview, then local dev**, and it is stated as rule 9 of the spec spine (`skills/crusher/SKILL.md`) — this page had said "local dev first", which was the older policy and had been contradicting the rule in force.
 
 A UI it can't reach even after improvising is recorded **INCONCLUSIVE**, never a proxied pass, and never a hard stop. Playwright sessions and any disposable render are closed when done.
 

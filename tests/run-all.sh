@@ -119,6 +119,8 @@ export PRIEST_ERROR_LOG
 # a reader of a ten-minute log which suite a failure came from.
 expected_n="$(suite_files | grep -c '\.test\.sh$')"
 ran_n=0
+skipped_n=0
+skipped_files=""
 prev_dir=""
 while IFS= read -r t; do
   d="$(cd "$(dirname "$t")" && pwd)"
@@ -139,7 +141,21 @@ while IFS= read -r t; do
   # That is the exact defect this whole change exists to remove, reintroduced by the
   # mechanism removing it. The previous `for`-over-glob had no stdin channel to lose, so
   # switching to a fed loop is what opened it.
-  bash "$t" </dev/null || rc=1
+  # EXIT 77 IS "SKIPPED", NOT "PASSED", and the distinction is the whole point of this
+  # branch. A test that cannot run — no `jq`, no `git`, no `shasum` — used to `exit 0`,
+  # which this loop could not tell from a green run: on a machine without jq, 26 files
+  # announced SKIP and the suite still printed `all suites passed`. The assertions had
+  # not passed. They had not been attempted.
+  #
+  # 77 rather than 3: this runner already spends 3 on contract drift (further down), and
+  # one number with two meanings in one file is how the next reader gets it wrong. 77 is
+  # Automake's long-standing skip code, so it is a convention rather than an invention.
+  bash "$t" </dev/null
+  case $? in
+    0)  ;;
+    77) skipped_n=$((skipped_n+1)); skipped_files="$skipped_files $(basename "$t")" ;;
+    *)  rc=1 ;;
+  esac
   ran_n=$((ran_n+1))
 done < <(suite_files)
 
@@ -249,5 +265,23 @@ if [ "$status" -ne 0 ]; then
 fi
 
 printf '\n'
-[ "$rc" -eq 0 ] && printf 'all suites passed\n' || printf 'FAILURES\n'
+# THREE outcomes, not two. `all suites passed` is a claim that every assertion ran and
+# held; a run with skips has not earned it, because the skipped files asserted nothing.
+# Saying so is the entire point of this branch — the old summary had only pass and fail,
+# so a skip had nowhere to go and silently became a pass.
+#
+# The skipped files are NAMED rather than counted. "26 skipped" tells a reader something
+# is missing; the list tells them whether it is the thing they were relying on, and it is
+# the difference between a number to shrug at and a fact to act on.
+if [ "$rc" -ne 0 ]; then
+  printf 'FAILURES\n'
+elif [ "$skipped_n" -gt 0 ]; then
+  printf 'INCOMPLETE — %s of %s test files were SKIPPED and asserted nothing:\n' \
+    "$skipped_n" "$expected_n"
+  printf '  %s\n' $skipped_files
+  printf '\nThe rest passed. This is NOT `all suites passed`: install the missing tools\n'
+  printf 'and re-run before treating this suite as evidence of anything.\n'
+else
+  printf 'all suites passed\n'
+fi
 exit "$rc"

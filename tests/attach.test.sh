@@ -29,8 +29,8 @@ REPO="$(cd -P "$HERE/.." && pwd)"
 BIN="$REPO/bin"
 SCHEMA="$REPO/lib/schema/dispatch.schema.json"
 
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 # The suite must not run through the real error log or the real decisions log —

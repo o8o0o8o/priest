@@ -44,8 +44,8 @@ REPO="$(cd -P "$HERE/.." && pwd)"
 BIN="$REPO/bin"
 SUSTAIN="$BIN/priest-sustain"
 
-command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 # Never through the real config or the real error log — a suite that provokes

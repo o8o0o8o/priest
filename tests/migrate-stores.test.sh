@@ -21,6 +21,18 @@
 
 set -uo pipefail
 
+# This file uses jq five times and had NO guard, which was not merely inconsistent: it
+# HANGS without jq. Measured on the machine this was written on — with jq it finishes in
+# 2s; with jq hidden and everything else on PATH it was still running at 90s. Since the
+# suite's own criterion is "run with jq absent and see what is reported", one file that
+# never terminates makes that run impossible to complete, so this guard is what lets the
+# rest of the suite be measured at all.
+#
+# The hang itself is in `bin/priest-migrate-stores`, not here, and is recorded as a
+# follow-up — skipping is the right behaviour for a missing tool either way, and fixing
+# the command is a different change to a file this one does not own.
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
+
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 BIN="$REPO/bin/priest-migrate-stores"

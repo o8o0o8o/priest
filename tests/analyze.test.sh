@@ -43,8 +43,8 @@ bad()  { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 has()  { if grep -qF -- "$1" <<<"$2"; then ok "$3"; else bad "$3 — missing: $1"; fi; }
 hasnt(){ if grep -qF -- "$1" <<<"$2"; then bad "$3 — present: $1"; else ok "$3"; fi; }
 
-command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 CLONE="$TMP/target"
