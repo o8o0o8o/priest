@@ -297,7 +297,7 @@ derivation.
 Record the answer rather than recomputing it:
 
 ```
-bin/priest-dispatch --record <id> --stage ripper=ok:<path> --order t1,t3,t2
+bin/priest-dispatch --record <id> --repo <clone> --stage ripper=ok:<path> --order t1,t3,t2
 ```
 
 The order must be a permutation of `tasks[]` — `priest-dispatch` refuses one that
@@ -384,7 +384,7 @@ Your output is a JSON file matching `lib/schema/decomposition.schema.json`.
 
 **Write it where the caller told you to.** Under `/priest` that is the dispatch
 store, and the path is printed by
-`bin/priest-dispatch --path <id> --artifact decomposition`. This section used to
+`bin/priest-dispatch --path <id> --repo <clone> --artifact decomposition`. This section used to
 name no location at all, and `bin/priest-decompose --check` takes whatever it is
 handed — so a session that died between this stage and its human gate lost the
 split, and the next one had nowhere to look for it. Invoked standalone with no

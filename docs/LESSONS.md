@@ -108,11 +108,10 @@ it pins. Copy `lib/*.jq` too, and record why.
 *Evidence: 3 failures in `tests/analyze.test.sh` at merge `3e8dfae`; the stub carried the stale comment "no adapters: analyze never classifies".*
 
 **TRIGGER — `docs/CONTRACT.md` drift reported before a release**
-The pin goes stale on every plugin release by construction. `--repin` is the
-one-command fix and refuses if any field moved — but do not fold a repin into a
-release commit: it records "verified against \<version\>" for a contract nobody
-re-read, which is the laundering the drift check exists to prevent. Repin as its
-own deliberate pass.
+The pin goes stale on every plugin release by construction. Do not fold the
+update into a release commit: it records "verified against \<version\>" for a
+contract nobody re-read, which is the laundering the drift check exists to
+prevent. Update the pin as its own deliberate pass.
 *Evidence: pin at plugin 0.32.0 while the plugin was at 0.39.0, every field check `ok`, during the v0.6.0 cut.*
 
 **TRIGGER — writing a comment that begins "Measured:" anywhere under `tests/` or `bin/`**

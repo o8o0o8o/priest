@@ -99,7 +99,7 @@ that it is authenticated. You find out by asking it.
 **3. Read the local sources first.** They need no credentials and answer most
 questions:
 - `git log`/`git log -S` over the files the task names — who changed this, when, why.
-- `bin/priest-prior-art --repo <clone> --paths <files>` — what earlier runs
+- `bin/priest-prior-art --repo <clone> --files <files>` — what earlier runs
   already **parked** about these files. 423 followups exist across the corpus
   with 0 reads before that command; this is the cheapest context in the pipeline.
 - The repo's own docs, tests and `CLAUDE.md`.
@@ -121,7 +121,7 @@ bin/priest-context --validate <bundle.json> [--require-profile <name>]
 
 **Write the bundle where the caller told you to.** Under `/priest` that is the
 dispatch store, and the path is printed by
-`bin/priest-dispatch --path <id> --artifact bundle`. Two locations used to be
+`bin/priest-dispatch --path <id> --repo <clone> --artifact bundle`. Two locations used to be
 offered here — `.priest/context/<slug>.json` or `~/.claude/priest/context/` — and
 offering two is why nothing could find a bundle without being told: a `/priest`
 session that died after this stage lost the bundle it had just paid for, because
