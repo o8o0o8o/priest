@@ -592,6 +592,15 @@ if [ "$MODE" = metric ]; then
 
   printf '%s' "$M" | jq -r --argjson min_n "$MIN_N" \
       --argjson probation "$PROBATION_PCT" --argjson retire "$RETIRE_PCT" '
+    '"$PRIEST_CI_JQ"'
+    # The same definition --health publishes every one of its rates through. This
+    # rate used to be the exception: a bare floor-percent, no interval (R51). It
+    # is the rate with the most riding on it — it is what fires RETIRE on a
+    # (kind, phase) routing cell — and it is computed over the smallest samples in
+    # the repo, which is exactly where a point estimate misleads. 2 not-useful out
+    # of 6 reads "33% — RETIRE" beside a 95% interval of roughly [4%, 78%], which
+    # spans both thresholds and most of the range between them.
+    def pct($k; $n): if $n == 0 then "n/a" else "\((($k * 100) / $n) | floor)%  95% CI \(cp_ci($k; $n))" end;
     "LEDGER PRECISION (LEDGER-SPEC 6.1) — not-useful / (acted + not-useful)",
     "",
     (if .n == 0
@@ -604,14 +613,21 @@ if [ "$MODE" = metric ]; then
           "  by outcome    : \(.by_outcome | map("\(.key) \(.n)") | join(" · "))",
           "",
           "  per (kind, phase) cell:",
+          (if (.cells | length) == 0
+           then "    n=0 — no scoreable judgement yet. No row here is `acted` or",
+                "    `not-useful` (`already-fixed` is excluded from both halves), so there",
+                "    is no denominator to take a rate over. Reported as n=0, never as 0%."
+           else empty end),
           (.cells[] |
             if .rate == null
             then "    \(.kind) / \(.phase): \(.entries) distinct entr\(if .entries == 1 then "y" else "ies" end), \(.n) judgement(s) — no rate below \($min_n) distinct entries (R8)"
-            else "    \(.kind) / \(.phase): \(.rate)% not-useful  (\(.n) judgements over \(.entries) entries)\(if .rate >= $retire then "  RETIRE" elif .rate >= $probation then "  PROBATION" else "" end)" end)
+            else "    \(.kind) / \(.phase): \(pct(.not_useful; .n)) not-useful  (\(.n) judgements over \(.entries) entries)\(if .rate >= $retire then "  RETIRE" elif .rate >= $probation then "  PROBATION" else "" end)" end)
      end),
     "",
     "  Thresholds \($probation)% probation / \($retire)% retire are Tricorder'"'"'s, calibrated on",
-    "  Google'"'"'s volume and not ours. `already-fixed` is excluded from both halves."
+    "  Google'"'"'s volume and not ours, and they are compared against the POINT estimate.",
+    "  Read the interval before acting on a label: a cell whose interval straddles a",
+    "  threshold has not cleared it. `already-fixed` is excluded from both halves."
   '
   exit 0
 fi
