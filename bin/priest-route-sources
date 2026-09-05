@@ -37,7 +37,31 @@ HERE="$(priest_self)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
-MANIFEST="$(priest_setting sources_manifest "$HERE/../.claude/sources-manifest.json")"
+# THE CLONE BEING ROUTED, NOT PRIEST'S OWN CHECKOUT. This fell back to
+# `$HERE/../.claude/sources-manifest.json` — the manifest priest ships — so
+# routing any other clone that had none of its own answered with PRIEST'S source
+# vocabulary: `main-repo`, `crusher-plugin`, priest's own team channels. A
+# routing answer naming sources the caller does not have is not a fallback, it is
+# a wrong answer wearing priest's identity, and lurker would then go and read
+# them. The registry declares the default as a RELATIVE path for that reason —
+# the convention `repo_store` and `dispatch_store` already use, meaning
+# "relative to the clone", resolved here.
+#
+# The clone is its git root, not the process working directory. Anchoring on
+# `$PWD` would refuse from any subdirectory of a clone that DOES have a
+# manifest, which is how the installed command is documented to be run.
+#
+# There is no silent default below it. A clone with no manifest gets a refusal
+# naming the path that was looked for, because routing against somebody else's
+# vocabulary is worse than not routing.
+caller_root() {
+  local top
+  top="$(priest_git rev-parse --show-toplevel 2>/dev/null)" || top=""
+  [ -n "$top" ] || top="$PWD"
+  printf '%s' "$top"
+}
+MANIFEST="$(priest_setting sources_manifest ".claude/sources-manifest.json")"
+case "$MANIFEST" in /*) ;; *) MANIFEST="$(caller_root)/$MANIFEST" ;; esac
 
 usage() {
   cat >&2 <<'EOF'
@@ -104,11 +128,61 @@ fi
 result_json=$(cat "$MANIFEST" | jq \
   --arg task "$TASK" \
   '
+  # NO APOSTROPHES IN THIS BLOCK. The whole program is a single-quoted shell
+  # string, so one ends it and bash reports an unexpected EOF far below.
   def match_pattern:
     . as $pattern |
     ($pattern.match as $regex |
       ($task | ascii_downcase | test($regex))
     );
+
+  . as $m
+
+  # THE PROFILE IS THE ONE THE ROUTED SOURCES CARRY. It was the literal "local"
+  # on both branches, so a task routed to `feedback-issues` and `team-slack` —
+  # both `acme` — still reported `local`. That is not a cosmetic field:
+  # `priest-context --require-profile` exits 3 on a mismatch, so a bundle
+  # gathered under one profile was being validated against another, and the
+  # profile is what scopes the most identified artifact this repo touches.
+  #
+  # WHERE THE ROUTED SOURCES DISAGREE, THE WIDEST REACH WINS. If any of them
+  # needs credentials and can leave the machine, the gather needs those
+  # credentials and the bundle holds identified data; naming the narrower profile
+  # would understate what was collected, which is the direction that matters.
+  # Ties break by name so the answer stays deterministic — same task, same
+  # manifest, same result, which is the stated contract of this command.
+  | def profiles_of($ids):
+      [ ($m.sources // [])[]
+        | select(.id as $i | ($ids // []) | index($i) != null)
+        | .profile // "local" ] | unique;
+    # An UNDECLARED profile reaches externally, and the asymmetry is the whole
+    # point of the rule: understating is the quiet failure, since a bundle
+    # gathered under one profile and reported as "local" still validates.
+    # Overstating makes --require-profile exit 3, which someone sees.
+    # The type guards are not defensive tidiness either: the shipped manifest
+    # holds a STRING at .profiles.description, so a source naming that profile
+    # would otherwise error the program and refuse to route at all.
+    def profile_decl($p):
+      (if (($m.profiles // {}) | type) == "object" then $m.profiles else {} end)[$p];
+    def declared($p): if ((profile_decl($p) | type) == "object") then 1 else 0 end;
+    def reach($p):
+      if declared($p) == 1
+      then (if (profile_decl($p).can_reach_external // false) then 1 else 0 end)
+      elif $p == "local" then 0
+      else 1
+      end;
+    def widest($ids):
+      profiles_of($ids) as $ps
+      # No profile at all is the unconfigured machine, and "local" is what it has
+      # always answered. Keeping that is what stops this fix changing the reading
+      # on a manifest that declares no profiles.
+      | if ($ps | length) == 0 then "local"
+        # A DECLARED profile outranks an undeclared one that reaches equally
+        # far, so a typo in one source cannot rename the answer away from the
+        # real profile beside it. Name order breaks what is left, so the same
+        # task against the same manifest always answers the same way.
+        else ($ps | sort_by([reach(.), declared(.), .]) | last)
+        end;
 
   (
     [.routing.patterns[] | select(match_pattern)] | first
@@ -119,14 +193,14 @@ result_json=$(cat "$MANIFEST" | jq \
       sources: $matched.sources,
       reason: $matched.reason,
       pattern_matched: $matched.match,
-      primary_profile: "local"
+      primary_profile: widest($matched.sources)
     }
   else
     {
       sources: .routing.fallback,
       reason: "No pattern matched; using fallback",
       pattern_matched: "none",
-      primary_profile: "local"
+      primary_profile: widest(.routing.fallback)
     }
   end
   ' 2>/dev/null)
