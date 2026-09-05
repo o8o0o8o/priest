@@ -328,6 +328,23 @@ echo "================ Gate B: self_inflicted attribution (content-hashed) =====
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
+# Pin the settings root for every `settings.sh` call in this file (the step0 and shadow
+# groups, further down). Unpinned, they read the settings of whoever runs the suite:
+# settings.sh merges $CRUSHER_HOME/crusher/<key>/settings.json and
+# $CRUSHER_HOME/crusher/settings.json over its defaults, with CRUSHER_HOME defaulting
+# to $HOME/.claude, and those groups assert what the DEFAULTS are.
+#
+# NOTHING HERE FAILS TODAY, and that is the whole reason to pin it. The keys asserted
+# below -- review_in_subagent, shadow_review -- simply happen to be ones no developer
+# on this project has set. A test that is green because of what is absent from one
+# person's config is green by luck, and it would go red for the next person without
+# either of them having changed this file.
+#
+# Held INSIDE $T rather than given its own mktemp, because a second `trap ... EXIT`
+# would REPLACE the one above rather than chain -- the round-5 blocker recorded at the
+# self_inflicted group below. Reusing $T needs no trap at all.
+CRUSHER_HOME="$T/settings-home"; mkdir -p "$CRUSHER_HOME"; export CRUSHER_HOME
+
 # A pass-1 fix ADDS two lines. We record a hash per added line -- deliberately NOT
 # a line range: a later fix that edits the same file ABOVE the hunk shifts every
 # line below it, so coordinates would both miss real self-inflicted findings and

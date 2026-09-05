@@ -43,6 +43,22 @@ spec_concat_into SKILL
 SPINE_ONLY="$ROOT/skills/crusher/SKILL.md"   # for spine-only assertions
 
 SETTINGS="$ROOT/hooks/settings.sh"
+
+# Pin the settings root, or the `settings.sh get` calls below read the settings of
+# whoever is running the suite. See tests/release-step.test.sh for the full argument;
+# the short form is that these assertions check what the DEFAULTS are, and unpinned
+# they resolve a developer's own project/global config instead.
+#
+# Nothing here fails on the machine this was written on, which is the point: the five
+# calls below happen to ask about keys nobody has configured. That is a property of
+# one developer's settings file, not of this test, and it would change silently.
+#
+# The trap CHAINS _spec_concat_cleanup because spec_concat_into (called above)
+# registers its own EXIT trap, and a bare trap set after it would clobber that and
+# leak the concatenated spec. tests/lib/spec.sh states this contract.
+CRUSHER_HOME="$(mktemp -d)"; export CRUSHER_HOME
+trap 'rm -rf "$CRUSHER_HOME"; _spec_concat_cleanup' EXIT
+
 docs_concat_into README   # README.md + docs/*.md (see tests/lib/spec.sh)
 
 PASS=0; FAIL=0
