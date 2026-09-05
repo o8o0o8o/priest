@@ -528,18 +528,102 @@ priest_error_log() {
 # into two arguments, silently, in a log whose whole job is to be believed. The
 # newline-join fallback stays for a jq too old for `--args` (pre-1.6), because the
 # recorder may never fail; it is the lossy path and only that jq gets it.
+# Redaction is applied HERE, at write time, and not where the arguments are
+# stashed. The stash is a bare array assignment inside the trap installer, on the
+# hot path of every command; putting a jq call there would make the cost of
+# arming the recorder proportional to the arguments of runs that never fail. It
+# also has to stay bare so `"$@"` survives verbatim — an element containing a
+# newline is exactly what the `--args` encoding below exists to keep intact, and
+# scrubbing before encoding would be scrubbing the thing before it is safe to
+# split.
+#
+# WHAT THIS IS FOR. errors.jsonl is written on a failure, and `priest-config set
+# telemetry_token <value>` or `priest-send --token <value>` puts a live credential
+# in argv. The file is local and gitignored, which is not the same as harmless: it
+# is read by a human debugging, copied into an issue, and passed to `priest-send`
+# under `--identified`. A secret in cleartext there outlives the command that
+# typed it.
+#
+# Two shapes are redacted, and only the VALUE in each. `--flag=value` keeps its
+# flag so the row still says which option was given, and a value that FOLLOWS a
+# secret-named argument is replaced whole. The predicate matches a bare key too
+# (`set telemetry_token <value>`), because the settings CLI names its keys
+# positionally rather than as flags.
+PRIEST_ARGV_SCRUB_JQ='
+def _secret_name:
+  # ANCHORED AT THE END, no trailing characters. Unanchored, this matched
+  # `--tokens` — the boolean flag in bin/priest-progress that takes no value —
+  # and redacted whatever argument came next, destroying the field the row is
+  # recorded to be grouped on.
+  test("^(--)?[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key)$"; "i");
+# The raw secret VALUES this argv carries. Same predicate, same two shapes, so
+# what gets redacted in argv and what gets removed from the rest of the row are
+# decided in one place rather than two.
+def argv_secrets:
+  . as $a
+  | [ range(0; ($a | length)) as $i
+      | $a[$i] as $v
+      | if ($v | type) != "string" then empty
+        elif ($v | test("^--[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key)[A-Za-z0-9._-]*="; "i"))
+          then ($v | sub("^[^=]*="; ""))
+        elif ($i > 0 and ($a[$i - 1] | type) == "string" and ($a[$i - 1] | _secret_name)
+              and ($v | test("^--") | not))
+          then $v
+        else empty end ]
+  # LONGEST FIRST, and it has to be. `unique` sorts ascending, so where one
+  # secret is a prefix of another the short one was removed first and the long
+  # one left its tail behind in cleartext — a partial credential on a row whose
+  # neighbours read [redacted], which is the shape this whole change exists to
+  # prevent.
+  #
+  # The length floor is a stated limit, not a guess. Removing every occurrence of
+  # a one- or two-character string turns "unknown argument" into
+  # "unknown [redacted]rgument" and destroys the diagnostic the row is written to
+  # carry, and no credential is that short. A short value is therefore left in
+  # `message` and `cmd` — it is still redacted in `argv`, which is where a secret
+  # actually arrives.
+  | map(select(length >= 6)) | unique | sort_by(length) | reverse;
+def scrub_argv:
+  . as $a
+  | [ range(0; ($a | length)) as $i
+      | $a[$i] as $v
+      | if ($v | type) != "string" then $v
+        elif ($v | test("^--[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key)[A-Za-z0-9._-]*="; "i"))
+          then ($v | sub("=.*$"; "=[redacted]"))
+        elif ($i > 0 and ($a[$i - 1] | type) == "string" and ($a[$i - 1] | _secret_name)
+              # A value that is itself a flag is not the secret — it is the NEXT
+              # option, and the secret flag was given without one. `--token
+              # --json` used to redact `--json`.
+              and ($v | test("^--") | not))
+          then "[redacted]"
+        else $v end ];
+'
+
+# The raw secret values in the stashed argv, as a JSON array. Used to strip them
+# from the row's other string fields; never written anywhere itself.
+priest_argv_secrets_json() {
+  local out
+  if out="$(jq -nc "$PRIEST_ARGV_SCRUB_JQ"'$ARGS.positional | argv_secrets' --args -- ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} 2>/dev/null)" \
+     && [ -n "$out" ]; then
+    printf '%s' "$out"; return 0
+  fi
+  printf '%s\n' ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} \
+    | jq -Rsc "$PRIEST_ARGV_SCRUB_JQ"'rtrimstr("\n") | (if . == "" then [] else split("\n") end) | argv_secrets' 2>/dev/null \
+    || printf '[]'
+}
+
 priest_argv_json() {
   local out
   # `--` is load-bearing: without it jq parses the first argument that starts with a
   # dash as one of its OWN options and exits 2 — and priest's arguments all start
   # with a dash, so the `--args` path failed for every real invocation and quietly
   # took the lossy fallback. A fallback that is always taken is not a fallback.
-  if out="$(jq -nc '$ARGS.positional' --args -- ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} 2>/dev/null)" \
+  if out="$(jq -nc "$PRIEST_ARGV_SCRUB_JQ"'$ARGS.positional | scrub_argv' --args -- ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} 2>/dev/null)" \
      && [ -n "$out" ]; then
     printf '%s' "$out"; return 0
   fi
   printf '%s\n' ${PRIEST_ERR_ARGV_ARR[@]+"${PRIEST_ERR_ARGV_ARR[@]}"} \
-    | jq -Rsc 'rtrimstr("\n") | if . == "" then [] else split("\n") end' 2>/dev/null \
+    | jq -Rsc "$PRIEST_ARGV_SCRUB_JQ"'rtrimstr("\n") | (if . == "" then [] else split("\n") end) | scrub_argv' 2>/dev/null \
     || printf '[]'
 }
 
@@ -586,9 +670,15 @@ priest_record_error() {
 
     # `cmd` is $BASH_COMMAND: the command text with variables UNEXPANDED
     # (`git -C "$ROOT" fetch`), so it names what broke without carrying the path it
-    # broke on. `argv` is the part that can carry one, and it is scrubbed at the
-    # send boundary, not here — this file is identified on disk by the same rule
-    # that keeps decisions.jsonl identified and gitignored.
+    # broke on. `argv` is the part that can carry one, and the two things it can
+    # carry are scrubbed in DIFFERENT PLACES, deliberately:
+    #
+    #   a SECRET is redacted here, by priest_argv_json, before the row is written.
+    #     A credential in cleartext on disk outlives the command that typed it,
+    #     and this file being gitignored is not the same as it being harmless.
+    #   a PATH is left alone here and scrubbed at the send boundary. This file is
+    #     identified on disk by the same rule that keeps decisions.jsonl
+    #     identified and gitignored, and a local reader wants the real path.
     row="$(jq -nc \
       --arg ts   "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" \
       --arg kind "$kind" \
@@ -602,9 +692,38 @@ priest_record_error() {
       --argjson exit "$(printf '%d' "$rc" 2>/dev/null || echo 0)" \
       --argjson line "$(printf '%d' "$line" 2>/dev/null || echo 0)" \
       --argjson argv "$(priest_argv_json)" \
-      '{ts: $ts, kind: $kind, command: $command, version: (if $version == "" then null else $version end),
-        os: $os, exit: $exit, line: $line, func: $fn, cmd: $cmd,
-        message: (if $msg == "" then null else $msg end), argv: $argv, cwd: $cwd}')" || {
+      --argjson secrets "$(priest_argv_secrets_json)" \
+      '
+      # ARGV IS NOT THE ONLY FIELD ON THIS ROW BUILT FROM AN ARGUMENT, and for a
+      # while it was the only one scrubbed. `priest-send --token=<value>` is not a
+      # form that parser accepts, so it falls through to
+      # `priest_die "unknown argument: $1"` and the whole argument — value
+      # included — lands in `message`, on the same row whose `argv` reads
+      # "[redacted]". A row that looks scrubbed and is not is worse than one that
+      # never claimed to be: the redacted neighbour is what tells a reader it is
+      # safe to paste.
+      #
+      # Removed by VALUE rather than by pattern. The values come from the same
+      # predicate that redacts argv, so there is no second idea of what a secret
+      # is, and no prose heuristic that would mangle an ordinary message. `/` and
+      # `join` split on a literal — jq has no literal-replace, and building a
+      # regex out of a credential is its own hazard.
+      def desecret:
+        if type == "string"
+        then reduce $secrets[] as $s (.; . / $s | join("[redacted]"))
+        else . end;
+      {ts: $ts, kind: $kind, command: $command, version: (if $version == "" then null else $version end),
+        # `cmd` is scrubbed too, and this line is DELIBERATELY UNTESTED because
+        # nothing can currently reach it: $BASH_COMMAND is the unexpanded command
+        # text, which the assertion "cmd survives intact — unexpanded text names
+        # what broke, not where" already holds, so an argv value cannot appear
+        # here. It stays because that property belongs to bash rather than to
+        # this file — an `eval` of an expanded string, or a future change to what
+        # this field records, would carry a secret with nothing else to stop it.
+        # A mutation pass will report it as a survivor; that is expected.
+        os: $os, exit: $exit, line: $line, func: $fn, cmd: ($cmd | desecret),
+        message: (if $msg == "" then null else ($msg | desecret) end),
+        argv: $argv, cwd: $cwd}')" || {
       PRIEST_ERR_RECORDING=0; return 0
     }
     printf '%s\n' "$row" >> "$log" 2>/dev/null || { PRIEST_ERR_RECORDING=0; return 0; }
