@@ -442,7 +442,7 @@ IF     you disagree with the classifier
 | `answer` | resume with the decision, subject to the caps below |
 | `escalate` | STOP. Ask the user, with Step 8's payload |
 | `park` | stop this run. Block nobody. Say it is parked and why |
-| `policy` | `priest-policy get <key> --repo <clone>`; act on the standing answer. `ask` ⇒ use Step 2's answer. Escalate **only** if it was never asked — a `per-run` value, or a key that became relevant mid-run |
+| `policy` | `priest-policy get <key> --repo <clone>`; act on the standing answer. `ask` ⇒ use Step 2's answer. Escalate **only** if it was never asked — a `per-run` value, or a key that became relevant mid-run — or if the command EXITS NON-ZERO, which means the key resolved outside its vocabulary and there is no answer to act on |
 | `judge` | Step 9 |
 | `none` | not a decision. Keep waiting |
 

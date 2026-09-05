@@ -56,6 +56,21 @@ policy_meta() { printf '%s\n' "$POLICY_KEYS" | awk -F'|' -v k="$1" '$1==k{print;
 policy_allowed() { policy_meta "$1" | cut -d'|' -f2; }
 policy_default() { policy_meta "$1" | cut -d'|' -f3; }
 
+# EXACT membership, and one copy of it. The read and write paths each carried
+# `case ",$(policy_allowed k)," in *",$v,"*)`, which is a SUBSTRING test against a
+# comma-joined haystack — so any contiguous run of legal tokens passed it. A
+# `.priest.json` holding `push: "ask,hold"` was accepted by both, and a caller told
+# to act on `ask,hold` matches no documented arm; what it does next is undefined,
+# which is the same standing-instruction-of-unknown-meaning the value check exists
+# to stop. Two copies of one predicate is also the drift this repo names outright,
+# so the fix is one function rather than the same edit twice.
+policy_valid() {  # policy_valid <key> <value>
+  local a
+  IFS=, read -ra a <<<"$(policy_allowed "$1")"
+  local x; for x in "${a[@]}"; do [ "$x" = "$2" ] && return 0; done
+  return 1
+}
+
 env_var_for() { printf 'PRIEST_POLICY_%s' "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"; }
 
 # resolve <key> <repo> -> "<value>", with the source in $PRIEST_SETTING_SOURCE
@@ -118,17 +133,33 @@ case "$CMD" in
   get)
     k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "get needs a key (see: priest-policy keys)"
     [ -n "$(policy_meta "$k")" ] || priest_die "unknown key: $k"
-    printf '%s\n' "$(resolve "$k" "$REPO")"
+    # THE VALUE IS VALIDATED HERE, NOT ONLY ON THE WRITE PATH. `set` refuses a
+    # value outside the closed vocabulary, which made the vocabulary look enforced
+    # — but `set` is not the only way a value arrives. A hand-edited `.priest.json`
+    # and a `PRIEST_POLICY_*` environment variable both bypass it entirely, and
+    # this reader returned whatever they held at exit 0.
+    #
+    # What that costs is specific rather than tidy: SKILL.md's routing says that on
+    # a `policy` surface priest reads the standing answer and ACTS on it. So a file
+    # carrying `push=merge` — a value `set` would refuse, and the one value the
+    # whole merge-gate invariant exists to make impossible — was a standing
+    # instruction to land. The guard belongs where the value is consumed, because
+    # that is the only place every source of it passes through.
+    v="$(resolve "$k" "$REPO")"
+    policy_valid "$k" "$v" || priest_die \
+      "$k resolved to '$v', which is not in its vocabulary — allowed: $(policy_allowed "$k").
+A value outside the vocabulary reaches a reader only from a hand-edited settings
+file or a PRIEST_POLICY_* variable, since set refuses it. priest ACTS on a policy
+answer, so an unreadable one is refused rather than returned."
+    printf '%s\n' "$v"
     ;;
 
   set)
     k="${ARGS[0]:-}"; v="${ARGS[1]:-}"
     [ -n "$k" ] && [ -n "$v" ] || priest_die "set needs a key and a value"
     [ -n "$(policy_meta "$k")" ] || priest_die "unknown key: $k (see: priest-policy keys)"
-    case ",$(policy_allowed "$k")," in
-      *",$v,"*) ;;
-      *) priest_die "invalid value '$v' for $k — allowed: $(policy_allowed "$k")" ;;
-    esac
+    policy_valid "$k" "$v" \
+      || priest_die "invalid value '$v' for $k — allowed: $(policy_allowed "$k")"
     if [ -n "$REPO" ]; then target="$REPO/.priest.json"; else target="$GLOBAL"; mkdir -p "$(dirname "$GLOBAL")"; fi
     [ -f "$target" ] || printf '{}\n' > "$target"
     # The pre-flight bin/priest-config has and this command did not. Without it,

@@ -1197,6 +1197,7 @@ push --repo <clone>` returns one of:
 | `hold` | commit locally, push nothing, say so |
 | `push` | push the branch, open no PR |
 | `push-and-pr` | push and open the PR |
+| **a non-zero exit** | the key resolved to a value outside its vocabulary, which `set` refuses and a hand-edited settings file or a `PRIEST_POLICY_*` variable can still produce. **Escalate.** Do not fall back to `ask`: an unreadable answer is not an unasked question, and the value that reached the file is exactly what a human needs to see. |
 
 Opening a PR is reversible, so it is policy-able. **Merging is not, so the merge
 gate has no policy key and never will** (non-negotiable #1). `ask` stays the
