@@ -66,6 +66,17 @@
 # graph fixes only what cannot start before what, and every ordering it leaves
 # free is the human's answer. Recomputing it on resume would overwrite that
 # answer with the default it was chosen instead of.
+#
+# A RECORDED ORDER SURVIVES A RE-RECORD THAT DOES NOT MENTION IT, and there is no
+# flag to erase one. Re-recording the same stage without --order — what a resume
+# does when it revalidates the artifact — keeps the stored order; supplying a
+# different --order replaces it. The gate's question was answered once, and a
+# command that said nothing about the answer is not the place to withdraw it.
+#
+# A carried-forward order is RE-CHECKED against the artifact it is carried onto,
+# by the same checks it passed the first time. So re-recording a corrected split
+# whose tasks the stored order no longer matches is refused, naming the order as
+# carried rather than given — the fix is to supply the order the new split needs.
 # Exit: 0 ok, 1 refusal, 2 malformed record or artifact.
 
 set -uo pipefail
@@ -455,6 +466,31 @@ for i in $(seq 0 $(( ${#DEBUG_LINKS[@]} - 1 )) ); do
     "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 done
 
+# --order IS RIPPER'S ALONE, AND THAT IS A FACT ABOUT THE BATCH, NOT ABOUT EACH
+# STAGE IN IT. The refusal used to live inside the loop below, so it fired on
+# whichever stage came first — and a single --record carrying `--stage lurker=…
+# --stage ripper=… --order t1,t2` died on the lurker iteration, before the stage
+# the order belongs to was ever reached. One command recording what one gate
+# produced is the ordinary shape, and it was refused for the order being in the
+# same batch as the bundle that preceded it.
+#
+# So the question asked here is the one that was meant: does this batch record a
+# ripper stage at all? Recording an order against a batch that does not is still
+# refused, which is the v0.32.0 rule intact — it has moved, not gone.
+if [ -n "$ORDER" ]; then
+  have_ripper=0
+  for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
+    [ "${#STAGES[@]}" -gt 0 ] || break
+    case "${STAGES[$i]}" in ripper=*) have_ripper=1 ;; esac
+  done
+  if [ "$have_ripper" -eq 0 ]; then
+    if [ "${#STAGES[@]}" -eq 0 ]; then
+      priest_die "--order needs the --stage ripper=... it belongs to — an order recorded against no stage has nothing to order"
+    fi
+    priest_die "--order applies to the ripper stage only, and this record names none — it is the order a human chose at the split gate, and no other stage has one (given: $(printf '%s ' "${STAGES[@]}" | sed 's/ $//'))"
+  fi
+fi
+
 for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
   [ "${#STAGES[@]}" -gt 0 ] || break
   spec="${STAGES[$i]}"
@@ -480,15 +516,53 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
   # --order is ripper's alone. Accepting it on lurker or gleaner would record a
   # field neither produces and nothing reads, which is the "a field added for the
   # dispatcher that nothing on the direct path reads" smell CLAUDE.md names.
+  # `null` here means "this --record said nothing about the order", which is not
+  # the same as "there is no order" — see the write below.
+  #
+  # A PRESERVED ORDER IS RE-CHECKED, NOT WAVED THROUGH. Keeping the stored order
+  # across a re-record is right; keeping it across a re-record that names a
+  # DIFFERENT decomposition is not. The order was validated against the artifact
+  # it was given with, and the checks below are the only thing standing between a
+  # wrong order and a run that starts the wrong set — so an order carried onto a
+  # new artifact has to clear them again, against that artifact.
+  #
+  # Measured before this: an order over a three-task split, re-recorded against a
+  # corrected two-task split, survived naming a `t3` that no longer existed AND
+  # digging under the new graph. `--show` printed it as the answer given at the
+  # gate and `--child t3` accepted a child the human never approved. That is
+  # exactly what the block below spends forty lines refusing to allow, reached by
+  # a path that skipped it.
+  #
+  # Re-checking rather than re-deriving: the stored value is fed back through the
+  # same validation, so there is one implementation of what a valid order is.
+  # ONLY WHEN THERE IS SOMETHING TO CHECK IT AGAINST. A re-check needs an
+  # artifact, and a stage recording a non-`ok` outcome carries none — so loading
+  # the stored order here made `--stage ripper=invalid` after a recorded order
+  # die on the missing-artifact arm, with no command able to record the outcome
+  # at all. The refusal even advised supplying --order, which hit the same arm:
+  # advice that cannot be followed, in the one case it was written for. Recording
+  # that an attempt failed is the command's job, and main did it.
+  #
+  # A non-`ok` stage does not replace the split the order was given for, so the
+  # order is preserved untouched by the write below and re-checked the next time
+  # an artifact is recorded.
+  ord_preserved=0
+  eff_order="$ORDER"
+  if [ -z "$eff_order" ] && [ "$name" = "ripper" ] && [ "$status" = "ok" ] && [ -n "$path" ]; then
+    eff_order="$(jq -r '((.stages // {}).ripper.order // []) | if type == "array" then join(",") else "" end' "$TMP" 2>/dev/null)"
+    [ -z "$eff_order" ] || ord_preserved=1
+  fi
+  ord_why=""
+  [ "$ord_preserved" -eq 0 ] || ord_why=" (carried forward from the order already recorded for this stage; supply --order to replace it)"
+
   ord_json="null"
-  if [ -n "$ORDER" ]; then
-    [ "$name" = "ripper" ] || priest_die "--order applies to the ripper stage only, not '$name' — it is the order a human chose at the split gate, and no other stage has one"
-    ord_json="$(printf '%s' "$ORDER" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')" \
-      || priest_die "--order could not be parsed: $ORDER"
+  if [ -n "$eff_order" ] && [ "$name" = "ripper" ]; then
+    ord_json="$(printf '%s' "$eff_order" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))')" \
+      || priest_die "--order could not be parsed: $eff_order$ord_why"
     printf '%s' "$ord_json" | jq -e 'length > 0 and all(.[]; test("^t[0-9]+$"))' >/dev/null 2>&1 \
-      || priest_die "--order wants task ids like t1,t2,t3 — got: $ORDER"
+      || priest_die "--order wants task ids like t1,t2,t3 — got: $eff_order$ord_why"
     printf '%s' "$ord_json" | jq -e '(length) == (unique | length)' >/dev/null 2>&1 \
-      || priest_die "--order repeats a task id: $ORDER — an order that names a task twice is not an order"
+      || priest_die "--order repeats a task id: $eff_order — an order that names a task twice is not an order$ord_why"
     # Cross-check the order against the artifact. An order naming a task
     # the split does not contain, or omitting one it does, is a run about to start
     # the wrong set — and it is silent downstream, which is the same failure the
@@ -513,11 +587,11 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
     # noise; a capture's failure message names the record that broke the read,
     # which is the most useful thing a human gets out of the refusal.
     [ -n "$path" ] \
-      || priest_die "--order needs the decomposition it orders — this stage names no artifact, so there is nothing to check the order against. An order recorded unchecked is still printed by --show as the order chosen at the gate and still enforced against every child by --child, so it cannot be accepted on the grounds that it could not be verified"
+      || priest_die "--order needs the decomposition it orders$ord_why — this stage names no artifact, so there is nothing to check the order against. An order recorded unchecked is still printed by --show as the order chosen at the gate and still enforced against every child by --child, so it cannot be accepted on the grounds that it could not be verified"
     [ -f "$path" ] \
-      || priest_die "--order names an artifact that does not exist: $path — an order cannot be checked against a decomposition that is not there, and recording it unchecked is how a wrong order starts the wrong set"
+      || priest_die "--order names an artifact that does not exist: $path$ord_why — an order cannot be checked against a decomposition that is not there, and recording it unchecked is how a wrong order starts the wrong set"
     jq -e '.tasks | type == "array"' "$path" >/dev/null 2>&1 \
-      || priest_die "--order cannot be checked against $path — it does not parse as JSON, or it carries no tasks[] array to check against"
+      || priest_die "--order cannot be checked against $path$ord_why — it does not parse as JSON, or it carries no tasks[] array to check against"
     # `|| priest_die` on the capture, not just on the value. A `$(jq …)` that
     # ABORTS returns empty, and an empty result here is indistinguishable from
     # "nothing wrong found" — so a reader that crashed would read as a clean
@@ -526,8 +600,8 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
     # it: a failing assignment does not end the script.
     miss="$(jq -r --argjson o "$ord_json" '[.tasks[].id] as $ids
       | (($o - $ids) | map("unknown: " + .)) + (($ids - $o) | map("omitted: " + .)) | join(", ")' "$path")" \
-      || priest_die "--order could not be checked against $path — reading tasks[] failed, and an unread graph must not pass for an unviolated one"
-    [ -z "$miss" ] || priest_die "--order does not match the decomposition at $path ($miss) — an order that is not a permutation of tasks[] starts the wrong set, and nothing downstream is still holding the split"
+      || priest_die "--order could not be checked against $path$ord_why — reading tasks[] failed, and an unread graph must not pass for an unviolated one"
+    [ -z "$miss" ] || priest_die "--order does not match the decomposition at $path ($miss)$ord_why — an order that is not a permutation of tasks[] starts the wrong set, and nothing downstream is still holding the split"
     # The permutation check above proves the order and tasks[] name the same set,
     # so every id below has a position. What it cannot see is the ORDER WITHIN
     # that set: `depends_on` is a floor the human's chosen order may not dig under
@@ -549,16 +623,33 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
            | select($pd != null and $pt != null and $pd >= $pt)
            | "\($t.id) is ordered before \($d), which it depends on") ]
       | unique | join("; ")' "$path")" \
-      || priest_die "--order could not be checked against the dependency graph in $path — reading depends_on failed, and an unread graph must not pass for an unviolated one"
-    [ -z "$viol" ] || priest_die "--order digs under the dependency graph in $path ($viol) — the graph is the floor the chosen order cannot dig under, so this would start a child on a foundation that is not built yet, with nothing downstream able to notice"
+      || priest_die "--order could not be checked against the dependency graph in $path$ord_why — reading depends_on failed, and an unread graph must not pass for an unviolated one"
+    [ -z "$viol" ] || priest_die "--order digs under the dependency graph in $path ($viol)$ord_why — the graph is the floor the chosen order cannot dig under, so this would start a child on a foundation that is not built yet, with nothing downstream able to notice"
   fi
+  # THE ORDER IS THE HUMAN'S ANSWER, AND A RE-RECORD IS NOT A RETRACTION OF IT.
+  # This wrote `order: $o` unconditionally, so re-recording the same stage without
+  # --order — which is what a resume does when the artifact is revalidated — set
+  # it back to null and lost the answer given at the split gate. Nothing warned:
+  # --show simply stopped printing the order line, and --child stopped checking
+  # children against it, because that check is skipped when no order exists.
+  #
+  # An order is therefore cleared only by recording a different one. There is no
+  # flag to erase it, deliberately: the gate's question was answered once, and a
+  # command that did not mention the answer is not the place to withdraw it.
+  # A CARRIED ORDER IS JUDGED, NEVER REWRITTEN. The re-check reaches the
+  # validator by joining the stored array into a comma string and splitting it
+  # back, which is lossy: `["t1,t2","t3"]` returned as three ids and an empty
+  # element vanished. Judging a value is not licence to normalise it, so once a
+  # preserved order has passed, the write goes back to `null` and the expression
+  # below keeps the stored array byte-for-byte. Only an order a human actually
+  # typed is written from the parsed form.
+  [ "$ord_preserved" -eq 0 ] || ord_json="null"
+
   jq --arg n "$name" --arg s "$status" --arg p "$path" --argjson o "$ord_json" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-    '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at, order: $o}})' \
+    '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at,
+       order: (if $o == null then (((.stages // {})[$n] // {}).order // null) else $o end)}})' \
     "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 done
-[ -z "$ORDER" ] || [ "${#STAGES[@]}" -gt 0 ] \
-  || priest_die "--order needs the --stage ripper=... it belongs to — an order recorded against no stage has nothing to order"
-
 jq --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" '.updated_at = $at' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 
 # Validate BEFORE replacing the record. A writer that emits a record its own
