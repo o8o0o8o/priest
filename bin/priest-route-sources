@@ -61,15 +61,23 @@ EOF
 }
 
 MODE="cli"; TASK=""; TASK_FILE=""; JSON=false
+usage_die() { printf 'priest-route-sources: %s\n' "$1" >&2; usage 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --manifest)     MANIFEST="${2:-}"; shift 2 ;;
-    --task-file)    TASK_FILE="${2:-}"; MODE=file; shift 2 ;;
-    --json)         JSON=true; shift ;;
+    # `shift 2` where a flag's value is missing shifts NOTHING — bash refuses to
+    # shift past the end rather than erroring — so `$1` stays the flag, the case
+    # re-matches, and the loop spins forever on a terminal nobody can interrupt
+    # without a signal. The pattern below is bin/priest-dispatch's: shift ONTO the
+    # value, then require it, so the argument is consumed exactly once whether or
+    # not it exists.
+    --manifest)     shift; [ -n "${1:-}" ] || usage_die "--manifest needs a path"; MANIFEST="$1" ;;
+    --task-file)    shift; [ -n "${1:-}" ] || usage_die "--task-file needs a path"; TASK_FILE="$1"; MODE=file ;;
+    --json)         JSON=true ;;
     -h|--help)      usage 0 ;;
     -*) printf 'priest-route-sources: unknown flag %s\n' "$1" >&2; exit 1 ;;
-    *)  TASK="$1"; shift ;;
+    *)  TASK="$1" ;;
   esac
+  shift
 done
 
 # Validate manifest exists
