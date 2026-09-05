@@ -138,8 +138,24 @@ done < <(for f in $SKILLS; do
 # this grep ignores --exclude when the pattern is given with a leading `--`, so
 # the excluded files came back anyway. Filtering is one more line and cannot be
 # silently ignored by an option-parsing quirk.
-repin="$(cd "$REPO" && grep -rl -- '--repin' . --exclude-dir=.git 2>/dev/null \
-         | grep -v -e '^\./CHANGELOG\.md$' -e '/skill-commands\.test\.sh$' || true)"
+# TRACKED FILES ONLY, when git can say which. Searching the directory tree found
+# `--repin` in `.claude/worktrees/*` (every other branch\'s checkout), in
+# `snapshots/`, and in `.git/lost-found/` — none of them tracked here, none of
+# them an instruction anyone follows, and all of them present on main where the
+# worktrees live. The assertion is about what this repository ships.
+#
+# The fallback matters: the red check runs this suite against a COPY, which is
+# not a repository, and `git ls-files` there returns nothing — so a bare
+# `git ls-files` would search nothing and pass vacuously. When git cannot answer,
+# the sweep falls back to the source directories, which is what a copy contains.
+if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+  repin_files="$(cd "$REPO" && git ls-files)"
+else
+  repin_files="$(cd "$REPO" && find bin lib docs skills tests plugins -type f 2>/dev/null)"
+fi
+repin="$(cd "$REPO" && printf '%s\n' "$repin_files" \
+         | grep -v -e '^CHANGELOG\.md$' -e '/skill-commands\.test\.sh$' \
+         | { xargs grep -l -- '--repin' 2>/dev/null || true; })"
 [ -z "$repin" ] \
   && ok "no tracked file names --repin, a flag priest-contract-drift has never had" \
   || bad "--repin is still named in: $(printf '%s' "$repin" | tr '\n' ' ')"

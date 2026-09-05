@@ -167,8 +167,20 @@ def clarify_open:
   if (.clarify_forward_pending != null)
      and ((.clarify_forward_pending | type) != "object")
   then true
+  # `// []`, NOT `as_list_or_empty`, AND THE DIFFERENCE IS THE WHOLE POINT OF
+  # THIS PREDICATE. `// []` catches only null, so a `questions` holding a string
+  # or an object keeps its own non-zero `length` and the bucket reads OPEN.
+  # `as_list_or_empty` collapses it to [] and the bucket reads CLOSED — which is
+  # a fail-OPEN on one of the two stops that survive even autonomous mode.
+  #
+  # This is the coercion note above applied to the case it names: empty is the
+  # safe direction for a container read to prove something is PRESENT, and the
+  # wrong direction for one read to decide whether a hard stop fires. The
+  # house-style helper was applied here anyway, and the two readings only
+  # disagreed once both changes were on the same branch — `bin/priest-analyze`
+  # keeps `// []` and its test compares the two, which is what caught it.
   else (.clarify_forward_pending.pending == true)
-       or (((.clarify_forward_pending.questions | as_list_or_empty) | length) > 0)
+       or (((.clarify_forward_pending.questions // []) | length) > 0)
   end;
 
 def self_inflicted_passes:
