@@ -34,7 +34,7 @@ ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad()  { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got '$2'"; fi; }
 
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"

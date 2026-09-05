@@ -40,8 +40,8 @@ pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 
-command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 [ -x "$PENDING" ] || { echo "FAIL: $PENDING not executable"; exit 1; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT

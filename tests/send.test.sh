@@ -51,8 +51,8 @@ ok()   { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad()  { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got '$2'"; fi; }
 
-command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -87,7 +87,7 @@ if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
 fi
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
   echo "SKIP: crusher-plugin not installed — the run-envelope cases need its enumerator"
-  exit 0
+  exit 77
 fi
 export PRIEST_PLUGIN_ROOT
 

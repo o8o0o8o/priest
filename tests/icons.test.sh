@@ -41,7 +41,7 @@ HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 SKILL="$REPO/skills/priest/SKILL.md"
 
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 [ -f "$SKILL" ] || { echo "FAIL: $SKILL is missing"; exit 1; }
 
 pass=0; fail=0

@@ -32,8 +32,8 @@ pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 
-command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP"; return 0; }
@@ -48,7 +48,7 @@ CLONE="$TMP/clone"; mkdir -p "$CLONE"; git -C "$CLONE" init -q
 # no-op branch would ship untested, and a non-object record never survives the
 # `jq -e .` parse guard each command runs first.
 # shellcheck source=/dev/null
-. "$REPO/lib/priest-lib.sh" 2>/dev/null || { echo "SKIP: cannot source priest-lib.sh"; exit 0; }
+. "$REPO/lib/priest-lib.sh" 2>/dev/null || { echo "SKIP: cannot source priest-lib.sh"; exit 77; }
 
 jq -n '{"$schema":"x","type":"object","additionalProperties":false,"properties":{"a":{},"b":{}}}' > "$TMP/closed.json"
 jq -n '{"$schema":"x","type":"object","properties":{"a":{}}}'                                     > "$TMP/open.json"

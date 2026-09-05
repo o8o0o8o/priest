@@ -33,12 +33,25 @@ make for you.
 
 ---
 
-- **A test a mutation does not fail is not a test.** *(22 entries, 6 of 11
-  clones.)* Measured failures: an assertion that "passes vacuously when BOTH
-  extractions are empty", a `P4_DEFER` constant whose garbage-mutation left the
-  suite at 235/0, a `--` whose removal left the suite green. When you add or
-  change an assertion, break the thing it guards and confirm the test goes red.
-  If it stays green, you wrote a comment with syntax.
+- **A test a mutation does not fail is not a test.** *(23 entries, 6 of 11
+  clones — the newest from `priest` itself.)* Measured failures: an assertion that
+  "passes vacuously when BOTH extractions are empty", a `P4_DEFER` constant whose
+  garbage-mutation left the suite at 235/0, a `--` whose removal left the suite
+  green. When you add or change an assertion, break the thing it guards and
+  confirm the test goes red. If it stays green, you wrote a comment with syntax.
+
+  **A test that SKIPS is the same failure wearing a politer face, and it needs a
+  convention rather than vigilance.** 26 files in `tests/` could not run without
+  `jq`, `git` or `shasum` and each said so — then `exit 0`, which the runner cannot
+  tell from a pass. On a machine without `jq` the suite printed `all suites passed`
+  while a third of its assertions were never attempted. Nothing had gone red,
+  because nothing had run. **The convention in this repo: a skip exits `77`** —
+  Automake's code, chosen over `3` because the suite already spends that on
+  contract drift — **and `tests/skip-convention.test.sh` is what holds it**, with
+  `tests/run-all.sh` reporting any skip as `INCOMPLETE` and naming the files rather
+  than printing `all suites passed`. The general form, which is what makes this a
+  process rule and not a repo detail: **when a test declines to run, the mechanism
+  that reports it must have somewhere to put that answer other than "passed".**
 
 - **First-match anchors and grep-anywhere checks break the day a second match
   appears.** *(19 entries.)* `^### Step 0 —` awk anchors became order-dependent
