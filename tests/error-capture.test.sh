@@ -346,5 +346,321 @@ case "$(printf '%s' "$P" | jq -r '.errors[0].cwd')" in
   *) bad "send --identified: paths were scrubbed anyway" ;;
 esac
 
+# --- a secret in argv is redacted, at WRITE time --------------------------
+#
+# errors.jsonl is written on a failure, and two real invocations put a live
+# credential in argv: `priest-config set telemetry_token <value>` and
+# `priest-send --token <value>`. Before this, both landed in the log in
+# cleartext. The file being local and gitignored is not the same as harmless — a
+# human reads it while debugging, pastes it into an issue, and hands it to
+# `priest-send --identified`, and a secret written there outlives the command
+# that typed it.
+reset
+mkcmd secretflag 'grep zzz /nonexistent/file' 'exit 0'
+run secretflag --token 'tok-XYZ789' --nope >/dev/null 2>&1
+argv="$(row 1 | jq -c '.argv' 2>/dev/null)"
+case "$argv" in
+  *tok-XYZ789*) bad "a --token value reached the log in cleartext: $argv" ;;
+  *'"[redacted]"'*) ok "a --token value is redacted: $argv" ;;
+  *) bad "unexpected argv shape: $argv" ;;
+esac
+
+# The settings CLI names its keys POSITIONALLY, so the predicate has to match a
+# bare key and not only a --flag. This is the `priest-config set` shape.
+reset
+mkcmd secretpos 'grep zzz /nonexistent/file' 'exit 0'
+run secretpos set telemetry_token 's3cr3t-ABCDEF' >/dev/null 2>&1
+argv="$(row 1 | jq -c '.argv' 2>/dev/null)"
+case "$argv" in
+  *s3cr3t-ABCDEF*) bad "a positional secret reached the log in cleartext: $argv" ;;
+  *'"[redacted]"'*) ok "a positional secret value is redacted: $argv" ;;
+  *) bad "unexpected argv shape: $argv" ;;
+esac
+
+# `--flag=value` keeps its flag, so the row still says which option was given.
+reset
+mkcmd secreteq 'grep zzz /nonexistent/file' 'exit 0'
+run secreteq --api-key=live-KEY-1234 >/dev/null 2>&1
+argv="$(row 1 | jq -r '.argv[0]' 2>/dev/null)"
+if [ "$argv" = "--api-key=[redacted]" ]; then
+  ok "an inline --flag=value is redacted and keeps its flag: $argv"
+else
+  bad "inline form not handled: [$argv]"
+fi
+
+# THE CONTROL, and it is the one that matters. A redactor that replaced
+# everything would pass all three checks above and destroy the field. The KEY
+# must survive — an argv of nothing but [redacted] cannot be grouped on, and
+# grouping is the only reason this field is recorded.
+reset
+mkcmd nonsecret 'grep zzz /nonexistent/file' 'exit 0'
+run nonsecret --repo /tmp/x --json >/dev/null 2>&1
+argv="$(row 1 | jq -c '.argv' 2>/dev/null)"
+if [ "$argv" = '["--repo","/tmp/x","--json"]' ]; then
+  ok "ordinary arguments are untouched: $argv"
+else
+  bad "a non-secret argument was altered: $argv"
+fi
+# …and the secret cases keep their key too.
+reset
+mkcmd keepkey 'grep zzz /nonexistent/file' 'exit 0'
+run keepkey --token 'tok-XYZ789' >/dev/null 2>&1
+if [ "$(row 1 | jq -r '.argv[0]' 2>/dev/null)" = "--token" ]; then
+  ok "the flag naming the secret is kept, only its value goes"
+else
+  bad "the flag itself was redacted: $(row 1 | jq -c '.argv')"
+fi
+
+# --- the redaction is at write time, not at stash time --------------------
+# The stash is a bare array assignment inside the trap installer, on the hot path
+# of every command. A jq call there would make arming the recorder cost
+# proportional to the arguments of runs that never fail — and it would scrub
+# before the `--args` encoding that exists to keep an element containing a
+# newline intact.
+if grep -qE '^[[:space:]]*PRIEST_ERR_ARGV_ARR=\( \$\{@\+"\$@"\} \)$' "$LIB"; then
+  ok "the argv stash is still a bare array assignment"
+else
+  bad "the stash is no longer a bare assignment: $(grep -n 'PRIEST_ERR_ARGV_ARR=' "$LIB")"
+fi
+
+# An argument containing a NEWLINE still survives as one element. This is what
+# the --args encoding buys, and scrubbing at stash time would have broken it.
+reset
+mkcmd nlarg 'grep zzz /nonexistent/file' 'exit 0'
+run nlarg --cause "$(printf 'line1\nline2')" >/dev/null 2>&1
+if [ "$(row 1 | jq -r '.argv | length' 2>/dev/null)" = "2" ]; then
+  ok "a multi-line argument is still one element"
+else
+  bad "a newline split an argument: $(row 1 | jq -c '.argv')"
+fi
+
+# --- deabs covers every prefix that names a machine or an account ---------
+# Lifted from bin/priest-send by extraction, not retyped, so a divergence between
+# the two is a failure here rather than a comment that has drifted.
+DEABS="$(sed -n '/^      def deabs:/,/else \. end;/p' "$REPO/bin/priest-send")"
+if [ -z "$DEABS" ]; then
+  bad "could not extract deabs from bin/priest-send — this section is blind"
+else
+  ok "deabs extracted from bin/priest-send ($(printf '%s' "$DEABS" | wc -l | tr -d ' ') lines)"
+  for prefix in /Users/alice/x /home/bob/x /Volumes/Backup/x /root/x /srv/data/x /opt/thing/x; do
+    got="$(jq -rn --arg v "$prefix" "$DEABS"'$v | deabs' 2>/dev/null)"
+    if [ "$got" = "<abs-path>" ]; then
+      ok "  deabs scrubs $prefix"
+    else
+      bad "  deabs left $prefix as [$got]"
+    fi
+  done
+  # /root takes no user segment, so it needs its own alternative rather than
+  # another word in the first list. Asserted separately because the bare form is
+  # the one a list-only fix would miss.
+  got="$(jq -rn --arg v "/root" "$DEABS"'$v | deabs' 2>/dev/null)"
+  [ "$got" = "<abs-path>" ] && ok "  deabs scrubs a bare /root" \
+                            || bad "  deabs left a bare /root as [$got]"
+  # The control: a path that names nobody survives, or the filter is just a
+  # delete and the published rows say nothing.
+  got="$(jq -rn --arg v "/tmp/x" "$DEABS"'$v | deabs' 2>/dev/null)"
+  [ "$got" = "/tmp/x" ] && ok "  and leaves /tmp/x alone" \
+                        || bad "  /tmp/x was scrubbed too: [$got]"
+fi
+
+
+# --- the two definitions of "secret" must agree --------------------------
+#
+# bin/priest-config already single-sources the secret KEY list, and its own
+# comment forbids a second copy in as many words: "A key list written down three
+# times is three chances for the next secret key to be masked in two arms and
+# leak from the third, with nothing failing."
+#
+# The predicate added here is a fourth reader of that idea. It covers FLAG NAMES,
+# which are in no registry — `--token` is spelled in bin/priest-send and nowhere
+# else — so a name-shaped rule is right for that half. It is NOT right for the
+# positional keys, which do have a registry. So the registry is what this asserts
+# against: every key priest-config masks must also be redacted here, or a key
+# added there is hidden on screen and written to errors.jsonl in cleartext, and
+# from there handed to `priest-send --identified`.
+KEYS="$(sed -n 's/^PRIEST_SECRET_KEYS=.\(.*\).$/\1/p' "$REPO/bin/priest-config")"
+SCRUB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$LIB" | sed '1d;$d')"
+if [ -z "$KEYS" ]; then
+  bad "could not read PRIEST_SECRET_KEYS from bin/priest-config — this check is blind"
+elif [ -z "$SCRUB" ]; then
+  bad "could not read PRIEST_ARGV_SCRUB_JQ from the lib — this check is blind"
+else
+  ok "read $(printf '%s' "$KEYS" | wc -w | tr -d ' ') secret key(s) from the registry: $KEYS"
+  for k in $KEYS; do
+    got="$(jq -cn --args "$SCRUB"'$ARGS.positional | scrub_argv' -- set "$k" SECRETVALUE 2>/dev/null)"
+    case "$got" in
+      *SECRETVALUE*) bad "  registry key '$k' is masked by priest-config but LEAKS here: $got" ;;
+      *'"[redacted]"'*) ok "  registry key '$k' is redacted here too" ;;
+      *) bad "  unexpected scrub output for '$k': $got" ;;
+    esac
+  done
+fi
+
+# --- a boolean flag whose NAME looks secret must not eat the next argument -
+# `--tokens` is a real flag in bin/priest-progress and takes no value. An
+# unanchored predicate matched it and redacted whatever followed, which is a
+# silent loss of the field this row exists to be grouped on — the inverse of a
+# leak, and just as invisible.
+if [ -n "$SCRUB" ]; then
+  # A NON-FLAG value, deliberately. The reviewer's own reproducer was
+  # `--tokens --repo /bad`, and that shape is now covered by the separate guard
+  # against redacting something that starts with `--` — so it passes whether or
+  # not the predicate is anchored, and asserting on it would prove nothing about
+  # the anchoring. Verified: with the anchor removed this case still passed.
+  got="$(jq -cn --args "$SCRUB"'$ARGS.positional | scrub_argv' -- --tokens somevalue 2>/dev/null)"
+  if [ "$got" = '["--tokens","somevalue"]' ]; then
+    ok "a boolean --tokens leaves the following argument alone"
+  else
+    bad "--tokens ate the next argument: $got"
+  fi
+  # And the reviewer's exact shape, which the flag guard covers.
+  got="$(jq -cn --args "$SCRUB"'$ARGS.positional | scrub_argv' -- --tokens --repo /some/path 2>/dev/null)"
+  if [ "$got" = '["--tokens","--repo","/some/path"]' ]; then
+    ok "  and --tokens --repo <path> keeps the path"
+  else
+    bad "  --tokens --repo <path> was mangled: $got"
+  fi
+  # And the value-shaped case still redacts, so the fix above did not simply
+  # switch the predicate off.
+  got="$(jq -cn --args "$SCRUB"'$ARGS.positional | scrub_argv' -- --token abc123 2>/dev/null)"
+  if [ "$got" = '["--token","[redacted]"]' ]; then
+    ok "  and --token still redacts its value"
+  else
+    bad "  --token stopped redacting: $got"
+  fi
+  # A secret flag given with no value takes the NEXT FLAG, not a secret.
+  got="$(jq -cn --args "$SCRUB"'$ARGS.positional | scrub_argv' -- --token --json 2>/dev/null)"
+  if [ "$got" = '["--token","--json"]' ]; then
+    ok "  and a missing value does not redact the next flag"
+  else
+    bad "  --token --json redacted a flag: $got"
+  fi
+fi
+
+
+# --- argv is not the only field on the row built from an argument ---------
+#
+# `priest-send --token=<value>` is not a form that parser accepts, so it falls
+# through to `priest_die "unknown argument: $1"` and the whole argument — value
+# included — lands in `message`, on the same row whose `argv` says [redacted].
+# That is worse than no redaction at all: the scrubbed neighbour is exactly what
+# tells a reader the row is safe to paste into an issue.
+reset
+run_real() { PRIEST_ERROR_LOG="$LOG" PRIEST_CONFIG=/dev/null "$REPO/bin/$1" "${@:2}"; }
+run_real priest-send --token=tok-LEAK-123 >/dev/null 2>&1
+if grep -q 'tok-LEAK-123' "$LOG" 2>/dev/null; then
+  bad "a secret leaked into the row: $(row 1 | jq -c '{message, argv}')"
+else
+  ok "an inline secret reaches neither argv nor message: $(row 1 | jq -c '.message')"
+fi
+
+# The space-separated form, whose value never appears in the die message — the
+# control that says the fix above is not simply blanking messages.
+reset
+run_real priest-send --token tok-SPACED-9 --nope >/dev/null 2>&1
+msg="$(row 1 | jq -r '.message' 2>/dev/null)"
+if [ "$msg" = "unknown argument: --nope" ]; then
+  ok "an unrelated message survives intact: $msg"
+else
+  bad "the message was damaged: [$msg]"
+fi
+if grep -q 'tok-SPACED-9' "$LOG" 2>/dev/null; then
+  bad "  and the spaced secret leaked anyway"
+else
+  ok "  and the spaced secret is nowhere in the row"
+fi
+
+# --- the fallback encoding scrubs too ------------------------------------
+# priest_argv_json has two paths: `--args` for jq >= 1.6 and a newline-join for
+# older jq. Only the first is exercised by everything above, so a future edit
+# could unscrub the fallback with the suite still green — and on a jq 1.5 host
+# that branch is the one that runs. Driven directly, by name.
+FB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$LIB" | sed '1d;$d')"
+if [ -z "$FB" ]; then
+  bad "could not read the scrub filter — the fallback check is blind"
+else
+  got="$(printf '%s\n' --token tok-FALLBACK-7 \
+         | jq -Rsc "$FB"'rtrimstr("\n") | (if . == "" then [] else split("\n") end) | scrub_argv')"
+  if [ "$got" = '["--token","[redacted]"]' ]; then
+    ok "the pre-1.6 fallback encoding scrubs as well: $got"
+  else
+    bad "the fallback encoding did not scrub: $got"
+  fi
+  # And the predicate is case-insensitive, which nothing above exercised either.
+  got="$(jq -cn --args "$FB"'$ARGS.positional | scrub_argv' -- --TOKEN abc 2>/dev/null)"
+  if [ "$got" = '["--TOKEN","[redacted]"]' ]; then
+    ok "the predicate is case-insensitive: $got"
+  else
+    bad "an upper-case --TOKEN was missed: $got"
+  fi
+fi
+
+
+# --- desecret's own failure modes ----------------------------------------
+#
+# Removing secrets BY VALUE avoids the prose heuristics a pattern would need, and
+# it has failure modes of its own. All three below were mutation survivors: the
+# code was right and nothing held it right, which is the same gap the fallback
+# encoding had a moment ago.
+if [ -z "$FB" ]; then
+  bad "could not read the scrub filter — the desecret checks are blind"
+else
+  # A SHORT value must not be stripped from the message. `--token a` used to
+  # render "unknown argument: --nope" as "unknown [redacted]rgument: --nope",
+  # destroying the diagnostic the row exists to carry. No credential is one
+  # character long, so the floor loses nothing real — and argv is still redacted.
+  reset
+  run_real priest-send --token a --nope >/dev/null 2>&1
+  msg="$(row 1 | jq -r '.message' 2>/dev/null)"
+  if [ "$msg" = "unknown argument: --nope" ]; then
+    ok "a one-character value does not mangle the message: $msg"
+  else
+    bad "a short value corrupted the message: [$msg]"
+  fi
+  if [ "$(row 1 | jq -rc '.argv' 2>/dev/null)" = '["--token","[redacted]","--nope"]' ]; then
+    ok "  and it is still redacted in argv, where a secret actually arrives"
+  else
+    bad "  and argv stopped redacting it: $(row 1 | jq -rc '.argv')"
+  fi
+
+  # LONGEST FIRST. `unique` sorts ascending, so where one secret is a prefix of
+  # another, removing the short one first left the long one's tail in cleartext —
+  # a partial credential on a row whose neighbours read [redacted].
+  got="$(jq -rn "$FB"'
+    ["--token","abcdefghij","--secret","abcdef"] | argv_secrets as $sec
+    | "the abcdefghij value" | reduce $sec[] as $s (.; . / $s | join("[redacted]"))')"
+  if [ "$got" = "the [redacted] value" ]; then
+    ok "a secret that is a prefix of another does not leak its tail: $got"
+  else
+    bad "a prefix pair leaked: [$got]"
+  fi
+
+  # An EMPTY value must never reach the reduce: jq's `"abc" / ""` is
+  # ["a","b","c"], so joining would render the whole message as per-character
+  # markers. `--token ""` is a reachable invocation.
+  # `-n`, because the filter supplies its own input. Without it jq waits on
+  # stdin, reads EOF, emits nothing and exits 0 — an empty result that looks
+  # exactly like a failing assertion and is actually a test that never ran.
+  got="$(jq -rcn "$FB"'["--token",""] | argv_secrets')"
+  if [ "$got" = "[]" ]; then
+    ok "an empty secret value is dropped before it can split a message"
+  else
+    bad "an empty value reached the secrets list: $got"
+  fi
+
+  # `cmd` is scrubbed as well as `message`, and only an ERR-trap row exercises it
+  # — a priest_die row carries cmd="". Without this the `cmd` arm survived
+  # deletion with the suite green.
+  reset
+  mkcmd cmdleak 'grep zzz /nonexistent/file' 'exit 0'
+  run cmdleak --token tok-INCMD-4242 >/dev/null 2>&1
+  if grep -q 'tok-INCMD-4242' "$LOG" 2>/dev/null; then
+    bad "a secret survived somewhere on an ERR row: $(row 1 | jq -c '{cmd, message, argv}')"
+  else
+    ok "an ERR row carries the secret nowhere, cmd included"
+  fi
+fi
+
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

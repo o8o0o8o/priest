@@ -370,8 +370,27 @@ anonymize_payload() { # <payload-json> -> anonymized payload on stdout
       #
       # So the honest statement is: an issue row is repo-relative-path
       # identified, and `--identified` is what you pass to get the rest.
+      # NO APOSTROPHES IN THIS BLOCK. The whole jq program is a single-quoted
+      # shell string, so one closes it and bash reports a substitution error two
+      # hundred lines away. Cost: nine assertions in tests/error-capture.test.sh,
+      # all of them about payload scrubbing, none of them about the typo.
+      #
+      # /Users and /home are where a personal path lives on the two platforms
+      # anyone here develops on, and for a while they were the whole list. They
+      # are not the whole list of places an absolute path names a machine or an
+      # account. /Volumes/<name> is a mounted disk, and people name external
+      # drives after themselves or their employer; /srv/<name> and /opt/<name>
+      # are where a deployment puts an application belonging to a client; /root
+      # is the superuser home directory and takes no user segment at all, which
+      # is why it needs its own alternative rather than another word in the first
+      # list.
+      #
+      # Over-scrubbing is the safe direction and the pattern is deliberately
+      # unanchored, so /var/root/x scrubs too. A path that survives this is
+      # published; a path scrubbed twice costs a reader one lookup.
       def deabs: if type == "string"
-                 then gsub("/(Users|home)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*"; "<abs-path>")
+                 then gsub("/(Users|home|Volumes|srv|opt)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*"; "<abs-path>")
+                    | gsub("/root(/[A-Za-z0-9._-]+)*"; "<abs-path>")
                  else . end;
       def scrub_issue:
         scrub
