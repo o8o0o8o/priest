@@ -15,9 +15,15 @@
 # ships none — see tests/no-silent-invocation.test.sh.
 #
 # Symlinks rather than copies, on purpose: priest is under active development and
-# a copy would go stale silently. It also keeps decisions.jsonl in the repo, where
-# DESIGN §5 says the calibration corpus lives — the commands resolve their own
-# symlink back to the checkout, so the log follows the source, not the link.
+# a copy would go stale silently. The commands resolve their own symlink back to
+# the checkout, so the CODE follows the source rather than the link.
+#
+# The LOG does not live there. `priest-config` is the only place a default may be
+# declared, and it puts the decisions ledger at `(claude)/priest/decisions.jsonl`
+# — machine-wide, because priest is installed once and cloned many times, and a
+# per-checkout ledger splits the corpus every published rate is computed over.
+# This comment used to say the log lands in the repo, which was a second copy of
+# a default that had since moved.
 #
 # Usage:
 #   ./install.sh                     link commands into ~/.local/bin and the skill into ~/.claude/skills
@@ -32,6 +38,35 @@
 set -uo pipefail
 
 SELF="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# ledger_path — where the decisions ledger actually lives, per the registry.
+#
+# `priest-config` is the only place a default may be declared, so this asks the
+# library rather than spelling a path the registry could move underneath it. It
+# is read in a SUBSHELL because the installer keeps its own scope clean of the
+# library it is installing, and it falls back to the documented default rather
+# than to an empty string: an empty substitution turned a user-facing sentence
+# into "The log lands in  — one per MACHINE", which is worse than a stale path
+# because it names nothing at all.
+ledger_path() {
+  local p
+  # The source is silenced but still TESTED, via `&&`. Suppressing the error and
+  # keeping the check is the point: a missing library is not something to shout
+  # about from a status line, and it is not something to paper over either.
+  #
+  # The FALLBACK PASSED TO priest_setting is the registry's own default, spelled
+  # the way every other reader spells it — `$(priest_store_root)/decisions.jsonl`.
+  # Passing an empty string instead would have meant that on an unconfigured
+  # machine, which is every fresh install, the printed path came from this file's
+  # literal and the registry was never consulted at all. That is a second
+  # declaration of a default, which is the exact thing this change is about.
+  p="$( . "$SELF/lib/priest-lib.sh" 2>/dev/null \
+        && priest_setting log "$(priest_store_root)/decisions.jsonl" 2>/dev/null )"
+  # Reached only when the library itself could not be read, so the registry cannot
+  # be asked. Naming the documented location beats naming nothing.
+  [ -n "$p" ] || p="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/decisions.jsonl"
+  printf '%s' "$p"
+}
 # Every executable in bin/ is linked. There is no repo-only tier: README.md
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
@@ -133,8 +168,9 @@ if [ "$MODE" = "uninstall" ]; then
     fi
   done
   say ""
-  say "Removed $n link(s). The checkout at $SELF is untouched,"
-  say "including decisions.jsonl if you had accumulated any."
+  say "Removed $n link(s). The checkout at $SELF is untouched, and so is the"
+  say "decisions ledger — it is machine-wide, not per checkout:"
+  say "  $(ledger_path)"
   exit 0
 fi
 
@@ -285,7 +321,7 @@ say "  priest-label --next            label one blind, from the inputs priest ha
 say "  priest-shadow --stats          progress toward the Step-1 exit criterion"
 say "  priest-contract-drift          is CONTRACT.md still describing the plugin?"
 say ""
-say "The log lands in $SELF/decisions.jsonl (uncommitted, per DESIGN §5)."
+say "The log lands in $(ledger_path) — one per MACHINE, not per checkout."
 if [ -f "$SELF/VERSION" ]; then
   say ""
   say "Version $(tr -d ' \t\n\r' < "$SELF/VERSION") - check for updates with priest-check-version,"
