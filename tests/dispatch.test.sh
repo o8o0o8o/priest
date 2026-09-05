@@ -262,5 +262,207 @@ for st in lurker gleaner; do
   else bad "$st=ok naming a missing artifact recorded — the rule was scoped to ripper"; fi
 done
 
+# --- a re-record keeps the human's answer -----------------------------------
+#
+# The order is what a human chose at the split gate. The stage write set
+# `order: $o` unconditionally, so re-recording the same stage WITHOUT --order —
+# which is what a resume does when it revalidates the artifact — set it back to
+# null and lost the answer. Nothing warned: --show simply stopped printing the
+# order line, and --child stopped checking children against it, because that
+# check is skipped when no order exists.
+BUNDLE="$TMP/bundle.json"; printf '{"profile":"p","sources":[]}\n' > "$BUNDLE"
+
+ID="$(open_one "a re-record keeps the order")"
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" --order t1,t3,t2 >/dev/null 2>&1
+before="$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)"
+[ "$before" = '["t1","t3","t2"]' ] \
+  && ok "the order records in the first place ($before)" \
+  || bad "the order did not record at all: $before"
+
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" >/dev/null 2>&1
+after="$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)"
+[ "$after" = "$before" ] \
+  && ok "a re-record without --order leaves it intact ($after)" \
+  || bad "a re-record wiped the order: was $before, now $after"
+
+# --show is what the criteria name, and it is the surface a human actually reads.
+shown="$("$DISPATCH" --show "$ID" --repo "$CLONE" 2>/dev/null | grep -c 'order chosen by the human')"
+[ "$shown" = "1" ] \
+  && ok "--show still prints the order line after the re-record" \
+  || bad "--show printed the order line $shown times after a re-record"
+
+# Recording a DIFFERENT order still replaces it — preservation is not a freeze.
+# Without this the fix could have been "ignore --order on any stage that has one".
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" --order t3,t1,t2 >/dev/null 2>&1
+changed="$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)"
+[ "$changed" = '["t3","t1","t2"]' ] \
+  && ok "a new --order still replaces the old one ($changed)" \
+  || bad "a new --order did not take: $changed"
+
+# A PRESERVED ORDER IS RE-CHECKED AGAINST THE ARTIFACT IT IS PRESERVED ONTO.
+# Preservation without this is a bypass: the order was validated against the
+# decomposition it arrived with, and re-recording a CORRECTED split kept it
+# unchecked. Measured before the re-check: an order over a three-task split
+# survived onto a two-task one, naming a t3 that no longer existed and digging
+# under the new graph — `--show` printed it as the answer given at the gate, and
+# `--child t3` accepted a child the human never approved.
+SHRUNK="$TMP/shrunk.json"
+cat > "$SHRUNK" <<'JSON'
+{"schema":1,"assessment":{"verdict":"split-needed"},
+ "tasks":[{"id":"t1","title":"one","tier":"standard","difficulty":3,"risk":3,"acceptance":["a"],"depends_on":["t2"]},
+          {"id":"t2","title":"two","tier":"standard","difficulty":3,"risk":3,"acceptance":["b"],"depends_on":[]}]}
+JSON
+
+ID="$(open_one "a preserved order meets a corrected split")"
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" --order t1,t3,t2 >/dev/null 2>&1
+out="$("$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$SHRUNK" 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] \
+  && ok "a preserved order that no longer fits the split is refused (exit $rc)" \
+  || bad "a preserved order was carried onto a decomposition it does not match"
+case "$out" in
+  *"carried forward"*) ok "…and the refusal says the order was carried, not given" ;;
+  *) bad "the refusal does not distinguish a carried order: $(printf '%s' "$out" | head -1)" ;;
+esac
+# …and the refusal changed nothing: the stage still names the artifact it was
+# recorded with. A refusal that half-wrote would be worse than the bypass.
+[ "$(jq -r '.stages.ripper.artifact' "$(rec_of "$ID")" 2>/dev/null)" = "$EDGED" ] \
+  && ok "…and the refused re-record left the stage as it was" \
+  || bad "a refused re-record changed the artifact"
+
+# The same order against the SAME artifact still preserves — the re-check must
+# not have turned preservation off.
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" >/dev/null 2>&1
+[ "$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)" = '["t1","t3","t2"]' ] \
+  && ok "…while the same artifact still preserves it" \
+  || bad "the re-check broke ordinary preservation"
+
+# And a human supplying an order that fits the new split is accepted, so the
+# refusal is a prompt to re-answer rather than a dead end.
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$SHRUNK" --order t2,t1 >/dev/null 2>&1
+[ "$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)" = '["t2","t1"]' ] \
+  && ok "…and a fresh order for the corrected split is accepted" \
+  || bad "a valid order for the new split was not accepted"
+
+# A NON-OK RIPPER OUTCOME MUST STILL BE RECORDABLE AFTER AN ORDER EXISTS.
+# The re-check needs an artifact, and a stage recording a failure carries none —
+# so loading the stored order unconditionally made `--stage ripper=invalid` die
+# on the missing-artifact arm, with NO command able to record the outcome:
+# supplying --order hit the same arm, so the refusal's own advice could not be
+# followed. skills/priest/SKILL.md prescribes recording `<stage> invalid` /
+# `failed` after each stage, so this left the workspace record unwritable — the
+# one thing this command exists to guarantee. Main recorded all three.
+ID="$(open_one "a non-ok outcome after an order")"
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" --order t1,t3,t2 >/dev/null 2>&1
+for st in invalid skipped failed; do
+  "$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=$st" >/dev/null 2>&1; rc=$?
+  got="$(jq -r '.stages.ripper.status' "$(rec_of "$ID")" 2>/dev/null)"
+  [ "$rc" -eq 0 ] && [ "$got" = "$st" ] \
+    && ok "ripper=$st records after an order exists (exit 0)" \
+    || bad "ripper=$st was refused after an order (exit $rc, status now $got)"
+done
+# …and the order survives those, untouched: a failed attempt does not replace the
+# split the human answered for. This is the ONLY path where the write's own
+# preservation expression is load-bearing — the re-check supplies the value on
+# every other, so without this case that expression could be deleted with the
+# suite still green.
+[ "$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)" = '["t1","t3","t2"]' ] \
+  && ok "…and the order survives a non-ok outcome untouched" \
+  || bad "a non-ok outcome lost the order: $(jq -c '.stages.ripper.order' "$(rec_of "$ID")")"
+# …and the re-check comes back when an artifact does.
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$SHRUNK" >/dev/null 2>&1; rc=$?
+[ "$rc" -ne 0 ] \
+  && ok "…and a later ok re-record is re-checked again (exit $rc)" \
+  || bad "the re-check did not return after a non-ok outcome"
+
+# A CARRIED ORDER IS JUDGED, NEVER REWRITTEN. Reaching the validator means
+# joining the stored array into a comma string and splitting it back, which is
+# lossy. Judging a value is not licence to normalise it — and these shapes are
+# only reachable by hand-editing, which is exactly when a silent rewrite is worst.
+#
+# WHAT THIS DOES NOT CLAIM: that either shape is legitimate. Both violate the
+# schema's own `order.items.pattern` of ^t[0-9]+$, and the join/split hides it —
+# `["t1,t3","t2"]` joins to a string that splits into three valid ids, so the
+# re-check accepts what `--child` later reads as the two-element set it really
+# is, and the two readers disagree. Not rewriting it therefore makes an invalid
+# value durable where main erased it at the next re-record. The assertion below
+# holds only the narrow property it names; refusing a stored order whose elements
+# do not match the pattern is the fix, and it is a follow-up rather than this
+# change, which is about not losing the human's answer.
+ID="$(open_one "a carried order is not rewritten")"
+"$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" --order t1,t3,t2 >/dev/null 2>&1
+for stored in '["t1,t3","t2"]' '["t1","","t3","t2"]'; do
+  t="$TMP/rw.json"
+  jq --argjson o "$stored" '.stages.ripper.order = $o' "$(rec_of "$ID")" > "$t" && mv "$t" "$(rec_of "$ID")"
+  "$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" >/dev/null 2>&1
+  [ "$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)" = "$stored" ] \
+    && ok "a stored order $stored is returned unchanged" \
+    || bad "a stored order was rewritten: $stored became $(jq -c '.stages.ripper.order' "$(rec_of "$ID")")"
+done
+
+# --- one --record, both stages, one order -----------------------------------
+#
+# The refusal used to sit inside the per-stage loop, so it fired on whichever
+# stage came first: `--stage lurker=… --stage ripper=… --order t1,t2` died on the
+# lurker iteration, before the stage the order belongs to was reached. Recording
+# what one gate produced in one command is the ordinary shape.
+ID="$(open_one "a multi-stage batch")"
+out="$("$DISPATCH" --record "$ID" --repo "$CLONE" \
+        --stage "lurker=ok:$BUNDLE" --stage "ripper=ok:$EDGED" --order t1,t3,t2 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] \
+  && ok "a batch carrying both stages and an order records (exit 0)" \
+  || bad "a multi-stage batch was refused: $(printf '%s' "$out" | head -1)"
+[ "$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)" = '["t1","t3","t2"]' ] \
+  && ok "…and the order is attached to the ripper stage" \
+  || bad "the order did not reach ripper: $(jq -c '.stages.ripper.order' "$(rec_of "$ID")")"
+[ "$(jq -r '.stages.lurker.order' "$(rec_of "$ID")" 2>/dev/null)" = "null" ] \
+  && ok "…and NOT to the lurker stage beside it" \
+  || bad "the order leaked onto lurker: $(jq -c '.stages.lurker.order' "$(rec_of "$ID")")"
+[ "$(jq -r '.stages.lurker.status' "$(rec_of "$ID")" 2>/dev/null)" = "ok" ] \
+  && ok "…and the lurker stage still recorded its own status" \
+  || bad "the lurker stage was lost from the batch"
+
+# The graph check must still run inside a batch — hoisting the ripper test must
+# not have hoisted the validation with it.
+ID="$(open_one "a batch with a violating order")"
+out="$("$DISPATCH" --record "$ID" --repo "$CLONE" \
+        --stage "lurker=ok:$BUNDLE" --stage "ripper=ok:$EDGED" --order t2,t1,t3 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] \
+  && ok "a batch whose order digs under the graph is still refused (exit $rc)" \
+  || bad "a violating order recorded at exit 0 inside a batch"
+[ -f "$(rec_of "$ID")" ] && [ "$(jq -r '(.stages // {}) | length' "$(rec_of "$ID")")" = "0" ] \
+  && ok "…and the refused batch recorded no stage at all" \
+  || bad "a refused batch left stages behind: $(jq -c '.stages' "$(rec_of "$ID")" 2>/dev/null)"
+
+# --- the refusal moved, it did not go --------------------------------------
+ID="$(open_one "an order with no ripper stage")"
+out="$("$DISPATCH" --record "$ID" --repo "$CLONE" --stage "lurker=ok:$BUNDLE" --order t1,t2 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] \
+  && ok "--order naming only a non-ripper stage is still refused (exit $rc)" \
+  || bad "--order on a lurker-only record was accepted"
+case "$out" in
+  *"ripper stage only"*) ok "…and the refusal still says why" ;;
+  *) bad "the refusal no longer names the rule: $(printf '%s' "$out" | head -1)" ;;
+esac
+out="$("$DISPATCH" --record "$ID" --repo "$CLONE" --order t1,t2 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] \
+  && ok "--order with no --stage at all is refused (exit $rc)" \
+  || bad "--order with no stage was accepted"
+
+# --- and none of it writes a decision (R49) ---------------------------------
+# A dispatch is not a decision. Every path above ran with PRIEST_LOG pointed at a
+# fixture, so a row appearing here means one of them logged where it must not.
+LEDGER="$TMP/decisions.jsonl"; : > "$LEDGER"
+ID="$(open_one "no decision row")"
+PRIEST_LOG="$LEDGER" "$DISPATCH" --record "$ID" --repo "$CLONE" \
+  --stage "lurker=ok:$BUNDLE" --stage "ripper=ok:$EDGED" --order t1,t3,t2 >/dev/null 2>&1
+PRIEST_LOG="$LEDGER" "$DISPATCH" --record "$ID" --repo "$CLONE" --stage "ripper=ok:$EDGED" >/dev/null 2>&1
+PRIEST_LOG="$LEDGER" "$DISPATCH" --record "$ID" --repo "$CLONE" --stage "lurker=ok:$BUNDLE" --order t1,t2 >/dev/null 2>&1
+PRIEST_LOG="$LEDGER" "$DISPATCH" --show "$ID" --repo "$CLONE" >/dev/null 2>&1
+rows="$(wc -l < "$LEDGER" | tr -d ' ')"
+[ "$rows" = "0" ] \
+  && ok "no path here writes a decisions.jsonl row (R49)" \
+  || bad "a dispatch path wrote $rows decision row(s): $(head -1 "$LEDGER")"
+
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
