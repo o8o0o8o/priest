@@ -22,6 +22,28 @@
 # shellcheck source=/dev/null
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/run-root.sh" 2>/dev/null || true
 
+# rrs_run_root <project_dir>
+#   The run root, with the documented fallback for the case where the source
+#   above failed. A caller that names `crusher_run_root` directly must guard it
+#   with `command -v` first — several do, and that is fine. What is NOT fine is
+#   naming it unguarded, which loses the whole check silently: the function is
+#   undefined when run-root.sh is missing, an undefined command substitution is
+#   empty, and an empty root finds no state. This wrapper exists so a caller that
+#   cannot afford that has something safe to call instead.
+#   RETURNS NON-ZERO when it had to guess. The guess is the new layout, which is
+#   right for every clone except the one the fallback exists for — so a caller
+#   that must not be wrong (a gate) checks the status and refuses, while a caller
+#   that only needs a plausible path (this file's own resolution) ignores it and
+#   behaves as it always did.
+rrs_run_root() {
+  if command -v crusher_run_root >/dev/null 2>&1; then
+    crusher_run_root "$1"
+    return 0
+  fi
+  printf '%s/.priest/crusher\n' "$1"
+  return 1
+}
+
 # rrs_decode_command <input>
 #   RRS_HAS_JQ     1 if jq is available, else 0
 #   RRS_CMD        the Bash command being run (decoded from .tool_input.command);
@@ -95,11 +117,10 @@ rrs_resolve_state() {
   RRS_PROJECT_DIR="$project_dir"
   RRS_BRANCH="$(cd "$project_dir" 2>/dev/null && git branch --show-current 2>/dev/null || true)"
   local run_root
-  if command -v crusher_run_root >/dev/null 2>&1; then
-    run_root="$(crusher_run_root "$project_dir")"
-  else
-    run_root="$project_dir/.priest/crusher"
-  fi
+  # Status deliberately ignored: this resolver's contract is a path, and a guessed
+  # one keeps its behaviour exactly as it was. Callers that cannot afford a guess
+  # check the status themselves.
+  run_root="$(rrs_run_root "$project_dir")" || true
   RRS_STATE="$run_root/$RRS_BRANCH/STATE.json"
 
   # Cross-branch active-run scan: approved, non-done runs on OTHER branches. Used

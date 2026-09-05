@@ -86,7 +86,22 @@ if [ -z "$branch" ]; then
   exit 0  # not in a repo / detached HEAD → no crusher state to consult
 fi
 
-state="$project_dir/.priest/crusher/$branch/STATE.json"
+# The run root is lib/run-root.sh's to name. Spelled literally here, a clone
+# holding only the legacy `.crusher/` layout found no state and took the exit
+# below — the same silent fail-open the worktree retarget above exists to close,
+# arriving by a different route.
+STALL_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
+# shellcheck source=/dev/null
+. "$STALL_SCRIPT_DIR/lib/run-root.sh" 2>/dev/null || true
+if ! command -v crusher_run_root >/dev/null 2>&1; then
+  echo "crusher anti-stall: hooks/lib/run-root.sh could not be loaded, so the run root cannot be resolved — mid-pipeline stop-blocking is DISABLED for branch '$branch'. Commits remain gate-blocked. Reinstall the plugin to restore the anti-stall guarantee." >&2
+  exit 0
+fi
+crusher_dir="$(crusher_run_root "$project_dir")"
+# What the operator has to type to reach it, relative to the clone they are in.
+run_dir="${crusher_dir#"$project_dir"/}/$branch"
+
+state="$crusher_dir/$branch/STATE.json"
 [ -f "$state" ] || exit 0
 
 # A state file exists for this branch. If we cannot read it, fail OPEN (allow
@@ -97,7 +112,7 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 0
 fi
 if ! jq empty "$state" 2>/dev/null; then
-  echo "crusher anti-stall: .priest/crusher/$branch/STATE.json is not valid JSON, so the yield point cannot be determined — allowing this stop. Repair STATE.json (it must parse and carry phase/approved/expected_next_action) to restore the anti-stall guarantee, or remove .priest/crusher/$branch/ if no run is active." >&2
+  echo "crusher anti-stall: $run_dir/STATE.json is not valid JSON, so the yield point cannot be determined — allowing this stop. Repair STATE.json (it must parse and carry phase/approved/expected_next_action) to restore the anti-stall guarantee, or remove $run_dir/ if no run is active." >&2
   exit 0
 fi
 
@@ -175,14 +190,13 @@ fi
 # Sourced permissively: this hook is fail-OPEN by contract, so a missing helper must
 # never break stop-handling. The budget release below simply does not fire if the
 # functions are absent, which leaves today's behavior exactly as it was.
-STALL_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 # shellcheck source=/dev/null
 . "$STALL_SCRIPT_DIR/lib/loop-budget.sh" 2>/dev/null || true
 
 # Soft-lock breaker. Track consecutive blocks in the SAME run state; if the run
 # is frozen (no progress) for CRUSHER_STALL_LIMIT turn-ends in a row, release
 # the stop instead of blocking, so the session can't become unrecoverable.
-count_file="$project_dir/.priest/crusher/$branch/.stall-block-count"
+count_file="$crusher_dir/$branch/.stall-block-count"
 # `.base` leads the signature so the counter is run-scoped: a fresh run on a
 # reused branch folder forks from a new base, changing the signature and
 # resetting any residual count from a prior run (the file is only removed on a
@@ -299,7 +313,7 @@ aw_note=""
 # frozen turn-end. When the cap is exhausted, control falls through to the ordinary
 # counter-and-block path below, so the frozen-run backstop still sees the stall.
 if [ "$expected" = "awaiting-agent" ]; then
-  wait_file="$project_dir/.priest/crusher/$branch/.agent-wait-count"
+  wait_file="$crusher_dir/$branch/.agent-wait-count"
   wait_limit="${CRUSHER_AGENT_WAIT_LIMIT:-3}"
   case "$wait_limit" in ''|*[!0-9]*) wait_limit=3 ;; esac
   w_prev_count=0; w_prev_sig=""
@@ -350,7 +364,7 @@ printf '%s|%s\n' "$count" "$sig" > "$count_file" 2>/dev/null || true
 stall_limit="${CRUSHER_STALL_LIMIT:-25}"
 case "$stall_limit" in ''|*[!0-9]*) stall_limit=25 ;; esac
 if [ "$count" -ge "$stall_limit" ]; then
-  echo "crusher anti-stall: $count consecutive turn-ends blocked in the same state (phase=$phase, expected_next_action=$expected) — the run appears genuinely frozen with no progress. Releasing this stop to avoid an unrecoverable soft-lock. Inspect/repair .priest/crusher/$branch/STATE.json and resume with /crusher." >&2
+  echo "crusher anti-stall: $count consecutive turn-ends blocked in the same state (phase=$phase, expected_next_action=$expected) — the run appears genuinely frozen with no progress. Releasing this stop to avoid an unrecoverable soft-lock. Inspect/repair $run_dir/STATE.json and resume with /crusher." >&2
   rm -f "$count_file" 2>/dev/null || true
   exit 0
 fi
@@ -425,7 +439,7 @@ if command -v lb_cap_for_effort >/dev/null 2>&1 && command -v lb_effective_budge
     lb_count="$lb_fix"
     [ "$lb_review" -gt "$lb_count" ] && lb_count="$lb_review"
     if [ "$lb_count" -gt "$lb_budget" ]; then
-      lb_marker="$project_dir/.priest/crusher/$branch/.loop-budget-released"
+      lb_marker="$crusher_dir/$branch/.loop-budget-released"
       # RUN-SCOPED, keyed by `base`, exactly like record-outcome.sh's .outcome-recorded
       # sentinel and like this hook's own .base-led stall signature above. Without the
       # base, residue from a PRIOR run in a reused .priest/crusher/<branch>/ folder swallows

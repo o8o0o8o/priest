@@ -52,14 +52,33 @@ When the pin is stale, re-verify the field claims below against the plugin **bef
 **The root moved, and the legacy one is still readable.** Runs used to live at
 `<worktree>/.crusher/<branch>/`; they live under `.priest/crusher/` now, because
 `crusher` is part of `priest` and is never distributed alone — one gitignored
-directory holds both halves' state instead of two kept in sync. The root is named
-in exactly two places, one per side: `crusher_run_root` in
+directory holds both halves' state instead of two kept in sync. The root is
+*resolved* in two places, one per side: `crusher_run_root` in
 `plugins/crusher/hooks/lib/run-root.sh` and `priest_run_root` /
 `priest_state_path` in `lib/priest-lib.sh`. Both prefer `.priest/crusher/` and
 fall back to `.crusher/` **only when a clone has the old directory and not the
 new one** — that is for runs already on disk at the moment of the move, not a
 supported second layout. Nothing migrates a run automatically; a run in flight
 finishes where it started.
+
+**Resolved in two places is not the same as named in two, and this paragraph used
+to claim the stronger thing.** Seventeen files under `bin/`, `lib/` and
+`plugins/crusher/hooks/` spell `.priest/crusher` on a non-comment line. Three of
+them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-lib.sh`, and
+`rrs_run_root` in `hooks/lib/resolve-run-state.sh`, which holds the fallback used
+when `run-root.sh` itself fails to load. That leaves **fourteen** that merely
+name it, twelve of them code and two data (`lib/findings-log.json`,
+`lib/schema/dispatch.schema.json`). So only the consumers that actually *call* a
+resolver honour the legacy layout. Which ones do is the useful fact, and it is
+held by a test rather than by this sentence:
+`tests/run-root.test.sh` pins the two resolvers' precedence, and
+`tests/run-root-fallback.test.sh` pins the consumers — `enforce-gates.sh`,
+`prevent-mid-protocol-stall.sh` and `bin/priest-report` — against both layouts.
+The first three of those spelled the literal until they were fixed, and the two
+hooks' version of the bug was a silent fail-open: no state found on a legacy
+clone meant the gate allowed the commit and the anti-stall guard stayed off.
+Every file not in that test is unmeasured, which is the honest status of the
+rest.
 
 ### `.run-clock.json` — the sidecar's own field shape
 

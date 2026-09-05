@@ -405,11 +405,27 @@ if [ -n "$STATE" ]; then
   # — `jq .repo` returns empty on every real run, and an empty `repo` breaks the
   # (repo, run) identity every store here is keyed on. A run's state lives at
   # `<clone>/.priest/crusher/<branch>/STATE.json`, possibly under a worktree, so the clone
-  # is everything left of `/.priest/crusher/`. A path with no such segment (a bare fixture)
+  # is everything left of that segment. A path with no such segment (a bare fixture)
   # reports the file's own directory rather than an empty string: wrong-but-visible
   # beats absent-and-silent for an identity field.
-  state_repo="${STATE%%/.priest/crusher/*}"
-  [ "$state_repo" != "$STATE" ] || state_repo="$(cd "$(dirname "$STATE")" && pwd)"
+  # Absolute first. A RELATIVE --state carries no leading `/` for the segment
+  # below to match, so it missed the split entirely and fell through to the
+  # fixture branch — reporting the run's own branch folder as the clone.
+  state_abs="$(cd "$(dirname "$STATE")" && pwd)/$(basename "$STATE")"
+  # Both layouts, because a clone that holds only the legacy `.crusher/` root is
+  # exactly the clone the fallback in priest_run_root exists for. THE ORDER IS THE
+  # INVARIANT, not exclusivity: a path can hold both segments — a clone living
+  # under a directory named `.crusher` is the ordinary case — and `%%` takes the
+  # earliest match, so the new root must be tried first. Reordering this loop, or
+  # making it order-independent, silently returns the wrong clone.
+  state_repo=""
+  for seg in "$PRIEST_RUN_DIRNAME" "$PRIEST_LEGACY_RUN_DIRNAME"; do
+    head="${state_abs%%/"$seg"/*}"
+    [ "$head" != "$state_abs" ] || continue
+    state_repo="$head"
+    break
+  done
+  [ -n "$state_repo" ] || state_repo="$(dirname "$state_abs")"
   emit_one "$state_repo" "$STATE" || rc=$?
 elif [ "${#REPOS[@]}" -gt 0 ]; then
   for repo in "${REPOS[@]}"; do

@@ -13,17 +13,29 @@
 # that prevents verification (jq missing, malformed JSON) blocks the commit
 # rather than letting it through. `set -e` is intentionally NOT used — a stray
 # non-zero from jq must not crash the script into a fail-open exit.
+#
+# ONE guard is broader than that, deliberately: an unresolvable RUN ROOT blocks
+# before any state is known to exist, so a broken install blocks every commit in
+# every repo rather than only in repos holding a run. It has to be broader,
+# because the root is what the existence check is performed UNDER — a hook that
+# skipped the gate when it could not resolve the root would allow exactly the
+# commits it exists to stop, and would do it silently.
 
 set -uo pipefail
 
 input="$(cat)"
 
 # Shared, PURE run-state resolver (branch/worktree/STATE + cross-branch scan).
-# Sourced for the merge-gate block below; the commit-path resolution further down
-# is intentionally left inline, byte-for-byte, so the ~100-assertion enforcement
-# spine test keeps proving the commit gate unchanged. The helper is a faithful
-# extraction of that same logic, and the ops guard uses it too, so the merge-gate
-# and the guard cannot diverge from each other.
+# Sourced for the merge-gate block below; the commit path still resolves branch
+# and project_dir inline, so the ~100-assertion enforcement spine test keeps
+# proving that part unchanged. The helper is a faithful extraction of the same
+# logic, and the ops guard uses it too, so the merge-gate and the guard cannot
+# diverge from each other.
+#
+# The commit path is NO LONGER independent of this source: it takes the run root
+# from `rrs_run_root` here, because the root is the one piece it cannot spell for
+# itself without losing the legacy layout. It fails closed if this file did not
+# load — see the guard further down.
 ENFORCE_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 # shellcheck source=/dev/null
 . "$ENFORCE_SCRIPT_DIR/lib/resolve-run-state.sh" 2>/dev/null || true
@@ -140,8 +152,16 @@ if LC_ALL=C grep -qE "$land_re" <<< "$cmd"; then
     rrs_resolve_state "$input"
     cand=""
     [ -f "$RRS_STATE" ] && cand="$RRS_STATE"
+    # A non-zero status means the root was GUESSED (lib/run-root.sh did not load),
+    # and the guess is wrong on precisely the legacy clones this change is about.
+    # The merge gate is the pipeline's one mandatory human gate, so it refuses a
+    # guess rather than scanning under a root that may not be the run's.
+    if ! land_root="$(rrs_run_root "$RRS_PROJECT_DIR")"; then
+      printf 'Blocked by crusher-plugin: hooks/lib/run-root.sh could not be loaded, so the run root cannot be resolved and the merge gate cannot be verified before this push/merge.\nThis hook fails closed. Reinstall the plugin and retry.\n' >&2
+      exit 2
+    fi
     for br in $RRS_ACTIVE_OTHERS; do
-      f="$RRS_PROJECT_DIR/.priest/crusher/$br/STATE.json"
+      f="$land_root/$br/STATE.json"
       [ -f "$f" ] && cand="$cand
 $f"
     done
@@ -257,7 +277,29 @@ branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
 if [ -z "$branch" ]; then
   exit 0  # detached HEAD or not a repo — let git handle it
 fi
-state="$project_dir/.priest/crusher/$branch/STATE.json"
+# The run root is lib/run-root.sh's to name, and this hook used to spell the new
+# path literally. A clone holding only the legacy `.crusher/` layout therefore
+# found no state and took the `exit 0` below — a silent fail-open of every gate in
+# this file, on exactly the clones the fallback exists for.
+# Both hook libs are sourced permissively above, so either can fail to load: the
+# accessor may be missing outright, or present and forced to GUESS the layout
+# (non-zero status). Neither is good enough here. Guessing picks the new root,
+# which is wrong on exactly the legacy clones this change is about — and a root
+# this hook resolves wrongly is a root under which it finds no state, so it would
+# allow every commit rather than gate them, silently.
+#
+# So it fails closed, which is BROADER than the policy stated at the top of this
+# file: it blocks before knowing whether any run exists, so a broken install
+# blocks every commit in every repo until the plugin is reinstalled. That is
+# deliberate and the header says so.
+if ! command -v rrs_run_root >/dev/null 2>&1 || ! crusher_dir="$(rrs_run_root "$project_dir")"; then
+  printf 'Blocked by crusher-plugin: the run root could not be resolved (hooks/lib/run-root.sh or hooks/lib/resolve-run-state.sh did not load), so the gate contract cannot be verified.\nThis hook fails closed. Reinstall the plugin and retry.\n' >&2
+  exit 2
+fi
+# What the operator has to type to reach it. Relative, because the messages below
+# are read next to a shell already sitting in the clone.
+run_dir="${crusher_dir#"$project_dir"/}/$branch"
+state="$crusher_dir/$branch/STATE.json"
 if [ ! -f "$state" ]; then
   # No state for the CURRENT branch. Normally this means no crusher run is
   # active here, so the commit is none of our business — allow it. BUT guard the
@@ -269,7 +311,6 @@ if [ ! -f "$state" ]; then
   # manufacture a block (the current-branch fail-closed rules below are
   # unaffected). Scope is the current working tree only — .priest/crusher/ is
   # per-worktree, so a parallel run in another worktree can never trigger this.
-  crusher_dir="$project_dir/.priest/crusher"
   if [ "$has_jq" -eq 1 ] && [ -d "$crusher_dir" ]; then
     cur_active=0; others=""
     while IFS= read -r sf; do
@@ -286,7 +327,7 @@ if [ ! -f "$state" ]; then
     done <<< "$(find "$crusher_dir" -name STATE.json 2>/dev/null)"
     if [ "$cur_active" -eq 0 ] && [ -n "$others" ]; then
       drifted="${others# }"
-      printf 'Blocked by crusher-plugin: the checkout moved underneath an active crusher run.\nAn active run exists on branch(es) [%s], but the working tree is on "%s" (no run state here).\nCommitting now would land on the wrong branch and bypass the gates of that run.\nSwitch back (git switch %s) and resume, OR remove .priest/crusher/%s/ if that run is abandoned — then retry the commit.\n' "$drifted" "$branch" "$drifted" "$drifted" >&2
+      printf 'Blocked by crusher-plugin: the checkout moved underneath an active crusher run.\nAn active run exists on branch(es) [%s], but the working tree is on "%s" (no run state here).\nCommitting now would land on the wrong branch and bypass the gates of that run.\nSwitch back (git switch %s) and resume, OR remove %s/%s/ if that run is abandoned — then retry the commit.\n' "$drifted" "$branch" "$drifted" "${crusher_dir#"$project_dir"/}" "$drifted" >&2
       exit 2
     fi
   fi
@@ -296,11 +337,11 @@ fi
 # From here: a commit is being attempted AND an crusher state file exists for
 # this branch. We MUST be able to read it to decide. Fail closed otherwise.
 if [ "$has_jq" -eq 0 ]; then
-  printf 'Blocked by crusher-plugin: an crusher run state file exists for branch "%s" but `jq` is not installed, so the gate contract cannot be verified before this commit.\nInstall jq (a hard prerequisite of this plugin) and retry. If no run is active, remove .priest/crusher/%s/.\n' "$branch" "$branch" >&2
+  printf 'Blocked by crusher-plugin: an crusher run state file exists for branch "%s" but `jq` is not installed, so the gate contract cannot be verified before this commit.\nInstall jq (a hard prerequisite of this plugin) and retry. If no run is active, remove %s/.\n' "$branch" "$run_dir" >&2
   exit 2
 fi
 if ! jq empty "$state" 2>/dev/null; then
-  printf 'Blocked by crusher-plugin: .priest/crusher/%s/STATE.json is not valid JSON, so the gate contract cannot be verified.\nRepair the state file (it must parse and contain the gates object) and retry, or remove .priest/crusher/%s/ if no run is active.\n' "$branch" "$branch" >&2
+  printf 'Blocked by crusher-plugin: %s/STATE.json is not valid JSON, so the gate contract cannot be verified.\nRepair the state file (it must parse and contain the gates object) and retry, or remove %s/ if no run is active.\n' "$run_dir" "$run_dir" >&2
   exit 2
 fi
 
@@ -847,15 +888,15 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
   review_count="$(jq -r '.iteration.review // 0' "$state" 2>/dev/null || echo 0)"
   acked_through="$(jq -r '.gates.loop_budget.acked_through // 0' "$state" 2>/dev/null || echo 0)"
   if ! lb_is_number "$fix_count"; then
-    printf 'Blocked by crusher-plugin: .iteration.fix in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$fix_count" >&2
+    printf 'Blocked by crusher-plugin: .iteration.fix in %s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$run_dir" "$fix_count" >&2
     exit 2
   fi
   if ! lb_is_number "$review_count"; then
-    printf 'Blocked by crusher-plugin: .iteration.review in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$branch" "$review_count" >&2
+    printf 'Blocked by crusher-plugin: .iteration.review in %s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the counter and retry.\n' "$run_dir" "$review_count" >&2
     exit 2
   fi
   if ! lb_is_number "$acked_through"; then
-    printf 'Blocked by crusher-plugin: .gates.loop_budget.acked_through in .priest/crusher/%s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$branch" "$acked_through" >&2
+    printf 'Blocked by crusher-plugin: .gates.loop_budget.acked_through in %s/STATE.json is not a non-negative integer (got: %s), so the fix-loop budget cannot be verified.\nThis hook fails closed. Repair the value (or remove gates.loop_budget to reset the ack) and retry.\n' "$run_dir" "$acked_through" >&2
     exit 2
   fi
   # The cap is interpolated on max(effort.difficulty, effort.risk) when the run
@@ -888,7 +929,7 @@ if [ "$has_effort" = "yes" ] && [ "$has_iter" = "yes" ]; then
     # it ever happens the counter itself is the corruption, so say that instead of
     # printing an unusable ack.
     if ! lb_is_number "$next_budget"; then
-      printf 'Blocked by crusher-plugin: the fix-loop counter in .priest/crusher/%s/STATE.json is implausibly large (loop count: %s), so no ack value within the supported range can clear it.\nThis hook fails closed. Repair .iteration.fix / .iteration.review to the run\x27s real round counts and retry.\n' "$branch" "$loop_count" >&2
+      printf 'Blocked by crusher-plugin: the fix-loop counter in %s/STATE.json is implausibly large (loop count: %s), so no ack value within the supported range can clear it.\nThis hook fails closed. Repair .iteration.fix / .iteration.review to the run\x27s real round counts and retry.\n' "$run_dir" "$loop_count" >&2
       exit 2
     fi
     printf 'Blocked by crusher-plugin: this run is over its fix-loop budget.\n  loop count:      %s   (max of iteration.fix=%s and iteration.review=%s)\n  tier=%s cap:     %s\n  budget in force: %s   (max of the cap and any previous ack)\nThe effort tier documents a fix-loop cap; exceeding it means the run has iterated more than its budget allows, which is the signal to check in with the user rather than keep churning.\nSurface to the user: show the per-round finding severities so they can see whether returns have diminished, then let THEM decide to continue or stop. On their go-ahead, record the ack (raises the budget to the next cap rung that clears the current count, so ONE ack suffices and the next check-in is at %s):\n  t="$(mktemp)" && jq \x27.gates.loop_budget = {acked_through: %s, acked_at: "\x27"$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)"\x27", reason: "<why continuing is right>"}\x27 %s > "$t" && mv "$t" %s\nDo NOT set this yourself without asking — it is the user\x27s call, exactly like every other gate flag.\n' \
