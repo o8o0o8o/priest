@@ -767,14 +767,14 @@ RETIRED_PREFIXES = {
   # check's '4.') is what makes the prefix resolve uniquely.
   '5. **Record immediately**, project-scoped: enable →': 1,
   # NOT retired, and the test that settles it: the two `**Critical when invoked
-  # through `/priest`:**` notes in the consent blocks are FORK-LOCAL. They appear
+  # through `/priest`:**` notes in the consent blocks were FORK-LOCAL. They appear
   # zero times in the upstream 0.41.0 copy, so they cannot be in the pre-split
   # monolith either, and a key matching one would resolve to zero base lines and
-  # report BAD RETIRED PREFIX. This run reworded the visual-assets one — it claimed
-  # a missed prompt stops Cloudinary uploads, which is backwards, since the setting
-  # defaults to `true` and an unsurfaced prompt takes the permissive branch. Reword
-  # freely; retire nothing. Check upstream before adding a key for any line that
-  # mentions priest.
+  # report BAD RETIRED PREFIX. Both notes have since been DELETED outright — they
+  # conditioned consent behaviour on being dispatched, which AP3 forbids — so
+  # there is nothing left here to reword and still nothing to retire. The rule
+  # they illustrate is the durable part: a line that mentions priest is probably
+  # fork-local, so check upstream before adding a key for one.
 }
 
 bc = collections.Counter(l for l in base if l.strip())
