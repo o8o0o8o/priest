@@ -24,6 +24,19 @@ expect(){ if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf '  PASS  %-52s (%s)\
 echo "================ settings.sh ================"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
+# The header above has always claimed this file is hermetic, and for most of it that is
+# true: the assertions that matter pin CRUSHER_SETTINGS_FILE per call. But the plain
+# `bash "$SH" keys` and `bash "$SH" all` calls further down carry no pin, so they were
+# resolving the runner's OWN project and global settings — and one of them asserts a
+# concrete value (`cloudinary_cloud_name` = the bundled default), which any developer
+# who set that key would have broken.
+#
+# Exporting CRUSHER_HOME at a scratch root closes those without touching the per-call
+# pins: CRUSHER_SETTINGS_FILE still wins for the project file where it is set, and
+# settings.sh already returns an empty global in that mode, so those tests are
+# unchanged. This makes the file's own header claim true rather than aspirational.
+export CRUSHER_HOME="$T"
+
 # --- syntax ------------------------------------------------------------------
 bash -n "$SH"; expect "bash -n clean" "$?" "0"
 

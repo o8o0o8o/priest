@@ -33,6 +33,27 @@ ARCH="$ROOT/skills/crusher/ARCHITECTURE.md"
 REL="$ROOT/skills/crusher-release/SKILL.md"
 SETTINGS="$ROOT/hooks/settings.sh"
 INSTALL="$ROOT/install.sh"
+
+# Pin the settings root INSIDE this test, or every `settings.sh get` below reads the
+# settings of whoever is running the suite.
+#
+# `settings.sh` merges two files over its defaults — `$CRUSHER_HOME/crusher/<key>/
+# settings.json` (project) and `$CRUSHER_HOME/crusher/settings.json` (global), where
+# CRUSHER_HOME defaults to $HOME/.claude. The assertions at "the settings keys" below
+# assert what the DEFAULTS are, so unpinned they were reading a developer's own
+# config: on the machine this fix was written, the project file sets
+# `release_mode: always` and those two assertions failed with got=[always].
+#
+# The failing direction is the harmless one. Unpinned, a test also PASSES whenever the
+# developer's config happens to match the expected default — so a real regression in
+# settings.sh's defaults would be invisible on any configured machine, which is the
+# reason this pin exists rather than the two red lines that prompted it.
+#
+# CRUSHER_HOME rather than CRUSHER_SETTINGS_FILE because it pins BOTH scopes with one
+# assignment; pinning only the project file leaves the global path still resolving
+# under $HOME (settings.sh:269-277). The directory stays empty — absent files are
+# exactly what makes settings.sh answer with its defaults.
+CRUSHER_HOME="$(mktemp -d)"; export CRUSHER_HOME
 docs_concat_into README   # README.md + docs/*.md (see tests/lib/spec.sh)
 
 PASS=0; FAIL=0
@@ -849,7 +870,7 @@ expect "state: no hook reads the object"       "$(has "$SKILL" '**No hook reads 
 # the three hooks that parse run state against it.
 # Chain the spec-concat cleanup: this trap is set AFTER spec_concat_into, so a bare
 # trap here would clobber the cleanup it registered.
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"; _spec_concat_cleanup' EXIT
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$CRUSHER_HOME"; _spec_concat_cleanup' EXIT
 (
   cd "$tmp" || exit 1
   git init -q . 2>/dev/null

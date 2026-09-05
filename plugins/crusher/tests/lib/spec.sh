@@ -52,7 +52,7 @@ SPEC_REFDIR="${SPEC_REFDIR:-$SPEC_ROOT/skills/crusher/references}"
 # ONE exception. If you set your own EXIT trap AFTER calling spec_concat_into, yours
 # replaces ours and the temp file leaks; chain it yourself in that case:
 #   trap 'rm -rf "$mytmp"; _spec_concat_cleanup' EXIT
-# (tests/release-step.test.sh:852 does this.) Setting your trap BEFORE the call is safe —
+# (tests/release-step.test.sh:873 does this.) Setting your trap BEFORE the call is safe —
 # we detect and chain onto it.
 # An earlier version claimed "the caller owns cleanup; tests already trap-remove
 # their temp dirs" — that was false (no caller removed it, and the file is created
