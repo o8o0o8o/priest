@@ -5,11 +5,86 @@
 # fixtures while the plugin has moved underneath it is passing against a contract
 # nobody is holding up any more.
 #
+# TWO suites run here, and the second one used not to. `tests/*.test.sh` is priest's
+# own; `plugins/crusher/tests/*.test.sh` is the plugin's, and for a long time nothing
+# ran it — 34 files written, maintained, and never executed by the thing that prints
+# `all suites passed`. That is a worse failure than a red suite, because it reads
+# exactly like a green one.
+#
+# It costs what it costs: measured at 251s for priest's tests alone and 342s for the
+# plugin's, so a full run is around ten minutes. The repo has no CI (see CLAUDE.md), so
+# that time is paid by a person who chose to type this command, and the honest trade is
+# that a third of the repo's assertions were previously worth nothing.
+#
 # Usage: bash tests/run-all.sh
+#        bash tests/run-all.sh --list    # print the files that WOULD run, run nothing
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 rc=0
+
+# Both suites, in the order they run. Defined once so `--list` and the runner cannot
+# disagree about what the suite covers — a list that is assembled separately from the
+# loops is a list that eventually describes a suite nobody runs.
+PRIEST_TESTS="$HERE"
+PLUGIN_TESTS="$HERE/../plugins/crusher/tests"
+
+suite_files() {
+  local t
+  for t in "$PRIEST_TESTS"/*.test.sh; do [ -f "$t" ] && printf '%s\n' "$t"; done
+  for t in "$PLUGIN_TESTS"/*.test.sh; do [ -f "$t" ] && printf '%s\n' "$t"; done
+}
+
+corpus_count() { local t n=0; for t in "$1"/*.test.sh; do [ -f "$t" ] && n=$((n+1)); done; printf '%s' "$n"; }
+
+# NEITHER corpus may be empty, and this is the only check here with an outside reference.
+#
+# Everything else in this file derives "what should run" from the same glob it is
+# checking, so an emptied directory is consistent with itself: `expected_n` is 0, `ran_n`
+# is 0, they match, and the suite reports success while running half of what it should.
+# That is the original defect — a third of the tests silently not running — reachable
+# again by a bad merge, a partial checkout, or an `rm *.test.sh`. The count check below
+# cannot see it, and neither can the coverage test, because both ask the filesystem the
+# same question twice.
+#
+# A floor of "more than zero" is the independent fact available without reintroducing the
+# hardcoded corpus size AC3 forbids: it does not care whether there are 34 files or 340,
+# only that a directory which is supposed to hold tests holds some.
+for _dir in "$PRIEST_TESTS" "$PLUGIN_TESTS"; do
+  if [ ! -d "$_dir" ]; then
+    printf 'run-all.sh: test directory missing: %s\n' "$_dir" >&2
+    printf '  The suite covers two corpora and one of them is not here, so a green run\n' >&2
+    printf '  would mean less than it appears to. Refusing to run.\n' >&2
+    exit 1
+  fi
+  if [ "$(corpus_count "$_dir")" -eq 0 ]; then
+    printf 'run-all.sh: no *.test.sh files in %s\n' "$_dir" >&2
+    printf '  An empty corpus is self-consistent — nothing is listed, nothing runs, the\n' >&2
+    printf '  counts agree — so nothing else in this runner can notice it. Refusing to run.\n' >&2
+    exit 1
+  fi
+done
+unset _dir
+
+# --list prints and exits BEFORE anything else happens — before the error-log diversion
+# below, before any test runs. It exists so `tests/run-all-coverage.test.sh` can ask the
+# runner what it covers without paying ten minutes to find out, and its whole contract is
+# that it changes nothing about a bare invocation.
+if [ "${1:-}" = "--list" ]; then
+  suite_files
+  exit 0
+fi
+
+# An unrecognised argument is refused rather than ignored, and the reason is the runtime:
+# a bare invocation now takes about eight minutes, so `--lst` silently starting a full
+# run is a typo that costs a coffee break before revealing itself. Ignoring unknown flags
+# is only harmless when the default is cheap.
+if [ "$#" -gt 0 ]; then
+  printf 'run-all.sh: unknown argument %s\n' "$1" >&2
+  printf 'Usage: bash tests/run-all.sh            # run both suites (~8 min)\n' >&2
+  printf '       bash tests/run-all.sh --list     # print what would run, run nothing\n' >&2
+  exit 2
+fi
 
 # --- the error log is an instrument; do not run the suite through it ---------
 #
@@ -38,10 +113,69 @@ if [ -z "${PRIEST_ERROR_LOG:-}" ]; then
 fi
 export PRIEST_ERROR_LOG
 
-for t in "$HERE"/*.test.sh; do
+# Driven by suite_files() rather than by its own glob, so the set that runs is by
+# construction the set `--list` reports. Basenames do not collide between the two
+# directories today, so the header stays a bare basename; the banner below is what tells
+# a reader of a ten-minute log which suite a failure came from.
+expected_n="$(suite_files | grep -c '\.test\.sh$')"
+ran_n=0
+prev_dir=""
+while IFS= read -r t; do
+  d="$(cd "$(dirname "$t")" && pwd)"
+  if [ "$d" != "$prev_dir" ]; then
+    case "$d" in
+      "$HERE") printf '\n########## priest tests ##########\n' ;;
+      *)       printf '\n########## crusher plugin tests ##########\n' ;;
+    esac
+    prev_dir="$d"
+  fi
   printf '\n=== %s ===\n' "$(basename "$t")"
-  bash "$t" || rc=1
-done
+  # `</dev/null` is load-bearing, and its absence is not a hypothetical. This loop reads
+  # the file list on stdin, and without the redirect each test INHERITS that stdin — so
+  # the first test that reads stdin swallows the rest of the list. Measured when this
+  # loop was first written: 25 of the 34 plugin files never ran, and the suite printed
+  # `all suites passed` with exit 0, because a file that is never reached cannot fail.
+  #
+  # That is the exact defect this whole change exists to remove, reintroduced by the
+  # mechanism removing it. The previous `for`-over-glob had no stdin channel to lose, so
+  # switching to a fed loop is what opened it.
+  bash "$t" </dev/null || rc=1
+  ran_n=$((ran_n+1))
+done < <(suite_files)
+
+# The suite counts what it ran against what it listed, because "all suites passed" is a
+# claim about coverage as much as about assertions, and a file that never ran cannot fail.
+#
+# WHAT THIS CATCHES, stated narrowly because an earlier version of this comment said
+# "ANY silent omission, including whatever the next one turns out to be" and that was an
+# overclaim: it catches a file that was LISTED and then not RUN — the stdin-swallow class
+# above, a stray `continue`, an early `break`. It does NOT catch a file that was never
+# listed, because `expected_n` comes from the same list.
+#
+# The corpus floor at the top of this file covers only the DEGENERATE end of that other
+# half: zero files, or a missing directory. **Partial loss is caught by nothing** — not
+# by the floor, not by this check, and not by tests/run-all-coverage.test.sh.
+#
+# Measured: with a plugin corpus cut to one file, the coverage test reports
+# `ok plugin tests: all 1 are covered by the runner` and passes. Inferred from the code
+# rather than executed: that this check also stays silent, since `expected_n` and `ran_n`
+# are computed from the same glob and so cannot disagree about a file that was never in
+# it. The distinction is kept because an earlier version of this comment claimed more
+# coverage than it had, and claiming more measurement than was taken is the same fault.
+#
+# Closing it needs an outside reference this repo does not have — a committed manifest of
+# expected test files, or a count, and AC3 forbids the count for good reason: a hardcoded
+# number is edited away the first time it is inconvenient.
+#
+# Not delegated to a test file: a test can only check this by running the whole suite,
+# which takes minutes, so it would never be written. The runner already has both numbers.
+if [ "$ran_n" -ne "$expected_n" ]; then
+  printf '\n!! COVERAGE: ran %s of %s test files — %s were listed and never executed.\n' \
+    "$ran_n" "$expected_n" "$((expected_n - ran_n))" >&2
+  printf '   A file that does not run cannot fail, so this is reported as a FAILURE\n' >&2
+  printf '   rather than left to look like a pass.\n' >&2
+  rc=1
+fi
 
 # --- contract drift ---------------------------------------------------------
 #

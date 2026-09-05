@@ -56,9 +56,12 @@ produced it. **No evidence, no entry** — same discipline as R25.
 **Every path in this section is relative to `plugins/crusher/`**, the vendored
 plugin — not to this repo's root. The two tests named below are
 `plugins/crusher/tests/spec-inventory.sh` and
-`plugins/crusher/tests/enforcement-spine.test.sh`, and **neither is run by
-`tests/run-all.sh`**: the plugin ships its own suite and priest's does not invoke
-it. Written out because the bare `tests/…` form read as priest's own directory,
+`plugins/crusher/tests/enforcement-spine.test.sh`. **`enforcement-spine.test.sh`
+is now run by `tests/run-all.sh`** — the runner gained a second loop over
+`plugins/crusher/tests/*.test.sh`, so the plugin's suite is no longer written and
+never executed. **`spec-inventory.sh` still is not**, and the reason is the glob
+rather than a decision: it is not a `*.test.sh` file, so nothing picks it up.
+Written out because the bare `tests/…` form read as priest's own directory,
 where no file of either name exists — so both triggers named an enforcer a reader
 could not find, in the file whose whole discipline is "no evidence, no entry".
 
