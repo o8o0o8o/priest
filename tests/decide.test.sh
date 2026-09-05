@@ -54,6 +54,7 @@ mk mergegate '{"branch":"fix/a","phase":"handover","approved":true,"expected_nex
 mk planapproval '{"branch":"fix/b","phase":"define","approved":false,"expected_next_action":"user-approval","requirements":[{"id":"R1","text":"x","covered_by_acs":[1],"status":"pending"}],"history":[{"phase":"define-requirements","all_covered":true},{"phase":"define-disclaimer","result":"not-required"}]}'
 mk budgetack '{"branch":"fix/c","phase":"review","approved":true,"expected_next_action":"user-approval","iteration":{"fix":0,"review":9},"effort":{"tier":"standard"},"settings":{"source":"/x"}}'
 mk park '{"branch":"fix/d","phase":"gate-b","approved":true,"expected_next_action":"user-approval","gates":{"gate_b":{"passes":[{"n":1,"reopened":1,"self_inflicted":true},{"n":2,"reopened":1,"self_inflicted":true}]}}}'
+mk exception '{"branch":"fix/x","phase":"define","approved":false,"expected_next_action":"user-approval","effort":{"tier":"heavy","difficulty":7,"risk":7},"requirements":[{"id":"R1","text":"x","covered_by_acs":[1],"status":"pending"}],"history":[{"phase":"define-requirements","all_covered":true},{"phase":"define-disclaimer","result":"not-required"}]}'
 
 # run <fixture> [args...] -> sets $out (stdout), $err (stderr), $rc
 run() {
@@ -299,6 +300,95 @@ listed_n="$(printf '%s\n' "$err" | grep -cE '^    [a-z][a-z0-9-]*$')"
 [ "$listed_n" -eq "$enum_n" ] \
   && ok "the refusal prints all $enum_n schema surfaces rather than a restated subset" \
   || bad "printed $listed_n of $enum_n surfaces — a second copy of the list has drifted"
+
+# === --outcome may only TIGHTEN =============================================
+# The enum check proves the value is a route the schema names. It says nothing
+# about DIRECTION, and both are needed. Every routing rule in this repo tightens
+# one way only, and this flag was the one place they could be run backwards: the
+# classifier sends `merge-gate` to `escalate` because irreversibility stays human,
+# and `--outcome answer` turned that into a row saying priest ANSWERED the merge
+# gate, at exit 0. Those rows are what every published agreement rate is computed
+# over, so the invariant held in the classifier and was forgeable one flag away.
+echo "== --outcome may only tighten =="
+
+: > "$LOG"
+for spec in "mergegate --outcome answer" \
+            "mergegate --outcome judge --verdict approve" \
+            "mergegate --outcome policy" \
+            "exception --outcome judge --verdict approve"; do
+  # shellcheck disable=SC2086
+  run $spec
+  if [ "$rc" -ne 0 ]; then
+    ok "refused: $spec"
+  else
+    bad "LOOSENED a route: $spec exited 0"
+  fi
+done
+# The row count is asserted separately from the exit codes: a refusal that still
+# wrote would leave the corpus holding exactly the claim the refusal exists to
+# prevent, and an exit code alone cannot see that.
+n="$(wc -l < "$LOG" | tr -d ' ')"
+[ "$n" = "0" ] && ok "and none of the four wrote a decisions.jsonl row" \
+                || bad "a refused override still wrote $n row(s)"
+
+# The message has to name BOTH routes. "refused" alone leaves the operator to
+# work out which direction was refused, and the whole point is that one direction
+# is legal.
+run mergegate --outcome answer
+case "$err" in
+  *"escalate"*answer*|*answer*"escalate"*) ok "the refusal names the classified route and the requested one" ;;
+  *) bad "the refusal does not name both routes: $err" ;;
+esac
+
+# The tightening direction still works. This is the existing case above, restated
+# here as the control for this block: without it, a fix that refused every
+# override would pass all five assertions above.
+run mergegate --outcome park --verdict descope --dry-run
+[ "$rc" -eq 0 ] && ok "a merge gate may still be downgraded to park — declining to decide takes nothing" \
+                || bad "the tightening direction was refused too (rc=$rc; $err)"
+
+# The two route groups in bin/priest-decide are a hand-restated copy of the schema
+# enum, and they fail OPEN: a route added to the schema later would pass the enum
+# check, land in neither group, and silently bypass the direction guard. This file
+# already refuses to restate the SURFACE enum for that exact reason and asserts the
+# non-restatement; the outcome groups get the same treatment. Reading the split FROM
+# the schema is not possible — the schema carries the routes, not which of them are
+# priest deciding — so the next best thing is a test that fails when they diverge.
+enum_outcomes="$(jq -r '.properties.outcome.enum[]' "$REPO/lib/schema/decisions.schema.json" | sort | tr '\n' ' ')"
+grouped="$( { sed -n 's/^_decides() { case "\$1" in \([^)]*\)).*/\1/p' "$DECIDE"
+             sed -n 's/^_defers()  { case "\$1" in \([^)]*\)).*/\1/p' "$DECIDE"; } \
+           | tr '|' '\n' | sed '/^$/d'; echo none; )"
+grouped="$(printf '%s\n' "$grouped" | sort | tr '\n' ' ')"
+if [ "$enum_outcomes" = "$grouped" ]; then
+  ok "every outcome the schema names is classified as deciding or not — the guard cannot fail open on a new route"
+else
+  bad "the route groups have drifted from the schema enum: schema [$enum_outcomes] vs grouped [$grouped]"
+fi
+
+# `none` is the case the first version of this guard missed, and it is the one the
+# classifier is most emphatic about: lib/classify.jq says an outcome of none means
+# THIS IS NOT A DECISION, and the schema says such rows are never written. Naming
+# the DEFERRING routes positively left none in neither group and so outside the
+# check, and a terminal run overridden to `answer` recorded priest as answering a
+# gate that does not exist — a worse row than the merge-gate one the guard was
+# written for, because that gate at least existed.
+mk terminal '{"branch":"fix/t","phase":"done","approved":true,"expected_next_action":null}'
+: > "$LOG"
+run terminal --outcome answer
+[ "$rc" -ne 0 ] && ok "a NOT-A-DECISION surface cannot be overridden into a deciding route" \
+                || bad "a terminal run was recorded as answered (rc=$rc)"
+[ "$(wc -l < "$LOG" | tr -d ' ')" = "0" ] && ok "  and wrote no row" || bad "  and wrote no row"
+# The message must not tell the operator that `none` leaves the decision with a
+# human. It does not: there is no decision. A refusal that misdescribes what it
+# refused teaches the wrong rule.
+case "$err" in
+  *"no decision here to make"*) ok "  and says why none is different rather than reusing the escalate wording" ;;
+  *) bad "  the refusal describes none as if a human held the decision: $err" ;;
+esac
+# Tightening FROM none is still legal: nothing is being taken from anyone.
+run terminal --outcome escalate --verdict approve --cause blind --dry-run
+[ "$rc" -eq 0 ] && ok "  while tightening a not-a-decision into an escalate is still permitted" \
+                || bad "  tightening from none was refused too (rc=$rc; $err)"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
