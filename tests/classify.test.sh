@@ -1102,5 +1102,188 @@ else
   bad "$unguarded settings-keyed arm(s) in the ladder do not test the phase"
 fi
 
+# --- off-type containers: the read must not stop the read ------------------
+#
+# jq iterating a number aborts the program, so the classifier exits 5 with no
+# JSON and `bin/priest-decide` dies with the operator's command — the asymmetry
+# BLIND-SPOTS §3 tabulates. Five shapes did it. Asserted on the deliberately weak
+# bar of "some valid JSON surface", because a crash is the failure being
+# prevented and the strong per-shape claims are made separately below.
+off_type() { # <name> <state-json>
+  local out rc
+  out="$(printf '%s' "$2" | jq --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 \
+         -f "$CLASSIFY" 2>&1)"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf 'FAIL off-type container %s — classifier exited %s: %s\n' "$1" "$rc" \
+      "$(printf '%s' "$out" | head -1)"; fail=$((fail+1)); return
+  fi
+  if printf '%s' "$out" | jq -e '.surface | type == "string"' >/dev/null 2>&1; then
+    printf 'ok   off-type container %s → %s\n' "$1" \
+      "$(printf '%s' "$out" | jq -rc '{surface,outcome}')"; pass=$((pass+1))
+  else
+    printf 'FAIL off-type container %s — exit 0 but no surface: %s\n' "$1" \
+      "$(printf '%s' "$out" | head -c 120)"; fail=$((fail+1))
+  fi
+}
+
+OT='"phase":"implement","approved":true,"expected_next_action":"user-approval"'
+off_type "rounds as a number"        "{$OT,\"gates\":{\"code_review\":{\"rounds\":3}}}"
+off_type "gate_b.passes as a number" "{$OT,\"gates\":{\"gate_b\":{\"passes\":2}}}"
+off_type "a scalar round element"    "{$OT,\"gates\":{\"code_review\":{\"rounds\":[3]}}}"
+off_type "a scalar pass element"     "{$OT,\"gates\":{\"gate_b\":{\"passes\":[\"x\"]}}}"
+off_type "history as a non-list"     "{$OT,\"history\":\"nope\"}"
+off_type "clarify as a string"       "{$OT,\"clarify_forward_pending\":\"yes\"}"
+off_type "requirements as a number"  "{$OT,\"requirements\":5}"
+off_type "rounds as an object"       "{$OT,\"gates\":{\"code_review\":{\"rounds\":{}}}}"
+
+# EVERY ROUTE, not just user-approval. The eight fixtures above all pin
+# `expected_next_action: "user-approval"`, and that is exactly why the first
+# version of this change shipped a hole: coercing an unreadable `history` to `[]`
+# made the INCONCLUSIVE-AC list empty, which reads as "nothing unverified". On
+# user-approval the run still escalated for other reasons, so the suite was
+# green — while the other three routes returned `policy` or an unlogged `none`
+# on a container nobody could read. The old classifier aborted on the same input,
+# which is louder and, on that arm, safer.
+for ena in user-approval user-push-prompt auto-continue awaiting-agent; do
+  off_type "history as a non-list @ $ena" \
+    "{\"phase\":\"implement\",\"approved\":true,\"expected_next_action\":\"$ena\",\"history\":\"nope\"}"
+  got="$(printf '%s' "{\"phase\":\"implement\",\"approved\":true,\"expected_next_action\":\"$ena\",\"history\":\"nope\"}" \
+    | jq -r --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null \
+    | jq -r '.outcome')"
+  if [ "$got" = "escalate" ]; then
+    printf 'ok   an unreadable history escalates at %s\n' "$ena"; pass=$((pass+1))
+  else
+    printf 'FAIL an unreadable history routed to %s at %s — the INCONCLUSIVE-AC stop cannot be read\n' "$got" "$ena"; fail=$((fail+1))
+  fi
+done
+
+# …and the arm is BELOW terminal, so a finished run with an unreadable history is
+# a gap in the record rather than a gate nobody can clear. The same argument the
+# file makes for the inconclusive stop itself.
+assert "a finished run with an unreadable history is terminal" terminal none \
+  '{"phase":"done","approved":true,"expected_next_action":null,"history":"nope"}'
+
+# The control: a WELL-FORMED history still reaches the stop this arm protects.
+# Without it the fix could pass by escalating everything with a history in it.
+assert "a well-formed inconclusive AC still stops the run" inconclusive-ac escalate \
+  '{"phase":"implement","approved":true,"expected_next_action":"auto-continue",
+    "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
+
+# A scalar ELEMENT is NOT a lesser case, and the comment that used to sit here
+# claimed it was — "a non-object entry carries no verdict to lose". That asserted
+# the conclusion instead of testing it, and the fixture passed for the other,
+# readable element's reason. The dropped row may BE the verdict: a `gate-a-ac`
+# entry carrying result:"inconclusive", or the `define-disclaimer` entry R36
+# reads. Measured on the first version of this fix — two good entries plus a bare
+# `7` returned plan-approval/judge where the old classifier aborted.
+assert "an unreadable history ROW escalates, verdict or not" unclassified escalate \
+  '{"phase":"implement","approved":true,"expected_next_action":"auto-continue",
+    "history":["x",{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
+assert "…even when the readable rows would have judged" unclassified escalate \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "effort":{"tier":"standard"},"autonomy":"supervised",
+    "requirements":[{"id":1,"covered_by_acs":[1]}],
+    "history":[{"phase":"define-requirements","all_covered":true},
+               {"phase":"define-disclaimer","result":""},7]}'
+# The same at the other end of the record: an unreadable requirement is counted
+# by `length` in the approval snapshot but cannot yield its ACs, so the scope the
+# gate records would show it as one that simply has none.
+assert "an unreadable requirements ROW escalates too" unclassified escalate \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "effort":{"tier":"standard"},"autonomy":"supervised",
+    "requirements":[{"id":1,"covered_by_acs":[1]},5],
+    "history":[{"phase":"define-requirements","all_covered":true},
+               {"phase":"define-disclaimer","result":""}]}'
+
+# THE CONTROL for all of the above: a fully readable record still judges. Without
+# it this arm could pass by escalating every state that has a history at all.
+assert "a fully readable record still judges" plan-approval judge \
+  '{"phase":"define","approved":false,"expected_next_action":"user-approval",
+    "effort":{"tier":"standard"},"autonomy":"supervised",
+    "requirements":[{"id":1,"covered_by_acs":[1]}],
+    "history":[{"phase":"define-requirements","all_covered":true},
+               {"phase":"define-disclaimer","result":""}]}'
+
+# R39's marker on this arm, which had no test — and it is the field whose ABSENCE
+# on the other arms is what let the container-level hole escape notice in the
+# first place, so it is exactly the one that must not regress silently.
+ht="$(printf '%s' '{"phase":"implement","approved":true,"expected_next_action":"auto-continue","history":"nope"}' \
+  | jq -r --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null \
+  | jq -r '.evidence.history_type')"
+[ "$ht" = "string" ] && { printf 'ok   the escalating row names the history type it found (%s)\n' "$ht"; pass=$((pass+1)); } \
+                     || { printf 'FAIL the row does not name the history type: %s\n' "$ht"; fail=$((fail+1)); }
+ht="$(printf '%s' '{"phase":"implement","approved":true,"expected_next_action":"auto-continue","history":[{"phase":"x"},7]}' \
+  | jq -r --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 -f "$CLASSIFY" 2>/dev/null \
+  | jq -r '.evidence.history_type')"
+[ "$ht" = "null" ] && { printf 'ok   …and reports null for a well-formed container with a bad row\n'; pass=$((pass+1)); } \
+                   || { printf 'FAIL history_type should be null when the container is a list: %s\n' "$ht"; fail=$((fail+1)); }
+
+# --- the coercion must not become a judgement ------------------------------
+#
+# An unreadable clarify bucket is one of the two stops priest may never answer,
+# so it fails CLOSED — reading it as empty would produce a confident answer on a
+# run whose Asked bucket nobody could read, which is worse than the abort it
+# replaces.
+assert "a malformed clarify bucket still escalates" clarify-forwarded escalate \
+  "{$OT,\"clarify_forward_pending\":\"yes\"}"
+
+# …and the row says WHY it is empty, so a reader can tell a full bucket from an
+# unreadable one. R39 is the rule against rendering those alike.
+got="$(printf '%s' "{$OT,\"clarify_forward_pending\":\"yes\"}" \
+  | jq -r --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 \
+       -f "$CLASSIFY" 2>/dev/null | jq -r '.evidence.container_type // "absent"')"
+[ "$got" = "string" ] && { printf 'ok   the clarify row names the container type it found (%s)\n' "$got"; pass=$((pass+1)); } \
+                      || { printf 'FAIL the clarify row does not name the container type: %s\n' "$got"; fail=$((fail+1)); }
+
+# The merge gate is the other hard stop, and a malformed ROUNDS field must not
+# stop it firing — the combined fixture the criteria ask for.
+assert "merge gate fires despite malformed rounds" merge-gate escalate \
+  "{$OT,\"gates\":{\"merge\":{\"required\":true},\"code_review\":{\"rounds\":3}}}"
+
+# An ABSENT container still reads as absent and stays judgeable. Without this the
+# coercion could have been a blanket "treat everything as empty", which would
+# have quietly changed every plan-approval verdict in the suite.
+# Reuses $ASSEMBLED, the fixture the canonical plan-approval case is built from,
+# so this asserts the coercion changed nothing there. The first version of this
+# check invented its own fixture, which tripped `risk-disclaimer-declared` and
+# read as a regression — main returned the identical result, so what it caught
+# was my fixture, not the code. A fixture that fails for its own reasons is worse
+# than no fixture: it costs a bisect to learn nothing.
+assert "an absent rounds field is still judgeable" plan-approval judge \
+  "{\"phase\":\"define\",\"approved\":false,\"expected_next_action\":\"user-approval\",
+    \"effort\":{\"tier\":\"standard\"},\"autonomy\":\"supervised\",$ASSEMBLED}"
+
+# A malformed loop counter must not read as a CONVERGED series. reopened_of's
+# `null` means unevaluable and non_decreasing refuses to fire on it; mapping the
+# malformed shape to [] instead would have parked the run off a series that never
+# existed — the fabricated-data failure that def already existed to prevent.
+got="$(printf '%s' "{$OT,\"gates\":{\"code_review\":{\"rounds\":3}}}" \
+  | jq -r --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 \
+       -f "$CLASSIFY" 2>/dev/null | jq -rc '.surface')"
+if [ "$got" = "convergence" ]; then
+  printf 'FAIL a malformed loop counter parked as converged\n'; fail=$((fail+1))
+else
+  printf 'ok   a malformed loop counter does not park as converged (%s)\n' "$got"; pass=$((pass+1))
+fi
+
+# --- and the consumer that used to die ------------------------------------
+# BLIND-SPOTS §3: priest-shadow degrades on an empty classification, priest-decide
+# calls priest_die. This is the one that took the operator's command with it.
+DEC_TMP="$(mktemp -d)"
+printf '%s\n' "{$OT,\"gates\":{\"code_review\":{\"rounds\":3}}}" > "$DEC_TMP/STATE.json"
+PRIEST_CONFIG=/dev/null PRIEST_LOG="$DEC_TMP/decisions.jsonl" \
+  "$REPO_ROOT/bin/priest-decide" --state "$DEC_TMP/STATE.json" --repo "$DEC_TMP" \
+  --verdict approve >/dev/null 2>&1
+dec_rc=$?
+if [ "$dec_rc" -eq 0 ] && [ -s "$DEC_TMP/decisions.jsonl" ]; then
+  printf 'ok   priest-decide writes a row on the rounds-as-number state (%s)\n' \
+    "$(jq -rc '{surface,outcome}' "$DEC_TMP/decisions.jsonl")"; pass=$((pass+1))
+else
+  printf 'FAIL priest-decide did not write a row (rc=%s)\n' "$dec_rc"; fail=$((fail+1))
+fi
+rm -rf "$DEC_TMP"
+
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
