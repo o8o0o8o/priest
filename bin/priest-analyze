@@ -228,16 +228,100 @@ report() {
         },
 
         # Still owed.
+        #
+        # NO APOSTROPHES IN THIS BLOCK. The whole program is a single-quoted
+        # shell string, so one closes it and bash reports a syntax error at a
+        # line that looks unrelated. The file already carries the escape dance
+        # (A HUMAN[quote]S PLACE, above) for the one place it was unavoidable;
+        # rewriting the sentence is cheaper than repeating it.
+        #
+        # THE PREDICATES MUST AGREE WITH THE CLASSIFIER. THE LADDER MUST NOT.
+        # lib/classify.jq decides whether a run is blocked NOW; this decides what
+        # a report says a finished run still owes. Where they read the same field
+        # they must read it the same way, and twice they did not — one telling a
+        # human the opposite of what the other tells the dispatcher, and this is
+        # the one the human reads.
+        #
+        # Where they deliberately differ is the ORDER. classify.jq puts `terminal`
+        # above the inconclusive stop, so a finished run with an unresolved AC
+        # classifies `terminal`/`none` — hoisting that stop turned a finished run
+        # into a permanent gate on real corpus data, which its own comment
+        # records. A retrospective report has no such hazard: naming the AC is
+        # exactly its job. So do not close that gap by suppressing the line; the
+        # rule here is about the predicates, not the ladder they sit in.
+        #
+        # All three of the classifier hard stops are covered: the clarify Asked
+        # bucket, the merge gate, and the unresolved INCONCLUSIVE AC. Covering two
+        # of three was the state this comment was first written over, which is
+        # how a half-finished alignment reads as a finished one.
+        #
+        #   THE MERGE GATE. `required == true` is not the test the classifier
+        #   uses, which is `required != false` — fail closed. A gate carrying
+        #   `reason` and `disclaimer` and no `required` key demonstrably EXISTS;
+        #   the classifier escalates it, and this reported "nothing outstanding".
+        #   Reproduced on exactly that shape. The other two terms come with it: an
+        #   already-merged run (`passed: true`, no `required`) must not be
+        #   reported as owing a gate — the over-correction the classifier warns
+        #   about in its own comment — and `type == "object"` keeps a scalar
+        #   `gates.merge` from being indexed into.
+        #
+        #   `_arr`, NOT `// []`, on every container iterated here. The
+        #   alternative operator catches only null, so a `covered_by_acs` holding
+        #   a number reached the iterator and aborted jq mid-report — and the run
+        #   then vanished from the text AND from --json, which is the failure this
+        #   file already documents thirty lines below for `rounds`: a malformed
+        #   field deleting the run rather than the field. A run that vanishes
+        #   reads exactly like a run that was never there.
+        #
+        #   THE INCONCLUSIVE ACs. A descoped requirement is no longer a criterion
+        #   of this run, so classify.jq subtracts the ACs it covers before
+        #   counting. This did not, so a run whose only inconclusive AC had been
+        #   descoped was reported as owing an unresolved one, while the classifier
+        #   read it as nothing to decide. The descope is still reported on its own
+        #   line, which is a different fact from an unresolved AC.
         owed: [
-          (if (.gates.merge.required == true and .gates.merge.acked != true)
+          (if ((.gates.merge | type) == "object")
+              and (.gates.merge.passed != true)
+              and (.gates.merge.acked != true)
+              and (.gates.merge.required != false)
            then "merge gate unacked" else empty end),
+          # THE CONTAINER IS GUARDED AND THE INNER READ MATCHES classify.jq
+          # EXACTLY, and the first version of this term got both halves wrong.
+          #
+          # `.clarify_forward_pending.pending` on a scalar raises, and a raise
+          # here does not fail the run — it deletes it, from the text AND from
+          # --json. That is the same "a malformed field deletes the run rather
+          # than the field" failure documented above for covered_by_acs, made by
+          # applying `_arr` to the inner iteration and leaving the outer INDEX
+          # unguarded. jq short-circuits `or`, so the type test below is what
+          # stops the rest of the line evaluating on a scalar.
+          #
+          # And an unreadable bucket reports OUTSTANDING rather than silent. This
+          # is one of the two stops that survive even autonomous mode; "the bucket
+          # cannot be read" and "the bucket is empty" are different facts, and
+          # only one of them is safe to render as nothing owed.
+          #
+          # `// []` on questions, NOT `_arr` — because classify.jq uses `// []`
+          # and the two must read the same field the same way. They differ on a
+          # non-array `questions`: `// []` leaves the value, so `length` is
+          # non-zero and the bucket reads OPEN; `_arr` collapses it to [] and the
+          # bucket reads closed. House style lost to the copy it has to match.
+          (if ((.clarify_forward_pending != null)
+               and ((.clarify_forward_pending | type) != "object"))
+              or (.clarify_forward_pending.pending == true)
+              or (((.clarify_forward_pending.questions // []) | length) > 0)
+           then "clarify Asked bucket not answered" else empty end),
           (if ((.external.status // "") | IN("declared","awaiting-external"))
            then "external change not applied: \(.external.status)" else empty end),
-          (if [ (.history // [])[] | select(.phase == "self-verify-ac" or .phase == "gate-a-ac") ]
-               | group_by(.ac) | map(last) | map(select(.result == "inconclusive")) | length > 0
+          (if ([ (.requirements | _arr)[] | select(.status == "dropped") | (.covered_by_acs | _arr)[] ]) as $dropped
+              | [ (.history | _arr)[] | select(.phase == "self-verify-ac" or .phase == "gate-a-ac") ]
+                | group_by(.ac) | map(last)
+                | map(select(.result == "inconclusive"))
+                | map(select((.ac as $a | $dropped | index($a)) == null))
+                | length > 0
            then "unresolved INCONCLUSIVE AC" else empty end),
-          (if ((.requirements // []) | map(select(.status == "dropped")) | length) > 0
-           then "\((.requirements // []) | map(select(.status == "dropped")) | length) requirement(s) descoped" else empty end)
+          (if ((.requirements | _arr) | map(select(.status == "dropped")) | length) > 0
+           then "\((.requirements | _arr) | map(select(.status == "dropped")) | length) requirement(s) descoped" else empty end)
         ],
 
         # Output tokens. The figure is at actuals.tokens_breakdown.output, NOT at

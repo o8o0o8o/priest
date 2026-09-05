@@ -813,5 +813,253 @@ mf="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malfollow 2>/dev/nul
 has   "follow-ups   : not readable" "$mf" "an unreadable followups says so rather than 'not recorded'"
 hasnt "follow-ups   : not recorded" "$mf" "...because it WAS recorded, just unreadably"
 
+# --- the owed reading must agree with the classifier ------------------------
+#
+# lib/classify.jq decides whether a run is BLOCKED; this command decides what a
+# report tells a human is OUTSTANDING. When the two disagree, one of them is
+# saying the opposite of the other about the same run — and this is the one the
+# human reads. Both cases below were measured disagreements.
+#
+# Each assertion runs the classifier on the SAME fixture and requires the two to
+# match, rather than pinning priest-analyze against a hand-written expectation.
+# A test that only pinned this command would go green again the moment the
+# classifier moved, which is the drift it exists to catch.
+CLASSIFY="$REPO/lib/classify.jq"
+surface_of() {
+  printf '%s' "$1" | jq -r --argjson cap 4 --argjson age_sec 5 --argjson stale_sec 600 \
+    -f "$CLASSIFY" 2>/dev/null | jq -r '.surface' 2>/dev/null
+}
+
+# A merge gate carrying reason and disclaimer and NO `required` key. The gate
+# demonstrably exists; the classifier fails closed on `required != false` and
+# escalates. This command tested `required == true` and reported "nothing
+# outstanding" — the opposite answer, to the person the gate is for.
+MERGE_NOREQ='{"phase":"handover","approved":true,"expected_next_action":"user-approval","base":"HEAD",
+  "gates":{"merge":{"reason":"needs a human","disclaimer":"irreversible"}}}'
+mk fix/mergenoreq "$MERGE_NOREQ"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/mergenoreq 2>&1)"
+[ "$(surface_of "$MERGE_NOREQ")" = "merge-gate" ] \
+  && ok "the classifier calls a required-less merge gate a merge-gate" \
+  || bad "fixture drift: the classifier no longer escalates this shape ($(surface_of "$MERGE_NOREQ"))"
+case "$OUT" in
+  *"merge gate unacked"*) ok "…and priest-analyze reports it outstanding, agreeing" ;;
+  *"nothing outstanding"*) bad "priest-analyze says nothing outstanding where the classifier escalates" ;;
+  *) bad "priest-analyze said neither: $(printf '%s' "$OUT" | sed -n '3,6p' | tr '\n' ' ')" ;;
+esac
+
+# THE CONTROL, and it is the one the classifier's own comment warns about: an
+# ALREADY-MERGED run carries passed:true and no `required`, and must not be
+# reported as owing a gate. Fixing the fail-open by escalating this shape would
+# turn every finished run into a permanent stop.
+MERGED='{"phase":"done","approved":true,"expected_next_action":null,"base":"HEAD",
+  "gates":{"merge":{"passed":true,"at":"2026-01-01T00:00:00Z","evidence":"merged clean"}}}'
+mk fix/alreadymerged "$MERGED"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/alreadymerged 2>&1)"
+case "$OUT" in
+  *"merge gate unacked"*) bad "an already-merged run is reported as owing its gate" ;;
+  *) ok "an already-merged run owes no gate" ;;
+esac
+
+# An INCONCLUSIVE AC belonging to a DROPPED requirement. A descoped requirement
+# is no longer a criterion of this run, so classify.jq subtracts the ACs it
+# covers before counting; this command did not, and reported an unresolved AC on
+# a run the classifier read as having nothing to decide.
+DROPPED_ONLY='{"phase":"implement","approved":true,"expected_next_action":"auto-continue","base":"HEAD",
+  "requirements":[{"id":"R1","status":"dropped","covered_by_acs":[1]}],
+  "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
+mk fix/droppedac "$DROPPED_ONLY"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/droppedac 2>&1)"
+[ "$(surface_of "$DROPPED_ONLY")" != "inconclusive-ac" ] \
+  && ok "the classifier does not stop on a descoped inconclusive AC" \
+  || bad "fixture drift: the classifier now stops on this shape"
+case "$OUT" in
+  *"unresolved INCONCLUSIVE AC"*) bad "a descoped inconclusive AC is still counted as unresolved" ;;
+  *) ok "…and priest-analyze does not count it either" ;;
+esac
+# …while the descope itself is still reported. It is a different fact, and
+# dropping both would trade one silence for another.
+case "$OUT" in
+  *"requirement(s) descoped"*) ok "…and the descope is still reported on its own line" ;;
+  *) bad "the descope stopped being reported at all" ;;
+esac
+
+# THE CONTROL for the exclusion: one descoped AC beside one LIVE one. Excluding
+# everything would pass every check above and hide a real unresolved AC.
+MIXED_AC='{"phase":"implement","approved":true,"expected_next_action":"auto-continue","base":"HEAD",
+  "requirements":[{"id":"R1","status":"dropped","covered_by_acs":[1]},
+                  {"id":"R2","status":"pending","covered_by_acs":[2]}],
+  "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"},
+             {"phase":"gate-a-ac","ac":2,"result":"inconclusive"}]}'
+mk fix/mixedac "$MIXED_AC"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/mixedac 2>&1)"
+[ "$(surface_of "$MIXED_AC")" = "inconclusive-ac" ] \
+  && ok "the classifier still stops when a LIVE inconclusive AC remains" \
+  || bad "fixture drift: the classifier no longer stops on a live inconclusive AC"
+case "$OUT" in
+  *"unresolved INCONCLUSIVE AC"*) ok "…and priest-analyze still reports it, agreeing" ;;
+  *) bad "a live inconclusive AC was excluded along with the descoped one" ;;
+esac
+
+# A re-verified AC is not outstanding either — group_by(.ac) | last is what makes
+# the append-only history readable, and it must survive the exclusion.
+REVERIFIED='{"phase":"implement","approved":true,"expected_next_action":"auto-continue","base":"HEAD",
+  "requirements":[{"id":"R1","status":"pending","covered_by_acs":[1]}],
+  "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"},
+             {"phase":"gate-a-ac","ac":1,"result":"pass"}]}'
+mk fix/reverified "$REVERIFIED"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/reverified 2>&1)"
+case "$OUT" in
+  *"unresolved INCONCLUSIVE AC"*) bad "a re-verified AC is still reported as inconclusive" ;;
+  *) ok "a re-verified AC is not outstanding" ;;
+esac
+
+
+# THE THIRD HARD STOP, with the same fixture-and-control shape the other two
+# got. Without these the term can be neutered — `if false and (…)` — and the
+# suite stays green: the drift test pins that the field NAMES are present, never
+# that the report says anything.
+CLARIFY_OPEN='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
+  "clarify_forward_pending":{"pending":true,"questions":["which database?"]}}'
+mk fix/clarifyopen "$CLARIFY_OPEN"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifyopen 2>&1)"
+[ "$(surface_of "$CLARIFY_OPEN")" = "clarify-forwarded" ] \
+  && ok "the classifier stops on a pending clarify bucket" \
+  || bad "fixture drift: the classifier no longer stops on this shape"
+case "$OUT" in
+  *"clarify Asked bucket not answered"*) ok "…and priest-analyze reports it outstanding, agreeing" ;;
+  *) bad "a pending clarify bucket is not reported: $(printf '%s' "$OUT" | sed -n '3,6p' | tr '\n' ' ')" ;;
+esac
+
+# THE CONTROL: an EMPTY bucket is not an open one. Reporting every state that
+# carries the key would pass the check above and make the line meaningless.
+CLARIFY_EMPTY='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
+  "clarify_forward_pending":{"questions":[]}}'
+mk fix/clarifyempty "$CLARIFY_EMPTY"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifyempty 2>&1)"
+case "$OUT" in
+  *"clarify Asked bucket not answered"*) bad "an empty clarify bucket is reported as outstanding" ;;
+  *) ok "an empty clarify bucket owes nothing" ;;
+esac
+
+# A NON-ARRAY `questions` is where the two readings nearly diverged: classify.jq
+# uses `// []`, so `length` on a string is non-zero and the bucket reads OPEN.
+# `_arr` would collapse it to [] and read closed — house style losing to the copy
+# it has to match, and failing OPEN on a stop that survives autonomous mode.
+CLARIFY_STRQ='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
+  "clarify_forward_pending":{"questions":"one question"}}'
+mk fix/clarifystrq "$CLARIFY_STRQ"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifystrq 2>&1)"
+[ "$(surface_of "$CLARIFY_STRQ")" = "clarify-forwarded" ] \
+  && ok "the classifier reads a non-array questions as an open bucket" \
+  || bad "fixture drift: the classifier no longer reads this shape as open"
+case "$OUT" in
+  *"clarify Asked bucket not answered"*) ok "…and priest-analyze agrees, operator for operator" ;;
+  *) bad "a non-array questions reads closed here and open in the classifier" ;;
+esac
+
+# And a SCALAR container must not delete the run — the same failure as a
+# malformed covered_by_acs, on an index rather than an iteration.
+CLARIFY_SCALAR='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
+  "clarify_forward_pending":"pending"}'
+mk fix/clarifyscalar "$CLARIFY_SCALAR"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifyscalar 2>&1)"
+case "$OUT" in
+  *"jq: error"*) bad "a scalar clarify container aborted the report" ;;
+  *"clarify Asked bucket not answered"*) ok "an unreadable clarify container reports outstanding, not silence" ;;
+  *) bad "an unreadable clarify container was rendered as nothing owed" ;;
+esac
+
+# A MALFORMED CONTAINER MUST NOT DELETE THE RUN. `// []` catches only null, so a
+# `covered_by_acs` holding a number reached the iterator and aborted jq
+# mid-report — the run then vanished from the text AND from --json, which is the
+# failure this file already documents for `rounds`: a malformed field deleting
+# the run rather than the field. A run that vanishes reads exactly like a run
+# that was never there.
+BADCOV='{"phase":"implement","approved":true,"expected_next_action":"auto-continue","base":"HEAD",
+  "requirements":[{"id":"R1","status":"dropped","covered_by_acs":3}],
+  "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
+mk fix/badcovered "$BADCOV"
+OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/badcovered 2>&1)"
+case "$OUT" in
+  *"jq: error"*) bad "a malformed covered_by_acs aborted the report: $(printf '%s' "$OUT" | grep -m1 'jq: error')" ;;
+  *OUTCOME*)     ok "a malformed covered_by_acs still renders the run" ;;
+  *)             bad "the run vanished from the report entirely" ;;
+esac
+# …and from --json too, which is the half a human never sees fail.
+# Counted rather than selected: these fixtures carry no branch field, so every
+# row's `run` reads "unknown" and a selector on it matches nothing whether the
+# run is present or not — a check that passes for the wrong reason either way.
+# The number of rows against the number of state files is the claim that holds.
+STATES="$(find "$CLONE/.priest/crusher" -name STATE.json 2>/dev/null | wc -l | tr -d ' ')"
+ROWS="$("$REPO/bin/priest-analyze" --repo "$CLONE" --json 2>/dev/null | jq 'length' 2>/dev/null)"
+if [ -n "$ROWS" ] && [ "$ROWS" = "$STATES" ]; then
+  ok "…and --json still carries every run ($ROWS of $STATES)"
+else
+  bad "--json dropped a run: $ROWS rows for $STATES state files"
+fi
+
+# --- the second copy, bound to its original ---------------------------------
+#
+# The predicates above are a SECOND COPY of lib/classify.jq's `merge_gate_open`,
+# `clarify_open` and `dropped_acs`. Copying is the right call and the repo has
+# already measured why: classify.jq ends in a top-level expression, so it is a jq
+# PROGRAM and not an includable module — `lib/void-floor.jq` carries the same
+# note over the same problem. What that precedent also carries, and what the
+# first version of this change did not, is a test that makes drift mechanical.
+#
+# The four behavioural assertions above run the real classifier on four fixtures.
+# That catches a disagreement on those four shapes and nothing else: add a fifth
+# term to `merge_gate_open` in classify.jq and every one of them still passes.
+# This compares the TERMS, so a term added on one side and not the other is a
+# failure rather than a shape nobody thought to fixture.
+#
+# Self-checked first, the way void-floor.test.sh insists: an extraction that
+# stops matching compares two empty strings and reports agreement, which is the
+# vacuous-pass shape this suite exists to avoid.
+# WHITESPACE COLLAPSED FIRST, and the comparand left open. The first version
+# matched only `[!=]= (true|false)` on a single line, so a fifth term comparing
+# against null — `and (.gates.merge.waived == null)` — was invisible while the
+# predicates genuinely differed, and wrapping an existing term across two lines
+# failed a reformat that changed nothing. Under- and over-sensitive at once.
+terms_of() { tr -d ' \n' | grep -oE '\.gates\.merge\.[a-z_]+[!=]=[A-Za-z0-9_"]+|\(\.gates\.merge\|type\)=="object"' | sort -u; }
+CLS_MERGE="$(sed -n '/^def merge_gate_open:/,/;$/p' "$REPO/lib/classify.jq" | terms_of)"
+ANA_MERGE="$(sed -n '/^        owed: \[/,/merge gate unacked/p' "$REPO/bin/priest-analyze" | terms_of)"
+if [ -z "$CLS_MERGE" ]; then
+  bad "drift self-check: no merge-gate terms extracted from classify.jq — this comparison would be vacuous"
+elif [ -z "$ANA_MERGE" ]; then
+  bad "drift self-check: no merge-gate terms extracted from priest-analyze — this comparison would be vacuous"
+else
+  ok "drift self-check: both merge-gate extractions are non-empty ($(printf '%s' "$CLS_MERGE" | wc -l | tr -d ' ')+1 terms)"
+  if [ "$CLS_MERGE" = "$ANA_MERGE" ]; then
+    ok "the merge-gate predicate matches classify.jq term for term"
+  else
+    bad "drift: the merge-gate predicates differ"
+    diff <(printf '%s\n' "$CLS_MERGE") <(printf '%s\n' "$ANA_MERGE") | sed 's/^/       /'
+  fi
+fi
+
+# The clarify bucket, the same way. Its two terms are the whole predicate.
+CLS_CLARIFY="$(sed -n '/^def clarify_open:/,/;$/p' "$REPO/lib/classify.jq" \
+               | grep -oE 'clarify_forward_pending\.[a-z_]+' | sort -u)"
+ANA_CLARIFY="$(sed -n '/^        owed: \[/,/clarify Asked bucket not answered/p' "$REPO/bin/priest-analyze" \
+               | grep -oE 'clarify_forward_pending\.[a-z_]+' | sort -u)"
+if [ -z "$CLS_CLARIFY" ] || [ -z "$ANA_CLARIFY" ]; then
+  bad "drift self-check: a clarify extraction came back empty — the comparison would be vacuous"
+elif [ "$CLS_CLARIFY" = "$ANA_CLARIFY" ]; then
+  ok "the clarify predicate reads the same fields as classify.jq"
+else
+  bad "drift: the clarify predicates read different fields"
+  diff <(printf '%s\n' "$CLS_CLARIFY") <(printf '%s\n' "$ANA_CLARIFY") | sed 's/^/       /'
+fi
+
+# REVISIT TRIGGER, borrowed from lib/void-floor.jq's own header: two copies plus
+# an equality test is defensible; three is not. If a third consumer of these
+# predicates appears, extract a module rather than adding another copy.
+THIRD="$(grep -rln 'merge gate unacked' "$REPO/bin" 2>/dev/null | wc -l | tr -d ' ')"
+[ "$THIRD" = "1" ] \
+  && ok "only one consumer copies the merge-gate predicate — the two-copy budget holds" \
+  || bad "a third copy of the merge-gate predicate appeared ($THIRD in bin/) — extract a module instead"
+
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
