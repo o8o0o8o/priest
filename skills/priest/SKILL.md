@@ -254,15 +254,15 @@ priest-contract-drift --loaded "<dir>"    # is the workflow's contract still acc
 *Debug store:* once the dispatch is open (Phase 0a), write the four checks'
 output verbatim with `priest-dispatch --debug-write <id> --repo <clone> --name preflight`.
 
-**A pin-only drift is a one-command fix — do not carry it into the run as a
-question.** `exit 3` with every field-level check reading `ok` means the plugin
-released and the pin has not moved; it is not evidence that anything the classifier
-reads has changed. Re-run with `--repin` (it rewrites `lib/priest-lib.sh` and
-`docs/CONTRACT.md`, and **refuses** if any field check drifted, so it cannot record
-"re-verified" for a contract nobody read), then commit both files and carry on.
-Reserve the gate for the case that earns it: a field check that actually drifted.
-Asking the user to adjudicate a stale version number every release is how a real
-drift eventually gets waved through with the noise.
+**A pin-only drift is not a question for the user.** `exit 3` with every
+field-level check reading `ok` means the plugin released and the pin has not
+moved; it is not evidence that anything the classifier reads has changed. Report
+it and carry on. Reserve the gate for the case that earns it: a field check that
+actually drifted. Asking the user to adjudicate a stale version number every
+release is how a real drift eventually gets waved through with the noise.
+
+Updating the pin is an ordinary edit to `lib/priest-lib.sh` and
+`docs/CONTRACT.md`, made deliberately and never folded into a release commit.
 
 **The pre-flight gates on `exit 3` and on nothing else.** The checker already
 encodes which findings can still bite: anything that can mislead a decision on a
@@ -829,7 +829,7 @@ Routing happens in order — first pattern to match wins.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that
    invokes `skill:lurker --sources <routed-sources> --profile <primary-profile>`,
    telling it where to write:
-   `bin/priest-dispatch --path <id> --artifact bundle` is the path, and it is the
+   `bin/priest-dispatch --path <id> --repo <clone> --artifact bundle` is the path, and it is the
    only one an attach can find. The bundle used to go to either of two places
    `skills/lurker/SKILL.md` offered, which is why nothing could locate it.
 
@@ -839,7 +839,7 @@ Routing happens in order — first pattern to match wins.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
 4. Record the outcome, including a bad one:
-   `bin/priest-dispatch --record <id> --stage lurker=ok:<bundle>` — or
+   `bin/priest-dispatch --record <id> --repo <clone> --stage lurker=ok:<bundle>` — or
    `lurker=invalid:<bundle>`, `lurker=skipped`, `lurker=failed`. An `invalid`
    bundle recorded as such is a state an attach can see; a missing entry is
    indistinguishable from a stage that never ran.
@@ -880,7 +880,7 @@ big, so its first job is to decide whether this one needs splitting at all.
 
 1. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
    `skill:ripper` with the task verbatim, and the bundle if there is one,
-   writing to `bin/priest-dispatch --path <id> --artifact decomposition`. The
+   writing to `bin/priest-dispatch --path <id> --repo <clone> --artifact decomposition`. The
    split it produces is an artifact, not an answer — the gate at step 4 is yours
    and comes after the file is on disk, so nothing about the subagent boundary
    moves that decision. Before
@@ -933,7 +933,7 @@ big, so its first job is to decide whether this one needs splitting at all.
    they would drop if the first two go badly. Offer the derived order as the
    default and let them reorder within what the dependencies allow.
 6. Record both, together:
-   `bin/priest-dispatch --record <id> --stage ripper=ok:<decomposition> --order t1,t3,t2`.
+   `bin/priest-dispatch --record <id> --repo <clone> --stage ripper=ok:<decomposition> --order t1,t3,t2`.
    The order must be a permutation of `tasks[]` — an unknown id, an omitted task
    or a repeat is refused — and it must also **respect `depends_on`**: an order
    placing a child before one it depends on is refused too, naming the edge, so
@@ -988,14 +988,14 @@ one run recorded as **one row per item** — the thing the run envelope could no
 carry, because `followups: 12` tells a reader how many issues a run produced and
 nothing about what any of them said.
 
-1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --artifact report)"`
+1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --repo <clone> --artifact report)"`
    — one row per finding, validated against `lib/schema/report.schema.json` on the
    way out. `--out` took whatever the caller chose before the dispatch store
    existed, so a report survived only as long as whoever ran it remembered where
    it went.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
    `skill:gleaner` to wrap and send it, if the user wants it sent.
-3. `bin/priest-dispatch --record <id> --stage gleaner=ok:<report>`.
+3. `bin/priest-dispatch --record <id> --repo <clone> --stage gleaner=ok:<report>`.
 
 Read the `gleaner` key in Phase 0b like the other two: `on` (the default) runs it
 at Phase 3 without asking, `ask` puts it in the one prompt, `off` skips it. Whether

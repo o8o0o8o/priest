@@ -70,7 +70,7 @@ Omit `--run` to report every run in the clone. `--state <path>` reports one
 read-only, registered nowhere, and touches no run.
 
 **`--out` under `/priest` is the dispatch store**, printed by
-`bin/priest-dispatch --path <id> --artifact report`. It used to be whatever the
+`bin/priest-dispatch --path <id> --repo <clone> --artifact report`. It used to be whatever the
 caller chose, so a report survived only as long as whoever ran it remembered where
 it went — and this stage runs at Phase 3, which is exactly where a session is most
 likely to have been resumed into and to have no memory of the earlier one.
@@ -111,7 +111,7 @@ records — it passed its own review and the next round caught it.
 **5. Send it, if sending is configured.** Check the standing answer first:
 
 ```
-bin/priest-policy get send        # or: bin/priest-config get send
+bin/priest-config get send
 bin/priest-send --repo <clone> --run <branch>
 ```
 

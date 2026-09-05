@@ -126,7 +126,7 @@ Then exactly one decision, and it has one input:
 ```
 IF     exit == 3 AND a FIELD-level check drifted   → carry into Step 2's prompt
 ELIF   exit == 3 AND every field check reads `ok`  → pin-only:
-                                                     run --repin, commit both files, CONTINUE
+                                                     report it and CONTINUE
                                                      (not a question)
 ELIF   exit == 3 from priest-update --auto         → carry into Step 2's prompt
 ELSE   (warn, exit 0)                              → goes in the Step 12 report, NOT into a question
@@ -998,10 +998,10 @@ ASSERT the tables copied into FLOW.md and this file match the classifier and the
 flowchart TD
     Start(["/priest &lt;task&gt; · or a bare /priest"]) --> P0Chk[Phase 0 — Four pre-flight checks, once<br/>priest-shadow not on PATH is the only install blocker<br/>priest-pending · priest-check-version<br/>priest-update --auto · priest-contract-drift --loaded --scan<br/>no adapter step: every command resolves its own]
     P0Chk --> P0Gate{exit 3 on a FIELD check?<br/>gate on exit 3 and nothing else}
-    P0Gate -- "pin-only drift" --> P0Repin[--repin, commit both files, carry on<br/>not a question]
+    P0Gate -- "pin-only drift" --> P0Pin[report it, carry on<br/>not a question]
     P0Gate -- "warn / exit 0" --> P0a
     P0Gate -- "field drift · blocked run · auto_update=ask" --> P0a
-    P0Repin --> P0a
+    P0Pin --> P0a
 
     P0a{Phase 0a — attach, or open a dispatch<br/>the INVOCATION decides, not the store}
     P0a -- "no task passed: a RESUME" --> P0aAtt[priest-attach --repo, read-only<br/>put the resumable dispatches to the human<br/>open NO dispatch · empty store → ask for a task<br/>attach: no → the printed reason decides,<br/>and none of them is 'start over quietly']
