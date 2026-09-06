@@ -69,6 +69,7 @@ final_review_log|*|(claude)/priest/final-review.jsonl|The G7 final-review verdic
 corpus|*|(claude)/priest/corpus|The frozen run corpus the readings are computed over.
 repo_store|*|.priest|The repo-local store the lifecycle commands write to, relative to the CLONE THE RUN LIVES IN — not to the process working directory, which is what it used to mean. NOT the corpus, and not machine-wide: it holds operator actions against runs in one clone, and carries the branch names of that clone.
 ledger|*|(claude)/priest/ledger|The findings ledger backfilled by priest-harvest.
+findings|off,on|off|Whether this clone collects the findings side-log a finished run writes — the reviewer PROSE behind each finding, which is a separate consent from the outcome counts because prose about code someone else wrote is categorically more identified than a tally. THE WORKFLOW NEVER READS THIS KEY: its opt-in is the log FILE EXISTING, and that has to stay true or a run invoked with no dispatcher in the loop would start depending on a priest config. So this setting ACTS rather than merely records — `on` materialises the file the workflow looks for and never truncates one that already holds rows, `off` withdraws an empty one and REFUSES a non-empty one — and the value written here is what lets priest-harvest tell never-opted-in apart from asked-for-and-nothing-being-written.
 dispatch_store|*|.priest/dispatch|Where the workspace record for one /priest invocation and its stage artifacts live, relative to the CLONE being dispatched for. Holds dispatch.json plus the lurker bundle, the ripper decomposition and the gleaner report — none of which had a prescribed location before it, so nothing could find them without being told. NOT a ledger: a dispatch is not a decision (R49), it is never sent, and no published rate is computed over it.
 profile_dir|*|(claude)/priest/profiles|Where lurker source profiles live. No default profile exists, deliberately.
 sources_manifest|*|.claude/sources-manifest.json|The source-routing manifest, relative to the CLONE BEING ROUTED - its git root, not priest own checkout and not the process working directory. Same convention as repo_store and dispatch_store.
@@ -143,6 +144,107 @@ cfg_expand() {
 }
 
 priest_require jq
+
+# --- the one setting that has to ACT, not merely record ----------------------
+#
+# `findings` is different in kind from every other key above. The workflow gates
+# findings collection on the log FILE EXISTING and never on a priest setting —
+# that is what keeps a run typed directly, with no dispatcher in the loop, from
+# depending on a priest config at all. So a recorded value alone would change
+# nothing: `set findings on` has to materialise the artifact the workflow looks
+# for, and `off` has to withdraw it. The value is still written, because it is
+# what lets priest-harvest tell an honest opt-out apart from a collection that
+# was asked for and is not happening.
+
+# Where that log lives is PLUGIN-SPECIFIC knowledge and therefore
+# lib/findings-log.json, not this command. bin/priest-harvest resolves it the same
+# way; spelling the path here instead is the leak tests/plugin-knowledge.test.sh
+# ratchets on, and it would also let the reader and this writer drift apart.
+cfg_findings_log() {  # <clone> -> the log path for that clone
+  local rel
+  rel="$(jq -r '.path // empty' "$HERE/../lib/findings-log.json" 2>/dev/null || true)"
+  [ -n "$rel" ] || return 1
+  printf '%s/%s\n' "$1" "$rel"
+}
+
+# cfg_findings_apply <on|off> <config file the value went to>
+#
+# The clone, not the worktree. The log is cross-run by purpose and fragments into
+# one file per branch folder if resolved per linked worktree — the same reason the
+# writer and priest-harvest both resolve it clone-wide — so priest_run_repo_root
+# is asked rather than $PWD trusted. With no --repo the answer is the clone the
+# process is standing in, which is the only clone this command can mean; it is
+# PRINTED either way, because a command that creates or removes a file somewhere
+# the caller did not name should say where.
+#
+# Neither branch changes this command's exit status. `off` on a populated log is a
+# deliberate refusal rather than a failure — the value asked for was recorded, and
+# the thing declined is a deletion nobody consented to — so it reports loudly and
+# still exits 0.
+cfg_findings_apply() {
+  local v="$1" target="$2" clone flog n
+  priest_run_repo_root "$REPO" >/dev/null
+  clone="$PRIEST_RUN_REPO_VALUE"
+  flog="$(cfg_findings_log "$clone")" \
+    || priest_die "lib/findings-log.json declares no findings-log path — cannot apply findings=$v"
+
+  printf '\n  clone: %s (%s)\n' "$clone" "$PRIEST_RUN_REPO_SOURCE"
+  # The value and the file do not have the same scope, and saying so is cheaper
+  # than the alternative: someone opting one clone in, seeing the key set
+  # globally, and concluding the file belongs to every clone too. It never can —
+  # the artifact is the opt-in, and it exists in exactly one clone at a time.
+  if [ -z "$REPO" ]; then
+    printf '  NOTE: the VALUE is your global default (%s); the FILE is this clone only.\n' "$target"
+    printf '  Scope both to one clone with --repo <dir>.\n'
+  elif [ "$clone" != "$REPO" ]; then
+    printf '  NOTE: --repo named a linked worktree. The log is clone-wide, so it was\n'
+    printf '  resolved to the clone above — but the VALUE went to %s, which is not\n' "$target"
+    printf '  where the reader looks. Re-run with --repo %s to keep the two together.\n' "$clone"
+  fi
+
+  # ROWS, not bytes. `[ -s ]` calls a file holding one stray newline non-empty,
+  # and refusing to withdraw an opt-in over a log with no findings in it would
+  # strand the setting on an artifact that has nothing to protect.
+  n=0
+  if [ -e "$flog" ]; then n="$(grep -c . "$flog" 2>/dev/null || true)"; n="${n:-0}"; fi
+
+  case "$v" in
+    on)
+      if [ -e "$flog" ]; then
+        printf '  already collecting, left EXACTLY as it was (%s row/s): %s\n' "$n" "$flog"
+        return 0
+      fi
+      mkdir -p "$(dirname "$flog")" \
+        || priest_die "could not create $(dirname "$flog") — findings=on did not take effect"
+      # `> file` and `: > file` TRUNCATE, and this command was very nearly written
+      # with one: priest-harvest used to tell people to opt in with `: > <path>`.
+      # The second run of an `on` written that way silently destroys a release
+      # worth of collected findings, on a command whose entire purpose is to make
+      # that corpus grow. So the create is guarded twice — by the existence test
+      # above, and by noclobber, which makes the race between the test and the
+      # write lose loudly instead of quietly.
+      ( set -C; : > "$flog" ) 2>/dev/null \
+        || priest_die "could not create $flog — findings=on did not take effect"
+      printf '  created, collection starts with the next finished run: %s\n' "$flog"
+      ;;
+    off)
+      if [ ! -e "$flog" ]; then
+        printf '  nothing to withdraw — there is no log at %s\n' "$flog"
+      elif [ "$n" -eq 0 ]; then
+        rm -f "$flog" \
+          || priest_die "could not remove $flog — findings=off did not take effect"
+        printf '  removed, and it held no findings, so nothing was lost: %s\n' "$flog"
+      else
+        printf '  REFUSED to remove a log holding %s row/s:\n' "$n"
+        printf '    %s\n' "$flog"
+        printf '  findings is recorded as off, but EXISTENCE is what the workflow gates\n'
+        printf '  on, so collection continues until that file is gone. Move it or delete\n'
+        printf '  it yourself: a setting flip is not consent to destroy reviewer prose\n'
+        printf '  about code someone else wrote.\n'
+      fi
+      ;;
+  esac
+}
 
 # -h/--help is consumed here, not in the flag loop below. The first argument
 # becomes CMD and is shifted away before that loop runs, so `--help` used to
@@ -284,6 +386,13 @@ case "$CMD" in
     priest_replace_file "$tmp" "$target"
     trap - EXIT
     printf 'set %s = %s in %s\n' "$k" "$v" "$target"
+
+    # An `if`, not `[ … ] && …`. As the last statement in this branch a failing
+    # test becomes the exit status of the whole command, so every `set` of any
+    # OTHER key would have exited non-zero.
+    if [ "$k" = "findings" ]; then
+      cfg_findings_apply "$v" "$target"
+    fi
 
     # An environment override outranks what was just written. Saying so here is
     # cheaper than the alternative: someone setting a value, seeing no change,

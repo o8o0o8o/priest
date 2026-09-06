@@ -82,9 +82,29 @@ fi
 
 # The other direction is a warning, not a failure: a registered key with no
 # reader yet is how a setting gets declared before its call site lands.
-if UNUSED="$(comm -13 "$TMP/code.keys" "$TMP/registry.keys")" && [ -n "$UNUSED" ]; then
+UNUSED="$(comm -13 "$TMP/code.keys" "$TMP/registry.keys")"
+if [ -n "$UNUSED" ]; then
   printf 'note registered with no literal reader (expected for the ask-timing keys,\n'
   printf '     which SKILL.md reads rather than bin/): %s\n' "$(echo $UNUSED)"
+fi
+
+# A bare note absorbs a REGRESSION as quietly as it reports the expected case.
+# Measured: replacing a literal `priest_setting findings` with `priest_setting
+# "$_fkey"` — behaviour identical — left this suite at 14/0 and moved that key
+# into the note above, where nothing looks at it. The registry and the doc go on
+# agreeing with each other, so neither comparison above can see it either.
+#
+# So the expected set is DECLARED, and compared in BOTH directions like the
+# plugin-knowledge ratchet: an arrival means a key that used to have a literal
+# reader lost one, and a departure means this list is stale. The declared members
+# are read by `skills/priest/SKILL.md` at ask time rather than by anything in
+# `bin/`, which is why they legitimately have no literal call site.
+printf '%s\n' apply_suggestions gleaner lurker ripper send | sort -u > "$TMP/skill-read.keys"
+printf '%s\n' $UNUSED | sed '/^$/d' | sort -u > "$TMP/unused.keys"
+if RATCHET="$(comm -3 "$TMP/skill-read.keys" "$TMP/unused.keys")" && [ -z "$RATCHET" ]; then
+  ok "the no-literal-reader set is exactly the keys SKILL.md reads"
+else
+  bad "the no-literal-reader set drifted — a key gained or lost a literal reader in bin/: $(echo $RATCHET)"
 fi
 
 # --- every registered key actually resolves -------------------------------

@@ -113,7 +113,7 @@ never silently dropped.
 
 ### Step 2 — measured (**done**, landed in v0.8.0 as `5455e0a`)
 
-`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 212 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
+`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 238 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
 
 | | |
 |---|---|
