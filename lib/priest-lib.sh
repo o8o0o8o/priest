@@ -207,6 +207,155 @@ priest_state_path() {
   printf '%s/%s/%s/STATE.json\n' "$d" "$PRIEST_RUN_DIRNAME" "$rid"
 }
 
+# priest_run_state_files <clone>
+#   Every run STATE.json under a clone, deduped, **NUL-delimited**.
+#
+#   The output is NUL-delimited rather than newline-delimited because a path may
+#   legally contain a newline, and a newline-delimited contract makes that path
+#   unrepresentable — the caller must read it with `read -r -d ''`.
+#
+# TWO SOURCES, UNIONED, and neither is redundant.
+#
+# The plugin's enumerator reaches worktree copies, which a plain walk of the clone
+# root can miss. But it resolves only the CURRENT root: measured against this clone
+# it returned 7 runs where a both-layout walk finds 15 state files, because it does
+# not reach the legacy `.crusher/` layout — and separately it returned 0 of a clone's
+# `.priest/crusher-archived/` run. A reader trusting either half alone silently
+# loses a population, and the archived one is the population most likely to be old
+# enough to matter.
+#
+# DEDUPED BY REALPATH, because a worktree copy and the clone copy of one run are the
+# same notes twice and would double every count computed over them.
+#
+# THE PATH MATCH IS ANCHORED TO THE THREE REAL LAYOUTS, not to the substring
+# `crusher`, and that distinction is a correctness one rather than a tidiness one.
+#
+# A substring match harvests any `STATE.json` under any path merely CONTAINING
+# `crusher` — `docs/crusher-notes/STATE.json`, `old-crusher-configs/`, a vendored
+# copy, another tool that happens to use the same filename. Demonstrated: a doc
+# example and a real run both came back from the same call. For a read-only report
+# that is a cosmetic over-count; here it feeds a WRITE into the findings ledger, so
+# a non-run file with a `phase: "done"` and a plausible `branch` gets pinned,
+# anchored and stored as a parked reviewer finding attributed to a branch it never
+# belonged to. Fabricated rows in the corpus every published rate is computed over.
+#
+# This helper was lifted from an existing read-only reporting command's own walk,
+# where the substring form is long-standing and safe BECAUSE that command only
+# prints. Being identical to an accepted original is not the same as being safe in
+# a new context, and the new context is a durable write.
+#
+# That command is deliberately not named here: **R45**'s guard sweeps this file for
+# its name, and the sweep is name-based on purpose — `tests/prior-art.test.sh` says
+# the guard "is tripped by NAMING the reader here at all, not only by calling it".
+# Crediting the algorithm's origin is not wiring it into the handover, but a comment
+# is exactly how a mention creeps in, so the rule holds without exception. Measured:
+# an earlier draft of this comment named it and turned that suite red.
+#
+# NUL-DELIMITED, for the reason the rest of this diff already argues about tabs:
+# POSIX forbids only `/` and NUL in a filename, so a path may legally contain a
+# NEWLINE — and a newline-splitting `read` loop drops such a run entirely. Not
+# skipped, not counted, no trace in any funnel: the silently-shrinking denominator
+# this project refuses everywhere else.
+priest_run_state_files() {
+  local clone="${1:?priest_run_state_files needs a clone path}" p d b
+  # A literal newline, held in a variable because `case` patterns cannot carry one
+  # inline readably and because $'\n' is the one spelling bash 3.2 and 5.x agree on.
+  local NL
+  NL="$(printf '\nx')"; NL="${NL%x}"
+  [ -d "$clone" ] || return 0
+  { # The enumerator half, carried out of jq as BASE64 rather than as raw lines.
+    #
+    # `tr '\n' '\0'` cannot do this job and looked like it could: it converts EVERY
+    # newline, with no way to tell jq's record separator from a newline that is part
+    # of the path. Measured — one path `foo<LF>bar/STATE.json` became two records,
+    # `foo` and `bar/STATE.json`, neither of which exists, so both failed the `-f`
+    # test below and the run vanished with no funnel trace. That is the same silent
+    # loss the `find` half was just fixed for, one branch over.
+    #
+    # jq cannot emit the NUL itself (measured: `+ "\u0000"` produces no separator at
+    # all), so the path is base64-encoded inside jq — an alphabet with no newline in it —
+    # and decoded here, with the NUL written by printf. `base64 -d` is piped rather
+    # than captured in `$(...)`, because command substitution strips trailing
+    # newlines and a path may legally end in one.
+    priest_enumerate_runs "$clone" 2>/dev/null \
+      | jq -r '.[]? | select(.parse_ok) | .state_path | @base64' 2>/dev/null \
+      | while IFS= read -r b64; do
+          [ -n "$b64" ] || continue
+          # THE TERMINATOR IS CONDITIONAL ON THE DECODE, and that is the whole
+          # point. Written unconditionally, a failed decode emits a bare NUL — an
+          # EMPTY record, which the consumer's `[ -f "$p" ]` then drops with no
+          # error, no count and no funnel trace: the silent loss this function
+          # rejects twice already, arriving by a third route. jq's own @base64
+          # never produces malformed base64 from a well-formed string, so this
+          # fires only if the `base64` binary is missing or broken — narrow, and
+          # invisible exactly when it matters. `bin/priest-harvest`'s own decode
+          # site guards the same way.
+          #
+          # The complaint goes to stderr rather than a counter because this runs
+          # inside a process substitution: a counter incremented here would be in
+          # a subshell and discarded, which would be a second silent failure
+          # dressed as a measurement.
+          if printf '%s' "$b64" | base64 -d 2>/dev/null; then
+            printf '\0'
+          else
+            printf 'priest: could not decode an enumerated run path; it was skipped\n' >&2
+          fi
+        done || true
+    # The `find` half. ANCHORED to the run-state layouts, and DERIVED from the
+    # constants above rather than re-spelling them: those exist precisely so a
+    # layout rename does not need re-typing at every call site — it already happened
+    # once, and sixteen commands had spelled the literal themselves. A hardcoded
+    # glob here would keep matching the OLD name after such a rename while silently
+    # missing the new one, which is this function's own failure class. The archived
+    # layout has no constant of its own, so it is derived from the primary one.
+    find "$clone" -maxdepth 8 \( -name .git -o -name node_modules \) -prune -o \
+         -name STATE.json \( -path "*/$PRIEST_RUN_DIRNAME/*" \
+                             -o -path "*/${PRIEST_RUN_DIRNAME}-archived/*" \
+                             -o -path "*/$PRIEST_LEGACY_RUN_DIRNAME/*" \) \
+         -print0 2>/dev/null || true
+  } | while IFS= read -r -d '' p; do
+        [ -f "$p" ] || continue
+        # THE PATH IS SPLIT WITH PARAMETER EXPANSION, NOT `dirname`/`basename`, and
+        # that is the third instance of one bug in this function rather than a style
+        # preference. Command substitution strips ALL trailing newlines from its
+        # output, so `$(dirname "$p")` on a directory whose own name ENDS in a
+        # newline returns a path one byte short: `cd` then fails, `&&` short-circuits,
+        # and the run is dropped with no funnel count and no diagnostic — the same
+        # silent loss the `read` loop and the `tr` pipe were each fixed for.
+        #
+        # `${p%/*}` and `${p##*/}` are pure expansions: no subshell, no stripping,
+        # byte-exact for every name a filesystem can hold. Measured — the fixtures
+        # that caught the first two instances all placed the newline in the MIDDLE
+        # of a directory name, which trailing-strip never touches, so this position
+        # went unexercised through six review rounds and three Gate A passes.
+        d="${p%/*}"; b="${p##*/}"
+        [ "$d" = "$p" ] && d="."
+        # AND `$(pwd -P)` IS COMMAND SUBSTITUTION TOO, so the same stripping applies
+        # one step later: with `cd` fixed, a directory whose name ends in a newline
+        # resolves fine but the CAPTURED realpath comes back a byte short. A shell
+        # cannot represent such a path through a command substitution at all, so
+        # realpath resolution is genuinely unavailable for it rather than merely
+        # buggy.
+        #
+        # So that one case is emitted UNRESOLVED. The cost is that a worktree copy
+        # and the clone copy of that run may not dedup, harvesting it twice — a
+        # visible over-count, where every row is real and both are stored. The
+        # alternative is emitting a path that does not exist, which the consumer
+        # then drops with no count: a silent loss. This project prefers the
+        # over-count every time, and says so in the funnel rather than hiding it.
+        case "$d" in
+          *"$NL")
+            printf 'priest: a run path ends in a newline; realpath dedup skipped for it\n' >&2
+            printf '%s\0' "$p"
+            ;;
+          *)
+            ( cd "$d" 2>/dev/null && printf '%s/%s\0' "$(pwd -P)" "$b" ) || \
+              printf 'priest: could not resolve the directory of a run state file; it was skipped\n' >&2
+            ;;
+        esac
+      done | sort -zu
+}
+
 # The clone a RUN lives in, for anchoring `repo_store`.
 #
 # `repo_store` defaulted to a bare `.priest`, which the shell resolves against

@@ -96,13 +96,22 @@ Honour `CLAUDE_CONFIG_DIR` if set, falling back to `$HOME/.claude`, matching
 `bin/priest-policy`. The plugin's own equivalent is `CRUSHER_HOME`.
 
 `feedback.jsonl` is the one file that cannot be regenerated: entries and raw records can
-be rebuilt from the corpus and from `findings.jsonl`, but a human's judgement that an item
-was useless exists nowhere else. Back it up; never truncate it on a rebuild.
+be rebuilt from their sources — the frozen corpus, `findings.jsonl`, and **live run state**
+— but a human's judgement that an item was useless exists nowhere else. Back it up; never
+truncate it on a rebuild.
+
+**And "rebuilt from their sources" is weaker than it sounds, which matters because the one
+thing this file calls irreplaceable is not the only thing a rebuild loses.** Live run state
+is not frozen: `crusher-gc` reclaims merged worktrees, so a run harvested today may be gone
+tomorrow and its findings unrebuildable from anything. Distillation is also lost — `claim`
+and `kind` are a judgement, `distil_hops` is pinned at 1 so re-deriving is forbidden, and a
+rebuild drops them. So a rebuild recovers the rows it can still see, not the store.
 
 ### 1.2 Why the read side is disposable
 
-`entries.jsonl` is a *derivation* of `findings.jsonl` plus the frozen corpus. Any change
-to distillation, anchoring or tagging is a full rebuild, not a migration. This is what
+`entries.jsonl` is a *derivation* of its three sources — `findings.jsonl`, the frozen
+corpus, and live run state. Any change to distillation, anchoring or tagging is a full
+rebuild, not a migration. This is what
 makes it safe to change our minds — and it is why `table_version` and `schema` travel on
 every row.
 
@@ -604,20 +613,36 @@ Copies run state out of the worktrees; writes `state/NNN.STATE.json` and a
 ```
 priest-harvest --from-corpus                   [--dry-run] [--json]
 priest-harvest --from-findings [--repo <path>] [--dry-run] [--json]   # continuous — built
+priest-harvest --from-runs     [--repo <path>] [--dry-run] [--json]   # live run state — built
 ```
 Appends to `entries.jsonl` and `raw.jsonl`. `--dry-run` prints the funnel and writes
 nothing. Idempotent: re-running produces no duplicate `id`.
 
-The two sources are **refused together**: one funnel over two populations with different
-refusal semantics is the unstated-population defect the funnel exists to prevent.
+The sources are **refused together**, any two of them: one funnel over two populations
+with different refusal semantics is the unstated-population defect the funnel exists to
+prevent. The check counts the sources rather than enumerating the pairs, because a
+pairwise list is what silently admits the third combination when a fourth source lands.
+
+`--from-runs` is the source that reaches a **live run**, which neither of the others can:
+the frozen corpus does not grow, and the findings log is gated on an opt-in. It walks the
+clone's run state across the current, legacy and archived layouts, harvests only runs at
+`phase: "done"` — an unfinished run can still reword or drop a note, and the ledger has no
+update path — and reports the count it skipped rather than narrowing the denominator
+silently. It carries two funnel readings of its own: `stored_under_drifted_path`, for a
+finding already present under a different resolved path (the two sources pin a run to
+different commits, so a file renamed between those pins legitimately carries two anchors —
+the row is stored and the ambiguity published, because no key can decide it without either
+double-counting or deleting evidence), and `runs_skipped_unfinished`.
 `--from-findings` reads the log the plugin's `Stop` hook appends to, resolved **clone-wide**
 (the main working tree, never the linked worktree the command happens to run in) at the path
 the adapter declares. An absent log is the opt-in gate, not an error: it reports
 `opted_in: false` and exits 0.
 
-Two funnel classes exist only on the live path, and both sit **outside** the funnel's
-closure — they are rows refused before a finding was ever counted `in`, the same class as an
-unreadable state file:
+Two funnel classes exist only on the **`--from-findings`** path, and both sit **outside**
+the funnel's closure — they are rows refused before a finding was ever counted `in`, the
+same class as an unreadable state file. (The qualifier is load-bearing now that a second
+source also reads live state: `--from-runs` has its own disjoint pair, named above, and
+this table does not cover them.)
 
 | class | what it is |
 |---|---|

@@ -113,7 +113,7 @@ never silently dropped.
 
 ### Step 2 — measured (**done**, landed in v0.8.0 as `5455e0a`)
 
-`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 187 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
+`bin/priest-harvest --from-corpus`, with `tests/harvest.test.sh` at 212 assertions — a count the suite itself enforces against this line, because it went stale twice while being maintained by hand.
 
 | | |
 |---|---|
@@ -327,8 +327,17 @@ its `kind` where the run *derived* one, its file, and the base commit — all of
 has at `Stop` and none of which needs a new field in `STATE.json`.
 
 **Reader** — `priest-harvest --from-findings [--repo <path>]`, the ongoing counterpart to
-`--from-corpus`. The two are refused together: one funnel over two populations with
+`--from-corpus`. Any two sources are refused together: one funnel over two populations with
 different refusal semantics is the unstated-population defect the funnel exists to prevent.
+
+**And the opt-in gate that makes this side honest is also what kept it empty, which is why
+a third source exists.** Measured: `findings.jsonl` exists on **zero** clones, so this
+reader had produced **zero** rows since it shipped, reporting `opted_in: false` rather than
+erroring — a never-enabled feature reading as a healthy one. Meanwhile the corpus froze at
+`2026-08-21` and does not grow, so a finding parked in a run's own state had **no route into
+the ledger at all**: 70 parked entries across 11 runs in one clone, none of them in the
+ledger. `priest-harvest --from-runs` reads that population directly out of live run state,
+and is specified in [`LEDGER-SPEC.md`](LEDGER-SPEC.md) beside the other two.
 
 Four properties are load-bearing rather than incidental, and each was a defect first.
 
