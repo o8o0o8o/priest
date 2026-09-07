@@ -6,6 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.45.0] — 2026-09-07
+
+One dispatch of 27 children plus two feats, and the through-line is **a check that could not tell a skip from a pass**. `feat(tests)` wired the plugin's own 34 test files into the suite; `fix(tests)` then found that the runner had only two outcomes, so a skipped file silently became a passed one. Most of the rest is the same shape found elsewhere: a rate published without its interval, a consent prompt logged as a gate decision, an `--outcome` override that could loosen a route, a policy value validated where it was set but not where it was read. Eight new test files, and the honest limits are in the last section.
+
+### Added
+
+- **The suite runs the plugin's own tests.** `plugins/crusher/tests/*.test.sh` — 34 files at the time — was vendored in the repo and run by nothing. `tests/run-all.sh` now dispatches them, a failing plugin assertion fails the whole suite, and `tests/run-all-coverage.test.sh` fails if the loop is removed, deriving the file set rather than hardcoding a count.
+
+  **The cost is recorded rather than discovered later: 251s → 487s (1.9x).** A `--list` mode was added for the coverage test to ask the runner what it covers, and a bare invocation is unchanged.
+
+- **`bin/priest-harvest` reads live run state**, so the findings ledger is built from runs in flight rather than only from terminal ones, and a rebuild says what it loses instead of silently producing a smaller corpus.
+
+- **A `findings` setting, defaulting to `off`.** Harvesting is opt-in: the ledger holds the most identified content in the repo's orbit, so it does not begin collecting because the code shipped.
+
+- **Eight new test files**, each holding a fix below rather than added for coverage: `consent-prompt`, `flag-parsing`, `ledger-rates`, `plugin-test-isolation`, `run-all-coverage`, `run-root-fallback`, `skill-commands`, `skip-convention`.
+
+### Fixed
+
+- **A skipped suite is not a passed suite.** `tests/run-all.sh` had two outcomes, pass and fail, so a file that skipped for a missing tool had nowhere to go and became a pass. There are now three, the skipped files are **named** rather than counted, and one skip convention (`exit 77`) is held across priest's tests by `tests/skip-convention.test.sh`. `bin/priest-migrate-stores` also **hung** rather than skipping when `jq` was absent — 2s with it, still running at 90s without — and now guards.
+
+- **No plugin test reads the developer's own settings.** `release-step.test.sh` failed against an ambient `release_mode=always` config: the tests read whatever settings the machine happened to hold. Every `settings.sh` invocation now pins a scratch-scoped root, and a sweep fails when one does not — distinguishing *invoking* the script from merely grepping it.
+
+- **`priest-decide --outcome` may only tighten a route, never loosen it.** An override could turn an `escalate` into an `answer`, which is the one direction a manual override must not have.
+
+- **A consent prompt is not a gate decision.** The once-per-repo telemetry prompt was writing a `decisions.jsonl` row, inflating the denominator of every agreement rate with a row that was never a decision in a human's place.
+
+- **The precision rate carries its interval** (`priest-ledger`), and **`priest-census` reads the ledger the registry names** rather than a literal path, so rows in a per-checkout store stop being invisible. `priest-census` also now counts runs that are blocked.
+
+- **`priest-route-sources` reports the profile that was actually chosen**, not the one it was asked for.
+
+- **A trailing flag with no argument exits with usage instead of spinning.** `shift 2` past the end of the argument list shifts nothing, so `$1` stayed the flag, the case re-matched, and the loop span forever on a terminal nobody could interrupt.
+
+- **Argv secrets are redacted at write time** in the error log, and the path scrub was widened.
+
+- **A policy value is validated where it is read**, not only where it is set — a hand-edited config no longer reaches the classifier unchecked.
+
+- **`lib/classify.jq` coerces off-type containers** instead of aborting on them, so one malformed field in one run no longer empties a whole report. `priest-analyze`'s outstanding-work reading now **agrees with the classifier** rather than deriving the same verdict a second way.
+
+- **Every run-root consumer honours the legacy layout**, resolving through the resolver instead of a hardcoded path, and a re-record **keeps the human's chosen order** across a resume rather than recomputing the dependency-derived default they chose instead of.
+
+- **A command a skill names must exist and be spelled as the code takes it** (`tests/skill-commands.test.sh`) — a skill citing a flag the command never had is a deadlock at the moment it is followed.
+
+### Known limits
+
+Recorded because they are the parts this release does **not** fix:
+
+- **The plugin's 34 test files still `exit 0` when they skip.** The runner detects a skip by exit code 77, and the skip convention landed in priest's tests only — so a skipping plugin test is still counted as a pass. 26 of 34 files carry such a guard.
+- **`tests/run-all.sh` exits 0 on the INCOMPLETE path.** The summary says INCOMPLETE; the exit status does not, so anything reading `$?` sees green.
+- **Partial plugin-corpus loss is caught by nothing** — the coverage floor is `-eq 0`, so a corpus cut from 34 files to 1 passes.
+
 ## [0.44.0] — 2026-09-04
 
 Four children of one dispatch, answering one ask: *the main thread is too noisy during a run, and can we see a progress bar, elapsed time, total tokens, and an icon per component.* Each child was verified against its own criteria and landed separately; the ask itself is only partly answered, and the last section says which part is not.
