@@ -48,3 +48,19 @@ scratch_*
 # they are identified, this is not committed because it is a CHOICE, and a
 # choice shipped in the repo is one nobody made at the moment it acted.
 .priest.json
+# the transient audit files. `RUN-REVIEW.md` is the third of a shape this repo has
+# twice created and twice deleted — `FILE-REVIEW.md` audited every tracked file,
+# `FLOW-REVIEW.md` every step of `FLOW.md`, both had their findings applied and
+# both were removed, because a verdicts-only audit whose findings have landed is a
+# second copy of the code's own state with nothing holding it true. Each one says
+# so in its own Status line.
+#
+# Ignored rather than committed-then-deleted, and rather than merely left
+# untracked: an untracked file makes the tree dirty, and `bin/priest-release`
+# refuses a dirty tree, so a half-applied audit sitting in `docs/` blocks a
+# release that has nothing to do with it. This keeps the worklist on disk, next to
+# the docs it refers to, where the next session finds it — while its open findings
+# stay a working note and never become a published claim.
+docs/RUN-REVIEW.md
+docs/FILE-REVIEW.md
+docs/FLOW-REVIEW.md
