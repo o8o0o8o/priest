@@ -75,6 +75,7 @@ OPTIONS:
   --manifest <file>     Path to sources manifest (default: .claude/sources-manifest.json)
   --task-file <path>    Read task from file instead of command line
   --json                Output JSON; default is human-readable
+  --quiet               One line, for the `summoning` event to forward verbatim
   -h, --help            Show this help
 
 EXAMPLE:
@@ -84,7 +85,7 @@ EOF
   exit "${1:-0}"
 }
 
-MODE="cli"; TASK=""; TASK_FILE=""; JSON=false
+MODE="cli"; TASK=""; TASK_FILE=""; JSON=false; QUIET=false
 usage_die() { printf 'priest-route-sources: %s\n' "$1" >&2; usage 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -97,6 +98,7 @@ while [ $# -gt 0 ]; do
     --manifest)     shift; [ -n "${1:-}" ] || usage_die "--manifest needs a path"; MANIFEST="$1" ;;
     --task-file)    shift; [ -n "${1:-}" ] || usage_die "--task-file needs a path"; TASK_FILE="$1"; MODE=file ;;
     --json)         JSON=true ;;
+    --quiet)        QUIET=true ;;
     -h|--help)      usage 0 ;;
     -*) printf 'priest-route-sources: unknown flag %s\n' "$1" >&2; exit 1 ;;
     *)  TASK="$1" ;;
@@ -212,6 +214,19 @@ fi
 
 if [ "$JSON" = true ]; then
   echo "$result_json"
+elif [ "$QUIET" = true ]; then
+  # ONE line, and it carries all three facts the four-line reading carried —
+  # sources, profile, reason. The `summoning lurker` event forwards these bytes
+  # rather than retyping them, which is §2i: a routing a dispatcher narrates is a
+  # different claim from a routing it read. Separated by em dashes because the
+  # reason text can itself contain a semicolon ("No pattern matched; using
+  # fallback"), and a separator the payload also uses is not a separator.
+  echo "$result_json" | jq -r '
+    "sources " + (.sources | join(", "))
+    + " — profile " + .primary_profile
+    + " — reason " + .reason
+    + (if .pattern_matched != "none" then " — pattern " + .pattern_matched else "" end)
+  '
 else
   # Human-readable output
   echo "$result_json" | jq -r '

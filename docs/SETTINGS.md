@@ -173,6 +173,20 @@ property rather than a limitation.
 | `normal` | The above, plus each stage artifact summarised inline — the bundle's source list, the decomposition's full task table — instead of collapsed to one line. |
 | `verbose` | No contract. `priest` narrates its classification, routing and receipts as it goes. This is the debugging value: use it when you are working on `priest` itself, not when you are using it. |
 
+**A third thing shares that transcript, and the table above used to be read as
+denying it: the output of the commands `priest` runs.** The contract forbids
+typing a count — an outcome is forwarded from the command that computed it — so
+every event line costs a command call, and a command whose reading is forty lines
+has put forty lines where the event wanted one. At `quiet`, `priest` therefore
+invokes its own bookkeeping commands in the form that prints **one line or
+nothing**. Which commands, and which flag each takes, is in the transcript
+contract with the vocabulary, for the same reason the vocabulary is: one place, or
+the copy drifts. One of them — the check for runs already blocked on you — keeps
+its full reading when it has something to report, because that is the user's own
+runs and floor content rather than priest's bookkeeping; the contract says so at
+the point it lists the set. A reading *you* asked for is yours and prints in full — the quiet
+forms are for the calls `priest` makes on its own behalf.
+
 **The vocabulary itself is not listed here.** It lives in the transcript contract
 in [`skills/priest/SKILL.md`](../skills/priest/SKILL.md), which is the only place
 it is defined, because a mapping written down twice is a mapping that drifts and

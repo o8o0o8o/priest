@@ -191,6 +191,54 @@ transcript as tool calls — that is the harness rendering them, not you — and
 prose restatement of a command's output is a second copy of it in the one place
 nothing can check.
 
+**Your own bookkeeping commands run in their quiet form, and that is part of this
+contract rather than a tip.** The rule above — *never type a count, forward the
+command's bytes* — means every event line costs a command, and a command whose
+reading is forty lines has just put forty lines where the event wanted one. The
+two halves only work together. So at `quiet`, every `priest-*` command you run
+for your **own** bookkeeping is invoked in the form that prints **one line or
+nothing**: `priest-contract-drift --quiet`, `priest-route-sources --quiet`,
+`priest-context --profiles --quiet`, `priest-dispatch --open --quiet` and
+`--record --quiet`. Each call site below names its flag;
+`tests/quiet-commands.test.sh` binds the two together, in both directions, so a
+site that drops its flag and a command that loses its quiet form both fail.
+
+**`priest-pending --quiet` is in this set for its flag and NOT for that bound, and
+the difference is deliberate.** Its `--quiet` means *print only if something is
+blocked* — so it is silent on the common path, and when something **is** blocked
+it prints the full reading, several lines per run. That is correct and must not be
+"fixed" to one line: a run already blocked on this user is the reason the check
+exists, and it is floor content. The bound applies to commands reporting on
+priest's own bookkeeping; `priest-pending` reports on the **user's** runs, which
+is a different subject that a one-line cap would damage.
+
+This is **not** a licence to suppress a command a human asked for. `--quiet` is
+for the calls *you* make to keep your own records; a reading the user requested is
+theirs and prints in full.
+
+**Three things you do not write, called out because a run wrote all three.**
+Measured on one dispatch: four compliant event lines, against sixteen command
+blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
+
+- **No waiting line.** Not *"Waiting on lurker."*, not *"Waiting on ripper."*, not
+  a re-print of `summoning`. The `summoning` line already promised it was the last
+  line until the outcome, so a waiting line breaks a promise made two lines
+  earlier — and it is the heartbeat the vocabulary deliberately omits, arriving as
+  prose instead of as an event. While a stage runs you write **nothing**.
+- **No pre-flight conclusion.** Not *"Pre-flight is clean"*, not *"every Phase 0b
+  row resolved from settings, so there is no prompt"*, not an account of what the
+  four checks meant. Their result reaches the human through the `dispatch` event
+  and, at `normal`, through the four readings printed with it. A prose summary of
+  an exit code is a count you typed.
+- **No exploratory re-reading of an artifact you have already validated.** One
+  `priest-context --validate` (or `priest-decompose --check`, or the report
+  schema) is the reading. Dumping the bundle's JSON, then its key names, then
+  re-validating, is four command blocks reaching the same verdict the first one
+  gave — and it is how a transcript came to show `BUNDLE REJECTED` a few lines
+  above `ok bundle is valid`, which is worse than noise: the noisiest block in
+  that run was also the misleading one. Validate once. If it fails, the outcome is
+  `invalid` and the recorded event says so.
+
 **A line that carries a count or an outcome is printed by a command, never typed
 by you.** §2i states the general form — *a count you narrate is a different
 measurement from a count you read* — and the transcript is where the two are
@@ -245,11 +293,29 @@ Carry the value; the contract it selects is *The transcript contract* above.
 Then four checks, once, before starting:
 
 ```bash
-priest-pending --repo <clone>             # is anything already blocked on the user?
-priest-check-version                      # is a newer priest release out?
-priest-update --auto --repo <clone>       # …and what the user standing-answered about it
-priest-contract-drift --loaded "<dir>"    # is the workflow's contract still accurate?
+priest-pending --repo <clone> --quiet             # is anything already blocked on the user?
+priest-check-version                              # is a newer priest release out?
+priest-update --auto --repo <clone>               # …and what the user standing-answered about it
+priest-contract-drift --loaded "<dir>" --quiet    # is the workflow's contract still accurate?
 ```
+
+**`--quiet` is not optional here, and it is why this block is four lines instead
+of forty.** At `quiet` these four are read for their **exit status** — see the
+`dispatch` event below, which is where their result actually reaches the human —
+and the full reading is for a person who ran the command themselves. Measured on
+the development clone: `priest-contract-drift` alone printed **27 lines** into the
+main thread at this step, `priest-context --profiles` eight, and each of the four
+adds its own; the quiet forms print **one line or nothing**, and a clean
+`--contract-drift` prints nothing at all. `priest-check-version` and
+`priest-update --auto` are already silent when there is nothing to say, which is
+the convention the other two were brought up to.
+
+**Never pipe these four into `head`, `tail` or anything else.** A pipeline's exit
+status is the *last* command's, so `priest-contract-drift … | tail -5` reports
+`tail`'s success and discards the one thing this step reads. That is not a
+hypothetical: a run did exactly this, saw DRIFT lines scroll past an exit it read
+as `0`, and reported *"pre-flight is clean"* into the transcript. Run them bare
+and branch on `$?`.
 
 *Debug store:* once the dispatch is open (Phase 0a), write the four checks'
 output verbatim with `priest-dispatch --debug-write <id> --repo <clone> --name preflight`.
@@ -487,7 +553,7 @@ knowingly.
 **If you are not attaching, open a dispatch now:**
 
 ```bash
-priest-dispatch --open "<the task verbatim>" --repo <clone>   # prints the id
+priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet   # prints the id, nothing else
 ```
 
 **Emit the `dispatch` event once, here** — the id the command just printed, the
@@ -755,6 +821,33 @@ changed nothing about priest reading a task and deciding a stage is warranted.
 Spawn `lurker`, `ripper` and `gleaner` as **subagents**, each invoking its own
 skill. Do not invoke a stage skill inline in this context.
 
+**A stage is a skill, not an agent type — and the distinction costs a visible
+error block when it is missed.** There is no agent type called `lurker`; spawn a
+**general-purpose** subagent whose prompt invokes `skill:lurker`. A run that
+passed `lurker` as the agent type got
+
+```
+Error: Agent type 'lurker' not found. Available agents: …
+```
+
+into the main thread, then retried correctly — two blocks where the contract
+budgets none, and both of them noise about priest's own plumbing rather than
+about the task. The same holds for `ripper` and `gleaner`.
+
+**How to wait for a stage, since the answer is not `sleep`.** A bare `sleep` is
+refused by the harness (*"Blocked: sleep 120 … To wait for a condition, use an
+until-loop"*), and that refusal is itself a line in the transcript. Do not
+discover this per run. Wait by polling for the artifact the stage was told to
+write, in the background, with the path `priest-dispatch --path` already gave you:
+
+```bash
+until [ -f "<artifact path>" ]; do sleep 10; done
+```
+
+Then read the outcome from the artifact. **You write nothing while it runs** — the
+`summoning` line already said so, and *No waiting line* in the transcript
+contract is the rule this obeys.
+
 **Why this is safe for a stage, stated as the property rather than the
 convenience.** [`docs/PIPELINE.md`](../../docs/PIPELINE.md) defines a stage as a
 bounded producer that runs to completion and hands on a **validated artifact** —
@@ -816,16 +909,23 @@ The routing is deterministic and policy-driven, living in
 `.claude/sources-manifest.json`.
 
 ```bash
-bin/priest-route-sources "<task>"
+bin/priest-route-sources "<task>" --quiet
 ```
 
 This returns which sources are relevant (`main-repo`, `feedback-issues`, etc.),
 why (`pattern_matched`), and which profile they belong to (`primary_profile`).
 Routing happens in order — first pattern to match wins.
 
+`--quiet` prints those three facts on **one** line, and that line is what the
+`summoning lurker` event forwards — §2i again: a routing you retype is a
+different claim from the routing the command computed. Without it the reading is
+four lines, and none of the extra three is addressed to anyone.
+
 **Step 2: Invoke lurker with the routed sources.**
 
-1. `bin/priest-context --profiles` — ensure the profile is available.
+1. `bin/priest-context --profiles --quiet` — ensure the profile is available.
+   One line; the eight-line block that explains how to *create* a profile is for
+   a human who ran it to find out, not for this step.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that
    invokes `skill:lurker --sources <routed-sources> --profile <primary-profile>`,
    telling it where to write:

@@ -32,6 +32,14 @@
 # base directory. Resolution order: --loaded <path>, then $PRIEST_LOADED_PLUGIN_ROOT.
 #
 # Read-only. Exit 0 = in sync, 3 = drifted, 1 = could not check.
+#
+# --quiet prints ONE line or nothing, for the Phase 0a pre-flight, whose contract
+# in skills/priest/SKILL.md is the exit status and not the reading. The reading is
+# for a human who ran this directly, and it is unchanged. What quiet may NOT do is
+# collapse the two qualified in-sync verdicts into silence: R3's whole point is
+# that an unverified loaded root must not read as a clean bill of health, and
+# silence is the strongest clean-bill there is. So those two keep their line, and
+# only the unqualified pass is silent.
 
 set -uo pipefail
 
@@ -41,18 +49,21 @@ set -uo pipefail
 # first consumes the argv the second is waiting for.
 LOADED_ROOT="${PRIEST_LOADED_PLUGIN_ROOT:-}"
 SCAN="${PRIEST_DRIFT_SCAN_REPO:-}"
+QUIET=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --loaded) LOADED_ROOT="${2:-}"; shift 2 ;;
     --loaded=*) LOADED_ROOT="${1#--loaded=}"; shift ;;
     --scan) SCAN="${2:-}"; shift 2 ;;
     --scan=*) SCAN="${1#--scan=}"; shift ;;
+    --quiet) QUIET=1; shift ;;
     -h|--help)
       printf 'usage: priest-contract-drift [--loaded <plugin-root-claude-code-loaded>] [--scan <clone>]\n'
       printf '  --loaded  the plugin root actually active this session; also $PRIEST_LOADED_PLUGIN_ROOT.\n'
       printf '            Omitted, the loaded version cannot be verified and the run warns.\n'
       printf '  --scan    a clone whose runs to check the contract against; also\n'
       printf '            $PRIEST_DRIFT_SCAN_REPO. Omitted, only prose is compared to prose.\n'
+      printf '  --quiet   one verdict line or nothing; the exit code is unchanged.\n'
       exit 0 ;;
     *) printf 'priest-contract-drift: unknown argument %s\n' "$1" >&2; exit 1 ;;
   esac
@@ -84,17 +95,29 @@ priest_trap_errors "$@"
 priest_require jq
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 
-drift=0
-# One counter. There is no pin any more — the plugin ships with priest, so there is
-# no separate version or revision to be behind. Every failure is a FIELD drift: a
-# field the classifier reads has moved, which is the only contract claim left.
-ok()      { printf '  ok    %s\n' "$*"; }
-bad()     { printf '  DRIFT %s\n' "$*"; drift=1; }
-warn()    { printf '  warn  %s\n' "$*"; }
+# ONE counter, and it counts rather than flags. There is no pin any more — the
+# plugin ships with priest, so there is no separate version or revision to be
+# behind. Every failure is a FIELD drift: a field the classifier reads has moved,
+# which is the only contract claim left.
+#
+# A count and not a 0/1 flag because the verdict has to say how MANY fields moved:
+# a line whose only content is "drifted" sends the reader back to the full reading
+# with no idea whether it is one stale needle or twenty. `drift_count -gt 0` is the
+# same question the old `drift` flag answered, so keeping both would be two
+# variables tracking one fact.
+drift_count=0
+# Every human-facing line goes through `say`, so --quiet has one gate to close
+# instead of one per call site. The verdicts below print directly: they are the
+# one thing quiet still emits, and routing them through `say` would suppress them.
+say()     { [ "$QUIET" -eq 1 ] || printf '%s\n' "$*"; }
+ok()      { say "  ok    $*"; }
+bad()     { say "  DRIFT $*"; drift_count=$((drift_count+1)); }
+warn()    { say "  warn  $*"; }
 
-printf 'priest-contract-drift — plugin at %s\n\n' "$PLUGIN"
+say "priest-contract-drift — plugin at $PLUGIN"
+say ""
 
-printf '  note  plugin ships with priest — no version, no upstream, nothing to pin\n'
+say "  note  plugin ships with priest — no version, no upstream, nothing to pin"
 
 # 2b — the version Claude Code actually LOADED
 #
@@ -155,7 +178,7 @@ fi
 # it was cut from, a vendored fork and its ancestor), so the version check cannot
 # stand in for this one. Compare the paths.
 #
-# It does NOT set `drift`, deliberately. Exit 3 is reserved for a finding that can
+# It does NOT increment `drift_count`, deliberately. Exit 3 is reserved for a finding that can
 # mislead a decision on the run about to be driven, and the split is one SKILL.md
 # tells a dispatcher not to re-adjudicate in prose. A dev clone loaded beside a
 # vendored copy is the ordinary local layout, so gating on it would stop every run
@@ -345,29 +368,63 @@ if [ -n "$SCAN" ] && [ -d "$SCAN" ]; then
   else bad "unrecognised requirements[].status value(s): $(printf '%s' "$unknown_st" | tr '\n' ' ')"; fi
 fi
 
-printf '\n'
+say ""
 # Silence about a check that did not run reads exactly like a check that passed.
 if [ -z "$SCAN" ]; then
-  printf 'NOTE: the data checks did NOT run — only prose was compared to prose.\n'
-  printf '      Pass --scan <clone> to validate the contract against real run rows.\n\n'
+  say "NOTE: the data checks did NOT run — only prose was compared to prose."
+  say "      Pass --scan <clone> to validate the contract against real run rows."
+  say ""
 fi
-if [ "$drift" -eq 0 ]; then
+if [ "$drift_count" -eq 0 ]; then
   # An unverified loaded version must not read as a clean bill of health (R3):
   # every check above described a root that may not be the one running.
   if [ -z "$LOADED_ROOT" ]; then
-    printf 'in sync for %s — but the LOADED version was not verified, so this is not\n' "$PLUGIN"
-    printf 'a clean bill of health for the plugin this session is actually running.\n'
-    printf 'Re-run with --loaded <path> to close that gap.\n'
+    if [ "$QUIET" -eq 1 ]; then
+      printf 'in sync for %s, but the LOADED version was not verified — re-run with --loaded <path>.\n' "$PLUGIN"
+    else
+      printf 'in sync for %s — but the LOADED version was not verified, so this is not\n' "$PLUGIN"
+      printf 'a clean bill of health for the plugin this session is actually running.\n'
+      printf 'Re-run with --loaded <path> to close that gap.\n'
+    fi
     exit 0
   fi
   # The same R3 reasoning as the branch above, one step further along: there, the
   # loaded build was never identified; here it was identified and then not
   # checked. Both must refuse the unqualified sentence.
   if [ "$loaded_covers_checks" -eq 0 ]; then
-    printf 'in sync for %s — but that is NOT the root this session loaded, so this is\n' "$PLUGIN"
-    printf 'not a clean bill of health for the plugin actually running. See the warning above.\n'
+    if [ "$QUIET" -eq 1 ]; then
+      printf 'in sync for %s, but that is NOT the root this session loaded — not a clean bill of health.\n' "$PLUGIN"
+    else
+      printf 'in sync for %s — but that is NOT the root this session loaded, so this is\n' "$PLUGIN"
+      printf 'not a clean bill of health for the plugin actually running. See the warning above.\n'
+    fi
     exit 0
   fi
-  printf 'in sync — CONTRACT.md may be trusted as written.\n'
+  # The ONLY silent case, and only at --quiet: an unqualified pass. Every other
+  # terminal state above and below keeps a line, because each is a claim a reader
+  # would get wrong by default.
+  say "in sync — CONTRACT.md may be trusted as written."
   exit 0
 fi
+
+# THE DRIFT VERDICT, AND WHY IT IS A FIX RATHER THAN AN ADDITION. This branch did
+# not exist: the file ended at the `fi` above, so a drifted contract printed its
+# DRIFT lines and then fell off the end. A bash `if` whose condition is false and
+# which has no `else` returns 0 — so a real drift exited 0, byte-identical to the
+# in-sync exit, against this file's own documented `3 = drifted`. Measured on the
+# development clone with one needle removed: 1 DRIFT line, no verdict, exit 0.
+#
+# That made every caller that trusts the exit code wrong in the silent direction,
+# and the Phase 0a pre-flight is exactly such a caller — its contract is the exit
+# status, so it read a drifted plugin as clean. A --quiet form layered over that
+# would have printed one line saying so, which is why this could not be left.
+# One line at quiet, hint folded in rather than added as a second: the bound this
+# form exists to satisfy is ONE line, and a two-line quiet mode is the verbose one
+# with fewer lines.
+if [ "$QUIET" -eq 1 ]; then
+  printf 'DRIFTED — %d contract claim(s) no longer match the plugin at %s; re-run without --quiet for the field reading.\n' \
+    "$drift_count" "$PLUGIN"
+else
+  printf 'DRIFTED — %d contract claim(s) no longer match the plugin at %s.\n' "$drift_count" "$PLUGIN"
+fi
+exit 3
