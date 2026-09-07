@@ -96,10 +96,12 @@ fi
 #
 # So the expected set is DECLARED, and compared in BOTH directions like the
 # plugin-knowledge ratchet: an arrival means a key that used to have a literal
-# reader lost one, and a departure means this list is stale. The declared members
-# are read by `skills/priest/SKILL.md` at ask time rather than by anything in
-# `bin/`, which is why they legitimately have no literal call site.
-printf '%s\n' apply_suggestions gleaner lurker ripper send | sort -u > "$TMP/skill-read.keys"
+# reader lost one — OR that a newly registered SKILL.md-read key was not added
+# here, which is the same assertion firing for the opposite reason and is how
+# `verbosity` first tripped it — and a departure means this list is stale. The
+# declared members are read by `skills/priest/SKILL.md` at ask time rather than
+# by anything in `bin/`, which is why they legitimately have no literal call site.
+printf '%s\n' apply_suggestions gleaner lurker ripper send verbosity | sort -u > "$TMP/skill-read.keys"
 printf '%s\n' $UNUSED | sed '/^$/d' | sort -u > "$TMP/unused.keys"
 if RATCHET="$(comm -3 "$TMP/skill-read.keys" "$TMP/unused.keys")" && [ -z "$RATCHET" ]; then
   ok "the no-literal-reader set is exactly the keys SKILL.md reads"
