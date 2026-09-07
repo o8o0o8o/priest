@@ -697,8 +697,27 @@ can see yet.
 
 ### What goes in it
 
-Include an item **only** if it is unresolved. Resolve each against
-`priest-config` / `priest-policy` first:
+Include an item **only** if it is unresolved. Resolve the whole table with
+**one** command, before you ask anything:
+
+```bash
+priest-config show --repo <clone>
+```
+
+It prints every setting with its resolved value and where that value came from,
+and it reads the gate keys back from `priest-policy` rather than keeping a second
+copy — so `push`, `docs_update` and `release` arrive in the same reading. One
+command answers all twelve rows.
+
+**Do not read the keys one at a time.** Nine `priest-config get` / `priest-policy
+get` calls is nine command blocks against a table that one reading resolves, and
+batching them behind `echo` separators is what *nothing gets batched* above
+forbids. The per-key `get` form is for scripting one value, not for answering
+this phase.
+
+**And never pipe `show` into `grep`.** Its output is indented, so
+`show | grep '^send'` matches nothing and the pipeline exits `1` — a run did
+exactly this and read a working command as a broken one. Read the block.
 
 | Ask | Include when | Settled by |
 |---|---|---|
@@ -874,37 +893,36 @@ into the main thread, then retried correctly — two blocks where the contract
 budgets none, and both of them noise about priest's own plumbing rather than
 about the task. The same holds for `ripper` and `gleaner`.
 
-**Spawn it in the FOREGROUND, and wait there. Do not background it.** This is
-where the human's only progress signal comes from, and it is free: a foreground
-tool call renders its own live elapsed counter —
+**It spawns detached, and that is the floor rather than a defect to work
+around.** The `Agent` tool always returns asynchronously — there is no foreground
+option — so the spawn renders one collapsed block and the outcome arrives as one
+completion notification. Two lines for a stage that may run five minutes is
+already the minimum. **Spend no `note` on it.** A run that reports the spawn came
+back asynchronously is describing the harness working as documented, which is
+priest's own plumbing and addressed to nobody.
 
-```
-  ⎿  Running… (1m 12s · timeout 10m)
-```
+**An earlier version of this file demanded a foreground wait, and the demand was
+not satisfiable.** It was after the live elapsed counter a foreground tool call
+renders, which would have been a real signal at zero cost in lines. But the
+mechanism this section mandates — a subagent, for the trust boundary below — has
+no foreground form, so every run that met the rule paid an off-vocabulary line
+saying it could not. A rule the mechanism cannot obey costs exactly the lines it
+was written to save.
 
-— inside one collapsed block, costing **zero** transcript lines. A backgrounded
-stage renders `Backgrounded agent (↓ to manage)` and then nothing at all, which
-is how a five-minute `lurker` came to look identical to a hung one. Give the
-spawn a generous timeout rather than backgrounding it to escape a short one.
+**The vocabulary still has no heartbeat event, and that reason is unchanged.** A
+`still working…` line would be a claim about liveness priest cannot make: a
+subagent reports nothing until it returns, so a working stage and a hung one are
+indistinguishable from here. Report nothing rather than report the health.
 
-**This is the honest version of a progress signal, and the distinction is the
-whole reason the vocabulary has no heartbeat event.** Elapsed time is *observed* —
-priest is not claiming the stage is healthy, only that N minutes have passed,
-which is true and checkable. A `still working…` line would be a claim about
-liveness that priest cannot make: a subagent reports nothing until it returns, so
-a working stage and a hung one are indistinguishable from here. Report the clock,
-never the health.
-
-So **you still write nothing while it runs** — the `summoning` line already
-promised that, *No waiting line* is the rule, and the counter is the harness's
-line rather than yours. If a stage has plainly overrun, the answer is the user
-asking and you saying you cannot tell, which is *Be honest about what that does
-not buy* above.
+So **you write nothing while it runs** — the `summoning` line already promised
+that, and *No waiting line* is the rule this obeys. If a stage has plainly
+overrun, the answer is the user asking and you saying you cannot tell, which is
+*Be honest about what that does not buy* above.
 
 A bare `sleep` is separately refused by the harness (*"Blocked: sleep 120 … use
 an until-loop"*), and that refusal is itself a line in the transcript. Do not
-discover this per run: there is nothing to sleep on, because you are waiting in
-the foreground call.
+discover this per run: there is nothing to sleep on, because the completion
+notification is what tells you the stage returned.
 
 **Why this is safe for a stage, stated as the property rather than the
 convenience.** [`docs/PIPELINE.md`](../../docs/PIPELINE.md) defines a stage as a

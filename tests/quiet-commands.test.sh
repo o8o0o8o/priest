@@ -208,8 +208,7 @@ for phrase in \
   "No waiting line" \
   "No pre-flight conclusion" \
   "No exploratory re-reading of an artifact you have already validated" \
-  "There is no agent type called" \
-  "Do not background it"
+  "There is no agent type called"
 do
   case "$flat" in
     *"$phrase"*) ok "contract states: $phrase" ;;
@@ -262,14 +261,40 @@ for phrase in \
   "The commands you run are a closed set too" \
   "never diagnose your own installation" \
   "nothing gets batched behind an" \
-  "Spawn it in the FOREGROUND" \
-  "Report the clock,"
+  "It spawns detached" \
+  "Spend no \`note\` on it" \
+  "Do not read the keys one at a time" \
+  "never pipe \`show\` into \`grep\`"
 do
   case "$flat" in
     *"$phrase"*) ok "contract states: $phrase" ;;
     *)           bad "contract no longer states: $phrase" ;;
   esac
 done
+
+# THE FOREGROUND DEMAND MUST STAY WITHDRAWN. It asked for the live elapsed
+# counter a foreground tool call renders — a real signal — but the stage spawn
+# mechanism this contract mandates is a subagent, and the Agent tool has no
+# foreground form. So every compliant run paid an off-vocabulary `note` saying it
+# could not comply: a rule that costs the lines it was written to save. It reads
+# as an obvious re-add ("give the human a progress signal"), which is why the
+# withdrawal is pinned rather than left to memory.
+if grep -qiF 'Spawn it in the FOREGROUND' "$SKILL"; then
+  bad "the unsatisfiable foreground-spawn demand is back"
+else
+  ok "the foreground-spawn demand stays withdrawn"
+fi
+
+# PHASE 0b RESOLVES ITS TABLE IN ONE READING. Nine per-key `get` calls is nine
+# command blocks against a table that `show` resolves in one — and `show` reads
+# the gate keys back from priest-policy, so it covers the rows that command owns
+# too. The hazard is a future edit "clarifying" the table by naming `get` per row.
+case "$flat" in
+  *"priest-config show --repo <clone>"*)
+    ok "Phase 0b resolves its table with one priest-config show" ;;
+  *)
+    bad "Phase 0b no longer names the single-command reading" ;;
+esac
 
 # The four-command form must be GONE, not merely supplemented: leaving it in the
 # file leaves it available to compose, which is the whole defect.
