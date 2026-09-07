@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.48.0] — 2026-09-07
+
+One ceiling reached and one rule withdrawn. 0.47.0 closed the set of commands priest may run and still put **eight command blocks** on screen before the first stage: a flag governs what a command *prints*, and cannot stop the block itself from rendering. So priest's own bookkeeping moves behind a subagent and comes back through a file. And the foreground-spawn rule 0.47.0 added is withdrawn — it was after a real signal through a mechanism that does not exist, and every run that obeyed it paid a line saying so.
+
+### Changed
+
+- **Priest's own plumbing runs behind a subagent, so no `bash` block reaches the main thread.** Phases 0, 0a and 0c's setup are priest asking itself questions — am I current, what is configured, what is this dispatch's id, where does the bundle go. None of it is addressed to the person waiting. They now run inside one general-purpose subagent, exactly as a stage does, and the result comes back through a scratch file priest reads with `Read` — which is not `bash`, and renders one compact line instead of a command block. That is the whole reason the indirection pays.
+
+  **The subagent copies output; it never reports it.** The file is a sequence of `=== <cmd> (exit N)` blocks, verbatim, nothing summarised and no verdict of the agent's own — the trust model the stage boundary already states, applied here for the same reason: validate the file, never the agent's account of it. The failure guarded against is neither hypothetical nor the agent's fault. A run piped a drift check into `tail`, read `tail`'s exit as `0`, and reported *"pre-flight is clean"*; an agent asked for a **conclusion** produces that same sentence honestly. So a missing block, or one present without its `(exit N)`, is a check that **could not run** — exit 1 — and never a clean one, for the same reason a timeout is not consent.
+
+  The channel is deliberately **not** the debug store, which is `off` by default and would write nothing on the common path. No transcript event marks the spawn: `summoning` is for a **stage**, which produces a validated artifact the pipeline consumes, and this produces bookkeeping — announcing it would be the plumbing narration the change removes. The event vocabulary is unchanged.
+
+  **And the rule keeps a limit, pinned rather than left to judgement.** Phase 2 records one decision per yield point — `priest-dispatch --record`, `priest-decide` — beside a gate a human is answering. Wrapping one short command in a spawn costs an agent block *plus* a file read to save one `bash` block, so the count goes **up**; and it would put priest's decision record behind a boundary at the moment the record is being made. The rule is about volume with no audience, not about never running a command.
+
+- **Phase 0b resolves its twelve-row table in one reading.** It said "resolve each against `priest-config` / `priest-policy` first", which is up to nine command blocks — and 0.47.0's *one command per question* rule made that worse, since batching them behind `echo` separators is now forbidden. `priest-config show` already answers the whole table in one reading, including the gate keys, which it reads back from `priest-policy` rather than keeping a second copy. The per-key `get` form stays what it is: for scripting one value, not for answering this phase.
+
+### Fixed
+
+- **Never pipe `priest-config show` into `grep`.** Its output is indented, so `show | grep '^send'` matches nothing and the pipeline exits `1`. A run did exactly this and read a working command as a broken one — the same class as the `tail` misreading above, at a site the existing warning did not cover.
+
+### Removed
+
+- **The foreground-spawn demand, added in 0.47.0, is withdrawn.** It was after the live elapsed counter a foreground tool call renders — a real signal at zero cost in lines. But the mechanism the same section mandates for a stage is a **subagent**, for the trust boundary, and the `Agent` tool has no foreground form: it always returns asynchronously. So every run that met the rule paid an off-vocabulary `note` saying it could not, one per stage — a rule that cost exactly the lines it was written to save.
+
+  Replaced with what the tool actually does, plus an instruction to spend no `note` on it, since a spawn returning asynchronously is the harness working as documented and is addressed to nobody. The withdrawal is pinned by `tests/quiet-commands.test.sh`, because it reads as an obvious re-add — *give the human a progress signal* — and the vocabulary still has no heartbeat event for the unchanged reason: a subagent reports nothing until it returns, so a working stage and a hung one are indistinguishable from here. Report nothing rather than report the health.
+
+
 ## [0.47.0] — 2026-09-07
 
 Two additions and one class of fix, all about a reading that was never taken. A detector cannot fire on a field a run wrote unreadably, so the run-state shape priest routes on is now bound to a schema and a read-only validator — measured on this clone's 27 archived run states, 16 accepted and 11 refused. And the Phase 0a pre-flight became one command answering one question, because 0.46.0's four correct `--quiet` flags governed four call sites while the question they answered had none: ~170 lines still reached the main thread before the first stage, ~150 of them priest reading its own version and rules.
