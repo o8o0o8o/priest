@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.46.0] — 2026-09-07
+
+One change, and it is the half of the transcript contract that was never written: the vocabulary of lines `priest` may **type** was closed, and the output of the commands it **runs** was left ungoverned — while the same contract forbade typing a count, so every event line cost a command call. Four commands gained a quiet form; the pre-flight step went from 41 lines to 4. Fixing it first required fixing `priest-contract-drift`, which documented `3 = drifted` and exited 0 on a drift.
+
 ### Fixed
 
 - **A drifted contract exited 0.** `bin/priest-contract-drift` documented `3 = drifted` and had no `exit 3` and no drift verdict: the file ended at the `if [ "$drift" -eq 0 ]` block, and a bash `if` whose condition is false with no `else` returns 0. So a real drift printed its `DRIFT` lines and then exited byte-identically to in-sync. Measured on the development clone with one needle removed: 1 DRIFT line, no verdict, exit 0. Every caller that branches on the exit code was wrong in the silent direction — including the Phase 0a pre-flight, whose contract *is* the exit status, so it read a drifted plugin as clean. Now prints `DRIFTED — N contract claim(s) …` and exits 3.
