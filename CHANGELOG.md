@@ -46,6 +46,8 @@ One dispatch of 27 children plus two feats, and the through-line is **a check th
 
 - **Every run-root consumer honours the legacy layout**, resolving through the resolver instead of a hardcoded path, and a re-record **keeps the human's chosen order** across a resume rather than recomputing the dependency-derived default they chose instead of.
 
+- **The settings ratchet declares `verbosity`.** The no-literal-reader set in `tests/settings-drift.test.sh` listed five keys and omitted the sixth, so the assertion failed against a tree where nothing was wrong — caught by `priest-release`'s own pre-tag suite run, which is what that gate is for.
+
 - **A command a skill names must exist and be spelled as the code takes it** (`tests/skill-commands.test.sh`) — a skill citing a flag the command never had is a deadlock at the moment it is followed.
 
 ### Known limits
