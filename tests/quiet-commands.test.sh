@@ -194,8 +194,7 @@ site() { # <label> <needle>
   if grep -qF -- "$2" "$SKILL"; then ok "skill call site: $1"
   else bad "skill call site: $1 — no '$2' in $(basename "$SKILL")"; fi
 }
-site "pre-flight pending"        "priest-pending --repo <clone> --quiet"
-site "pre-flight contract-drift" 'priest-contract-drift --loaded "<dir>" --quiet'
+site "pre-flight, one command"   'priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile>'
 site "dispatch --open"           'priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet'
 site "route-sources"             'bin/priest-route-sources "<task>" --quiet'
 site "context --profiles"        "bin/priest-context --profiles --quiet"
@@ -210,13 +209,75 @@ for phrase in \
   "No pre-flight conclusion" \
   "No exploratory re-reading of an artifact you have already validated" \
   "There is no agent type called" \
-  "How to wait for a stage"
+  "Do not background it"
 do
   case "$flat" in
     *"$phrase"*) ok "contract states: $phrase" ;;
     *)           bad "contract no longer states: $phrase" ;;
   esac
 done
+
+# --- 3a. THE PRE-FLIGHT IS ONE COMMAND AND ONE LINE --------------------------
+# The four-command block is what a run composed into `bash` blocks with `echo`
+# separators, and then went past entirely — ~170 lines before the first stage,
+# ~150 of them priest reading its own version and rules. A flag governs a call
+# site; the call sites were correct. What was missing was a call site for the
+# QUESTION. So this asserts the consolidated command exists, is bounded, and that
+# the skill no longer offers the four-command form to compose.
+pf_out="$("$BIN/priest-preflight" --repo "$CLONE" --loaded "$PLUGIN_SRC" 2>&1)"; pf_rc=$?
+bound1 "priest-preflight (nothing to report)" "$pf_out"
+case "$pf_out" in
+  preflight:*) ok "the preflight line is prefixed and readable" ;;
+  *)           bad "the preflight line is not recognisable: '$pf_out'" ;;
+esac
+[ "$pf_rc" -eq 0 ] && ok "preflight exits 0 when nothing needs the human" \
+                   || bad "preflight exits $pf_rc on a clean tree, want 0"
+
+# A drifted contract must reach the caller through preflight too, or the
+# consolidation would have swallowed the very defect the last change fixed.
+if [ -d "$BROKEN" ]; then
+  pfd="$(PRIEST_PLUGIN_ROOT="$BROKEN" "$BIN/priest-preflight" --repo "$CLONE" 2>&1)"; pfd_rc=$?
+  bound1 "priest-preflight (contract drifted)" "$pfd"
+  [ "$pfd_rc" -eq 3 ] && ok "preflight exits 3 when the contract has drifted" \
+                      || bad "preflight exits $pfd_rc on a drifted contract, want 3"
+  case "$pfd" in
+    *DRIFTED*) ok "the preflight line names the drift" ;;
+    *)         bad "the preflight line hides the drift: '$pfd'" ;;
+  esac
+fi
+
+# --verbatim KEEPS the reading rather than discarding it. A one-line command that
+# threw the full output away would be hiding, which is the thing this change was
+# explicitly told not to do.
+VB="$TMP/preflight-verbatim.txt"
+"$BIN/priest-preflight" --repo "$CLONE" --loaded "$PLUGIN_SRC" --verbatim "$VB" >/dev/null 2>&1
+if [ -s "$VB" ] && grep -q '=== drift (exit' "$VB" && grep -q '=== pending (exit' "$VB"; then
+  ok "--verbatim keeps every check's reading and exit code ($(lines "$(cat "$VB")") lines, off-screen)"
+else
+  bad "--verbatim did not capture the full reading"
+fi
+
+# The class-level rules — the ones the per-site flags could not carry.
+for phrase in \
+  "The commands you run are a closed set too" \
+  "never diagnose your own installation" \
+  "nothing gets batched behind an" \
+  "Spawn it in the FOREGROUND" \
+  "Report the clock,"
+do
+  case "$flat" in
+    *"$phrase"*) ok "contract states: $phrase" ;;
+    *)           bad "contract no longer states: $phrase" ;;
+  esac
+done
+
+# The four-command form must be GONE, not merely supplemented: leaving it in the
+# file leaves it available to compose, which is the whole defect.
+if grep -qF 'priest-pending --repo <clone> --quiet' "$SKILL"; then
+  bad "the four-command pre-flight block is still in the skill to compose"
+else
+  ok "the four-command pre-flight block is gone, not just supplemented"
+fi
 
 # --- 3b. THE ONE COMMAND DELIBERATELY OUTSIDE THE BOUND ----------------------
 # `priest-pending --quiet` is in the flag set and NOT under the one-line bound:

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`bin/priest-preflight`** — the four Phase 0a checks as one command and one line, replacing the four-command block. Prints `preflight: nothing blocked · priest current · contract in sync`; exit 3 when something needs the human (a blocked run, or a drifted contract), exit 1 when a check could not run — which is deliberately *not* the same as a check that found nothing. `--verbatim <file>` captures every check's full output and exit code for the debug store, so the reading is filed rather than discarded.
+
+  **Why a command and not another flag.** 0.46.0 gave the four checks four correct `--quiet` flags, and it was not enough. Handed four commands, a run composes them: one `bash` block with `echo '--- version'` separators, then a fifth command of its own to work out what the four meant. Measured on one dispatched run with every quiet flag in place and the skill instructing them — **~170 lines** reached the main thread before the first stage, and ~150 of those were priest reading its **own** version and rules: `ls` over the install directory, `sed -n '1,60p' CHANGELOG.md`, `grep` over its own SKILL.md, and a second bare `priest-contract-drift` invented beside the quiet one the protocol names. A flag governs a call site, and the call sites were fine. What was missing was a call site for the *question*.
+
+### Fixed
+
+- **The set of commands `priest` may run is now closed, not just the set of lines it may type.** 0.46.0 closed the typed vocabulary and bounded the named call sites; a command the protocol never mentions has no flag to pass, so no amount of `--quiet` reached it. The transcript contract now states the class: during a dispatch, priest runs the commands the protocol names and nothing else, it never diagnoses its own installation (no `ls` of the install directory, no reading its own CHANGELOG or SKILL.md, no second invocation of a check pre-flight already ran), and nothing is batched behind an `echo` separator — a separator typed to make three readings legible is the tell that they should not all have been on screen.
+
+- **A stage is spawned in the foreground, so the human gets a progress signal.** A backgrounded stage renders `Backgrounded agent (↓ to manage)` and then nothing, which is how a five-minute `lurker` came to look identical to a hung one. A foreground call renders its own live elapsed counter — `Running… (1m 12s · timeout 10m)` — inside one collapsed block, at **zero** transcript lines. This reverses the background `until [ -f … ]` poll added in 0.46.0, which produced a silent wait *and* an extra command block.
+
+  This is the honest form of a progress signal and the reason the vocabulary still has no heartbeat event: elapsed time is *observed*, so priest claims only that N minutes have passed, never that the stage is healthy. A subagent reports nothing until it returns, so a working stage and a hung one remain indistinguishable from here — report the clock, never the health.
+
 ## [0.46.0] — 2026-09-07
 
 One change, and it is the half of the transcript contract that was never written: the vocabulary of lines `priest` may **type** was closed, and the output of the commands it **runs** was left ungoverned — while the same contract forbade typing a count, so every event line cost a command call. Four commands gained a quiet form; the pre-flight step went from 41 lines to 4. Fixing it first required fixing `priest-contract-drift`, which documented `3 = drifted` and exited 0 on a drift.

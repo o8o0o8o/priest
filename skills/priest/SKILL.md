@@ -216,6 +216,30 @@ This is **not** a licence to suppress a command a human asked for. `--quiet` is
 for the calls *you* make to keep your own records; a reading the user requested is
 theirs and prints in full.
 
+**The commands you run are a closed set too, and this is the rule the flags could
+not carry.** Everything above governs the *named* call sites. It left the gap that
+actually filled the screen: a command the protocol never mentions has no flag to
+pass, so no amount of `--quiet` reaches it. During a dispatch you run the commands
+**this file names**, and nothing else.
+
+**In particular, never diagnose your own installation.** Not `ls` over the priest
+install directory, not `sed`/`cat` over its `CHANGELOG.md`, not `grep` over this
+skill's own source, not a directory listing of the plugin cache, not a second bare
+invocation of a check the pre-flight already ran. Measured on one dispatch: ~170
+lines before the first stage, and **~150 of them were priest looking up its own
+version and rules**. None of it was addressed to anyone, and none of it changed
+what the run did.
+
+The question that motivates it — *am I current, is the contract in sync* — is
+`priest-preflight`'s job, and it answers in one line. If the answer is genuinely
+needed and pre-flight did not give it, the honest move is to say so in a `note`
+and carry on, not to go reading your own files in front of the user.
+
+**And nothing gets batched behind an `echo` separator.** One `bash` block running
+three commands with `echo '--- routing'` between them is three readings on the
+screen and a separator you typed to make them legible — which is the tell that
+they should not all have been there. One command per question.
+
 **Three things you do not write, called out because a run wrote all three.**
 Measured on one dispatch: four compliant event lines, against sixteen command
 blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
@@ -290,35 +314,51 @@ priest-config get verbosity               # quiet (default) | normal | verbose
 It is not a check and it gates nothing — it never fails and has no exit-3 path.
 Carry the value; the contract it selects is *The transcript contract* above.
 
-Then four checks, once, before starting:
+Then the pre-flight, once, before starting — **one command**:
 
 ```bash
-priest-pending --repo <clone> --quiet             # is anything already blocked on the user?
-priest-check-version                              # is a newer priest release out?
-priest-update --auto --repo <clone>               # …and what the user standing-answered about it
-priest-contract-drift --loaded "<dir>" --quiet    # is the workflow's contract still accurate?
+priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile>
 ```
 
-**`--quiet` is not optional here, and it is why this block is four lines instead
-of forty.** At `quiet` these four are read for their **exit status** — see the
-`dispatch` event below, which is where their result actually reaches the human —
-and the full reading is for a person who ran the command themselves. Measured on
-the development clone: `priest-contract-drift` alone printed **27 lines** into the
-main thread at this step, `priest-context --profiles` eight, and each of the four
-adds its own; the quiet forms print **one line or nothing**, and a clean
-`--contract-drift` prints nothing at all. `priest-check-version` and
-`priest-update --auto` are already silent when there is nothing to say, which is
-the convention the other two were brought up to.
+It runs all four checks — is anything already blocked on the user, is a newer
+priest release out, what the user standing-answered about it, is the workflow's
+contract still accurate — and prints **one line**:
 
-**Never pipe these four into `head`, `tail` or anything else.** A pipeline's exit
-status is the *last* command's, so `priest-contract-drift … | tail -5` reports
-`tail`'s success and discards the one thing this step reads. That is not a
-hypothetical: a run did exactly this, saw DRIFT lines scroll past an exit it read
-as `0`, and reported *"pre-flight is clean"* into the transcript. Run them bare
-and branch on `$?`.
+```
+preflight: nothing blocked · priest current · contract in sync
+```
 
-*Debug store:* once the dispatch is open (Phase 0a), write the four checks'
-output verbatim with `priest-dispatch --debug-write <id> --repo <clone> --name preflight`.
+Exit **0** means nothing here needs the human. Exit **3** means something does —
+a blocked run, or a drifted contract — and the line says which. Exit **1** means
+a check could not run, which is *not* the same as a check that found nothing.
+
+**One command rather than four, and the reason is measured rather than stylistic.**
+The four checks used to be listed as four commands, each with its own `--quiet`
+flag, and every flag was correct. It did not help: handed four commands, a run
+composes them — one `bash` block with `echo '--- version'` separators, then a
+fifth command of its own to work out what the four meant. On one dispatched run,
+with every quiet flag in place and this file instructing them, roughly **170
+lines** reached the main thread before the first stage: `ls` over the install
+directory, `sed -n '1,60p' CHANGELOG.md`, `grep` over this skill's own source,
+and a *second* bare `priest-contract-drift` invented beside the quiet one named
+here. A flag governs a call site, and the call sites were fine. What was missing
+was a call site for the **question**, so the only way to ask it was to build one.
+
+**`--verbatim` keeps the full reading, it does not discard it.** Every check's
+complete output and exit code go to that file, which is what the debug store
+takes below. Nothing is hidden — it is written where an investigation looks
+instead of scrolled past where a gate is.
+
+**Never pipe it into `head`, `tail` or anything else.** A pipeline's exit status
+is the *last* command's, so `priest-preflight … | tail -5` reports `tail`'s
+success and discards the one thing this step reads. That is not a hypothetical: a
+run did exactly this to the old drift check, saw DRIFT lines scroll past an exit
+it read as `0`, and reported *"pre-flight is clean"* into the transcript. Run it
+bare and branch on `$?`.
+
+*Debug store:* once the dispatch is open (Phase 0a), hand the `--verbatim` file
+to `priest-dispatch --debug-write <id> --repo <clone> --name preflight`. The
+reading was already captured — this only files it.
 
 **A pin-only drift is not a question for the user.** `exit 3` with every
 field-level check reading `ok` means the plugin released and the pin has not
@@ -834,19 +874,37 @@ into the main thread, then retried correctly — two blocks where the contract
 budgets none, and both of them noise about priest's own plumbing rather than
 about the task. The same holds for `ripper` and `gleaner`.
 
-**How to wait for a stage, since the answer is not `sleep`.** A bare `sleep` is
-refused by the harness (*"Blocked: sleep 120 … To wait for a condition, use an
-until-loop"*), and that refusal is itself a line in the transcript. Do not
-discover this per run. Wait by polling for the artifact the stage was told to
-write, in the background, with the path `priest-dispatch --path` already gave you:
+**Spawn it in the FOREGROUND, and wait there. Do not background it.** This is
+where the human's only progress signal comes from, and it is free: a foreground
+tool call renders its own live elapsed counter —
 
-```bash
-until [ -f "<artifact path>" ]; do sleep 10; done
+```
+  ⎿  Running… (1m 12s · timeout 10m)
 ```
 
-Then read the outcome from the artifact. **You write nothing while it runs** — the
-`summoning` line already said so, and *No waiting line* in the transcript
-contract is the rule this obeys.
+— inside one collapsed block, costing **zero** transcript lines. A backgrounded
+stage renders `Backgrounded agent (↓ to manage)` and then nothing at all, which
+is how a five-minute `lurker` came to look identical to a hung one. Give the
+spawn a generous timeout rather than backgrounding it to escape a short one.
+
+**This is the honest version of a progress signal, and the distinction is the
+whole reason the vocabulary has no heartbeat event.** Elapsed time is *observed* —
+priest is not claiming the stage is healthy, only that N minutes have passed,
+which is true and checkable. A `still working…` line would be a claim about
+liveness that priest cannot make: a subagent reports nothing until it returns, so
+a working stage and a hung one are indistinguishable from here. Report the clock,
+never the health.
+
+So **you still write nothing while it runs** — the `summoning` line already
+promised that, *No waiting line* is the rule, and the counter is the harness's
+line rather than yours. If a stage has plainly overrun, the answer is the user
+asking and you saying you cannot tell, which is *Be honest about what that does
+not buy* above.
+
+A bare `sleep` is separately refused by the harness (*"Blocked: sleep 120 … use
+an until-loop"*), and that refusal is itself a line in the transcript. Do not
+discover this per run: there is nothing to sleep on, because you are waiting in
+the foreground call.
 
 **Why this is safe for a stage, stated as the property rather than the
 convenience.** [`docs/PIPELINE.md`](../../docs/PIPELINE.md) defines a stage as a

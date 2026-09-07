@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# priest-preflight — the four Phase 0a checks, as one command and one line.
+#
+# WHY THIS EXISTS, and it is not tidiness. Phase 0a asks four questions, and the
+# skill listed four commands to ask them with. A model handed four commands
+# composes them: it writes one `bash` block with `echo '--- version'` separators
+# between them, or it runs a fifth command of its own to work out what the four
+# meant. Measured on one dispatched run — with every quiet flag already in place
+# and the skill instructing them — roughly 170 lines reached the main thread
+# before the first stage, from `ls` over the install directory, `sed -n '1,60p'
+# CHANGELOG.md`, `grep` over the skill's own source, and a SECOND bare
+# `priest-contract-drift` invented as an ad-hoc diagnostic beside the quiet one
+# the protocol names.
+#
+# Quiet flags could not have stopped any of that. A flag governs a call site; the
+# call sites were fine. What was missing was a call site for the QUESTION, so the
+# only way to ask it was to assemble one. This is that call site: one command, one
+# line, nothing left to compose.
+#
+# WHAT IT DOES NOT COLLAPSE. A run already blocked on this user is FLOOR content
+# (skills/priest/SKILL.md, the transcript contract) — the whole reason the check
+# is first. So `priest-pending`'s reading passes through in full when it has
+# something to report, and the summary line then says how many. Everything else
+# folds, because everything else is priest's own bookkeeping.
+#
+# Usage:
+#   priest-preflight --repo <clone> [--loaded <plugin-root>] [--verbatim <file>]
+#
+#   --repo      the clone the dispatch is for; defaults to $PWD
+#   --loaded    the plugin root Claude Code actually loaded, passed straight to
+#               priest-contract-drift; also $PRIEST_LOADED_PLUGIN_ROOT
+#   --verbatim  write every check's full output and exit code here, for the debug
+#               store. The one line stays on stdout either way — this is the file
+#               `priest-dispatch --debug-write --name preflight` takes, so the
+#               reading is KEPT rather than discarded. Nothing is hidden: it is
+#               written where an investigation looks, instead of scrolled past
+#               where a gate is.
+#
+# Exit: 0 = nothing here needs the human.
+#       3 = something does — a blocked run, or a drifted contract. The line says
+#           which. Deliberately the same code priest-contract-drift uses, so a
+#           caller that already branches on 3 keeps working.
+#       1 = a check could not run at all. NOT the same as "the check found
+#           nothing": priest-pending's own header makes that distinction and this
+#           preserves it, because a read that did not happen must never reach the
+#           human as a clean answer.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+REPO=""; LOADED="${PRIEST_LOADED_PLUGIN_ROOT:-}"; VERBATIM=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    # shift ONTO the value then require it, per bin/priest-dispatch: `shift 2`
+    # with the value missing shifts nothing, the case re-matches, and the loop
+    # spins on a terminal nobody can interrupt.
+    --repo)     shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"; REPO="$1" ;;
+    --loaded)   shift; [ -n "${1:-}" ] || priest_die "--loaded needs a path"; LOADED="$1" ;;
+    --verbatim) shift; [ -n "${1:-}" ] || priest_die "--verbatim needs a file"; VERBATIM="$1" ;;
+    -h|--help)  sed -n '2,/^#       human as a clean answer/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)          priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+[ -n "$REPO" ] || REPO="$PWD"
+[ -d "$REPO" ] || priest_die "not a directory: $REPO"
+
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+
+# Each check's output and status captured, never streamed. Streaming is what put
+# 41 lines on the screen; capturing lets one reader decide what a human sees and
+# the rest go to --verbatim.
+run_check() { # <slug> <command...>
+  local slug="$1"; shift
+  "$@" > "$TMP/$slug.out" 2> "$TMP/$slug.err"
+  printf '%s' "$?" > "$TMP/$slug.rc"
+}
+rc_of()  { cat "$TMP/$1.rc" 2>/dev/null || printf '1'; }
+out_of() { cat "$TMP/$1.out" 2>/dev/null; }
+
+run_check pending   "$HERE/priest-pending" --repo "$REPO" --quiet
+run_check version   "$HERE/priest-check-version"
+run_check update    "$HERE/priest-update" --auto --repo "$REPO"
+if [ -n "$LOADED" ]; then
+  run_check drift "$HERE/priest-contract-drift" --loaded "$LOADED" --quiet
+else
+  run_check drift "$HERE/priest-contract-drift" --quiet
+fi
+
+# --- the verbatim reading, for the debug store -------------------------------
+# Written BEFORE anything is decided, so a preflight that goes on to die still
+# leaves the reading behind. A debug store that only gets written on the happy
+# path is a store that is empty exactly when it is wanted.
+if [ -n "$VERBATIM" ]; then
+  {
+    printf 'priest-preflight — repo %s\n' "$REPO"
+    printf 'loaded plugin root: %s\n\n' "${LOADED:-(not passed — the loaded version was not verified)}"
+    for slug in pending version update drift; do
+      printf '=== %s (exit %s) ===\n' "$slug" "$(rc_of "$slug")"
+      cat "$TMP/$slug.out" 2>/dev/null
+      # stderr kept and labelled rather than merged: a check that failed says so
+      # there, and merging the two streams loses which was which.
+      if [ -s "$TMP/$slug.err" ]; then
+        printf '--- stderr ---\n'; cat "$TMP/$slug.err"
+      fi
+      printf '\n'
+    done
+  # A failed debug write is NON-FATAL and says so out loud — the `note` event in
+  # the transcript contract exists for exactly this: a run that changed course
+  # because its DEBUGGING broke would be a worse run to investigate than one with
+  # a gap in its store. Never priest_die here.
+  } > "$VERBATIM" 2>/dev/null \
+    || printf 'note: cannot write the verbatim reading to %s\n' "$VERBATIM" >&2
+fi
+
+# --- the floor: a blocked run passes through in full -------------------------
+# Before the summary line, because it is addressed to the human and the summary
+# is about the run. A blocked run is why this check is first.
+pending_rc="$(rc_of pending)"
+if [ "$pending_rc" != "0" ]; then
+  cat "$TMP/pending.err" >&2
+  priest_die "cannot tell whether anything is blocked on you — the poller could not enumerate runs"
+fi
+blocked=0
+if [ -s "$TMP/pending.out" ]; then
+  blocked=1
+  cat "$TMP/pending.out"
+fi
+
+# --- the one line ------------------------------------------------------------
+# Each clause is READ from a check, never composed: §2i, a count you narrate is a
+# different measurement from a count you read.
+parts=()
+
+if [ "$blocked" -eq 1 ]; then
+  # The count comes off priest-pending's own first line, which states it.
+  parts+=("$(head -n 1 "$TMP/pending.out" | sed 's/ *blocked on you:.*/ blocked/')")
+else
+  parts+=("nothing blocked")
+fi
+
+# priest-check-version and priest-update are silent when there is nothing to say,
+# so their line is their output when they have one and a fixed word when they do
+# not. `tr` folds a multi-line notice to one line rather than dropping it.
+version_note="$(out_of version | tr '\n' ' ' | sed 's/  */ /g; s/ *$//')"
+[ -n "$version_note" ] || version_note="$(out_of update | tr '\n' ' ' | sed 's/  */ /g; s/ *$//')"
+if [ -n "$version_note" ]; then parts+=("$version_note"); else parts+=("priest current"); fi
+
+drift_rc="$(rc_of drift)"
+drift_note="$(out_of drift | tr '\n' ' ' | sed 's/  */ /g; s/ *$//')"
+case "$drift_rc" in
+  0) [ -n "$drift_note" ] && parts+=("$drift_note") || parts+=("contract in sync") ;;
+  3) parts+=("${drift_note:-contract DRIFTED}") ;;
+  *) parts+=("contract check could not run") ;;
+esac
+
+# One line, joined. Built with a loop rather than IFS games so a clause
+# containing a separator cannot silently split the line in two.
+line="preflight:"
+for p in "${parts[@]}"; do line="$line $p ·"; done
+printf '%s\n' "${line% ·}"
+
+# 3 when something needs the human, and it is the SAME code priest-contract-drift
+# uses so a caller already branching on 3 keeps working. A blocked run counts:
+# priest-pending itself exits 0 for having work — correctly, it is a report — but
+# this command is the gate-shaped caller that report exists to feed.
+if [ "$blocked" -eq 1 ] || [ "$drift_rc" = "3" ]; then exit 3; fi
+[ "$drift_rc" = "0" ] || exit 1
+exit 0
