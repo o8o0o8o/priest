@@ -6,7 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.47.0] — 2026-09-07
+
+Two additions and one class of fix, all about a reading that was never taken. A detector cannot fire on a field a run wrote unreadably, so the run-state shape priest routes on is now bound to a schema and a read-only validator — measured on this clone's 27 archived run states, 16 accepted and 11 refused. And the Phase 0a pre-flight became one command answering one question, because 0.46.0's four correct `--quiet` flags governed four call sites while the question they answered had none: ~170 lines still reached the main thread before the first stage, ~150 of them priest reading its own version and rules.
+
 ### Added
+
+- **`bin/priest-run-state --validate`** — does a run's `STATE.json` still carry the shape priest reads? Checks presence **and** the declared type of every required field, both read out of the new `lib/schema/run-state.schema.json` rather than restated. The type half is the load-bearing one: `has("reopened")` is true for an explicit `null`, and `classify.jq` then reads that null as a real `0`, so a presence-only check accepted the one shape whose whole problem is that it cannot be read. Read-only — it never edits the state it is handed.
+
+  **Why it exists, from `docs/RUN-REVIEW.md` finding 2.** Runs began writing `gates.code_review.rounds[]` rows keyed `round` instead of `n`, and `gates.gate_b.passes[]` rows with no `reopened`, `scope` or `self_inflicted`. Nothing failed. `lib/classify.jq` reads an absent `reopened` as UNEVALUABLE — correctly, since a missing count must never fake a convergence — so two runs looped to `acked_through` 8 and 10 with the convergence clause unable to evaluate a single round. The detector was not wrong; it had nothing to read.
+
+  A **shape** schema, not a total description of `STATE.json`: it declares five of ~26 top-level keys and is the first schema here to set `additionalProperties: true` deliberately, because `false` would refuse every real run for carrying the 21 keys it does not describe. The required lists are a proper subset of `CONTRACT.md`'s declared field sets, derived rather than chosen — the contract gives `rounds[]` nine fields and `passes[]` ten, the reference run writes five and seven, and that run has to validate. `passes[].scope` and `history[].phase` declare their vocabularies without closing them: real runs write values the contract does not list, and a validator settling that by refusing would have settled it silently.
+
+  Held by `tests/run-state.test.sh` — synthetic fixtures **plus** the real run corpus in this clone, because every existing shape test is a reader fed its own fixture: 27 run states, 16 accepted, 11 refused, 0 could-not-check, with both vacuity guards holding so a validator that accepted everything would fail it. `tests/schema-binding.test.sh` binds it as it already binds context-bundle, final-review and report — patch the schema and the refusal must move, for both the required lists and the declared types, in both directions.
 
 - **`bin/priest-preflight`** — the four Phase 0a checks as one command and one line, replacing the four-command block. Prints `preflight: nothing blocked · priest current · contract in sync`; exit 3 when something needs the human (a blocked run, or a drifted contract), exit 1 when a check could not run — which is deliberately *not* the same as a check that found nothing. `--verbatim <file>` captures every check's full output and exit code for the debug store, so the reading is filed rather than discarded.
 
