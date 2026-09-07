@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.46.0] — 2026-09-07
+
+One change, and it is the half of the transcript contract that was never written: the vocabulary of lines `priest` may **type** was closed, and the output of the commands it **runs** was left ungoverned — while the same contract forbade typing a count, so every event line cost a command call. Four commands gained a quiet form; the pre-flight step went from 41 lines to 4. Fixing it first required fixing `priest-contract-drift`, which documented `3 = drifted` and exited 0 on a drift.
+
+### Fixed
+
+- **A drifted contract exited 0.** `bin/priest-contract-drift` documented `3 = drifted` and had no `exit 3` and no drift verdict: the file ended at the `if [ "$drift" -eq 0 ]` block, and a bash `if` whose condition is false with no `else` returns 0. So a real drift printed its `DRIFT` lines and then exited byte-identically to in-sync. Measured on the development clone with one needle removed: 1 DRIFT line, no verdict, exit 0. Every caller that branches on the exit code was wrong in the silent direction — including the Phase 0a pre-flight, whose contract *is* the exit status, so it read a drifted plugin as clean. Now prints `DRIFTED — N contract claim(s) …` and exits 3.
+
+- **The main thread was mostly command output, at every verbosity level.** The transcript contract closed the vocabulary of lines `priest` may *type* and left the output of the commands it *runs* ungoverned — while separately requiring that any count or outcome be forwarded from a command rather than typed. The two rules together guaranteed the noise: every event line costs a command call, and a command whose reading is 27 lines puts 27 lines where the event wanted one. Measured on one dispatch: four compliant event lines against sixteen command blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
+
+  Four commands gained a quiet form printing **one line or nothing**, with the verbose reading byte-identical for a human who runs them directly: `priest-contract-drift --quiet` (27 → 1, and silent on an unqualified pass), `priest-route-sources --quiet` (4 → 1), `priest-context --profiles --quiet` (8 → 1 when empty, and N profiles folded into one counted line naming them, and naming which are unreadable rather than only how many), and `priest-dispatch --open/--record --quiet` (drops the two human notes, keeps the id on stdout). `priest-pending --quiet` already existed and the skill was not passing it — it is in the set for its flag and **not** for the one-line bound: it prints the full reading when something is blocked, which is the user's own runs and floor content rather than priest's bookkeeping. Pre-flight output: **41 lines → 4**, or 3 when the contract is clean.
+
+  Silence stays reserved for the unqualified pass. R3's two qualified in-sync verdicts keep their line at `--quiet`, because an unverified loaded root must not read as a clean bill of health and silence is the strongest clean bill there is.
+
+- **Three transcript rules a run broke, now stated where they are broken.** No waiting line (the `summoning` event already promises it is the last line until the outcome, and the vocabulary omits a heartbeat deliberately); no pre-flight conclusion in prose (its result reaches the human through the `dispatch` event, and a prose summary of an exit code is a count you typed); and no exploratory re-reading of an already-validated artifact — which is how one transcript came to show `BUNDLE REJECTED` a few lines above `ok bundle is valid`, making the noisiest block in that run also the misleading one.
+
+- **Two self-inflicted error blocks.** A stage is a skill, not an agent type: spawning agent type `lurker` produced `Error: Agent type 'lurker' not found` into the main thread followed by a corrected retry. And a bare `sleep` is refused by the harness, so the skill now names the until-loop poll over the artifact path instead of leaving each run to discover the refusal. Neither is budgeted by the contract, and both are noise about `priest`'s own plumbing rather than about the task.
+
+- **The four pre-flight checks are never piped.** A pipeline's exit status is the last command's, so `priest-contract-drift … | tail -5` reports `tail`'s success and discards the one thing the step reads. A run did exactly this and reported *"pre-flight is clean"* over scrolled-past DRIFT lines.
+
+### Added
+
+- **`tests/quiet-commands.test.sh`** — 40 assertions binding both halves, because either alone rots: a command that keeps its quiet form while the skill stops passing the flag is a fix nobody uses, and a call site that keeps the flag while the command's quiet form grows back to a paragraph is a flag that means nothing. Bounds each quiet form at one line, pins the five skill call sites by the exact invocation, and holds the drift exit code by **forcing a real drift** rather than trusting the in-sync path — in-sync was never the broken direction. Also asserts quiet is implemented by choosing what to print and never by a redirect to `/dev/null`, which would throw the reading away rather than choose a shorter one.
+
 ## [0.45.0] — 2026-09-07
 
 One dispatch of 27 children plus two feats, and the through-line is **a check that could not tell a skip from a pass**. `feat(tests)` wired the plugin's own 34 test files into the suite; `fix(tests)` then found that the runner had only two outcomes, so a skipped file silently became a passed one. Most of the rest is the same shape found elsewhere: a rate published without its interval, a consent prompt logged as a gate decision, an `--outcome` override that could loosen a route, a policy value validated where it was set but not where it was read. Eight new test files, and the honest limits are in the last section.

@@ -65,11 +65,16 @@ SCHEMA="$HERE/../lib/schema/context-bundle.schema.json"
 
 usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
-MODE=""; BUNDLE=""; WANT_PROFILE=""; REPO=""
+MODE=""; BUNDLE=""; WANT_PROFILE=""; REPO=""; QUIET=0
 usage_die() { printf 'priest-context: %s\n' "$1" >&2; usage 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --profiles)        MODE=profiles ;;
+    # --quiet applies to --profiles only: one line per profile, or one line saying
+    # there are none. The eight-line teaching block that follows "No profiles
+    # configured" is for a human who ran this to find out how to make one; at the
+    # Phase 0c step the answer needed is just whether the profile is there.
+    --quiet)           QUIET=1 ;;
     --sources)         MODE=sources ;;
     # `shift 2` where a flag's value is missing shifts NOTHING — bash refuses to
     # shift past the end rather than erroring — so `$1` stays the flag, the case
@@ -102,16 +107,49 @@ list_profiles() {
 
 if [ "$MODE" = profiles ]; then
   n=0
+  # NAMES AND UNREADABLES ARE COLLECTED regardless of --quiet, because the quiet
+  # form folds them into one line rather than dropping them. Collecting only at
+  # quiet, or printing only at verbose, would make one of the two forms report a
+  # count it had not gathered.
+  names=""; unreadable=0; broken_names=""
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     name="$(basename "$f" .json)"
+    names="${names:+$names, }$name"
     if ! jq -e . "$f" >/dev/null 2>&1; then
-      printf '  %-20s UNREADABLE (not valid JSON)\n' "$name"; n=$((n+1)); continue
+      unreadable=$((unreadable+1))
+      broken_names="${broken_names:+$broken_names, }$name"
+      [ "$QUIET" -eq 1 ] || printf '  %-20s UNREADABLE (not valid JSON)\n' "$name"
+      n=$((n+1)); continue
     fi
-    printf '  %-20s sources: %s\n' "$name" "$(jq -r '[.sources[]?.kind] | join(", ") // "none"' "$f")"
+    [ "$QUIET" -eq 1 ] || printf '  %-20s sources: %s\n' "$name" "$(jq -r '[.sources[]?.kind] | join(", ") // "none"' "$f")"
     n=$((n+1))
   done < <(list_profiles)
-  if [ "$n" -eq 0 ]; then
+  # ONE line for any number of profiles. The per-profile reading is a loop, so
+  # gating only the "no profiles" branch left the bound holding at n=0 and
+  # nowhere else — which is precisely where the test was looking.
+  #
+  # The unreadable count is carried into the line rather than summarised away: a
+  # profile that will not parse is why a later --require-profile exits 3, and a
+  # quiet line that said "3 profiles" over one broken file would have moved the
+  # surprise later without removing it.
+  # Branching on QUIET first, because it is one decision with three outcomes and
+  # the alternative spreads them over two `if`s a reader has to hold together.
+  if [ "$QUIET" -eq 1 ]; then
+    if [ "$n" -eq 0 ]; then
+      # Never silent, even though "no profiles" is the boring case: a stage about
+      # to be handed --profile <name> against an empty store fails for a reason
+      # this line names and silence would not.
+      printf 'no profiles configured (%s)\n' "$PROFILE_DIR"
+    elif [ "$unreadable" -gt 0 ]; then
+      # WHICH ones are unreadable is named, not just how many. "1 unreadable" over
+      # a list of four sends the reader to the verbose reading to find out which,
+      # and the names are already in hand here.
+      printf '%d profile(s): %s (unreadable: %s)\n' "$n" "$names" "$broken_names"
+    else
+      printf '%d profile(s): %s\n' "$n" "$names"
+    fi
+  elif [ "$n" -eq 0 ]; then
     printf 'No profiles configured.\n\n'
     printf 'A profile scopes one account/project so a bundle gathered for one\n'
     printf 'cannot be read into another. There is no default, on purpose.\n\n'
