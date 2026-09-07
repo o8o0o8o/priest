@@ -34,7 +34,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 # --- every schema is loadable and declares what it requires ----------------
-for s in context-bundle final-review report; do
+for s in context-bundle final-review report run-state; do
   f="$REPO/lib/schema/$s.schema.json"
   check "$s.schema.json is valid JSON" "$(jq -e . "$f" >/dev/null 2>&1 && echo yes)" "yes"
   n="$(jq -r '(.required // []) | length' "$f")"
@@ -112,6 +112,98 @@ case "$out" in
   *"missing required field: invented_by_the_test"*) ok "report reads its required list FROM the schema" ;;
   *) bad "report did not follow the schema's required list: $out" ;;
 esac
+
+# --- the run-state shape ---------------------------------------------------
+# Same binding as the two above, over a schema whose required lists are NESTED:
+# what a run gets wrong is not a missing top-level key but a missing field inside
+# a rounds[] or passes[] entry (docs/RUN-REVIEW.md finding 2). So the patch below
+# targets `rounds.items.required` rather than the top-level list — if the entry
+# check were a hardcoded list in bash, this would pass a state the schema calls
+# incomplete, which is exactly the drift this suite exists to catch.
+cat > "$TMP/state.json" <<'JSON'
+{
+  "phase": "done",
+  "estimate": { "duration_min": null, "tokens_output": null, "basis": null, "at": null },
+  "actuals": {
+    "duration_min": null, "tokens_total": null,
+    "tokens_breakdown": { "input": null, "output": null, "cache_read": null, "cache_creation": null },
+    "model": null, "at": null
+  },
+  "history": [ { "phase": "done", "at": "2026-09-04T18:14:43Z" } ],
+  "gates": {
+    "code_review": { "rounds": [ { "n": 1, "blockers": 0, "required": 0, "reopened": 0, "at": "2026-09-04T17:23:12Z" } ] },
+    "gate_b": { "passes": [ { "n": 1, "scope": "main", "blockers": 0, "required": 0, "reopened": 0, "self_inflicted": false, "at": "2026-09-04T17:42:58Z" } ] }
+  }
+}
+JSON
+out="$("$REPO/bin/priest-run-state" --validate "$TMP/state.json" 2>&1)"
+check "the reference run state validates" "$(printf '%s' "$out" | grep -c INVALID)" "0"
+
+for req in $(jq -r '.required[]' "$REPO/lib/schema/run-state.schema.json"); do
+  jq "del(.\"$req\")" "$TMP/state.json" > "$TMP/less.json"
+  out="$("$REPO/bin/priest-run-state" --validate "$TMP/less.json" 2>&1)"
+  case "$out" in
+    *"missing required field: $req"*) ok "run-state refuses a state missing $req" ;;
+    *) bad "run-state accepted a state missing $req" ;;
+  esac
+done
+
+# Each nested required list, dropped one field at a time from the ENTRY.
+# `history` is in this list because leaving it out left a hole: with only rounds and
+# passes covered, `history.items.required` could be emptied in the schema and nothing
+# would fail — check_entries returns silently on an empty required list, so the
+# binding would have been asserted for two of the three arrays and assumed for the
+# third.
+for path in 'gates.code_review.rounds' 'gates.gate_b.passes' 'history'; do
+  case "$path" in
+    gates.code_review.rounds) sp='.properties.gates.properties.code_review.properties.rounds.items.required[]' ;;
+    gates.gate_b.passes)      sp='.properties.gates.properties.gate_b.properties.passes.items.required[]' ;;
+    history)                  sp='.properties.history.items.required[]' ;;
+  esac
+  for req in $(jq -r "$sp" "$REPO/lib/schema/run-state.schema.json"); do
+    jq "del(.$path[0].\"$req\")" "$TMP/state.json" > "$TMP/less.json"
+    out="$("$REPO/bin/priest-run-state" --validate "$TMP/less.json" 2>&1)"
+    case "$out" in
+      *"$path[] entry 1 of 1 is missing"*"$req"*) ok "run-state refuses a $path[] entry missing $req" ;;
+      *) bad "run-state accepted a $path[] entry missing $req" ;;
+    esac
+  done
+done
+
+# The binding proper, at the level that matters here: add a required field to the
+# ENTRY schema and the refusal must appear with no edit to the command.
+jq '.properties.gates.properties.code_review.properties.rounds.items.required += ["invented_by_the_test"]' \
+  "$REPO/lib/schema/run-state.schema.json" > "$TMP/rs.schema.json"
+sed "s#SCHEMA=\"\$HERE/../lib/schema/run-state.schema.json\"#SCHEMA=\"$TMP/rs.schema.json\"#" \
+  "$REPO/bin/priest-run-state" > "$TMP/rs-patched"
+out="$(bash "$TMP/rs-patched" --validate "$TMP/state.json" 2>&1)"
+case "$out" in
+  *"invented_by_the_test"*) ok "run-state reads its required list FROM the schema" ;;
+  *) bad "run-state did not follow the schema's required list: $out" ;;
+esac
+
+# The TYPE half of the same binding, which the required half does not cover. run-state
+# is the only validator here that enforces a declared `type`, and without this the
+# type check would be pinned by fixtures that encode the CURRENT types — proving the
+# command and the schema agree today, not that one follows the other. Narrow a type in
+# the schema and the refusal must appear with no edit to the command.
+jq '.properties.gates.properties.code_review.properties.rounds.items.properties.blockers.type = "string"' \
+  "$REPO/lib/schema/run-state.schema.json" > "$TMP/rs-type.schema.json"
+sed "s#SCHEMA=\"\$HERE/../lib/schema/run-state.schema.json\"#SCHEMA=\"$TMP/rs-type.schema.json\"#" \
+  "$REPO/bin/priest-run-state" > "$TMP/rs-type-patched"
+out="$(bash "$TMP/rs-type-patched" --validate "$TMP/state.json" 2>&1)"
+case "$out" in
+  *"wrong type for"*blockers*) ok "run-state reads declared TYPES from the schema too" ;;
+  *) bad "run-state did not follow the schema's declared type: $out" ;;
+esac
+# …and the other direction, so this cannot pass by refusing everything: widening a
+# type to admit what the state carries must make the refusal go away.
+jq '.properties.gates.properties.code_review.properties.rounds.items.properties.blockers.type = ["number","string"]' \
+  "$REPO/lib/schema/run-state.schema.json" > "$TMP/rs-wide.schema.json"
+sed "s#SCHEMA=\"\$HERE/../lib/schema/run-state.schema.json\"#SCHEMA=\"$TMP/rs-wide.schema.json\"#" \
+  "$REPO/bin/priest-run-state" > "$TMP/rs-wide-patched"
+out="$(bash "$TMP/rs-wide-patched" --validate "$TMP/state.json" 2>&1)"
+check "…and a widened type stops refusing" "$(printf '%s' "$out" | grep -c INVALID)" "0"
 
 # --- final-review: no --validate, so bind the WRITER to the schema ---------
 # --dry-run prints the row it would append and writes nothing, which is the only

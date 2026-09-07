@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+# priest-run-state — does a run's STATE.json still carry the shape priest reads?
+#
+# READ-ONLY. Reports; changes nothing, writes nothing, touches no run. A command a
+# human types, registered nowhere. It never edits a run's state — that is forbidden
+# outright (CLAUDE.md, "Never edit a run's source files or STATE.json from outside
+# the run"), and a validator is the one tool most tempted to "just fix" what it
+# finds.
+#
+#   --validate <state.json>   check one run's state against
+#                             lib/schema/run-state.schema.json
+#
+# ONE FLAG, and no --repo. Every other command here takes one, so its absence is
+# the deliberate part: this command reads the file it is handed and resolves
+# nothing from a repo — not the state's location, not the schema's, not the error
+# store's (priest_trap_errors resolves that from the script's own path). A --repo
+# that changed nothing would be an interface promising a scoping this command does
+# not do.
+#
+# WHY THIS EXISTS. docs/RUN-REVIEW.md finding 2: runs began writing
+# gates.code_review.rounds[] rows keyed `round` instead of `n`, and
+# gates.gate_b.passes[] rows with no `reopened`, `scope` or `self_inflicted`. None
+# of that fails anything. lib/classify.jq reads an absent `reopened` as UNEVALUABLE
+# — correctly, since a missing count must never fake a convergence — so two runs
+# looped to acked_through 8 and 10 with DESIGN clause 5 unable to evaluate a single
+# round. The detector was not wrong; it had nothing to read. This command turns that
+# silence into a refusal.
+#
+# WHAT IT ENFORCES, stated because bin/priest-context's header had to learn to say
+# it: the file parses; every field the schema's `required` lists names is present
+# AND carries the `type` the schema declares for it — at the top level, and inside
+# each rounds[] / passes[] / history[] entry; and the one closed vocabulary the
+# contract actually closes, an AC verdict's pass|fail|inconclusive.
+#
+# The type half is not decoration. `has("reopened")` is true for an explicit
+# `{"reopened": null}`, and lib/classify.jq then reads that null as a real 0 — so
+# presence alone accepted the shape whose whole point is that it cannot be read.
+#
+# It still does NOT execute the schema: patterns, `enum`, `minimum`, and every
+# constraint other than `required` and `type` are unchecked, and so are the declared
+# types of properties that are not required. No JSON-Schema validator is reachable
+# here, and adding a node toolchain to a bash dispatcher's critical path costs more
+# than it buys.
+#
+# THE REQUIRED LISTS AND THE TYPES ARE READ OUT OF THE SCHEMA, never restated below.
+# That is the whole binding: add a required field or change a declared type in the
+# schema, and this command's refusals move with no edit here.
+# tests/schema-binding.test.sh holds both halves from the other side, by patching the
+# schema and requiring the refusal to follow.
+#
+# WHAT IT DOES NOT REFUSE, and why each is deliberate rather than an oversight:
+#
+#   - An UNDECLARED KEY, at any level. Every other schema in lib/schema/ sets
+#     `additionalProperties: false`; this one sets true. STATE.json has ~26
+#     top-level keys and the schema describes five, so refusing the rest would
+#     refuse every real run. priest_schema_unknown_keys is still called — it is
+#     inert unless a schema opts in, so the call costs nothing and starts working
+#     the day someone decides the shape should be total.
+#   - The `scope` VOCABULARY. CONTRACT.md:284 gives main | regate:*; the reference
+#     run writes full, re-attack, re-gate. `scope` must be PRESENT — a pass with no
+#     scope cannot be counted against the right budget — but which vocabulary is
+#     normative is an open question, and a validator that answered it by refusing
+#     would have answered it silently.
+#   - The `history[].phase` LADDER, for the same reason: five phases real runs write
+#     are absent from CONTRACT.md:251-256.
+#
+# Exit 0 = the shape holds, 2 = it does not, 1 = could not check.
+
+set -uo pipefail
+
+# Symlink-safe self-resolution — see the note in bin/priest-shadow. A naive
+# `dirname "${BASH_SOURCE[0]}"` looks beside the SYMLINK, so an installed copy
+# sources ~/.local/lib/priest-lib.sh, which does not exist — and because these
+# scripts run under `set -uo pipefail` with no `-e`, the failed source does not
+# stop them: they carry on with none of the library loaded. This must be inline:
+# it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+SCHEMA="$HERE/../lib/schema/run-state.schema.json"
+
+# The range ends at the header's last line. A `--help` that truncates its own
+# contract, or spills past it into the code, is the second time this has needed
+# adjusting after the header grew — so tests/run-state.test.sh asserts it rather
+# than trusting the number.
+usage() { sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+MODE=""; STATE=""
+usage_die() { printf 'priest-run-state: %s\n' "$1" >&2; usage 1; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    # `shift 2` where a flag's value is missing shifts NOTHING, so `$1` stays the
+    # flag, the case re-matches, and the loop spins forever. Shift ONTO the value
+    # then require it — bin/priest-context's pattern, and its reason.
+    --validate) MODE=validate; shift; [ -n "${1:-}" ] || usage_die "--validate needs a state path"; STATE="$1" ;;
+    -h|--help)  usage 0 ;;
+    *) printf 'priest-run-state: unknown argument %s\n' "$1" >&2; exit 1 ;;
+  esac
+  shift
+done
+[ -n "$MODE" ] || usage 1
+
+command -v jq >/dev/null 2>&1 || priest_die "jq is required"
+[ -f "$SCHEMA" ] || priest_die "no schema at $SCHEMA"
+[ -f "$STATE" ] || priest_die "no such state file: $STATE"
+jq -e . "$STATE" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$STATE"; exit 2; }
+
+fail=0
+say_bad() { printf '  INVALID %s\n' "$*"; fail=1; }
+
+# --- presence AND declared type, both read from the schema ---------------------
+#
+# PRESENCE ALONE IS NOT ENOUGH, and the gap is the whole subject of this command.
+# `has("reopened")` is TRUE for an explicit `{"reopened": null}` — so a row written
+# that way passed here, and then lib/classify.jq coerced the null to 0 (its `num`
+# helper returns 0 for a non-number), read the series as [0,0,0], and parked the run
+# as CONVERGED on data that never existed. That is not a near-miss of finding 2's
+# defect; it is a worse version of it, because a missing count is at least
+# UNEVALUABLE while a null one is confidently wrong. The schema said
+# `"reopened": {"type": "number"}` the whole time; only the command was not reading
+# it. Same line let through `"n": "one"`, a string `self_inflicted`, and a
+# `phase` that is not a string.
+#
+# So the type comes out of the schema exactly as the required list does — never
+# restated here, so a type edited in the schema moves this check with it.
+# `["number","null"]` and a bare `"number"` are both honoured; a property the schema
+# gives no `type` is checked for presence only.
+type_ok() {   # $1 state path to the value, $2 schema path to the property
+  local want
+  want="$(jq -c "${2}.type // empty" "$SCHEMA" 2>/dev/null)"
+  [ -n "$want" ] || return 0
+  jq -e --argjson want "$want" \
+     "(${1} | type) as \$got
+      | if (\$want | type) == \"array\" then \$want | index(\$got) != null
+        else \$want == \$got end" "$STATE" >/dev/null 2>&1
+}
+
+# --- the top-level required list, read from the schema ------------------------
+REQUIRED="$(jq -r '.required[]' "$SCHEMA" 2>/dev/null)"
+[ -n "$REQUIRED" ] || priest_die "cannot read required fields from $SCHEMA"
+while IFS= read -r req; do
+  [ -n "$req" ] || continue
+  if jq -e "has(\"$req\")" "$STATE" >/dev/null 2>&1; then
+    # The type check belongs here too, and its absence was the root cause surviving
+    # at its third site: `phase` is the one required top-level field with no nested
+    # structural check behind it (`gates`, `history`, `estimate` and `actuals` are
+    # each type-checked incidentally by check_entries/check_object), so a null
+    # `phase` passed. It is the resume anchor and lib/classify.jq routes on it.
+    type_ok ".\"$req\"" ".properties.\"$req\"" \
+      || say_bad "required field $req has the wrong type: $(jq -r ".\"$req\" | type" "$STATE" 2>/dev/null)"
+  else
+    say_bad "missing required field: $req"
+  fi
+# A here-string, not a pipe: `say_bad` sets `fail`, and a piped `while` runs in a
+# subshell where that assignment is discarded — the validator would print INVALID
+# and still exit 0.
+done <<< "$REQUIRED"
+
+# Inert while the schema declares `additionalProperties: true`, which it does and
+# explains. Called anyway so the check exists the day that changes.
+UNKNOWN="$(priest_schema_unknown_keys "$SCHEMA" "$STATE" || true)"
+while IFS= read -r k; do
+  [ -n "$k" ] || continue
+  say_bad "key the schema does not declare: $k"
+done <<< "$UNKNOWN"
+
+# $1 the schema path to the array's `items`, $2 the state path to the array,
+# $3 what to call an entry in the message. Every entry is checked, not just the
+# first: a run that wrote three good rounds and one skeleton row is the case the
+# convergence detector actually trips over.
+check_entries() {
+  local schema_path="$1" state_path="$2" label="$3" req n=0 missing wrong
+  req="$(jq -r "${schema_path}.required[]?" "$SCHEMA" 2>/dev/null)"
+  [ -n "$req" ] || return 0
+  jq -e "${state_path} | type == \"array\"" "$STATE" >/dev/null 2>&1 || {
+    jq -e "${state_path} == null" "$STATE" >/dev/null 2>&1 \
+      && say_bad "$label is absent — the schema requires the array, and an absent one is not an empty one" \
+      || say_bad "$label is not an array"
+    return 0
+  }
+  n="$(jq "${state_path} | length" "$STATE")"
+  local i=0
+  while [ "$i" -lt "$n" ]; do
+    missing=""; wrong=""
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      if jq -e "${state_path}[$i] | has(\"$f\")" "$STATE" >/dev/null 2>&1; then
+        type_ok "${state_path}[$i].\"$f\"" "${schema_path}.properties.\"$f\"" \
+          || wrong="$wrong $f=$(jq -r "${state_path}[$i].\"$f\" | type" "$STATE" 2>/dev/null)"
+      else
+        missing="$missing $f"
+      fi
+    done <<< "$req"
+    [ -z "$missing" ] || say_bad "$label entry $((i+1)) of $n is missing:$missing"
+    if [ -n "$wrong" ]; then
+      say_bad "$label entry $((i+1)) of $n has the wrong type for:$wrong"
+      # Said only when a null is actually the offender, because it is the one
+      # wrong type that looks harmless: an absent count is UNEVALUABLE downstream
+      # and a null one is read as a real 0, which is confidently wrong rather than
+      # merely unknown.
+      case "$wrong" in *=null*) printf '          a null is not an absence — lib/classify.jq reads it as 0, so the series looks converged\n' ;; esac
+    fi
+    i=$((i+1))
+  done
+}
+
+check_entries '.properties.gates.properties.code_review.properties.rounds.items' \
+              '.gates.code_review.rounds' 'gates.code_review.rounds[]'
+check_entries '.properties.gates.properties.gate_b.properties.passes.items' \
+              '.gates.gate_b.passes' 'gates.gate_b.passes[]'
+check_entries '.properties.history.items' '.history' 'history[]'
+
+# `estimate` and `actuals` are objects whose VALUES may all be null — CONTRACT.md:302
+# makes null the honest value for an unmeasured field. So the check is that the keys
+# exist, never that they carry numbers: a validator demanding numbers would forbid
+# the honest state and reward a fabricated one.
+check_object() {
+  local schema_path="$1" state_path="$2" label="$3" req missing="" wrong=""
+  req="$(jq -r "${schema_path}.required[]?" "$SCHEMA" 2>/dev/null)"
+  [ -n "$req" ] || return 0
+  jq -e "${state_path} | type == \"object\"" "$STATE" >/dev/null 2>&1 || {
+    say_bad "$label is not an object (it is $(jq -r "${state_path} | type" "$STATE" 2>/dev/null || echo absent)) — finding 2's regression is the object going missing, not its numbers"
+    return 0
+  }
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if jq -e "${state_path} | has(\"$f\")" "$STATE" >/dev/null 2>&1; then
+      # These are the fields the schema declares as `["number","null"]`, so the type
+      # check admits null here by design — that is CONTRACT.md:302's honest value,
+      # and the reason a null is fine in `actuals.duration_min` and not in
+      # `rounds[].reopened` is that the schema says so about each of them.
+      type_ok "${state_path}.\"$f\"" "${schema_path}.properties.\"$f\"" \
+        || wrong="$wrong $f=$(jq -r "${state_path}.\"$f\" | type" "$STATE" 2>/dev/null)"
+    else
+      missing="$missing $f"
+    fi
+  done <<< "$req"
+  [ -z "$missing" ] || say_bad "$label is missing:$missing"
+  [ -z "$wrong" ] || say_bad "$label has the wrong type for:$wrong"
+}
+
+check_object '.properties.estimate' '.estimate' 'estimate'
+check_object '.properties.actuals' '.actuals' 'actuals'
+check_object '.properties.actuals.properties.tokens_breakdown' \
+             '.actuals.tokens_breakdown' 'actuals.tokens_breakdown'
+
+# --- the one vocabulary the contract actually closes ---------------------------
+# An AC verdict, and only an AC verdict. CONTRACT.md:216 makes history[] the sole
+# structured read of an unresolved INCONCLUSIVE AC — checks[] records one as `info`
+# and cannot be told apart from an ordinary informational row without parsing prose.
+# So a *-ac entry carrying a verdict outside pass|fail|inconclusive silently removes
+# an always-escalate hard stop. `result` on any OTHER entry is free text and is left
+# alone.
+# `select(.phase | type == "string")` is load-bearing, and the `2>/dev/null` below
+# is why. `test()` on a number is a HARD jq error that aborts the whole program, so
+# ONE history entry with a non-string `phase` — anywhere in the array — emptied this
+# output, and an empty result reads identically to "no bad verdicts found". The
+# check disabled itself, the redirect hid the diagnostic, and the command exited 0
+# after writing an error row about itself. A guard a neighbouring malformed entry
+# can switch off is not a guard. The type check above now refuses such an entry on
+# its own account; this filter is written so it could not have been the vector even
+# if it did not.
+badverdicts="$(jq -r '[.history[]? | select((.phase? | type) == "string")
+                       | select(.phase | test("-ac$"))
+                       | select((.result // "") | IN("pass","fail","inconclusive") | not)
+                       | "\(.phase)/ac\(.ac // "?")=\(.result // "«none»")"] | join(", ")' "$STATE")" \
+  || say_bad "could not read AC verdicts from history[] — the check did not run, which is not the same as finding nothing"
+[ -z "$badverdicts" ] || say_bad "AC verdicts outside pass|fail|inconclusive: $badverdicts"
+
+if [ "$fail" -eq 0 ]; then
+  printf '  ok    run state carries the shape priest reads (%s rounds, %s gate-b passes, %s history entries)\n' \
+    "$(jq '.gates.code_review.rounds | length' "$STATE")" \
+    "$(jq '.gates.gate_b.passes | length' "$STATE")" \
+    "$(jq '.history | length' "$STATE")"
+  # Absence-vs-negative, reported rather than assumed: a valid shape with nothing in
+  # it is not the same reading as a valid shape with rounds to compare, and the
+  # convergence detector can no more run on the first than on a skeleton.
+  if [ "$(jq '(.gates.code_review.rounds | length) + (.gates.gate_b.passes | length)' "$STATE")" = "0" ]; then
+    printf '  note  no rounds and no gate-b passes — the shape holds, but there is nothing here for a convergence check to read\n'
+  fi
+  exit 0
+fi
+printf '\nRUN STATE REJECTED — %s\n' "$STATE"
+exit 2
