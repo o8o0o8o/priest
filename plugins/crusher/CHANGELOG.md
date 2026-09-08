@@ -4,6 +4,48 @@ All notable changes to `crusher-plugin` are documented here. The format follows 
 
 ## [Unreleased]
 
+### Added
+
+- **The two fields that bound the review loops are now read at commit time, because
+  nothing read them and both had drifted.** `hooks/enforce-gates.sh` gains a **round
+  hygiene** block that refuses a commit when `gates.code_review.rounds[]` or
+  `gates.gate_b.passes[]` carries a row without a numeric `reopened`, or a
+  `passes[].scope` outside its declared vocabulary. Covered by the new
+  `tests/round-hygiene.test.sh` (34 assertions).
+
+  **The measurement, over 28 completed runs in one clone.** `reopened` was absent on
+  **16 of 115** `rounds[]` rows — all 16 from three runs that wrote an invented row
+  shape, `{round, blockers, required, at, summary}`, instead of the documented one.
+  Absence fails closed, so nothing was mis-advanced; but the convergence test compares
+  a count it does not have, so Phase 4's only in-loop bound was disarmed for the whole
+  of those runs. `scope` was off-vocabulary on **29 of 53** `passes[]` rows — `full`
+  and `delta` 9 each (the Step-1 delta-scoping vocabulary written into the Step-3
+  field), plus `re-attack`, `re-gate`, `regate`. That one does **not** fail closed:
+  Step 3 counts the passes recorded *for this scope*, so an unrecognised value is a
+  scope with zero passes spent and the cap never binds. **Seven runs exceeded their
+  Gate B cap.**
+
+  **Legacy tolerance in both directions.** A run carrying neither key is skipped, never
+  blocked — the same "an absent array counts as zero rows" grant the spec already makes,
+  probed by key absence rather than emptiness. An absent `passes[].scope` is tolerated
+  too, since the field postdates the earliest rows. Only a present-but-unusable value
+  blocks, and the message names the row index and prints the repair `jq`.
+
+- **`rounds[]` rows now record `scope` (`full` | `delta`) and `analyzer`
+  (`ran` | `skipped:<reason>`).** Both are additive and read by no gate, on the same
+  terms as `files`. They exist because the two things Phase 4 Step 0 requires before a
+  spawn were measured as almost never done: **10** `artifacts/review-<n>.diff` files
+  against **115** recorded rounds, and an analyzer base cache in **2 of 28** runs — the
+  *same* two runs, so 26 of 28 did neither, and every later round re-read the whole
+  accumulated diff instead of its delta.
+
+  **Why a field rather than firmer prose, since the prose was already there.** `via`
+  lives in the same row shape and is recorded on **89 of 115** rows, because
+  `record-outcome.sh` and `crusher-stats.sh` read it. Delta-scoping was a paragraph and
+  was recorded on none. A row shape asks a question at the moment of writing; a
+  paragraph does not. `full` on a later round stays a legitimate answer — the point is
+  that it becomes visible instead of silent.
+
 ### Fixed
 
 - **The always-loaded spine is back under its own byte cap, and every count the docs
@@ -15,10 +57,10 @@ All notable changes to `crusher-plugin` are documented here. The format follows 
   apart in the meantime and disagreed with each other *and* with the file: `README`'s
   companion `docs/components.md` said 122,546 B, this changelog said 122,546 B, and
   `docs/LESSONS.md` said 122,842 B. Two suite counts had rotted the same way, against
-  a tree that now holds 34 test files.
+  a tree that now holds 35 test files.
 
-  **Spec accounting.** The always-loaded spine is a **121,546 B spine**, leaving
-  **1,334 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
+  **Spec accounting.** The always-loaded spine is a **121,563 B spine**, leaving
+  **1,317 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
   subject is a post-PR phase — Phases 6, 7, 8, 9, and the one Phase-5 row that routes
   into Phase 8 — were relocated **byte-exact** into `references/phase-6-8-post-pr.md`
   and `references/phase-9-release.md`, the two files those phases already make a

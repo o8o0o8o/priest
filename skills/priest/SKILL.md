@@ -280,6 +280,73 @@ gate: output that lands between the gates is output the human scrolls past on th
 way to the one that matters. A quiet run is not a tidier run, it is a run whose
 gates are findable.
 
+## Priest's own plumbing runs behind a boundary too
+
+**No `bash` block belongs in the main thread.** Everything in Phases 0, 0a and
+0c's setup is priest asking itself questions — am I current, what is configured,
+what is this dispatch's id, where does the bundle go. None of it is addressed to
+the person waiting, and on a measured dispatch it was **eight command blocks
+before the first stage** even with every quiet flag in place and the closed
+command set obeyed. Flags govern what a command *prints*; they cannot stop the
+block itself from rendering.
+
+So run them **behind a subagent**, exactly as a stage runs, and read the result
+back from a file:
+
+1. Choose a scratch path — `<tmp>/phase0-plumbing-<timestamp>.txt`. **Not** the
+   debug store: `debug` is `off` by default, so a channel that depends on it
+   writes nothing on the common path.
+2. Spawn one **general-purpose** subagent for the whole phase, whose prompt names
+   the commands this file names and that scratch path.
+3. **`Read` the file.** `Read` is not `bash` — it renders one compact line rather
+   than a command block, which is the whole reason this indirection pays.
+
+**The subagent copies output; it never reports it.** The file is a sequence of
+blocks, one per command, in the form the `--verbatim` flag already writes:
+
+```
+=== priest-preflight (exit 0)
+preflight: nothing blocked · priest current · contract in sync
+=== priest-config show (exit 0)
+priest settings
+  …
+```
+
+Nothing summarised, nothing interpreted, no verdict of the agent's own. This is
+the trust model *Why this is safe for a stage* states, applied here for the same
+reason: you validate **the file**, never the agent's account of it. The failure it
+guards against is not hypothetical and not the agent's fault — a run piped a drift
+check into `tail`, read `tail`'s exit as `0`, and reported *"pre-flight is clean"*.
+An agent asked for a conclusion produces that same sentence honestly.
+
+**A missing block is a check that could not run, never a clean one.** Branch on
+the exit codes *in the file*. If a block is absent, or present without its
+`(exit N)`, treat it as exit **1** — a check that could not run, which Phase 0
+already distinguishes from a check that found nothing. Silence is not a pass, for
+the same reason a timeout is not consent.
+
+**No event marks the spawn, and the vocabulary gains nothing.** The subagent's own
+collapsed block is the harness's line, not yours; the `dispatch` event that
+follows is the first thing you write and it already carries what the phase
+resolved. A `summoning` line is for a **stage**, which produces a validated
+artifact the pipeline consumes — this produces priest's own bookkeeping, and
+announcing it would be the plumbing narration this section exists to remove.
+
+### Where this stops, and why the rule is not "never run a command"
+
+**Phase 2 keeps its commands inline, and that is not an exemption to tidy up
+later.** Each yield point records one decision — `priest-dispatch --record`,
+`priest-decide` — interleaved with a gate a human is answering. Wrapping one
+short command in a subagent spawn costs an agent block *and* a file read to save
+one bash block, so the count goes **up**; and it would put priest's own decision
+record behind a boundary at the one moment the record is the thing being made.
+The same holds for `priest-sound blocked`, which is fire-and-forget and prints
+nothing anyway.
+
+The rule is about **volume with no audience**: eight consecutive blocks nobody
+reads, before anything has happened. One command beside a gate the human is
+already looking at is not that.
+
 ## Phase 0 — Pre-flight checks
 
 **Every relative path in this document — `lib/`, `bin/`, `docs/` — is

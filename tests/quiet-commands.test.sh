@@ -285,6 +285,52 @@ else
   ok "the foreground-spawn demand stays withdrawn"
 fi
 
+# PRIEST'S OWN PLUMBING RUNS BEHIND A BOUNDARY. A flag governs what a command
+# prints; it cannot stop the command BLOCK from rendering, which is why eight
+# quiet commands still filled a screen. The indirection only pays if the result
+# comes back through a FILE priest reads itself — an agent asked for a conclusion
+# produces "pre-flight is clean" honestly, which is the exact sentence a run
+# already produced by piping a drift check into `tail`.
+for phrase in \
+  "No \`bash\` block belongs in the main thread" \
+  "The subagent copies output; it never reports it" \
+  "never the agent's account of it" \
+  "A missing block is a check that could not run, never a clean one" \
+  "\`Read\` is not \`bash\`"
+do
+  case "$flat" in
+    *"$phrase"*) ok "plumbing boundary states: $phrase" ;;
+    *)           bad "plumbing boundary no longer states: $phrase" ;;
+  esac
+done
+
+# It must NOT depend on the debug store, which is off by default — a channel that
+# writes nothing on the common path is a channel that loses the reading.
+case "$flat" in
+  *"Not** the debug store"*|*"Not the debug store"*)
+    ok "the plumbing channel is explicitly not the debug store" ;;
+  *)
+    bad "the plumbing channel no longer rules out the debug store" ;;
+esac
+
+# AND THE RULE MUST KEEP ITS LIMIT. Phase 2 records one decision per yield point,
+# beside a gate a human is answering: wrapping each in a subagent costs an agent
+# block plus a file read to save one bash block, so the count goes UP. A later
+# edit "finishing the job" by moving those too would be a regression wearing a
+# consistency argument — the same shape transcript.test.sh guards for crusher.
+case "$flat" in
+  *"Phase 2 keeps its commands inline"*)
+    ok "the plumbing rule keeps its Phase 2 limit" ;;
+  *)
+    bad "the plumbing rule no longer states its Phase 2 limit" ;;
+esac
+case "$flat" in
+  *"volume with no audience"*)
+    ok "the limit names its reason (volume with no audience)" ;;
+  *)
+    bad "the limit no longer names its reason" ;;
+esac
+
 # PHASE 0b RESOLVES ITS TABLE IN ONE READING. Nine per-key `get` calls is nine
 # command blocks against a table that `show` resolves in one — and `show` reads
 # the gate keys back from priest-policy, so it covers the rows that command owns
