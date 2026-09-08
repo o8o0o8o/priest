@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.49.0] — 2026-09-08
+
+Two fields decide whether the review loops can stop, and nothing read either one. Measured over 28 completed runs in one clone, both had drifted: `gates.code_review.rounds[].reopened` was absent on **16 of 115** rows, and `gates.gate_b.passes[].scope` was off-vocabulary on **29 of 53**. The first fails closed, so no run was mis-advanced — but the convergence test compares a count it does not have, so Phase 4's only in-loop bound was disarmed for the whole of those runs. The second does not fail closed: Gate B counts the passes recorded *for this scope*, so an unrecognised value is a scope with zero passes spent, and **seven runs went over a cap that never bound**. The fix is not firmer prose, because prose is what produced those numbers.
+
+### Added
+
+- **`enforce-gates.sh` reads both fields at commit time.** A new round-hygiene block refuses a commit when a `rounds[]` or `passes[]` row carries a non-numeric `reopened`, or a `passes[].scope` outside `main` / `regate:{docs,merge,bot-fix,release}`. The block names the offending row index and prints a repair command matched to the fault the row actually has — a wrong-scope row gets a scope repair, a missing-count row gets a count repair, and a row that is not an object is told to be rewritten rather than handed a `jq` that would error on it.
+
+  **Legacy tolerance is by key ABSENCE, not by emptiness**, and the distinction is three outcomes rather than two. A run carrying neither key is skipped and never blocked; an absent `passes[].scope` is tolerated, since the field postdates the earliest rows; a field corrupted to `null` or `{}` is **not** a legacy run and blocks. The corpus settles this rather than taste: 26 runs carry both as arrays, exactly 1 carries neither key, and 1 carries `passes` as a **number** — the corruption a `// null` probe waves through as "no rows".
+
+  All 16 missing counts came from three runs that wrote an **invented row shape** — `{round, blockers, required, at, summary}` instead of the documented one. Nothing objected, because nothing read the shape.
+
+- **`rounds[]` records `scope` (`full` | `delta`) and `analyzer` (`ran` | `skipped:<reason>`).** Additive and read by no gate, on the same terms as `files`. Phase 4 Step 0 requires delta-scoping and an analyzer hand-off before every reviewer spawn; measured, **10** `artifacts/review-<n>.diff` files existed against **115** recorded rounds, and an analyzer base cache in **2 of 28** runs — the *same* two runs. So 26 of 28 did neither, and every round after the first re-read the whole accumulated diff instead of its delta, which is the monotonically growing search surface the spec says delta-scoping exists to bound.
+
+  **Why a field rather than better prose.** `via` sits in the same row shape and is recorded on **89 of 115** rows, because `record-outcome.sh` and `crusher-stats.sh` read it. Delta-scoping was a paragraph and was recorded on none. A row shape asks a question at the moment of writing; a paragraph does not. `full` on a later round stays a legitimate answer — the point is that it becomes visible instead of silent.
+
+### Fixed
+
+- **`docs/LESSONS.md`'s spine figure, and the two in the plugin's own docs.** The spine grew 17 B, and four separate places claim its size. `tests/spine-size-claims.test.sh` caught the one this change missed — which is the fourth site, and the reason the check exists.
+
+
 ## [0.48.0] — 2026-09-07
 
 One ceiling reached and one rule withdrawn. 0.47.0 closed the set of commands priest may run and still put **eight command blocks** on screen before the first stage: a flag governs what a command *prints*, and cannot stop the block itself from rendering. So priest's own bookkeeping moves behind a subagent and comes back through a file. And the foreground-spawn rule 0.47.0 added is withdrawn — it was after a real signal through a mechanism that does not exist, and every run that obeyed it paid a line saying so.
