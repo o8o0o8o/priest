@@ -83,7 +83,7 @@ spine forces a CHANGELOG edit that was not in the blast radius.
 *Evidence: `execute-checkpoint` drift, "CHANGELOG.md was not in the plan's blast radius but had to change".*
 
 **TRIGGER — editing `plugins/crusher/skills/crusher/SKILL.md`**
-The spine has a hard byte ceiling (122,880 B; currently 121,546 with 1,334 B of
+The spine has a hard byte ceiling (122,880 B; currently 121,563 with 1,317 B of
 headroom). A section with no slack forces edits into lines the plan explicitly
 said not to touch. Check `wc -c` before planning where the text goes.
 The figure on the line above is held by `tests/spine-size-claims.test.sh`, which

@@ -886,7 +886,7 @@ expect "P4: LIGHT tier addressed explicitly" \
 expect "P4: record on every exit, reopen included" \
   "$(printf '%s' "$P4" | grep -c 'on EVERY exit, reopen included' | tr -d ' ')" "1"
 expect "P4: the rounds[] row names every field" \
-  "$(printf '%s' "$P4" | grep -c 'n, blockers, required, reopened, deferred, followups, batch, via, diff_sha, at' | tr -d ' ')" "1"
+  "$(printf '%s' "$P4" | grep -c 'n, blockers, required, reopened, deferred, followups, batch, via, scope, analyzer, diff_sha, at' | tr -d ' ')" "1"
 # GATE-A FINDING (AC #12). `via` was named ONCE, in Step 0's inline-fallback rung, and in
 # none of the three places that define the row -- so an orchestrator following the row
 # definition verbatim drops it. That matters because Step 0's ladder can turn a run inline
@@ -1031,7 +1031,7 @@ expect "P4: ...and credits the hook instead, naming the reopen case" \
   "$(printf '%s' "$P4" | grep -c 'if the inline re-review reopens, nothing re-pins it' | tr -d ' ')" "1"
 for f in "$ROOT/skills/crusher/SKILL.md" "$ROOT/skills/crusher/references/state-schema.md"; do
   expect "P4: $(basename "$f") row definition includes via" \
-    "$(grep -c 'batch, via, diff_sha, at' "$f" | tr -d ' ')" "1"
+    "$(grep -c 'batch, via, scope, analyzer, diff_sha, at' "$f" | tr -d ' ')" "1"
 done
 # The disable must survive a RESUME, which means it lives in state rather than in the
 # orchestrator's head: a resumed run re-reads review_in_subagent: true and would otherwise
