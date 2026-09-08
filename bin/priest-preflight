@@ -37,9 +37,11 @@
 #               where a gate is.
 #
 # Exit: 0 = nothing here needs the human.
-#       3 = something does — a blocked run, or a drifted contract. The line says
-#           which. Deliberately the same code priest-contract-drift uses, so a
-#           caller that already branches on 3 keeps working.
+#       3 = something does — a drifted contract. A blocked run is REPORTED in full
+#           and never gated on: it is prior state, it cannot change this run's
+#           outcome, and resuming it is a different invocation. Deliberately the
+#           same code priest-contract-drift uses, so a caller that already
+#           branches on 3 keeps working.
 #       1 = a check could not run at all. NOT the same as "the check found
 #           nothing": priest-pending's own header makes that distinction and this
 #           preserves it, because a read that did not happen must never reach the
@@ -174,9 +176,15 @@ for p in "${parts[@]}"; do line="$line $p ·"; done
 printf '%s\n' "${line% ·}"
 
 # 3 when something needs the human, and it is the SAME code priest-contract-drift
-# uses so a caller already branching on 3 keeps working. A blocked run counts:
-# priest-pending itself exits 0 for having work — correctly, it is a report — but
-# this command is the gate-shaped caller that report exists to feed.
-if [ "$blocked" -eq 1 ] || [ "$drift_rc" = "3" ]; then exit 3; fi
+# uses so a caller already branching on 3 keeps working.
+#
+# A BLOCKED RUN DOES NOT COUNT, and it used to. priest-pending exits 0 for having
+# work because it is a report, and this command wrongly promoted that report to a
+# gate — so every new dispatch opened with a question about runs that were not its
+# subject, which the human could only answer one way. A blocked run is prior state:
+# it cannot change the outcome of the run about to start, and the fix for it is to
+# resume that run, which is a different invocation. Reported in full above, gated
+# on nowhere. Only a drifted contract can mislead a decision on THIS run.
+if [ "$drift_rc" = "3" ]; then exit 3; fi
 [ "$drift_rc" = "0" ] || exit 1
 exit 0

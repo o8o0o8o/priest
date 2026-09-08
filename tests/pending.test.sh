@@ -122,6 +122,39 @@ QUIET="$("$PENDING" --repo "$CLONE2" --quiet 2>&1)"
 "$PENDING" --repo "$CLONE" >/dev/null 2>&1
 [ "$?" -eq 0 ] && ok "exits 0 even with runs blocked" || bad "non-zero exit turns work into failure"
 
+# --- and NEITHER MAY ITS CALLER: the preflight must not re-gate the report --
+# THE DEFECT THIS HOLDS. `bin/priest-preflight` used to exit 3 when this command
+# found anything — `if [ "$blocked" -eq 1 ] || [ "$drift_rc" = "3" ]`. That put the
+# report back behind a gate one layer up, so every NEW dispatch opened with a
+# question about runs that were not its subject and that the human could only
+# answer one way. It also contradicted two rules stated in SKILL.md itself: gate
+# only on what can change the outcome of the run you are about to start, and do
+# not gate on another run's history.
+#
+# Asserted STATICALLY rather than by running the command, and that is deliberate:
+# priest-preflight also runs the contract check, which exits 3 on a genuinely
+# drifted plugin, so a live invocation cannot tell the two causes of a 3 apart —
+# the assertion would pass or fail on unrelated drift. The exit condition is one
+# line, and reading it is the measurement.
+PREFLIGHT="$REPO/bin/priest-preflight"
+EXIT_COND="$(grep -n 'exit 3; fi' "$PREFLIGHT")"
+if [ -z "$EXIT_COND" ]; then
+  bad "preflight: the exit-3 condition did not extract — the assertion below is vacuous"
+else
+  ok "self-check: the preflight exit-3 condition extracted"
+  case "$EXIT_COND" in
+    *blocked*) bad "preflight gates on a blocked run again: $EXIT_COND" ;;
+    *)         ok "preflight's exit 3 does not test \$blocked — prior state is not a gate" ;;
+  esac
+fi
+
+# The other half, and it must be asserted alongside: not gating is only correct
+# because the run is still REPORTED. A preflight that dropped the report would
+# pass the assertion above and be strictly worse than the defect.
+grep -q 'cat "$TMP/pending.out"' "$PREFLIGHT" \
+  && ok "preflight still prints the blocked-run report in full" \
+  || bad "preflight no longer prints the pending report — silence is worse than the gate"
+
 # --- --notify with nothing configured must not claim success --------------
 NOTE="$(env -u PRIEST_NOTIFY_CMD "$PENDING" --repo "$CLONE" --notify 2>&1)"
 case "$NOTE" in *"no notify_cmd is set"*) ok "--notify without a channel says nothing was pushed" ;;
