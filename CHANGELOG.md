@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.50.0] — 2026-09-08
+
+`priest-pending` exits 0 for having work, deliberately — its own header records why: a non-zero exit "would turn 'you have work' into a failure in every caller that runs it." Its only caller undid that one layer up. `priest-preflight` exited **3** whenever the report was non-empty, so every *new* dispatch opened with a question about runs that were not its subject and that the human could only answer one way. Two rules stated in `skills/priest/SKILL.md` already forbade exactly this — *gate only on what can change the outcome of the run you are about to start*, and, three lines below it, *do not gate on another run's history*. The prose was right in the paragraph and wrong in the table, and the exit condition followed the table.
+
+### Fixed
+
+- **A blocked run is reported in full and gated on nowhere.** `priest-preflight`'s exit 3 now means a drifted contract and nothing else; the pending report still prints above the summary line, with the `priest-analyze` command that opens it. Only a drifted contract can mislead a decision on *this* run — a blocked run is prior state, and the fix for it is to resume that run, which is a different invocation.
+
+  **The report is what makes not-gating safe, so it is asserted alongside.** A preflight that dropped the report would satisfy "does not gate" and be strictly worse than the defect: the second run would then start *silently*, which is the thing the original paragraph was written to prevent. A question was never what made it safe.
+
+- **Five prose sites, not one, which is why it survived earlier attempts.** The Phase 0b table row (*Deal with the blocked run first?*), the Phase 0 rule that told a run to carry it *into* that prompt, the pre-flight exit-code description, the multi-call ordering rule that listed a blocked run first among the state-asks, and the rationale for the Phase 0b sound. `docs/FLOW.md` matched in two more: the Phase 0 diagram routed a blocked run through the gate node, and Step 1's pseudocode left it unstated. Removing the row alone would have left four places still instructing the behaviour.
+
+### Added
+
+- **Two regression assertions, each mutation-checked against the defect it names.** `tests/pending.test.sh` extends its existing *a report, never a gate* group to the caller: preflight's exit-3 condition must not test `$blocked`, **and** must still print the report. It is asserted **statically** rather than by invoking the command, and that is the load-bearing choice — preflight also runs the contract check, which exits 3 on a genuinely drifted plugin, so a live invocation cannot tell the two causes of a 3 apart and the assertion would pass or fail on unrelated drift.
+
+  `tests/one-prompt.test.sh` guards the prose half, where the row was a one-line edit that read as harmless. Scoped to the **table rows**, not to the section: the surrounding prose names a blocked run twice on purpose — once as history, once to state the rule — and a section-wide grep would fail on the very sentences that state it.
+
+
 ## [0.49.0] — 2026-09-08
 
 Two fields decide whether the review loops can stop, and nothing read either one. Measured over 28 completed runs in one clone, both had drifted: `gates.code_review.rounds[].reopened` was absent on **16 of 115** rows, and `gates.gate_b.passes[].scope` was off-vocabulary on **29 of 53**. The first fails closed, so no run was mis-advanced — but the convergence test compares a count it does not have, so Phase 4's only in-loop bound was disarmed for the whole of those runs. The second does not fail closed: Gate B counts the passes recorded *for this scope*, so an unrecognised value is a scope with zero passes spent, and **seven runs went over a cap that never bound**. The fix is not firmer prose, because prose is what produced those numbers.
