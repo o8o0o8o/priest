@@ -700,11 +700,21 @@ priest_error_log() {
 # positionally rather than as flags.
 PRIEST_ARGV_SCRUB_JQ='
 def _secret_name:
+  # `route` is in this alternation for a DIFFERENT reason from the rest, and the
+  # difference is worth keeping. The others are credentials. A route is a scenario
+  # a HUMAN typed (R53), which puts it in the same class as a run title rather than
+  # a secret — but the treatment it needs is identical, so it belongs in the one
+  # predicate both argv_secrets and scrub_argv read rather than in a second
+  # derive-then-delete pipeline of its own. There was one: bin/priest-send grew a
+  # copy that omitted the LONGEST-FIRST sort and the length floor below, and both
+  # omissions became leaks — a prefix pair shipping its tail, and a one-character
+  # value destroying the message. Two copies of this shape drift; one does not.
+  #
   # ANCHORED AT THE END, no trailing characters. Unanchored, this matched
   # `--tokens` — the boolean flag in bin/priest-progress that takes no value —
   # and redacted whatever argument came next, destroying the field the row is
   # recorded to be grouped on.
-  test("^(--)?[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key)$"; "i");
+  test("^(--)?[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key|route)$"; "i");
 # The raw secret VALUES this argv carries. Same predicate, same two shapes, so
 # what gets redacted in argv and what gets removed from the rest of the row are
 # decided in one place rather than two.
@@ -713,7 +723,7 @@ def argv_secrets:
   | [ range(0; ($a | length)) as $i
       | $a[$i] as $v
       | if ($v | type) != "string" then empty
-        elif ($v | test("^--[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key)[A-Za-z0-9._-]*="; "i"))
+        elif ($v | test("^--[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key|route)[A-Za-z0-9._-]*="; "i"))
           then ($v | sub("^[^=]*="; ""))
         elif ($i > 0 and ($a[$i - 1] | type) == "string" and ($a[$i - 1] | _secret_name)
               and ($v | test("^--") | not))
@@ -737,7 +747,7 @@ def scrub_argv:
   | [ range(0; ($a | length)) as $i
       | $a[$i] as $v
       | if ($v | type) != "string" then $v
-        elif ($v | test("^--[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key)[A-Za-z0-9._-]*="; "i"))
+        elif ($v | test("^--[A-Za-z0-9._-]*(token|secret|password|passwd|api[-_]?key|route)[A-Za-z0-9._-]*="; "i"))
           then ($v | sub("=.*$"; "=[redacted]"))
         elif ($i > 0 and ($a[$i - 1] | type) == "string" and ($a[$i - 1] | _secret_name)
               # A value that is itself a flag is not the secret — it is the NEXT

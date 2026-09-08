@@ -349,6 +349,10 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
         cause:null,
         reason:"State file missing or unparseable — unclassifiable, and explicitly not terminal.",
         evidence:{}, confidence:null, verdict:null, snapshot:null,
+        # Explicitly null, never absent. The shadow poller reads runs it did not
+        # dispatch, so it cannot know a route — but writing the key keeps "no route"
+        # one fact in the corpus rather than two spellings across two writers.
+        route:null,
         human:null, human_reason:null,
         priest_version:$prv, mode:"shadow"}')"
   else
@@ -407,6 +411,10 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
         # snapshot to record. Both are written by the /priest skill at the gate
         # (SKILL.md 2f), which is the only layer that has them.
         confidence:null, verdict:null, snapshot:null,
+        # Explicitly null for the same reason as the unparseable row above: the
+        # poller did not dispatch this run and cannot know its route, and one
+        # spelling of "no route" beats two across two writers.
+        route:null,
         human:null, human_reason:null,
         priest_version:$prv, mode:"shadow"}')"
   fi

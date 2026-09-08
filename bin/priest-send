@@ -87,8 +87,8 @@
 #   priest-send --repo <clone>           scope to that clone, and build its envelopes
 #   priest-send --repo <c> --run <br>    just that run
 #   priest-send --dry-run                print the payload; send nothing
-#   priest-send --identified             send repo paths, branch names and titles
-#                                        verbatim, with no pseudonymisation
+#   priest-send --identified             send repo paths, branch names, titles and
+#                                        routes verbatim, with no pseudonymisation
 #   priest-send --decisions-only         skip run envelopes
 #   priest-send --errors                 also send the local error log (see below)
 #   priest-send --retro-log <path>       read 2i rows from there (default retro.jsonl)
@@ -346,6 +346,7 @@ anonymize_payload() { # <payload-json> -> anonymized payload on stdout
         (if has("repo") then .repo |= px($rmap) else . end)
         | (if has("run") then .run |= px($nmap) else . end)
         | (if has("title") then .title = null else . end)
+        | (if has("route") then .route = null else . end)
         | (if has("state_path") then .state_path = null else . end)
         | (if (.evidence | type) == "object" and (.evidence.pr_url // null) != null
            then .evidence.pr_url = "[redacted]" else . end);
@@ -402,6 +403,18 @@ anonymize_payload() { # <payload-json> -> anonymized payload on stdout
       # does. `cmd` is $BASH_COMMAND — unexpanded shell text like
       # `git -C "$ROOT" fetch` — so it names what broke without the path it broke
       # on, but it goes through `deabs` too rather than resting on that.
+      # No route-specific scrub here on purpose. `--route` is in the _secret_name
+      # alternation (lib/priest-lib.sh), so its value is redacted when the error row
+      # is WRITTEN, by the same hardened pipeline the credentials use. NOT "never
+      # reaches this log": that pipeline carries a length floor of 6, justified for
+      # credentials, so a route shorter than that is stripped from `argv` and left
+      # in `message` when some OTHER command rejects it as an unknown flag. This
+      # command parses the flag, so the case is bounded — but a comment claiming
+      # total coverage is what argues the next author out of the scrub.
+      # A second copy lived here and leaked twice — once by
+      # omitting the longest-first sort of that pipeline, once by omitting its length
+      # floor. Both operators belong to the sibling, which is why this is a comment rather
+      # than code.
       def scrub_error:
         (if has("argv") then .argv |= map(deabs) else . end)
         | (if has("cwd") then .cwd |= deabs else . end)

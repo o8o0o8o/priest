@@ -100,6 +100,14 @@
       "type": "object",
       "description": "The state values the classification rested on. Free-shaped per surface \u2014 this is what an escalation payload and a later audit are both built from."
     },
+    "route": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The scenario the human named at intake — code-review-only, docs, refactor — or null when none was named. RECORDED, NEVER READ AT A GATE. R38: a cohort axis may gate the promotion of a cell and may not be read at a decision point, so nothing in lib/ or bin/ branches on this value and tests/decide.test.sh sweeps for a branch that does. It exists so the corpus can be re-partitioned later IF routes turn out to differ — a question only answerable with rows that carry it, which is why the field lands before any route does. This is not a rename of `outcome`: `outcome` is how this decision routed (answer/escalate/park), while `route` is what KIND of work the run was, assigned at intake by a person and never inferred from the task text (R53; R44 is the same rule arriving from the other side, where the diff names what was observed). DECLARED, NOT CLOSED: no value set is enforced, because no intake surface defines one yet. Closing it later is an expected step rather than a surprise — this row's own `surface` enum began as free text and had to be closed, which bin/priest-op:28 records as the cautionary case. Empty and whitespace-only are refused at the boundary so absent and empty are never the same fact. Scrubbed to null by bin/priest-send: a human types this string, which makes it the same class as `title`.",
+      "$comment": "Optional. Absent on every row written before it existed, which is correct and is what the evidence window depends on; read it as `.route // null`."
+    },
     "judge_model": {
       "type": [
         "string",
