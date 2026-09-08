@@ -396,8 +396,10 @@ preflight: nothing blocked · priest current · contract in sync
 ```
 
 Exit **0** means nothing here needs the human. Exit **3** means something does —
-a blocked run, or a drifted contract — and the line says which. Exit **1** means
-a check could not run, which is *not* the same as a check that found nothing.
+a drifted contract, and only that. Exit **1** means a check could not run, which
+is *not* the same as a check that found nothing. A **blocked run does not exit
+3**: it is printed above the line, in full, and gated on nowhere — see *Report
+blocked runs* below for why prior state may not gate a new run.
 
 **One command rather than four, and the reason is measured rather than stylistic.**
 The four checks used to be listed as four commands, each with its own `--quiet`
@@ -465,9 +467,19 @@ final report is for.
 a human is blocked *now*, but `priest` ships no hook and no poller, so an
 escalation raised after the user walked away reaches nobody until they next
 engage — and this is that moment. Say what is blocked and how long it has been.
-**Do not ask about it here** — carry it into the single prompt in Phase 0b, so the
-user answers this and everything else in one place. Do not silently start a second
-run on top of a first one that is waiting on an answer.
+**Report it, and never ask about it — not here and not in Phase 0b.** A blocked
+run is prior state; it cannot change the outcome of the run about to start, so
+gating on it breaks the rule three paragraphs above (*gate only on what can change
+the outcome of the run you are about to start*) and the trap beside it (*do not
+gate on another run's history*). Asking anyway produced the same unanswerable
+question at the head of every new dispatch — the interruption you always answer
+the same way, which is what Phase 0b exists to remove rather than relocate. One
+line naming what is blocked, how long it has been, and the `priest-analyze`
+command that shows it, then straight on with the new run. That line is what stops
+the second run being started *silently*; a question is not what makes it safe.
+
+The user resumes a blocked run when they choose to, with a bare `/priest` and the
+attach list. That path is theirs to take, not priest's to prompt for.
 
 This is deliberately the weakest possible notification, and it is weak on
 purpose: the alternative that would actually page someone is a background poll,
@@ -788,7 +800,6 @@ exactly this and read a working command as a broken one. Read the block.
 
 | Ask | Include when | Settled by |
 |---|---|---|
-| Deal with the blocked run first? | `priest-pending` reported one | — (state, not a setting) |
 | Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
 | Apply the priest update? | `priest-update --auto` exited 3 (`auto_update` = `ask`) | `priest-config set auto_update background\|never` |
 | Run `lurker`? | `lurker` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set lurker on\|off` |
@@ -831,10 +842,11 @@ Per question:
   approve", no `apply_suggestions` = `always`.
 
 The tool takes **at most four questions per call**. When more than four rows
-survive the include test, ask in more than one call, **state-first**: a blocked
-run, a contract drift and a pending update come before the end-of-run policy keys,
-because those three change whether the run should start at all and the others only
-matter if it does.
+survive the include test, ask in more than one call, **state-first**: a contract
+drift and a pending update come before the end-of-run policy keys, because those
+two change whether the run should start at all and the others only matter if it
+does. A blocked run is **not** in this ordering, because it is not a question at
+all — it is reported in Phase 0 and gated on nowhere.
 
 **Say the stop-the-asking command in prose, not as an option.** A prompt that
 recurs identically every run is a preference nobody was told they could set — so
@@ -855,8 +867,8 @@ priest-sound blocked      # Submarine.aiff; silent if notify_sound is off
 ```
 
 This is the earliest point priest can need a person, and the one most likely to be
-missed — a drifted contract or a run already blocked on the user is surfaced here,
-seconds after they typed the command and turned away. The sound is fire-and-forget:
+missed — a drifted contract or a pending update is surfaced here, seconds after
+they typed the command and turned away. The sound is fire-and-forget:
 it never fails, never prints, and never delays the prompt. Skip it when no prompt is
 raised, which is the configured case and the common one.
 

@@ -62,6 +62,23 @@ for term in "merge gate" "Asked bucket" "INCONCLUSIVE" "split" "destructive"; do
     || bad "'$term' is not excluded by name from the Phase 0b prompt"
 done
 
+# --- prior state is not one of the answerable asks -------------------------
+# A blocked run WAS a row in this table, and it was the one row whose subject was
+# not the run about to start. It could only ever be answered one way, so it read as
+# the interruption this phase exists to remove rather than relocate. The row is
+# gone; the enforcement of its absence is here, because a row is a one-line edit
+# that reads as harmless. The gate half is held by tests/pending.test.sh.
+# Scoped to the TABLE ROWS, not to the section: the prose around them names a
+# blocked run twice on purpose — once as history, once to say it is not an ask —
+# and a section-wide grep would fail on the very sentences that state the rule.
+grep -E '^\|' "$TMP/prompt.md" | grep -qi 'blocked' \
+  && bad "the Phase 0b table has a blocked-run row again — prior state cannot be an ask" \
+  || ok "no row of the Phase 0b table asks about a blocked run"
+
+grep -q 'never ask about it' "$SKILL" \
+  && ok "SKILL.md states a blocked run is reported and never asked about" \
+  || bad "the report-not-ask rule for a blocked run is gone from SKILL.md"
+
 grep -q 'may never enter it' "$TMP/prompt.md" \
   && ok "there is an explicit may-never-enter section" \
   || bad "the exclusion section is missing"

@@ -108,6 +108,8 @@ flowchart TD
 IF     command -v priest-shadow finds nothing → STOP: priest is not on PATH.
                                                 The only install blocker.
 RUN    priest-pending --repo <clone>          → is a human already blocked?
+                                                REPORTED, never gated on: prior state
+                                                cannot change this run's outcome
 RUN    priest-check-version                   → prints one line or nothing; exit 0 always
 RUN    priest-update --auto --repo <clone>    → acts on `auto_update`
 RUN    priest-contract-drift --loaded "<plugin root Claude Code loaded>" --scan <clone>
@@ -1000,7 +1002,9 @@ flowchart TD
     P0Chk --> P0Gate{exit 3 on a FIELD check?<br/>gate on exit 3 and nothing else}
     P0Gate -- "pin-only drift" --> P0Pin[report it, carry on<br/>not a question]
     P0Gate -- "warn / exit 0" --> P0a
-    P0Gate -- "field drift · blocked run · auto_update=ask" --> P0a
+    P0Gate -- "field drift · auto_update=ask" --> P0a
+    P0Chk -- "a run blocked on you" --> P0Blk[report it, carry on<br/>prior state never gates a new run]
+    P0Blk --> P0a
     P0Pin --> P0a
 
     P0a{Phase 0a — attach, or open a dispatch<br/>the INVOCATION decides, not the store}
