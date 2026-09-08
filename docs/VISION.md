@@ -164,7 +164,7 @@ workflow costs.
 
 - `lib/priest-lib.sh` resolves the plugin root by looking for a **named crusher
   hook script**, and `priest_enumerate_runs` executes that script.
-- The state path is hardcoded as a literal in **ten** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name.
+- The state path is hardcoded as a literal in **nine** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name.
 - The two rows of `CONTRACT.md` §6 that name the invocation and the state location
   are still prose, read by nothing. Collapsing the layer did not change that; it
   stopped claiming otherwise.
@@ -462,7 +462,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
 | V2 storage | `SETTINGS.md`, `bin/priest-config`, `tests/settings-drift.test.sh` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
-| V3a plugin-knowledge leak | `tests/plugin-knowledge.test.sh` (the measurement), `CLAUDE.md`, `ROADMAP.md` |
+| V3a plugin-knowledge leak | `tests/plugin-knowledge.test.sh` (the measurement), then every doc publishing a count — and **two different counts** are published, so a decrement must name which. The STATE-PATH subset: `CLAUDE.md`, `ROADMAP.md`, this file, `CONTRACT.md`. The larger BY-NAME set, which is what the ratchet declares: `README.md` |
 | V3b the wrong-way dependency — **withdrawn** | premise retired: `crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |

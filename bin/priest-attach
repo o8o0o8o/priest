@@ -100,10 +100,13 @@ read_state() {
       # dispatch that never reached Phase 1 as one whose state went missing.
       statejson="$(jq -n --arg w "$worktree" '{worktree: $w, present: false, reason: "the record names no run, so there is no state path to resolve"}')"
     else
-      # The run id is part of the path — `.priest/crusher/<branch>/STATE.json` —
-      # so it has to be joined in rather than appended to the root. The helper
-      # does that and prefers a candidate that exists, which is what carries a
-      # run still living under the legacy layout.
+      # The run id is a SEGMENT inside the state path, not a suffix on the end of
+      # it, so it has to be joined in rather than appended to a root. Which
+      # segment, and where, is `priest_state_path`'s to know — naming the layout
+      # here would put a second copy of it in a file that resolves through the
+      # helper precisely so it need not carry one. The helper also prefers a
+      # candidate that exists, which is what carries a run still living under the
+      # legacy layout.
       state="$(priest_state_path "$worktree" "$run")"
       rel="${state#"$worktree"/}"
       if [ ! -f "$state" ]; then
@@ -143,11 +146,13 @@ read_one() {
   repo="$(jq -r '.repo // ""' "$rec")"
 
   # --- the run's own state, through the POINTER the record holds --------------
-  # Never a copy. `.priest/crusher/STATE.json` belongs to the plugin and stays in the
-  # worktree. crusher ships inside priest, but a run invoked as plain /crusher
-  # has no .priest/ store to look in — a second copy of a run's state there
-  # would make the plugin depend on being DISPATCHED, which the invariants name
-  # outright, wearing a cache's clothes.
+  # Never a copy. A run's own state file belongs to the plugin and stays in the
+  # worktree, at whatever path the plugin puts it — this command resolves it
+  # through `priest_state_path` and does not spell that path out. crusher ships
+  # inside priest, but a run invoked as plain /crusher has no `.priest/` store to
+  # look in, so a second copy of a run's state there would make the plugin depend
+  # on being DISPATCHED, which the invariants name outright, wearing a cache's
+  # clothes.
   statejson="$(read_state "$worktree" "$run")"
 
   # --- each CHILD of a split, through its own pointer -------------------------

@@ -270,7 +270,7 @@ advertised. Collapsing moved no logic and deleted the claim.
 
 What remains is the actual leak: core resolves the plugin root by a crusher-named
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
-in ten `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
+in nine `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
 Exit: the count printed by `tests/plugin-knowledge.test.sh` goes down. That suite
 is the ratchet that replaced the stub-adapter seam — it declares every file
