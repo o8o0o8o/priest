@@ -640,6 +640,8 @@ on disk.
 |---|---|---|
 | **R62** | **A `/priest` that carried a task is a new run and does not read the dispatch store at all; a bare `/priest` is the resume, and opens no dispatch.** So the task-carrying branch is offered no attach *and* reports nothing about earlier dispatches. The condition is whether a task arrived, never how the host renders its absence. | `tests/attach-invocation.test.sh` |
 
+| **R63** | **A labeller who cannot decide from the blind view records `abstain`, and an abstain scores neither way.** R28 withholds everything that would let a labeller reason backwards from the outcome, so being unable to reach a verdict is an expected result rather than a failure to push through. An abstain is held out of `labelled` — the denominator of every **R50** bound — because `.human == .rec` is false for it and scoring it would charge priest for an inadequacy in the snapshot. It is reported separately, and a rising rate is a finding about the blind view. | `tests/shadow.test.sh` |
+
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 
 `bin/priest-attach` and the dispatch store arrived together to fix a specific

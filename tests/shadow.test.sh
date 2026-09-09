@@ -214,6 +214,64 @@ check "labelling does not change the row count" "$(wc -l < "$LOG" | tr -d ' ')" 
 check "an invalid label is rejected" \
   "$(PRIEST_LOG="$LOG" "$REPO/bin/priest-label" "$SIG" maybe >/dev/null 2>&1; echo $?)" "1"
 
+# --- abstain: recorded, and held out of the arithmetic ---------------------
+#
+# WHY THIS BLOCK EXISTS. `maybe` above is rejected and should be; what was
+# missing was any way to say "I looked at the blind view and could not reach a
+# verdict from it". Without one the row stayed `human: null`, which is the same
+# state as never having been looked at, so `--next` served it again — the live
+# log held one snapshot refused seven times over three days.
+#
+# The danger in fixing it is scoring the new value. `.human == .rec` is false for
+# an abstain, so the naive reading counts it as a DISAGREEMENT, which charges
+# priest for an inadequacy in the snapshot. These checks pin the opposite: it is
+# neither an agreement nor a disagreement, and it is visible on its own line.
+# Its own log rather than the shared fixture: the checks above label rows as they
+# go, so which rows are still unlabelled here depends on their order. A block that
+# breaks when an earlier check is added is a block that gets deleted rather than
+# fixed.
+ALOG="$TMP/abstain.jsonl"
+cat > "$ALOG" <<'ABSTAIN_FIXTURE'
+{"schema":1,"at":"2026-09-09T00:00:00Z","run":"fix/a","repo":"/tmp/r","title":"a","phase":"define","state_path":"/tmp/r/A.json","state_sig":"aaaaaaaaaaaaaaa1","surface":"plan-approval-exception","outcome":"escalate","cause":"unproven","reason":"r","evidence":{},"confidence":null,"verdict":"approve","snapshot":"a.md","human":null,"human_reason":null,"priest_version":"0.50.0","mode":"act"}
+{"schema":1,"at":"2026-09-09T00:00:01Z","run":"fix/b","repo":"/tmp/r","title":"b","phase":"define","state_path":"/tmp/r/B.json","state_sig":"bbbbbbbbbbbbbbb2","surface":"plan-approval","outcome":"escalate","cause":"unproven","reason":"r","evidence":{},"confidence":null,"verdict":"approve","snapshot":"b.md","human":null,"human_reason":null,"priest_version":"0.50.0","mode":"act"}
+ABSTAIN_FIXTURE
+ASIG="aaaaaaaaaaaaaaa1"
+# The second row carries a real verdict, so `labelled` has a non-zero denominator
+# and the exclusion check below is measuring an exclusion rather than an empty set.
+PRIEST_LOG="$ALOG" "$REPO/bin/priest-label" bbbbbbbbbbbbbbb2 approve >/dev/null 2>&1
+if [ -z "$ASIG" ]; then
+  bad "no unlabelled row with a snapshot — cannot exercise abstain"
+else
+  check "abstain is accepted" \
+    "$(PRIEST_LOG="$ALOG" "$REPO/bin/priest-label" "$ASIG" abstain "no verdict from the blind view" >/dev/null 2>&1; echo $?)" "0"
+  check "abstain is stored as the label" \
+    "$(jq -r --arg s "$ASIG" 'select(.state_sig == $s) | .human' "$ALOG")" "abstain"
+  check "abstain keeps its reason" \
+    "$(jq -r --arg s "$ASIG" 'select(.state_sig == $s) | .human_reason' "$ALOG")" "no verdict from the blind view"
+
+  # The immediate feedback line, which is where the wrong framing would surface
+  # first: priest-label prints a verdict on the label the moment it lands.
+  _out="$(PRIEST_LOG="$ALOG" "$REPO/bin/priest-label" "$ASIG" abstain "again" 2>&1)"
+  case "$_out" in
+    *DISAGREES*) bad "abstain is reported as a DISAGREEMENT — it records no verdict to differ from" ;;
+    *"held out"*) ok "abstain is reported as held out, not as a disagreement" ;;
+    *) bad "abstain produced neither a held-out nor a disagreement line: $_out" ;;
+  esac
+
+  # And the arithmetic itself. An abstained row must not appear in `labelled`,
+  # because `labelled` is the denominator of every rate R50 gates promotion on.
+  _stats="$(PRIEST_LOG="$ALOG" "$REPO/bin/priest-shadow" --stats 2>&1)"
+  case "$_stats" in
+    *abstained*) ok "--stats reports the abstain count on its own line" ;;
+    *) bad "--stats hides abstains — a rising abstain rate is a finding about the blind view (R28)" ;;
+  esac
+  _lab="$(printf '%s\n' "$_stats" | sed -n 's/^labelled *: \([0-9]*\) of.*/\1/p')"
+  _abs="$(printf '%s\n' "$_stats" | sed -n 's/^abstained *: \([0-9]*\) .*/\1/p')"
+  _humans="$(jq -r 'select(.human != null) | .human' "$ALOG" | wc -l | tr -d ' ')"
+  check "labelled excludes abstains (humans=$_humans, abstained=$_abs)" \
+    "$_lab" "$(( _humans - ${_abs:-0} ))"
+fi
+
 
 # --- --stats: the interval, the variance block, the per-class gate ---------
 #

@@ -145,7 +145,17 @@ if [ "$STATS" -eq 1 ]; then
     # already drifted across its three copies once.
     | ($d0 | map(. + { rec: ('"$PRIEST_REC_JQ"') })) as $d
     | ($d | map(select(.rec != null))) as $scorable
-    | ($scorable | map(select(.human != null))) as $labelled
+    # `abstain` is held out of $labelled rather than scored, and the distinction
+    # is load-bearing: it means "a human looked at the blind view and could not
+    # reach a verdict from it". Scoring it as a disagreement would charge priest
+    # for an inadequacy in the snapshot; scoring it as an agreement would invent
+    # assent nobody gave. So it counts as neither, and is reported on its own
+    # line — a rising abstain rate is a finding about the blind view of R28.
+    #
+    # NOTE for editors: this jq program is single-quoted in shell, so no
+    # apostrophe may appear anywhere in these comments.
+    | ($scorable | map(select(.human != null and .human != "abstain"))) as $labelled
+    | ($scorable | map(select(.human == "abstain"))) as $abstained
     | ($labelled | map(select(.human == .rec))) as $agree
     | ($d | map(select(.rec == null))) as $held
     # The firing rate is computed ONLY over rows a rule-aware priest classified.
@@ -185,6 +195,9 @@ if [ "$STATS" -eq 1 ]; then
     | "decisions       : \($d | length)",
       "surface classes : \($d | map(.surface) | unique | length)",
       "labelled        : \($labelled | length) of \($scorable | length) scorable",
+      (if ($abstained | length) > 0
+       then "abstained       : \($abstained | length) — looked at blind, no verdict reachable. Held out of the arithmetic below; a finding about the snapshot (R28), not about priest."
+       else empty end),
       (if ($labelled | length) > 0
        # THE INTERVAL, NOT ONLY THE POINT ESTIMATE. R8 makes the report name its
        # sample; `n` beside a rate is not the same information as the range the
@@ -242,7 +255,7 @@ if [ "$STATS" -eq 1 ]; then
       # be easy is not a reading of the system.
       ($labelled | length) as $nl
       | ($d | group_by(.surface)
-           | map(map(select(.human != null and .rec != null))
+           | map(map(select(.human != null and .human != "abstain" and .rec != null))
                  | select(length > 0)
                  | { surface: .[0].surface,
                      n: length,
@@ -266,8 +279,8 @@ if [ "$STATS" -eq 1 ]; then
       "by surface:",
       (if ($d | length) == 0 then "  (none)"
        else ($d | group_by(.surface)[]
-             | (map(select(.human != null and .rec != null)) | length) as $l
-             | (map(select(.human != null and .rec != null and .human == .rec)) | length) as $a
+             | (map(select(.human != null and .human != "abstain" and .rec != null)) | length) as $l
+             | (map(select(.human != null and .human != "abstain" and .rec != null and .human == .rec)) | length) as $a
              # EVERY outcome in the group, tallied — not `.[0].outcome`.
              # Labelling the whole group from its first row reported one route
              # for a mixed group, and four of ten groups in the live corpus are

@@ -183,6 +183,21 @@ Before escalating, log what `priest` **would** have decided. The human's answer 
 
 That yields an empirical agreement rate **per surface class**.
 
+**`abstain` is a label, and it is not a verdict.** A labeller shown a blind view
+(**R28**) may be unable to reach any verdict from it. Before there was a value for
+that, the row stayed `human: null` — indistinguishable from never having been
+looked at, so `--next` served it again; the live log holds one snapshot refused
+seven times over three days by a labeller reaching for a word the vocabulary did
+not have. `priest-label <sig> abstain "why"` records it.
+
+It is held **out** of the agreement arithmetic rather than scored, because
+`.human == .rec` is false for it and the naive reading is therefore a
+*disagreement*. That would charge `priest` for an inadequacy in the snapshot. So an
+abstain is neither agreement nor disagreement: it leaves `labelled` — the
+denominator every **R50** bound is computed over — untouched, and appears on its own
+line in `priest-shadow --stats`. A rising abstain rate is a finding about the blind
+view, and the fix for it is a better snapshot, never more autonomy.
+
 ### Run identity is `(repo, state_sig)` — the signature alone is not an identity
 
 Moved here from `CLAUDE.md`, which was the only document that carried it while

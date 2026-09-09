@@ -10,6 +10,9 @@
 #   priest-label --next                      --show the oldest unlabelled one
 #   priest-label <state_sig> approve         you approved; priest said what it said
 #   priest-label <state_sig> reject "why"    you rejected, with the reason
+#   priest-label <state_sig> abstain "why"   you looked and could not decide from
+#                                            the blind view — recorded, and held
+#                                            out of the agreement arithmetic
 #
 #   --repo <path>   disambiguate a signature shared by two clones
 #
@@ -171,7 +174,20 @@ while [ $# -gt 0 ]; do
 done
 case "$LABEL" in
   answer|escalate|park|approve|reject|descope) ;;
-  *) priest_die "label must be one of: answer escalate park approve reject descope" ;;
+  # `abstain` is a LOOKED-AND-COULD-NOT-DECIDE, and it exists because the absence
+  # of it was silently costing the corpus rows. A labeller shown a blind view
+  # (R28) may genuinely be unable to reach a verdict from it — that is a fact
+  # about the snapshot, not indecision to be pushed through. Without somewhere to
+  # put it the row stayed unlabelled, which is the same state as never having been
+  # looked at, so the next `--next` served it again: the live log holds one
+  # snapshot refused seven times over three days for want of this value.
+  #
+  # It is deliberately NOT a verdict. `priest-shadow` holds it out of the
+  # agreement arithmetic entirely rather than scoring it as a disagreement —
+  # counting "I could not tell" against priest would measure the snapshot and
+  # report it as priest being wrong.
+  abstain) ;;
+  *) priest_die "label must be one of: answer escalate park approve reject descope abstain" ;;
 esac
 
 jq -e --arg s "$SIG" 'select(.state_sig == $s)' "$LOG" >/dev/null 2>&1 \
@@ -225,6 +241,13 @@ jq -r --arg s "$SIG" --arg r "$REPO_FILTER" \
   | ('"$PRIEST_REC_JQ"') as $rec
   | if $rec == null
     then "  held out — no recommendation was recorded on this row, so it scores nothing (\(.surface))"
+    # An abstain is checked BEFORE the comparison, because .human == $rec is
+    # false for it and the else-arm would call it a disagreement. It is not one:
+    # the labeller reached no verdict, so there is nothing for priest to differ
+    # from. Reported as held out, and priest still names what it would have said
+    # so the reader can see what the blind view was not enough to judge.
+    elif .human == "abstain"
+    then "  held out — abstain records no verdict, so it scores neither way. priest would have: \($rec) (\(.surface))"
     elif .human == $rec
     then "  agrees with priest (\($rec))"
     else "  DISAGREES — priest would have: \($rec) (\(.surface))" end' "$LOG"
