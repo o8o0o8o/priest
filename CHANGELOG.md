@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.53.0] — 2026-09-09
+
+A dispatch opened with eleven lines about two runs it was not about. The check that printed them had already been fixed once — demoted from a gate nobody could answer to a report nobody asked for — and the demotion fixed the question while keeping the volume.
+
+### Changed
+
+- **A dispatch says nothing about runs already blocked on you (R66).** `bin/priest-preflight` no longer runs `bin/priest-pending`; it is three checks, not four, and its line drops the `nothing blocked` clause. The check went through two positions to get here — it was a *gate*, which was wrong because prior state cannot change the outcome of the run about to start, and demoting it to a *report* fixed the question and kept the volume. `priest-pending` prints five lines per blocked run plus a header, so two blocked runs put eleven lines about other runs in front of the gates of this one. A report the reader cannot act on *here* is the noise the transcript contract exists to remove, and being short of a question does not exempt it.
+
+  **What it gave up is recorded rather than replaced.** An escalation raised after the user walked away now reaches nobody until they type `priest-pending` themselves, or set a `notify_cmd` and run `--notify`. **R62** had already given up the same guarantee for every surface that is *not* an escalation; this extends it to the class that was still covered, so the two say one thing instead of drawing a split selected by `lib/classify.jq`'s outcome field that no human at a terminal could predict. `docs/RULES.md` carries the accounting and says plainly that nothing pays it.
+
+### Fixed
+
+- **Three more forms of transcript noise, all measured on one dispatch.** The "no waiting line" rule now names the **command** form: running `true` or `sleep` to mark time while a subagent works puts a `bash` block on the screen that says *waiting* without using the word. That run emitted three of them beside three waiting lines — six renderings of a fact the `summoning` line had already stated. And a `note` may no longer restate what `summoning` said: one was spent on `priest-route-sources: manifest not found` two lines under a `summoning lurker` that had already said *no sources manifest and no profiles configured*.
+
 ## [0.52.0] — 2026-09-09
 
 Not every task wants the whole pipeline. Three stages default to `on`, so a single code review drew a `ripper` gate whose only honest answer was a pass-through — a yield point manufactured so priest had somewhere to stand, which is the failure the stage contract exists to prevent. The only levers were a **standing** setting flipped before the task and remembered afterwards, or three separate questions in the one prompt.
