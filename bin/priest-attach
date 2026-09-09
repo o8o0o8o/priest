@@ -167,6 +167,21 @@ read_one() {
              | tr '\t' '\037')
   fi
 
+  # --- the split's task TITLES, so a listing can name the work ----------------
+  # The decomposition is the only place a task id maps to a sentence a human
+  # wrote. Without this the bare listing can only print `t1 -> t2 -> t4`, which
+  # names the shape of the split and nothing about what it is FOR — the id is an
+  # index into a document the reader does not have. Read-only, and absent for a
+  # dispatch whose ripper stage never ran, in which case the listing falls back
+  # to the ask itself.
+  local titles
+  titles='{}'
+  if [ -f "$dir/decomposition.json" ]; then
+    titles="$(jq -c '[(.tasks // [])[] | {key: .id, value: (.title // "")}] | from_entries' \
+              "$dir/decomposition.json" 2>/dev/null || printf '{}')"
+    [ -n "$titles" ] || titles='{}'
+  fi
+
   # --- what priest already logged for this run --------------------------------
   # Read, never written. It answers the question a fresh session most needs:
   # which gates has priest already stood at, so an attach does not re-decide one.
@@ -187,6 +202,7 @@ read_one() {
     --argjson state "$statejson" \
     --argjson decisions "$decisions" \
     --argjson children "$childrenjson" \
+    --argjson titles "$titles" \
     --arg dir "$dir" \
     '($rec[0]) as $r
      | {id: $r.id, dir: $dir, readable: true,
@@ -194,6 +210,7 @@ read_one() {
         repo: $r.repo, opened_at: $r.opened_at, updated_at: $r.updated_at,
         stages: ($r.stages // {}),
         order: ($r.stages.ripper.order // null),
+        titles: $titles,
         children: $children,
         state: $state,
         decisions: $decisions}
@@ -345,7 +362,17 @@ else
 fi
 
 if [ "$JSON" -eq 1 ]; then
-  jq -n --arg r "$ROOT" --argjson d "$ALL" '{store: $r, dispatches: $d}'
+  # `titles` is dropped here, and the drop is the point rather than an oversight.
+  # It is a PRESENTATION field: the text row needs a task id to name a sentence a
+  # human wrote, and no machine consumer asked for one. Emitting it would change
+  # the published shape, which tests/preflight-volume.test.sh pins byte-for-byte
+  # against main — a guard that only bites in the working tree, so a change that
+  # widened the contract would go green the moment it was committed and the
+  # baseline moved. Keeping the machine view fixed is what keeps that guard
+  # meaningful. A consumer that wants titles should read the decomposition, which
+  # is the artifact that owns them.
+  jq -n --arg r "$ROOT" --argjson d "$ALL" \
+    '{store: $r, dispatches: [$d[] | del(.titles)]}'
   exit 0
 fi
 
@@ -405,6 +432,83 @@ if [ -z "$ID" ]; then
     def paused_children: (.children // {}) | to_entries
       | map(select(.value.state != null and .value.state.present
                    and .value.state.expected_next_action != null));
+
+    # --- what the row says, and why each piece is derived rather than stored ---
+    #
+    # NEXT_LABEL is the answer to "what happens if I resume this". For a split it
+    # is the first task in the human-chosen order with no child recorded yet,
+    # named by its TITLE from the decomposition; if every task has a child it is
+    # the first PAUSED one, because that is where the run actually stands. For a
+    # leaf, and for a split whose ripper stage never ran, it falls back to the ask
+    # itself. Every branch names work; none of them prints a bare task id.
+    def clip($n): if (. | length) > $n then (.[0:$n-1] + "\u2026") else . end;
+    def oneline: (. // "") | gsub("\\s+"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "");
+    def title_of($id): (.titles // {})[$id] // null;
+    def unstarted: ((.order // []) - ((.children // {}) | keys));
+    # NEVER `.task`, and that is a hard rule rather than a preference: the ask runs
+    # to ~2000 characters per record, and printing it is what made this summary
+    # 96KB over 25 records — the exact regression tests/preflight-volume.test.sh
+    # exists to prevent. The titles come from the decomposition, which is where a
+    # task id maps to a sentence someone wrote, and they are short by
+    # construction. With no decomposition the branch name is the next most
+    # human-readable name for the work, and it is already in the record.
+    def next_label:
+      (paused_children | map(.key)) as $paused
+      | (if (unstarted | length) > 0 then
+           (unstarted[0] as $id | (title_of($id) // "task \($id)"))
+         elif ($paused | length) > 0 then
+           ($paused[0] as $id | (title_of($id) // "task \($id)"))
+         elif (.run // null) != null then .run
+         else "(no split recorded)" end)
+        | oneline | clip(52);
+    # Padded so the columns after it line up. Computed rather than printf-ed
+    # because this is jq: a `%-52s` would need the value back in shell, and the
+    # round trip is what broke the alignment in priest-dispatch --list.
+    def pad_to: (52 - (next_label | length)) as $g
+      | if $g > 0 then ("                                                      "[0:$g]) else "" end;
+    # The phase NAMED. `Phase 2` is a number whose meaning lives in a document
+    # the reader does not have open; the words are what the ladder is called.
+    def phase_label:
+      (.phase // "?") as $p
+      | (if   $p == "0" then "pre-flight"  elif $p == "1" then "handover"
+         elif $p == "2" then "at the gates" elif $p == "3" then "analysis"
+         elif $p == "done" then "done"      elif $p == "abandoned" then "abandoned"
+         else "phase \($p)" end)
+      | . + ("            "[0:(12 - length)] // "");
+    # n of m, so "how far in" is answerable without opening the record. `m` is the
+    # length of the order rather than the task count of the decomposition, because
+    # the order is what the human approved at the split gate and what gets
+    # dispatched. (No apostrophes in these comments: the jq program is
+    # single-quoted in shell, and one closes the quote.)
+    # Padded to a fixed width so the age and verdict columns line up. Ragged
+    # columns are what makes a list read as a dump rather than a table, and the
+    # widths here are the widest real values on this store (0/27, 1 paused).
+    def progress:
+      ((.children // {}) | length) as $c
+      | ((.order // []) | length) as $m
+      | (paused_children | length) as $pz
+      # The paused figure prints even at zero. Suppressing it would be tidier and
+      # would break the one assertion that matters here: the store-wide
+      # `N paused at a gate` header and the per-record figure are two derivations
+      # of one word, they HAVE disagreed on one screen before, and
+      # tests/preflight-volume.test.sh compares them by reading this column. A
+      # column that vanishes at zero gives it nothing to compare.
+      | (if $m > 0 then "\($c)/\($m), \($pz) paused"
+         elif $c > 0 then "\($c) child\(if $c == 1 then "" else "ren" end), \($pz) paused"
+         else "-" end)
+      | "  " + . + ("                    "[0:(20 - length)] // "");
+    # Relative age from the last update, because "which one was I just in" is the
+    # question a resuming session actually has, and an ISO timestamp answers it
+    # only after arithmetic.
+    def age_label:
+      (.updated_at // .opened_at // null) as $t
+      | if $t == null then "" else
+          ((now - ($t | fromdateiso8601? // now)) / 60 | floor) as $min
+          | (if   $min < 60   then "\($min)m ago"
+             elif $min < 1440 then "\(($min/60) | floor)h ago"
+             else                  "\(($min/1440) | floor)d ago" end)
+          | "  " + . + ("        "[0:(8 - length)] // "")
+        end;
     # BRANCHED THE WAY `read_one` BRANCHES, not OR-ed across both. This was an
     # `or` in the first draft, and the `or` made the claim above false in exactly
     # one shape: `read_one` stops consulting the top-level `.state` the moment
@@ -442,19 +546,26 @@ if [ -z "$ID" ]; then
         if (.readable | not) then
           "  \(.id)  UNREADABLE  \(.reason)"
         else
-          "  \(.id)  Phase \(.phase // "?")  \(if .resumable then "YES" else "no " end)"
-          # A split parent is distinguishable from a leaf at a glance. Per-child
-          # detail stays in the by-id render; the count of children and of those
-          # waiting is what a resuming session needs in order to pick one.
-          + (if ((.children // {}) | length) > 0 then
-               "  \((.children | length)) children, \((paused_children | length)) paused"
-             else "" end)
-          # THE ORDER THE HUMAN CHOSE AT THE SPLIT GATE. Rendered here and not
-          # only in the by-id view because the protocol sends a resuming session
-          # to this command, and an answer it cannot see is an answer it will
-          # reach for the derived default instead of. Read from the flattened
-          # `.order` — the same field the split branch ranks children by — so the
-          # order shown and the order acted on cannot disagree.
+          # LEAD WITH THE WORK, NOT THE HANDLE. This line used to open with the
+          # id and end with `order t1 -> t2 -> t4 -> ...` — up to 27 ids on one
+          # record. Neither says what the dispatch is FOR: the id is a 40-char
+          # truncation of the ask cut mid-word, and a task id is an index into a
+          # document the reader does not have. So the shape of the split crowded
+          # out its subject, on the one screen a resuming session is sent to.
+          #
+          # ONE LINE PER RECORD is kept, and is not negotiable: the bound is
+          # records+5 (tests/preflight-volume.test.sh), and it exists because a
+          # dispatcher that floods the main thread is the noise complaint that
+          # produced the bound. So this spends the same line differently rather
+          # than spending more lines.
+          "  \(next_label)\(pad_to)  \(phase_label)\(progress)\(age_label)  \(if .resumable then "RESUMABLE" else "-        " end)  \(.id)"
+          # THE ORDER THE HUMAN CHOSE AT THE SPLIT GATE, kept. A first draft of
+          # this row dropped it in favour of the next task title, which is the
+          # more useful field — and tests/attach.test.sh caught it, correctly: the
+          # order is the one answer a resuming session cannot re-derive without
+          # replacing the human choice with the default they chose instead of. So
+          # the title is ADDED and the order STAYS. It goes last because it is the
+          # field a reader scans past, not the one they scan for.
           + (if (.order // null) != null then "  order \(.order | join(" -> "))" else "" end)
         end)'
   # No trailing blank line here, and the omission is load-bearing rather than

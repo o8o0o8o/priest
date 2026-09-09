@@ -234,7 +234,17 @@ if [ "$MODE" = "list" ]; then
     printf 'no dispatches under %s\n' "$ROOT"
     exit 0
   fi
-  printf '%-46s %-6s %-28s %s\n' DISPATCH PHASE RUN STAGES
+  # 58, not 46, and the difference is the whole bug. An id is
+  # `<slug up to 40>-<YYYYMMDDTHHMMSSZ>` = up to 57 characters, so every row
+  # overflowed a 46-wide field and pushed PHASE, RUN and STAGES right by a
+  # different amount on each line. The header stayed put, so the one thing a
+  # column header promises — that the value under it is that field — was false
+  # for every row in the table. Widened to clear the longest id rather than to a
+  # round number: the format is what aligns, and a value that overflows its field
+  # silently un-aligns everything after it. RUN moved 28 -> 46 for the same
+  # reason and by the same method: measured, the longest branch on this store is
+  # 45 characters.
+  printf '%-58s %-6s %-46s %s\n' DISPATCH PHASE RUN STAGES
   # Newest first, by id — the id ends in a UTC compact timestamp, so a plain
   # reverse sort is chronological. That is the second reason the stamp is part
   # of the id rather than a field beside it.
@@ -244,13 +254,13 @@ if [ "$MODE" = "list" ]; then
     if [ ! -f "$rec" ] || ! jq -e . "$rec" >/dev/null 2>&1; then
       # Reported rather than skipped: a dispatch directory whose record is gone
       # or unreadable is precisely the state an attach must not silently miss.
-      printf '%-46s %-6s %-28s %s\n' "$(basename "$d")" '?' '-' 'UNREADABLE RECORD'
+      printf '%-58s %-6s %-46s %s\n' "$(basename "$d")" '?' '-' 'UNREADABLE RECORD'
       continue
     fi
     jq -r '[(.id), (.phase), (.run // "-"),
             ((.stages // {}) | to_entries | map("\(.key):\(.value.status)") | join(",") | if . == "" then "-" else . end)]
            | @tsv' "$rec" \
-      | while IFS=$'\t' read -r i p r s; do printf '%-46s %-6s %-28s %s\n' "$i" "$p" "$r" "$s"; done
+      | while IFS=$'\t' read -r i p r s; do printf '%-58s %-6s %-46s %s\n' "$i" "$p" "$r" "$s"; done
   # NEWEST FIRST, and sorted on the id's trailing UTC timestamp rather than on the
   # whole string. An id is `<slug>-<YYYYMMDDTHHMMSSZ>` and the slug leads, so a
   # plain `sort -r` ordered these ALPHABETICALLY BY SLUG while every caller reads
