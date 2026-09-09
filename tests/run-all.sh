@@ -67,9 +67,10 @@ done
 unset _dir
 
 # --list prints and exits BEFORE anything else happens — before the error-log diversion
-# below, before any test runs. It exists so `tests/run-all-coverage.test.sh` can ask the
-# runner what it covers without paying ten minutes to find out, and its whole contract is
-# that it changes nothing about a bare invocation.
+# below, before any test runs. It existed so `tests/run-all-coverage.test.sh` could ask
+# the runner what it covers without paying ten minutes to find out; that test is gone, so
+# the only caller now is a human. Its contract is unchanged: it changes nothing about a
+# bare invocation.
 if [ "${1:-}" = "--list" ]; then
   suite_files
   exit 0
@@ -118,6 +119,7 @@ export PRIEST_ERROR_LOG
 # directories today, so the header stays a bare basename; the banner below is what tells
 # a reader of a ten-minute log which suite a failure came from.
 expected_n="$(suite_files | grep -c '\.test\.sh$')"
+slowest=""
 ran_n=0
 skipped_n=0
 skipped_files=""
@@ -150,14 +152,32 @@ while IFS= read -r t; do
   # 77 rather than 3: this runner already spends 3 on contract drift (further down), and
   # one number with two meanings in one file is how the next reader gets it wrong. 77 is
   # Automake's long-standing skip code, so it is a convention rather than an invention.
+  # Per-file wall time, printed on the file's own closing line. A bare invocation runs
+  # for minutes, and until this existed the only way to tell a slow file from a hung one
+  # was to wait for the whole suite: every file announced itself on entry and nothing
+  # announced how long it took. `date +%s` rather than $SECONDS because the arithmetic
+  # has to survive `set -u` in a loop that already reassigns its own counters.
+  _t0=$(date +%s)
   bash "$t" </dev/null
-  case $? in
-    0)  ;;
-    77) skipped_n=$((skipped_n+1)); skipped_files="$skipped_files $(basename "$t")" ;;
-    *)  rc=1 ;;
+  _status=$?
+  _elapsed=$(( $(date +%s) - _t0 ))
+  case $_status in
+    0)  _verdict=ok ;;
+    77) _verdict=SKIPPED; skipped_n=$((skipped_n+1)); skipped_files="$skipped_files $(basename "$t")" ;;
+    *)  _verdict=FAILED; rc=1 ;;
   esac
+  printf -- '--- %s: %s in %ss\n' "$(basename "$t")" "$_verdict" "$_elapsed"
+  slowest="$slowest$_elapsed $(basename "$t")\n"
   ran_n=$((ran_n+1))
 done < <(suite_files)
+
+# The ten slowest files, because "the suite takes ten minutes" is not actionable and
+# "run-state.test.sh takes ninety seconds of it" is. Printed always, not only on failure:
+# the cost of the suite is a standing fact about it, not an incident.
+printf '\nslowest files:\n'
+printf -- "$slowest" | sort -rn | head -10 | while read -r secs name; do
+  printf '  %5ss  %s\n' "$secs" "$name"
+done
 
 # The suite counts what it ran against what it listed, because "all suites passed" is a
 # claim about coverage as much as about assertions, and a file that never ran cannot fail.
@@ -170,14 +190,16 @@ done < <(suite_files)
 #
 # The corpus floor at the top of this file covers only the DEGENERATE end of that other
 # half: zero files, or a missing directory. **Partial loss is caught by nothing** — not
-# by the floor, not by this check, and not by tests/run-all-coverage.test.sh.
+# by the floor and not by this check. `tests/run-all-coverage.test.sh` did not catch it
+# either, and has since been deleted.
 #
-# Measured: with a plugin corpus cut to one file, the coverage test reports
-# `ok plugin tests: all 1 are covered by the runner` and passes. Inferred from the code
-# rather than executed: that this check also stays silent, since `expected_n` and `ran_n`
-# are computed from the same glob and so cannot disagree about a file that was never in
-# it. The distinction is kept because an earlier version of this comment claimed more
-# coverage than it had, and claiming more measurement than was taken is the same fault.
+# Measured before that deletion: with a plugin corpus cut to one file, the coverage test
+# reported `ok plugin tests: all 1 are covered by the runner` and passed. Inferred from
+# the code rather than executed: that this check also stays silent, since `expected_n`
+# and `ran_n` are computed from the same glob and so cannot disagree about a file that
+# was never in it. The distinction is kept because an earlier version of this comment
+# claimed more coverage than it had, and claiming more measurement than was taken is the
+# same fault.
 #
 # Closing it needs an outside reference this repo does not have — a committed manifest of
 # expected test files, or a count, and AC3 forbids the count for good reason: a hardcoded
@@ -257,11 +279,16 @@ fi
 status=$?
 if [ "$status" -ne 0 ]; then
   if [ "$status" -eq 3 ]; then
-    printf '\nNOTE: drift is not a test failure — it means CONTRACT.md needs re-verifying\n'
-    printf 'against the plugin before the classifier can be trusted against live runs.\n'
-  else
-    rc=1
+    # Drift FAILS the suite. It used to print a note and exit 0, on the reasoning that a
+    # drifted contract is not a broken test — but the suite's last line is the only thing
+    # most readers see, and `all suites passed` over a drift report says the classifier
+    # can be trusted against live runs when the check just said it cannot. A claim the
+    # runner cannot stand behind should not be the claim it prints.
+    printf '\nDRIFT IS A FAILURE: CONTRACT.md no longer matches the plugin, so the\n'
+    printf 'classifier cannot be trusted against live runs. Re-verify CONTRACT.md\n'
+    printf 'against the plugin, or correct the plugin, before relying on this suite.\n'
   fi
+  rc=1
 fi
 
 printf '\n'
