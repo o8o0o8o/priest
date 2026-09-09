@@ -804,10 +804,8 @@ exactly this and read a working command as a broken one. Read the block.
 |---|---|---|
 | Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
 | Apply the priest update? | `priest-update --auto` exited 3 (`auto_update` = `ask`) | `priest-config set auto_update background\|never` |
-| Run `lurker`? | `lurker` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set lurker on\|off` |
+| **Which stages for this run?** — ONE question, with priest's reading as the default (**R65**, below) | any stage = `ask`, **or** the ask reads as needing fewer than the settings would run | `priest-config set lurker\|ripper\|gleaner on\|off` |
 | Which profile? | `lurker` is running and more than one profile exists | — |
-| Run `ripper`? | `ripper` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set ripper on\|off` |
-| Run `gleaner`? | `gleaner` = `ask` and the user did not say. **Not** at the default `on` | `priest-config set gleaner on\|off` |
 | Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
@@ -825,7 +823,49 @@ timing back has a way to say so.
 
 **Ask through the host's question tool (`AskUserQuestion`), never as prose.** One
 included row is one question in that tool, with the settings-resolved options as
-its options. A numbered markdown list is what this used to be, and it was the wrong
+its options.
+
+### The stage question, and the one thing priest may not do with it (R65)
+
+**Not every task wants the whole pipeline, and the pipeline should not pretend
+otherwise.** Three stages default to `on`, so a single code review used to draw a
+`ripper` gate whose only honest answer was a pass-through — a gate manufactured so
+priest had somewhere to stand, which is the failure the stage contract exists to
+prevent.
+
+**So read the ask, and propose.** Say which stages this run needs and why, in one
+sentence, as the question's **default**:
+
+> Stages for this run — `lurker off · ripper off · gleaner on`. This reads as a
+> single code review: there is no external context to gather and nothing to split.
+> Accept, or name the stages.
+
+**What priest may NOT do is apply that reading.** The task's text is the least
+reliable signal in the system, and a wrong silent inference is invisible: *"review
+the auth changes"* is a code review or a feature that needs splitting, and guessing
+wrong silently means finding out at the gate that did not happen. So:
+
+- **The proposal is labelled as priest's own reading**, never stated as a property
+  of the task. Same discipline as a `contradicts` verdict quoting its invariant:
+  the claim is checkable because its author is named.
+- **The human's answer is what runs**, and it is recorded —
+  `priest-dispatch --record <id> --stages lurker=off,ripper=off,gleaner=on
+  --stages-basis human --stages-reason "<your one sentence>"`. `basis` is
+  mandatory and distinguishes *asked and answered* from *nobody was asked*,
+  because a plan that cannot be told apart from an unconfirmed guess is one nobody
+  can audit.
+- **On resume the recorded plan is READ, never re-derived.** A second derivation
+  would overwrite the answer with the default it was chosen instead of — the same
+  reason `priest-decompose --order` is recorded rather than recomputed, and the
+  **R44**/**R53** failure arriving through a back door.
+- **When nothing was asked**, record `--stages-basis default` with the settings'
+  own values, so the record still says what ran and on whose authority.
+
+**When in doubt, propose MORE rather than fewer.** A stage that ran and found
+nothing costs a report nobody needed; a stage that was skipped on a wrong reading
+costs the thing it would have caught, and nothing downstream is still holding the
+original ask. Both defaults in the round-accounting fields err the same way, for
+the same reason. A numbered markdown list is what this used to be, and it was the wrong
 shape for the job: the user has to type an answer back in their own words, mapping
 free text onto keys is guesswork, and a wall of prose is exactly the interruption
 this phase was consolidated to stop being. A picker answers itself.
@@ -936,13 +976,25 @@ is what keeps this consistent with the property `CLAUDE.md` protects — *a thin
 nobody chose at the moment it acted has stopped being optional*. A default a user
 can read and override is a choice they made once; a step with no key would not be.
 
-**What has not moved: priest still never inserts a stage on its own judgement.**
-A stage runs because a key says `on`, because the user asked for it by name or for
-what it does ("check Slack first", "this is too big, split it"), or because they
-said yes in the Phase 0b prompt. **Never because the task looks like it would
-benefit.** The default-on flip changed *who set the standing instruction* — the
-shipped configuration rather than each user, individually, every time — and it
-changed nothing about priest reading a task and deciding a stage is warranted.
+**What has not moved: priest still never APPLIES a stage set on its own
+judgement.** A stage runs because a key says `on`, because the user asked for it by
+name or for what it does ("check Slack first", "this is too big, split it"), or
+because they answered the Phase 0b stage question. **Never because the task looks
+like it would benefit and nobody was asked.**
+
+**What HAS moved, and it is R65:** priest may now *read* the ask and **propose** a
+stage set, as the default of that one question, labelled as its own reading and
+carrying its reason. That is a real change of line — priest previously did not read
+the task for this at all — and it is licensed only because the answer stays the
+human's. Proposing is not applying. The rule, the mandatory `basis`, and the
+record-never-recompute clause are what keep the two apart.
+
+**On a resume, read `stage_plan` off the dispatch record and do not derive
+anything.** A second reading of the same ask would replace the recorded answer
+with the default it was chosen instead of, which is exactly the failure
+`priest-decompose --order` is recorded rather than recomputed to avoid. An absent
+`stage_plan` means no plan was ever recorded: the settings decide, as they did
+before the field existed.
 
 **Two consequences of running by default, both paid rather than waived:**
 

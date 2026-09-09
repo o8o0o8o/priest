@@ -81,9 +81,18 @@ off` removes that step, and all three `off` is straight to the adapter, which is
 what the defaults used to be. That is consistent with *optional* rather than a
 retreat from it — a default a user can read, see named in the one prompt, and
 override with one command is a choice they make once. What did **not** change is
-the half worth guarding: **priest never inserts a stage on its own reading of the
-task.** The flip moved who set the standing instruction, not whether priest gets
-to decide a task looks like it would benefit.
+the half worth guarding: **priest never *applies* a stage set on its own reading
+of the task.** The flip moved who set the standing instruction, not whether priest
+gets to decide a task looks like it would benefit.
+
+**R65 moved that line once, deliberately.** Priest may now read the ask and
+**propose** a stage set — one question in the Phase 0b prompt, priest's reading as
+the default, its reason stated — because not every task wants the whole pipeline
+and a single code review used to draw a `ripper` gate whose only honest answer was
+a pass-through. What it may not do is apply one unconfirmed, or re-derive one on
+resume: the answer is the human's, recorded on the dispatch record with a `basis`
+that tells *asked and answered* apart from *nobody was asked*. Proposing is not
+applying, and the mandatory `basis` is what keeps the two distinguishable.
 
 Two things running by default costs, both paid rather than waived:
 

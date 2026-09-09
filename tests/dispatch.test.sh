@@ -559,5 +559,89 @@ else
     || bad "R38: priest-dispatch reads the route at a decision point: $rt_branch"
 fi
 
+# --- `stage_plan` — proposing is not applying (R65) ---------------------------
+#
+# The field exists so not every task has to run the whole pipeline, and the
+# refusals are what keep that from becoming priest deciding silently. Each one
+# below blocks a way the distinction could collapse:
+#
+#   - NO BASIS. A plan whose basis this command guessed is a proposal nobody
+#     confirmed, stored in the one field whose purpose is to say what was decided.
+#   - PARTIAL PLAN. The unnamed stages would fall back to the settings at read
+#     time, so one record would mean different things on two clones.
+#   - `ask` AS A VALUE. The settings vocabulary off|ask|on is a QUESTION; this
+#     field is the ANSWER. Storing `ask` records that nobody had decided yet.
+#
+# And the field must be optional: absent means no plan was recorded and the
+# settings decide, which is every dispatch made before it existed.
+SP_ID="$("$DISPATCH" --open "review the auth changes" --repo "$CLONE" 2>/dev/null | tail -1 | sed 's|.*/||')"
+SP_REC="$CLONE/.priest/dispatch/$SP_ID/dispatch.json"
+if [ ! -f "$SP_REC" ]; then
+  bad "could not open a dispatch to exercise --stages"
+else
+  [ "$(jq -r 'has("stage_plan")' "$SP_REC")" = "false" ] \
+    && ok "stage_plan is ABSENT until something records one" \
+    || bad "a fresh dispatch already carries a stage_plan"
+  "$DISPATCH" --validate "$SP_REC" >/dev/null 2>&1 \
+    && ok "a record with no stage_plan validates" \
+    || bad "a record with no stage_plan was refused — every dispatch predating the field is in that state"
+
+  # the happy path: a human-confirmed plan, with priest's reason kept as evidence
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" \
+    --stages lurker=off,ripper=off,gleaner=on --stages-basis human \
+    --stages-reason "reads as a single code review" >/dev/null 2>&1
+  # `ok`/`bad` and NOT a `check` helper: this file has no `check`, and the first
+  # draft of this block used one. Bash reported "command not found" per line and
+  # the suite still printed 0 failed — four assertions that did not run, reading
+  # exactly like four that passed. Use the idiom the file actually defines.
+  sp_v="$(jq -r '[.stage_plan.lurker,.stage_plan.ripper,.stage_plan.gleaner]|join(",")' "$SP_REC")"
+  [ "$sp_v" = "off,off,on" ] \
+    && ok "the plan stores all three stages (off,off,on)" \
+    || bad "the plan stored [$sp_v], wanted off,off,on"
+  sp_b="$(jq -r '.stage_plan.basis' "$SP_REC")"
+  [ "$sp_b" = "human" ] \
+    && ok "and the basis the caller declared (human)" \
+    || bad "basis stored as [$sp_b], wanted human"
+  sp_r="$(jq -r '.stage_plan.reason' "$SP_REC")"
+  [ "$sp_r" = "reads as a single code review" ] \
+    && ok "and priest's reason, kept as evidence" \
+    || bad "reason stored as [$sp_r]"
+  "$DISPATCH" --validate "$SP_REC" >/dev/null 2>&1 \
+    && ok "a record carrying a stage_plan validates" \
+    || bad "a stage_plan was refused by --validate"
+
+  # not cleared by a later --record: the plan is the answer to a question already
+  # asked, and a phase update does not re-ask it
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" --phase 2 >/dev/null 2>&1
+  sp_after="$(jq -r '.stage_plan.basis // "CLEARED"' "$SP_REC")"
+  [ "$sp_after" = "human" ] \
+    && ok "a later --record leaves the plan alone" \
+    || bad "a second --record changed the plan basis to [$sp_after]"
+
+  # --- the three refusals -----------------------------------------------------
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" --stages lurker=on,ripper=on,gleaner=on >/dev/null 2>&1 \
+    && bad "a plan with no --stages-basis was accepted — it cannot be told apart from an unconfirmed guess (R65)" \
+    || ok "a plan with no basis is refused"
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" --stages lurker=on,ripper=on,gleaner=on --stages-basis maybe >/dev/null 2>&1 \
+    && bad "an off-vocabulary basis was accepted" \
+    || ok "a basis outside human|default is refused"
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" --stages ripper=off --stages-basis human >/dev/null 2>&1 \
+    && bad "a partial plan was accepted — the unnamed stages would fall back to the settings at read time" \
+    || ok "a partial plan is refused"
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" --stages lurker=ask,ripper=on,gleaner=on --stages-basis human >/dev/null 2>&1 \
+    && bad "'ask' was accepted as a stage value — that records that nobody had decided, in the field for what was decided" \
+    || ok "'ask' is refused as a stage value: the settings ask, this field answers"
+  "$DISPATCH" --record "$SP_ID" --repo "$CLONE" --stages lurker=on,ripper=on,gleaner=on,architect=on --stages-basis human >/dev/null 2>&1 \
+    && bad "an unknown stage name was accepted" \
+    || ok "an unknown stage name is refused"
+
+  # `default` is a legitimate basis, and it must be recordable: a run nobody asked
+  # still has to say what ran and on whose authority.
+  SP2="$("$DISPATCH" --open "a run nobody was asked about" --repo "$CLONE" 2>/dev/null | tail -1 | sed 's|.*/||')"
+  "$DISPATCH" --record "$SP2" --repo "$CLONE" --stages lurker=on,ripper=on,gleaner=on --stages-basis default >/dev/null 2>&1 \
+    && ok "basis=default is recordable, so an unasked run still says what ran" \
+    || bad "basis=default was refused — an unasked run could then only be recorded as a choice"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -37,6 +37,7 @@
 #   priest-dispatch --record <id> [--phase P] [--run B] [--worktree W]
 #                                 [--stage <name>=<status>[:<path>]] [--note T]
 #                                 [--route <scenario>]
+#                                 [--stages lurker=on|off,ripper=…,gleaner=… --stages-basis human|default [--stages-reason T]]
 #                                 [--order t1,t3,t2]
 #                                 [--debug-link trace=<path>] [--debug-link context=<path>]
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
@@ -102,7 +103,7 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 [ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
 
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""; CHILD=""; QUIET=0
-ROUTE=""
+ROUTE=""; STAGES_PLAN=""; STAGES_BASIS=""; STAGES_REASON=""
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 
 set_mode() {
@@ -125,6 +126,9 @@ while [ $# -gt 0 ]; do
     --worktree) shift; [ -n "${1:-}" ] || priest_die "--worktree needs a path"; WORKTREE="$1" ;;
     --note)     shift; [ -n "${1:-}" ] || priest_die "--note needs text"; NOTE="$1" ;;
     --route)    shift; [ -n "${1:-}" ] || priest_die "--route needs a value"; ROUTE="$1" ;;
+    --stages)   shift; [ -n "${1:-}" ] || priest_die "--stages needs lurker=..,ripper=..,gleaner=.."; STAGES_PLAN="$1" ;;
+    --stages-basis)  shift; [ -n "${1:-}" ] || priest_die "--stages-basis needs human|default"; STAGES_BASIS="$1" ;;
+    --stages-reason) shift; [ -n "${1:-}" ] || priest_die "--stages-reason needs text"; STAGES_REASON="$1" ;;
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
     --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
     --order)    shift; [ -n "${1:-}" ] || priest_die "--order needs a comma-separated list of task ids"; ORDER="$1" ;;
@@ -401,8 +405,8 @@ if [ "$MODE" = "show" ]; then
 fi
 
 # --- record -------------------------------------------------------------------
-[ -n "$PHASE$RUN$WORKTREE$NOTE$ROUTE" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
-  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link, --note or --route"
+[ -n "$PHASE$RUN$WORKTREE$NOTE$ROUTE$STAGES_PLAN" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
+  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link, --note, --route or --stages"
 
 if [ -n "$PHASE" ]; then
   jq -e --arg v "$PHASE" '(.properties.phase.enum // []) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
@@ -446,6 +450,56 @@ fi
 # the second write dropping it.
 if [ -n "$ROUTE" ]; then
   jq --arg v "$ROUTE" '.route = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+
+# --- the stage plan (R65) -----------------------------------------------------
+#
+# WHAT IS REFUSED HERE, AND WHY EACH REFUSAL IS THE POINT.
+#
+# `basis` is mandatory with a plan and is not defaulted. A plan whose basis this
+# command guessed would be the exact thing R65 forbids: a proposal nobody
+# confirmed, indistinguishable from a choice. If the caller cannot say who
+# decided, it has not got an answer to record.
+#
+# All three stages must be named. A partial plan would leave the unnamed ones to
+# the settings at read time, so the same record would mean different things on two
+# clones — and a plan that is only sometimes the whole answer is one no reader can
+# rely on.
+#
+# The vocabulary is on|off and NOT the settings' off|ask|on. `ask` is a question
+# about what to do; this field is the answer. Storing `ask` would record that
+# nobody had decided yet, in the one field whose purpose is to say what was
+# decided.
+if [ -n "$STAGES_PLAN" ]; then
+  case "$STAGES_BASIS" in
+    human|default) ;;
+    "") priest_die "--stages needs --stages-basis human|default — a plan whose basis is unknown cannot be told apart from an unconfirmed guess (R65)" ;;
+    *)  priest_die "--stages-basis must be human or default (got: $STAGES_BASIS)" ;;
+  esac
+  _sp_lurker=""; _sp_ripper=""; _sp_gleaner=""
+  _sp_rest="$STAGES_PLAN,"
+  while [ -n "$_sp_rest" ]; do
+    _sp_kv="${_sp_rest%%,*}"; _sp_rest="${_sp_rest#*,}"
+    [ -n "$_sp_kv" ] || continue
+    _sp_k="${_sp_kv%%=*}"; _sp_v="${_sp_kv#*=}"
+    case "$_sp_v" in
+      on|off) ;;
+      *) priest_die "--stages: '$_sp_k' must be on or off (got: $_sp_v). The settings vocabulary off|ask|on is a question; this field is the answer" ;;
+    esac
+    case "$_sp_k" in
+      lurker)  _sp_lurker="$_sp_v" ;;
+      ripper)  _sp_ripper="$_sp_v" ;;
+      gleaner) _sp_gleaner="$_sp_v" ;;
+      *) priest_die "--stages: unknown stage '$_sp_k' (expected lurker, ripper, gleaner)" ;;
+    esac
+  done
+  [ -n "$_sp_lurker" ] && [ -n "$_sp_ripper" ] && [ -n "$_sp_gleaner" ] \
+    || priest_die "--stages must name all three stages — a partial plan leaves the rest to the settings, so one record would mean different things on two clones"
+  jq --arg l "$_sp_lurker" --arg r "$_sp_ripper" --arg g "$_sp_gleaner" \
+     --arg b "$STAGES_BASIS" --arg why "$STAGES_REASON" \
+     '.stage_plan = {lurker: $l, ripper: $r, gleaner: $g, basis: $b,
+                     reason: (if $why == "" then null else $why end)}' \
+     "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 fi
 # A worktree is stored as given if it does not resolve, rather than dropped: one
 # that has been pruned is a fact an attach should report, and an absent field
