@@ -20,6 +20,7 @@
 #                                                           the classifier cannot read
 #                 [--snapshot <file>]      the decision's INPUTS, usually PLAN.md
 #                 [--confidence <0..1>] [--reason <text>] [--outcome <route>]
+#                 [--route <scenario>]
 #                 [--judge-model <id>]     which model judged (L7), on a judge row
 #                 [--mode act|shadow] [--log <path>] [--dry-run]
 #
@@ -61,7 +62,7 @@ priest_require jq shasum
 
 REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
-STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ASSERT_SURFACE=""
+STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
 CAUSE=""
 
@@ -78,6 +79,21 @@ while [ $# -gt 0 ]; do
     --snapshot)   SNAPSHOT="${2:?--snapshot needs a path}"; shift 2 ;;
     --confidence) CONFIDENCE="${2:?--confidence needs a number}"; shift 2 ;;
     --judge-model) JUDGE_MODEL="${2:?--judge-model needs a model id}"; shift 2 ;;
+    --route)      ROUTE="${2:?--route needs a value}"; shift 2 ;;
+    # THE ATTACHED FORM IS ACCEPTED, and that is a privacy fix rather than a
+    # convenience. Rejected, it fell to the unknown-argument arm below, which
+    # echoes raw argv into the error row's `message` — and the redaction that
+    # cleans `message` carries a length floor of 6, justified for credentials
+    # ("no credential is that short"). A route is not a credential: `docs` is
+    # four characters and is a route this schema names, so it sat under the
+    # floor and left the machine in cleartext. Parsing the form the user wrote
+    # means a correctly-spelled route never reaches an unknown-argument message
+    # at all. What remains is the mistyped-flag class already recorded as a
+    # follow-up: `--rout=docs`, or `--route=docs` given to a command that takes
+    # no route, still lands in `message`, bounded by the same floor.
+    --route=*)    ROUTE="${1#--route=}"
+                  [ -n "$ROUTE" ] || priest_die "--route needs a value"
+                  shift ;;
     --reason)     REASON="${2:?--reason needs text}"; shift 2 ;;
     --outcome)    OUTCOME="${2:?--outcome needs a route}"; shift 2 ;;
     --mode)       MODE="${2:?--mode needs a value}"; shift 2 ;;
@@ -97,6 +113,31 @@ case "$VERDICT" in approve|reject|descope|null) ;;
 # is one the schema's own enum rejects, and nothing executes that schema to catch it.
 case "$CAUSE" in constitutional|blind|unproven|"") ;;
   *) priest_die "--cause must be constitutional, blind or unproven" ;; esac
+# --route is deliberately NOT validated against a value set. R53 puts the scenario's
+# name in the human's hands and no intake surface defines a legal set yet, so an enum
+# here would fix a vocabulary against nothing. R38 is what makes that safe: a cohort
+# axis never routes, so an unrecognised value cannot misroute a decision. What IS
+# refused is a value that is only whitespace, so "absent" and "empty" never become two
+# spellings of one fact in the corpus.
+#
+# Be precise about which arm does what, because the obvious reading is wrong: a
+# literal `--route ""` never reaches this case at all — `${2:?}` on the flag above
+# fires on null as well as unset, so it dies there with a different message. The
+# `"") ;;` arm below is therefore the OMITTED-FLAG path — the flag's initial value —
+# and the priest_die can only ever fire for whitespace-only input.
+case "$ROUTE" in
+  "") ;;
+  *[![:space:]]*)
+    # TRIM, and not as tidiness. This is the one axis the field exists to partition
+    # on later, so `  docs` and `docs` must not become two cohort values for one
+    # fact — the same defect the empty-vs-absent refusal above prevents, arriving
+    # through padding instead. Nothing downstream normalises: priest-label merges
+    # the row rather than rebuilding it.
+    ROUTE="${ROUTE#"${ROUTE%%[![:space:]]*}"}"
+    ROUTE="${ROUTE%"${ROUTE##*[![:space:]]}"}"
+    ;;
+  *) priest_die "--route must not be empty or whitespace-only; omit the flag instead" ;;
+esac
 # --outcome is validated for the same reason, and more urgently: BOTH refusals
 # below key on exact string equality with it, so an unvalidated typo does not
 # fail — it silently routes around them. `--outcome escalat` wrote a row with no
@@ -385,6 +426,7 @@ row="$(printf '%s' "$cls" | jq -c \
   --arg verdict "$VERDICT" --arg snap "$SNAP_REL" \
   --arg conf "$CONFIDENCE" --arg reason "$REASON" --arg outcome "$OUTCOME" \
   --arg judge_model "$JUDGE_MODEL" \
+  --arg route "$ROUTE" \
   --arg cause "$eff_cause" \
   '{schema:2, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
     state_path:$sp, state_sig:$sig,
@@ -404,6 +446,7 @@ row="$(printf '%s' "$cls" | jq -c \
     # the independence of this judgement is unaudited, where before there was no
     # field to be null.
     judge_model:(if $judge_model == "" then null else $judge_model end),
+    route:(if $route == "" then null else $route end),
     verdict:(if $verdict == "null" then null else $verdict end),
     snapshot:(if $snap == "null" then null else $snap end),
     human:null, human_reason:null,

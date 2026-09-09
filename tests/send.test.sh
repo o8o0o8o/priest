@@ -174,7 +174,7 @@ JSON
 # the pairing the drift measurement depends on: 2 requirements approved, 4 in the
 # terminal ledger.
 cat > "$LOG" <<JSON
-{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"define","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa000000000001","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{"requirements":2,"acs":3,"effort":"standard","autonomy":"supervised"},"confidence":0.8,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"define","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa000000000001","surface":"plan-approval","outcome":"judge","route":"code-review-only","reason":"r","evidence":{"requirements":2,"acs":3,"effort":"standard","autonomy":"supervised"},"confidence":0.8,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
 {"schema":1,"at":"2026-08-01T11:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa000000000002","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
 JSON
 
@@ -541,6 +541,60 @@ check "no branch name survives anywhere in the payload" \
   "$(printf '%s' "$anon" | grep -c 'feat/full' || true)" '0'
 check "titles are dropped" \
   "$(printf '%s' "$anon" | jq -c '[ (.decisions[], .runs[]) | .title ] | unique')" '[null]'
+# The route is a scenario a HUMAN typed (R53), which puts it in the same class as
+# the title rather than the same class as a surface name. Asserted here because
+# nothing else would notice its loss: delete the scrub line and every other
+# check in this suite still passes.
+check "routes are dropped" \
+  "$(printf '%s' "$anon" | jq -c '[ .decisions[] | .route ] | unique')" '[null]'
+check "  and the human-typed route does not survive anywhere in the payload" \
+  "$(printf '%s' "$anon" | grep -c 'code-review-only' || true)" '0'
+# An error row is a SECOND carrier of the route, reached by the route guard's own
+# refusal — a rejected --route is exactly the invocation that lands here. This
+# drives the REAL WRITER as well as the real sender: `--route` is in _secret_name's
+# alternation, so the value is redacted when the row is WRITTEN and never reaches
+# the log at all. A hand-written fixture would test the wrong layer — an earlier
+# version of this check did exactly that, and a still earlier one re-implemented
+# the scrub inline in the test, which guarded nothing.
+errdir="$(mktemp -d)"
+PRIEST_ERROR_LOG="$errdir/errors.jsonl" bash "$REPO/bin/priest-decide" \
+  --state /dev/null --route="ACME multi word" --bogus >/dev/null 2>&1
+PRIEST_ERROR_LOG="$errdir/errors.jsonl" bash "$REPO/bin/priest-decide" \
+  --state /dev/null --route "ACME separated words" --bogus >/dev/null 2>&1
+check "a rejected --route never reaches the error log on disk" \
+  "$(grep -c 'ACME' "$errdir/errors.jsonl" || true)" '0'
+errpay="$(PRIEST_ERROR_LOG="$errdir/errors.jsonl" bash "$REPO/bin/priest-send" \
+  --log "$LOG" --retro-log "$RETRO" --repo "$CLONE" --errors --dry-run 2>/dev/null)"
+check "  and nothing of it survives into the sent payload" \
+  "$(printf '%s' "$errpay" | grep -c 'ACME' || true)" '0'
+# Presence, not a count: the flag appears in argv, message and cmd, and pinning
+# the number would break on any of those changing for an unrelated reason.
+if printf '%s' "$errpay" | grep -q -- '--route'; then
+  ok "  while the flag itself survives, so the row still says what was run"
+else
+  bad "  the flag was scrubbed too, so the row no longer says what was run"
+fi
+rm -rf "$errdir"
+
+# THE SHORT-ROUTE BAND, which is where the sixth leak lived. `docs` is four
+# characters — under the length floor argv_secrets applies — so it was dropped from
+# the values list and `message` was never cleaned, while `refactor` at eight was.
+# The floor is justified for credentials ("no credential is that short") and that
+# justification does not transfer to a field whose documented vocabulary is short
+# words. The fix is upstream: priest-decide now PARSES `--route=<v>`, so a correctly
+# spelled route never reaches an unknown-argument message. This probe holds that,
+# and will catch the next short-valued field admitted to the predicate.
+shortdir="$(mktemp -d)"
+PRIEST_ERROR_LOG="$shortdir/errors.jsonl" bash "$REPO/bin/priest-decide" \
+  --state /dev/null --route=docs --bogus >/dev/null 2>&1
+check "a short route does not reach the error log" \
+  "$(grep -c 'docs' "$shortdir/errors.jsonl" 2>/dev/null || true)" '0'
+shortpay="$(PRIEST_ERROR_LOG="$shortdir/errors.jsonl" bash "$REPO/bin/priest-send" \
+  --log "$LOG" --retro-log "$RETRO" --repo "$CLONE" --errors --dry-run 2>/dev/null)"
+check "  nor the sent payload" \
+  "$(printf '%s' "$shortpay" | grep -c 'route=docs' || true)" '0'
+rm -rf "$shortdir"
+
 check "state paths are dropped" \
   "$(printf '%s' "$anon" | jq -c '[ .decisions[] | .state_path ] | unique')" '[null]'
 

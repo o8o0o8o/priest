@@ -390,5 +390,192 @@ run terminal --outcome escalate --verdict approve --cause blind --dry-run
 [ "$rc" -eq 0 ] && ok "  while tightening a not-a-decision into an escalate is still permitted" \
                 || bad "  tightening from none was refused too (rc=$rc; $err)"
 
+
+# --- the route field: recorded, never read -----------------------------------
+# R38 says a cohort axis never routes. A field that is merely RECORDED is one
+# refactor away from being READ, so the third assertion below is a mechanical
+# sweep rather than a promise in prose.
+echo "== the route field =="
+
+run planapproval --outcome escalate --verdict approve --cause blind --route code-review --dry-run
+if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r '.route')" = "code-review" ]; then
+  ok "route field: a row carrying route validates and keeps its value"
+else
+  bad "route field: a row carrying route was refused or lost the value (rc=$rc; $err)"
+fi
+
+run planapproval --outcome escalate --verdict approve --cause blind --dry-run
+if [ "$rc" -eq 0 ] && [ "$(printf '%s' "$out" | jq -r 'has("route")')" = "true" ] \
+   && [ "$(printf '%s' "$out" | jq -r '.route')" = "null" ]; then
+  ok "route field: a row without route still validates, and carries null rather than absent"
+else
+  bad "route field: the no-flag row is absent the key or was refused (rc=$rc; $err)"
+fi
+
+# The sweep. `route` may appear in bin/priest-decide (the flag and the row
+# builder), bin/priest-shadow and bin/priest-send (writers/scrubbers) and in this
+# file. It may never appear in a CONDITIONAL — that would be reading a cohort
+# axis at a decision point, which is exactly what R38 forbids.
+# A RATCHET in the house shape (tests/plugin-knowledge.test.sh), and deliberately
+# with NO exclusion regex. Two earlier forms of this check leaked, both the same
+# way: a keyword regex needed `.route` and a branch on one physical line, which the
+# house idiom never is; and a line-level exclusion list let an ordinary trailing
+# comment ("# the route we recorded") suppress a live branch. A filter that reads
+# the whole line is a filter an author defeats by accident.
+#
+# So: every raw match is DECLARED with the reason it is allowed, matched on its
+# exact text, and the check fails in BOTH directions. An undeclared match means
+# something new touches the field; a declared one that vanished means this list is
+# stale. R38 is held by every entry being a writer, the scrubber, or named prose —
+# never a reader that decides anything.
+#
+# WHAT THIS HOLDS, STATED NARROWLY, because the earlier wording claimed more than
+# four line-keyed assertions can deliver: no UNDECLARED reference appeared, no
+# DECLARED line changed, and the `case "$ROUTE"` body is byte-identical. That covers
+# every breach a refactor produces — an appended branch, a new file, whitespace
+# drift, laundering the value through another variable, an arm added inside the
+# case, and the jq spelling — each proven by mutation. It does NOT hold against a
+# deliberately hostile author: the PROSE entry that ends in
+# `priest_die` takes a tail BACKGROUNDED with `&` and leaves it live while the
+# prefix still matches. That is sabotage rather than drift, and drift is this
+# guard's subject. Say what it holds; do not let the message outrun it.
+#
+# CODE LINES ARE MATCHED EXACTLY, prose by prefix, and the separator is \001 rather
+# than `|`. Both were defects: prefix matching admitted a live branch APPENDED to a
+# declared line (one line, so the count held at 10; declared, so not undeclared;
+# outside the pinned case body, so the pin was silent — all four assertions green on
+# a real breach). And a `|` separator truncated the priest-send declaration at the
+# `|` inside its own jq text, leaving its pattern as eight spaces — every indented
+# line in that file read as declared. A separator that can occur in the data is not
+# a separator.
+#
+# THE PATTERN COVERS BOTH SPELLINGS, and that is not decoration. An earlier form
+# swept only the JSON spelling (`.route`) over `lib/*.jq`, so `case "$ROUTE" in
+# code-review) OUTCOME=park ;; esac` inside bin/priest-decide — a cohort axis read
+# at the decision point, exactly R38's subject — passed it GREEN. `lib/*.sh` is in
+# the glob for the same reason: lib/priest-lib.sh is the largest file under lib/ and
+# was unswept while the message said "under lib/".
+#
+# THE FIELD HAS FIVE SPELLINGS AND THE PATTERN MUST CARRY ALL OF THEM, because a
+# breach is written in whichever one is local to the file it is written in:
+#   .route / "route" / route:  the JSON forms, in the schema and the row literals
+#   $ROUTE                     the shell variable the flag parses into
+#   $route                     the JQ variable, inside `--arg route` programs
+# The last one cost a round. The row builder is the single place where the route and
+# the routing decision already share an expression, so `outcome:(if $route == "docs"
+# then "park" ...)` is the most natural place a breach would ever appear — and it was
+# invisible while the pattern knew only the other four.
+#
+# A PROSE FALSE POSITIVE IS THE INTENDED COST, and the reason there is no filter:
+# a new comment reading "a route: ..." in bin/priest-* fails this check until
+# someone declares it. That is the ratchet working — a human looks at the match and
+# says which kind it is. Do NOT add an exclusion regex to silence it. Two versions
+# of this check did exactly that and both leaked: the filter reads the whole line,
+# so a live branch carrying an incidental phrase in a trailing comment passed as
+# green. Declare the line instead; it is one row and it records what was decided.
+DECLARED_ROUTE_REFS='bin/priest-decideXSTATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""declares it: the variable init
+bin/priest-decideX    --route)      ROUTE="${2:?--route needs a value}"; shift 2 ;;reads the FLAG: the arg parser, separated form
+bin/priest-decideX    --route=*)    ROUTE="${1#--route=}"reads the FLAG: the arg parser, attached form
+bin/priest-decideX                  [ -n "$ROUTE" ] || priest_die "--route needs a value"refuses an empty attached value, so both spellings agree
+bin/priest-decideXcase "$ROUTE" inBRANCHES on emptiness to refuse — body pinned verbatim below
+bin/priest-decideX    ROUTE="${ROUTE#"${ROUTE%%[![:space:]]*}"}"normalises it: trim leading space, inside the declared guard
+bin/priest-decideX    ROUTE="${ROUTE%"${ROUTE##*[![:space:]]}"}"normalises it: trim trailing space, inside the declared guard
+bin/priest-decideP  priest_die "refusing to loosen a route: the classifieNOT-A-REFERENCE: a priest_die argument about outcome routing. Prefix-matched, and its tail is NOT inert — it carries a live command substitution, which is the limit the header states
+bin/priest-decideX  --arg route "$ROUTE" \passes it to jq: the row builder input
+bin/priest-decideX    route:(if $route == "" then null else $route end),writes it: the row builder
+bin/priest-reportP# IT DECIDES NOTHING, AND NOTHING MAY ROUTE ON IT. A roPROSE: a sentence about a report row, not this field
+bin/priest-sendX        | (if has("route") then .route = null else . end)scrubs it: nulls the value in the decision row
+bin/priest-shadowX        route:null,writes it: null in a row literal
+bin/priest-shadowX        route:null,writes it: null in a row literal'
+SEP="$(printf '\001')"
+found="$(cd "$REPO" && grep -nE '\.route\b|"route"|\broute:|\bROUTE\b|\$route\b' lib/*.jq lib/*.sh bin/priest-* 2>/dev/null || true)"
+found_n="$(printf '%s\n' "$found" | grep -c . || true)"
+undeclared=""
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  f="${line%%:*}"; rest="${line#*:}"; text=":${rest#*:}"; text="${text#:}"
+  matched=0
+  while IFS= read -r decl; do
+    [ -n "$decl" ] || continue
+    df="${decl%%$SEP*}"; rest="${decl#*$SEP}"
+    kind="${rest%%$SEP*}"; rest="${rest#*$SEP}"
+    dpat="${rest%%$SEP*}"
+    case "$f" in *"$df") ;; *) continue ;; esac
+    if [ "$kind" = "X" ]; then
+      [ "$text" = "$dpat" ] && { matched=1; break; }
+    else
+      case "$text" in "$dpat"*) matched=1; break ;; esac
+    fi
+  done <<EOF
+$DECLARED_ROUTE_REFS
+EOF
+  [ "$matched" -eq 1 ] || undeclared="$undeclared$line
+"
+done <<EOF
+$found
+EOF
+
+if [ "$found_n" -eq 0 ]; then
+  bad "route field: the reference sweep matched NOTHING, so it is vacuous"
+elif [ -n "$undeclared" ]; then
+  bad "route field: an undeclared reference to the field (R38): $(printf '%s' "$undeclared" | tr '\n' ' ')"
+elif [ "$found_n" -ne 14 ]; then
+  bad "route field: expected 14 declared references, found $found_n — the list is stale"
+else
+  ok "route field: no undeclared reference, and every declared one is unchanged (R38, as far as a line-keyed sweep reaches)"
+fi
+
+# The whitespace arm is PINNED above but was never exercised: the pin asserts the
+# arm's text, not its behaviour. A guard nobody runs is a guard that can rot behind
+# a passing pin.
+run planapproval --outcome escalate --verdict approve --cause blind --route "   " --dry-run
+if [ "$rc" -ne 0 ] && printf '%s' "$err" | grep -q 'must not be empty or whitespace-only'; then
+  ok "route field: a whitespace-only route is refused, by the route guard and not another"
+else
+  bad "route field: whitespace-only was not refused by the route guard (rc=$rc; $err)"
+fi
+
+# The error-log carrier is guarded in tests/send.test.sh, against the REAL
+# bin/priest-send. An earlier version of that check lived here and re-implemented
+# the scrub inline, so deleting the def from the file left every suite green — a
+# test carrying its own copy of the code under test guards nothing.
+
+# Padding must not split one cohort into two. This is the axis the field exists to
+# partition on, so `  docs` and `docs` being two values would defeat its purpose.
+run planapproval --outcome escalate --verdict approve --cause blind --route "  docs  " --dry-run
+if [ "$(printf '%s' "$out" | jq -r '.route' 2>/dev/null)" = "docs" ]; then
+  ok "route field: a padded route is trimmed, so padding cannot split a cohort"
+else
+  bad "route field: a padded route was stored untrimmed (got: $(printf '%s' "$out" | jq -r '.route' 2>/dev/null))"
+fi
+
+# THE ONE DECLARED BRANCH IS PINNED BY ITS WHOLE BODY, not by its first line.
+# A line-keyed sweep cannot hold a multi-line construct: the declaration above
+# matches `case "$ROUTE" in`, and an arm added INSIDE it — `code-review) OUTCOME=park ;;`
+# — carries no `route` token at all, so it is invisible to the grep and changes no
+# count. That is a live R38 breach written inside the guard that exists to catch it,
+# and it passed 61/0 until this check existed. So the body is pinned verbatim: any
+# arm added, removed or reworded fails here and a human re-reads it.
+expected_guard='case "$ROUTE" in
+  "") ;;
+  *[![:space:]]*)
+    # TRIM, and not as tidiness. This is the one axis the field exists to partition
+    # on later, so `  docs` and `docs` must not become two cohort values for one
+    # fact — the same defect the empty-vs-absent refusal above prevents, arriving
+    # through padding instead. Nothing downstream normalises: priest-label merges
+    # the row rather than rebuilding it.
+    ROUTE="${ROUTE#"${ROUTE%%[![:space:]]*}"}"
+    ROUTE="${ROUTE%"${ROUTE##*[![:space:]]}"}"
+    ;;
+  *) priest_die "--route must not be empty or whitespace-only; omit the flag instead" ;;
+esac'
+actual_guard="$(sed -n '/^case "\$ROUTE" in/,/^esac/p' "$REPO/bin/priest-decide")"
+if [ "$actual_guard" = "$expected_guard" ]; then
+  ok "route field: the one declared branch is byte-identical to its pin (no arm was added)"
+else
+  bad "route field: the \$ROUTE guard body changed — re-read it, an arm may branch on the VALUE:
+$actual_guard"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
