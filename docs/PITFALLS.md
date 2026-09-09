@@ -25,6 +25,82 @@ which is almost never what was measured.
 
 ---
 
+## `sh` — `pipefail` + `grep -q` fails a pipeline that *did* match
+
+`grep -q` exits at the first match without draining its input. The writer
+upstream then dies of `SIGPIPE` (141), and `set -o pipefail` reports the
+**pipeline** as failed — so a search that succeeded reads as a search that found
+nothing.
+
+The trap is that it fires **only when `grep` leaves before the writer has
+finished** — so it is a property of *where the match falls*, not of the input's
+size alone. The same command, the same stream, three match positions:
+
+```console
+$ bash -c 'set -uo pipefail; seq 1 100000 | grep -q "^1$";     echo $?'
+141          # matched line 1, and seq still had 99,999 lines to write
+$ bash -c 'set -uo pipefail; seq 1 100000 | grep -q "^100000$"; echo $?'
+0            # matched the last line — seq was already done
+$ bash -c 'set -uo pipefail; seq 1 100000 | grep -q "^nope$";   echo $?'
+1            # no match, so grep read to EOF: the honest "not found"
+```
+
+Which is why it is worse than a plain bug: a check written when the match was
+near the end, or when the input was one buffer's worth, works — and starts
+failing the day the file grows or the matching line moves earlier. Note the last
+line above: the **failure** case is the one that stays correct, so the trap only
+ever shows up as a false negative.
+
+Line structure matters for the same reason. A single long line cannot trip it,
+because `grep` cannot match until it has read the whole line, by which point the
+writer is done:
+
+```console
+$ bash -c 'set -uo pipefail; v=$(head -c 70000 /dev/zero | tr "\0" a); printf "%s" "$v" | grep -q a; echo $?'
+0            # 70 KB, one line — no early exit is possible
+$ bash -c 'set -uo pipefail; seq 1 5000 | grep -q "^1$"; echo $?'
+141          # 24 KB, 5000 lines — early exit, and the writer is mid-flight
+```
+
+```console
+$ bash -c 'set -uo pipefail; printf "1\n" | grep -q "^1$"; echo $?'
+0            # short input: the writer finished first
+
+$ bash -c 'set -uo pipefail; seq 1 100000 | grep -q "^1$"; echo $?'
+141          # same match, same code — SIGPIPE, and pipefail surfaces it
+```
+
+**Capturing to a variable first does not help**, which is the correction worth
+having: the obvious fix keeps the pipe and therefore keeps the bug.
+
+```console
+$ bash -c 'set -uo pipefail; v="$(seq 1 100000)"; printf "%s" "$v" | grep -q "^1$"; echo $?'
+141          # `printf | grep -q` has the same shape and the same failure
+```
+
+Two shapes hold. Give the pipeline a reader that reaches EOF:
+
+```console
+$ bash -c 'set -uo pipefail; seq 1 100000 | grep -c "^1$" >/dev/null; echo $?'
+0
+```
+
+…or use no pipe at all, which is preferable when the text is already in a
+variable, because it cannot regress as the input grows:
+
+```console
+$ bash -c 'set -uo pipefail; v="$(seq 1 100000)"; case "$v" in *"1"*) echo 0 ;; *) echo 1 ;; esac'
+0
+```
+
+The same applies to every early-exiting reader — `head`, `grep -m1`, `sed q` —
+and to `awk … | grep -q`, which is how it is usually met in a test file.
+
+Measured on `GNU bash 3.2.57(1)-release (arm64-apple-darwin25)`. The exit status
+is `128 + SIGPIPE`, so `141` assumes `SIGPIPE == 13`, as it is on macOS and Linux.
+
+---
+
 ## `jq` — a bare `[]` iterates an object's *values*
 
 `.[]` does not mean "iterate this array". It iterates an array **or** an object,
