@@ -1,4 +1,5 @@
 {
+  "design":{"verdict":"not-assessable","invariant_files":[],"findings":[]},
  "schema_version": 1,
  "task": "add rate limiting to the public API",
  "produced_at": "2026-08-28T00:00:00Z",

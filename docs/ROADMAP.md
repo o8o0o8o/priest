@@ -291,14 +291,15 @@ none of the other four. **R53** already fixes the part that would otherwise get
 decided by whoever built it: the human names the route, so it belongs in the Phase
 0b prompt and may never be inferred from the task text.
 
-**V6 — the architect role.** *Ready to build, and it is a move rather than a
-build.* The design-conformance check exists at the plan gate — locate the written
-invariants, return `conforms` / `contradicts` / `not-assessable`, under **R25**
-(quote it or drop it) and **R26** (nothing written down is `not-assessable`, and
-that changes no routing). V6 gives `ripper` the same check over a *decomposition*.
-Two things not to get wrong: it reports and never routes, because `ripper` has
-`n=0`; and the plan-gate half stays, because otherwise the move deletes the only
-place a plan is checked against written design.
+**V6 — the architect role.** *Built.* `design` on every decomposition: the same
+three-way verdict the plan gate returns over a plan — `conforms` /
+`contradicts` / `not-assessable`, under **R25** (quote it or drop it) and **R26**
+(nothing written down is `not-assessable`, and that changes no routing) — run over
+a *decomposition* instead. Locator, procedure and reasoning in
+`skills/ripper/references/architect.md`; shape validation in `bin/priest-decompose`;
+15 cases in `tests/ripper.test.sh`. Both things not to get wrong were held: it
+reports and never routes (`ripper` still has `n=0`), and the plan-gate half stayed.
+`design` is required, so an absent verdict cannot read as `not-assessable` (**R3**).
 
 **V4 — carry insights forward.** *Blocked on distillation, not on effort.* **R52**
 settles the design: `priest` may hand a run what earlier runs recorded, and a plan

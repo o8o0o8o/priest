@@ -10,7 +10,8 @@
     "sensitivity",
     "tasks",
     "coverage",
-    "fog"
+    "fog",
+    "design"
   ],
   "additionalProperties": false,
   "properties": {
@@ -46,6 +47,53 @@
         "null"
       ],
       "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "design": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "invariant_files"],
+      "description": "VISION V6, the architect half of ripper: does the SHAPE of this split contradict the design it is being built into? The same three-way verdict the plan gate returns over a plan, run earlier and over a decomposition, which catches a different thing \u2014 an architecture violated by where the boundaries were drawn rather than by a step of a plan. REQUIRED, and that is the point: R3 says a clean gate on a repo with nothing written down must not read as 'the design was checked', so an ABSENT design node and a `not-assessable` one must not be the same artifact. Decompositions written before V6 therefore stop validating, deliberately \u2014 the same intended break as merged_max_dr, and the affected artifacts are the gitignored run artifacts under .priest/dispatch/, which are re-derivable rather than data. It REPORTS and never ROUTES: ripper has n=0 labelled decompositions, so a `contradicts` goes in front of the human at a gate that was already unconditional, and never changes an exit code.",
+      "properties": {
+        "verdict": {
+          "enum": ["conforms", "contradicts", "not-assessable"],
+          "description": "`conforms` \u2014 read the located invariants, found no contradiction. `contradicts` \u2014 quotes the specific invariant, names its file, and says which part of the split violates it. `not-assessable` \u2014 the locator returned nothing, i.e. the repo states no invariants (R26). Absence of a written design is not evidence of conformance."
+        },
+        "invariant_files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Every tracked file the locator returned, as repo-relative paths. EMPTY exactly when the verdict is `not-assessable`, and non-empty for the other two \u2014 a `conforms` over no files is a claim about nothing, and a `not-assessable` that names files means the reader looked and declined, which is a different fact and must not borrow R26's no-routing licence."
+        },
+        "omitted_files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Located files NOT passed whole, named because silent truncation reads as coverage. The plan-gate half measured the locator at 4KB\u201337KB over 1\u20133 files across four clones, so this is a safety valve rather than a routine path; a non-empty array is worth remarking on in the report."
+        },
+        "findings": {
+          "type": "array",
+          "description": "Non-empty exactly when the verdict is `contradicts`. R25: quote the invariant or do not raise the finding \u2014 an objection that cannot cite a line someone wrote down is architectural taste, and taste is the miscalibrated signal DESIGN \u00a73 refuses to route on.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "quote", "violated_by"],
+            "properties": {
+              "file": { "type": "string" },
+              "quote": {
+                "type": "string",
+                "description": "The invariant's own words, copied. Never a paraphrase: a summary launders the design through the thing being judged (the R14 reasoning)."
+              },
+              "violated_by": {
+                "type": "string",
+                "description": "Which part of the SPLIT violates it \u2014 a boundary drawn in the wrong place, two tasks that must share a file, an ordering the architecture forbids."
+              },
+              "task_ids": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "The tasks[] ids implicated, where the contradiction is local to some of them rather than to the shape as a whole."
+              }
+            }
+          }
+        }
+      }
     },
     "assessment": {
       "type": "object",

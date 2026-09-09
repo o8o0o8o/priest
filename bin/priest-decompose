@@ -45,6 +45,19 @@
 #                 with one, is a decomposition contradicting its own verdict —
 #                 and the verdict is what the gate leads with, so a wrong one is
 #                 read as the finding rather than as the error.
+#   design        VISION V6, the architect half: does the SHAPE of this split
+#                 contradict the design it is being built into? `conforms` /
+#                 `contradicts` / `not-assessable`, over the invariant files the
+#                 locator returned. REPORTS, NEVER ROUTES — ripper has n=0, so a
+#                 `contradicts` does not refuse the decomposition and does not
+#                 move the exit code; it reaches the human at a gate that is
+#                 already unconditional. What IS refused is a verdict nobody
+#                 could check: a `contradicts` with nothing quoted (R25, applied
+#                 per finding), or a file list that disagrees with the verdict
+#                 beside it — `not-assessable` naming files, or `conforms` over
+#                 none. Required, because an absent node and a `not-assessable`
+#                 one must not be the same artifact (R3). Procedure and locator:
+#                 skills/ripper/references/architect.md.
 #   fog           an open decision the split could not yet phrase sharply. A THIRD
 #                 place a piece can go, beside tasks[] and rejected[] — and NOT a
 #                 coverage hole, which is what coverage.unaddressed[] is for. An
@@ -100,8 +113,10 @@ priest_trap_errors "$@"
 # gate. A line count is the wrong thing to pin: it encodes where the prose happened
 # to end on the day it was written. tests/schema-enforcement.test.sh now asserts
 # --help ends on the Exit line, so a third edit above breaks a test rather than the
-# output.
-usage() { sed -n '2,71p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# output. It duly did: adding the `design` check entry (V6) pushed the Exit line
+# out again, tests/schema-enforcement.test.sh failed, and the range moved 71 -> 84.
+# The comment predicting this is worth more than the number it is attached to.
+usage() { sed -n '2,84p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 DEC=""; BUNDLE=""; MODE="check"
 usage_die() { printf 'priest-decompose: %s\n' "$1" >&2; usage 1; }
@@ -311,6 +326,94 @@ if jq -e 'has("assessment")' "$DEC" >/dev/null 2>&1; then
   fi
 else
   note "no assessment recorded — this decomposition predates the field, so the gate cannot tell 'did not need splitting' from 'split into one task'. Not a refusal; the two look identical in tasks[] and only the producer knows which it meant"
+fi
+
+# --- design (VISION V6, the architect half) -----------------------------------
+#
+# THE ONE RULE THIS BLOCK OBEYS: shape errors REFUSE, verdicts NEVER DO.
+#
+# `ripper` has n=0 labelled decompositions, so its design reading has earned no
+# deciding power — V6 settled that before anyone had to decide it under pressure.
+# A `contradicts` therefore goes in front of the human at a gate that is already
+# unconditional, and changes no exit code. What IS refused is a verdict nobody at
+# the gate could check: a `contradicts` with nothing quoted, or a file list that
+# contradicts the verdict it sits beside. Those are malformed artifacts, not
+# unwelcome findings, and the distinction is the whole reason the two are handled
+# in separate branches below.
+dverdict="$(jq -r '.design.verdict // ""' "$DEC" 2>/dev/null)"
+dfiles="$(jq -r '.design.invariant_files // [] | length' "$DEC" 2>/dev/null)"
+dfind="$(jq -r '.design.findings // [] | length' "$DEC" 2>/dev/null)"
+domit="$(jq -r '.design.omitted_files // [] | length' "$DEC" 2>/dev/null)"
+
+if ! jq -e 'has("design")' "$DEC" >/dev/null 2>&1; then
+  bad "missing required field: design — V6's architect reading. An ABSENT design node and a 'not-assessable' one must not be the same artifact: R3 says a clean gate on a repo with nothing written down must never read as 'the design was checked', and only a recorded verdict can tell those apart"
+  note "a decomposition written before V6 carries no design node, so it stops validating here. That is the intended break, the same one merged_max_dr made: the artifacts affected are the gitignored run artifacts under .priest/dispatch/, which are re-derivable rather than data"
+else
+  case "$dverdict" in
+    conforms|contradicts|not-assessable) ;;
+    *) bad "design.verdict is not one of conforms|contradicts|not-assessable (got: ${dverdict:-<absent>})" ;;
+  esac
+
+  # R25, as a shape rule. An objection that cannot cite a line someone wrote down
+  # is architectural taste, and taste is the miscalibrated signal DESIGN §3 refuses
+  # to route on — so an unquoted contradiction is refused as malformed rather than
+  # reported as weak. Every finding is checked, not just the count: one quoted
+  # finding does not license three unquoted ones travelling beside it.
+  if [ "$dverdict" = "contradicts" ]; then
+    if [ "$dfind" -eq 0 ]; then
+      bad "design.verdict is 'contradicts' with an empty findings[] — R25: quote the invariant or do not raise the finding. A contradiction nobody at the gate can look up is not a finding, it is taste"
+    else
+      unquoted="$(jq -r '[.design.findings[]
+                          | select(((.quote // "") | gsub("^\\s+|\\s+$"; "")) == ""
+                                or ((.file  // "") | gsub("^\\s+|\\s+$"; "")) == ""
+                                or ((.violated_by // "") | gsub("^\\s+|\\s+$"; "")) == "")]
+                         | length' "$DEC" 2>/dev/null)"
+      if [ "${unquoted:-0}" -gt 0 ]; then
+        bad "$unquoted of $dfind design finding(s) are missing a file, a quote, or what the split violates — R25 applies per finding, not to the list"
+      fi
+    fi
+  elif [ "$dfind" -gt 0 ]; then
+    bad "design.verdict is '$dverdict' but findings[] carries $dfind entry(ies) — a contradiction was written down beside a verdict that says there is none, and the gate reads the verdict"
+  fi
+
+  # The file list must agree with the verdict, in both directions. `not-assessable`
+  # is licensed by R26 to change no routing BECAUSE it means the locator returned
+  # nothing; a reader who looked at three files and declined to judge has made a
+  # different claim and must not borrow that licence. And `conforms` over an empty
+  # list is a claim about nothing.
+  if [ "$dverdict" = "not-assessable" ] && [ "$dfiles" -gt 0 ]; then
+    bad "design.verdict is 'not-assessable' while invariant_files names $dfiles file(s) — R26 covers a repo that states no invariants, not a reader who read some and reached no verdict. Say which it was"
+  elif { [ "$dverdict" = "conforms" ] || [ "$dverdict" = "contradicts" ]; } && [ "$dfiles" -eq 0 ]; then
+    bad "design.verdict is '$dverdict' over an empty invariant_files — a verdict about a design nobody located is a claim about nothing; that case is 'not-assessable'"
+  fi
+
+  # REPORTED EVERY TIME, including the two that find nothing. This is R3 at the
+  # point it bites: silence about a check that did not run reads exactly like a
+  # check that passed.
+  case "$dverdict" in
+    conforms)
+      ok "design: the split conforms to the $dfiles invariant file(s) read — $(jq -r '.design.invariant_files | join(", ")' "$DEC" 2>/dev/null)"
+      note "ripper's reading, not a measurement, and it routes nothing (V6): the split is still the human's call at the gate below"
+      ;;
+    contradicts)
+      # Deliberately `note`, never `bad`. The finding is the most useful thing in
+      # this report and it still must not move the exit code.
+      note "design: the split CONTRADICTS $dfind stated invariant(s) — this does NOT refuse the decomposition (V6: ripper reports, never routes). It is for the human at the gate:"
+      jq -r '.design.findings[]
+             | "         " + .file + " — \"" + .quote + "\""
+             + "\n           violated by: " + .violated_by
+             + (if ((.task_ids // []) | length) > 0
+                then "  [" + ((.task_ids // []) | join(", ")) + "]" else "" end)' "$DEC" 2>/dev/null
+      ;;
+    not-assessable)
+      ok "design: not-assessable — the locator returned no tracked invariant file, so this repo states no design to check (R26)"
+      note "that changes no routing, and it is NOT a clean bill of health: absence of a written design is not evidence of conformance (R3)"
+      ;;
+  esac
+
+  if [ "${domit:-0}" -gt 0 ]; then
+    note "design: $domit located file(s) were NOT passed whole — $(jq -r '.design.omitted_files | join(", ")' "$DEC" 2>/dev/null). Measured across four clones the locator returns 4KB-37KB over 1-3 files, so the truncation branch should not be firing; silent truncation reads as coverage, which is why they are named"
+  fi
 fi
 
 # --- coverage -----------------------------------------------------------------

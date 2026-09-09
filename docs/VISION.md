@@ -277,40 +277,22 @@ So a posting `lurker` is a **third shape**, not a bigger stage — **R54**, and
 
 ---
 
-## V6 — `ripper` decomposes *and* architects
+## V6 — `ripper` decomposes *and* architects · **built, and left**
 
 > `ripper` is the decompositor and the architect.
 
-**Status: decomposition is `built`. The architect role is `decided, unbuilt`.**
+**Status: `built`, both halves — so this statement has left**, per the exit rule
+below. The argument for it, the locator, the three-way verdict and the two
+constraints that make it safe now live where the mechanism does:
+[`skills/ripper/references/architect.md`](../skills/ripper/references/architect.md),
+with the short form in [`skills/ripper/SKILL.md`](../skills/ripper/SKILL.md) and the
+shape validation in `bin/priest-decompose`. Held by `tests/ripper.test.sh`.
 
-Decomposition is one of the better-finished things here: the schema, the
-validator holding the checks a producer cannot be trusted to run on itself
-(coverage-claim consistency, `heavy` as a split *failure* rather than a size,
-dependency cycles, unverifiable acceptance criteria, declared fog), and the one
-rule with no exception — the output is always a human gate, with no `--approve`
-flag on purpose, because a bad split fails **green**.
-
-The architect role is absent. There is no design or invariant reasoning in the
-stage at all.
-
-**And the capability it needs already exists somewhere else** — the plan gate's
-design-conformance check (`SKILL.md` 2e, under **R25** and **R26**). Nothing
-upstream asks the question: the workflow's own critique pass has four dimensions and
-none of them is *does this fit the architecture*.
-
-So V6 is a **move**, not a build: the design-conformance check becomes `ripper`'s,
-and R25 and R26 travel with it unchanged. Two consequences worth stating before
-anyone starts:
-
-- The check currently runs at the plan gate, on a plan. Moving it to `ripper`
-  runs it on a **decomposition**, which is earlier and cheaper and catches a
-  different thing — an architecture violated by the *shape* of the split rather
-  than by a step of a plan. Both are worth having; a move that silently drops the
-  plan-gate half would lose the only place a plan is checked against written
-  design.
-- `ripper` has `n=0` and no exception rule for exactly this reason. Giving it a
-  deciding power is the thing `CLAUDE.md` gates on measurement, so the architect
-  role reports and never routes until there is a labelled sample.
+One line rather than a section, deliberately: a second copy of the argument here
+would be the copy no test holds, and this file is the one most likely to become a
+museum. The two things it was important not to get wrong were both kept — it
+reports and never routes, because `ripper` still has `n=0`, and the plan-gate half
+stayed, because it is the only place a *plan* is checked against written design.
 
 ---
 
@@ -465,7 +447,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V3b the wrong-way dependency — **withdrawn** | premise retired: `crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |
-| V6 ripper as architect | `skills/ripper/SKILL.md`, `ROADMAP.md` |
+| V6 ripper as architect | `skills/ripper/SKILL.md`, `skills/ripper/references/architect.md`, `lib/schema/decomposition.schema.json`, `bin/priest-decompose`, `tests/ripper.test.sh` |
 | V7 the posting hold | `PIPELINE.md`, `tests/no-silent-invocation.test.sh` |
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |

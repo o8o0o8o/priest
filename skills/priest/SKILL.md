@@ -23,8 +23,10 @@ invariants is `not-assessable` and that changes no routing.
 **Direction, and what it does not yet change.**
 [`docs/VISION.md`](../../docs/VISION.md) states where `priest` is going: it **owns
 the task** rather than only standing at gates (V1), it carries forward what earlier
-runs recorded (V4), it dispatches more than one scenario (V3), and `ripper` grows
-an architect role (V6). Every one of those is `decided, unbuilt`.
+runs recorded (V4), and it dispatches more than one scenario (V3) — all three
+`decided, unbuilt`. `ripper`'s architect role (V6) is now **`built`**, and it
+changes nothing here: it reports on a decomposition and routes nothing, so no phase
+below reads it.
 
 **This protocol is what runs today, and none of them is in it.** That is
 deliberate, not a lag: a protocol that described an unbuilt capability would have

@@ -7,34 +7,48 @@ description: Break a large task into standard-size, independently verifiable tas
 
 A **stage**, not the gated workflow. See [`docs/PIPELINE.md`](../../docs/PIPELINE.md).
 
-## The second half of the role is not built
+## The second half of the role — the architect
 
-[`docs/VISION.md`](../../docs/VISION.md) **V6**: `ripper` is the decompositor **and
-the architect**. This document is the decompositor, and that part is built. The
-architect role is `decided, unbuilt` — there is no design or invariant reasoning
-anywhere below, so do not improvise one.
+`ripper` is the decompositor **and** the architect ([`docs/VISION.md`](../../docs/VISION.md)
+**V6**). Both halves are built. The decompositor is the rest of this document; the
+architect is one field, `design`, on every decomposition you emit.
 
-**It is a move, not a build, which is why it is worth knowing about now.** The
-capability already exists at the plan gate: locate the repo's written invariants
-with a fixed pathspec, and return `conforms` / `contradicts` / `not-assessable`
-under two rules — **R25**, quote the invariant or do not raise the finding, and
-**R26**, a repo with nothing written down is `not-assessable` and that changes no
-routing. V6 runs the same check over a **decomposition** instead of a plan, which
-is earlier, cheaper, and catches a different thing: an architecture violated by the
-*shape* of a split rather than by a step of a plan.
+**The question:** does the *shape* of this split contradict the design it is being
+built into? Not whether a task's plan is wrong — that is asked later, at the plan
+gate, which **stays**. This is earlier and catches a different defect: an
+architecture violated by where the boundaries were drawn.
 
-Two constraints already settled, so whoever builds it does not have to decide them
-under pressure:
+**The procedure, the locator pathspec and the reasoning are in
+[`references/architect.md`](references/architect.md).** Read it before filling the
+field in; it is short, and the locator in particular is not something to
+improvise — an earlier version of it scored 37KB of stated design as
+`not-assessable` because its pathspec was rooted one directory too deep.
 
-- **It reports and never routes.** `ripper` has `n=0` labelled decompositions and
-  no exception rule for exactly that reason; giving it a deciding power is what
-  `CLAUDE.md` gates on measurement. A quoted contradiction goes in front of the
-  human at the gate below — it does not change the gate, because the gate is
-  already unconditional.
-- **The plan-gate half stays.** A move that silently dropped it would delete the
-  only place a *plan* is checked against written design, and nothing upstream asks
-  that question — the workflow's own critique pass has four dimensions and none of
-  them is *does this fit the architecture*.
+Three verdicts, and the file list is part of the claim rather than bookkeeping:
+
+| `design.verdict` | Meaning | `invariant_files` |
+|---|---|---|
+| `conforms` | read the located invariants, found no contradiction | non-empty |
+| `contradicts` | **quotes** the invariant, names its file, says what in the split violates it | non-empty |
+| `not-assessable` | the locator returned nothing — this repo states no invariants (**R26**) | **empty** |
+
+Two constraints, and they pull opposite ways, so neither is optional:
+
+- **It reports and never routes.** `n=0` labelled decompositions, so this reading
+  has earned no deciding power. A `contradicts` does **not** refuse the
+  decomposition and does not change an exit code — it goes in front of the human at
+  the gate below, which is already unconditional. `bin/priest-decompose` prints it
+  as a note, on purpose.
+- **A verdict nobody can check is still refused.** **R25**: quote the invariant or
+  do not raise the finding, and that applies per finding rather than to the list.
+  An objection that cannot cite a line someone wrote down is architectural taste,
+  which is the one signal `DESIGN.md` §3 refuses to route on. This is a *shape*
+  rule, not a routing one — the split between the two is the whole design of the
+  validator, and `tests/ripper.test.sh` holds both halves.
+
+**`design` is required.** An absent node and a `not-assessable` one must not be the
+same artifact: without a recorded verdict, a run that never looked reads exactly
+like a run that looked and found nothing written down (**R3**).
 
 ## The one rule that has no exception
 

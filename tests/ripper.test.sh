@@ -110,6 +110,7 @@ trap 'rm -f "$TEMP_DEC"' EXIT
 # A minimal valid decomposition
 cat > "$TEMP_DEC" <<'EOF'
 {
+  "design": {"verdict": "not-assessable", "invariant_files": [], "findings": []},
   "schema_version": 1,
   "task": "add rate limiting",
   "produced_at": "2026-08-27T12:00:00Z",
@@ -150,6 +151,7 @@ echo "=== validation guards (negative tests) ==="
 # Task with heavy tier is rejected
 cat > "$TEMP_DEC" <<'EOF'
 {
+  "design": {"verdict": "not-assessable", "invariant_files": [], "findings": []},
   "schema_version": 1,
   "task": "add rate limiting",
   "produced_at": "2026-08-27T12:00:00Z",
@@ -184,6 +186,7 @@ fi
 # Task with vague acceptance criterion is rejected
 cat > "$TEMP_DEC" <<'EOF'
 {
+  "design": {"verdict": "not-assessable", "invariant_files": [], "findings": []},
   "schema_version": 1,
   "task": "add rate limiting",
   "produced_at": "2026-08-27T12:00:00Z",
@@ -218,6 +221,7 @@ fi
 # complete claim with unaddressed is refused
 cat > "$TEMP_DEC" <<'EOF'
 {
+  "design": {"verdict": "not-assessable", "invariant_files": [], "findings": []},
   "schema_version": 1,
   "task": "add rate limiting with config",
   "produced_at": "2026-08-27T12:00:00Z",
@@ -255,6 +259,7 @@ fi
 # partial claim with unaddressed is allowed
 cat > "$TEMP_DEC" <<'EOF'
 {
+  "design": {"verdict": "not-assessable", "invariant_files": [], "findings": []},
   "schema_version": 1,
   "task": "add rate limiting with config",
   "produced_at": "2026-08-27T12:00:00Z",
@@ -292,6 +297,7 @@ fi
 # Dependency cycle is rejected
 cat > "$TEMP_DEC" <<'EOF'
 {
+  "design": {"verdict": "not-assessable", "invariant_files": [], "findings": []},
   "schema_version": 1,
   "task": "add rate limiting",
   "produced_at": "2026-08-27T12:00:00Z",
@@ -559,6 +565,12 @@ mkdec() {
                  difficulty: 4, risk: 2,
                  acceptance: ["the cache evicts on write"], depends_on: [],
                  writes: ["src/second.ts"] } ],
+      # design defaults to `not-assessable` over an empty file list, which is the
+      # one V6 verdict that asserts nothing about a repo. These fixtures are about
+      # sizing and shape; a `conforms` here would be a design claim made by a
+      # builder that never located an invariant. The architect cases set it
+      # explicitly instead.
+      design: { verdict: "not-assessable", invariant_files: [], findings: [] },
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
 
@@ -703,6 +715,7 @@ mkchain() {
                  difficulty: 3, risk: 2,
                  acceptance: ["429 after the limit, asserted in an integration test"],
                  depends_on: $dep, writes: ["src/middleware.ts"] } ],
+      design: { verdict: "not-assessable", invariant_files: [], findings: [] },
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
 
@@ -950,6 +963,7 @@ mkiso() {
                { id: "t3", title: "third", tier: "light", difficulty: 1, risk: 1,
                  acceptance: ["the counter increments"], depends_on: [],
                  writes: ["bin/third.sh"] } ],
+      design: { verdict: "not-assessable", invariant_files: [], findings: [] },
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
 
@@ -1187,6 +1201,121 @@ if grep -q 'a human who wrote them out when they typed' "$P1"; then
   printf 'ok   the supplied-AC rule does not require a dispatched run (AP3)\n'; pass=$((pass+1))
 else
   printf 'FAIL the supplied-AC rule reads as dispatcher-only, which AP3 forbids\n'; fail=$((fail+1))
+fi
+
+echo
+echo "=== V6 — the architect half: reports, never routes ==="
+#
+# The two constraints VISION V6 settled before anyone had to decide them under
+# pressure, and they pull in opposite directions, which is why both need holding:
+#
+#   1. It REPORTS and never ROUTES. `ripper` has n=0 labelled decompositions, so
+#      its design reading has earned no deciding power. A `contradicts` must
+#      reach the human at the gate WITHOUT changing an exit code — the gate is
+#      already unconditional, so there is nothing for it to tighten.
+#   2. A verdict nobody can check is still refused. R25: quote the invariant or
+#      do not raise the finding. That is a SHAPE rule, not a routing one, and the
+#      distinction is the whole design of the block under test.
+#
+# If constraint 1 were dropped, ripper would gain a power CLAUDE.md gates on
+# measurement it does not have. If constraint 2 were dropped, "contradicts" would
+# become a free-form objection, which is architectural taste — the miscalibrated
+# signal DESIGN §3 refuses to route on.
+
+mkdesign() {
+  # mkdesign <verdict> <invariant_files-json> <findings-json>
+  jq -n --arg v "$1" --argjson files "$2" --argjson find "$3" '
+    { schema_version: 1, task: "the ask, verbatim",
+      produced_at: "2026-09-01T00:00:00Z", sensitivity: "local-only",
+      assessment: { verdict: "already-standard-size",
+                    reason: "one verification boundary",
+                    merged_max_dr: 4, signals: ["1 boundary"] },
+      design: { verdict: $v, invariant_files: $files, findings: $find },
+      tasks: [ { id: "t1", title: "the only task", tier: "standard",
+                 difficulty: 4, risk: 2, acceptance: ["the limiter rejects the 11th call"],
+                 depends_on: [], writes: ["src/only.ts"] } ],
+      rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
+}
+
+QUOTED='[{"file":"CLAUDE.md","quote":"Never edit a run STATE.json from outside the run","violated_by":"t1 draws its boundary through another run state","task_ids":["t1"]}]'
+
+design_case() {
+  # design_case <desc> <expect-rc> <grep-pattern> <verdict> <files> <findings>
+  local desc="$1" want="$2" pat="$3" out rc f
+  f="$(mktemp)"; mkdesign "$4" "$5" "$6" > "$f"
+  out="$("$DECOMPOSE" --check "$f" 2>&1)"; rc=$?
+  rm -f "$f"
+  if [ "$rc" -eq "$want" ] && printf '%s' "$out" | grep -q "$pat"; then
+    printf 'ok   %s\n' "$desc"; pass=$((pass+1))
+  else
+    printf 'FAIL %s (exit=%s, wanted %s)\n' "$desc" "$rc" "$want"; fail=$((fail+1))
+  fi
+}
+
+# --- constraint 1: no verdict moves the exit code -------------------------
+design_case "V6: conforms is accepted and reported" \
+  0 "design: the split conforms" conforms '["CLAUDE.md"]' '[]'
+
+design_case "V6: a quoted contradicts is REPORTED and does NOT refuse" \
+  0 "CONTRADICTS" contradicts '["CLAUDE.md"]' "$QUOTED"
+
+design_case "V6: the contradiction says so is not a refusal, in the report itself" \
+  0 "reports, never routes" contradicts '["CLAUDE.md"]' "$QUOTED"
+
+design_case "V6: the quoted invariant reaches the report verbatim" \
+  0 "Never edit a run STATE.json from outside the run" contradicts '["CLAUDE.md"]' "$QUOTED"
+
+# R26 + R3 together: not-assessable changes no routing, AND must not read clean.
+design_case "R26: not-assessable is accepted" \
+  0 "design: not-assessable" not-assessable '[]' '[]'
+
+design_case "R3: not-assessable is not a clean bill of health" \
+  0 "not evidence of conformance" not-assessable '[]' '[]'
+
+# --- constraint 2: a verdict nobody can check is refused ------------------
+design_case "R25: contradicts with an empty findings[] is refused" \
+  2 "empty findings" contradicts '["CLAUDE.md"]' '[]'
+
+design_case "R25 is per finding: a blank quote is refused" \
+  2 "R25 applies per finding" contradicts '["CLAUDE.md"]' \
+  '[{"file":"CLAUDE.md","quote":"   ","violated_by":"something"}]'
+
+design_case "R25 is per finding: a missing violated_by is refused" \
+  2 "R25 applies per finding" contradicts '["CLAUDE.md"]' \
+  '[{"file":"CLAUDE.md","quote":"a real invariant","violated_by":""}]'
+
+# The file list and the verdict are one reading, and must agree both ways.
+design_case "not-assessable that names files is refused" \
+  2 "not a reader who read some" not-assessable '["CLAUDE.md"]' '[]'
+
+design_case "conforms over an empty file list is refused" \
+  2 "claim about nothing" conforms '[]' '[]'
+
+design_case "a finding beside a non-contradicts verdict is refused" \
+  2 "verdict that says there is none" conforms '["CLAUDE.md"]' "$QUOTED"
+
+design_case "an unknown verdict is refused" \
+  2 "not one of conforms" probably-fine '["CLAUDE.md"]' '[]'
+
+# --- the field is required, so absent and not-assessable stay distinct ----
+_f="$(mktemp)"; mkdesign not-assessable '[]' '[]' | jq 'del(.design)' > "$_f"
+_out="$("$DECOMPOSE" --check "$_f" 2>&1)"; _rc=$?
+rm -f "$_f"
+case "$_rc:$_out" in
+  2:*"missing required field: design"*)
+    ok_msg="R3: an absent design node is refused, so it cannot read as not-assessable"
+    printf 'ok   %s\n' "$ok_msg"; pass=$((pass+1)) ;;
+  *)
+    printf 'FAIL an absent design node was not refused (exit=%s) — absent and not-assessable would be the same artifact\n' "$_rc"
+    fail=$((fail+1)) ;;
+esac
+
+# And the skill must no longer describe the role as unbuilt, or a reader follows
+# the document instead of the code.
+if grep -q 'The second half of the role is not built' "$ROOT/skills/ripper/SKILL.md" 2>/dev/null; then
+  printf 'FAIL skills/ripper/SKILL.md still says the architect role is unbuilt\n'; fail=$((fail+1))
+else
+  printf 'ok   the skill no longer describes the architect role as unbuilt\n'; pass=$((pass+1))
 fi
 
 echo
