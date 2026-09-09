@@ -295,12 +295,38 @@ fi
 # No live run may carry a checks[] result value the classifier does not expect.
 # This is a data check, not a doc check: it catches a vocabulary change that the
 # prose might not announce.
+#
+# SPLIT BY RUN STATE, for the same reason the gate_b check below does it: priest
+# classifies LIVE state, so a bad value in a run at `phase: "done"` cannot route
+# anything — that run will never be classified again. Without the split, one
+# finished run's STATE.json sitting in a worktree forever made this check exit 3
+# on every future invocation in the clone, unfixable without editing another run's
+# state, which the invariants forbid. A gate that can never be cleared is one
+# everybody learns to wave through, and the live case gets waved through with it.
 if [ -n "${PRIEST_DRIFT_SCAN_REPO:-}" ] && [ -d "$PRIEST_DRIFT_SCAN_REPO" ]; then
-  unknown="$(find "$PRIEST_DRIFT_SCAN_REPO" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
-    | xargs -0 -I{} jq -r '(.checks // [])[] | .result' {} 2>/dev/null \
-    | sort -u | grep -vE '^(pass|fail|info|warn|skip)$' || true)"
-  if [ -z "$unknown" ]; then ok "checks[].result values all recognised"
-  else bad "unrecognised checks[].result value(s): $(printf '%s' "$unknown" | tr '\n' ' ')"; fi
+  scan_result_vocab() { # $1 = "done" to select finished runs, anything else = live
+    find "$PRIEST_DRIFT_SCAN_REPO" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+      | xargs -0 -I{} jq -r --arg want "$1" '
+          if ((.phase // "") == "done") == ($want == "done") then
+            (.checks // [])[] | .result
+          else empty end' {} 2>/dev/null \
+      | sort -u | grep -vE '^(pass|fail|info|warn|skip)$' || true
+  }
+  unknown_live="$(scan_result_vocab live)"
+  unknown_done="$(scan_result_vocab done)"
+  if [ -z "$unknown_live" ] && [ -z "$unknown_done" ]; then
+    ok "checks[].result values all recognised"
+  else
+    if [ -n "$unknown_live" ]; then
+      bad "unrecognised checks[].result value(s) in UNFINISHED runs: $(printf '%s' "$unknown_live" | tr '\n' ' ')"
+    fi
+    if [ -n "$unknown_done" ]; then
+      warn "unrecognised checks[].result value(s), but only in runs at phase=done:"
+      warn "      $(printf '%s' "$unknown_done" | tr '\n' ' ')"
+      warn "      History, not a live hazard — reported because the plugin wrote a"
+      warn "      non-contract value, not blocked because nothing will read it again."
+    fi
+  fi
 fi
 
 # --- data checks the doc checks cannot make --------------------------------
@@ -351,8 +377,17 @@ if [ -n "$SCAN" ] && [ -d "$SCAN" ]; then
       bad "$broken_live of $total gate_b.passes[] entries in UNFINISHED runs lack n/reopened — priest may still classify these"
     fi
     if [ "${broken_done:-0}" -gt 0 ]; then
-      warn "$broken_done of $total gate_b.passes[] entries lack n/reopened, but only in runs at phase=done —"
-      warn "      history, not a live hazard: those runs are terminal and will not be classified again."
+      # "only" is conditional, and it used to be unconditional. When live breakage
+      # exists too, both branches fire, and a flat "but only in runs at phase=done"
+      # directly contradicts the DRIFT line printed immediately above it — the two
+      # were both reporting 4 and the reader had no way to tell which was true.
+      if [ "${broken_live:-0}" -gt 0 ]; then
+        warn "$broken_done of $total gate_b.passes[] entries lack n/reopened in runs at phase=done, IN ADDITION to"
+        warn "      the $broken_live live one(s) above — these finished ones are history and are not what blocks."
+      else
+        warn "$broken_done of $total gate_b.passes[] entries lack n/reopened, but only in runs at phase=done —"
+        warn "      history, not a live hazard: those runs are terminal and will not be classified again."
+      fi
       warn "      Worth reporting (the plugin wrote a non-contract shape) — not worth blocking a new run."
       warn "      classify.jq treats an absent 'reopened' as UNEVALUABLE, so it cannot fake a convergence."
     fi
@@ -361,11 +396,30 @@ if [ -n "$SCAN" ] && [ -d "$SCAN" ]; then
   # requirements[].status vocabulary. The plugin's own hook defines the enum
   # (hooks/requirements-coverage.sh:14) and any value outside it means either the
   # plugin moved or priest is reading for a value that was never written.
-  unknown_st="$(find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
-    | xargs -0 -I{} jq -r '(.requirements // [])[] | (.status // "pending")' {} 2>/dev/null \
-    | sort -u | grep -vE '^(pending|done|dropped)$' || true)"
-  if [ -z "$unknown_st" ]; then ok "requirements[].status values all in {pending,done,dropped}"
-  else bad "unrecognised requirements[].status value(s): $(printf '%s' "$unknown_st" | tr '\n' ' ')"; fi
+  #
+  # Split live from finished on the same reasoning as the two checks above.
+  scan_status_vocab() { # $1 = "done" to select finished runs, anything else = live
+    find "$SCAN" -name STATE.json -not -path '*/.git/*' -print0 2>/dev/null \
+      | xargs -0 -I{} jq -r --arg want "$1" '
+          if ((.phase // "") == "done") == ($want == "done") then
+            (.requirements // [])[] | (.status // "pending")
+          else empty end' {} 2>/dev/null \
+      | sort -u | grep -vE '^(pending|done|dropped)$' || true
+  }
+  unknown_st_live="$(scan_status_vocab live)"
+  unknown_st_done="$(scan_status_vocab done)"
+  if [ -z "$unknown_st_live" ] && [ -z "$unknown_st_done" ]; then
+    ok "requirements[].status values all in {pending,done,dropped}"
+  else
+    if [ -n "$unknown_st_live" ]; then
+      bad "unrecognised requirements[].status value(s) in UNFINISHED runs: $(printf '%s' "$unknown_st_live" | tr '\n' ' ')"
+    fi
+    if [ -n "$unknown_st_done" ]; then
+      warn "unrecognised requirements[].status value(s), but only in runs at phase=done:"
+      warn "      $(printf '%s' "$unknown_st_done" | tr '\n' ' ')"
+      warn "      History, not a live hazard — reported, not blocked."
+    fi
+  fi
 fi
 
 say ""
