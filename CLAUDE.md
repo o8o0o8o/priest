@@ -48,20 +48,16 @@ Collapsing it deleted 31 lines of resolution machinery, one setting, five
 files that were four-fifths restatement. It moved no logic: the five jq modules
 above are the same files at a shorter path.
 
-**What replaced the seam is [`tests/plugin-knowledge.test.sh`](tests/plugin-knowledge.test.sh),
-and it is strictly broader.** A ratchet: every file in `bin/` and `lib/` that spells
-a plugin literal is declared with a reason, and it fails in **both** directions — an
-undeclared file means the leak grew, a declared file with no literal means the leak
-shrank and the entry is stale. The old seam covered one command; this covers all of
-them. What was lost is the positive demonstration, and the trade is recorded in that
-file's header with the measurement that motivated keeping any check at all: at the
-moment of the collapse, the one command with a stub test held zero literals and the
-thirteen without one held thirteen.
+**Nothing replaced the seam, and nothing holds the line now.** A ratchet at
+`tests/plugin-knowledge.test.sh` used to declare every file in `bin/` and `lib/`
+that spells a plugin literal, failing in both directions. It was deleted with the
+rest of the doc-consistency suites, so the leak below is bounded by review alone.
+Say so rather than let a reader assume a check is watching.
 
-Note what the ratchet does *not* flag, because it is the point: the five jq modules
-trip nothing. They read plugin-shaped **field names** and never spell a plugin
-**path**, so the sweep measures exactly the leak worth measuring — shell files that
-hardcode the layout instead of asking a module.
+The distinction that ratchet drew is still the right one, and still worth applying
+by hand: the five jq modules read plugin-shaped **field names** and never spell a
+plugin **path**. The leak worth measuring is shell files that hardcode the layout
+instead of asking a module.
 
 **Workflows and stages are still different contracts, and that split survived the
 collapse untouched.** A workflow is gated and priest supervises it, standing at its
@@ -138,9 +134,8 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 - **The state path is still a literal in ten `bin/` commands** rather than read from
   a module.
 
-`tests/plugin-knowledge.test.sh` pins that set as a ratchet, so it cannot grow
-without someone declaring the file and saying why — and cannot shrink without the
-declaration being pruned. The count is printed, never asserted (**R7**/**R8**).
+Nothing pins that set any more. It can grow without anyone declaring the file,
+and the count is not printed anywhere — the ratchet that did both was deleted.
 
 **A scenario is not a second plugin.** V3's routes — code-review-only, docs,
 refactor — all drive *this* workflow, so they change only *how it is invoked*
@@ -178,9 +173,9 @@ summary is a second copy and the copy is the one no test holds.
 
 | Doc | Read it when |
 |---|---|
-| [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; the two tables it copies out of `lib/classify.jq` are bound by `tests/flow-drift.test.sh` **in order**, because the precedence *is* the logic |
+| [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; it copies two tables out of `lib/classify.jq` and **nothing binds them any more** — `tests/flow-drift.test.sh` is gone, so re-read them against the classifier by hand, in order, because the precedence *is* the logic |
 | [`PIPELINE.md`](docs/PIPELINE.md) | you are adding a component and need to know which contract it owes — workflow, stage, or emissary. Also the stage table, the scenario routes, and the open hierarchy question (V8) |
-| [`SETTINGS.md`](docs/SETTINGS.md) | you are adding a setting. The registry in `bin/priest-config` is the **only** place a default may be declared, and `tests/settings-drift.test.sh` binds it to the doc and the call sites. Also: what the plugin owns instead, and what is not configurable — split into *deliberate* and *merely unparameterised* |
+| [`SETTINGS.md`](docs/SETTINGS.md) | you are adding a setting. The registry in `bin/priest-config` is the **only** place a default may be declared; nothing binds it to the doc or the call sites any longer. Also: what the plugin owns instead, and what is not configurable — split into *deliberate* and *merely unparameterised* |
 | [`LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) | the findings ledger. PLAN for what is next, SPEC only when building it. Its last two steps are blocked on **inputs, not effort** — run `bin/priest-ledger --health` for the numbers; manufacturing rows to clear either would corrupt the one corpus that measures it |
 | [`findings-ledger.html`](docs/findings-ledger.html) | a ledger decision needs its *why* |
 | [`RESEARCH.md`](docs/RESEARCH.md) | you want the prior art, each finding named with the doc it shaped |
@@ -337,11 +332,10 @@ that actually come up.
   ask a line serves, it does not belong in this commit. Real improvements you spot on
   the way are follow-ups, not cargo.
 
-**What holds these rules, stated plainly because the answer is "not much".** No test
-asserts any of them — `tests/review-checklist.test.sh` pins the review checklist's
-*dimension set* and that every dimension keeps at least one clause, which is a
-different subject in a different file. These are held by a human reading them and by
-the reviewer's own pass, and nothing else. Naming a test here that does not hold them
+**What holds these rules, stated plainly because the answer is "nothing".** No test
+asserts any of them, and none asserts the review checklist's dimension set either
+since `tests/review-checklist.test.sh` was deleted. These are held by a human
+reading them and by the reviewer's own pass, and nothing else. Naming a test here that does not hold them
 would be the exact failure the rest of this document exists to prevent.
 
 **Nothing was removed to make room for this.** `CLAUDE.md` carried no code-quality

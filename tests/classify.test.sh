@@ -972,7 +972,7 @@ echo
 #
 # The durable form of the same subject: the two predicate rows say what the code
 # says, and the predicate column publishes no number. CLAUDE.md is explicit that
-# FLOW.md carries no published number and paraphrases no rule; flow-drift already
+# FLOW.md carries no published number and paraphrases no rule; flow-drift (deleted) once
 # holds surface and outcome, and holds the predicate not at all, so this is the
 # only check on that column.
 pred_row() { sed -n '/<!-- flow-logic:precedence -->/,/^```$/p' "$REPO_ROOT/docs/FLOW.md" \

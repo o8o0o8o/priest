@@ -34,7 +34,7 @@ ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 
 # --- extract the prompt section, and self-check the extraction -------------
-# Same discipline as tests/settings-drift.test.sh: a section that stopped matching
+# Same discipline as tests/settings-drift.test.sh (deleted): a section that stopped matching
 # would make every assertion below vacuously true.
 awk '/^## Phase 0b — The one prompt/{f=1} /^## Phase 0c/{f=0} f' "$SKILL" > "$TMP/prompt.md"
 N="$(wc -l < "$TMP/prompt.md" | tr -d ' ')"

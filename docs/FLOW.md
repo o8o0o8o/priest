@@ -18,13 +18,13 @@ reason it is allowed to exist:
    command that prints it.
 2. **It restates no rule.** Rules appear as bare references — **R14**, DESIGN
    §48 — never as a paraphrase that can drift from the sentence it paraphrases.
-3. **The two tables it does copy out of code are bound by a test.** The
+3. **The two tables it copies out of code are bound by nothing.** The
    classifier's **precedence ladder** (in the logic steps) and its **surface →
-   route** pairs are both extracted from this file and from
-   `lib/classify.jq` by `tests/flow-drift.test.sh`, compared in file
-   order with duplicates included, and each extraction is asserted non-empty
-   first. A copy with a test on it is a cache; a copy without one is drift
-   waiting to happen.
+   route** pairs used to be extracted from this file and from `lib/classify.jq`
+   and compared in file order by `tests/flow-drift.test.sh`. That test is gone.
+   A copy with a test on it is a cache; these two are now copies without one,
+   which is drift waiting to happen — check them against the classifier by hand
+   before trusting either.
 
 4. **It describes only what runs.** [`VISION.md`](VISION.md) states where `priest`
    is going, and **none of it is in this map** — no third mode, no scenario route,
@@ -988,8 +988,8 @@ ASSERT priest-send never learns to read operations.jsonl.
 ASSERT a context bundle never reaches priest-send.  — tests/pipeline.test.sh
 ASSERT the classifier fails closed: the final fallback is unclassified → escalate,
        and every escalating surface has a cause arm.  — tests/classify.test.sh
-ASSERT the tables copied into FLOW.md and this file match the classifier and the
-       schema enum, in file order.              — tests/flow-drift.test.sh
+UNHELD the tables copied into FLOW.md and this file are no longer compared to the
+       classifier or the schema enum.           — tests/flow-drift.test.sh, deleted
 ```
 
 ---
@@ -1126,8 +1126,8 @@ state.** The adapter's workflow does all of that; priest answers at its gates.
 
 ## Surface → route
 
-The **only** table copied out of code here, and `tests/flow-drift.test.sh` binds
-it to `lib/classify.jq`. The classifier is one adapter's; the
+The **only** table copied out of code here, and nothing binds it to
+`lib/classify.jq` any more — `tests/flow-drift.test.sh` was deleted. The classifier is one adapter's; the
 `surface` vocabulary is shared and pinned by `lib/schema/decisions.schema.json`.
 
 | Surface | Route | Why it routes there |

@@ -158,7 +158,7 @@ priest_require jq
 
 # Where that log lives is PLUGIN-SPECIFIC knowledge and therefore
 # lib/findings-log.json, not this command. bin/priest-harvest resolves it the same
-# way; spelling the path here instead is the leak tests/plugin-knowledge.test.sh
+# way; spelling the path here instead is the leak tests/plugin-knowledge.test.sh (deleted)
 # ratchets on, and it would also let the reader and this writer drift apart.
 cfg_findings_log() {  # <clone> -> the log path for that clone
   local rel

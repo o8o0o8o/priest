@@ -65,7 +65,7 @@ cd "$REPO" || { printf 'cannot cd to %s\n' "$REPO" >&2; exit 1; }
 
 # The files allowed to MENTION a global instruction file, each with the reason.
 # Declared, not pattern-matched, and checked in BOTH directions below — the
-# ratchet shape tests/plugin-knowledge.test.sh established: an undeclared mention
+# ratchet shape tests/plugin-knowledge.test.sh (deleted) established: an undeclared mention
 # means a new dependency, and a declared file that stopped mentioning one means the
 # entry is stale and should be pruned rather than left as a standing permission.
 #

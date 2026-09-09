@@ -11,7 +11,7 @@
 #
 # WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every string below is
 # crusher-shaped: the hook's own filename, the directory it lives in, and the
-# field paths its JSON uses. `tests/plugin-knowledge.test.sh` is a ratchet over
+# field paths its JSON uses. `tests/plugin-knowledge.test.sh` (deleted) was a ratchet over
 # `bin/` and `lib/` that fails in BOTH directions, and the design rule it holds is
 # that plugin knowledge lives in `lib/*.jq` and nowhere else in those two trees.
 # So the reader in `bin/` asks this module for a name and joins it to a root it

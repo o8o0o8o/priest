@@ -18,7 +18,7 @@
 # that "finishes the job" by moving crusher too would be a safety regression
 # wearing a consistency argument, so both directions are asserted.
 #
-# SELF-CHECK FIRST, per tests/one-prompt.test.sh and tests/settings-drift.test.sh:
+# SELF-CHECK FIRST, per tests/one-prompt.test.sh and tests/settings-drift.test.sh (deleted):
 # a section that stopped extracting makes every assertion over it vacuously true,
 # which is a green tick over an unexamined claim.
 #

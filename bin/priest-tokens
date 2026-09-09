@@ -117,7 +117,7 @@ priest_require jq
 # lib/tokens.jq owns every plugin-shaped fact this command needs: the hook's
 # filename, the directory it lives in, its flag, and the field paths in its
 # output. Nothing in THIS file knows any of them — that is what
-# tests/plugin-knowledge.test.sh holds, and it is why the reader can be tested
+# tests/plugin-knowledge.test.sh held before deletion, and it is why the reader can be tested
 # against a stub module rather than against an installed plugin.
 # Arity-0 names ONLY, plus tokens_evaluable. priest_jq_module verifies a module
 # by referencing each name at top level, and jq can only resolve a bare name to

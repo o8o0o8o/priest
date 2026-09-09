@@ -227,7 +227,7 @@ if [ "${#states[@]}" -eq 0 ]; then
   # A failed fixture is a failure, not a skip: the corpus half being unreachable
   # does not excuse the half that ran.
   [ "$fail" -eq 0 ] || exit 1
-  # The announcement sits immediately above its exit, per tests/skip-convention.test.sh
+  # The announcement sits immediately above its exit, per the exit-77 skip convention
   # — the sweep reads the `exit` on the guard's own line or the next one, and a skip
   # whose exit is four lines away is one a reader cannot check at a glance either.
   echo "SKIP: no crusher run corpus in this clone"; exit 77

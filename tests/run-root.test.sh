@@ -68,7 +68,7 @@ check "the <branch> segment is verbatim" \
   "$(priest_state_path "$TMP/empty" "feat/a/b")" "$TMP/empty/.priest/crusher/feat/a/b/STATE.json"
 
 echo "== ONE PLACE PER SIDE. The resolvers are where the literal is allowed. =="
-# Not a grep over all of bin/ — tests/plugin-knowledge.test.sh is the ratchet for
+# Not a grep over all of bin/ — tests/plugin-knowledge.test.sh (deleted) was the ratchet for
 # that, and two suites counting the same literal would drift. This checks only
 # that each resolver file actually defines the name it is supposed to own.
 grep -q 'PRIEST_RUN_DIRNAME=' "$REPO/lib/priest-lib.sh" \

@@ -17,7 +17,7 @@
 #
 # WHY IT IS A COMMAND RATHER THAN TWO LINES OF SKILL PROSE.
 #
-# tests/settings-drift.test.sh extracts call sites from bin/ and lib/ only, so a
+# tests/settings-drift.test.sh (deleted) extracted call sites from bin/ and lib/ only, so a
 # key read only by skills/priest/SKILL.md lands in that suite's "registered with
 # no literal reader" branch — a note, not a failure. The setting would then be
 # bound to its doc row and to nothing else. A real call site here makes the
@@ -85,7 +85,7 @@ esac
 # From here down NOTHING may fail the caller and NOTHING may print.
 
 # `off` is the whole switch, and the read below is deliberately a real call site
-# for tests/settings-drift.test.sh rather than a doc entry nobody consults.
+# for the settings registry rather than a doc entry nobody consults.
 #
 # Mind the wording of any comment near this line. That suite extracts call sites
 # with a `grep -oE` for the helper's name followed by a bare word, which cannot

@@ -149,11 +149,11 @@ for badarg in "" "finished" "done blocked"; do
 done
 
 # --- the wiring the setting depends on ------------------------------------
-# settings-drift.test.sh proves registry/doc/code agree about the KEY. It cannot
+# settings-drift.test.sh (deleted) proved registry/doc/code agree about the KEY. It could not
 # prove the key is read for the right reason, which is what these check.
 grep -q 'priest_setting notify_sound' "$CMD" \
-  && ok "the key is read through priest_setting (so settings-drift sees a real call site)" \
-  || bad "notify_sound is not read via priest_setting — the call site is invisible to settings-drift"
+  && ok "the key is read through priest_setting (a real, greppable call site)" \
+  || bad "notify_sound is not read via priest_setting — the call site is invisible"
 
 grep -q 'priest_trap_errors' "$CMD" \
   && ok "the error trap is installed (tests/error-capture.test.sh requires it)" \

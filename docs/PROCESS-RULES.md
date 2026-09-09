@@ -47,9 +47,10 @@ make for you.
   while a third of its assertions were never attempted. Nothing had gone red,
   because nothing had run. **The convention in this repo: a skip exits `77`** —
   Automake's code, chosen over `3` because the suite already spends that on
-  contract drift — **and `tests/skip-convention.test.sh` is what holds it**, with
-  `tests/run-all.sh` reporting any skip as `INCOMPLETE` and naming the files rather
-  than printing `all suites passed`. The general form, which is what makes this a
+  contract drift. `tests/run-all.sh` still reports any skip as `INCOMPLETE` and
+  names the files rather than printing `all suites passed`, which is the half that
+  matters; `tests/skip-convention.test.sh`, which checked that each file honours the
+  convention, was deleted. The general form, which is what makes this a
   process rule and not a repo detail: **when a test declines to run, the mechanism
   that reports it must have somewhere to put that answer other than "passed".**
 

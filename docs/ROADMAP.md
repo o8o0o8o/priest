@@ -272,11 +272,9 @@ What remains is the actual leak: core resolves the plugin root by a crusher-name
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
 in ten `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
-Exit: the count printed by `tests/plugin-knowledge.test.sh` goes down. That suite
-is the ratchet that replaced the stub-adapter seam — it declares every file
-carrying a plugin literal and fails in both directions, so the set cannot grow
-silently and cannot go stale. Nothing asserts its value (**R7**/**R8**); it is a
-number that should shrink.
+Exit: the ten literals go down, counted by hand. There is no longer a number to
+watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this step
+needs its own measurement re-established before it can be called done.
 
 **V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
 **Withdrawn — nothing to build.** It asked for a guard around the fork's

@@ -101,7 +101,7 @@ done
 # and its order, the gate paths, the run-clock field names. Nothing in THIS file
 # knows any of them, and that separation is still worth keeping now that the
 # adapter layer is gone — it is what makes the driver testable against a module
-# rather than against a plugin. `tests/plugin-knowledge.test.sh` is what holds it;
+# rather than against a plugin. Nothing holds that now (the ratchet was deleted);
 # the swappable `--adapter` seam that used to hold it was removed with the layer.
 ADAPTER_DEFS=(progress_row progress_ladder progress_evaluable progress_clock_file progress_tokens progress_tokens_own_reasons)
 ADAPTER_DIR="$(priest_jq_module progress "${ADAPTER_DEFS[@]}")" || case $? in

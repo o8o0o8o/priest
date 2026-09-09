@@ -506,7 +506,7 @@ fi
 # the case cannot be expressed here any more.
 #
 # It was NOT dropped silently, and it is not replaced by nothing.
-# `tests/plugin-knowledge.test.sh` is the replacement and is strictly broader: it
+# `tests/plugin-knowledge.test.sh` was the replacement and was strictly broader (it is now deleted): it
 # sweeps every file in bin/ and lib/ for the plugin's own literals and holds the
 # set as a ratchet, failing in both directions. The old seam covered exactly one
 # command; the sweep covers all of them. What was lost is the positive
@@ -644,7 +644,7 @@ fi
 # the tree. A case exercising only the shipped names passes against both and
 # proves nothing — which is exactly how both defects survived until now.
 #
-# SELF-CHECK FIRST, following tests/flow-drift.test.sh: every rename below is
+# SELF-CHECK FIRST, following tests/flow-drift.test.sh (deleted): every rename below is
 # asserted to have applied before anything is compared. A sed that stopped
 # matching would otherwise compare an unpatched module against an unpatched module
 # and report agreement it never checked.

@@ -92,8 +92,8 @@ registry (`bin/priest-config`), one precedence chain (`$PRIEST_<KEY>` →
 `<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in, resolved only
 by `priest_setting`), four append-only ledgers plus the frozen corpus and the
 findings ledger under `~/.claude/priest/`, and the per-clone operator store and
-dispatch record under `<clone>/.priest/`. `docs/SETTINGS.md` is the map and
-`tests/settings-drift.test.sh` binds it to the registry and to the call sites.
+dispatch record under `<clone>/.priest/`. `docs/SETTINGS.md` is the map, and nothing binds it to the
+registry or the call sites since `tests/settings-drift.test.sh` was deleted.
 
 **Two things deliberately stay outside, and neither is an exception to be
 tidied away:**
@@ -169,13 +169,12 @@ workflow costs.
   are still prose, read by nothing. Collapsing the layer did not change that; it
   stopped claiming otherwise.
 
-**What now holds the line.** `tests/plugin-knowledge.test.sh` — a ratchet declaring
-every file in `bin/` and `lib/` that spells a plugin literal, failing in **both**
-directions so the set cannot grow silently and cannot go stale. It replaced the stub
-seam and covers every command instead of one; what it gave up is the positive
-demonstration, and that trade is recorded in its own header alongside the
-measurement that justified keeping any check: at the moment of the collapse the one
-command with a stub test held zero literals, and the thirteen without one held
+**What now holds the line: nothing.** `tests/plugin-knowledge.test.sh` was a
+ratchet declaring every file in `bin/` and `lib/` that spells a plugin literal,
+failing in **both** directions so the set could neither grow silently nor go stale.
+It was deleted, and no check replaced it. For the record of what it measured at the
+moment of the adapter collapse: the one command with a stub test held zero literals,
+and the thirteen without one held
 thirteen.
 
 Note what the ratchet does *not* flag, because that is the design: the five jq
@@ -460,9 +459,9 @@ This document is the intent. The mechanisms live where they are checked:
 | Statement | Recorded in |
 |---|---|
 | V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
-| V2 storage | `SETTINGS.md`, `bin/priest-config`, `tests/settings-drift.test.sh` |
+| V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
-| V3a plugin-knowledge leak | `tests/plugin-knowledge.test.sh` (the measurement), `CLAUDE.md`, `ROADMAP.md` |
+| V3a plugin-knowledge leak | `CLAUDE.md`, `ROADMAP.md` (the measurement is gone — its ratchet was deleted) |
 | V3b the wrong-way dependency — **withdrawn** | premise retired: `crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |

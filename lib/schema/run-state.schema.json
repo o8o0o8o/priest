@@ -8,7 +8,7 @@
   "properties": {
     "phase": {
       "type": "string",
-      "description": "The resume anchor. Its vocabulary is _VOCABULARY in lib/progress.jq, bound by tests/phase-enum-ratchet.test.sh — NOT restated here, because a second copy of a list is the drift that ratchet exists to prevent."
+      "description": "The resume anchor. Its vocabulary is _VOCABULARY in lib/progress.jq, NOT restated here, because a second copy of a list is drift waiting to happen. The ratchet that used to bind the two was deleted, so the agreement is now unchecked."
     },
 
     "estimate": {

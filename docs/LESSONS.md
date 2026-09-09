@@ -86,11 +86,12 @@ spine forces a CHANGELOG edit that was not in the blast radius.
 The spine has a hard byte ceiling (122,880 B; currently 121,563 with 1,317 B of
 headroom). A section with no slack forces edits into lines the plan explicitly
 said not to touch. Check `wc -c` before planning where the text goes.
-The figure on the line above is held by `tests/spine-size-claims.test.sh`, which
-reads it out of this file and compares it to the live `wc -c`. That test exists
-because this figure had rotted to 122,842 while the file was 125,346 — the cap's
-own assertion lives in `plugins/crusher/tests/`, which nothing runs, so the only
-reader of this number was a human who happened to look.
+Nothing holds the figure on the line above: `tests/spine-size-claims.test.sh`
+read it out of this file and compared it to the live `wc -c`, and it was deleted.
+The figure had rotted to 122,842 while the file was 125,346 once already, so treat
+it as stale until re-measured. The **cap itself** is still asserted, by
+`plugins/crusher/tests/enforcement-spine.test.sh`, which `tests/run-all.sh` now
+runs — it is only the number quoted here that has no reader.
 *Evidence: `execute-checkpoint` drift, "Plan task T2 said not to touch SKILL.md lines 604/608. Both were edited, for the byte ceiling".*
 
 **TRIGGER — `git add` with a repo-wide pathspec, in a worktree**

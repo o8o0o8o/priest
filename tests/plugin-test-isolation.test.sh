@@ -258,7 +258,7 @@ pins() {
 # built from more pieces. What this buys is that omissions become failures for every
 # shape that mentions the file, which is all of them today.
 #
-# It fails in both directions, like tests/plugin-knowledge.test.sh: an undeclared,
+# It fails in both directions, like tests/plugin-knowledge.test.sh (deleted): an undeclared,
 # unswept file means a call escaped, and a declared file that no longer mentions
 # settings.sh means the entry is stale and should be pruned.
 declare -a NON_INVOKING=(
@@ -306,7 +306,7 @@ fi
 # --- self-check: the invocation matcher must actually match something ------
 # Every assertion below is a no-op if `invokes` matches nothing — a sweep over an empty
 # set passes silently and reports the same "ok" as a clean repo. Assert the corpus is
-# non-empty first, exactly as tests/flow-drift.test.sh does for its extraction.
+# non-empty first, exactly as tests/flow-drift.test.sh (deleted) did for its extraction.
 n_invoking=0
 for f in "$TESTDIR"/*.test.sh; do
   [ -f "$f" ] || continue

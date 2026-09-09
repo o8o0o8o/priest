@@ -181,7 +181,7 @@ has "Phase 0a cites R62" "R62"
 
 # --- 9. the other two documents agree, in both directions --------------------
 # `docs/RULES.md` carries R62's argument and `docs/FLOW.md` renders the same branch
-# four times. Neither is bound to Phase 0a by anything else: `tests/flow-drift.test.sh`
+# four times. Neither is bound to Phase 0a by anything else: `tests/flow-drift.test.sh` (deleted)
 # binds FLOW's classify.jq tables, not this prose. So a change that moved SKILL.md and
 # left either of them asserting the retracted obligation would go green everywhere —
 # which is what happened to be true of every phrase below before this section existed.

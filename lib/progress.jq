@@ -79,7 +79,7 @@ def _LADDER_CORE: ["define", "execute", "self-verify", "gate-a", "review", "gate
 # names un-renameable — rename one and the lookup missed silently, the tail stopped
 # being detected, and the ladder length stopped varying.
 #
-# tests/phase-enum-ratchet.test.sh counts the distinct phase names per def and
+# tests/phase-enum-ratchet.test.sh (deleted) counted the distinct phase names per def and
 # treats >= 6 as an enumeration, failing when it finds more than one under lib/.
 # This def holds 5 — bot-review, review (from bot_review), preview, external,
 # release — so a fifth pair can push it over. That is the loud failure to want, not
@@ -132,12 +132,12 @@ def progress_ladder: _LADDER_CORE + _tail_entered + ["done"];
 # varies by run, and the two are NOT equal for a run that has not entered every
 # tail phase.
 #
-# Held by tests/phase-enum-ratchet.test.sh, which binds the prose declarations of
+# No longer held by any test (the ratchet was deleted). It bound the prose declarations of
 # this list to it. A phase added here and nowhere else fails that check.
 #
 # No path outside lib/ is named here on purpose: this module reads plugin-shaped
 # FIELD NAMES and never spells a plugin PATH, which is what keeps it clear of
-# tests/plugin-knowledge.test.sh. The ratchet caught an earlier draft of this very
+# tests/plugin-knowledge.test.sh (deleted). That ratchet caught an earlier draft of this very
 # comment for naming one.
 def _VOCABULARY: _LADDER_CORE + _TAIL + ["done"];
 

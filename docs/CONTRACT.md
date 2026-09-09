@@ -154,7 +154,7 @@ This field is mandatory on every state write after `approved: true`, and mechani
 | `iteration.fix`, `iteration.review` | Loop counters. The budget gate keys on `max(fix, review)`. |
 | `base` | Base commit; the staleness check reads it. |
 
-**The `phase` chain above is bound to `_VOCABULARY` in `lib/progress.jq`**, the one authority for this vocabulary, by `tests/phase-enum-ratchet.test.sh`. Two rules the delimiters impose: exactly **one** marker pair per file (so this convention cannot be demonstrated inside a file that uses it — a second pair is refused, because it is what silently corrupted the region before the refusal existed), and only declaration tokens between them (a backticked aside inside the region reads as a phase not in the vocabulary). Reword freely inside the markers; if you rewrite the declaration across a wider span, move the end marker.
+**The `phase` chain above should match `_VOCABULARY` in `lib/progress.jq`**, the one authority for this vocabulary, but nothing checks that any more — `tests/phase-enum-ratchet.test.sh` was deleted. Two rules the delimiters impose: exactly **one** marker pair per file (so this convention cannot be demonstrated inside a file that uses it — a second pair is refused, because it is what silently corrupted the region before the refusal existed), and only declaration tokens between them (a backticked aside inside the region reads as a phase not in the vocabulary). Reword freely inside the markers; if you rewrite the declaration across a wider span, move the end marker.
 
 
 ### Identity
@@ -453,8 +453,8 @@ because this is the document that owns the interface.
 before.** Collapsing the adapter layer neither created that problem nor fixed it; it
 removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the hook
 script named in row 2, ten commands still spell the row-2 path out as a literal (down from sixteen, now that `priest_state_path` exists),
-and `tests/plugin-knowledge.test.sh` holds that set as a ratchet so it cannot grow
-without someone declaring it.
+and nothing holds that set any more — the ratchet that did was deleted, so it can
+grow without anyone declaring it.
 
 ### The required export set for `lib/observations.jq`
 
