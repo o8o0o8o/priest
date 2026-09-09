@@ -13,14 +13,14 @@
 
     "estimate": {
       "type": "object",
-      "description": "Pre-execution estimate. Every value may be null: CONTRACT.md:302 makes null — never 0 — the honest value for a measurement that could not be taken, and a schema demanding numbers would forbid the honest state and reward a fabricated one. What finding 2 reports is that the OBJECT went missing, not that the numbers did.",
+      "description": "Pre-execution estimate. Every value may be null: CONTRACT.md:309 makes null — never 0 — the honest value for a measurement that could not be taken, and a schema demanding numbers would forbid the honest state and reward a fabricated one. What finding 2 reports is that the OBJECT went missing, not that the numbers did.",
       "required": ["duration_min", "tokens_output", "basis", "at"],
       "additionalProperties": true,
       "properties": {
         "duration_min": { "type": ["number", "null"] },
         "tokens_output": {
           "type": ["number", "null"],
-          "description": "OUTPUT tokens only. The sole token figure estimate.sh produces; compare it against actuals.tokens_breakdown.output, never against actuals.tokens_total (CONTRACT.md:302 — a unit error worth 66x-434x)."
+          "description": "OUTPUT tokens only. The sole token figure estimate.sh produces; compare it against actuals.tokens_breakdown.output, never against actuals.tokens_total (CONTRACT.md:311 — a unit error worth 66x-434x)."
         },
         "basis": { "type": ["string", "null"] },
         "at": { "type": ["string", "null"] }
@@ -43,7 +43,7 @@
             "input": { "type": ["number", "null"] },
             "output": {
               "type": ["number", "null"],
-              "description": "The output-token path priest reads. `actuals.tokens_output` does NOT exist on a real run — CONTRACT.md:302 records a 394,286-token run reported as 'not recorded' by reading that name instead of this path."
+              "description": "The output-token path priest reads. `actuals.tokens_output` does NOT exist on a real run — CONTRACT.md:311 records a 394,286-token run reported as 'not recorded' by reading that name instead of this path."
             },
             "cache_read": { "type": ["number", "null"] },
             "cache_creation": { "type": ["number", "null"] }
@@ -56,7 +56,7 @@
 
     "history": {
       "type": "array",
-      "description": "Append-only phase-transition log. The define-* ladder CONTRACT.md:251-256 gives, in write order, is: define-setup, define-telemetry-consent, define-visual-assets-consent, define-recon, define-clarify, define-clarify-forwarded, define-approach, define-requirements, define-preflight, define-critique, define-estimate, define-disclaimer — then the plan-approval gate, then execute / self-verify / gate-a / review / gate-b / handover / done. That ladder is DECLARED, not closed: real runs also write define-approval, define-plan, define-escalation, define-staged-baseline, gate-b-note and verify, none of which the contract lists. A closed enum here would refuse those runs for recording MORE than the contract asked for, which is not a defect.",
+      "description": "Append-only phase-transition log. The define-* ladder CONTRACT.md:258-261 gives, in write order, is: define-setup, define-telemetry-consent, define-visual-assets-consent, define-recon, define-clarify, define-clarify-forwarded, define-approach, define-requirements, define-preflight, define-critique, define-estimate, define-disclaimer — then the plan-approval gate, then execute / self-verify / gate-a / review / gate-b / handover / done. That ladder is DECLARED, not closed: real runs also write define-approval, define-plan, define-escalation, define-staged-baseline, gate-b-note and verify, none of which the contract lists. A closed enum here would refuse those runs for recording MORE than the contract asked for, which is not a defect.",
       "items": {
         "type": "object",
         "required": ["phase", "at"],
@@ -70,7 +70,7 @@
           },
           "result": {
             "type": ["string", "null"],
-            "description": "On a *-ac entry this is the AC verdict and its vocabulary is closed to pass|fail|inconclusive (CONTRACT.md:216) — the ONLY structured read of an unresolved INCONCLUSIVE AC, since checks[] records one as `info` and cannot be told from an ordinary informational row. On any other entry it is free text. bin/priest-run-state enforces the closed half and leaves the free half alone."
+            "description": "On a *-ac entry this is the AC verdict and its vocabulary is closed to pass|fail|inconclusive (CONTRACT.md:222) — the ONLY structured read of an unresolved INCONCLUSIVE AC, since checks[] records one as `info` and cannot be told from an ordinary informational row. On any other entry it is free text. bin/priest-run-state enforces the closed half and leaves the free half alone."
           },
           "summary": { "type": ["string", "null"] }
         }
@@ -89,7 +89,7 @@
           "properties": {
             "rounds": {
               "type": "array",
-              "description": "Per-round records for the Phase-4 loop. CONTRACT.md:272 gives the entry as { n, blockers, required, reopened, deferred, followups, batch, diff_sha, at } — all nine DECLARED below. Only five are REQUIRED, and the split is derived rather than chosen: the reference run feat/progress-elapsed-tokens writes exactly those five, so requiring the other four would refuse the shape this schema exists to hold as correct.",
+              "description": "Per-round records for the Phase-4 loop. CONTRACT.md:280 gives the entry as { n, blockers, required, reopened, deferred, followups, batch, diff_sha, at } — all nine DECLARED below. Only five are REQUIRED, and the split is derived rather than chosen: the reference run feat/progress-elapsed-tokens writes exactly those five, so requiring the other four would refuse the shape this schema exists to hold as correct.",
               "items": {
                 "type": "object",
                 "required": ["n", "blockers", "required", "reopened", "at"],
@@ -103,7 +103,7 @@
                   "required": { "type": "number" },
                   "reopened": {
                     "type": "number",
-                    "description": "THE CONVERGENCE BASIS (CONTRACT.md:272) — the only count compared across rounds, and the reason this field is required rather than optional. lib/classify.jq treats its absence as UNEVALUABLE, correctly: a missing count must never fake a convergence. But two runs looped to acked_through 8 and 10 with the detector unable to evaluate a single round, which is the silence this required-list turns into a refusal."
+                    "description": "THE CONVERGENCE BASIS (CONTRACT.md:280) — the only count compared across rounds, and the reason this field is required rather than optional. lib/classify.jq treats its absence as UNEVALUABLE, correctly: a missing count must never fake a convergence. But two runs looped to acked_through 8 and 10 with the detector unable to evaluate a single round, which is the silence this required-list turns into a refusal."
                   },
                   "deferred": { "type": ["number", "array", "null"] },
                   "followups": { "type": ["number", "array", "null"] },
@@ -123,7 +123,7 @@
           "properties": {
             "passes": {
               "type": "array",
-              "description": "Per-pass records for the Gate-B loop — a DIFFERENT loop from code_review.rounds[], and a convergence check reading only one of the two is blind to the other (CONTRACT.md:272). CONTRACT.md:284 gives the entry as { n, scope, blockers, required, followups, reopened, self_inflicted, fixed_lines, diff_sha, at }; all ten are declared, seven required, by the same derivation as rounds[].",
+              "description": "Per-pass records for the Gate-B loop — a DIFFERENT loop from code_review.rounds[], and a convergence check reading only one of the two is blind to the other (CONTRACT.md:280). CONTRACT.md:291 gives the entry as { n, scope, blockers, required, followups, reopened, self_inflicted, fixed_lines, diff_sha, at }; all ten are declared, seven required, by the same derivation as rounds[].",
               "items": {
                 "type": "object",
                 "required": ["n", "scope", "blockers", "required", "reopened", "self_inflicted", "at"],
@@ -135,7 +135,7 @@
                   },
                   "scope": {
                     "type": "string",
-                    "description": "Partitions the budgets, so a pass with no scope cannot be counted against the right cap. CONTRACT.md:284 gives main | regate:docs | regate:merge | regate:bot-fix | regate:release, and this enum is deliberately NOT closed: the reference run writes full, re-attack and re-gate, so closing it would refuse the run AC2 names as correct. Whether that divergence is a rename or drift is an open question — the schema requires the field to be PRESENT and leaves which vocabulary is normative to whoever answers it."
+                    "description": "Partitions the budgets, so a pass with no scope cannot be counted against the right cap. CONTRACT.md:298 gives main | regate:docs | regate:merge | regate:bot-fix | regate:release, and this enum is deliberately NOT closed: the reference run writes full, re-attack and re-gate, so closing it would refuse the run AC2 names as correct. Whether that divergence is a rename or drift is an open question — the schema requires the field to be PRESENT and leaves which vocabulary is normative to whoever answers it."
                   },
                   "blockers": { "type": "number" },
                   "required": { "type": "number" },

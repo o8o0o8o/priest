@@ -205,10 +205,14 @@ Entry shape: `{ name, category, command, gate, result, evidence, at }`.
 | Sub-field | Notes |
 |---|---|
 | `gate` | Which gate the check is bound to — `self-verify` \| `gate-a`. |
-| `result` | `pass` \| `fail` \| `info` \| `warn` (observed). Only `fail` is blocking. |
+| `result` | `pass` \| `fail` \| `info` \| `warn` \| `skip` (observed). `skip` is the fail-open value: `hooks/checks.sh` emits it for **every** row when it cannot inspect the diff, so all-`skip` records that the checks never ran rather than that they found nothing. **Nothing here gates anything** — see the note below. |
 | `evidence` | Free-text measurement summary. Payload material, never a routing input. |
 
+**This set is not the AC-verdict set, and the two are maintained separately.** `checks[].result` is the five values above; the AC verdict in `history[]` is `pass` \| `fail` \| `inconclusive` (below). They overlap on `pass` and `fail` and diverge everywhere else — neither contains the other, so widening one says nothing about the other. `info` and `inconclusive` are the pair that invites the mistake, and the note below is why.
+
 > ⚠️ **An INCONCLUSIVE AC does not appear here as `inconclusive`.** It records **`result: "info"`** with the word flagged inside the free-text evidence note (SKILL.md:474). And `info` is *also* the value for ordinary informational checks — a live run carries `info` rows with no inconclusive AC anywhere. So `checks[]` cannot distinguish the two without parsing evidence prose, which is exactly what `priest` must not do. **`checks[]` is not the hard-stop signal.**
+
+**And it gates nothing at all — it is a manifest, not a gate.** `enforce-gates.sh` reads no field of `state.checks[]`; where a commit is blocked for diff hygiene, the hook decides it by re-running `checks.sh` **live at commit time** and reading *that* output, so a recorded row here can neither cause a block nor clear one. The plugin is the authority and says the same: `references/state-schema.md` — *"They never gate a commit"*; `references/phase-3-gates.md` — *"is a manifest rather than a gate signal"*. Do not write a rule on `checks[].result`; it would have no teeth.
 
 ### Unresolved INCONCLUSIVE ACs — the actual structured read
 
@@ -217,6 +221,8 @@ The AC verdict is structured, and it lives in `history[]`:
 ```
 { phase: "self-verify-ac" | "gate-a-ac", ac, result: "pass" | "fail" | "inconclusive", evidence, at }
 ```
+
+**That closed set applies to `*-ac` entries and to nothing else.** `result` on any other `history[]` entry is **free text** — `define-disclaimer` writes `not-required`, `execute-checkpoint` writes `drift`, and neither is an AC verdict. `lib/schema/run-state.schema.json:73` states both halves and `bin/priest-run-state` enforces exactly the closed half, leaving the free half alone. So there is no single "`history[]` result vocabulary" to widen: a value seen on a non-AC entry is not a candidate AC verdict, and the set above is not the `checks[].result` set.
 
 `history[]` is **append-only**, so an `inconclusive` entry outlives its own resolution. Two corrections are mandatory or the detection escalates the same AC forever:
 
@@ -235,7 +241,9 @@ Corroborating (never a substitute): the gate the AC is bound to stays `false` wh
 
 ### `requirements[]` — the requirement ledger
 
-Entry shape: `{ id, text, covered_by_acs: [<int>], status }`. Mirrored from PLAN.md's `## Requirements` (SKILL.md:414). `status: "dropped"` is the INCONCLUSIVE-floor descope target. `hooks/requirements-coverage.sh <STATE.json>` reports `all_covered` (Phase 1) and `all_complete` (Phase 5) over it — shell out rather than re-deriving coverage.
+Entry shape: `{ id, text, covered_by_acs: [<int>], status }`. Mirrored from PLAN.md's `## Requirements` (SKILL.md:414).
+
+`status` is **declared** as `pending` \| `done` \| `dropped` (SKILL.md:179 and :398 declare it; `hooks/requirements-coverage.sh:14` documents the same shape) — **declared, not closed**: `requirements[]` has no entry in `lib/schema/run-state.schema.json`, and `requirements-coverage.sh` *selects* on the value rather than refusing an unknown one. Contrast the AC verdict above, which `bin/priest-run-state` really does refuse outside its set. `status: "dropped"` is the INCONCLUSIVE-floor descope target. **`done` is the only value that counts as complete** — `requirements-coverage.sh:16` defines completion as `status == "done"` exactly, so a synonym is counted incomplete rather than rejected, and the run reads as unfinished for a vocabulary reason. `hooks/requirements-coverage.sh <STATE.json>` reports `all_covered` (Phase 1) and `all_complete` (Phase 5) over it — shell out rather than re-deriving coverage.
 
 Non-empty `requirements[]` is also a **plan-assembly marker** — see §3.1.
 

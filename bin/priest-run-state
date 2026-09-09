@@ -56,13 +56,13 @@
 #     refuse every real run. priest_schema_unknown_keys is still called — it is
 #     inert unless a schema opts in, so the call costs nothing and starts working
 #     the day someone decides the shape should be total.
-#   - The `scope` VOCABULARY. CONTRACT.md:284 gives main | regate:*; the reference
+#   - The `scope` VOCABULARY. CONTRACT.md:298 gives main | regate:*; the reference
 #     run writes full, re-attack, re-gate. `scope` must be PRESENT — a pass with no
 #     scope cannot be counted against the right budget — but which vocabulary is
 #     normative is an open question, and a validator that answered it by refusing
 #     would have answered it silently.
 #   - The `history[].phase` LADDER, for the same reason: five phases real runs write
-#     are absent from CONTRACT.md:251-256.
+#     are absent from CONTRACT.md:258-261.
 #
 # Exit 0 = the shape holds, 2 = it does not, 1 = could not check.
 
@@ -221,7 +221,7 @@ check_entries '.properties.gates.properties.gate_b.properties.passes.items' \
               '.gates.gate_b.passes' 'gates.gate_b.passes[]'
 check_entries '.properties.history.items' '.history' 'history[]'
 
-# `estimate` and `actuals` are objects whose VALUES may all be null — CONTRACT.md:302
+# `estimate` and `actuals` are objects whose VALUES may all be null — CONTRACT.md:309
 # makes null the honest value for an unmeasured field. So the check is that the keys
 # exist, never that they carry numbers: a validator demanding numbers would forbid
 # the honest state and reward a fabricated one.
@@ -237,7 +237,7 @@ check_object() {
     [ -n "$f" ] || continue
     if jq -e "${state_path} | has(\"$f\")" "$STATE" >/dev/null 2>&1; then
       # These are the fields the schema declares as `["number","null"]`, so the type
-      # check admits null here by design — that is CONTRACT.md:302's honest value,
+      # check admits null here by design — that is CONTRACT.md:309's honest value,
       # and the reason a null is fine in `actuals.duration_min` and not in
       # `rounds[].reopened` is that the schema says so about each of them.
       type_ok "${state_path}.\"$f\"" "${schema_path}.properties.\"$f\"" \
@@ -256,7 +256,7 @@ check_object '.properties.actuals.properties.tokens_breakdown' \
              '.actuals.tokens_breakdown' 'actuals.tokens_breakdown'
 
 # --- the one vocabulary the contract actually closes ---------------------------
-# An AC verdict, and only an AC verdict. CONTRACT.md:216 makes history[] the sole
+# An AC verdict, and only an AC verdict. CONTRACT.md:222 makes history[] the sole
 # structured read of an unresolved INCONCLUSIVE AC — checks[] records one as `info`
 # and cannot be told apart from an ordinary informational row without parsing prose.
 # So a *-ac entry carrying a verdict outside pass|fail|inconclusive silently removes

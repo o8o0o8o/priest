@@ -101,7 +101,7 @@ out="$("$CMD" --validate "$TMP/norounds.json" 2>&1)"
 check "an absent rounds[] is refused, not read as empty" "$?" "2"
 
 # estimate/actuals: the OBJECT going missing is the regression; all-null VALUES are
-# the honest state (CONTRACT.md:302) and must stay valid. Both directions, because
+# the honest state (CONTRACT.md:309) and must stay valid. Both directions, because
 # a validator that demanded numbers would reward a fabricated one.
 jq '.estimate = null' "$TMP/full.json" > "$TMP/noest.json"
 check "a null estimate object is refused" "$("$CMD" --validate "$TMP/noest.json" >/dev/null 2>&1; echo $?)" "2"
@@ -110,7 +110,7 @@ check "an all-null estimate is ACCEPTED — null is the honest value, never 0" \
   "$("$CMD" --validate "$TMP/nullest.json" >/dev/null 2>&1; echo $?)" "0"
 
 # The one closed vocabulary. An out-of-vocabulary AC verdict removes an
-# always-escalate hard stop, and checks[] cannot substitute for it (CONTRACT.md:216).
+# always-escalate hard stop, and checks[] cannot substitute for it (CONTRACT.md:222).
 jq '.history[1].result = "PASS"' "$TMP/full.json" > "$TMP/badverdict.json"
 out="$("$CMD" --validate "$TMP/badverdict.json" 2>&1)"
 check "an AC verdict outside pass|fail|inconclusive is refused" "$?" "2"
