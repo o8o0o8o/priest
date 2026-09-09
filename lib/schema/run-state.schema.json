@@ -37,7 +37,7 @@
         "tokens_total": { "type": ["number", "null"] },
         "tokens_breakdown": {
           "type": "object",
-          "required": ["input", "output", "cache_read", "cache_creation"],
+          "description": "REQUIRED AS AN OBJECT, NOT FOR ITS NUMBERS, and the four keys are deliberately not in a `required` list. The plugin writes this as `{}` at run start and fills it in later, so every run validated before that point carries an empty object — three of three real run states on this clone did. Requiring the keys contradicted the guard directly above it, whose own message is that the regression worth catching is the object going MISSING rather than its numbers, and it rejected every live run. Nothing is lost by dropping them: `input`/`output`/`cache_read`/`cache_creation` already admit null, every consumer branches on null (see bin/priest-analyze, the `tokens_breakdown.output == null` arm), and jq returns null for an absent key either way — so an absent key and a null key are the same value to every reader. The `properties` below still catch a key of the wrong TYPE, which is the failure a reader would actually trip over.",
           "additionalProperties": true,
           "properties": {
             "input": { "type": ["number", "null"] },
