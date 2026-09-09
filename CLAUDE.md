@@ -65,9 +65,11 @@ stops (what it owes priest is [`docs/CONTRACT.md`](docs/CONTRACT.md) §6); a sta
 a bounded producer that runs to completion and hands on a validated artifact (four
 obligations, [`docs/PIPELINE.md`](docs/PIPELINE.md), whose stage table replaced the
 three per-stage descriptors). `crusher` is the first, `lurker`, `ripper` and
-`gleaner` the second. `PIPELINE.md` also specifies a **third** shape, the
-**emissary** (**R54**), for a component that writes to a system it read; nothing is
-one yet. Giving a stage gates would manufacture yield points that exist only so
+`gleaner` the second. `PIPELINE.md` also specifies two further shapes, both
+unbuilt: the **emissary** (**R54**), for a component that writes to a system it
+read, and the **spike** (**R64**), for work whose output is knowledge rather than
+a change — which is explicitly *not* a stage and may reuse none of the
+single-commit rule, `gates.merge` or Phase 5 handover. Nothing is either yet. Giving a stage gates would manufacture yield points that exist only so
 priest has somewhere to stand — and **no stage writes a `decisions.jsonl` row**,
 because a stage decides nothing in a human's place and rows that were never
 decisions inflate every agreement rate priest publishes.
@@ -176,7 +178,7 @@ summary is a second copy and the copy is the one no test holds.
 | Doc | Read it when |
 |---|---|
 | [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; it copies two tables out of `lib/classify.jq` and **nothing binds them any more** — `tests/flow-drift.test.sh` is gone, so re-read them against the classifier by hand, in order, because the precedence *is* the logic |
-| [`PIPELINE.md`](docs/PIPELINE.md) | you are adding a component and need to know which contract it owes — workflow, stage, or emissary. Also the stage table, the scenario routes, and the open hierarchy question (V8) |
+| [`PIPELINE.md`](docs/PIPELINE.md) | you are adding a component and need to know which contract it owes — workflow, stage, emissary or spike. Also the stage table, the scenario routes, and the open hierarchy question (V8) |
 | [`SETTINGS.md`](docs/SETTINGS.md) | you are adding a setting. The registry in `bin/priest-config` is the **only** place a default may be declared; nothing binds it to the doc or the call sites any longer. Also: what the plugin owns instead, and what is not configurable — split into *deliberate* and *merely unparameterised* |
 | [`LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) | the findings ledger. PLAN for what is next, SPEC only when building it. Its last two steps are blocked on **inputs, not effort** — run `bin/priest-ledger --health` for the numbers; manufacturing rows to clear either would corrupt the one corpus that measures it |
 | [`findings-ledger.html`](docs/findings-ledger.html) | a ledger decision needs its *why* |

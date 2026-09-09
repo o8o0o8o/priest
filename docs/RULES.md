@@ -642,6 +642,8 @@ on disk.
 
 | **R63** | **A labeller who cannot decide from the blind view records `abstain`, and an abstain scores neither way.** R28 withholds everything that would let a labeller reason backwards from the outcome, so being unable to reach a verdict is an expected result rather than a failure to push through. An abstain is held out of `labelled` — the denominator of every **R50** bound — because `.human == .rec` is false for it and scoring it would charge priest for an inadequacy in the snapshot. It is reported separately, and a rising rate is a finding about the blind view. | `tests/shadow.test.sh` |
 
+| **R64** | **A component whose output is knowledge rather than a change owes a disposal contract, not a landing one.** A spike runs code to answer a question, and the three mechanisms that make an ordinary run safe all assume the work is meant to land — the single-commit rule, `gates.merge`, and Phase 5 handover. A spike contract may not reuse any of them: reusing them either forces a spike to land, or installs a gate with nothing irreversible behind it, and a gate that cannot be answered wrongly is one everybody learns to wave through. What it owes instead is that its branch is discarded, that it emits a finding, and that it names what it did not verify. | `docs/PIPELINE.md` — specified, unbuilt |
+
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 
 `bin/priest-attach` and the dispatch store arrived together to fix a specific

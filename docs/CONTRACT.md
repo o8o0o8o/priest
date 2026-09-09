@@ -451,7 +451,7 @@ because this is the document that owns the interface.
 
 | # | What `priest` needs | This plugin's answer |
 |---|---|---|
-| 1 | **Invoke** — how to start the workflow | invoke the `crusher` skill with the task description |
+| 1 | **Invoke** — how to start the workflow | invoke the `crusher` skill with the task description. **A V3 route changes this row and none of the other four** — it is a named invocation with the tail steps (docs, push, release) toggled, so it touches how the workflow starts and nothing about where its state lives, how a yield is detected, how a stop is classified, or what a gate means. Specified in `PIPELINE.md` → *The route shape*; unbuilt |
 | 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.priest/crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/crusher-resume-list.sh --json` |
 | 3 | **Detect a yield** — how to tell it stopped, and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `awaiting-agent` \| `null`. See §1 for what separates `awaiting-agent` from `auto-continue` |
 | 4 | **Classify** — map a stop to a surface class and a route | `lib/classify.jq` |

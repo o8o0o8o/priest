@@ -6,21 +6,25 @@ exists to prevent.
 
 [`VISION.md`](VISION.md) adds two things to this document's job. **V5** wants a
 component that *writes* to a source it read, which neither existing contract
-covers — so there is a **third shape** below, specified and unbuilt. **V8** asks
-whether components should be able to call each other at all, which this document
-records as an open question and deliberately does not answer.
+covers — so there is a **third shape** below, the emissary, specified and
+unbuilt. A **fourth**, the spike (**R64**), is specified below too, for work whose
+output is knowledge rather than a change; it is not a stage, and the section says
+which mechanisms it must not reuse. **V8** asks whether components should be able
+to call each other at all, which this document records as an open question and
+deliberately does not answer — and the two specified stages below note that
+adding to a flat list answers it in practice.
 
-## Two contracts today, and a third that is specified
+## Two contracts today, and two that are specified
 
-|  | **Adapter** | **Stage** | **Emissary** — R54 |
-|---|---|---|---|
-| Example | `crusher` (`lib/*.jq` + `plugins/crusher/`) | `lurker`, `ripper`, `gleaner` | none yet. A posting `lurker` (V5) is the first |
-| Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** | a producer that also **emits** to a system outside this machine |
-| priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward | validate the artifact, then **gate the emission** |
-| Contract | the five rows of [`CONTRACT.md`](CONTRACT.md) §6 | the four in *Stage obligations* below | the four, plus the three in *Emissary obligations* below |
-| Writes a `decisions.jsonl` row | yes — one per gate | **no** — see *Why a stage logs nothing* | **yes**, at the emission gate — it is answered in a human's place |
-| Can be resumed | yes, `(repo, branch)` | no; re-run it | **no, and it must not be** — a re-run would post twice |
-| Status | **built** | **built** | **specified, unbuilt.** Gated by V7 — nothing posts externally for now |
+|  | **Adapter** | **Stage** | **Emissary** — R54 | **Spike** — R64 |
+|---|---|---|---|---|
+| Example | `crusher` (`lib/*.jq` + `plugins/crusher/`) | `lurker`, `ripper`, `gleaner` | none yet. A posting `lurker` (V5) is the first | none yet |
+| Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** | a producer that also **emits** to a system outside this machine | work that **runs code to answer a question** and is then discarded |
+| priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward | validate the artifact, then **gate the emission** | invoke it, validate its finding, and never route on it |
+| Contract | the five rows of [`CONTRACT.md`](CONTRACT.md) §6 | the four in *Stage obligations* below | the four, plus the three in *Emissary obligations* below | the three in *Spike obligations* below, and **not** the stage's four — a spike is not a stage |
+| Writes a `decisions.jsonl` row | yes — one per gate | **no** — see *Why a stage logs nothing* | **yes**, at the emission gate — it is answered in a human's place | **no** — it decides nothing in a human's place |
+| Can be resumed | yes, `(repo, branch)` | no; re-run it | **no, and it must not be** — a re-run would post twice | no; re-run it, or discard the question |
+| Status | **built** | **built** | **specified, unbuilt.** Gated by V7 — nothing posts externally for now | **specified, unbuilt.** Nothing is a spike today |
 
 An adapter has gates because a workflow that edits your repository over an hour
 has moments where a human must be able to say no. A stage has none because it
@@ -69,6 +73,65 @@ exception rule because it has been measured on nothing, and a bad split fails
 unfinished. And `lurker`'s `egress NONE` is the current contract rather than a
 placeholder: [`VISION.md`](VISION.md) V5 will make it an **emissary**, which is a
 change of shape and not a relaxation of this row.
+
+## Two stages that are specified and unbuilt — research, and QA
+
+Both would be stages in the sense the table above defines: bounded producers that
+run to completion, emit one validated artifact, and log no `decisions.jsonl` row.
+Neither exists. What follows is what each would owe against the four obligations,
+written down so the shape is argued with rather than invented at the moment
+someone wants one.
+
+### Research — **specified, unbuilt**
+
+A question the repository cannot answer about itself: prior art, an API's current
+behaviour, what a library actually does versus what its README claims.
+
+| # | Obligation | How it would be satisfied |
+|---|---|---|
+| 1 | **Invoke** | `/research <question>`, or as a step of a dispatched run. The QUESTION is the input, not a task — a research stage handed a task would silently become a planner |
+| 2 | **Emit** | One `lib/schema/research.schema.json` artifact: the question, the findings, and per finding a claim with its source. The artifact is the deliverable, so a run that read widely and concluded nothing must still emit — an empty findings list with the question restated is a real answer |
+| 3 | **Declare provenance** | Per claim, and this is the obligation research most needs: a URL, a file and line, or a command and its output. A synthesised claim with no source is the failure mode of the whole shape, because it is indistinguishable from a recollection |
+| 4 | **Declare sensitivity** | Same three-value axis as a context bundle. External pages are `local-only` by default: a fetched page may carry identity that nobody consented to commit, and the bundle rule below is the precedent |
+
+### QA — **specified, unbuilt**
+
+Exercising a change the way a person would, rather than the way its tests do:
+the running UI, the actual flow, the states the acceptance criteria did not name.
+
+| # | Obligation | How it would be satisfied |
+|---|---|---|
+| 1 | **Invoke** | Against a *finished* run, after handover — never as a substitute for `crusher-verify`, which is the run proving its own criteria. QA asks a different question: what else broke |
+| 2 | **Emit** | One `lib/schema/qa-report.schema.json` artifact: per observation, what was done, what happened, what was expected. Screenshots referenced by path, never inlined |
+| 3 | **Declare provenance** | The build or commit exercised, and how it was reached. A QA observation against an unnamed build cannot be reproduced, and an irreproducible bug report costs more than no bug report |
+| 4 | **Declare sensitivity** | High by default. A QA pass touches real screens with real data in them, which is the most identified artifact any of these stages would produce |
+
+### What a fourth stage costs, measured
+
+Not a reason against either, and not a number to argue with — the point is that
+the toll is paid in places the proposal does not mention:
+
+- **The name spreads.** `gleaner` is named in **20 tracked files** as of this
+  writing. That is what the third stage cost, and it is the honest estimate for a
+  fourth. (The split that commissioned this section measured **21**; the
+  difference is one file, `tests/settings-drift.test.sh`, deleted with the
+  doc-consistency suites since. Recording both is cheaper than a reader
+  discovering the figure moved and not knowing why.)
+- **The settings registry.** Each stage is one key in `bin/priest-config` with
+  the `off,ask,on` vocabulary and a default, one row in
+  [`SETTINGS.md`](SETTINGS.md), and — because `ask` is one of the three values —
+  one more question the Phase 0b prompt may have to carry. That prompt has a
+  stated bound; a fourth and fifth stage spend it.
+- **The pipeline prose.** Every ordering statement that today says
+  `lurker → ripper → workflow → gleaner` becomes wrong rather than incomplete.
+
+### And this is a decision taken under an open question
+
+V8 — *hierarchy, or free calls between components?* — is `open`, and the section
+below says so. **Adding stages to a flat list is an answer to it in practice**:
+four peers that only `priest` may call is a one-level hierarchy, chosen by
+default rather than decided. Whoever builds either of these should know they are
+standing on V8 and not resolving it. Nothing here resolves it either.
 
 ## One reader per question — where discovery lives
 
@@ -136,6 +199,39 @@ worst way to ship that is to widen the stage contract until it fits.
 the `egress` row of the stage table above reads **NONE**. The contract is written now so
 that whoever builds V5 argues with a specification instead of inventing one at the
 moment they need it.
+
+## Spike obligations — R64, specified and unbuilt
+
+Three, and unlike the emissary's they do **not** sit on top of the four a stage
+owes — a spike is not a stage. A stage is read-only and produces a document; a
+spike runs code, writes files, and its answer is what it learned. So it gets its
+own numbering, and the relationship to the other shapes is stated rather than
+implied.
+
+They exist because a spike is the one kind of work the existing machinery makes
+*harder* rather than safer, and the worst way to ship it is to run it as an
+ordinary task and then argue about why the gates fired.
+
+**The three mechanisms a spike contradicts, and none of them may be reused.**
+Each assumes the work is meant to land, which is exactly what a spike is not:
+
+| Mechanism | Why a spike contradicts it | Why reusing it is worse than not having it |
+|---|---|---|
+| **The single-commit rule** | A spike's value is often in the attempts it discarded. Squeezing it into one commit either hides the exploration or forces the author to pretend the last attempt was the plan | A tidy single commit of throwaway code reads exactly like a change someone intends to keep |
+| **`gates.merge`** | There is nothing irreversible to approve, because nothing is meant to merge | A gate with nothing behind it is one everybody learns to wave through — and then the gate that *does* guard something gets waved through with it |
+| **Phase 5 handover** | Handover produces a pull request. A spike's output is a finding | It invites review of code nobody should be reviewing, and spends a reviewer's attention on a branch whose whole purpose is to be deleted |
+
+| # | Obligation | Why |
+|---|---|---|
+| 1 | **Land nothing, by construction.** The branch is created in order to be discarded, and the contract says so before the work starts rather than after | "We'll decide later whether to keep it" is how a spike becomes an unreviewed feature. Deciding at the end is deciding under sunk cost |
+| 2 | **Emit a finding, not a diff.** One artifact, matching a schema in `lib/schema/`, whose content is the answer to the question the spike was run to answer | The diff is the apparatus, not the result. An artifact `priest` can validate is the only form in which a spike's answer survives the branch being deleted |
+| 3 | **Name what was not verified.** Explicitly, in the artifact — every check an ordinary run would have made and this one did not | A spike skips the verification an ordinary run owes. Silence about that is what lets a spike's finding be quoted later as though it had been tested |
+
+**None of this is live.** No component is a spike today, nothing in `bin/` or
+`lib/` reads a spike artifact, and no schema for one exists in `lib/schema/`. The
+contract is written now so that whoever builds it argues with a specification
+instead of inventing one at the moment they need it — the same reason the
+emissary contract above was written before anything posts.
 
 ## The order, and the one gate that is not optional
 
@@ -226,6 +322,69 @@ Two constraints, both already rules:
 the two rows of `CONTRACT.md` §6 that say how the workflow is *invoked* and where
 its state *lives* are prose, read by nothing. Until they are read, a second route
 is an edit to core rather than a table entry.
+
+### The route shape — **specified, unbuilt**
+
+**A route toggles TAIL steps only: docs, push, release.** Those are the steps
+after the code is written, reviewed and committed, and they are the only ones a
+route may touch.
+
+**Middle-skipping is refused, and it is refused mechanically rather than by
+policy.** `hooks/enforce-gates.sh` early-exits unless `approved` is true
+(`enforce-gates.sh:349`) and then refuses the commit unless
+`gates.code_review.passed` is true — so a route cannot arrange for a run to reach
+a commit with the review gate unset. That is the load-bearing half, and it holds
+whatever a route does.
+
+**Be precise about the second half, because it is weaker than it first reads.**
+The staleness check binds the gate flag to actual code by comparing
+`gates.code_review.reviewed_diff_sha` against a fresh `git diff <base>` — but it
+is deliberately **skipped when `base` or `reviewed_diff_sha` is absent**, so that
+it "can only ever add a block, never spuriously allow" (its own comment). It
+therefore catches a review that went stale; it does **not** catch a gate flag set
+with no sha recorded at all. What stops that is the flag being a claim a run makes
+about itself, which the workflow's own phases are what make true — not the hook.
+
+So the honest answer to *does adding routes cost quality*: the middle of the
+pipeline is held by a hook for the case a route could plausibly cause — reaching
+a commit without the gate — and by the workflow's own discipline for the case it
+could not. A route has no mechanism for setting a gate flag; only a run does.
+
+**Where the toggles live: nowhere. They are passed at invocation.** A route
+supplies the tail steps as arguments when it starts the workflow, and stores no
+setting anywhere. Three reasons, in order of force:
+
+- It is obligation **1** and only obligation 1, which is what this section
+  already says a route is allowed to change. A stored toggle would make a route a
+  configuration change instead.
+- [`SETTINGS.md`](SETTINGS.md) forbids the alternatives. Declaring
+  `route_docs` / `route_release` as `priest` keys duplicates a default the plugin
+  already owns, and that doc's own words for the shape are that "adding a proxy
+  would be a second copy of a vocabulary". Writing the plugin's
+  `docs_update_mode` / `release_mode` avoids the duplication and buys the
+  wrong-way dependency instead — `priest` writing settings the plugin owns.
+- A route is not sticky, and should not be. **R53** says the human names it, and
+  a remembered route is one nobody named this time.
+
+**One overlap to resolve when it is built, not now.** `priest-policy` already
+carries `docs_update` and `release` with the vocabulary `ask,skip,always`. Those
+are not proxies of the plugin's `*_mode` keys and are not the same thing as a
+route toggle: they say *what `priest` answers when the workflow asks*, whereas a
+route says *whether the step is in this run at all*. They can still disagree — a
+docs route against a `docs_update: skip` policy — and whichever loses should lose
+by a written rule rather than by which code runs first.
+
+**Status: unbuilt, and still blocked on V3a.** Row 1 of `CONTRACT.md` §6 is
+prose read by nothing, so a route remains an edit to core rather than a table
+entry. V3a moved — the state-path literal count went from ten to nine when
+`priest-attach` stopped naming the layout — but rows 1 and 2 are unchanged, which
+is the part routes need.
+
+The settings question this specification was commissioned with as *unresolved* is
+resolved: **passed at invocation, stored nowhere**, decided by the human who owns
+the settings rule. It is recorded here as an answer rather than an open question
+so the next reader does not re-open it, and the reasoning is above so they can
+disagree with it on the merits.
 
 ## Open — hierarchy, or calls between components?
 
