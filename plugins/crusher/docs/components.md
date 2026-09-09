@@ -17,7 +17,7 @@ Everything the plugin ships, and what each piece is responsible for.
 
 ### Eight namespaced sibling skills
 
-`crusher-plan` · `crusher-implement` · `crusher-verify` · `crusher-code-review` · `crusher-commit` · `crusher-fix` · `crusher-docs` · `crusher-release`
+`crusher-plan` · `crusher-implement` · `crusher-verify` · `crusher-code-review` · `crusher-security-review` · `crusher-commit` · `crusher-fix` · `crusher-docs` · `crusher-release`
 
 The first six are forked from the upstream skills and patched to participate in the [read-before-review contract](usage.md#read-before-review-contract). `crusher-docs` and `crusher-release` are new to this plugin — the two [optional steps](optional-features.md).
 
@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The carve cut the always-loaded spine from **397,676 B to 121,563 B (−69.4%)** — roughly 97k tokens down to ~30k on every turn.
+The carve cut the always-loaded spine from **397,676 B to 122,499 B (−69.4%)** — roughly 97k tokens down to ~30k on every turn.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 
@@ -195,4 +195,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 33 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 34 other suites. Every measurement helper has a focused test under `tests/`.

@@ -58,7 +58,7 @@ flowchart TD
     Verify["PHASE 3 · SELF-VERIFY<br/>/crusher-verify · types·unit·lint·build"]
     Verify -->|pass| GateA
     GateA{"GATE A · completeness<br/>runs on every tier"} -->|contract met| Review
-    Review["PHASE 4 · CODE REVIEW<br/>crusher-code-review · 5-phase"] -->|clean| GateB
+    Review["PHASE 4 · CODE REVIEW + SECURITY<br/>crusher-code-review · crusher-security-review"] -->|clean| GateB
     GateB{"GATE B · adversarial<br/>STANDARD / HEAVY"} -->|clean| Handover
     GateB -.->|LIGHT tier skips| Handover
 
@@ -141,7 +141,7 @@ MIT — see [`LICENSE`](LICENSE).
 
 ## Status
 
-The install path is verified in a throwaway directory, and the enforcement spine (state machine ↔ hooks) is covered by automated integration tests: `tests/enforcement-spine.test.sh` carries 578 assertions across the full STANDARD + LIGHT lifecycle, alongside 34 other suites — including `tests/enforce-gates-hygiene.test.sh` (139 assertions on the commit-time diff-hygiene gate). See [Components](docs/components.md#test-coverage) for what those suites actually cover.
+The install path is verified in a throwaway directory, and the enforcement spine (state machine ↔ hooks) is covered by automated integration tests: `tests/enforcement-spine.test.sh` carries 578 assertions across the full STANDARD + LIGHT lifecycle, alongside 35 other suites — including `tests/enforce-gates-hygiene.test.sh` (139 assertions on the commit-time diff-hygiene gate). See [Components](docs/components.md#test-coverage) for what those suites actually cover.
 
 The *model-follows-the-prose* path is no longer untested either: Gate A/B and the orchestrator's phase-driving have driven many live `/crusher` runs against real tasks, and the telemetry those runs record is what several releases — including the Gate B bounding in 0.29.0 — were derived from.
 

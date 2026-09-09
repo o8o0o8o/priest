@@ -17,7 +17,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SKILLS_DIR="$CLAUDE_DIR/skills"
 AGENTS_DIR="$CLAUDE_DIR/agents"
 
-SKILLS=(crusher crusher-plan crusher-implement crusher-verify crusher-code-review crusher-commit crusher-fix crusher-docs crusher-release crusher-stats crusher-gc crusher-resume)
+SKILLS=(crusher crusher-plan crusher-implement crusher-verify crusher-code-review crusher-security-review crusher-commit crusher-fix crusher-docs crusher-release crusher-stats crusher-gc crusher-resume)
 AGENTS=(task-execution-verifier.md)
 
 MODE="link"

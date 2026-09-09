@@ -59,7 +59,7 @@ All notable changes to `crusher-plugin` are documented here. The format follows 
   `docs/LESSONS.md` said 122,842 B. Two suite counts had rotted the same way, against
   a tree that now holds 35 test files.
 
-  **Spec accounting.** The always-loaded spine is a **121,563 B spine**, leaving
+  **Spec accounting.** The always-loaded spine is a **122,499 B spine**, leaving
   **1,317 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
   subject is a post-PR phase — Phases 6, 7, 8, 9, and the one Phase-5 row that routes
   into Phase 8 — were relocated **byte-exact** into `references/phase-6-8-post-pr.md`
