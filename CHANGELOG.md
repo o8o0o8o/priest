@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.52.0] — 2026-09-09
+
+Not every task wants the whole pipeline. Three stages default to `on`, so a single code review drew a `ripper` gate whose only honest answer was a pass-through — a yield point manufactured so priest had somewhere to stand, which is the failure the stage contract exists to prevent. The only levers were a **standing** setting flipped before the task and remembered afterwards, or three separate questions in the one prompt.
+
+### Added
+
+- **`priest` proposes a stage set from the ask, and may never apply one unconfirmed (R65).** One question replaces three, with priest's reading as its default: *"Stages for this run — `lurker off · ripper off · gleaner on`. This reads as a single code review: there is no external context to gather and nothing to split. Accept, or name the stages."*
+
+  **This moves a line, which is why it is a rule rather than an edit.** Priest did not previously read the task for this at all — `CLAUDE.md` said it "never inserts a stage on its own reading of the task", and **R53**/**R44** put the naming in the human's hands. R65 licenses the *reading* and refuses the *application*. The reason for the refusal half is concrete rather than procedural: a task's text is the least reliable signal in the system and a wrong silent inference is invisible. *"Review the auth changes"* is a code review or a feature that needs splitting, and guessing wrong silently means finding out at the gate that did not happen. So the guidance is explicit — **when in doubt, propose more**: a stage that ran and found nothing costs a report nobody needed, while a stage skipped on a wrong reading costs the thing it would have caught, and nothing downstream is still holding the original ask.
+
+  Recorded as `stage_plan` on the dispatch record, where **`basis`** is what makes it auditable: `human` means asked and answered, `default` means nobody was asked and the settings applied. A proposal priest made and nobody confirmed is neither, and is not storable as either. Five refusals keep proposing and applying apart — a missing basis, an off-vocabulary basis, a partial plan (the unnamed stages would fall back to the settings at read time, so one record would mean different things on two clones), `ask` as a value (`off|ask|on` is a *question*; this field is the *answer*, and storing `ask` records that nobody had decided in the one field whose purpose is to say what was decided), and an unknown stage name. `basis=default` is deliberately **accepted**: an unasked run still has to say what ran and on whose authority.
+
+  On resume the recorded plan is **read, never recomputed** — the same reason `priest-decompose --order` records the human's ordering instead of re-deriving it. An absent `stage_plan` means no plan was ever recorded and the settings decide, which is the behaviour every dispatch had before the field. The shape is borrowed from `--order` and from `ripper`'s `assessment` on purpose: the model reads free text, writes a verdict *with its reason* into a validated artifact, a command checks what it can check, and a human approves. Inventing a different pattern here would have been the second copy this repo keeps warning about.
+
+### Fixed
+
+- **Four assertions that never ran, and reported as passing.** The first draft of the new `stage_plan` tests used a `check` helper `tests/dispatch.test.sh` does not define. Bash printed `command not found` four times and the run still reported **0 failed** — the same class as the `exit 0` skip the runner was fixed for in 0.51.0, and the reason the block now uses the `ok`/`bad` idiom the file actually defines, with a comment saying why. 65 → 69 assertions in that file.
+
+
 ## [0.51.0] — 2026-09-09
 
 The dispatcher escalated almost everything, and the reason was one broken link rather than a missing feature. Of 36 escalations in the corpus, **18 carry cause `unproven`** — the classifier's own words for *"priest could have answered this; it has not earned the right yet, reducible by measured agreement"* — and 17 of those are one surface. Earning the right needs labels. Of the nine rows a human had ever labelled, **eight agreed with priest**, and on `plan-approval-exception` specifically it was four of four. There were **50 labellable rows** waiting with blind snapshots. And the collection step was refusing input: the live log holds one snapshot a labeller tried to mark `maybe` seven times over three days, each refusal leaving the row `human: null` — the same state as never having been looked at, so `--next` served it again. R28 withholds everything that would let a labeller reason backwards from the outcome, which makes *unable to decide* an expected result rather than indecision to push through. It now has a value.
