@@ -205,14 +205,12 @@ nothing**: `priest-contract-drift --quiet`, `priest-route-sources --quiet`,
 `tests/quiet-commands.test.sh` binds the two together, in both directions, so a
 site that drops its flag and a command that loses its quiet form both fail.
 
-**`priest-pending --quiet` is in this set for its flag and NOT for that bound, and
-the difference is deliberate.** Its `--quiet` means *print only if something is
-blocked* — so it is silent on the common path, and when something **is** blocked
-it prints the full reading, several lines per run. That is correct and must not be
-"fixed" to one line: a run already blocked on this user is the reason the check
-exists, and it is floor content. The bound applies to commands reporting on
-priest's own bookkeeping; `priest-pending` reports on the **user's** runs, which
-is a different subject that a one-line cap would damage.
+**`priest-pending` is not in this set, because it is no longer a call site.** It
+used to be, exempted from the bound on the grounds that a run already blocked on
+this user is floor content and a one-line cap would damage it. The exemption was
+sound and the call site was not: **R66** dropped it, and a command priest does not
+run needs no flag. It stays a command the *user* types, and the paragraph below is
+what governs it now.
 
 This is **not** a licence to suppress a command a human asked for. `--quiet` is
 for the calls *you* make to keep your own records; a reading the user requested is
@@ -246,15 +244,25 @@ they should not all have been there. One command per question.
 Measured on one dispatch: four compliant event lines, against sixteen command
 blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
 
-- **No waiting line.** Not *"Waiting on lurker."*, not *"Waiting on ripper."*, not
-  a re-print of `summoning`. The `summoning` line already promised it was the last
-  line until the outcome, so a waiting line breaks a promise made two lines
-  earlier — and it is the heartbeat the vocabulary deliberately omits, arriving as
-  prose instead of as an event. While a stage runs you write **nothing**.
+- **No waiting line, and no waiting *command* either.** Not *"Waiting on
+  lurker."*, not *"Holding until ripper returns."*, not *"I'll wait for the
+  plumbing pass before writing anything."*, not a re-print of `summoning`. The
+  `summoning` line already promised it was the last line until the outcome, so a
+  waiting line breaks a promise made two lines earlier — and it is the heartbeat
+  the vocabulary deliberately omits, arriving as prose instead of as an event.
+  While a stage runs you write **nothing**.
+
+  **The command form is the same defect and is easier to miss.** Running `true`,
+  or `sleep`, or any command whose output you do not read, to mark time while a
+  subagent works, puts a `bash` block on the screen that says *waiting* without
+  using the word. One dispatch emitted three of them beside three waiting lines,
+  which is six renderings of a fact the `summoning` line had already stated. There
+  is nothing to run: a backgrounded stage returns on its own, and the turn ends
+  with the spawn.
 - **No pre-flight conclusion.** Not *"Pre-flight is clean"*, not *"every Phase 0b
   row resolved from settings, so there is no prompt"*, not an account of what the
-  four checks meant. Their result reaches the human through the `dispatch` event
-  and, at `normal`, through the four readings printed with it. A prose summary of
+  checks meant. Their result reaches the human through the `dispatch` event
+  and, at `normal`, through the readings printed with it. A prose summary of
   an exit code is a count you typed.
 - **No exploratory re-reading of an artifact you have already validated.** One
   `priest-context --validate` (or `priest-decompose --check`, or the report
@@ -264,6 +272,15 @@ blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
   above `ok bundle is valid`, which is worse than noise: the noisiest block in
   that run was also the misleading one. Validate once. If it fails, the outcome is
   `invalid` and the recorded event says so.
+
+**And a `note` may not restate what the `summoning` line already said.** `note`
+carries a command's own error bytes for a failure the protocol continues past —
+which is a *new* fact. A dispatch spent one on `priest-route-sources: manifest not
+found`, two lines under a `summoning lurker` that had already said *no sources
+manifest and no profiles configured*: the same fact, in the vocabulary's own
+words, immediately after the line that stated it. If the `summoning` line named
+the condition, the command confirming it is not news. Forward the bytes only where
+they tell the reader something the transcript does not already carry.
 
 **A line that carries a count or an outcome is printed by a command, never typed
 by you.** §2i states the general form — *a count you narrate is a different
@@ -308,7 +325,7 @@ blocks, one per command, in the form the `--verbatim` flag already writes:
 
 ```
 === priest-preflight (exit 0)
-preflight: nothing blocked · priest current · contract in sync
+preflight: priest current · contract in sync
 === priest-config show (exit 0)
 priest settings
   …
@@ -389,22 +406,23 @@ Then the pre-flight, once, before starting — **one command**:
 priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile>
 ```
 
-It runs all four checks — is anything already blocked on the user, is a newer
-priest release out, what the user standing-answered about it, is the workflow's
-contract still accurate — and prints **one line**:
+It runs all three checks — is a newer priest release out, what the user
+standing-answered about it, is the workflow's contract still accurate — and prints
+**one line**:
 
 ```
-preflight: nothing blocked · priest current · contract in sync
+preflight: priest current · contract in sync
 ```
 
 Exit **0** means nothing here needs the human. Exit **3** means something does —
 a drifted contract, and only that. Exit **1** means a check could not run, which
-is *not* the same as a check that found nothing. A **blocked run does not exit
-3**: it is printed above the line, in full, and gated on nowhere — see *Report
-blocked runs* below for why prior state may not gate a new run.
+is *not* the same as a check that found nothing.
 
-**One command rather than four, and the reason is measured rather than stylistic.**
-The four checks used to be listed as four commands, each with its own `--quiet`
+**It used to run a fourth**, `priest-pending`, and **R66** dropped it — see *Blocked
+runs are not this run's subject* below.
+
+**One command rather than several, and the reason is measured rather than stylistic.**
+The checks used to be listed as separate commands, each with its own `--quiet`
 flag, and every flag was correct. It did not help: handed four commands, a run
 composes them — one `bash` block with `echo '--- version'` separators, then a
 fifth command of its own to work out what the four meant. On one dispatched run,
@@ -465,30 +483,37 @@ The rule that covers all three: **gate only on what can change the outcome of th
 run you are about to start.** Everything else is analysis, and analysis is what the
 final report is for.
 
-**Report blocked runs before starting a new one, every time.** An `escalate` means
-a human is blocked *now*, but `priest` ships no hook and no poller, so an
-escalation raised after the user walked away reaches nobody until they next
-engage — and this is that moment. Say what is blocked and how long it has been.
-**Report it, and never ask about it — not here and not in Phase 0b.** A blocked
-run is prior state; it cannot change the outcome of the run about to start, so
-gating on it breaks the rule three paragraphs above (*gate only on what can change
-the outcome of the run you are about to start*) and the trap beside it (*do not
-gate on another run's history*). Asking anyway produced the same unanswerable
-question at the head of every new dispatch — the interruption you always answer
-the same way, which is what Phase 0b exists to remove rather than relocate. One
-line naming what is blocked, how long it has been, and the `priest-analyze`
-command that shows it, then straight on with the new run. That line is what stops
-the second run being started *silently*; a question is not what makes it safe.
+**Blocked runs are not this run's subject, and you say nothing about them.** Not a
+report, not a line, not a count, not an aside. A dispatch opens with the `dispatch`
+event and nothing in front of it.
 
-The user resumes a blocked run when they choose to, with a bare `/priest` and the
-attach list. That path is theirs to take, not priest's to prompt for.
+**That is a retraction, and it went through the weaker position first.** The check
+was once a *gate*, which was wrong for the reason three paragraphs above gives —
+prior state cannot change the outcome of the run about to start, so gating on it is
+the same defect as *do not gate on another run's history*. Demoting it to a report
+fixed the question and kept the volume: `priest-pending` prints five lines per
+blocked run plus a header, so two blocked runs put eleven lines about other runs in
+front of the gates of this one. **A report nobody asked for and nobody can act on
+here is the noise this contract exists to remove**, and it does not stop being that
+because it is short of a question. **R66** is the drop.
 
-This is deliberately the weakest possible notification, and it is weak on
-purpose: the alternative that would actually page someone is a background poll,
-and a dispatcher that installs a trigger has stopped being optional. If the user
-wants a real push they set a `notify_cmd` (`priest-config set notify_cmd '<cmd>'`,
-or `$PRIEST_NOTIFY_CMD` for one invocation) and run `priest-pending --notify`
-themselves — their channel, their choice, no default.
+**What it cost, and who accepted it.** The old paragraph carried a real argument:
+`priest` ships no hook and no poller, so an escalation raised after the user walked
+away reaches nobody until they next engage, and a dispatch was that moment. That is
+now given up rather than replaced — a blocked run reaches a person through
+`priest-pending` typed by hand, and through no other door. **R62 already gave up the
+same guarantee for every surface that is *not* an escalation**; this extends it to
+the class that was still covered, so the two now say one thing instead of drawing a
+line no reader could find. The alternative that would actually page someone is a
+background poll, and a dispatcher that installs a trigger has stopped being
+optional.
+
+If the user wants a real push they set a `notify_cmd` (`priest-config set notify_cmd
+'<cmd>'`, or `$PRIEST_NOTIFY_CMD` for one invocation) and run `priest-pending
+--notify` themselves — their channel, their choice, no default. And they resume a
+blocked run with a bare `/priest`. **Both paths are theirs to take, and neither is
+priest's to prompt for** — a sentence pointing at either one is the report arriving
+as advice, which is how the dropped block came back the first time.
 
 **`--loaded` is not optional in practice — pass the plugin root Claude Code actually
 loaded.** You know it: it is the adapter skill's own base directory, printed when the
@@ -625,15 +650,22 @@ class rather than a short list of
 exceptions: `push-prompt` is `policy`, a `crash` and a `flakiness` retry are
 `answer`, a judgeable `plan-approval` is `judge`, every `park` class is its own.
 `priest-attach` marks a dispatch `resumable` whenever its run is paused at all,
-while Phase 0's `priest-pending` selects only what classifies as an **escalation**,
-so the two readings never covered the same set. `RULES.md` said a rule dropping the
-read would hand the reported defect straight back, and it was right about the cost.
+while `priest-pending` selects only what classifies as an **escalation**, so the two
+readings never covered the same set. `RULES.md` said a rule dropping the read would
+hand the reported defect straight back, and it was right about the cost.
 
 **A human accepted that cost, and nothing replaces it.** No widened
 `priest-pending`, no compact mode on `priest-attach`, no setting, no notification —
 each was available and none was chosen. A run paused anywhere in that class now
 reaches a person through a bare `/priest` and through no other door, and reaching
-that door means remembering to type it. State the trade in the run's handover
+that door means remembering to type it.
+
+**And `priest-pending` no longer covers the other side of that split either.** It
+ran at Phase 0 when R62 was written, so the escalation class was still reported on
+a task-carrying invocation and the cost above was bounded to the non-escalations.
+**R66** dropped that call, so both halves are now reached only by a command the
+user types. The split survives as a fact about the two commands, and no longer as
+a difference in what a dispatch tells you. State the trade in the run's handover
 rather than restating it at each gate; **R62** carries the argument and
 `RULES.md` carries what it supersedes.
 

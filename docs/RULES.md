@@ -646,6 +646,8 @@ on disk.
 
 | **R65** | **`priest` may PROPOSE a stage set from the ask. It may never APPLY one unconfirmed, and it may never re-derive one it was given.** The task's text is the least reliable signal in the system, and a wrong silent inference is invisible — "review the auth changes" is a code review or a feature needing a split, and guessing wrong silently means finding out at the gate that did not happen. So the reading is offered as a **default with its reason**, labelled as priest's own reading, and the human's answer is what runs. Recorded on the dispatch record with a `basis` that distinguishes *the human chose this* from *nobody was asked*, because a plan that cannot be told apart from an unconfirmed default is one nobody can audit. On resume the recorded plan is read, never recomputed — a derivation would overwrite the answer with the default it was chosen instead of, which is the **R44**/**R53** failure arriving through a back door. Same shape as `priest-decompose --order`. | `tests/one-prompt.test.sh`, `tests/dispatch.test.sh` |
 
+| **R66** | **A `/priest` that carried a task says nothing about runs already blocked on the user.** Not a gate, and not a report either. `bin/priest-preflight` no longer runs `bin/priest-pending`, and no line about a blocked run reaches the transcript. A blocked run is prior state: it cannot change the outcome of the run about to start, so it was already gated on nowhere — what it could still do was put five lines per run, plus a header, in front of the gates of a run they are not about. A report the reader cannot act on *here* is the noise the transcript contract exists to remove, and being short of a question does not exempt it. This extends **R62** to the one class R62 left covered: both now reach a person through `priest-pending` typed by hand, or a bare `/priest`, and through no other door. | `tests/quiet-commands.test.sh`, `tests/pending.test.sh` |
+
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 
 `bin/priest-attach` and the dispatch store arrived together to fix a specific
@@ -696,6 +698,17 @@ as refused-by-a-person carries an authority that a cost ruled out by analogy doe
 not. So this section keeps the cost passage above — the gap it documents is real in
 the code, and deleting it would delete the accounting rather than the debt — and
 stops claiming the gap is covered.
+
+**R66 widened the gap to the escalations too, and the widening is what made the
+line defensible.** When R62 was written, `bin/priest-pending` still ran at Phase 0,
+so an *escalation* was reported on a task-carrying invocation while every other
+paused surface was not. That is a hard split to explain and a harder one to
+remember: the two readings were selected by `lib/classify.jq`'s outcome field, which
+a human at a terminal has no way to predict. R66 removed the reporting side
+entirely, so the answer is now one sentence — **a task-carrying `/priest` tells you
+nothing about any other run** — rather than a rule with a class carved out of it.
+The accounting is unchanged in kind and larger in size: the debt above now includes
+the escalations, and still nothing pays it.
 
 **And the condition is deliberately not about the transport.** Whether a
 no-argument invocation reaches the model as an absent arguments block or an empty

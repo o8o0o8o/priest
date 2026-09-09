@@ -102,14 +102,11 @@ flowchart TD
 
 ---
 
-### Step 1 — Four pre-flight checks, once
+### Step 1 — Three pre-flight checks, once
 
 ```
 IF     command -v priest-shadow finds nothing → STOP: priest is not on PATH.
                                                 The only install blocker.
-RUN    priest-pending --repo <clone>          → is a human already blocked?
-                                                REPORTED, never gated on: prior state
-                                                cannot change this run's outcome
 RUN    priest-check-version                   → prints one line or nothing; exit 0 always
 RUN    priest-update --auto --repo <clone>    → acts on `auto_update`
 RUN    priest-contract-drift --loaded "<plugin root Claude Code loaded>" --scan <clone>
@@ -190,11 +187,13 @@ THE ROUTING TABLE IS THE RESUME BRANCH'S, ENTIRELY:
 
 A dispatch is not a decision and reaches no denominator. The task-carrying branch
 reads nothing, which costs a real guarantee rather than a courtesy:
-`priest-attach` marks a dispatch resumable whenever its run is paused, while Step
-1's `priest-pending` filters to escalations, so the two readings do not cover the
-same set and nothing now covers the difference. That cost was put to a human and
+`priest-attach` marks a dispatch resumable whenever its run is paused, while
+`priest-pending` filters to escalations, so the two readings do not cover the same
+set and nothing now covers the difference. That cost was put to a human and
 accepted, with no replacement. **R62** is the rule, `RULES.md` carries the argument
-and what it supersedes, and `tests/attach-invocation.test.sh` holds both.
+and what it supersedes, and `tests/attach-invocation.test.sh` holds both. **R66**
+then dropped `priest-pending` from Step 1, so the escalations are uncovered on this
+branch too and neither reading runs on a task-carrying invocation.
 
 ### Step 2 — The one prompt: build it, or do not ask
 
@@ -998,13 +997,11 @@ UNHELD the tables copied into FLOW.md and this file are no longer compared to th
 
 ```mermaid
 flowchart TD
-    Start(["/priest &lt;task&gt; · or a bare /priest"]) --> P0Chk[Phase 0 — Four pre-flight checks, once<br/>priest-shadow not on PATH is the only install blocker<br/>priest-pending · priest-check-version<br/>priest-update --auto · priest-contract-drift --loaded --scan<br/>no adapter step: every command resolves its own]
+    Start(["/priest &lt;task&gt; · or a bare /priest"]) --> P0Chk[Phase 0 — Three pre-flight checks, once<br/>priest-shadow not on PATH is the only install blocker<br/>priest-check-version · priest-update --auto<br/>priest-contract-drift --loaded --scan<br/>no adapter step: every command resolves its own]
     P0Chk --> P0Gate{exit 3 on a FIELD check?<br/>gate on exit 3 and nothing else}
     P0Gate -- "pin-only drift" --> P0Pin[report it, carry on<br/>not a question]
     P0Gate -- "warn / exit 0" --> P0a
     P0Gate -- "field drift · auto_update=ask" --> P0a
-    P0Chk -- "a run blocked on you" --> P0Blk[report it, carry on<br/>prior state never gates a new run]
-    P0Blk --> P0a
     P0Pin --> P0a
 
     P0a{Phase 0a — attach, or open a dispatch<br/>the INVOCATION decides, not the store}

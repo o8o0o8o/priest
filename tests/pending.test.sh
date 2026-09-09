@@ -148,12 +148,27 @@ else
   esac
 fi
 
-# The other half, and it must be asserted alongside: not gating is only correct
-# because the run is still REPORTED. A preflight that dropped the report would
-# pass the assertion above and be strictly worse than the defect.
-grep -q 'cat "$TMP/pending.out"' "$PREFLIGHT" \
-  && ok "preflight still prints the blocked-run report in full" \
-  || bad "preflight no longer prints the pending report — silence is worse than the gate"
+# The other half went the other way, and R66 is why. Not gating was once only
+# correct because the run was still REPORTED — a preflight that gated on nothing
+# and reported nothing would have passed the assertion above while being strictly
+# worse than the defect. That reasoning held for as long as the report was cheap,
+# and it was not: five lines per blocked run plus a header, in front of the gates
+# of a run they are not about. R66 dropped the whole check rather than the gate
+# alone, and accepted the cost in the open (docs/RULES.md).
+#
+# So the assertion inverts, and it is asserted here rather than only in
+# tests/quiet-commands.test.sh because THIS file is where the report's necessity
+# was argued. A future edit restoring it would come looking for the sentence above.
+if grep -q 'pending' "$PREFLIGHT"; then
+  case "$(grep 'pending' "$PREFLIGHT")" in
+    *run_check*|*'$TMP/pending'*)
+      bad "preflight reads priest-pending again — R66 dropped the check, not just the gate" ;;
+    *)
+      ok "preflight mentions pending only in prose (R66)" ;;
+  esac
+else
+  ok "preflight does not read priest-pending at all (R66)"
+fi
 
 # --- --notify with nothing configured must not claim success --------------
 NOTE="$(env -u PRIEST_NOTIFY_CMD "$PENDING" --repo "$CLONE" --notify 2>&1)"

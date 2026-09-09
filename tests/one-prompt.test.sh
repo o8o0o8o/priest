@@ -69,15 +69,19 @@ done
 # gone; the enforcement of its absence is here, because a row is a one-line edit
 # that reads as harmless. The gate half is held by tests/pending.test.sh.
 # Scoped to the TABLE ROWS, not to the section: the prose around them names a
-# blocked run twice on purpose — once as history, once to say it is not an ask —
-# and a section-wide grep would fail on the very sentences that state the rule.
+# blocked run on purpose — as history, and to state the R66 silence — and a
+# section-wide grep would fail on the very sentences that state the rule.
 grep -E '^\|' "$TMP/prompt.md" | grep -qi 'blocked' \
   && bad "the Phase 0b table has a blocked-run row again — prior state cannot be an ask" \
   || ok "no row of the Phase 0b table asks about a blocked run"
 
-grep -q 'never ask about it' "$SKILL" \
-  && ok "SKILL.md states a blocked run is reported and never asked about" \
-  || bad "the report-not-ask rule for a blocked run is gone from SKILL.md"
+# The rule this held got STRONGER, not weaker. It was "reported, never asked
+# about"; R66 dropped the report too, so the phrase to hold is the silence. Held
+# on the stronger claim, because a file that only forbade the ASK would let the
+# report back in and still pass.
+grep -q "Blocked runs are not this run's subject" "$SKILL" \
+  && ok "SKILL.md states a blocked run is neither asked about nor reported (R66)" \
+  || bad "the R66 silence rule for a blocked run is gone from SKILL.md"
 
 grep -q 'may never enter it' "$TMP/prompt.md" \
   && ok "there is an explicit may-never-enter section" \

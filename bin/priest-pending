@@ -10,9 +10,15 @@
 #
 # WHY THIS IS A COMMAND AND NOT A POLLER. priest ships no hook, no cron and no
 # launch agent, and that is not negotiable for a convenience (GOALS L8). So the
-# notification cannot come to you on its own. What it can do is be the first
-# thing /priest reports at Phase 0 — you find out the moment you next engage,
-# which is the earliest a tool with no trigger is allowed to tell you anything.
+# notification cannot come to you on its own.
+#
+# AND IT IS NO LONGER CARRIED BY /priest EITHER. This ran at Phase 0 of every
+# dispatch, so you found out the moment you next engaged. R66 dropped that call:
+# the reading is several lines per blocked run, and it landed in front of the
+# gates of a run it was not about, which the transcript contract exists to
+# prevent. So this is now typed by a human asking this question, or piped
+# somewhere by --notify, and there is no third path. docs/RULES.md R66 records
+# what that gave up and who accepted it.
 #
 # For the case where you want it pushed somewhere instead, set PRIEST_NOTIFY_CMD
 # to a command of your own and pass --notify. There is no default channel and
@@ -35,10 +41,11 @@
 #
 #       The one non-zero is a report that could not be produced at all: if the
 #       poller cannot enumerate runs, this command exits non-zero rather than
-#       printing "nothing is blocked on you." That line is what /priest opens
-#       every dispatched run with, and it is the most confident answer available —
-#       so it must never be reached by a read that did not happen. Held by
-#       tests/enumerate-runs.test.sh.
+#       printing "nothing is blocked on you." That is the most confident answer
+#       available, so it must never be reached by a read that did not happen. Held
+#       by tests/enumerate-runs.test.sh. R66 raised the stakes rather than lowering
+#       them: /priest no longer runs this check, so a human typing it is asking the
+#       question with no other way to ask it.
 
 set -uo pipefail
 
@@ -92,7 +99,7 @@ for t in "${TARGETS[@]}"; do args+=( --repo "$t" ); done
 #     that could not enumerate a single run was indistinguishable from one that
 #     found nothing blocked. This command then printed `nothing is blocked on you.`
 #     at exit 0 — the most confident possible answer, from a reading that never
-#     happened. It is also the answer /priest opens every dispatched run with.
+#     happened.
 #   - `2>/dev/null` could not simply be dropped. The poller writes its ROUTINE
 #     summary to stderr on the success path (`priest-shadow (dry run): N run(s)
 #     seen …`), so removing the redirect would print that on every invocation.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# priest-preflight — the four Phase 0a checks, as one command and one line.
+# priest-preflight — the three Phase 0a checks, as one command and one line.
 #
-# WHY THIS EXISTS, and it is not tidiness. Phase 0a asks four questions, and the
-# skill listed four commands to ask them with. A model handed four commands
-# composes them: it writes one `bash` block with `echo '--- version'` separators
+# WHY THIS EXISTS, and it is not tidiness. Phase 0a asks a handful of questions,
+# and the skill used to list one command per question — four of them at the time.
+# A model handed four commands composes them: it writes one `bash` block with `echo '--- version'` separators
 # between them, or it runs a fifth command of its own to work out what the four
 # meant. Measured on one dispatched run — with every quiet flag already in place
 # and the skill instructing them — roughly 170 lines reached the main thread
@@ -17,11 +17,13 @@
 # only way to ask it was to assemble one. This is that call site: one command, one
 # line, nothing left to compose.
 #
-# WHAT IT DOES NOT COLLAPSE. A run already blocked on this user is FLOOR content
-# (skills/priest/SKILL.md, the transcript contract) — the whole reason the check
-# is first. So `priest-pending`'s reading passes through in full when it has
-# something to report, and the summary line then says how many. Everything else
-# folds, because everything else is priest's own bookkeeping.
+# WHAT IT NO LONGER ASKS. `priest-pending` used to run here, first, and its
+# reading passed through in full — several lines per blocked run at the head of
+# every dispatch, about runs that were not the dispatch's subject. It was already
+# gated on nowhere, so the only thing it could do to the run about to start was
+# take up the screen in front of its gates. R66 dropped the call. Blocked runs
+# reach a person through `priest-pending` typed by hand, and through no other
+# door; docs/RULES.md carries what that costs and who accepted it.
 #
 # Usage:
 #   priest-preflight --repo <clone> [--loaded <plugin-root>] [--verbatim <file>]
@@ -37,14 +39,12 @@
 #               where a gate is.
 #
 # Exit: 0 = nothing here needs the human.
-#       3 = something does — a drifted contract. A blocked run is REPORTED in full
-#           and never gated on: it is prior state, it cannot change this run's
-#           outcome, and resuming it is a different invocation. Deliberately the
-#           same code priest-contract-drift uses, so a caller that already
+#       3 = something does — a drifted contract, which is the only finding left
+#           that can mislead a decision on the run about to start. Deliberately
+#           the same code priest-contract-drift uses, so a caller that already
 #           branches on 3 keeps working.
 #       1 = a check could not run at all. NOT the same as "the check found
-#           nothing": priest-pending's own header makes that distinction and this
-#           preserves it, because a read that did not happen must never reach the
+#           nothing", because a read that did not happen must never reach the
 #           human as a clean answer.
 
 set -uo pipefail
@@ -93,7 +93,6 @@ run_check() { # <slug> <command...>
 rc_of()  { cat "$TMP/$1.rc" 2>/dev/null || printf '1'; }
 out_of() { cat "$TMP/$1.out" 2>/dev/null; }
 
-run_check pending   "$HERE/priest-pending" --repo "$REPO" --quiet
 run_check version   "$HERE/priest-check-version"
 run_check update    "$HERE/priest-update" --auto --repo "$REPO"
 if [ -n "$LOADED" ]; then
@@ -110,7 +109,7 @@ if [ -n "$VERBATIM" ]; then
   {
     printf 'priest-preflight — repo %s\n' "$REPO"
     printf 'loaded plugin root: %s\n\n' "${LOADED:-(not passed — the loaded version was not verified)}"
-    for slug in pending version update drift; do
+    for slug in version update drift; do
       printf '=== %s (exit %s) ===\n' "$slug" "$(rc_of "$slug")"
       cat "$TMP/$slug.out" 2>/dev/null
       # stderr kept and labelled rather than merged: a check that failed says so
@@ -128,31 +127,10 @@ if [ -n "$VERBATIM" ]; then
     || printf 'note: cannot write the verbatim reading to %s\n' "$VERBATIM" >&2
 fi
 
-# --- the floor: a blocked run passes through in full -------------------------
-# Before the summary line, because it is addressed to the human and the summary
-# is about the run. A blocked run is why this check is first.
-pending_rc="$(rc_of pending)"
-if [ "$pending_rc" != "0" ]; then
-  cat "$TMP/pending.err" >&2
-  priest_die "cannot tell whether anything is blocked on you — the poller could not enumerate runs"
-fi
-blocked=0
-if [ -s "$TMP/pending.out" ]; then
-  blocked=1
-  cat "$TMP/pending.out"
-fi
-
 # --- the one line ------------------------------------------------------------
 # Each clause is READ from a check, never composed: §2i, a count you narrate is a
 # different measurement from a count you read.
 parts=()
-
-if [ "$blocked" -eq 1 ]; then
-  # The count comes off priest-pending's own first line, which states it.
-  parts+=("$(head -n 1 "$TMP/pending.out" | sed 's/ *blocked on you:.*/ blocked/')")
-else
-  parts+=("nothing blocked")
-fi
 
 # priest-check-version and priest-update are silent when there is nothing to say,
 # so their line is their output when they have one and a fixed word when they do
@@ -178,13 +156,14 @@ printf '%s\n' "${line% ·}"
 # 3 when something needs the human, and it is the SAME code priest-contract-drift
 # uses so a caller already branching on 3 keeps working.
 #
-# A BLOCKED RUN DOES NOT COUNT, and it used to. priest-pending exits 0 for having
-# work because it is a report, and this command wrongly promoted that report to a
-# gate — so every new dispatch opened with a question about runs that were not its
-# subject, which the human could only answer one way. A blocked run is prior state:
-# it cannot change the outcome of the run about to start, and the fix for it is to
-# resume that run, which is a different invocation. Reported in full above, gated
-# on nowhere. Only a drifted contract can mislead a decision on THIS run.
+# A BLOCKED RUN IS NOT ASKED ABOUT AT ALL, and it went through two positions to
+# get here. It was first a gate — priest-pending exits 0 for having work because
+# it is a report, and this command wrongly promoted that report to a gate, so every
+# new dispatch opened with a question the human could only answer one way. Demoting
+# it to a report fixed the question and left the volume: several lines per run, in
+# front of the gates of a run they are not about. R66 dropped the check. Only a
+# drifted contract can mislead a decision on THIS run, and it is the only thing
+# still asked here.
 if [ "$drift_rc" = "3" ]; then exit 3; fi
 [ "$drift_rc" = "0" ] || exit 1
 exit 0

@@ -21,8 +21,10 @@
 # `priest-pending` is checked separately from `priest-progress` because it swallows
 # in a second place of its own: it runs the poller inside a three-stage pipe, whose
 # status is the LAST stage's, and it discarded the poller's stderr. Its answer -
-# "nothing is blocked on you." - is what /priest opens every dispatched run with,
-# so a confident wrong answer there is the most expensive one in the repo.
+# "nothing is blocked on you." - used to be what /priest opened every dispatched
+# run with; R66 dropped that call, so the command is now typed by a human who is
+# asking precisely this question and has no other way to ask it. A confident wrong
+# answer there got MORE expensive with the drop, not less.
 #
 # Usage: bash tests/enumerate-runs.test.sh
 

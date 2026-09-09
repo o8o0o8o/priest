@@ -181,11 +181,10 @@ has put forty lines where the event wanted one. At `quiet`, `priest` therefore
 invokes its own bookkeeping commands in the form that prints **one line or
 nothing**. Which commands, and which flag each takes, is in the transcript
 contract with the vocabulary, for the same reason the vocabulary is: one place, or
-the copy drifts. One of them — the check for runs already blocked on you — keeps
-its full reading when it has something to report, because that is the user's own
-runs and floor content rather than priest's bookkeeping; the contract says so at
-the point it lists the set. A reading *you* asked for is yours and prints in full — the quiet
-forms are for the calls `priest` makes on its own behalf.
+the copy drifts. A reading *you* asked for is yours and prints in full — the quiet
+forms are for the calls `priest` makes on its own behalf, and a command `priest` no
+longer calls needs no quiet form at all (**R66**, which is why the check for runs
+already blocked on you is not in that set).
 
 **The vocabulary itself is not listed here.** It lives in the transcript contract
 in [`skills/priest/SKILL.md`](../skills/priest/SKILL.md), which is the only place

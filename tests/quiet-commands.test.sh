@@ -250,7 +250,7 @@ fi
 # explicitly told not to do.
 VB="$TMP/preflight-verbatim.txt"
 "$BIN/priest-preflight" --repo "$CLONE" --loaded "$PLUGIN_SRC" --verbatim "$VB" >/dev/null 2>&1
-if [ -s "$VB" ] && grep -q '=== drift (exit' "$VB" && grep -q '=== pending (exit' "$VB"; then
+if [ -s "$VB" ] && grep -q '=== drift (exit' "$VB" && grep -q '=== version (exit' "$VB"; then
   ok "--verbatim keeps every check's reading and exit code ($(lines "$(cat "$VB")") lines, off-screen)"
 else
   bad "--verbatim did not capture the full reading"
@@ -350,25 +350,39 @@ else
   ok "the four-command pre-flight block is gone, not just supplemented"
 fi
 
-# --- 3b. THE ONE COMMAND DELIBERATELY OUTSIDE THE BOUND ----------------------
-# `priest-pending --quiet` is in the flag set and NOT under the one-line bound:
-# its --quiet means "print only if something is blocked", and when something IS
-# blocked it prints the full reading, several lines per run. That is correct — a
-# run already blocked on this user is floor content — so the risk is not that the
-# command drifts, it is that a future edit tidies it INTO the bound list in the
-# skill and nothing notices. Pin the distinction, since it is the kind of careful
-# sentence a summariser deletes.
+# --- 3b. THE COMMAND THAT IS NO LONGER A CALL SITE (R66) ---------------------
+# `priest-pending` used to run at Phase 0 and was deliberately exempt from the
+# one-line bound: a blocked run is the user's own runs, so a one-line cap would
+# have damaged the reading. R66 dropped the CALL SITE instead, which settles the
+# bound question by removing its subject — several lines per blocked run, in front
+# of the gates of a run they are not about, is the noise the contract exists to
+# remove whether or not it is capped.
+#
+# Two directions, because the regression could arrive as either. The command must
+# be gone from priest-preflight, and the skill must not reinstate it as a report:
+# the first version of this drop was a DEMOTION from gate to report, and the
+# report is what R66 removes.
+if grep -q 'priest-pending' "$BIN/priest-preflight"; then
+  case "$(grep 'priest-pending' "$BIN/priest-preflight")" in
+    *run_check*) bad "priest-preflight runs priest-pending again — R66 dropped that call site" ;;
+    *)           ok "priest-preflight names priest-pending only in prose" ;;
+  esac
+else
+  ok "priest-preflight does not run priest-pending (R66)"
+fi
+
 case "$flat" in
-  *"is in this set for its flag and NOT for that bound"*)
-    ok "the contract keeps priest-pending out of the one-line bound" ;;
+  *"Blocked runs are not this run's subject, and you say nothing about them"*)
+    ok "the contract states the R66 silence" ;;
   *)
-    bad "the contract no longer explains why priest-pending is outside the bound" ;;
+    bad "the contract no longer states that a dispatch says nothing about blocked runs" ;;
 esac
-# …and it must still say WHY, because the reason is what stops the tidy-up: a
-# blocked run is the user's own runs, not priest's bookkeeping.
+# …and it must still say WHAT WAS GIVEN UP, because an accepted cost recorded
+# without its price is one a later edit reads as free. Same rule R62's own section
+# keeps.
 case "$flat" in
-  *"floor content"*) ok "the exclusion names its reason (floor content)" ;;
-  *)                 bad "the exclusion no longer names its reason" ;;
+  *"through no other door"*) ok "the drop still names its cost" ;;
+  *)                         bad "the drop no longer names what it gave up" ;;
 esac
 
 # --- 4. EXIT CODES, OVER A REAL DRIFT ----------------------------------------
