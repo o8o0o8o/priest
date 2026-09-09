@@ -416,7 +416,8 @@ fi
 # builder), bin/priest-shadow and bin/priest-send (writers/scrubbers) and in this
 # file. It may never appear in a CONDITIONAL — that would be reading a cohort
 # axis at a decision point, which is exactly what R38 forbids.
-# A RATCHET in the house shape (tests/plugin-knowledge.test.sh), and deliberately
+# A RATCHET in the house shape — the one tests/plugin-knowledge.test.sh used,
+# before that file was deleted with the doc-consistency suites — and deliberately
 # with NO exclusion regex. Two earlier forms of this check leaked, both the same
 # way: a keyword regex needed `.route` and a branch on one physical line, which the
 # house idiom never is; and a line-level exclusion list let an ordinary trailing
