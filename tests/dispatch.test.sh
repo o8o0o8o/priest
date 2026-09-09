@@ -464,5 +464,100 @@ rows="$(wc -l < "$LEDGER" | tr -d ' ')"
   || bad "a dispatch path wrote $rows decision row(s): $(head -1 "$LEDGER")"
 
 
+# --- `route` on the dispatch record (t3) --------------------------------------
+#
+# The twin of the decisions-row field. Three properties are under test and each
+# one is a fact that would otherwise become two facts in the corpus:
+#
+#   1. OPTIONAL. A record with no route validates, and stays ABSENT rather than
+#      being written as null — every record made before the field existed is in
+#      that state, and a validator that demanded the key would refuse all of them.
+#   2. NOT CLEARED BY A LATER --record. The route is a fact about the ask, fixed
+#      when the human named it; a phase update is not a re-declaration of what
+#      kind of work this is. This is the parked gate-b-pass-2 hazard exactly: a
+#      record already carrying a field, updated again, second write dropping it.
+#   3. ONE SPELLING PER FACT. Whitespace-only is refused and padding is trimmed,
+#      because this is the axis the corpus may be re-partitioned on later, and
+#      `  docs` beside `docs` would be two cohorts for one route.
+#
+# Not under test, because it is not the behaviour: any value set. R53 puts the
+# scenario name in the human hands and no intake surface defines a legal one yet.
+RT_ID="$("$DISPATCH" --open "an ask whose route a human named" --repo "$CLONE" 2>/dev/null | tail -1 | sed 's|.*/||')"
+RT_REC="$CLONE/.priest/dispatch/$RT_ID/dispatch.json"
+if [ ! -f "$RT_REC" ]; then
+  bad "could not open a dispatch to exercise --route"
+else
+  # 1. optional, and absent rather than null when unnamed
+  "$DISPATCH" --validate "$RT_REC" >/dev/null 2>&1 \
+    && ok "a record with no route validates" \
+    || bad "a record with no route was refused — the field must be optional for every record written before it"
+  [ "$(jq -r 'has("route")' "$RT_REC")" = "false" ] \
+    && ok "an unnamed route is ABSENT, not written as null" \
+    || bad "an unnamed route was written as a key — absent and null would become two spellings of one fact"
+
+  # a route lands, and the record still validates with it
+  "$DISPATCH" --record "$RT_ID" --repo "$CLONE" --route docs --phase 1 >/dev/null 2>&1
+  [ "$(jq -r '.route // "ABSENT"' "$RT_REC")" = "docs" ] \
+    && ok "--route stores the value the human named" \
+    || bad "--route did not store: got $(jq -r '.route // "ABSENT"' "$RT_REC")"
+  "$DISPATCH" --validate "$RT_REC" >/dev/null 2>&1 \
+    && ok "a record carrying a route validates" \
+    || bad "a record carrying a route was refused by --validate"
+
+  # 2. the hazard: a second --record that does not name a route must not clear it
+  "$DISPATCH" --record "$RT_ID" --repo "$CLONE" --phase 2 >/dev/null 2>&1
+  rt_after="$(jq -r '.route // "CLEARED"' "$RT_REC")"
+  rt_phase="$(jq -r '.phase' "$RT_REC")"
+  [ "$rt_after" = "docs" ] \
+    && ok "a later --record without --route leaves the stored route alone" \
+    || bad "a second --record CLEARED the route (got $rt_after) — the parked gate-b-pass-2 hazard, reproduced"
+  [ "$rt_phase" = "2" ] \
+    && ok "and the later --record still applied its own change (phase 2)" \
+    || bad "the later --record did not apply: phase is $rt_phase"
+
+  # 3. one spelling per fact
+  "$DISPATCH" --record "$RT_ID" --repo "$CLONE" --route '   ' >/dev/null 2>&1 \
+    && bad "a whitespace-only route was accepted — empty and absent would be two spellings of one fact" \
+    || ok "a whitespace-only route is refused"
+  "$DISPATCH" --record "$RT_ID" --repo "$CLONE" --route '  refactor  ' >/dev/null 2>&1
+  [ "$(jq -r '.route' "$RT_REC")" = "refactor" ] \
+    && ok "a padded route is trimmed, so padding cannot fork the cohort" \
+    || bad "a padded route was stored unpaddedly-untrimmed: [$(jq -r '.route' "$RT_REC")]"
+
+  # --route alone is a legitimate --record, since naming the kind of work is a
+  # change worth recording on its own.
+  RT2="$("$DISPATCH" --open "route named on its own" --repo "$CLONE" 2>/dev/null | tail -1 | sed 's|.*/||')"
+  "$DISPATCH" --record "$RT2" --repo "$CLONE" --route research >/dev/null 2>&1 \
+    && ok "--route alone satisfies the at-least-one-flag guard" \
+    || bad "--route alone was refused — naming the kind of work is a change worth recording"
+
+  # AND IT MUST NOT ROUTE. R38: a cohort axis may gate the promotion of a cell and
+  # may never be read at a DECISION POINT.
+  #
+  # WHAT THIS HOLDS, STATED NARROWLY. It looks for the route VALUE compared against
+  # something — a `case` arm naming a scenario, or a test against a literal. That
+  # is the shape which would make the field routing.
+  #
+  # It deliberately does NOT flag a PRESENCE test. `[ -n "$ROUTE" ]` guards the
+  # write and `$ROUTE` appears in the at-least-one-flag guard; both ask "was the
+  # flag given", which every optional flag in this file asks, and neither reads
+  # what the human named. A check that flagged those would have to be silenced on
+  # every legitimate line, and a filter with an exclusion list for each real use is
+  # a filter the next author defeats by accident.
+  #
+  # It is WEAKER than tests/decide.test.sh, which owns the ledger side with a full
+  # declaration ratchet — every match declared by exact text, failing in both
+  # directions, proven by mutation. That apparatus is not reproduced here, so say
+  # what this one is: a targeted check against the obvious breach, not a ratchet.
+  # A hostile author, or a value laundered through another variable, would pass it.
+  rt_branch="$(grep -nE 'case[[:space:]]+"?\$ROUTE|\$ROUTE"?[[:space:]]*(=|==|!=)|\.route[[:space:]]*(==|!=)' \
+               "$REPO/bin/priest-dispatch" \
+               | grep -vE '^[0-9]+:[[:space:]]*#' \
+               | grep -vE 'case "\$ROUTE" in' || true)"
+  [ -z "$rt_branch" ] \
+    && ok "R38: nothing in priest-dispatch compares the route value against anything" \
+    || bad "R38: priest-dispatch reads the route at a decision point: $rt_branch"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

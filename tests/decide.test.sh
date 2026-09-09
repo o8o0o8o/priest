@@ -487,7 +487,15 @@ bin/priest-decideX    route:(if $route == "" then null else $route end),write
 bin/priest-reportP# IT DECIDES NOTHING, AND NOTHING MAY ROUTE ON IT. A roPROSE: a sentence about a report row, not this field
 bin/priest-sendX        | (if has("route") then .route = null else . end)scrubs it: nulls the value in the decision row
 bin/priest-shadowX        route:null,writes it: null in a row literal
-bin/priest-shadowX        route:null,writes it: null in a row literal'
+bin/priest-shadowX        route:null,writes it: null in a row literal
+bin/priest-dispatchXROUTE=""declares it: the variable init
+bin/priest-dispatchX    --route)    shift; [ -n "${1:-}" ] || priest_die "--route needs a value"; ROUTE="$1" ;;reads the FLAG: the arg parser, shift-then-require idiom this file uses
+bin/priest-dispatchX[ -n "$PHASE$RUN$WORKTREE$NOTE$ROUTE" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \tests PRESENCE only, in the at-least-one-flag guard: naming the kind of work is a change worth recording on its own
+bin/priest-dispatchXcase "$ROUTE" inthe boundary: opens the empty/whitespace/trim arms, and branches on SHAPE not on value
+bin/priest-dispatchX    ROUTE="${ROUTE#"${ROUTE%%[![:space:]]*}"}"trims leading space, so padding cannot fork the cohort
+bin/priest-dispatchX    ROUTE="${ROUTE%"${ROUTE##*[![:space:]]}"}"trims trailing space, same reason
+bin/priest-dispatchXif [ -n "$ROUTE" ]; thentests PRESENCE only, guarding the write: a later --record without the flag must not clear a stored route
+bin/priest-dispatchX  jq --arg v "$ROUTE" '"'"'.route = $v'"'"' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"writes it: sets the value on the dispatch record'
 SEP="$(printf '\001')"
 found="$(cd "$REPO" && grep -nE '\.route\b|"route"|\broute:|\bROUTE\b|\$route\b' lib/*.jq lib/*.sh bin/priest-* 2>/dev/null || true)"
 found_n="$(printf '%s\n' "$found" | grep -c . || true)"
@@ -520,8 +528,8 @@ if [ "$found_n" -eq 0 ]; then
   bad "route field: the reference sweep matched NOTHING, so it is vacuous"
 elif [ -n "$undeclared" ]; then
   bad "route field: an undeclared reference to the field (R38): $(printf '%s' "$undeclared" | tr '\n' ' ')"
-elif [ "$found_n" -ne 14 ]; then
-  bad "route field: expected 14 declared references, found $found_n — the list is stale"
+elif [ "$found_n" -ne 22 ]; then
+  bad "route field: expected 22 declared references, found $found_n — the list is stale"
 else
   ok "route field: no undeclared reference, and every declared one is unchanged (R38, as far as a line-keyed sweep reaches)"
 fi

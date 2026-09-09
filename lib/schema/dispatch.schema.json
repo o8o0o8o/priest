@@ -30,6 +30,10 @@
       "minLength": 1,
       "description": "The user's task text VERBATIM. Not rewritten and not summarised, the rule skills/ripper/SKILL.md already applies to the same string for the same reason: an attach that hands the run a paraphrase has silently changed the ask, and nothing downstream could tell."
     },
+    "route": {
+      "type": ["string", "null"],
+      "description": "The scenario the human named at intake \u2014 code-review-only, docs, refactor \u2014 or null when none was named. The dispatch-record twin of the field on the decisions row, and it carries the same three properties for the same reasons. RECORDED, NEVER READ: nothing branches on this value, so an unrecognised one cannot misroute anything (R38). DECLARED, NOT CLOSED: no value set is enforced, because no intake surface defines one yet, and an enum here would fix a vocabulary against nothing (R53 puts the name in the human hands). Empty and whitespace-only are refused at the boundary, and the value is trimmed, so `absent`, `empty` and `  docs` never become several spellings of one fact on the axis the field exists to partition on. WHY BOTH PLACES: a decisions row exists only where priest stood at a gate, and a dispatch that never reached one would carry no route at all \u2014 so the ledger alone cannot answer what kind of work a run was. Optional, and absent on every record written before it existed; read it as `.route // null`."
+    },
     "phase": {
       "enum": ["0", "0b", "0c", "1", "2", "3", "done", "abandoned"],
       "description": "The furthest phase of skills/priest/SKILL.md this dispatch reached. CLOSED vocabulary, and closed for the reason operations.schema.json's `op` is: an out-of-vocabulary value here would be an attach point nothing knows how to enter. It records how far the dispatch GOT, never what should happen next — the next step is derived by bin/priest-attach from this plus the run's own state, because a stored next-step goes stale the moment the run moves and priest does not control the run."

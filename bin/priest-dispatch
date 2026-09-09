@@ -36,6 +36,7 @@
 #   priest-dispatch --path <id> [--artifact <name>]    the canonical path to write to
 #   priest-dispatch --record <id> [--phase P] [--run B] [--worktree W]
 #                                 [--stage <name>=<status>[:<path>]] [--note T]
+#                                 [--route <scenario>]
 #                                 [--order t1,t3,t2]
 #                                 [--debug-link trace=<path>] [--debug-link context=<path>]
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
@@ -101,6 +102,7 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 [ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
 
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""; CHILD=""; QUIET=0
+ROUTE=""
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 
 set_mode() {
@@ -122,6 +124,7 @@ while [ $# -gt 0 ]; do
     --child)    shift; [ -n "${1:-}" ] || priest_die "--child needs a task id"; CHILD="$1" ;;
     --worktree) shift; [ -n "${1:-}" ] || priest_die "--worktree needs a path"; WORKTREE="$1" ;;
     --note)     shift; [ -n "${1:-}" ] || priest_die "--note needs text"; NOTE="$1" ;;
+    --route)    shift; [ -n "${1:-}" ] || priest_die "--route needs a value"; ROUTE="$1" ;;
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
     --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
     --order)    shift; [ -n "${1:-}" ] || priest_die "--order needs a comma-separated list of task ids"; ORDER="$1" ;;
@@ -398,13 +401,35 @@ if [ "$MODE" = "show" ]; then
 fi
 
 # --- record -------------------------------------------------------------------
-[ -n "$PHASE$RUN$WORKTREE$NOTE" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
-  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link or --note"
+[ -n "$PHASE$RUN$WORKTREE$NOTE$ROUTE" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
+  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link, --note or --route"
 
 if [ -n "$PHASE" ]; then
   jq -e --arg v "$PHASE" '(.properties.phase.enum // []) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
     || priest_die "phase '$PHASE' is not in the vocabulary: $(jq -r '.properties.phase.enum | join(" ")' "$SCHEMA")"
 fi
+
+# --route gets the SAME boundary as bin/priest-decide, and the same non-validation.
+# Deliberately not checked against a value set: R53 puts the scenario name in the
+# human hands and no intake surface defines a legal set yet, so an enum here would
+# fix a vocabulary against nothing. R38 is what makes that safe — nothing branches
+# on the value, so an unrecognised one cannot misroute anything.
+#
+# Refused and trimmed for one reason, which is the whole point of the field: this
+# is the axis the corpus may be re-partitioned on later, so `absent`, `""` and
+# `  docs` must not become three spellings of one fact. Unlike priest-decide, the
+# flag here uses the `shift`-then-require idiom the rest of this file uses, so a
+# literal `--route ""` DOES die at the flag with "needs a value"; the empty arm
+# below is therefore the omitted-flag path and the refusal can only fire on
+# whitespace.
+case "$ROUTE" in
+  "") ;;
+  *[![:space:]]*)
+    ROUTE="${ROUTE#"${ROUTE%%[![:space:]]*}"}"
+    ROUTE="${ROUTE%"${ROUTE##*[![:space:]]}"}"
+    ;;
+  *) priest_die "--route must not be whitespace-only; omit the flag instead" ;;
+esac
 
 TMP="$(mktemp)" || priest_die "cannot create a temporary file"
 trap 'rm -f "$TMP"' EXIT
@@ -412,6 +437,15 @@ cp "$REC" "$TMP" || priest_die "cannot read $REC"
 
 if [ -n "$PHASE" ]; then
   jq --arg v "$PHASE" '.phase = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+# SET, never merged and never cleared by omission. A later --record that does not
+# pass --route leaves the stored value alone: the route is a fact about the ask,
+# fixed when the human named it, and a phase update is not a re-declaration of
+# what kind of work this is. The parked gate-b-pass-2 followup is the hazard this
+# arm is written against — a record already carrying a field, updated again, and
+# the second write dropping it.
+if [ -n "$ROUTE" ]; then
+  jq --arg v "$ROUTE" '.route = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 fi
 # A worktree is stored as given if it does not resolve, rather than dropped: one
 # that has been pruned is a fact an attach should report, and an absent field
