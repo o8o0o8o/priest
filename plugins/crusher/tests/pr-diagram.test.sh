@@ -195,6 +195,31 @@ expect "a bare .mmd is linted as a diagram"  "$(chk "$T/d.mmd")" "2"
 printf 'flowchart LR\n  A["x"] --> B\n' > "$T/ok.mmd"
 expect "a clean bare .mmd passes"            "$(chk "$T/ok.mmd")" "0"
 
+# ---- LENGTH: the --check path failed open on a long file ---------------------
+# `printf … | grep -qE` under `set -o pipefail` decided markdown-vs-bare here.
+# `grep -q` exits at its first match, SIGPIPE kills the `printf` BUILTIN, 141
+# becomes the pipeline status, the `if` reads it as no-match and set `raw=1` — so
+# a markdown file WITH a fence was linted as one bare diagram, `kind` resolved to
+# the first word of the prose, and every flowchart rule switched itself off.
+#
+# The trigger is length, and a short fixture cannot show it: the whole file fits
+# in the pipe buffer before `grep` exits. Every assertion above is short, which is
+# exactly why they all passed while the path Phase 5 actually runs was disarmed.
+# These two are the same broken fence at two lengths, and they must agree.
+fence_missing_end(){ # <n filler lines>
+  {
+    printf 'The lede.\n\n## Change diagram\n```mermaid\nflowchart LR\n'
+    printf '  subgraph Before\n    A1["ok"]\n```\n\n'
+    i=0; while [ "$i" -lt "$1" ]; do printf 'filler %s\n' "$i"; i=$((i+1)); done
+  } > "$T/len.md"
+}
+fence_missing_end 0
+expect "short file: missing end is caught"    "$(chk "$T/len.md")"   "2"
+expect "…and the rule that caught it"         "$(rules "$T/len.md")" "unclosed-subgraph"
+fence_missing_end 8000
+expect "8000-line file: SAME verdict"         "$(chk "$T/len.md")"   "2"
+expect "…and the SAME rule (flowchart rules still on)" "$(rules "$T/len.md")" "unclosed-subgraph"
+
 # ---- hook mode: scope + the two body forms ----------------------------------
 echo "---------------- hook mode ----------------"
 expect "gh pr edit --body-file (broken)"     "$(hook "gh pr edit 77 --body-file $T/broken.md")"          "2"

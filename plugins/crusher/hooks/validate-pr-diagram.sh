@@ -82,7 +82,20 @@ if [ $# -gt 0 ]; then
     fi
     # A file with no fence is treated as a bare diagram source, so a `.mmd`
     # checks without needing to be wrapped in markdown first.
-    if printf '%s\n' "$text" | grep -qE '^[[:space:]]*```+[[:space:]]*[mM]ermaid[[:space:]]*$'; then
+    #
+    # HERESTRING, not `printf … | grep -qE`, and this one is not cosmetic. Under
+    # `set -o pipefail`, `grep -q` exits at its first match and closes the pipe,
+    # SIGPIPE kills the `printf` BUILTIN, and 141 becomes the pipeline status —
+    # which the `if` reads as NO MATCH and takes the `else`. That set `raw=1` on a
+    # markdown file that does have a fence, so the whole file was linted as one
+    # bare diagram: `kind` resolved to the first word of the PROSE, `flow` went
+    # false, and every flowchart rule switched itself off.
+    #
+    # The window is length, and it opens at exactly the size that matters. A short
+    # fixture fits in the pipe buffer before `grep` exits, so it passes; a real PR
+    # body does not. Measured on the same broken fence — one missing `subgraph`
+    # end, no entity — the 9-line file exits 2 and the 8009-line file exits 0.
+    if grep -qE '^[[:space:]]*```+[[:space:]]*[mM]ermaid[[:space:]]*$' <<< "$text"; then
       raw=0
     else
       raw=1
