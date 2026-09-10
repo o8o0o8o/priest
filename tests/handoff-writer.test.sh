@@ -275,6 +275,36 @@ printf 'not json\n' > "$TMP/bad-bundle.json"
 "$ROOT/bin/priest-report" --state "$STATE_FIXTURE" --bundle "$TMP/bad-bundle.json" --json >/dev/null 2>&1
 eq "$?" '0' 'a malformed bundle does not fail the report'
 
+
+echo
+echo "================ the shape verdict is consulted (F2's remaining half) ================"
+
+# bin/priest-run-state validated a state against the schema and NOTHING called it,
+# so a run that wrote a skeleton passed every reading unremarked. It cannot be
+# wired to a gate — priest does not control a run and must never write to one — so
+# the consumer is the report that already separates "looked and found nothing"
+# from "could not look".
+grep -q 'priest-run-state" --validate' "$ROOT/bin/priest-analyze" \
+  && ok 'priest-analyze consults the run-state validator' \
+  || bad 'nothing consults bin/priest-run-state — it is a detector nobody reads'
+
+grep -q 'shape_note != ""' "$ROOT/bin/priest-analyze" \
+  && ok 'and a refusal reaches NOT CHECKED rather than failing the reading' \
+  || bad 'the shape verdict does not reach the not_checked list'
+
+# A refusal must NOT abort the reading: the rest of the report is still the best
+# available account of the run, and dropping it would trade a partial reading for
+# no reading at all.
+grep -q 'shape_note=""' "$ROOT/bin/priest-analyze" \
+  && ok 'the note defaults empty, so an accepted state adds no line' \
+  || bad 'the shape note has no empty default'
+
+# The validator's REASON is quoted, never paraphrased — two descriptions of one
+# refusal drift, and the copy here would be the one no test holds.
+grep -q "grep -E '\^\[\[:space:\]\]\*(INVALID|MISSING)'" "$ROOT/bin/priest-analyze" \
+  && ok 'and it quotes the validator reason lines rather than restating them' \
+  || bad 'the shape note does not quote the validator, so it can drift from it'
+
 echo
 printf 'PASS=%d FAIL=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
