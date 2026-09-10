@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [0.58.1] — 2026-09-10
+## [0.59.0] — 2026-09-10
 
 Two guards that fired on the wrong input, and both were found by running them
 rather than by reading them. One blocked work it had no business blocking; the
