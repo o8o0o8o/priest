@@ -6,7 +6,134 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two safety hooks failed OPEN on multi-line commands, and one of them is the
+  destructive-ops guard.** Every detector in `guard-dangerous-ops.sh` (24 of them)
+  and both in `block-ai-attribution.sh` were `printf '%s' "$x" | grep -qE …`
+  pipelines. `grep -q` exits at its first match and closes the pipe, `printf` is a
+  shell **builtin** so SIGPIPE kills the subshell running it, and `set -o pipefail`
+  promotes 141 to the pipeline's status — which the surrounding `if` reads as *no
+  match*. It takes a **multi-line** command to fire, because BSD grep reads one long
+  line whole and never SIGPIPEs, and every fixture in both suites was a single line.
+  Measured end to end against the real hook: `rm -rf /` alone exited 2 (blocked),
+  the same verb followed by 5000 further lines exited **0 (allowed)**, and a 200 KB
+  one-liner exited 2. `terraform destroy`, `kubectl delete` and the rest behaved the
+  same way, and a commit carrying a banned attribution marker with a long body was
+  not blocked either. Reachable through an ordinary compound call — a dangerous verb
+  chained with a heredoc, a generated script, or a long loop body.
+
+  **The fix already existed in this repo and had never been carried across.**
+  `enforce-gates.sh` diagnosed exactly this in its land/commit detectors and moved
+  to herestrings, with the measurement written down beside them; the two other hooks
+  kept the pipeline form. Both are converted, and so are the two remaining numeric
+  tests in `enforce-gates.sh` itself — those were **not** measured failing, and are
+  changed because the same pattern reads a model-written `.effort.risk`, where a
+  false negative would skip the **mandatory** merge gate for a high-risk run. No hook
+  now uses the pipeline form to decide anything. (`settings.sh` still has two, left
+  alone: both match anchored scalars that jq produced, and a multi-line value there
+  stored as a string is the correct outcome rather than a fail-open.)
+  Pinned by four new cases in `guard-dangerous-ops.test.sh` — the same verb short,
+  long-as-one-line and long-as-many-lines, plus a benign control of the same size, so
+  the assertions cannot pass on a hook that simply blocks everything large.
+
+- **A broken install let the run's one mandatory human gate through in silence.**
+  `enforce-gates.sh` sources `lib/resolve-run-state.sh` permissively, and the
+  merge-gate block was guarded by `if command -v rrs_resolve_state` with **no
+  `else`**. A partial install, an unreadable mode or a syntax error therefore skipped
+  the whole block without a word; control fell to the commit detector, a pure
+  `git push` / `gh pr merge` does not match `commit_re`, and it took the `exit 0`
+  there. The commit path fails **closed** on the identical cause and says so in its
+  own message — so a broken install blocked every commit loudly and allowed every
+  land quietly. It now fails closed on both, which is the same shape as the
+  `run-root.sh` refusal already sitting inside that block. Pinned in
+  `enforcement-spine.test.sh`, both directions.
+
+- **`priest-report --out` could overwrite a run's `STATE.json` from outside the
+  run.** The flag took any path and the writer never checked it, so
+  `priest-report --state <run>/STATE.json --out <run>/STATE.json` replaced that run's
+  state with a report — the third invariant in `CLAUDE.md`, which exists because such
+  a write breaks `gates.code_review.reviewed_diff_sha`, the single-commit rule and
+  Gate B's `verified_diff_sha` boundary. The static sweep in
+  `tests/lifecycle-skills.test.sh` could not see it: its regex keys on a literal
+  `STATE.json` target and on `$STATE_FILE` / `$state_file`, and this write goes
+  through a local named `dest`. `--out` now refuses any destination inside a run
+  root, resolved through `lib/priest-lib.sh`'s dirnames rather than a fresh literal
+  so the guard adds nothing to the plugin-knowledge leak V3a tracks. The destination
+  is absolutised **first**: the dirnames are path fragments, so a check that matches
+  them raw needs a leading component to anchor against, and
+  `--out .priest/crusher/x/r.json` — the spelling an operator standing in the clone
+  would actually type — walked through the first version of this guard. Caught by
+  reviewing the fix, and pinned as its own case.
+
+- **`priest-purge` defaulted its corpus to the process working directory**, so
+  `--confirm` ran an unbounded recursive `find … -delete` over whatever tree the
+  operator was standing in — `node_modules`, `.git` and other tools' in-flight
+  staging files included — for a command whose whole subject is the priest corpus.
+  It is the only command that never read the `corpus` setting; it does now, the same
+  way `priest-harvest` does. The delete is also `-type f` (`-delete` implies
+  `-depth`, so a directory whose name matched was fair game) and its status is
+  tested: the success line printed a count unconditionally, so a read-only corpus
+  reported `✓ Deleted 12` having deleted none. The count and the listing use the same
+  parenthesised predicate as the delete, and the count no longer carries BSD `wc -l`
+  padding.
+
+- **The `release-guard-skipped` observation could never fire.** `lib/observations.jq`
+  read `.settings.release_mode`; a run's Phase-1 snapshot is
+  `{ source, resolved: {…}, at }`, so the mode lives at
+  `.settings.resolved.release_mode`, which is where all five sibling reads in
+  `lib/classify.jq` look. The clause was therefore dead on every real run since it
+  was written — and invisible, because the fixture in `tests/self-recording.test.sh`
+  used the same shallow shape. The fixtures now write the run's real snapshot, and a
+  negative case pins the shallow one as silent, because only that direction catches
+  the regression coming back.
+
+- **`quality.flaky` shadowed every stop after handover.** `state.quality` is
+  assembled at Phase 5 and then persists through phases 6-9, and the classifier's
+  `flakiness` arm carried no phase test while sitting above `docs-ask`,
+  `release-ask` and `release-failure`. On the same state with only `quality.flaky`
+  added, a `release` prompt that routes `release-failure`/**park** became
+  `flakiness`/**answer** — priest deciding *retry once* for a human at a failed
+  release. The arm's own comment already asserted it "fires only for a run already at
+  handover"; it now has the phase test that makes that true, exactly as `docs-ask`
+  and `release-ask` do. Two regression cases in `tests/classify.test.sh`.
+
+- **`priest-migrate-stores` reported `0\n0` row counts.** `grep -c` prints `0` and
+  *exits 1* on no match, so `|| echo 0` appends a second zero. Reachable, because the
+  source admission test is `-f` rather than `-s`: a 0-byte ledger reaches the counter
+  with an empty staging file. Same defect and same fix as `bin/priest-plan-summary`,
+  which documents it, and the note in `bin/priest-send`; it had survived in both of
+  this command's counters.
+
+- **`.claude/settings.local.json` and `.claude/worktrees/` are gitignored.** Both are
+  produced by this repo's own documented workflow — the first the moment a permission
+  is approved, the second the moment anyone follows *a change means a worktree* — and
+  both were masked here only by untracked, per-machine files: a personal
+  `~/.config/git/ignore` and `.git/info/exclude`. Neither travels with a clone, and
+  `bin/priest-release` refuses any dirty tree, so a stranger's clone was one approval
+  away from a blocked release. `.claude/sources-manifest.json` stays tracked; the two
+  paths are ignored by name rather than the directory.
+
 ### Changed
+
+- **Four doc claims that were false, and two invariants that claimed more than the
+  code does.** `CLAUDE.md`'s *never auto-answer an INCONCLUSIVE AC* now records that
+  the AC stop sits **below** `terminal` while the clarify bucket and merge gate sit
+  above it — deliberate, argued from corpus run 022, and the reason a finished run
+  routes `terminal`/`none` rather than escalating. Its *a timed-out escalation
+  degrades to `park`* now says what is true: priest has no gate timeout at all, and
+  the Phase 0b prompt degrades to *apply nothing*, which is a no-op rather than a park
+  row. `README.md`'s by-name count went **twelve → thirteen** (`bin/priest-handoff`
+  joined the set, and the figure is published beside the command that re-counts it
+  precisely so this is caught); `docs/HANDOFF.md` said `skills/` holds three when it
+  holds five; `docs/LEDGER-SPEC.md` annotated `priest-freeze` as **built** when no
+  such command has ever existed and listed `priest-ledger --rebuild` as if it were
+  implemented; `docs/PROCESS-RULES.md` said `tests/skip-convention.test.sh` *was
+  deleted* when it was deleted and then written again. And
+  `bin/priest-contract-drift`'s check label claimed the flakiness branch stayed
+  handover-only — a statement about `lib/classify.jq` that this one grep of a plugin
+  doc does not test, and that was false the whole time it was printed.
+
 
 - **`push` now defaults to `push-and-pr`, so a run ends with an open PR rather
   than at a prompt.** It was `ask`, on the general principle that a built-in

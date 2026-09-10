@@ -49,8 +49,12 @@ make for you.
   Automake's code, chosen over `3` because the suite already spends that on
   contract drift. `tests/run-all.sh` still reports any skip as `INCOMPLETE` and
   names the files rather than printing `all suites passed`, which is the half that
-  matters; `tests/skip-convention.test.sh`, which checked that each file honours the
-  convention, was deleted. The general form, which is what makes this a
+  matters; `tests/skip-convention.test.sh` checks that each file honours the
+  convention. It was deleted with the doc-consistency suites and then written
+  again, for the reason its own header gives; this sentence said "was deleted"
+  for the whole of the window in between and past the end of it.
+
+  The general form, which is what makes this a
   process rule and not a repo detail: **when a test declines to run, the mechanism
   that reports it must have somewhere to put that answer other than "passed".**
 

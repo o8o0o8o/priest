@@ -151,7 +151,7 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 Nothing pins that set any more: it can grow without anyone declaring the file,
 because the ratchet that declared it and counted it was deleted. Three counts are
 still *printed*, over three different denominators — the nine above, the wider
-by-name set over `bin/` in `README.md` (twelve), and the widest across `bin/`,
+by-name set over `bin/` in `README.md` (thirteen), and the widest across `bin/`,
 `lib/` and the plugin's hooks in `CONTRACT.md` (seventeen). `docs/VISION.md` V3a
 lists which doc publishes which. None of the three is checked, so each is only as
 good as the last person to count; each is published next to the command that
@@ -235,12 +235,18 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 ## Invariants — these are not preferences
 
 - **Never ack the merge gate** (`gates.merge`). Irreversibility stays human. Not a later step; never.
-- **Never auto-answer** a non-empty clarify **Asked bucket** or an **unresolved INCONCLUSIVE AC**. Those two hard stops survive even the plugin's own `autonomous` mode; they are what makes optional plan-approval defensible.
+- **Never auto-answer** a non-empty clarify **Asked bucket** or an **unresolved INCONCLUSIVE AC**. Neither is answerable at any coverage level, and neither reads `autonomy` — that is what makes optional plan-approval defensible.
+
+  **The two are not ranked alike, and the difference is deliberate.** `clarify_open` and `merge_gate_open` sit ABOVE `terminal` in `lib/classify.jq`, so `phase: "done"` plus an unanswered bucket still escalates. The INCONCLUSIVE-AC stop sits BELOW it: on a finished run the same state routes `terminal`/`none`, which logs no row at all. That was tried the other way and reverted on corpus evidence (`lib/classify.jq`, the comment above the `terminal` arm) — an unresolved AC blocks a run that is still running, and there is no gate left to answer on one that is not. So the guarantee is exact rather than unconditional: priest never *answers* an INCONCLUSIVE AC, and on a run the plugin has already written `done` it does not *stop* for one either. `tests/classify.test.sh` holds both halves.
 - **Never edit a run's source files or `STATE.json` from outside the run.** It breaks `gates.code_review.reviewed_diff_sha`, the single-commit rule, and Gate B's `verified_diff_sha` boundary. Fixes are applied by *resuming the run with a directive* — that is the only mechanism.
 
   **Enforced by `tests/lifecycle-skills.test.sh`, and it had to be.** `bin/priest-amend` used to `cp` an operator's file over a run's `STATE.json` behind a yes/no prompt, and `bin/priest-withhold` used to write `.withhold` into it — a field nothing in the plugin or priest ever read, so the write bought a claim rather than a pause. A confirmation prompt is not a mechanism for doing forbidden things; it only moves the blame. `priest-amend` now validates the amended file, names the fields it would change, and emits the directive for the run to apply to itself; `priest-withhold` records the hold and says plainly that priest cannot pause a run it does not control. The guard is a static sweep over `bin/` keyed to a literal `STATE.json` target as well as to the variable names, because a sweep keyed to one variable name is evadable by renaming it.
+
+  **The sweep is narrower than the invariant, and saying so is the point.** It knows two variable names — `$STATE_FILE` and `$state_file` — plus a literal `STATE.json` target, so it cannot see a write through a local named anything else, or one that goes through `priest_replace_file`. `bin/priest-report --out` was exactly that and overwrote a run's state until it was fixed; four commands already bind run state to a `STATE` local the sweep does not know. So the sweep is a floor, not the guarantee: anything it does not name is held by a behavioural test where the write happens, the way `tests/report.test.sh` now holds `--out`, or by nothing at all.
 - **Never flip `autonomy` to `autonomous`** to dodge a gate `priest` doesn't want to answer. Declining to answer is `park`.
-- **Never let a timeout stand in for an approval.** A timed-out escalation degrades to `park`. Silence is not consent.
+- **Never let a timeout stand in for an approval.** Silence is not consent.
+
+  **Held by prose, not by code, and the distinction is worth stating because the wording here used to hide it.** priest has no gate timeout: the only timeouts in `bin/` and `lib/` are network ones, and nothing writes an `outcome: "park"` on elapsed time. What exists is the Phase 0b prompt's own rule in `skills/priest/SKILL.md` — an unanswered prompt takes the conservative option and *applies nothing*: no drift proceeds, no update, no stage, no push, no send. That is a no-op rather than a park row, so a timeout leaves no ledger entry, and the two gates that could not be timed out anyway say so in their own text (`no timeout path`). `tests/one-prompt.test.sh` greps for that wording; nothing holds it at runtime, because there is no runtime path to hold.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
 - **`crusher-plugin` must never be made to depend on being *dispatched*.** The two ship together, so calling an installed `priest-*` command is fine; requiring a `/priest` run around it is not. A human typing `/crusher` with no dispatcher in the loop must get every phase. The corollaries are the ones that were already being enforced: a run's state belongs to the plugin and `priest` reads it through a **pointer**, never a copy under `.priest/` and never a write; and a field added to the plugin "for the dispatcher" is still a design smell if nothing in the direct-invocation path reads it — propose it on its own independent merits.
 - **Never commit another project's identity.** Measurements come from real clones, and

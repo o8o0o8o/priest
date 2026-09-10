@@ -326,16 +326,26 @@ echo "================ the release terminal guard is observed (F3) =============
 obs() { printf '%s' "$1" | jq -r -L "$ROOT/lib" \
   'include "observations"; [observations_ided[] | select(.id=="release-guard-skipped")] | length'; }
 
-eq "$(obs '{"phase":"done","settings":{"release_mode":"always"},"release":null}')" '1' \
+eq "$(obs '{"phase":"done","settings":{"source":"/p/settings.json","resolved":{"release_mode":"always"},"at":"2026-01-01T00:00:00Z"},"release":null}')" '1' \
    'fires on done + release_mode always + no release'
-eq "$(obs '{"phase":"done","settings":{"release_mode":"ask"},"release":null}')" '1' \
+eq "$(obs '{"phase":"done","settings":{"source":"/p/settings.json","resolved":{"release_mode":"ask"},"at":"2026-01-01T00:00:00Z"},"release":null}')" '1' \
    'fires on ask too, which is equally applicable'
-eq "$(obs '{"phase":"done","settings":{"release_mode":"always"},"release":{"status":"released"}}')" '0' \
+eq "$(obs '{"phase":"done","settings":{"source":"/p/settings.json","resolved":{"release_mode":"always"},"at":"2026-01-01T00:00:00Z"},"release":{"status":"released"}}')" '0' \
    'silent when a release WAS recorded'
-eq "$(obs '{"phase":"done","settings":{"release_mode":"skip"},"release":null}')" '0' \
+eq "$(obs '{"phase":"done","settings":{"source":"/p/settings.json","resolved":{"release_mode":"skip"},"at":"2026-01-01T00:00:00Z"},"release":null}')" '0' \
    'silent on the default mode, where the guard is a no-op'
-eq "$(obs '{"phase":"handover","settings":{"release_mode":"always"},"release":null}')" '0' \
+eq "$(obs '{"phase":"handover","settings":{"source":"/p/settings.json","resolved":{"release_mode":"always"},"at":"2026-01-01T00:00:00Z"},"release":null}')" '0' \
    'silent before the run is terminal — the guard is about writing done'
+
+# THE SHAPE IS THE ASSERTION, and it is why this clause spent its whole life unable to
+# fire. The run's Phase-1 snapshot is `{ source, resolved: {…}, at }` — the plugin's own
+# skeleton — so the mode lives at `.settings.resolved.release_mode`. The fixtures above
+# used to write `.settings.release_mode`, one level too shallow: the detector matched the
+# fixture, the fixture matched nothing any phase writes, and the suite was green over a
+# clause that had never observed a real run. Pinned in both directions, because only the
+# negative catches the regression coming back.
+eq "$(obs '{"phase":"done","settings":{"release_mode":"always"},"release":null}')" '0' \
+   'silent on the SHALLOW shape no phase writes — the defect this fixture used to hide'
 
 # UNMEASURED IS NOT COMPLIANT, and this is the clause's one subtle case. A run
 # with no Phase-1 settings snapshot cannot be judged against a mode nobody knows
@@ -344,7 +354,7 @@ eq "$(obs '{"phase":"done","release":null}')" '0' \
    'silent with no settings snapshot: unmeasured, never asserted compliant'
 
 # Clause ids must stay unique — a label collected against one must not land on two.
-printf '%s' '{"phase":"done","settings":{"release_mode":"always"},"release":null}' \
+printf '%s' '{"phase":"done","settings":{"source":"/p/settings.json","resolved":{"release_mode":"always"},"at":"2026-01-01T00:00:00Z"},"release":null}' \
   | jq -e -L "$ROOT/lib" 'include "observations"; [observations_ided[]|.id] | length == (unique|length)' >/dev/null 2>&1 \
   && ok 'and the new clause id does not collide with an existing one' \
   || bad 'clause ids are no longer unique'

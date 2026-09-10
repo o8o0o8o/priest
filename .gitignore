@@ -64,3 +64,26 @@ scratch_*
 docs/RUN-REVIEW.md
 docs/FILE-REVIEW.md
 docs/FLOW-REVIEW.md
+
+# harness-created paths under .claude/ that this repo's own workflow produces, and
+# that `bin/priest-release` (which refuses any dirty tree) would otherwise block a
+# release on. `.claude/sources-manifest.json` stays TRACKED — it is the routing
+# manifest, not scratch — so this ignores the two paths by name rather than the
+# directory.
+#
+# Both were invisible here for the same reason and it is the one this project calls
+# an invariant: they were masked by untracked, per-machine files — settings.local.json
+# by a personal `~/.config/git/ignore`, worktrees by `.git/info/exclude`, which the
+# plugin appends at Phase 1 of a run. Neither travels with a clone. A fresh clone on a
+# machine with an empty global config sees `?? .claude/settings.local.json` the moment
+# a permission is approved, and `?? .claude/worktrees/` the moment anyone follows
+# "a change means a worktree" for a docs edit, with no `/crusher` run in the loop to
+# write the exclude. `git -c core.excludesFile=/dev/null status --porcelain` is how to
+# see what a stranger sees.
+#
+# This does NOT contradict the plugin's "per-clone, never to the repo's `.gitignore`"
+# rule (ARCHITECTURE.md). That rule is about the repos crusher RUNS IN — it may not
+# edit a stranger's tracked file — and this is priest's own repo deciding for itself,
+# the same call `.priest/` above already represents.
+.claude/settings.local.json
+.claude/worktrees/

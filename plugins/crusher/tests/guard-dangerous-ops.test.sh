@@ -329,6 +329,30 @@ expect "VAR=x npx prisma deploy -> block" "$(g 'DATABASE_URL=x npx prisma migrat
 expect "VAR=x psql SELECT -> allow"      "$(g 'PGPASSWORD=x psql -c "SELECT 1"')"    "0"
 expect "VAR=x npm db:migrate:status -> allow" "$(g 'DATABASE_URL=x npm run db:migrate:status')" "0"
 
+# --- the detector survives a MULTI-LINE command -------------------------------
+# THE FAIL-OPEN THIS FILE MISSED FOR ITS WHOLE LIFE. Every detector used to be a
+# `printf '%s' "$lc" | grep -qE …` pipeline. `grep -q` exits at its first match and
+# closes the pipe, SIGPIPE kills the `printf` BUILTIN, and `set -o pipefail` promotes
+# 141 to the pipeline's status — which the surrounding `if` reads as "no match". It
+# needs a MULTI-LINE command to fire, because BSD grep reads one long line whole and
+# never SIGPIPEs, and every fixture above is a single line. So the guard blocked
+# `rm -rf /` and allowed `rm -rf /` followed by a generated script, a heredoc body, or
+# a long loop — exactly the compound shapes it exists to catch. Measured before the
+# fix: exit 0. The three-way split below is the whole argument in one place: the same
+# verb blocks short, blocks long-as-one-line, and must block long-as-many-lines.
+LONG_TAIL="$(i=1; while [ "$i" -le 5000 ]; do echo "echo line$i"; i=$((i+1)); done)"
+ONE_LINE_TAIL="$(printf 'x%.0s' $(seq 1 200000))"
+active
+expect "rm -rf / + 5000 further lines -> block"   "$(g "rm -rf /
+$LONG_TAIL")" "2"
+expect "terraform destroy + 5000 lines -> block"  "$(g "terraform destroy
+$LONG_TAIL")" "2"
+expect "rm -rf / + 200KB on ONE line -> block"    "$(g "rm -rf / ; echo $ONE_LINE_TAIL")" "2"
+# The control, without which the two above would pass on a guard that blocked
+# everything long: a benign command of the same size is still allowed.
+expect "benign command + 5000 lines -> allow"     "$(g "npm test
+$LONG_TAIL")" "0"
+
 echo "--------------------------------------------------------"
 echo "guard-dangerous-ops.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

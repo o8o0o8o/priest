@@ -722,6 +722,22 @@ assert "flakiness at handover retries" flakiness answer \
 assert "mid-loop flakiness is NOT detectable — fails closed" unclassified escalate \
   '{"phase":"review","approved":true,"expected_next_action":"user-approval",
     "quality":{"flaky":false},"iteration":{"fix":1,"review":1}}'
+# AND IT DOES NOT OUTLIVE HANDOVER, which is the half the arm's own comment claimed
+# and nothing enforced. `state.quality` is assembled at Phase 5 and then persists
+# through 6-9, so an unguarded `.quality.flaky == true` sitting this high in the
+# ladder shadowed every later stop. Both fixtures below are the SAME state as their
+# unflagged counterparts elsewhere in this file with `quality.flaky` added: before
+# the phase test they answered `flakiness`, which is priest deciding "retry once"
+# at a run standing on a failed release.
+assert "flaky does not shadow a failed release" release-failure park \
+  '{"phase":"release","approved":true,"expected_next_action":"user-approval",
+    "quality":{"flaky":true},
+    "settings":{"source":"/p/s.json","resolved":{"release_mode":"ask"}},
+    "release":{"status":"failed"}}'
+assert "flaky does not shadow the Phase-9 release ask" release-ask policy \
+  '{"phase":"release","approved":true,"expected_next_action":"user-approval",
+    "quality":{"flaky":true},
+    "settings":{"source":"/p/s.json","resolved":{"release_mode":"ask"}}}'
 assert "over budget asks for an ack" loop-budget-ack answer \
   '{"phase":"review","approved":true,"expected_next_action":"user-approval",
     "effort":{"tier":"standard"},"iteration":{"fix":2,"review":5},

@@ -178,7 +178,12 @@ $f"
       risk_threshold=6
       if [ -f "$ENFORCE_SCRIPT_DIR/settings.sh" ]; then
         rt="$(bash "$ENFORCE_SCRIPT_DIR/settings.sh" get risk_gate_threshold 2>/dev/null || echo "")"
-        printf '%s' "$rt" | LC_ALL=C grep -qE '^[0-9]+$' && risk_threshold="$rt"
+        # Herestrings here too, for the reason the land detector above gives at
+        # length. `$risk` below is a MODEL-WRITTEN field, so a multi-line value is
+        # not hypothetical, and there the pipeline form fails in the dangerous
+        # direction: the test reads "no match", the high-risk arm is skipped, and a
+        # run whose merge gate was never armed lands with no human stop.
+        LC_ALL=C grep -qE '^[0-9]+$' <<< "$rt" && risk_threshold="$rt"
       fi
       while IFS= read -r sf; do
         [ -n "$sf" ] || continue
@@ -205,7 +210,7 @@ $f"
         # behaves exactly as it did before.
         risk="$(jq -r '.effort.risk // ""' "$sf" 2>/dev/null || echo "")"
         if [ "$req" != "true" ] && [ "$ack" != "true" ] \
-           && printf '%s' "$risk" | LC_ALL=C grep -qE '^[0-9]+$' \
+           && LC_ALL=C grep -qE '^[0-9]+$' <<< "$risk" \
            && [ "$risk" -ge "$risk_threshold" ]; then
           printf 'Blocked by crusher-plugin: this run is high-risk, so the merge gate is mandatory — but it was never armed.\n  state: %s\n  effort.risk = %s  >=  risk_gate_threshold = %s\n  gates.merge.required = %s   (expected true)\nPhase 5 step 7b should have set gates.merge.required = true for this run and did not, so the land was about to proceed with no human stop. Do step 7b now: surface the red risk disclaimer + the assumptions ledger, get the user'"'"'s explicit go-ahead, then set gates.merge.required = true and gates.merge.acked = true before landing.\n' "$sf" "$risk" "$risk_threshold" "$req" >&2
           exit 2
@@ -218,6 +223,17 @@ $f"
 $cand
 EOF
     fi
+  else
+    # FAIL CLOSED, symmetrically with the commit path below. `lib/resolve-run-state.sh`
+    # is sourced permissively at the top of this file (`|| true`), so a partial install,
+    # an unreadable mode or a syntax error leaves `rrs_resolve_state` undefined. Without
+    # this arm the whole merge-gate block above was skipped in silence, control fell to
+    # the commit detector, and a pure `git push` / `gh pr merge` does not match
+    # `commit_re` — so it took the `exit 0` there. The result was the exact asymmetry
+    # this hook must not have: a broken install blocked every commit loudly and let the
+    # run's ONE mandatory human gate through without a word.
+    printf 'Blocked by crusher-plugin: hooks/lib/resolve-run-state.sh could not be loaded, so no run state can be resolved and the merge gate cannot be verified before this push/merge.\nThis hook fails closed. Reinstall the plugin and retry.\n' >&2
+    exit 2
   fi
   # NOTE: do NOT exit here. A land action that is not blocked must fall through to
   # the commit detector below — otherwise a compound command like

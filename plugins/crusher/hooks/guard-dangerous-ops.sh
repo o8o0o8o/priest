@@ -67,6 +67,19 @@ fi
 # absent — the leading-boundary anchor differs but the verbs are the same).
 lc="$(printf '%s' "$cmd" | tr '[:upper:]' '[:lower:]')"
 
+# Every detector below matches through this, and NOT through `printf … | grep -qE`.
+# The pipeline form fails OPEN on exactly the commands this guard exists to catch:
+# `grep -q` exits at its first match and closes the pipe, `printf` is a shell
+# BUILTIN so SIGPIPE kills the subshell running it, and `set -o pipefail` (line 23)
+# promotes 141 to the pipeline's status — which the surrounding `if` reads as "no
+# match". It needs a MULTI-LINE command to fire, because BSD grep reads a single
+# long line whole and never SIGPIPEs. Measured end to end against this hook:
+# `rm -rf /` alone exited 2 (blocked), the same verb followed by 5000 further
+# lines exited 0 (ALLOWED), and a 200 KB one-liner exited 2. A herestring is not
+# a pipeline, so the status is grep's alone. This is the same defect and the same
+# fix as the land/commit detectors in enforce-gates.sh; see the note there.
+lc_match() { grep -qE "$1" <<< "$lc"; }
+
 # Leading command-boundary for anchored patterns (rm). In raw mode (jq absent) the
 # verb is preceded by the JSON string's `"`, so include it — mirrors enforce-gates'
 # cmd_is_raw dual regex, and is what keeps a jq-less env from un-matching. In
@@ -105,7 +118,7 @@ danger=""
 # itself (bare `.`), or a parent-escaping path (`..` / `../…`). A relative subdir
 # like `./node_modules` or `dist` is BENIGN build cleanup and must NOT match.
 rmflags='(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|-r[[:space:]]+-f|-f[[:space:]]+-r|-r[[:space:]]+--force|--force[[:space:]]+-r|-f[[:space:]]+--recursive|--recursive[[:space:]]+-f|--recursive[[:space:]]+--force|--force[[:space:]]+--recursive)'
-if printf '%s' "$lc" | grep -qE "${rmbnd}[[:space:]]*${rmwrap}${rmenvp}rm[[:space:]]+${rmflags}([[:space:]]+--?[a-z-]+)*([[:space:]]+--)?[[:space:]]+[\"']?(/|~|\\\$\{?(home|pwd)|\*([[:space:]]|\$)|\.([[:space:]]|\$)|\.\.(/|[[:space:]]|\$))"; then
+if lc_match "${rmbnd}[[:space:]]*${rmwrap}${rmenvp}rm[[:space:]]+${rmflags}([[:space:]]+--?[a-z-]+)*([[:space:]]+--)?[[:space:]]+[\"']?(/|~|\\\$\{?(home|pwd)|\*([[:space:]]|\$)|\.([[:space:]]|\$)|\.\.(/|[[:space:]]|\$))"; then
   danger="rm -rf on a dangerous target"
 fi
 # Destructive git
@@ -113,16 +126,16 @@ fi
 # (`git -C <path> push …`, `git -c k=v push …`); a bare `-[^space]+`-only walk
 # stops at the value and skips the subcommand (the enforce-gates `opts` sub-pattern
 # handles this; the guard must too).
-if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE 'git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(reset[[:space:]]+--hard|clean[[:space:]]+-[a-z]*f|push[[:space:]]+.*(--delete|--force(-with-lease)?|-f([[:space:]]|$)|--mirror|[[:space:]]\+[^[:space:]]))'; then
+if [ -z "$danger" ] && lc_match 'git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(reset[[:space:]]+--hard|clean[[:space:]]+-[a-z]*f|push[[:space:]]+.*(--delete|--force(-with-lease)?|-f([[:space:]]|$)|--mirror|[[:space:]]\+[^[:space:]]))'; then
   # force-push / delete-push: dangerous ONLY when it targets a protected/default
   # branch (main/master). A force-push of the run's OWN worktree branch is fine.
   # `--mirror` and `--all …--force` clobber ALL branches (incl. main) without
   # naming it, so treat them as protected regardless of an explicit main/master.
-  if printf '%s' "$lc" | grep -qE 'push'; then
-    if printf '%s' "$lc" | grep -qE '(main|master)([[:space:]]|$|:)' \
-       || printf '%s' "$lc" | grep -qE 'push[[:space:]]+--force(-with-lease)?[[:space:]]*$' \
-       || printf '%s' "$lc" | grep -qE 'push[[:space:]]+.*--mirror' \
-       || printf '%s' "$lc" | grep -qE 'push[[:space:]]+.*--all([[:space:]]|$)' ; then
+  if lc_match 'push'; then
+    if lc_match '(main|master)([[:space:]]|$|:)' \
+       || lc_match 'push[[:space:]]+--force(-with-lease)?[[:space:]]*$' \
+       || lc_match 'push[[:space:]]+.*--mirror' \
+       || lc_match 'push[[:space:]]+.*--all([[:space:]]|$)' ; then
       danger="force/delete/mirror push to a protected branch"
     fi
   else
@@ -200,8 +213,8 @@ gpos="((^[[:space:]]*)|(${gpunct}[[:space:]]*${gkw}))${gwrap}"
 git_pfx="${gpos}git([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*"
 wt_checkout="${git_pfx}[[:space:]]+checkout"
 if [ -z "$danger" ] && { \
-     printf '%s' "$lc" | grep -qE "${wt_checkout}([[:space:]]+[^[:space:]]+)*[[:space:]]+--([[:space:]]|$)" \
-  || printf '%s' "$lc" | grep -qE "${wt_checkout}[[:space:]]+\.(/[^[:space:]]*)?([[:space:]]|$)"; }; then
+     lc_match "${wt_checkout}([[:space:]]+[^[:space:]]+)*[[:space:]]+--([[:space:]]|$)" \
+  || lc_match "${wt_checkout}[[:space:]]+\.(/[^[:space:]]*)?([[:space:]]|$)"; }; then
   danger="git checkout over a pathspec — overwrites working-tree files"
 fi
 # The OTHER working-tree overwrite, and the pathspec discriminator above is blind to
@@ -222,7 +235,7 @@ fi
 # runs `git switch -c` at branch setup and both drift hooks tell the user to `git
 # switch <branch>`.
 force_wt="(checkout|switch)([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[a-z]*f[a-z]*|--force|--discard-changes)([[:space:]]|$)"
-if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${git_pfx}[[:space:]]+${force_wt}"; then
+if [ -z "$danger" ] && lc_match "${git_pfx}[[:space:]]+${force_wt}"; then
   danger="git checkout/switch --force — discards every uncommitted working-tree change"
 fi
 # `git restore` defaults to --worktree, so it is dangerous UNLESS it is staged-only.
@@ -262,9 +275,9 @@ fi
 # bare substring, so a PATHSPEC that merely begins with those letters — `git restore
 # --staged -- --worktree-ish.txt` — is not mistaken for the flag. Same class of bug
 # as the bare `--` above, one field over: presence-anywhere is not presence-as-token.
-if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${git_pfx}[[:space:]]+restore([[:space:]]|$)"; then
-  if printf '%s' "$lc" | grep -qE 'restore([[:space:]]+(--?[a-z][^[:space:]]*|[^-[:space:]][^[:space:]]*))*[[:space:]]+--staged([[:space:]]|$)' \
-     && ! printf '%s' "$lc" | grep -qE 'restore.*(--worktree([[:space:]]|=|$)|[[:space:]]-w([[:space:]]|$))'; then
+if [ -z "$danger" ] && lc_match "${git_pfx}[[:space:]]+restore([[:space:]]|$)"; then
+  if lc_match 'restore([[:space:]]+(--?[a-z][^[:space:]]*|[^-[:space:]][^[:space:]]*))*[[:space:]]+--staged([[:space:]]|$)' \
+     && ! lc_match 'restore.*(--worktree([[:space:]]|=|$)|[[:space:]]-w([[:space:]]|$))'; then
     :   # staged-only: the index, not the working tree. Allowed.
   else
     danger="git restore over the working tree — discards uncommitted changes"
@@ -281,40 +294,40 @@ fi
 # allowed; `push -m <tag>` plus `apply <sha>` is the prescribed way to set work aside
 # on a shared stack, and blocking it would push callers toward the bare commands
 # this branch exists to stop.
-if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${git_pfx}[[:space:]]+stash([[:space:]]|$)" \
-   && ! printf '%s' "$lc" | grep -qE 'stash[[:space:]]+(push|apply|list|show|save)([[:space:]]|$)'; then
+if [ -z "$danger" ] && lc_match "${git_pfx}[[:space:]]+stash([[:space:]]|$)" \
+   && ! lc_match 'stash[[:space:]]+(push|apply|list|show|save)([[:space:]]|$)'; then
   danger="git stash pop/drop/clear or a bare stash — the stash stack is shared across worktrees and sessions"
 fi
 # SQL DDL / mass delete — require a DB CLIENT at command position AND a destructive
 # SQL verb, so `grep "DELETE FROM …"` / `rg "drop table"` (verb inside a search
 # arg, no DB client at command position) do NOT false-positive.
 sqlcli='(psql|mysql|mariadb|sqlite3?|mongosh|mongo|cockroach|clickhouse-client|duckdb|pgcli|mycli|usql|sqlcmd|psql|bq)'
-if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${cpos}${sqlcli}([[:space:]]|$)" \
-   && printf '%s' "$lc" | grep -qE '(drop[[:space:]]+(table|database|schema)[[:space:]]|truncate[[:space:]]+(table[[:space:]]+)?[a-z0-9_"]|delete[[:space:]]+from[[:space:]])'; then
+if [ -z "$danger" ] && lc_match "${cpos}${sqlcli}([[:space:]]|$)" \
+   && lc_match '(drop[[:space:]]+(table|database|schema)[[:space:]]|truncate[[:space:]]+(table[[:space:]]+)?[a-z0-9_"]|delete[[:space:]]+from[[:space:]])'; then
   danger="destructive SQL (DROP/TRUNCATE/DELETE FROM)"
 fi
 # Infra deletes / applies — CLI at command position (so `grep "terraform destroy"`
 # does not match); rm/delete matched as whole tokens after the CLI (so `aws
 # cloudformation …` / `aws s3 ls …farm…` do not false-positive); flags between the
 # CLI and the verb allowed (`kubectl -n prod delete …`).
-if [ -z "$danger" ] && printf '%s' "$lc" | grep -qE "${cpos}(kubectl([[:space:]]+[^[:space:]]+)*[[:space:]]+delete|terraform[[:space:]]+(destroy|apply)|aws([[:space:]]+[^[:space:]]+)*[[:space:]]+(rm|delete|delete-[a-z])|gcloud([[:space:]]+[^[:space:]]+)*[[:space:]]+delete|az([[:space:]]+[^[:space:]]+)*[[:space:]]+delete)"; then
+if [ -z "$danger" ] && lc_match "${cpos}(kubectl([[:space:]]+[^[:space:]]+)*[[:space:]]+delete|terraform[[:space:]]+(destroy|apply)|aws([[:space:]]+[^[:space:]]+)*[[:space:]]+(rm|delete|delete-[a-z])|gcloud([[:space:]]+[^[:space:]]+)*[[:space:]]+delete|az([[:space:]]+[^[:space:]]+)*[[:space:]]+delete)"; then
   danger="infrastructure delete/apply"
 fi
 # Migration apply — migration CLI at command position + a WRITE migrate verb;
 # read-only status/list (`npm run db:migrate:status`, `… migrate status`) is
 # excluded (the npm-run form requires the script name to END at `migrate`).
 if [ -z "$danger" ] && { \
-     printf '%s' "$lc" | grep -qE "${cpos}(prisma[[:space:]]+migrate[[:space:]]+(deploy|reset)|drizzle-kit[[:space:]]+push|alembic[[:space:]]+(upgrade|downgrade)|knex[[:space:]]+migrate:latest|sequelize[[:space:]]+db:migrate([[:space:]]|\$)|flyway[[:space:]]+migrate([[:space:]]|\$)|atlas[[:space:]]+migrate[[:space:]]+apply|goose[[:space:]]+up|dbmate[[:space:]]+up)" \
-  || printf '%s' "$lc" | grep -qE "${cpos}(bundle[[:space:]]+exec[[:space:]]+)?rails[[:space:]].*db:migrate([[:space:]]|\$)" \
-  || printf '%s' "$lc" | grep -qE "${cpos}php[[:space:]]+artisan[[:space:]]+migrate([[:space:]]|\$)" \
-  || printf '%s' "$lc" | grep -qE "${cpos}(npm|pnpm|yarn)[[:space:]]+run[[:space:]]+[^[:space:]]*migrate([[:space:]]|\$)" ; }; then
+     lc_match "${cpos}(prisma[[:space:]]+migrate[[:space:]]+(deploy|reset)|drizzle-kit[[:space:]]+push|alembic[[:space:]]+(upgrade|downgrade)|knex[[:space:]]+migrate:latest|sequelize[[:space:]]+db:migrate([[:space:]]|\$)|flyway[[:space:]]+migrate([[:space:]]|\$)|atlas[[:space:]]+migrate[[:space:]]+apply|goose[[:space:]]+up|dbmate[[:space:]]+up)" \
+  || lc_match "${cpos}(bundle[[:space:]]+exec[[:space:]]+)?rails[[:space:]].*db:migrate([[:space:]]|\$)" \
+  || lc_match "${cpos}php[[:space:]]+artisan[[:space:]]+migrate([[:space:]]|\$)" \
+  || lc_match "${cpos}(npm|pnpm|yarn)[[:space:]]+run[[:space:]]+[^[:space:]]*migrate([[:space:]]|\$)" ; }; then
   danger="database migration apply"
 fi
 # Deploy / publish — CLI at command position; the read-only `--dry-run` form is
 # excluded (`npm publish --dry-run`, `vercel deploy --dry-run`).
 if [ -z "$danger" ] \
-   && printf '%s' "$lc" | grep -qE "${cpos}((npm|pnpm|yarn)[[:space:]]+publish|vercel[[:space:]]+.*(--prod|deploy)|netlify[[:space:]]+deploy.*--prod|gh[[:space:]]+release[[:space:]]+create|docker[[:space:]]+push|fly[[:space:]]+deploy|railway[[:space:]]+up)" \
-   && ! printf '%s' "$lc" | grep -qE '\-\-dry-run'; then
+   && lc_match "${cpos}((npm|pnpm|yarn)[[:space:]]+publish|vercel[[:space:]]+.*(--prod|deploy)|netlify[[:space:]]+deploy.*--prod|gh[[:space:]]+release[[:space:]]+create|docker[[:space:]]+push|fly[[:space:]]+deploy|railway[[:space:]]+up)" \
+   && ! lc_match '\-\-dry-run'; then
   danger="deploy/publish (external side effect)"
 fi
 

@@ -71,12 +71,21 @@ if [ "$cmd_is_raw" -eq 1 ]; then
 else
   target_re="(^|[;&|\`]|\\\$\\()[[:space:]]*(${commit_mid}|${pr_mid})"
 fi
+# HERESTRINGS below, not `printf … | grep -qE` — the same defect and the same fix as
+# the land/commit detectors in enforce-gates.sh, whose comment carries the full
+# argument. `grep -q` exits at its first match and closes the pipe, SIGPIPE kills the
+# `printf` BUILTIN, and `set -o pipefail` (line 27) promotes 141 to the pipeline's
+# status, which both tests below read as "no match". It takes a MULTI-LINE command to
+# fire, which is the ordinary shape here — a commit message with a body, or
+# `git commit -F - <<EOF` with one. On the first test that means a harmless exit 0; on
+# the second it means a commit carrying a banned marker is ALLOWED, which is the whole
+# job of this hook.
 # Not a commit / PR-body writer -> nothing to enforce (this is the fix: unrelated
 # commands that merely mention the markers are no longer blocked).
-printf '%s' "$cmd" | LC_ALL=C grep -qE "$target_re" || exit 0
+LC_ALL=C grep -qE "$target_re" <<< "$cmd" || exit 0
 
 # --- The command writes a commit message / PR body: enforce the marker ban ----
-if printf '%s' "$cmd" | LC_ALL=C grep -qE 'Co-Authored-By:[[:space:]]*Claude|Generated with \[Claude Code\]|🤖 Generated'; then
+if LC_ALL=C grep -qE 'Co-Authored-By:[[:space:]]*Claude|Generated with \[Claude Code\]|🤖 Generated' <<< "$cmd"; then
   printf 'Blocked by crusher-plugin: commit messages and PR bodies must NOT contain "Co-Authored-By: Claude", "🤖 Generated with [Claude Code]", or any other AI-attribution marker. Rewrite the command without those lines and try again.\n' >&2
   exit 2
 fi
