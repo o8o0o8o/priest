@@ -439,6 +439,7 @@ These are hooks in the plugin, and a hook returning `deny` blocks the tool **eve
 - `guard-dangerous-ops.sh` — destructive-op interrupt.
 - `prevent-mid-protocol-stall.sh` — Stop hook; blocks turn-end on `auto-continue`.
 - `block-ai-attribution.sh` — no AI-attribution trailers in commits.
+- `validate-pr-diagram.sh` — no unrenderable Mermaid in a PR body. The body is not in the diff, so this is the only pass that reads it.
 
 `priest` must not disable, bypass, or work around any of them. If a hook blocks it, the hook is right.
 

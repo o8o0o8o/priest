@@ -324,6 +324,51 @@ by construction — the detail lines simply do not contain the pattern, so any c
 
 ---
 
+## Markdown host + Mermaid — the host decodes HTML entities *before* Mermaid parses
+
+A fenced ```` ```mermaid ```` block is not handed to Mermaid verbatim. A markdown
+host that renders diagrams decodes HTML character references in the fence first,
+and **Mermaid does not decode them itself** — so an entity written as an escape
+arrives at the parser as the character it stands for. Escaping a quote inside a
+node label with `&quot;` therefore produces a *bare* quote, which closes the
+label early.
+
+```console
+$ printf 'A["div className=&quot;&quot; contributes nothing"]\n' > lbl.txt
+$ python3 -c 'import html;print(html.unescape(open("lbl.txt").read()),end="")'
+A["div className="" contributes nothing"]
+$ python3 -c 'import html
+a=open("lbl.txt").read()
+print(a.count(chr(34)), "quotes authored ->", html.unescape(a).count(chr(34)), "after decode")'
+2 quotes authored -> 4 after decode
+```
+
+Two of those four are now syntax the author never wrote. The observed host error
+for that line was `Expecting 'SQE', 'DOUBLECIRCLEEND', 'PE', … got 'STR'` — the
+parser reached the second quote, ended the label there, and met a string where a
+shape terminator belongs.
+
+**Failure direction: loud, but only in the host's renderer — i.e. after the change
+has shipped.** Every local check passes, which is the trap. A harness that feeds
+Mermaid the text *as authored* PASSES, because Mermaid never performs the decode
+the host does; the harness disagrees with production on exactly the character
+under suspicion, and it disagrees while printing a green result.
+
+**Rule:** lint a fence against the **decoded** text, and keep code punctuation out
+of node labels altogether. Paraphrase ("empty className") rather than escape.
+Mermaid's own escape is `#quot;`, not `&quot;` — the `#` form survives the host's
+decode pass because it is not an HTML entity. And when checking a fence
+programmatically, reproduce the host's decode step first, or the check is a
+component test standing in for a pipeline it does not model.
+
+*Measured on: Python 3.11.9 (`html.unescape`, which implements the WHATWG named
+and numeric reference tables the hosts use). The parser-side half is the error
+text a host actually returned, quoted above, not a local measurement.*
+
+*Why it bit: a diagram in a PR body shipped unrenderable, and no check could see
+it — the body is not part of a diff, so a pipeline whose every gate reads
+`git diff <base>` never reads it at all.*
+
 ## Contributing an entry
 
 1. **Run the reproducer, in a scratch directory, before writing it down.** One of

@@ -82,6 +82,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 |---|---|
 | `enforce-gates.sh` | The commit gate. [Detailed below](#the-commit-gate-in-detail). Fails **closed**. |
 | `block-ai-attribution.sh` | Refuses commits and PR bodies containing `Co-Authored-By: Claude`, `🤖 Generated`, and similar. |
+| `validate-pr-diagram.sh` | Refuses a `gh pr create|edit|comment` (and the `gh issue` equivalents) whose body carries a Mermaid fence GitHub will not render. Lints the fence as the parser sees it — host entity-decode included — so an entity that decodes to a quote is caught rather than trusted. Also a CLI: `--check <file>`, which is what Phase 5 step 2 runs on the `.mmd` it writes. The PR body is not in the diff, so no gate in the run could see this; fails **open** on a body it cannot read. |
 | `guard-dangerous-ops.sh` | Fail-closed interrupt during an active run. Blocks commands outside the safe action envelope — destructive filesystem removals, force-push to a protected branch, destructive SQL, infrastructure delete/apply, migration-apply, deploy/publish — unless `unattended_external` is true, so the model must surface them instead of running them unattended. Raw-mode aware; benign build cleanup and own-branch force-push are allowed. |
 | `prevent-mid-protocol-stall.sh` | *(Stop event)* Blocks turn-ends mid-pipeline by reading `expected_next_action` from `STATE.json`. The antidote to sub-skill output looking completion-shaped. |
 
@@ -195,4 +196,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 34 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 35 other suites. Every measurement helper has a focused test under `tests/`.

@@ -8,6 +8,7 @@
         "hooks": [
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/stamp-run-clock.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/block-ai-attribution.sh" },
+          { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/validate-pr-diagram.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/enforce-gates.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/warn-checkout-drift.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/crusher-plugin/hooks/guard-dangerous-ops.sh" }
