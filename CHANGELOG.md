@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The PR-diagram validator failed open on the input it exists for.** The hook
+  added in `feat(hooks): refuse a PR body whose Mermaid fence will not render`
+  landed independently of 0.57.0's sweep and reintroduced the pattern that sweep
+  removed: its scope guard was `printf '%s' "$cmd" | grep -qE … || exit 0` under
+  `set -o pipefail`. `grep -q` exits at its first match and closes the pipe,
+  `printf` is a shell **builtin** so SIGPIPE kills the subshell running it, and
+  pipefail promotes 141 to the pipeline's status, which `||` reads as *no match*
+  and takes the `exit 0`. The fence-detection line below it had the same form.
+
+  This is the worst instance of the class so far, because the multi-line command
+  that triggers it is not an edge case here — it is the **subject**. A PR body
+  carrying a Mermaid fence is necessarily several lines long, so the hook was
+  disarmed by precisely the input it was written to inspect. Measured with the
+  file's own regex: the verb alone gives `rc=0`, the same verb with a 5000-line
+  `--body` gives `rc=141`.
+
+  It shipped invisibly because every assertion in `pr-diagram.test.sh` went
+  through `--check <file>`, which bypasses the stdin path and the scope guard
+  entirely — so the hook's own suite had never run the hook *as a hook*. Four new
+  cases now do, in three directions (broken fence short, broken fence with 5000
+  further lines, valid fence long, unrelated command long), and the second is
+  verified to go red against the pre-fix hook.
+
 ## [0.57.0] — 2026-09-10
 
 A whole-repo audit against a suite that was passing, which is the fact the release

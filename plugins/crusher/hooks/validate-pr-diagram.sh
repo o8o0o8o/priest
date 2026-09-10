@@ -135,13 +135,24 @@ if [ "$cmd_is_raw" -eq 1 ]; then
 else
   boundary="(^|[;&|\`]|\\\$\\()"
 fi
-printf '%s' "$cmd" | LC_ALL=C grep -qE "${boundary}[[:space:]]*${gh_mid}" || exit 0
+# HERESTRING, not `printf … | grep -qE`. This line decides whether the hook engages at
+# all, so a false negative here disables it in silence. `grep -q` exits at its first
+# match and closes the pipe, `printf` is a shell BUILTIN so SIGPIPE kills the subshell
+# running it, and `set -o pipefail` (line 43) promotes 141 to the pipeline's status —
+# which `||` then reads as "no match" and takes the `exit 0`. It needs a MULTI-LINE
+# command to fire, because BSD grep reads one long line whole; and a multi-line command
+# is not an edge case here, it is the SUBJECT: a PR body carrying a Mermaid fence is
+# necessarily several lines long. Measured with this file's own regex — the verb alone
+# gives rc=0, the same verb with a 5000-line `--body` gives rc=141. Same defect and same
+# fix as the detectors in enforce-gates.sh, guard-dangerous-ops.sh and
+# block-ai-attribution.sh; enforce-gates.sh carries the long-form argument.
+LC_ALL=C grep -qE "${boundary}[[:space:]]*${gh_mid}" <<< "$cmd" || exit 0
 
 findings=""
 
 # (1) The command text itself — covers `--body "…"` and a `"$(cat <<'EOF' …)"`
 # heredoc, both of which carry the fence inline.
-if printf '%s' "$cmd" | grep -qE '^[[:space:]]*```+[[:space:]]*[mM]ermaid[[:space:]]*$'; then
+if grep -qE '^[[:space:]]*```+[[:space:]]*[mM]ermaid[[:space:]]*$' <<< "$cmd"; then
   out="$(printf '%s\n' "$cmd" | lint "command" 0)"
   [ -n "$out" ] && findings="${findings}${out}"$'\n'
 fi
