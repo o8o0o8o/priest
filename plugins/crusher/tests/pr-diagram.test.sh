@@ -250,6 +250,44 @@ expect "install.sh: in the PreToolUse block" \
 # The step that writes the diagram must name the checker, or the CLI mode is a
 # command nobody runs.
 P5="$REPO/skills/crusher/references/phase-5-handover.md"
+# ---- the HOOK path, which every assertion above skips -----------------------
+# `chk` calls `--check <file>`, so nothing here had ever exercised the stdin path or
+# the scope guard that decides whether the hook engages at all. That guard was
+# `printf '%s' "$cmd" | grep -qE … || exit 0` under `set -o pipefail`: grep exits at
+# its first match and closes the pipe, SIGPIPE kills the `printf` BUILTIN, and
+# pipefail promotes 141 to the pipeline's status, which `||` reads as "no match".
+# It takes a MULTI-LINE command to fire — and here that is not an edge case, it is the
+# SUBJECT, since a PR body carrying a Mermaid fence is necessarily several lines long.
+# Measured with this file's own regex before the fix: the verb alone gave rc=0, the
+# same verb with a 5000-line body gave rc=141 and the hook did nothing.
+#
+# Asserted in three directions, because the first alone would pass on a hook that
+# blocked everything, and the second alone on one that blocked nothing.
+hookrun(){ printf '{"tool_input":{"command":%s},"cwd":"%s"}' "$(jq -Rn --arg c "$1" '$c')" "$T" \
+             | bash "$SH" >/dev/null 2>&1; echo $?; }
+BROKEN_BODY="$(cat "$T/broken.md")"
+FIXED_BODY="$(cat "$T/fixed.md")"
+LONG_TAIL="$(i=1; while [ "$i" -le 5000 ]; do echo "detail line $i"; i=$((i+1)); done)"
+
+if command -v jq >/dev/null 2>&1; then
+  expect "hook path: broken fence in --body -> refused" \
+    "$(hookrun "gh pr create --title t --body \"$BROKEN_BODY\"")" "2"
+  expect "hook path: SAME body + 5000 further lines -> still refused" \
+    "$(hookrun "gh pr create --title t --body \"$BROKEN_BODY
+
+$LONG_TAIL\"")" "2"
+  expect "hook path: valid fence + 5000 lines -> allowed" \
+    "$(hookrun "gh pr create --title t --body \"$FIXED_BODY
+
+$LONG_TAIL\"")" "0"
+  expect "hook path: unrelated long command -> allowed" \
+    "$(hookrun "npm test
+
+$LONG_TAIL")" "0"
+else
+  printf '  skip  hook-path cases need jq\n'
+fi
+
 expect "phase-5 render check names the validator" \
   "$([ "$(grep -c 'validate-pr-diagram.sh' "$P5")" -ge 1 ] && echo yes || echo no)" "yes"
 
