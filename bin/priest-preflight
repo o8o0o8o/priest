@@ -25,12 +25,49 @@
 # reach a person through `priest-pending` typed by hand, and through no other
 # door; docs/RULES.md carries what that costs and who accepted it.
 #
+# WHAT --resolve ADDS, and why it is the same command. Phase 0 asks two kinds of
+# question: "is anything wrong" — the checks above — and "what does this dispatch
+# start with", which the skill used to answer with a command per value: a shell
+# pipeline for the install root, `priest-config get verbosity`, and a twelve-row
+# `priest-config show`. Eight blocks reached the main thread before the first
+# stage, and the skill's answer was to hide them behind a subagent writing a
+# scratch file. That bought a spawn, a file and a TURN BOUNDARY, and runs kept
+# bridging the boundary with `until [ -f … ]` polls and waiting lines — the thing
+# forbidden in five separate places by then. One command printing one line has no
+# spawn, no file and no boundary, so there is nothing to hide and nothing to poll.
+#
+# NO DEFAULT IS DECLARED HERE. Every value is read by shelling out to
+# priest-config / priest-policy, because docs/SETTINGS.md makes the registry in
+# bin/priest-config the only place a default may live. Eight invocations inside
+# one command cost one block on the screen; eight call sites in a protocol cost
+# eight.
+#
+# TWO CLAUSES DIVERGE FROM SKILL.md's TABLE, IN OPPOSITE DIRECTIONS, and
+# calling both "supersets" would invert one of them:
+#   ask=drift   is a SUPERSET — it fires on any exit 3, including the pin-only
+#               drift that SKILL.md's "A pin-only drift is not a question for
+#               the user" carve-out drops. Deciding that here would mean a
+#               second copy of the field checker's semantics. Priest narrows it.
+#   ask=stages  is a SUBSET, and therefore a FLOOR — it fires only from the
+#               three stage KEYS, while the table's row also covers R65, priest
+#               proposing a smaller set from its reading of the ask. No command
+#               can read an ask, so priest ADDS this row and its silence is
+#               never a bar to doing so.
+# One may be narrowed and the other must be extendable; a single rule covering
+# both would be wrong for one of them.
+#
 # Usage:
 #   priest-preflight --repo <clone> [--loaded <plugin-root>] [--verbatim <file>]
+#                    [--resolve]
 #
 #   --repo      the clone the dispatch is for; defaults to $PWD
 #   --loaded    the plugin root Claude Code actually loaded, passed straight to
 #               priest-contract-drift; also $PRIEST_LOADED_PLUGIN_ROOT
+#   --resolve   also resolve what Phase 0 needs to carry — verbosity, the stage
+#               keys, the profile count, the install root, and which of the one
+#               prompt's rows are still open — and add them to the same line as
+#               `key=value` clauses. Without it the line is the three checks
+#               only, which is what a caller that just wants the checks gets.
 #   --verbatim  write every check's full output and exit code here, for the debug
 #               store. The one line stays on stdout either way — this is the file
 #               `priest-dispatch --debug-write --name preflight` takes, so the
@@ -45,7 +82,14 @@
 #           branches on 3 keeps working.
 #       1 = a check could not run at all. NOT the same as "the check found
 #           nothing", because a read that did not happen must never reach the
-#           human as a clean answer.
+#           human as a clean answer. A --resolve read that comes back empty for
+#           a key whose value is an enum takes this path too, and prints
+#           `unreadable` in its clause rather than a plausible default.
+#
+#       3 STILL WINS OVER 1 when both apply, unchanged from before --resolve
+#           existed: a caller branching on 3 keeps working, and the exit code
+#           for "the human is needed" cannot be shadowed by a bookkeeping read
+#           that failed. The unreadable clause is on the line either way.
 
 set -uo pipefail
 
@@ -59,11 +103,15 @@ priest_self() {
   cd -P "$(dirname "$src")" && pwd
 }
 HERE="$(priest_self)"
+# The install root. $HERE is <root>/bin with every symlink already followed by
+# priest_self, so this is the same value the skill used to compute in the main
+# thread with a four-deep substitution over `command -v priest-shadow`.
+PRIEST_ROOT="$(cd -P "$HERE/.." && pwd)"
 # shellcheck source=../lib/priest-lib.sh
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-REPO=""; LOADED="${PRIEST_LOADED_PLUGIN_ROOT:-}"; VERBATIM=""
+REPO=""; LOADED="${PRIEST_LOADED_PLUGIN_ROOT:-}"; VERBATIM=""; RESOLVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     # shift ONTO the value then require it, per bin/priest-dispatch: `shift 2`
@@ -72,6 +120,7 @@ while [ $# -gt 0 ]; do
     --repo)     shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"; REPO="$1" ;;
     --loaded)   shift; [ -n "${1:-}" ] || priest_die "--loaded needs a path"; LOADED="$1" ;;
     --verbatim) shift; [ -n "${1:-}" ] || priest_die "--verbatim needs a file"; VERBATIM="$1" ;;
+    --resolve)  RESOLVE=1 ;;
     -h|--help)  sed -n '2,/^#       human as a clean answer/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)          priest_die "unknown argument: $1" ;;
   esac
@@ -101,6 +150,127 @@ else
   run_check drift "$HERE/priest-contract-drift" --quiet
 fi
 
+# --- the resolution, when --resolve asked for it ------------------------------
+# Read through the commands that own each value, never re-derived here. The
+# arrays stay parallel: RES_KEYS[i] pairs with RES_VALS[i], and both feed the
+# line and the verbatim block, so the two can never disagree about what was
+# resolved.
+RES_KEYS=(); RES_VALS=(); RESOLVE_FAILED=0
+
+# An enum key that reads back empty is a read that did not happen. Saying
+# `unreadable` and taking exit 1 is this file's own rule — a default printed
+# here would be indistinguishable from the value actually in force.
+res_enum() { # <key> <reader> <arg...>
+  local key="$1"; shift
+  local v; v="$("$@" 2>/dev/null)"
+  if [ -z "$v" ]; then v="unreadable"; RESOLVE_FAILED=1; fi
+  RES_KEYS+=("$key"); RES_VALS+=("$v")
+}
+res_of() { # <key> — read a value back out of the parallel arrays
+  local i=0
+  while [ "$i" -lt "${#RES_KEYS[@]}" ]; do
+    if [ "${RES_KEYS[$i]}" = "$1" ]; then printf '%s' "${RES_VALS[$i]}"; return 0; fi
+    i=$((i+1))
+  done
+  printf 'unreadable'
+}
+
+if [ "$RESOLVE" = "1" ]; then
+  cfg() { "$HERE/priest-config" get "$1" --repo "$REPO"; }
+  pol() { "$HERE/priest-policy" get "$1" --repo "$REPO"; }
+
+  res_enum verbosity cfg verbosity
+  for k in lurker ripper gleaner; do res_enum "$k" cfg "$k"; done
+  for k in send apply_suggestions;  do res_enum "$k" cfg "$k"; done
+  for k in push docs_update release; do res_enum "$k" pol "$k"; done
+
+  # Presence, not value: the `send` row needs an endpoint to EXIST, and empty is
+  # a legitimate answer rather than a failed read — so this key does not go
+  # through res_enum, whose contract is that empty means unreadable.
+  endpoint_raw="$(cfg telemetry_endpoint 2>/dev/null || true)"
+  if [ -n "$endpoint_raw" ]; then endpoint_state="set"; else endpoint_state="unset"; fi
+  RES_KEYS+=("telemetry_endpoint"); RES_VALS+=("$endpoint_state")
+
+  # The profile count is READ out of the owning command's line, never counted
+  # off it. `--profiles --quiet` prints ONE summary line — `2 profile(s): a, b`
+  # — so a line count returns 1 for every non-empty case, which reads as "one
+  # profile" and can never open the profile row. That was this file's own bug,
+  # caught by tests/preflight-resolve.test.sh asserting the row fires at two.
+  #
+  # A third form is neither: if the output matches no form at all, the count is
+  # UNREADABLE rather than 0, because 0 silently disables the row while looking
+  # like a clean answer.
+  profiles_out="$("$HERE/priest-context" --profiles --quiet 2>/dev/null)"
+  case "$profiles_out" in
+    *"no profiles configured"*) profiles=0 ;;
+    *"profile(s)"*) profiles="$(printf '%s' "$profiles_out" | sed -n 's/^ *\([0-9][0-9]*\) profile(s).*/\1/p')" ;;
+    *) profiles="" ;;
+  esac
+  if [ -z "$profiles" ]; then profiles="unreadable"; RESOLVE_FAILED=1; fi
+  RES_KEYS+=("profiles"); RES_VALS+=("$profiles")
+
+  # The install root, which the skill used to resolve with a four-deep command
+  # substitution over `command -v priest-shadow` — as its FIRST main-thread
+  # block, ahead of the boundary that was meant to cover it. $HERE is already
+  # this file's real directory with every symlink followed, so the root is one
+  # level up and no lookup is needed.
+  RES_KEYS+=("root"); RES_VALS+=("$PRIEST_ROOT")
+
+  # --- which of the one prompt's rows are still open -------------------------
+  # SKILL.md Phase 0b's table, evaluated here so the answer is READ rather than
+  # derived by a model from a twelve-row block. Two clauses are supersets, and
+  # the header names both.
+  # A row is open when its key says `ask`, AND AN UNREADABLE KEY IS NOT THAT.
+  # `priest-policy get push` dies on a value outside its vocabulary, which a
+  # hand-edited settings file can carry, and `push=merge` is the one value the
+  # merge-gate invariant exists to make impossible. Two wrong answers were
+  # available and this file tried both: dropping the row (the first version)
+  # made the most dangerous possible setting a silent pass, and folding it into
+  # `ask=` makes it an ordinary prompt row — which SKILL.md's policy-surface
+  # table forbids in as many words: *"Escalate. Do not fall back to `ask`: an
+  # unreadable answer is not an unasked question, and the value that reached the
+  # file is exactly what a human needs to see."*
+  #
+  # So it is neither. It leaves `ask=` alone, is named in its own
+  # `unreadable=<key>` clause, and takes exit 1 — three signals a human sees
+  # rather than a question that would let them answer past it.
+  row_open() { [ "$(res_of "$1")" = "ask" ]; }
+
+  ask=()
+  [ "$(rc_of drift)"  = "3" ] && ask+=("drift")
+  [ "$(rc_of update)" = "3" ] && ask+=("update")
+  for k in lurker ripper gleaner; do
+    if row_open "$k"; then ask+=("stages"); break; fi
+  done
+  # The profile row needs lurker to be RUNNING and a choice to exist. One
+  # profile is not a choice, and asking anyway is the vacuous question the
+  # ripper order gate is already bounded away from. An unreadable count opens
+  # the row for the same reason an unreadable key does.
+  # An unreadable lurker key or profile count leaves this row alone for the
+  # same reason: unreadable travels in its own clause, never as a question.
+  case "$(res_of lurker)" in
+    on|ask)
+      case "$profiles" in
+        unreadable) ;;
+        *) [ "$profiles" -gt 1 ] && ask+=("profile") ;;
+      esac ;;
+  esac
+  for k in push docs_update release; do
+    row_open "$k" && ask+=("${k%%_*}")
+  done
+  # `send` needs an endpoint as well as the key: asking whether to send
+  # telemetry nowhere is a question with one answer.
+  if row_open send && [ "$endpoint_state" = "set" ]; then ask+=("send"); fi
+  row_open apply_suggestions && ask+=("suggestions")
+
+  # `${a[@]}` on an EMPTY array is an unbound variable under `set -u` in bash
+  # 3.2, which is what /bin/bash is on macOS — so the empty case is answered
+  # before the expansion, never inside it.
+  if [ "${#ask[@]}" -eq 0 ]; then ask_clause="none"
+  else ask_clause="$(IFS=,; printf '%s' "${ask[*]}")"; fi
+  RES_KEYS+=("ask"); RES_VALS+=("$ask_clause")
+fi
+
 # --- the verbatim reading, for the debug store -------------------------------
 # Written BEFORE anything is decided, so a preflight that goes on to die still
 # leaves the reading behind. A debug store that only gets written on the happy
@@ -119,6 +289,18 @@ if [ -n "$VERBATIM" ]; then
       fi
       printf '\n'
     done
+    # The resolution goes in the same file for the same reason the checks do:
+    # the one line is a reading, and the place an investigation looks for the
+    # rest of it is here. One key per line, in resolution order.
+    if [ "$RESOLVE" = "1" ]; then
+      printf '=== resolution (exit %s) ===\n' "$RESOLVE_FAILED"
+      i=0
+      while [ "$i" -lt "${#RES_KEYS[@]}" ]; do
+        printf '%s=%s\n' "${RES_KEYS[$i]}" "${RES_VALS[$i]}"
+        i=$((i+1))
+      done
+      printf '\n'
+    fi
   # A failed debug write is NON-FATAL and says so out loud — the `note` event in
   # the transcript contract exists for exactly this: a run that changed course
   # because its DEBUGGING broke would be a worse run to investigate than one with
@@ -147,6 +329,40 @@ case "$drift_rc" in
   *) parts+=("contract check could not run") ;;
 esac
 
+# The resolved clauses, appended after the checks in a fixed order so a caller
+# reads them by NAME and never by position. `key=value` rather than prose,
+# because these are the values priest carries — the two check clauses above are
+# a human's sentence and stay one.
+#
+# ONLY THE ANSWER GOES ON THE LINE, not the nine settings that produced it.
+# `send`, `apply_suggestions`, `push`, `docs_update`, `release` and
+# `telemetry_endpoint` exist here to decide `ask=`, and printing them beside it
+# would put the inputs and the conclusion in the same reading — a second copy
+# of a judgement the clause already carries, and the longest part of the line.
+# They are in --verbatim, which is where an investigation looks.
+if [ "$RESOLVE" = "1" ]; then
+  # The three stage keys are ONE clause rather than three: they are read
+  # together, answered together in the one prompt, and a reader asking "what is
+  # this run going to do" wants them side by side.
+  parts+=("verbosity=$(res_of verbosity)")
+  parts+=("stages=lurker:$(res_of lurker),ripper:$(res_of ripper),gleaner:$(res_of gleaner)")
+  parts+=("profiles=$(res_of profiles)")
+  parts+=("ask=$(res_of ask)")
+  parts+=("root=$(res_of root)")
+  # WHICH keys could not be read, named on the line. Exit 1 says that something
+  # was unreadable; without this clause it does not say WHAT, and the keys that
+  # are inputs to `ask=` rather than clauses of their own — push among them —
+  # left no trace on screen at all. A caller that has to open the verbatim file
+  # to find out which read failed will read the exit code as noise.
+  unread=""
+  i=0
+  while [ "$i" -lt "${#RES_KEYS[@]}" ]; do
+    if [ "${RES_VALS[$i]}" = "unreadable" ]; then unread="$unread,${RES_KEYS[$i]}"; fi
+    i=$((i+1))
+  done
+  [ -n "$unread" ] && parts+=("unreadable=${unread#,}")
+fi
+
 # One line, joined. Built with a loop rather than IFS games so a clause
 # containing a separator cannot silently split the line in two.
 line="preflight:"
@@ -166,4 +382,9 @@ printf '%s\n' "${line% ·}"
 # still asked here.
 if [ "$drift_rc" = "3" ]; then exit 3; fi
 [ "$drift_rc" = "0" ] || exit 1
+# A resolution read that came back empty is a read that did not happen, which is
+# what 1 means here. It is checked AFTER 3 on purpose: the code for "the human
+# is needed" must not be shadowed by a bookkeeping read that failed, and the
+# unreadable clause is on the line in either case.
+[ "$RESOLVE_FAILED" = "0" ] || exit 1
 exit 0

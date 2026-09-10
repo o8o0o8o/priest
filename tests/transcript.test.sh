@@ -37,6 +37,7 @@ set -uo pipefail
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 SKILL="$REPO/skills/priest/SKILL.md"
+PREFLIGHT="$REPO/bin/priest-preflight"
 CONFIG="$REPO/bin/priest-config"
 DOC="$REPO/docs/SETTINGS.md"
 
@@ -126,60 +127,60 @@ grep -qi 'does not let a reader tell a working stage from a hung one' "$TMP/cont
   && ok "the contract is honest that silence carries no liveness signal" \
   || bad "the limitation is unstated, which invites inventing a liveness line priest cannot observe"
 
-# --- the plumbing spawn ends the turn, at ITS OWN call site ----------------
-# Measured on one dispatch: the plumbing steps were read as a single turn and
-# the gap between the spawn and the file read was bridged by hand — two
-# backgrounded polls and three waiting lines, five renderings of what the
-# completion notification delivers free. Every one was already forbidden, in the
-# contract section and in the stage rule. Neither is where the reader was.
+# --- priest's own plumbing has no turn boundary to bridge -------------------
+# THIS BLOCK REPLACED EIGHT PROSE GREPS, and the replacement is the point. The
+# defect was a run bridging the gap between a plumbing subagent and the file it
+# wrote — `until [ -f … ]` polls and waiting lines — and it was forbidden in
+# five places before it happened, once in a sentence the run then wrote almost
+# verbatim. The sixth attempt was eight more greps asserting a seventh
+# paragraph. It would have been green during the flood, like the other 70.
 #
-# So this asserts the rule at BOTH spawn sites rather than once: a prohibition
-# that lives only in the stage rule is a prohibition the Phase 0 reader has to
-# have gone looking for.
-awk '/^## Priest.s own plumbing runs behind a boundary too/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' \
+# What is asserted now is that the MECHANISM is gone: no subagent, no scratch
+# file, and therefore no boundary a run can bridge. A rule needs a reader; a
+# missing gap does not.
+awk '/^## Priest.s own plumbing is one command/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' \
   "$SKILL" > "$TMP/plumbing.md"
 PL="$(wc -l < "$TMP/plumbing.md" | tr -d ' ')"
 if [ "$PL" -gt 20 ]; then
-  ok "self-check: the plumbing-boundary section extracted ($PL lines)"
+  ok "self-check: the one-command section extracted ($PL lines)"
 else
-  bad "self-check: the plumbing-boundary section did not extract — the assertions below are vacuous"
+  bad "self-check: the one-command section did not extract — the assertions below are vacuous"
   printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
 fi
 flat "$TMP/plumbing.md" > "$TMP/plumbing.flat"
 
-grep -qi 'spawn ends your turn' "$TMP/plumbing.flat" \
-  && ok "the plumbing steps state that the spawn ends the turn" \
-  || bad "the plumbing steps read as one turn again — the gap invites a hand-rolled wait"
+grep -qi 'one command and one line' "$TMP/plumbing.flat" \
+  && ok "priest's own plumbing is one command and one line" \
+  || bad "the one-command contract is gone — the phase can grow blocks again"
 
-grep -qi 'completion notification' "$TMP/plumbing.flat" \
-  && ok "the plumbing section names what signals the file is written" \
-  || bad "nothing names the return signal, so polling is the only mechanism left"
-
-# The forbidden forms, by the token a run actually typed. A generic "do not
-# wait" sentence passed the contract check and still lost to `until [ -f`.
-#
-# Scoped to the SECTION, not to the steps, and the label says so: two of these
-# tokens appear in the narrative paragraph as well, so a green here means the
-# section names the form somewhere — not that step 3 still lists it.
-for form in 'until \[ -f' 'test -f' 'sleep'; do
-  if grep -q "$form" "$TMP/plumbing.md"; then
-    ok "the plumbing section forbids the waiting-command form: $form"
+# The parts that produced the defect must be absent, not merely deprecated.
+for part in 'scratch path' 'phase0-plumbing' 'Read` the file'; do
+  if grep -qF "$part" "$TMP/plumbing.md"; then
+    bad "the subagent hand-off is back in the section: $part"
   else
-    bad "the waiting-command form '$form' is unnamed here — it was invented once already"
+    ok "the subagent hand-off part stays gone: $part"
   fi
 done
 
-# The other call site must keep its half. If the stage rule loses it, this
-# section's cross-reference points at nothing.
+# The stage rule keeps its own no-poll clause. Stages are still subagents — that
+# boundary is load-bearing (a gate put to a subagent gets answered, not
+# surfaced), so the rule that governs it must survive the plumbing one going.
 grep -qi 'nothing to sleep on' "$TMP/stages.flat" \
   && ok "the stage rule still carries the no-poll rule for its own spawn" \
-  || bad "the stage rule's no-poll clause is gone — the plumbing section now cites a rule that left"
+  || bad "the stage rule's no-poll clause is gone, and stages are still spawned"
 
-# Phase 0's first command is the one that escapes a boundary declared after it.
+# Phase 0's install-root resolution used to be its first main-thread block,
+# ahead of the boundary meant to cover it. It is now a clause of the one line.
 awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL" | tr '\n' ' ' | tr -s ' ' \
-  | grep -qi 'resolves inside the plumbing subagent' \
-  && ok "the install-root resolution is handed to the subagent, not run in front of the human" \
-  || bad "Phase 0 opens with a bare command again — the first block lands before the boundary exists"
+  > "$TMP/phase0.flat"
+grep -qi 'root=' "$TMP/phase0.flat" \
+  && ok "the install root arrives as a clause of the one line" \
+  || bad "Phase 0 no longer reads the root off the line — it would compute it again"
+if grep -qF 'command -v priest-shadow)")/..' "$TMP/phase0.flat"; then
+  bad "the four-deep root substitution is back in Phase 0"
+else
+  ok "the four-deep root substitution stays gone"
+fi
 
 # --- the split gate does not manufacture an ordering choice ---------------
 # Ripper runs on every dispatched task, so a pass-through is the common case. One
@@ -217,17 +218,22 @@ grep -qi 'printed by a command, never typed by you' "$TMP/contract.flat" \
   && ok "the read-not-narrated rule (R7/R8) is stated for the transcript" \
   || bad "the read-not-narrated rule is gone — a narrated number looks like a read one"
 
-# --- Phase 0 actually reads the key ----------------------------------------
-# A key SKILL.md never reads is the defect the gleaner section calls out: `set`
-# succeeds, changes nothing, and reports success.
-grep -q 'priest-config get verbosity' "$SKILL" \
-  && ok "SKILL.md reads the verbosity key" \
-  || bad "nothing in SKILL.md reads verbosity — the key would be unsettable in effect"
+# --- the key is still READ, by whatever now owns the reading ----------------
+# A key nothing reads is the defect the gleaner section calls out: `set`
+# succeeds, changes nothing, and reports success. SKILL.md used to read it
+# itself with `priest-config get verbosity`; the reading moved into
+# priest-preflight --resolve when Phase 0 became one command, so the assertion
+# follows the reader rather than the old call site. BOTH halves are checked,
+# because either alone permits a broken chain: a command that reads a key
+# nobody consumes, or a protocol consuming a clause nothing produces.
+grep -q 'res_enum verbosity' "$PREFLIGHT" \
+  && ok "priest-preflight resolves the verbosity key" \
+  || bad "nothing resolves verbosity — the key would be unsettable in effect"
 
 awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL" \
-  | grep -q 'priest-config get verbosity' \
-  && ok "the key is read in Phase 0, before anything is printed" \
-  || bad "verbosity is not read in Phase 0 — it would be consulted after output began"
+  | grep -q 'verbosity=' \
+  && ok "Phase 0 reads the value off the one line, before anything is printed" \
+  || bad "Phase 0 does not read verbosity — it would be consulted after output began"
 
 # --- the registry side ------------------------------------------------------
 [ "$("$CONFIG" get verbosity)" = "quiet" ] \

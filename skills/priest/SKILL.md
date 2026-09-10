@@ -299,131 +299,106 @@ gate: output that lands between the gates is output the human scrolls past on th
 way to the one that matters. A quiet run is not a tidier run, it is a run whose
 gates are findable.
 
-## Priest's own plumbing runs behind a boundary too
+## Priest's own plumbing is one command
 
-**No `bash` block belongs in the main thread.** Everything in Phases 0, 0a and
-0c's setup is priest asking itself questions — am I current, what is configured,
-what is this dispatch's id, where does the bundle go. None of it is addressed to
-the person waiting, and on a measured dispatch it was **eight command blocks
-before the first stage** even with every quiet flag in place and the closed
-command set obeyed. Flags govern what a command *prints*; they cannot stop the
-block itself from rendering.
+**Phase 0 is one command and one line.** Everything the phase resolves — am I
+current, is the contract in sync, what is configured, where is the install root,
+which of the one prompt's rows are still open — is `priest-preflight --resolve`,
+whose reading is a single line. There is nothing to hide, because there is only
+one block.
 
-So run them **behind a subagent**, exactly as a stage runs, and read the result
-back from a file:
+**This replaced a subagent, and the replacement is the point.** The phase used to
+be eight command blocks — a substitution over `command -v priest-shadow`, a
+`priest-config get verbosity`, the pre-flight, a twelve-row `priest-config show`,
+and the rest — and the fix for that was to run them behind a **subagent** writing
+a scratch file, which priest then read back. It worked on paper and cost three
+parts that a protocol cannot afford: a spawn, a file, and a **turn boundary**,
+because the `Agent` tool has no foreground form.
 
-1. Choose a scratch path — `<tmp>/phase0-plumbing-<timestamp>.txt`. **Not** the
-   debug store: `debug` is `off` by default, so a channel that depends on it
-   writes nothing on the common path.
-2. Spawn one **general-purpose** subagent for the whole phase, whose prompt names
-   the commands this file names and that scratch path. **The install-root
-   resolution goes in that prompt too.** It is the phase's *first* command, so
-   running it yourself to prepare the spawn puts back the very first block the
-   spawn exists to keep out. The subagent reports the resolved root as a block
-   like any other; a block reporting no root is the install blocker Phase 0
-   names, and a block that is absent altogether is the could-not-run case
-   *A missing block* states below.
-3. **The spawn ends your turn.** `Agent` has no foreground form — *It spawns
-   detached* below says so for a stage, and it is the same mechanism here — so
-   the completion notification is what tells you the file has been written.
-   Between the spawn and that notification you write nothing and you run
-   nothing: no `until [ -f … ]`, no `grep -q` loop over the file, no `test -f`,
-   no `sleep`, no `true`. Each of those is the *waiting command* the contract
-   above forbids, and each costs strictly more than it saves.
-4. **`Read` the file**, in the turn the notification arrives. `Read` is not
-   `bash` — it renders one compact line rather than a command block, which is
-   the whole reason this indirection pays.
+That boundary is what actually reached the user. Runs bridged it by hand —
+`until [ -f … ]` in the background, a second poll grepping the file for a block
+name, and waiting lines between them — which was **forbidden in five places by
+then**, including one that quoted the sentence a run then wrote almost verbatim.
+Five attempts to forbid it were five attempts at the wrong half: the gap was in
+the mechanism, and a mechanism with no gap needs no rule.
 
-**The turn boundary is stated here because stating it once, for stages, was not
-enough.** The stage rule carries the same mechanism and the same prohibition —
-*there is nothing to sleep on, because the completion notification is what tells
-you the stage returned* — but it carries them in *Every stage runs in a
-subagent* below, about a different spawn. A dispatch read the steps above as one
-turn, which is how they were written, and bridged them itself: a backgrounded
-`until [ -f … ]; do …` poll, then a second one grepping the file for a block
-name, with *"I'll wait for the pre-flight to finish before writing anything"*,
-*"Waiting on the pre-flight."* and *"Still waiting on the pre-flight blocks."*
-between them. Five renderings of a fact the notification delivers for nothing,
-and every one of them already forbidden in as many words one section up. A rule
-that holds only for the reader who is at the right paragraph holds at one of its
-two call sites.
+**So the rule is not "never run a command", and never was.** It is about volume
+with no audience: eight consecutive blocks nobody reads, before anything has
+happened. One command whose one line the human is already looking at is not
+that — and neither is one command beside a gate. Phase 2 keeps its commands
+inline for exactly this reason: each yield point records one decision
+(`priest-dispatch --record`, `priest-decide`) interleaved with a gate a human is
+answering, and putting priest's own decision record behind a boundary at the
+moment the record is being made would be the worst place to hide anything. The
+same holds for `priest-sound blocked`, which prints nothing anyway.
 
-**The subagent copies output; it never reports it.** The file is a sequence of
-blocks, one per command, in the form the `--verbatim` flag already writes:
+**What you still never do is run a command this file does not name.** That rule
+outlived the boundary and is the one that filled the screen: a command the
+protocol never mentions has no flag to pass, so no amount of `--quiet` reaches
+it. In particular, never diagnose your own installation — not `ls` over the
+install directory, not `sed` over its `CHANGELOG.md`, not `grep` over this
+skill's own source, not a second bare invocation of a check the pre-flight
+already ran. Measured on one dispatch: ~170 lines before the first stage, ~150
+of them priest looking up its own version and rules. None of it was addressed to
+anyone.
 
-```
-=== priest-preflight (exit 0)
-preflight: priest current · contract in sync
-=== priest-config show (exit 0)
-priest settings
-  …
-```
+The question that motivates it — *am I current, is the contract in sync* — is
+`priest-preflight`'s, and it answers in one line. If the answer is genuinely
+needed and the pre-flight did not give it, say so in a `note` and carry on
+rather than going reading your own files in front of the user.
 
-Nothing summarised, nothing interpreted, no verdict of the agent's own. This is
-the trust model *Why this is safe for a stage* states, applied here for the same
-reason: you validate **the file**, never the agent's account of it. The failure it
-guards against is not hypothetical and not the agent's fault — a run piped a drift
-check into `tail`, read `tail`'s exit as `0`, and reported *"pre-flight is clean"*.
-An agent asked for a conclusion produces that same sentence honestly.
-
-**A missing block is a check that could not run, never a clean one.** Branch on
-the exit codes *in the file*. If a block is absent, or present without its
-`(exit N)`, treat it as exit **1** — a check that could not run, which Phase 0
-already distinguishes from a check that found nothing. Silence is not a pass, for
-the same reason a timeout is not consent.
-
-**No event marks the spawn, and the vocabulary gains nothing.** The subagent's own
-collapsed block is the harness's line, not yours; the `dispatch` event that
-follows is the first thing you write and it already carries what the phase
-resolved. A `summoning` line is for a **stage**, which produces a validated
-artifact the pipeline consumes — this produces priest's own bookkeeping, and
-announcing it would be the plumbing narration this section exists to remove.
-
-**And no prose marks it either.** Two observed forms, one on each side of the
-spawn: *"I'll start with the pre-flight, run behind a subagent so its plumbing
-stays out of your transcript"* before it, and *"Opening the dispatch."* after.
-The first explains the boundary to a reader the boundary exists to spare; the
-second is worse than noise, because an unprefixed line that is not floor content
-reads as the *run* speaking, and the prefix is the only thing that tells those
-two apart.
-
-### Where this stops, and why the rule is not "never run a command"
-
-**Phase 2 keeps its commands inline, and that is not an exemption to tidy up
-later.** Each yield point records one decision — `priest-dispatch --record`,
-`priest-decide` — interleaved with a gate a human is answering. Wrapping one
-short command in a subagent spawn costs an agent block *and* a file read to save
-one bash block, so the count goes **up**; and it would put priest's own decision
-record behind a boundary at the one moment the record is the thing being made.
-The same holds for `priest-sound blocked`, which is fire-and-forget and prints
-nothing anyway.
-
-The rule is about **volume with no audience**: eight consecutive blocks nobody
-reads, before anything has happened. One command beside a gate the human is
-already looking at is not that.
+**And nothing gets batched behind an `echo` separator.** One `bash` block running
+three commands with `echo '--- routing'` between them is three readings on the
+screen and a separator you typed to make them legible — which is the tell that
+they should not all have been there. One command per question.
 
 ## Phase 0 — Pre-flight checks
 
-**Every relative path in this document — `lib/`, `bin/`, `docs/` — is
-relative to the priest *install root*, never to this skill's own directory.** The
-skill directory holds `SKILL.md` and nothing else; it is a symlink into
-`<root>/skills/priest`, which is why looking beside this file finds no `lib/`
-and no `bin/`. Resolve the root once, first:
+**One command, before anything else, and it is the only one this phase runs:**
 
 ```bash
-PRIEST_HOME="${PRIEST_HOME:-$(cd "$(dirname "$(readlink -f "$(command -v priest-shadow)")")/.." && pwd)}"
+priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile> --resolve
 ```
 
-`priest-shadow` is a symlink from `~/.local/bin` into `<root>/bin`, so following it
-and stepping up one level *is* the root. If `command -v priest-shadow` finds
-nothing, priest's commands are genuinely not on `PATH` — that, and only that, is an
-install blocker.
+It prints **one line**, and that line is the whole phase:
 
-**It resolves inside the plumbing subagent, not in front of the human.** This is
-the first command of the phase, so run bare it is the first `bash` block a
-dispatch renders — and a dispatch did exactly that, with `command -v
-priest-shadow` printing `FOUND` one line above the spawn. Hand it over with the
-rest and read the root back from the file.
+```
+preflight: priest current · contract in sync · verbosity=quiet · stages=lurker:on,ripper:on,gleaner:on · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
+```
+
+Read the clauses by **name**, never by position. Four of them are what you carry
+for the rest of the run:
+
+| Clause | What it settles |
+|---|---|
+| `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a `priest-config get` of its own |
+| `stages=` | which of `lurker`, `ripper`, `gleaner` are `on`, `off` or `ask` — Phase 0c's input |
+| `ask=` | which of Phase 0b's rows are still open, or `none`. **`none` means there is no prompt** |
+| `profiles=` | how many `lurker` source profiles exist — the input to Phase 0b's profile row |
+| `root=` | the priest install root, which every relative path in this document is relative to |
+| `unreadable=` | **present only when a read failed**, naming the keys. Not a prompt row — see below |
+
+**`unreadable=<keys>` is an escalation, never a question.** It appears when a key
+could not be read at all, which a hand-edited settings file produces: a policy key
+resolving to a value outside its vocabulary makes its reader exit non-zero, and
+`push=merge` is the one value non-negotiable #1 exists to make impossible. The
+clause names those keys, `ask=` deliberately does **not** carry them, and the exit
+is **1**. Escalate with the clause verbatim; do not fall back to asking the row,
+because an unreadable answer is not an unasked question and the value in the file
+is what the human needs to see. That is the same rule §2c applies to a `policy`
+surface mid-run, arriving one phase earlier.
+
+**`root=` is why this document's paths resolve, and why you no longer compute
+it.** Every relative path here — `lib/`, `bin/`, `docs/` — is relative to the
+install *root*, never to this skill's own directory: the skill directory holds
+`SKILL.md` and nothing else and is a symlink into `<root>/skills/priest`, which
+is why looking beside this file finds no `lib/` and no `bin/`. The command
+resolves it from its own real path with every symlink followed. It used to be a
+four-deep substitution over `command -v priest-shadow` that a run put on the
+screen as its first block. If `priest-preflight` itself is not on `PATH`,
+priest's commands are genuinely not installed — that, and only that, is an
+install blocker, and it is the one condition that surfaces as a failure to run
+this command at all rather than as a clause.
 
 **There is no adapter to resolve, and there used to be a paragraph here explaining
 why this phase did not resolve one.** The `adapters/<name>/` layer was collapsed
@@ -432,33 +407,19 @@ into `lib/`, so the plugin-shaped jq modules sit at a fixed path and
 `priest` needs from the workflow are `docs/CONTRACT.md` §6; reading them is not a
 precondition for starting a run.
 
-**Read the transcript setting before anything else you print**, because it
-governs every line you emit from here to the end of the run:
-
-```bash
-priest-config get verbosity               # quiet (default) | normal | verbose
-```
-
-It is not a check and it gates nothing — it never fails and has no exit-3 path.
-Carry the value; the contract it selects is *The transcript contract* above.
-
-Then the pre-flight, once, before starting — **one command**:
-
-```bash
-priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile>
-```
-
-It runs all three checks — is a newer priest release out, what the user
-standing-answered about it, is the workflow's contract still accurate — and prints
-**one line**:
+It also runs all three checks — is a newer priest release out, what the user
+standing-answered about it, is the workflow's contract still accurate — whose
+result is the first part of the same line:
 
 ```
 preflight: priest current · contract in sync
 ```
 
 Exit **0** means nothing here needs the human. Exit **3** means something does —
-a drifted contract, and only that. Exit **1** means a check could not run, which
-is *not* the same as a check that found nothing.
+a drifted contract, and only that. Exit **1** means a check could not run, or a
+`--resolve` clause came back `unreadable`, which is *not* the same as a check
+that found nothing. **3 wins over 1** when both apply, so the code for "a human
+is needed" is never shadowed by a bookkeeping read that failed.
 
 **It used to run a fourth**, `priest-pending`, and **R66** dropped it — see *Blocked
 runs are not this run's subject* below.
@@ -852,27 +813,38 @@ can see yet.
 
 ### What goes in it
 
-Include an item **only** if it is unresolved. Resolve the whole table with
-**one** command, before you ask anything:
+Include an item **only** if it is unresolved — and **you have already read which
+ones those are.** Phase 0's `ask=` clause is this table, evaluated:
 
-```bash
-priest-config show --repo <clone>
+```
+· ask=none                          → there is no prompt
+· ask=stages,push,send              → exactly three rows, in this order
 ```
 
-It prints every setting with its resolved value and where that value came from,
-and it reads the gate keys back from `priest-policy` rather than keeping a second
-copy — so `push`, `docs_update` and `release` arrive in the same reading. One
-command answers all twelve rows.
+**Run no command here.** Not `priest-config show`, not a `get` per key, not a
+second reading of anything: the clause is the answer, and re-deriving it from a
+twelve-row block is how a phase whose output is one line became eight. The
+`show` form is what a *human* types to see their settings — the `settings`
+skill drives it — and this phase is not that.
 
-**Do not read the keys one at a time.** Nine `priest-config get` / `priest-policy
-get` calls is nine command blocks against a table that one reading resolves, and
-batching them behind `echo` separators is what *nothing gets batched* above
-forbids. The per-key `get` form is for scripting one value, not for answering
-this phase.
+**Two rows are wider in the clause than in this table, and you narrow them.**
+This is the one place priest's reading is still required, so it is stated where
+the rows are:
 
-**And never pipe `show` into `grep`.** Its output is indented, so
-`show | grep '^send'` matches nothing and the pipeline exits `1` — a run did
-exactly this and read a working command as a broken one. Read the block.
+- **`ask=drift`** fires on any exit 3, including a **pin-only** drift — the
+  plugin released and the pin has not moved, every field-level check reading
+  `ok`. That is not evidence anything the classifier reads has changed, so
+  report it and carry on. Reserve the row for a field check that actually
+  drifted. Deciding this inside `priest-preflight` would mean a second copy of
+  the field checker's semantics.
+- **`ask=stages`** fires only from the three stage **keys**. **R65**'s other
+  half is priest reading the ask and proposing a smaller set, which no command
+  can do — so a stage question may be open when the clause says nothing, and
+  that addition is yours. The clause is a floor, never a ceiling: you may drop
+  a row it names, and you may never treat its silence as a bar to R65.
+
+Everything else in the clause is settled by a setting, and the table's third
+column is how a user makes it stop being asked.
 
 | Ask | Include when | Settled by |
 |---|---|---|
