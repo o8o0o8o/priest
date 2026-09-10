@@ -6,6 +6,92 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.58.1] — 2026-09-10
+
+Two guards that fired on the wrong input, and both were found by running them
+rather than by reading them. One blocked work it had no business blocking; the
+other went quiet on precisely the input it was added for, one release earlier.
+
+### Fixed
+
+- **`block-ai-attribution.sh` blocked commands whose only offence was
+  markdown.** Its scope guard anchors `git`/`gh` to a command boundary, and that
+  alternation admits a backtick (legacy `` `cmd` `` substitution) and a `|` (a
+  pipeline). In markdown both are ordinary punctuation: a doc row mentioning
+  `gh pr create` puts the verb behind a backtick, a table row starting `|` puts
+  it behind a pipe. Either one, in a command that also mentioned an attribution
+  marker anywhere, was refused. Plain prose was already exempt — an earlier
+  scope fix covered that case, and its own comment records the false positives
+  it set out to stop (`git log --grep`, a `grep` for the marker). These two were
+  not among them.
+
+  It fired three times in one session, every time on a command editing **this
+  hook's own documentation or test**, which is the shape it will keep taking:
+  this repo is mostly markdown, and markdown about git is full of both
+  characters.
+
+  The hook's two questions now read two different texts. *Is this a commit /
+  PR-body writer?* reads the **shell-visible** command — heredoc bodies and
+  quoted spans blanked out, so a surviving verb is one the shell will actually
+  run. *Does the text carry a marker?* still reads the **full** command,
+  unchanged, because a heredoc body is exactly where a commit message lives and
+  narrowing that half would blow the hook's main case open.
+
+  Narrowing only the guard can cause fewer commands to be scanned, never more,
+  so it cannot introduce a new false block; the cost would be a missed one, so
+  every form that must stay blocked is now asserted individually — heredoc-fed
+  message, inline `-m`, `-F file`, wrappers, env prefix, path-qualified git,
+  `&&` separator, `--amend`, and the raw/no-jq fallback, which keeps the
+  un-narrowed guard because there the payload is one JSON line of double-quoted
+  values. Three defects in the reducer itself were caught the same way: a
+  `<<'EOF'` inside a quoted string was opening a heredoc region and blanking the
+  lines after it (a way to *hide* a real commit); it ran on every Bash call
+  until a cheap raw pre-check was put in front of it; and an unquoted `<<EOF`
+  needed splitting rather than exempting, since a plain row in one is literal
+  but a backtick or `$(` there is a verb the shell genuinely invokes.
+
+  Still not caught, and not caught before either: a verb wrapped in `sh -c`.
+  That needs shell parsing, not a boundary regex, and the hook now says so.
+
+- **`validate-pr-diagram.sh` failed open on a long `--check` input** — the path
+  Phase 5 step 2 is instructed to run. 0.58.0 swept this class out of the hook's
+  scope guard and left one instance behind: the line deciding markdown-vs-bare
+  was `printf '%s\n' "$text" | grep -qE '```mermaid'` under `set -o pipefail`.
+  `grep -q` exits at its first match and closes the pipe, SIGPIPE kills the
+  `printf` **builtin**, pipefail promotes 141, and the `if` reads that as *no
+  match*.
+
+  The effect is worse than a plain fail-open. `raw=1` on a markdown file that
+  does have a fence means the whole file is linted as one bare diagram: `kind`
+  resolves to the first word of the **prose** instead of `flowchart`, `flow`
+  goes false, and every flowchart rule — the quote walk, the bracket count, the
+  `subgraph`/`end` balance — switches itself off. Only the unconditional
+  quote-entity rule survives, so a fence can come back clean while carrying
+  exactly what the hook exists to refuse.
+
+  The trigger is length. Measured on one broken fence (a missing `subgraph`
+  `end`, no entity): the 9-line file exits 2, the 8009-line file exits 0. It
+  shipped invisibly because every assertion in the suite was short, and a short
+  file fits in the pipe buffer before `grep` exits — the same reason the class
+  shipped in 0.58.0.
+
+### Tests
+
+- Both fixes ship a regression case verified to go red against the code it
+  replaces. The diagram cases run the **same** fence at both lengths and assert
+  the rule that produced the verdict, not only the exit code, so a future
+  regression that merely stops applying the flowchart rules is caught too.
+- The attribution fix added a pipe of its own (`printf … | shell_visible`) to a
+  hook that has now shipped the pipefail class twice. awk drains its input, so
+  it does not recur — asserted at 5000 lines in both directions rather than
+  argued from the code.
+- Marker strings in `enforcement-spine.test.sh` are assembled from pieces:
+  spelled out, the test for this hook plus any git verb in the command writing
+  it is itself a false positive of it.
+- `enforcement-spine.test.sh` 578 → 611 assertions, and the two docs publishing
+  that count are updated. It was already stale by ten; nothing pins it, because
+  the suite cannot assert its own total.
+
 ## [0.58.0] — 2026-09-10
 
 A new gate at the one place a run reaches the network without a diff behind it,
