@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.56.0] — 2026-09-10
+
+The pipeline stopped being able to say what it had done. `handoff.jsonl` had three readers, a schema and a specification, and no writer — so every reading over stage transitions reported an absence that was structural rather than measured. The forward link from a decomposition to the run that implemented each task was recorded 11 times for 90 tasks, which made *which run did t11* unanswerable from the pipeline's own records. And the suite that everything else is verified against exited 0 on a run that skipped a third of itself.
+
+Ten findings from a run review over the five most recent runs and all 25 dispatch records. Four more were declined rather than left silent, each with its reason: the `STATE.json` bundle key is refused under **AP3** and answered by the handoff row instead, store fragmentation needs the operator's own ledgers, and two were a historical gap and a reading. The audit is deleted now that its findings have landed — the same terms `FILE-REVIEW.md` and `FLOW-REVIEW.md` were deleted on.
+
 ### Added
 
 - **`bin/priest-handoff` — the writer `handoff.jsonl` never had.** Three readers
