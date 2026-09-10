@@ -126,6 +126,61 @@ grep -qi 'does not let a reader tell a working stage from a hung one' "$TMP/cont
   && ok "the contract is honest that silence carries no liveness signal" \
   || bad "the limitation is unstated, which invites inventing a liveness line priest cannot observe"
 
+# --- the plumbing spawn ends the turn, at ITS OWN call site ----------------
+# Measured on one dispatch: the plumbing steps were read as a single turn and
+# the gap between the spawn and the file read was bridged by hand — two
+# backgrounded polls and three waiting lines, five renderings of what the
+# completion notification delivers free. Every one was already forbidden, in the
+# contract section and in the stage rule. Neither is where the reader was.
+#
+# So this asserts the rule at BOTH spawn sites rather than once: a prohibition
+# that lives only in the stage rule is a prohibition the Phase 0 reader has to
+# have gone looking for.
+awk '/^## Priest.s own plumbing runs behind a boundary too/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' \
+  "$SKILL" > "$TMP/plumbing.md"
+PL="$(wc -l < "$TMP/plumbing.md" | tr -d ' ')"
+if [ "$PL" -gt 20 ]; then
+  ok "self-check: the plumbing-boundary section extracted ($PL lines)"
+else
+  bad "self-check: the plumbing-boundary section did not extract — the assertions below are vacuous"
+  printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
+fi
+flat "$TMP/plumbing.md" > "$TMP/plumbing.flat"
+
+grep -qi 'spawn ends your turn' "$TMP/plumbing.flat" \
+  && ok "the plumbing steps state that the spawn ends the turn" \
+  || bad "the plumbing steps read as one turn again — the gap invites a hand-rolled wait"
+
+grep -qi 'completion notification' "$TMP/plumbing.flat" \
+  && ok "the plumbing section names what signals the file is written" \
+  || bad "nothing names the return signal, so polling is the only mechanism left"
+
+# The forbidden forms, by the token a run actually typed. A generic "do not
+# wait" sentence passed the contract check and still lost to `until [ -f`.
+#
+# Scoped to the SECTION, not to the steps, and the label says so: two of these
+# tokens appear in the narrative paragraph as well, so a green here means the
+# section names the form somewhere — not that step 3 still lists it.
+for form in 'until \[ -f' 'test -f' 'sleep'; do
+  if grep -q "$form" "$TMP/plumbing.md"; then
+    ok "the plumbing section forbids the waiting-command form: $form"
+  else
+    bad "the waiting-command form '$form' is unnamed here — it was invented once already"
+  fi
+done
+
+# The other call site must keep its half. If the stage rule loses it, this
+# section's cross-reference points at nothing.
+grep -qi 'nothing to sleep on' "$TMP/stages.flat" \
+  && ok "the stage rule still carries the no-poll rule for its own spawn" \
+  || bad "the stage rule's no-poll clause is gone — the plumbing section now cites a rule that left"
+
+# Phase 0's first command is the one that escapes a boundary declared after it.
+awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL" | tr '\n' ' ' | tr -s ' ' \
+  | grep -qi 'resolves inside the plumbing subagent' \
+  && ok "the install-root resolution is handed to the subagent, not run in front of the human" \
+  || bad "Phase 0 opens with a bare command again — the first block lands before the boundary exists"
+
 # --- the split gate does not manufacture an ordering choice ---------------
 # Ripper runs on every dispatched task, so a pass-through is the common case. One
 # task in one wave has exactly one permutation; asking anyway trains the user to

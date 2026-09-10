@@ -316,9 +316,37 @@ back from a file:
    debug store: `debug` is `off` by default, so a channel that depends on it
    writes nothing on the common path.
 2. Spawn one **general-purpose** subagent for the whole phase, whose prompt names
-   the commands this file names and that scratch path.
-3. **`Read` the file.** `Read` is not `bash` — it renders one compact line rather
-   than a command block, which is the whole reason this indirection pays.
+   the commands this file names and that scratch path. **The install-root
+   resolution goes in that prompt too.** It is the phase's *first* command, so
+   running it yourself to prepare the spawn puts back the very first block the
+   spawn exists to keep out. The subagent reports the resolved root as a block
+   like any other; a block reporting no root is the install blocker Phase 0
+   names, and a block that is absent altogether is the could-not-run case
+   *A missing block* states below.
+3. **The spawn ends your turn.** `Agent` has no foreground form — *It spawns
+   detached* below says so for a stage, and it is the same mechanism here — so
+   the completion notification is what tells you the file has been written.
+   Between the spawn and that notification you write nothing and you run
+   nothing: no `until [ -f … ]`, no `grep -q` loop over the file, no `test -f`,
+   no `sleep`, no `true`. Each of those is the *waiting command* the contract
+   above forbids, and each costs strictly more than it saves.
+4. **`Read` the file**, in the turn the notification arrives. `Read` is not
+   `bash` — it renders one compact line rather than a command block, which is
+   the whole reason this indirection pays.
+
+**The turn boundary is stated here because stating it once, for stages, was not
+enough.** The stage rule carries the same mechanism and the same prohibition —
+*there is nothing to sleep on, because the completion notification is what tells
+you the stage returned* — but it carries them in *Every stage runs in a
+subagent* below, about a different spawn. A dispatch read the steps above as one
+turn, which is how they were written, and bridged them itself: a backgrounded
+`until [ -f … ]; do …` poll, then a second one grepping the file for a block
+name, with *"I'll wait for the pre-flight to finish before writing anything"*,
+*"Waiting on the pre-flight."* and *"Still waiting on the pre-flight blocks."*
+between them. Five renderings of a fact the notification delivers for nothing,
+and every one of them already forbidden in as many words one section up. A rule
+that holds only for the reader who is at the right paragraph holds at one of its
+two call sites.
 
 **The subagent copies output; it never reports it.** The file is a sequence of
 blocks, one per command, in the form the `--verbatim` flag already writes:
@@ -351,6 +379,14 @@ resolved. A `summoning` line is for a **stage**, which produces a validated
 artifact the pipeline consumes — this produces priest's own bookkeeping, and
 announcing it would be the plumbing narration this section exists to remove.
 
+**And no prose marks it either.** Two observed forms, one on each side of the
+spawn: *"I'll start with the pre-flight, run behind a subagent so its plumbing
+stays out of your transcript"* before it, and *"Opening the dispatch."* after.
+The first explains the boundary to a reader the boundary exists to spare; the
+second is worse than noise, because an unprefixed line that is not floor content
+reads as the *run* speaking, and the prefix is the only thing that tells those
+two apart.
+
 ### Where this stops, and why the rule is not "never run a command"
 
 **Phase 2 keeps its commands inline, and that is not an exemption to tidy up
@@ -382,6 +418,12 @@ PRIEST_HOME="${PRIEST_HOME:-$(cd "$(dirname "$(readlink -f "$(command -v priest-
 and stepping up one level *is* the root. If `command -v priest-shadow` finds
 nothing, priest's commands are genuinely not on `PATH` — that, and only that, is an
 install blocker.
+
+**It resolves inside the plumbing subagent, not in front of the human.** This is
+the first command of the phase, so run bare it is the first `bash` block a
+dispatch renders — and a dispatch did exactly that, with `command -v
+priest-shadow` printing `FOUND` one line above the spawn. Hand it over with the
+rest and read the root back from the file.
 
 **There is no adapter to resolve, and there used to be a paragraph here explaining
 why this phase did not resolve one.** The `adapters/<name>/` layer was collapsed

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Phase 0 plumbing spawn now says that it ends the turn, and the flood it was meant to prevent stops.** The boundary section handed four numbered steps — choose a path, spawn a subagent, read the file — written as one turn, which `Agent` cannot be: it has no foreground form. A dispatch bridged the gap itself, with a backgrounded `until [ -f … ]` poll, a second poll grepping the file for a block name, and three waiting lines between them. Five renderings of what the completion notification delivers for nothing, and every one of them already forbidden — in the transcript contract one section above, and again in the stage rule several hundred lines below. Neither was where the reader was, which is the whole defect: the stage spawn's own paragraph explains the async mechanism and forbids the poll, and priest's own spawn got the steps without the explanation.
+
+  The steps now split at the turn boundary and name the forbidden forms by the token a run actually typed (`until [ -f … ]`, a `grep -q` loop, `test -f`, `sleep`, `true`). The same dispatch also ran `command -v priest-shadow` as its first bash block, one line ahead of the spawn — Phase 0 opens with the install-root resolution and nothing said it belonged behind the boundary declared before it. It does, and both sites now say so. Two prose forms observed on either side of the spawn are named too: an unprefixed line that is not floor content reads as the *run* speaking, and the `priest ·` prefix is the only thing that separates those.
+
+  Held by eight new assertions in `tests/transcript.test.sh` (78 passed, 0 failed), which check the rule at **both** spawn sites rather than once — the plumbing section's cross-reference to the stage rule fails if the stage rule ever loses its half.
+
 ## [0.55.1] — 2026-09-10
 
 `crusher` stopped being its own project when it was vendored at v0.41.0, and six files had not been told. Two of them carried install commands that cannot work: `github.com/o8o0o8o/crusher-plugin` returns 404, checked with `gh repo view` rather than inferred.
