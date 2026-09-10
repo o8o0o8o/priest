@@ -120,9 +120,26 @@ SUBCMDS='path|get|present|set|all|init|keys|schema-status|reset'
 # beside an assignment the file still uses for grepping, is an ordinary shape — it is
 # `docs-step.test.sh` with one line of history added — and matching it swept a file that
 # reads nothing, then reported it as unpinned.
+# WHOLE-LINE comments only, and this is a correctness fix rather than a tidy-up.
+#
+# `sed 's/#.*$//'` truncates at the FIRST `#` on a line, quoted or not. A real call line
+# containing one — `run "$SH" get 'a#b'` — was cut before the call, dropped out of every
+# sweep below, and the file read as clean. That is a false NEGATIVE in a guard: the sweep
+# says "nothing to see" about a line it never looked at.
+#
+# Blanking only lines whose first non-space character is `#` cannot do that. It also
+# cannot strip a trailing comment, so a fake call written in one would now MATCH — a
+# false positive, which fails loudly and is the direction a guard should err in. Full
+# quote-aware stripping needs a shell parser, which sed is not, and pretending otherwise
+# is how the original got here.
+#
+# `s/^[[:space:]]*#.*$//` blanks the line rather than deleting it, so line numbers below
+# still refer to the real file.
+strip_comments() { sed 's/^[[:space:]]*#.*$//' "$1"; }
+
 invokes() {
   local f="$1" body vars v
-  body="$(sed 's/#.*$//' "$f")"
+  body="$(strip_comments "$f")"
   # 1. a literal path, run directly or through bash
   grep -qE "settings\.sh\"?[[:space:]]+($SUBCMDS)\b" <<<"$body" && return 0
   # 2. any variable this file assigns a settings.sh path to, then runs. Read out of the
@@ -189,14 +206,14 @@ VARS='CRUSHER_HOME|CRUSHER_SETTINGS_FILE|CRUSHER_GLOBAL_SETTINGS_FILE'
 # line executes is not a property of the text — and the behavioural layer at the bottom
 # is what actually covers it.
 #
-# Line numbers survive the comment strip because `sed 's/#.*$//'` blanks content without
+# Line numbers survive the comment strip because `strip_comments` blanks content without
 # deleting lines, so these numbers still refer to the real file.
 # The line may carry any number of statements before the export — gate-b-loop.test.sh
 # writes `CRUSHER_HOME=…; mkdir -p …; export CRUSHER_HOME`, three of them — so the only
 # structural requirement is that the LINE begins at column 0.
 first_export_line() {
   grep -nE "^([^[:space:]].*[[:space:];])?export[[:space:]]+($VARS)\b" \
-    <(sed 's/#.*$//' "$1") | head -1 | cut -d: -f1
+    <(strip_comments "$1") | head -1 | cut -d: -f1
 }
 
 # ONE definition of "this line is a settings.sh call", used by every check that needs it.
@@ -211,7 +228,7 @@ CALL_RE="(settings\.sh\"?|\\\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\"?)[[:space:]]+($SUBC
 # a `grep -q` that exits at the first match SIGPIPEs sed, pipefail then returns sed's
 # 141, and a SUCCESSFUL match reads as failure — position-dependently, so some files
 # report correctly and others do not.
-call_lines() { grep -nE "$CALL_RE" <(sed 's/#.*$//' "$1"); }
+call_lines() { grep -nE "$CALL_RE" <(strip_comments "$1"); }
 
 first_call_line() { call_lines "$1" | head -1 | cut -d: -f1; }
 
