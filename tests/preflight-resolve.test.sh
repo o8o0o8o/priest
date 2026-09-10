@@ -73,8 +73,30 @@ PROFILES="$HOME/.claude/priest/profiles"
 export PRIEST_VERSION_CACHE="$TMP/version-check"
 printf '%s\n0.0.0\n' "$(date +%s)" > "$PRIEST_VERSION_CACHE"
 
+# AND THE REPO MOVES TOO, which $HOME and $PRIEST_CONFIG together do not cover.
+#
+# priest_setting_resolve has FOUR levels and the second is `<repo>/.priest.json`
+# — per-repo, and ABOVE the config file that $PRIEST_CONFIG stands in for. So
+# passing `--repo "$REPO"` handed every assertion below the priest checkout's own
+# settings, which outrank the fixture. On a clone carrying
+# `{"release":"always","docs_update":"always"}` — an ordinary thing for a
+# developer to have set once — the `docs_update=ask` and `release=ask` rows could
+# never fire, and this file reported 43/2 while the code was correct.
+#
+# It passed everywhere it was written and failed on the one checkout that had the
+# file, which is the shape this repo's own rules warn about: a green suite that
+# depends on what is in somebody's working directory. The fixture repo is an
+# EMPTY directory, so level 2 resolves to nothing and the fixture is the whole
+# world — the same property the $HOME override buys for levels 3 and 5.
+#
+# It must not be the real checkout even when that checkout is clean today: the
+# next person to run `priest-config set … --repo .` would break this file again,
+# and the failure would look like a code defect.
+FIXTURE_REPO="$TMP/repo"
+mkdir -p "$FIXTURE_REPO"
+
 cfg_write() { printf '%s\n' "$1" > "$TMP/config.json"; }
-run() { PRIEST_CONFIG="$TMP/config.json" "$PF" --repo "$REPO" "$@" 2>/dev/null; }
+run() { PRIEST_CONFIG="$TMP/config.json" "$PF" --repo "$FIXTURE_REPO" "$@" 2>/dev/null; }
 
 # --- 0. self-check ----------------------------------------------------------
 # A command that cannot run at all makes every assertion below vacuous.
