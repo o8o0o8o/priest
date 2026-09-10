@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.58.0] — 2026-09-10
+
+A new gate at the one place a run reaches the network without a diff behind it,
+and the fail-open it arrived with.
+
+### Added
+
+- **`validate-pr-diagram.sh` — a PR body whose Mermaid fence will not render is
+  refused before it is posted.** A run shipped a `## Change diagram` that was a
+  GitHub parse error: the block escaped a quote in a node label as `&quot;`, the
+  markdown host decodes entities before Mermaid parses and Mermaid never decodes
+  them itself, so the parser met a bare `"` that closed the label early. The same
+  fence was also missing a `subgraph`'s `end`.
+
+  **Nothing in the run could have caught it.** Every gate reads `git diff <base>`
+  — self-verify, Gate A, code review, the security station, Gate B, the final
+  review — and the PR body is not in the diff; that commit was source files with
+  no markdown at all. The run then certified `structural: shown (## Change
+  diagram)`, which is true of the heading and silent about whether what sits under
+  it renders. So the check goes where the body meets the network rather than into
+  another paragraph: a PreToolUse hook scoped to `gh pr create|edit|comment` and
+  the `gh issue` equivalents, covering an inline `--body`, a `--body-file` on
+  disk, and a `--check <file>` mode step 2 runs on the `.mmd` it writes.
+  `hooks/lib/mermaid-lint.awk` lints the fence **as the parser sees it**, decode
+  step included.
+
+  The linter is deliberately narrow, because a blocking hook's failure mode is the
+  false positive: entities decoding to `<`, `>`, `&` are not flagged (six tracked
+  files use them and render), and the quote/bracket rules are flowchart-only,
+  since a sequence diagram's `Note over A: "x" and y` is legal free text.
+
 ### Fixed
 
 - **The PR-diagram validator failed open on the input it exists for.** The hook
