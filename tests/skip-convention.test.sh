@@ -91,6 +91,37 @@ else
   bad 'run-all.sh prints INCOMPLETE but does not exit non-zero for it'
 fi
 
+
+echo
+echo "================ partial corpus loss is caught, against git's index ================"
+
+# The runner derived "what should run" from the same glob it was checking, so a
+# corpus cut from 34 files to 1 was self-consistent: expected_n and ran_n both
+# shrank and agreed. The floor above catches only the degenerate end (zero files).
+# git ls-files is the outside reference — a committed manifest, not a hardcoded
+# count, so removing a file from it is a staged deletion visible in a diff.
+if grep -q "git -C \"\$HERE/..\" ls-files 'tests/\*.test.sh'" "$RUNNER"; then
+  ok "run-all.sh checks the tracked manifest, not just its own glob"
+else
+  bad "nothing compares the tree against git's index — partial loss is invisible again"
+fi
+
+# It must REFUSE, and it must do so BEFORE the eight-minute run. A warning at the
+# end of a suite that already covered less than it should is the wrong shape.
+manifest_line="$(grep -n "ls-files 'tests/\*.test.sh'" "$RUNNER" | head -1 | cut -d: -f1)"
+loop_line="$(grep -n '^while IFS= read -r t; do' "$RUNNER" | head -1 | cut -d: -f1)"
+if [ -n "$manifest_line" ] && [ -n "$loop_line" ] && [ "$manifest_line" -lt "$loop_line" ]; then
+  ok "and it runs before the suite loop, not after it"
+else
+  bad "the manifest check runs after the suite — eight minutes too late to help"
+fi
+
+if awk "NR>$manifest_line && NR<$((manifest_line+15))" "$RUNNER" | grep -q 'exit 1'; then
+  ok "and it refuses rather than warning"
+else
+  bad "a lost test file does not stop the run"
+fi
+
 echo
 printf 'PASS=%d FAIL=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

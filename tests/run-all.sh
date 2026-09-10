@@ -71,6 +71,37 @@ for _dir in "$PRIEST_TESTS" "$PLUGIN_TESTS"; do
 done
 unset _dir
 
+# CLOSED, by the outside reference this comment said the repo did not have: GIT'S INDEX.
+# `git ls-files` over the two test directories is a committed manifest — not a hardcoded
+# count, so AC3's objection does not apply, and not editable away invisibly, because
+# removing a file from it is a staged deletion that shows in the diff. That is exactly
+# the property the count lacked.
+#
+# So partial loss is now caught: a tracked test file missing from the working tree is
+# named, rather than silently shrinking a glob that agrees with itself. A deliberate
+# deletion still passes once it is committed, which is the correct bar — the deletion
+# becomes visible in review instead of in a suite that quietly got smaller.
+#
+# Degrades to a skip outside a git checkout or with no git on PATH, because an
+# unavailable manifest is not the same as a clean one (R9/R11).
+if command -v git >/dev/null 2>&1 && git -C "$HERE/.." rev-parse --git-dir >/dev/null 2>&1; then
+  missing=""
+  while IFS= read -r tracked; do
+    [ -n "$tracked" ] || continue
+    [ -f "$HERE/../$tracked" ] || missing="$missing $(basename "$tracked")"
+  done < <(git -C "$HERE/.." ls-files 'tests/*.test.sh' 'plugins/crusher/tests/*.test.sh')
+  if [ -n "$missing" ]; then
+    printf '\n!! CORPUS: these test files are tracked in git and absent from the tree:\n' >&2
+    printf '   %s\n' $missing >&2
+    printf '   A suite that lost files is not a suite that passed. Restore them, or\n' >&2
+    printf '   commit the deletion so it is visible in a diff rather than in a smaller glob.\n' >&2
+    # REFUSES rather than warning, and it sits here rather than at the end for the
+    # same reason the corpus floor above does: a run that is already known to cover
+    # less than it should must not cost eight minutes before saying so.
+    exit 1
+  fi
+fi
+
 # --list prints and exits BEFORE anything else happens — before the error-log diversion
 # below, before any test runs. It existed so `tests/run-all-coverage.test.sh` could ask
 # the runner what it covers without paying ten minutes to find out; that test is gone, so
@@ -206,9 +237,9 @@ done
 # claimed more coverage than it had, and claiming more measurement than was taken is the
 # same fault.
 #
-# Closing it needs an outside reference this repo does not have — a committed manifest of
-# expected test files, or a count, and AC3 forbids the count for good reason: a hardcoded
-# number is edited away the first time it is inconvenient.
+# Partial loss is caught at the TOP of this file now, against git's index — see the
+# corpus checks there. This count check remains for the different failure it does see:
+# a file that was listed and then not executed by the loop.
 #
 # Not delegated to a test file: a test can only check this by running the whole suite,
 # which takes minutes, so it would never be written. The runner already has both numbers.
