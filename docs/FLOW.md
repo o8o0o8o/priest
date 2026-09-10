@@ -997,7 +997,7 @@ UNHELD the tables copied into FLOW.md and this file are no longer compared to th
 
 ```mermaid
 flowchart TD
-    Start(["/priest &lt;task&gt; · or a bare /priest"]) --> P0Chk[Phase 0 — Three pre-flight checks, once<br/>priest-shadow not on PATH is the only install blocker<br/>priest-check-version · priest-update --auto<br/>priest-contract-drift --loaded --scan<br/>no adapter step: every command resolves its own]
+    Start(["/priest &lt;task&gt; · or a bare /priest"]) --> P0Chk[Phase 0 — ONE command, one line<br/>priest-preflight --resolve<br/>three checks: priest-check-version · priest-update --auto<br/>priest-contract-drift --loaded --scan<br/>plus what the run carries: verbosity · stages · profiles · root · ask=<br/>priest-preflight not on PATH is the only install blocker]
     P0Chk --> P0Gate{exit 3 on a FIELD check?<br/>gate on exit 3 and nothing else}
     P0Gate -- "pin-only drift" --> P0Pin[report it, carry on<br/>not a question]
     P0Gate -- "warn / exit 0" --> P0a

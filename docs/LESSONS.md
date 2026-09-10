@@ -101,6 +101,16 @@ A repo-wide intent-add makes the Phase-5 step-7 main-sync merge fail with
 
 ## priest
 
+**TRIGGER — piping `priest-config show` into `grep`**
+Its output is **indented**, so `show | grep '^send'` matches nothing and the
+pipeline exits `1` — a working command read as a broken one. Read the block, or
+use `priest-config get <key>`, which is the scripting form. This lived in
+`skills/priest/SKILL.md` while Phase 0b resolved its table with `show`; that
+phase now reads the `ask=` clause of `priest-preflight --resolve` and runs no
+command, so the trap outlived its paragraph — the command is still there and the
+`settings` skill still drives it.
+*Evidence: a dispatched run piped `show` into `grep` and reported the setting as unset.*
+
 **TRIGGER — editing `bin/priest-analyze` or `lib/*.jq`**
 Fixtures that copy a **subset** of the tree (`bin/` + `lib/` only) break when the
 command gains a module dependency: the adapter-module guard fails the command

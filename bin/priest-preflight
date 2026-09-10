@@ -188,14 +188,22 @@ if [ "$RESOLVE" = "1" ]; then
   if [ -n "$endpoint_raw" ]; then endpoint_state="set"; else endpoint_state="unset"; fi
   RES_KEYS+=("telemetry_endpoint"); RES_VALS+=("$endpoint_state")
 
-  # The profile count comes from the command that owns profiles, whose zero-case
-  # is a SENTENCE rather than empty output — so the count subtracts that one
-  # form instead of trusting a line count.
+  # The profile count is READ out of the owning command's line, never counted
+  # off it. `--profiles --quiet` prints ONE summary line — `2 profile(s): a, b`
+  # — so a line count returns 1 for every non-empty case, which reads as "one
+  # profile" and can never open the profile row. That was this file's own bug,
+  # caught by tests/preflight-resolve.test.sh asserting the row fires at two.
+  #
+  # A third form is neither: if the output matches no form at all, the count is
+  # UNREADABLE rather than 0, because 0 silently disables the row while looking
+  # like a clean answer.
   profiles_out="$("$HERE/priest-context" --profiles --quiet 2>/dev/null)"
   case "$profiles_out" in
-    ""|*"no profiles configured"*) profiles=0 ;;
-    *) profiles="$(printf '%s\n' "$profiles_out" | grep -c .)" ;;
+    *"no profiles configured"*) profiles=0 ;;
+    *"profile(s)"*) profiles="$(printf '%s' "$profiles_out" | sed -n 's/^ *\([0-9][0-9]*\) profile(s).*/\1/p')" ;;
+    *) profiles="" ;;
   esac
+  if [ -z "$profiles" ]; then profiles="unreadable"; RESOLVE_FAILED=1; fi
   RES_KEYS+=("profiles"); RES_VALS+=("$profiles")
 
   # The install root, which the skill used to resolve with a four-deep command
@@ -209,23 +217,43 @@ if [ "$RESOLVE" = "1" ]; then
   # SKILL.md Phase 0b's table, evaluated here so the answer is READ rather than
   # derived by a model from a twelve-row block. Two clauses are supersets, and
   # the header names both.
+  # A row is open when its key says `ask` — OR when the key could not be read.
+  # UNREADABLE OPENS THE ROW rather than dropping it, and that direction is the
+  # whole point: `priest-policy get push` DIES on a value outside its
+  # vocabulary, which is reachable from a hand-edited settings file, and
+  # `push=merge` is the one value the merge-gate invariant exists to make
+  # impossible. Treating that as "not ask, so resolved" turned the most
+  # dangerous possible setting into a silent pass — exit 1 was the only trace.
+  # Asking is the fail-safe direction; assuming is not.
+  row_open() { case "$(res_of "$1")" in ask|unreadable) return 0 ;; *) return 1 ;; esac; }
+
   ask=()
   [ "$(rc_of drift)"  = "3" ] && ask+=("drift")
   [ "$(rc_of update)" = "3" ] && ask+=("update")
   for k in lurker ripper gleaner; do
-    if [ "$(res_of "$k")" = "ask" ]; then ask+=("stages"); break; fi
+    if row_open "$k"; then ask+=("stages"); break; fi
   done
   # The profile row needs lurker to be RUNNING and a choice to exist. One
   # profile is not a choice, and asking anyway is the vacuous question the
-  # ripper order gate is already bounded away from.
+  # ripper order gate is already bounded away from. An unreadable count opens
+  # the row for the same reason an unreadable key does.
   case "$(res_of lurker)" in
-    on|ask) [ "$profiles" -gt 1 ] && ask+=("profile") ;;
+    on|ask|unreadable)
+      case "$profiles" in
+        unreadable) ask+=("profile") ;;
+        *) [ "$profiles" -gt 1 ] && ask+=("profile") ;;
+      esac ;;
   esac
   for k in push docs_update release; do
-    [ "$(res_of "$k")" = "ask" ] && ask+=("${k%%_*}")
+    row_open "$k" && ask+=("${k%%_*}")
   done
-  [ "$(res_of send)" = "ask" ] && [ "$endpoint_state" = "set" ] && ask+=("send")
-  [ "$(res_of apply_suggestions)" = "ask" ] && ask+=("suggestions")
+  # `send` needs an endpoint as well as the key: asking whether to send
+  # telemetry nowhere is a question with one answer. An unreadable KEY still
+  # opens it, because the safe direction is asking.
+  if row_open send && { [ "$endpoint_state" = "set" ] || [ "$(res_of send)" = "unreadable" ]; }; then
+    ask+=("send")
+  fi
+  row_open apply_suggestions && ask+=("suggestions")
 
   # `${a[@]}` on an EMPTY array is an unbound variable under `set -u` in bash
   # 3.2, which is what /bin/bash is on macOS — so the empty case is answered
@@ -313,6 +341,18 @@ if [ "$RESOLVE" = "1" ]; then
   parts+=("profiles=$(res_of profiles)")
   parts+=("ask=$(res_of ask)")
   parts+=("root=$(res_of root)")
+  # WHICH keys could not be read, named on the line. Exit 1 says that something
+  # was unreadable; without this clause it does not say WHAT, and the keys that
+  # are inputs to `ask=` rather than clauses of their own — push among them —
+  # left no trace on screen at all. A caller that has to open the verbatim file
+  # to find out which read failed will read the exit code as noise.
+  unread=""
+  i=0
+  while [ "$i" -lt "${#RES_KEYS[@]}" ]; do
+    if [ "${RES_VALS[$i]}" = "unreadable" ]; then unread="$unread,${RES_KEYS[$i]}"; fi
+    i=$((i+1))
+  done
+  [ -n "$unread" ] && parts+=("unreadable=${unread#,}")
 fi
 
 # One line, joined. Built with a loop rather than IFS games so a clause

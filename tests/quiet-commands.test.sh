@@ -263,8 +263,7 @@ for phrase in \
   "nothing gets batched behind an" \
   "It spawns detached" \
   "Spend no \`note\` on it" \
-  "Do not read the keys one at a time" \
-  "never pipe \`show\` into \`grep\`"
+  "Run no command here"
 do
   case "$flat" in
     *"$phrase"*) ok "contract states: $phrase" ;;
@@ -285,32 +284,53 @@ else
   ok "the foreground-spawn demand stays withdrawn"
 fi
 
-# PRIEST'S OWN PLUMBING RUNS BEHIND A BOUNDARY. A flag governs what a command
-# prints; it cannot stop the command BLOCK from rendering, which is why eight
-# quiet commands still filled a screen. The indirection only pays if the result
-# comes back through a FILE priest reads itself — an agent asked for a conclusion
-# produces "pre-flight is clean" honestly, which is the exact sentence a run
-# already produced by piping a drift check into `tail`.
+# PRIEST'S OWN PLUMBING IS ONE COMMAND, and this replaced a subagent boundary
+# that did not survive contact with a run. A flag governs what a command prints;
+# it cannot stop the command BLOCK from rendering, which is why eight quiet
+# commands still filled a screen. The first answer was to run them behind a
+# subagent writing a scratch file — which bought a spawn, a file and a TURN
+# BOUNDARY, because the Agent tool has no foreground form, and runs bridged that
+# boundary by hand with `until [ -f … ]` polls and waiting lines. The second
+# answer removes the parts: one command, one line, nothing to poll.
+#
+# THE MECHANISM MUST STAY GONE, not merely be discouraged. A file that still
+# describes the subagent hand-off leaves it available to re-adopt, which is the
+# same hazard as leaving the four-command pre-flight block in the file below.
 for phrase in \
-  "No \`bash\` block belongs in the main thread" \
-  "The subagent copies output; it never reports it" \
-  "never the agent's account of it" \
-  "A missing block is a check that could not run, never a clean one" \
-  "\`Read\` is not \`bash\`"
+  "Phase 0 is one command and one line" \
+  "volume with no audience" \
+  "run a command this file does not name"
 do
   case "$flat" in
-    *"$phrase"*) ok "plumbing boundary states: $phrase" ;;
-    *)           bad "plumbing boundary no longer states: $phrase" ;;
+    *"$phrase"*) ok "the one-command rule states: $phrase" ;;
+    *)           bad "the one-command rule no longer states: $phrase" ;;
   esac
 done
 
-# It must NOT depend on the debug store, which is off by default — a channel that
-# writes nothing on the common path is a channel that loses the reading.
-case "$flat" in
-  *"Not** the debug store"*|*"Not the debug store"*)
-    ok "the plumbing channel is explicitly not the debug store" ;;
-  *)
-    bad "the plumbing channel no longer rules out the debug store" ;;
+for gone in \
+  "Spawn one **general-purpose** subagent for the whole phase" \
+  "The subagent copies output; it never reports it" \
+  "phase0-plumbing"
+do
+  case "$flat" in
+    *"$gone"*) bad "the subagent plumbing hand-off is back in the file: $gone" ;;
+    *)         ok "the subagent plumbing hand-off stays gone: $gone" ;;
+  esac
+done
+
+# AND THE PHASE MUST REALLY BE ONE COMMAND, counted rather than claimed. A
+# paragraph saying "one command" beside three fenced commands is the drift this
+# check exists for — it is also how the phase grew to eight the first time.
+P0="$(awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL")"
+P0_CMDS="$(printf '%s\n' "$P0" | grep -c '^```bash')"
+if [ "$P0_CMDS" -eq 1 ]; then
+  ok "Phase 0 instructs exactly one command block (counted: $P0_CMDS)"
+else
+  bad "Phase 0 instructs $P0_CMDS command blocks — its contract is one"
+fi
+case "$P0" in
+  *"--resolve"*) ok "the one command is the resolving form" ;;
+  *)             bad "Phase 0's command does not pass --resolve — the phase would need more commands" ;;
 esac
 
 # AND THE RULE MUST KEEP ITS LIMIT. Phase 2 records one decision per yield point,
@@ -331,15 +351,31 @@ case "$flat" in
     bad "the limit no longer names its reason" ;;
 esac
 
-# PHASE 0b RESOLVES ITS TABLE IN ONE READING. Nine per-key `get` calls is nine
-# command blocks against a table that `show` resolves in one — and `show` reads
-# the gate keys back from priest-policy, so it covers the rows that command owns
-# too. The hazard is a future edit "clarifying" the table by naming `get` per row.
+# PHASE 0b RUNS NO COMMAND AT ALL. Its table is the `ask=` clause Phase 0
+# already read, so a reading here would be a second resolution of a question
+# already answered — and the twelve-row `priest-config show` it used to run was
+# one of the eight blocks. The hazard is a future edit "clarifying" the table by
+# naming `show`, or a `get` per row, which is how the phase grew the first time.
+# Scoped to the subsection that RESOLVES the table. Phase 0b's later
+# subsections show commands a USER types — the `settled by` examples that make a
+# row stop being asked, and priest-sound — and those are not this phase reading
+# its own settings.
+P0B="$(awk '/^### What goes in it/{f=1} /^### How to ask it/{f=0} f' "$SKILL")"
+P0B_N="$(printf '%s\n' "$P0B" | grep -c .)"
+if [ "$P0B_N" -gt 10 ]; then
+  ok "self-check: Phase 0b's resolution subsection extracted ($P0B_N lines)"
+else
+  bad "self-check: Phase 0b's resolution subsection did not extract — the next check is vacuous"
+fi
+P0B_CMDS="$(printf '%s\n' "$P0B" | grep -c '^```bash')"
+if [ "$P0B_CMDS" -eq 0 ]; then
+  ok "Phase 0b resolves its table with no command block (counted: $P0B_CMDS)"
+else
+  bad "Phase 0b runs $P0B_CMDS command blocks to resolve a table the ask= clause already answered"
+fi
 case "$flat" in
-  *"priest-config show --repo <clone>"*)
-    ok "Phase 0b resolves its table with one priest-config show" ;;
-  *)
-    bad "Phase 0b no longer names the single-command reading" ;;
+  *"Run no command here"*) ok "Phase 0b says so outright" ;;
+  *)                       bad "nothing stops Phase 0b resolving its table a second time" ;;
 esac
 
 # The four-command form must be GONE, not merely supplemented: leaving it in the
