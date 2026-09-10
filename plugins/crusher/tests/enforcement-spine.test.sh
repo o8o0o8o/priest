@@ -338,6 +338,84 @@ expect "Attr: grep for marker NOT blocked (scoped)"       "$(attr '{"tool_input"
 expect "Attr: git status + marker mention NOT blocked"    "$(attr '{"tool_input":{"command":"git status # Co-Authored-By: Claude"}}')" "0"
 expect "Attr: gh pr view marker NOT blocked (not create/edit)" "$(attr '{"tool_input":{"command":"gh pr view 5 # 🤖 Generated"}}')" "0"
 
+# MARKDOWN IS NOT SHELL. The scope guard's boundary alternation admits a backtick
+# and a `|`, which are command separators in shell and ordinary punctuation in
+# markdown — so a doc row mentioning `gh pr create`, or a table row starting `|`,
+# put the verb "at a boundary" and any marker elsewhere in the command then
+# blocked it. It fired twice in one session on heredocs editing the hook's own
+# documentation. The guard now reads a SHELL-VISIBLE copy: heredoc bodies with a
+# quoted delimiter, and quoted spans, blanked out. The marker scan still reads the
+# FULL text, which is why the `-F -` heredoc case below must stay blocked.
+#
+# The marker strings are assembled from pieces here on purpose: spelled out, this
+# file plus a `git commit` anywhere in the command that writes it is itself a false
+# positive of the hook under test.
+AM="Co-Authored-By:"" ""Claude"
+AG="$(printf '\xf0\x9f\xa4\x96') Gen""erated with [Claude Code]"
+ajson(){ jq -nc --arg c "$1" '{tool_input:{command:$c}}'; }
+attrc(){ attr "$(ajson "$1")"; }
+
+expect "Attr: backtick'd verb in a heredoc NOT blocked" \
+  "$(attrc "$(printf 'python3 - <<%sPY%s\nrow = "a `gh pr create` row with %s"\nPY\n' "'" "'" "$AM")")" "0"
+expect "Attr: table-pipe verb in a heredoc NOT blocked" \
+  "$(attrc "$(printf 'cat > f <<%sEOF%s\n| gh pr create | mentions %s |\nEOF\n' "'" "'" "$AM")")" "0"
+expect "Attr: verb in a single-quoted string NOT blocked" \
+  "$(attrc "$(printf 'printf %sa `gh pr create` row: %s%s > f\n' "'" "$AM" "'")")" "0"
+expect "Attr: verb in a double-quoted string NOT blocked" \
+  "$(attrc "$(printf 'echo "see `gh pr edit` and %s"\n' "$AM")")" "0"
+expect "Attr: emoji marker in a doc heredoc NOT blocked" \
+  "$(attrc "$(printf 'cat > f <<%sEOF%s\n- `git commit` adds %s\nEOF\n' "'" "'" "$AG")")" "0"
+
+# The other half: narrowing the GUARD must not narrow the SCAN. A commit message
+# delivered by heredoc is the hook's main case, and its body is literal data — so
+# the guard blanks it while the marker scan still sees it.
+expect "Attr: commit -F - fed by a quoted heredoc BLOCKED" \
+  "$(attrc "$(printf 'git commit -F - <<%sEOF%s\nfeat: x\n\n%s <a@b>\nEOF\n' "'" "'" "$AM")")" "2"
+expect "Attr: unquoted heredoc delimiter BLOCKED" \
+  "$(attrc "$(printf 'git commit -F - <<EOF\nfeat: x\n\n%s\nEOF\n' "$AM")")" "2"
+expect "Attr: <<- indented terminator BLOCKED" \
+  "$(attrc "$(printf 'git commit -F - <<-%sEOF%s\nx\n\n%s\n\tEOF\n' "'" "'" "$AM")")" "2"
+# An UNQUOTED heredoc is expanded by the shell, but only a substitution can run a
+# command in one. So a plain markdown row in `<<EOF` is literal (allowed), while a
+# backtick or `$(` there is a verb the shell really does invoke (blocked). And a
+# `<<<` herestring is not a heredoc at all.
+expect "Attr: unquoted heredoc, plain row NOT blocked" \
+  "$(attrc "$(printf 'cat > f <<EOF\n| gh pr create | mentions %s |\nEOF\n' "$AM")")" "0"
+expect "Attr: unquoted heredoc, backtick verb BLOCKED" \
+  "$(attrc "$(printf 'cat > f <<EOF\n- `gh pr create` adds %s\nEOF\n' "$AM")")" "2"
+# `AD` is a bare dollar sign, held in a variable so the printf formats below can
+# carry a substitution without a `%s` of their own being consumed by it.
+AD=$(printf '\044')
+expect "Attr: unquoted heredoc, substitution verb BLOCKED" \
+  "$(attrc "$(printf 'cat > f <<EOF\nx %s(git commit -m "%s")\nEOF\n' "$AD" "$AM")")" "2"
+expect "Attr: <<< herestring is not a heredoc" \
+  "$(attrc "$(printf 'git commit -m "%s(cat <<<%sx %s%s)"\n' "$AD" "'" "$AM" "'")")" "2"
+
+# A `<<EOF` sitting inside a quoted string is not a heredoc opener. Treating it as
+# one would blank every line after it, which is a way to HIDE a real commit.
+expect "Attr: quoted <<EOF does not hide a later commit" \
+  "$(attrc "$(printf 'echo "see <<%sEOF%s in docs"\ngit commit -m "%s"\n' "'" "'" "$AM")")" "2"
+expect "Attr: unterminated quote does not hide a verb" \
+  "$(attrc "$(printf 'echo %sunterminated\ngit commit -m "%s"\n' "'" "$AM")")" "2"
+expect "Attr: && separator still reaches the verb" \
+  "$(attrc "$(printf 'cd /x && git commit -m "%s"\n' "$AM")")" "2"
+expect "Attr: env-prefixed commit BLOCKED" \
+  "$(attrc "$(printf 'GIT_AUTHOR_NAME=x git commit -m "%s"\n' "$AM")")" "2"
+expect "Attr: wrapper-prefixed commit BLOCKED" \
+  "$(attrc "$(printf 'sudo git commit -m "%s"\n' "$AM")")" "2"
+expect "Attr: commit --amend BLOCKED" \
+  "$(attrc "$(printf 'git commit --amend -m "%s"\n' "$AM")")" "2"
+
+# The fallback branch keeps the OLD, un-narrowed guard: the raw envelope is one
+# JSON line whose every value is double-quoted, so blanking quoted spans there
+# would erase the payload. Reached by a jq that cannot answer.
+AJQ="$(mktemp -d)"; printf '#!/bin/sh\nexit 1\n' > "$AJQ/jq"; chmod +x "$AJQ/jq"
+afb(){ ajson "$1" | PATH="$AJQ:$PATH" bash "$ATTR" >/dev/null 2>&1; echo $?; }
+expect "Attr: jq unusable -> commit marker BLOCKED"  "$(afb "$(printf 'git commit -m "%s"' "$AM")")" "2"
+expect "Attr: jq unusable -> clean commit ALLOWED"   "$(afb 'git commit -m clean')"                  "0"
+expect "Attr: jq unusable -> gh pr create BLOCKED"   "$(afb "$(printf 'gh pr create --body "%s"' "$AM")")" "2"
+rm -rf "$AJQ"
+
 echo "================ Fail-open / fail-closed edges ================"
 git checkout -q feat/widget
 echo '{bad json' > "$ST"
