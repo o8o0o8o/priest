@@ -814,11 +814,19 @@ def classify:
   # clause-4 flakiness surface happens mid-loop, in execute/review, where the field
   # is still its initialised `false` (SKILL.md:166).
   #
-  # So this branch fires only for a run already at handover. **Mid-loop flakiness is
-  # NOT structurally detectable** — the clause exists only in the TRACE
-  # `crusher:surfaced` prose, which rule 2 forbids reading. Such a run correctly
-  # falls through to `unclassified` and escalates.
-  elif (.quality.flaky == true) then
+  # So this branch is for a run already at handover — and THE PHASE TEST IS WHAT MAKES
+  # THAT TRUE, exactly as it is for `docs-ask` and `release-ask` below. The sentence
+  # above used to stand alone as the argument, and it was wrong in the one direction
+  # that costs something: `quality` is assembled at Phase 5 and then PERSISTS through
+  # 6-9, so an unguarded arm sitting this high shadowed every later stop. Measured on
+  # the same state with only `quality.flaky` added: a `release` prompt that routes
+  # `release-failure`/`park` became `flakiness`/`answer`, and `docs-ask`/`policy`
+  # became `flakiness`/`answer` too — priest auto-answering "retry once" at a run
+  # standing on a failed release. **Mid-loop flakiness is NOT structurally
+  # detectable** — the clause exists only in the TRACE `crusher:surfaced` prose,
+  # which rule 2 forbids reading. Such a run correctly falls through to
+  # `unclassified` and escalates.
+  elif ($phase == "handover" and .quality.flaky == true) then
       out("flakiness"; "answer";
           "A non-reproducible failure, recorded in the handover quality panel. Retry once; a second occurrence is a park, not a third retry.";
           { loop_count: loop_count, phase: $phase })

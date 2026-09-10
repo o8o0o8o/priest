@@ -286,7 +286,9 @@ other kind's, and a reader that looks for it in followups will find none and con
 ### 3.2 The routing table
 
 Committed as data (`lib/consume-at.json`), read by both the tagger and the
-server so they cannot drift — the lesson `lib/clone-scope.sh` records.
+server so they cannot drift — the lesson `plugins/crusher/hooks/lib/clone-scope.sh`
+records. (Spelled in full, because there is no `lib/clone-scope.sh`; the two other
+references in this file, in §1 and §10, already give the path correctly.)
 
 `table_version` increments on any change, and a change re-derives `consume_at` on every row.
 Rows are never left on an old table silently.
@@ -602,12 +604,18 @@ placed outside the counter dropped six real findings, closing at 486 of 492.
 All read-only except `priest-harvest` and `priest-ledger --feedback`. **No hooks, no cron,
 no shell-profile edits** — enforced by `tests/no-silent-invocation.test.sh`.
 
-### `priest-freeze` — built
+### `priest-freeze` — specified, unbuilt
 ```
 priest-freeze [--dest <dir>]
 ```
-Copies run state out of the worktrees; writes `state/NNN.STATE.json` and a
-`meta/index-<stamp>.tsv`. Verifies every copy by sha256. Exit 0 always.
+Would copy run state out of the worktrees; write `state/NNN.STATE.json` and a
+`meta/index-<stamp>.tsv`; verify every copy by sha256; exit 0 always.
+
+**No such command exists, and none ever has** — `git log --all -- bin/priest-freeze`
+is empty, and neither `install.sh` nor `tests/run-all.sh` names it. It carried the
+annotation "built" for as long as this section has existed, which made it the one
+entry in §5 a reader had no reason to check. The corpus it would write is the one
+`priest-harvest --from-corpus` reads, so today that corpus is assembled by hand.
 
 ### `priest-harvest`
 ```
@@ -661,7 +669,7 @@ Exit 0 always — a report, not a gate.
 priest-ledger --health [--json]
 priest-ledger --feedback <entry_id> --outcome acted|not-useful|already-fixed
               --phase <phase> [--note <text>]
-priest-ledger --rebuild            # re-derive entries from raw + corpus; never touches feedback
+priest-ledger --rebuild            # UNBUILT — re-derive entries from raw + corpus; never touches feedback
 ```
 
 ### Output conventions

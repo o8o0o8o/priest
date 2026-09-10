@@ -272,7 +272,14 @@ check_doc '"flaky": false' "$SKILL" "quality.flaky present in the state skeleton
 # assembled at Phase 5, so the field is unset while a mid-loop clause-4 surface is
 # happening. If this line ever moves earlier, classify.jq's flakiness branch widens
 # and ROADMAP Step 2 gains a class it currently cannot detect.
-check_doc 'Assemble `state.quality`' "$HANDOVER" "quality still assembled at Phase 5 (flakiness branch stays handover-only)"
+#
+# The LABEL says only what this check performs, which is one grep of the plugin's
+# handover doc. It used to end "(flakiness branch stays handover-only)" — a claim
+# about lib/classify.jq that nothing here reads, and which was false for as long as
+# it was printed: the arm carried no phase test, so `quality.flaky` persisting into
+# phases 6-9 shadowed every later stop. The arm is guarded now and
+# tests/classify.test.sh holds it; this line is not where that is checked.
+check_doc 'Assemble `state.quality`' "$HANDOVER" "quality still assembled at Phase 5 (the plugin doc's own wording)"
 
 # Field PATHS the reporters read. A path check is not the same as a name check: the
 # token bug that motivated this passed every name check, because `tokens_output`

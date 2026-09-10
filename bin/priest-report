@@ -420,6 +420,30 @@ render() { # <artifact-json>
      else empty end)'
 }
 
+# `--out` names where the artifact lands, and nothing used to stop it naming a run's
+# own state file: `priest-report --state <run>/STATE.json --out <run>/STATE.json`
+# replaced that run's state with a report, from outside the run. That is the third
+# invariant in CLAUDE.md — it breaks `gates.code_review.reviewed_diff_sha`, the
+# single-commit rule and Gate B's `verified_diff_sha` boundary — and the static sweep
+# in tests/lifecycle-skills.test.sh cannot see it, because the target here is a local
+# named `dest` rather than the literal path or the two variable names that sweep knows.
+# So the refusal is here, at the only place this command writes.
+#
+# The run dirnames come from lib/priest-lib.sh rather than being spelled out, so this
+# guard adds nothing to the plugin-knowledge leak V3a tracks.
+out_is_run_owned() { # <dest>
+  # Absolutised FIRST. The run dirnames are path fragments, so matching them raw
+  # needs a leading component to anchor against — and `--out .priest/crusher/x/r.json`,
+  # typed from inside the clone, has none. It walked straight through the first
+  # version of this guard.
+  local d="$1"
+  case "$d" in /*) ;; *) d="$PWD/$d" ;; esac
+  case "$d" in
+    */"$PRIEST_RUN_DIRNAME"/*|*/"$PRIEST_LEGACY_RUN_DIRNAME"/*) return 0 ;;
+  esac
+  [ "${d##*/}" = "STATE.json" ]
+}
+
 emit_one() { # <repo> <state>
   local art
   art="$(build_report "$1" "$2")" || { printf 'priest-report: extraction failed for %s\n' "$2" >&2; return 1; }
@@ -428,6 +452,9 @@ emit_one() { # <repo> <state>
     local dest="$OUT"
     if [ -d "$OUT" ]; then
       dest="$OUT/$(printf '%s' "$art" | jq -r '.run' | tr '/' '-').report.json"
+    fi
+    if out_is_run_owned "$dest"; then
+      priest_die "--out would write inside a run ($dest). priest reads a run's state through a pointer and never writes it — a report belongs outside the run directory. Fixes to a run are applied by resuming it with a directive."
     fi
     mkdir -p "$(dirname "$dest")" 2>/dev/null || true
     printf '%s\n' "$art" | jq '.' > "$dest" || { printf 'priest-report: cannot write %s\n' "$dest" >&2; return 1; }

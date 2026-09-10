@@ -527,5 +527,43 @@ grep -q '\*\*R67\*\*' "$REPO/docs/RULES.md" \
   && ok "R67 is stated in RULES.md, which is the authority for it" \
   || bad "R67 is cited by SKILL.md but absent from RULES.md"
 
+# --- `--out` may not write inside a run ---------------------------------------
+# THE INVARIANT THIS RESTORES. `--out` took any path, so
+# `priest-report --state <run>/STATE.json --out <run>/STATE.json` replaced that run's
+# state with a report — the third invariant in CLAUDE.md, which exists because such a
+# write breaks gates.code_review.reviewed_diff_sha, the single-commit rule and Gate B's
+# verified_diff_sha boundary. It was invisible to the static sweep in
+# tests/lifecycle-skills.test.sh, whose regex keys on the literal `STATE.json` target
+# and on $STATE_FILE / $state_file: the write here goes through a local named `dest`.
+# So the refusal is asserted behaviourally, here, where the flag lives.
+RUNDIR="$TMP/clone/.priest/crusher/feat-x"; mkdir -p "$RUNDIR"
+cp "$TMP/full.json" "$RUNDIR/STATE.json"
+BEFORE="$(cksum < "$RUNDIR/STATE.json")"
+report --state "$RUNDIR/STATE.json" --out "$RUNDIR/STATE.json" >/dev/null 2>&1
+[ "$(cksum < "$RUNDIR/STATE.json")" = "$BEFORE" ] \
+  && ok "--out refuses a run's own STATE.json, and leaves it byte-identical" \
+  || bad "--out overwrote a run's STATE.json from outside the run"
+# Not just the state file: nothing under a run root is priest's to write.
+report --state "$RUNDIR/STATE.json" --out "$RUNDIR/report.json" >/dev/null 2>&1
+[ -f "$RUNDIR/report.json" ] \
+  && bad "--out wrote an artifact inside the run directory" \
+  || ok "--out refuses any destination inside a run directory"
+# RELATIVE, from inside the clone. The run dirnames are path fragments, so a check
+# that matches them raw needs a leading component to anchor against — the first
+# version of this guard absolutised nothing and `--out .priest/crusher/x/r.json`
+# walked through it. This is the spelling an operator standing in the clone would
+# actually type.
+( cd "$TMP/clone" && report --state "$RUNDIR/STATE.json" \
+    --out ".priest/crusher/feat-x/relative.json" >/dev/null 2>&1 )
+[ -f "$RUNDIR/relative.json" ] \
+  && bad "--out accepted a RELATIVE path into the run directory" \
+  || ok "--out refuses a relative destination inside a run directory"
+# The control, without which the three above would pass on a command that refused
+# every --out: a destination outside the run still writes and still validates.
+report --state "$RUNDIR/STATE.json" --out "$TMP/outside.report.json" >/dev/null 2>&1 \
+  && [ -s "$TMP/outside.report.json" ] \
+  && ok "--out still writes a destination outside the run" \
+  || bad "--out no longer writes a legitimate destination"
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

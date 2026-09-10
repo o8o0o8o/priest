@@ -615,6 +615,33 @@ printf '%s' '{"approved":true,"phase":"done","gates":{"merge":{"required":true,"
 expect "MG on-main: run is done -> allow(0)"       "$(grun "$MERGE")" "0"
 git checkout -q feat/widget
 
+# ---- a BROKEN INSTALL must not open the land path ---------------------------
+# THE ASYMMETRY THIS CLOSES. `lib/resolve-run-state.sh` is sourced permissively at the
+# top of enforce-gates.sh (`|| true`), so a partial install, an unreadable mode or a
+# syntax error leaves `rrs_resolve_state` undefined. The merge-gate block was guarded
+# by `if command -v rrs_resolve_state` with NO else, so it was skipped in silence;
+# control fell to the commit detector, a pure `git push` / `gh pr merge` does not match
+# commit_re, and it took the `exit 0` there. The commit path fails CLOSED on the very
+# same cause and says so in its own message — so a broken install blocked every commit
+# loudly and let the run's ONE mandatory human gate through without a word. Measured
+# before the fix: exit 0. Both directions are asserted, because a hook that blocked
+# everything would pass the first line alone.
+# OUTSIDE $T, which is the test's git working tree. A copy of the whole hooks
+# directory sitting untracked inside it would be walked by the diff-hygiene and
+# secret scans further down this file — a landmine for whoever adds an assertion
+# between here and the cleanup.
+BROKEN="$(mktemp -d)"; cp -R "$HOOKS/." "$BROKEN/"
+printf 'this is not valid shell ((((\n' > "$BROKEN/lib/resolve-run-state.sh"
+grun_broken(){ printf '%s' "$1" | CLAUDE_PROJECT_DIR="$T" bash "$BROKEN/enforce-gates.sh" >/dev/null 2>&1; echo $?; }
+printf '%s' '{"approved":true,"phase":"handover","gates":{"merge":{"required":true,"acked":false}}}' > "$ST"
+expect "broken resolver: push -> block(2), not silent allow" "$(grun_broken "$PUSH")"  "2"
+expect "broken resolver: merge -> block(2)"                  "$(grun_broken "$MERGE")" "2"
+# The control: the SAME payloads through the intact hooks still resolve state and
+# decide on the gate, so the two above are not just "any broken tree blocks".
+printf '%s' '{"approved":true,"phase":"handover","gates":{"merge":{"required":true,"acked":true}}}' > "$ST"
+expect "intact resolver, acked: push -> allow(0)"            "$(grun "$PUSH")"  "0"
+rm -rf "$BROKEN"
+
 # B1 regression: a chained `git commit && git push` must NOT bypass the commit gate
 # via the land block. Commit gate not passed + merge not required -> still blocked.
 CP='{"tool_input":{"command":"git commit -m x && git push origin HEAD"}}'

@@ -193,10 +193,17 @@ def observations_ided: [
   # Guarded on the mode being READ, not on its absence. `settings` is the run's
   # own Phase-1 snapshot, so a run that recorded no snapshot cannot be judged
   # against a mode nobody knows it resolved; that is unmeasured, not compliant.
+  # `.settings.resolved.release_mode`, NOT `.settings.release_mode`. The run's
+  # Phase-1 snapshot is `{ source, resolved: {…}, at }` — the plugin's own state
+  # skeleton, skills/crusher/SKILL.md — and every sibling read in lib/classify.jq
+  # goes through `.resolved`. This one was a level too shallow, so the detector
+  # could not fire on any real run: the shape it read is one no phase ever writes.
+  # It was invisible because the fixture in tests/self-recording.test.sh used the
+  # same wrong shape, which is why that test now writes the run's real one.
   (if .phase == "done"
-      and ((.settings.release_mode // null) | IN("always", "ask"))
+      and ((.settings.resolved.release_mode // null) | IN("always", "ask"))
       and (.release == null)
-   then { id: "release-guard-skipped", text: "Run reached `done` with `release_mode: \(.settings.release_mode)` and no release recorded. The plugin's release terminal guard says a run in this state should have gone to `phase: \"release\"` and Phase 9 instead, so a configured release step was skipped rather than declined." }
+   then { id: "release-guard-skipped", text: "Run reached `done` with `release_mode: \(.settings.resolved.release_mode)` and no release recorded. The plugin's release terminal guard says a run in this state should have gone to `phase: \"release\"` and Phase 9 instead, so a configured release step was skipped rather than declined." }
    else empty end)
 ];
 

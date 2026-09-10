@@ -8,7 +8,11 @@
 #   priest-purge --list                    list what would be purged
 #   priest-purge --dry-run                 preview deletions
 #   priest-purge --confirm                 actually delete (requires confirmation)
-#   priest-purge --corpus <dir>            use specific corpus
+#   priest-purge --corpus <dir>            a corpus other than the configured one
+#
+# The corpus defaults to the `corpus` setting, NOT to the working directory. That
+# distinction is the difference between cleaning a store and running a recursive
+# delete over whatever tree the operator was standing in.
 #
 # What gets purged:
 #   - Decisions for merged runs (terminal runs older than 90 days)
@@ -37,7 +41,13 @@ priest_trap_errors "$@"
 priest_require jq
 
 # Defaults
-CORPUS_DIR="."
+#
+# The corpus, resolved the same way `bin/priest-harvest` resolves it. It used to
+# default to `.` — the process working directory — which made `--confirm` delete
+# every matching file under whatever tree the operator happened to be standing in,
+# `node_modules` and `.git` included, and had nothing to do with the store this
+# command exists to clean. Every other command reads the setting; this one did not.
+CORPUS_DIR="$(priest_setting corpus "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/corpus")"
 LIST_MODE=0
 DRY_RUN=0
 CONFIRM_MODE=0
@@ -128,7 +138,7 @@ if [ -f "$HANDOFF_FILE" ]; then
 fi
 
 # Check 3: Temp/backup files
-TEMP_FILES=$(find "$CORPUS_DIR" -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" 2>/dev/null | wc -l)
+TEMP_FILES=$(find "$CORPUS_DIR" \( -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" \) -type f 2>/dev/null | wc -l | tr -d ' ')
 if [ "$TEMP_FILES" -gt 0 ]; then
   PURGE_TEMP_FILES=$TEMP_FILES
   echo "Temporary/backup files:               $PURGE_TEMP_FILES files"
@@ -173,7 +183,7 @@ if [ "$LIST_MODE" -eq 1 ]; then
 
   if [ "$PURGE_TEMP_FILES" -gt 0 ]; then
     echo "Temporary/backup files:"
-    find "$CORPUS_DIR" -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" 2>/dev/null | head -10
+    find "$CORPUS_DIR" \( -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" \) -type f 2>/dev/null | head -10
     if [ "$PURGE_TEMP_FILES" -gt 10 ]; then
       echo "  ... and $((PURGE_TEMP_FILES - 10)) more"
     fi
@@ -246,8 +256,19 @@ if [ "$CONFIRM_MODE" -eq 1 ]; then
 
   # Delete temp files
   if [ "$PURGE_TEMP_FILES" -gt 0 ]; then
-    find "$CORPUS_DIR" \( -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" \) -delete 2>/dev/null
-    echo "✓ Deleted $PURGE_TEMP_FILES temporary files"
+    # `-type f`, because `-delete` implies `-depth` and would otherwise take a
+    # DIRECTORY whose name happens to match. The status is tested rather than
+    # discarded: this line used to print a success count unconditionally, so a
+    # read-only corpus reported "Deleted 12" having deleted nothing.
+    if find "$CORPUS_DIR" \( -name "*.backup.*" -o -name "*.tmp" -o -name "*.reconcile.*" \) -type f -delete 2>/dev/null; then
+      # Counted into the tally for the same reason the status is tested: the
+      # closing "Purge complete: N items cleaned" line is the report on this
+      # operation, and it used to omit every temp file it had just deleted.
+      DELETED=$((DELETED + PURGE_TEMP_FILES))
+      echo "✓ Deleted $PURGE_TEMP_FILES temporary files"
+    else
+      echo "✗ Could not delete some temporary files under $CORPUS_DIR — left in place"
+    fi
   fi
 
   echo ""
