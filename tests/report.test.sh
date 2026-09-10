@@ -499,5 +499,33 @@ JSON
   esac
 fi
 
+# --- the artifact is unconditional (R67) ----------------------------------
+# Nothing in bin/ or lib/ reads the three stage keys — SKILL.md is their only
+# reader — so R67 has no code path to exercise and lives in prose. Asserted in
+# prose for the reason tests/one-prompt.test.sh gives for the same shape: the
+# failure it catches is someone folding step 1 back under the `gleaner` key, a
+# one-line edit that reads as harmless and takes the only durable record of what
+# a run found with it. All four assertions below were confirmed to go red under
+# mutation, one at a time, against a clean baseline.
+SKILL="$REPO/skills/priest/SKILL.md"
+
+grep -q 'Step 1 is unconditional (R67)' "$SKILL" \
+  && ok "SKILL.md marks the report write unconditional at the step itself (R67)" \
+  || bad "step 1 of gleaner no longer states it is unconditional (R67)"
+
+grep -q 'the `gleaner` key governs steps 2 and 3' "$SKILL" \
+  && ok "SKILL.md scopes the gleaner key to the send half, not the write (R67)" \
+  || bad "the gleaner key is no longer scoped away from the report write (R67)"
+
+# `off` is the value the rule turns on. A reader who takes it as "skip the whole
+# stage" loses the artifact, so the doc must say which of the two it means.
+grep -q 'never as \*do not record\*' "$SKILL" \
+  && ok "SKILL.md reads gleaner=off as do-not-send, never do-not-record (R67)" \
+  || bad "gleaner=off no longer distinguishes not-sending from not-recording (R67)"
+
+grep -q '\*\*R67\*\*' "$REPO/docs/RULES.md" \
+  && ok "R67 is stated in RULES.md, which is the authority for it" \
+  || bad "R67 is cited by SKILL.md but absent from RULES.md"
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
