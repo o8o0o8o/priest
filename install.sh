@@ -215,9 +215,11 @@ for c in bash jq git shasum; do
 done
 [ "$missing" -eq 0 ] || { say ""; err "install aborted — install the missing tools first"; exit 1; }
 
-# 2. the sibling plugin. priest is a caller; without crusher-plugin it has
-#    nothing to read. Not fatal — the plugin may be installed later — but a
-#    warning, because every command needs it at runtime.
+# 2. the workflow. priest is a caller; without crusher it has nothing to read.
+#    It is NOT a sibling clone: it ships in this repo at plugins/crusher, which
+#    is the first place priest_plugin_root probes. So a miss here is a partial
+#    checkout or a plugin_root pin aimed elsewhere, never something to go and
+#    fetch — and the advice below says that instead of sending anyone cloning.
 say ""
 say "crusher-plugin"
 if plugin="$( . "$SELF/lib/priest-lib.sh"; priest_plugin_root 2>/dev/null )" && [ -n "$plugin" ]; then
@@ -228,8 +230,9 @@ else
   # eight commands hard-die on this, so the install completed and first use did
   # not. Name the one command that fixes it instead of the variable to export.
   warn "not found — every priest command needs it, and will fail until it resolves"
-  warn "clone crusher-plugin beside this repo, or point priest at an existing one:"
-  warn "  priest-config set plugin_root /path/to/crusher-plugin"
+  warn "it ships in this repo at plugins/crusher, so this means the checkout is"
+  warn "incomplete, or plugin_root is pinned elsewhere. Check the pin first:"
+  warn "  priest-config show | grep plugin_root"
 fi
 
 # 3. link

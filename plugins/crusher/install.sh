@@ -79,10 +79,12 @@ unlink_if_ours() {
 install() {
   cat <<'BANNER'
 ────────────────────────────────────────────────────────────────────
-NOTE: The recommended install is now the plugin marketplace, which
-auto-wires the skills, agent, AND all hooks (no settings.json editing):
+NOTE: The recommended install is the plugin marketplace, which auto-wires
+the skills, agent, AND all hooks (no settings.json editing). crusher ships
+inside priest, so the marketplace is THIS DIRECTORY -- there is no separate
+repository to add:
 
-    /plugin marketplace add o8o0o8o/crusher-plugin
+    /plugin marketplace add "$(cd "$(dirname "$0")" && pwd)"
     /plugin install crusher@crusher-plugin
 
 This install.sh is the offline / development fallback (symlinks + a

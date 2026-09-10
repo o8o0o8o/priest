@@ -8,14 +8,22 @@
 
 ## Marketplace install (recommended)
 
-This repo is its own plugin marketplace. From inside Claude Code:
+`crusher` is **not** a standalone marketplace, and this is the half of the install
+that used to claim otherwise. It ships inside [`priest`](https://github.com/o8o0o8o/priest)
+and is never distributed alone, so there is no `o8o0o8o/crusher-plugin` to add — that
+repository does not exist. The marketplace lives in this directory, and
+`marketplace add` takes a **path** as readily as a GitHub repo:
 
 ```
-/plugin marketplace add o8o0o8o/crusher-plugin
+/plugin marketplace add /path/to/priest/plugins/crusher
 /plugin install crusher@crusher-plugin
 ```
 
-That copies the plugin into your plugin cache and **auto-wires everything** — the twelve skills, the `task-execution-verifier` agent, and all eleven core hooks (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
+The `crusher-plugin` half of that second command is the *marketplace* name from
+`.claude-plugin/marketplace.json`, not a repository — which is why it survives the
+move and why the command is unchanged.
+
+That copies the plugin into your plugin cache and **auto-wires everything** — the thirteen skills, the `task-execution-verifier` agent, and all eleven hook commands (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
 
 Plugin skills are namespaced under the plugin name, so you invoke the orchestrator as:
 
@@ -43,15 +51,15 @@ session keeps the old code until it is restarted.
 
 ## Offline / development install (fallback)
 
-If you can't use the marketplace — air-gapped, or hacking on the plugin itself — `install.sh` symlinks the skills and agent into `~/.claude/` and prints a hooks snippet:
+If you can't use the marketplace — air-gapped, or hacking on the plugin itself — `install.sh` symlinks the skills and agent into `~/.claude/` and prints a hooks snippet. You clone **priest**, not the plugin: there is nothing to clone on its own.
 
 ```sh
-git clone https://github.com/o8o0o8o/crusher-plugin.git ~/.claude/crusher-plugin
-cd ~/.claude/crusher-plugin
+git clone https://github.com/o8o0o8o/priest.git
+cd priest/plugins/crusher
 ./install.sh
 ```
 
-It symlinks the twelve skills into `~/.claude/skills/` and the verifier agent into `~/.claude/agents/`, then prints a settings snippet with absolute paths for the hooks.
+It symlinks the thirteen skills into `~/.claude/skills/` and the verifier agent into `~/.claude/agents/`, then prints a settings snippet with absolute paths for the hooks.
 
 **Merge that snippet into `~/.claude/settings.json` yourself.** Preserve your existing keys, and append to the `hooks.PreToolUse` / `hooks.Stop` arrays if they already exist. The skills load without the merge, but the gate-enforcement and anti-stall hooks won't fire.
 

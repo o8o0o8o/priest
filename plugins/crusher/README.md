@@ -1,9 +1,11 @@
-# crusher-plugin
+# crusher
 
 End-to-end autonomous task workflow for Claude Code. Takes a task description from intake to pull request, with mechanical enforcement of every protocol invariant.
 
+**It ships as part of [`priest`](https://github.com/o8o0o8o/priest) and is never distributed alone** — there is no separate `crusher-plugin` repository. The marketplace is this directory, and `marketplace add` takes a path:
+
 ```
-/plugin marketplace add o8o0o8o/crusher-plugin
+/plugin marketplace add /path/to/priest/plugins/crusher
 /plugin install crusher@crusher-plugin
 ```
 
@@ -137,7 +139,8 @@ The effort tier (LIGHT / STANDARD / HEAVY, scored in Phase 1) sets the verify sc
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT — see [`LICENSE`](../../LICENSE), at the root of `priest`. The plugin ships as
+part of that project and is never distributed alone, so the licence lives once, at the top.
 
 ## Status
 

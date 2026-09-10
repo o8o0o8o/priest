@@ -1268,8 +1268,16 @@ for site_desc in "reference:$GATES" "spine:$SPINEONLY" "architecture:$ARCH"; do
 done
 # Proof the set-check discriminates rather than matching anything: a file that states
 # neither must fail it. LICENSE is the control -- it mentions no loop rule at all.
+#
+# It sits at the ROOT of priest, not in the plugin: crusher is part of that project,
+# so the licence lives once at the top. Reached via $ROOT/../.. rather than assumed
+# local, and guarded below, because a control fixture that silently stops existing
+# would make this assertion pass for the wrong reason -- `grep -c` on a missing file
+# prints 0, which is exactly the value this expects.
+LICENSE_CTL="$ROOT/../../LICENSE"
+[ -f "$LICENSE_CTL" ] || { echo "FAIL: control fixture missing: $LICENSE_CTL" >&2; exit 1; }
 expect "  ...and the set-check fails on a file stating neither" \
-  "$(grep -c 'reopening\|reopened' "$ROOT/LICENSE" | tr -d ' ' | awk '{print ($1>0)?1:0}')" "0"
+  "$(grep -c 'reopening\|reopened' "$LICENSE_CTL" | tr -d ' ' | awk '{print ($1>0)?1:0}')" "0"
 
 echo "===== Phase 4: the PROPERTY guard (what ends the enumeration treadmill) ====="
 # CODE-REVIEW ROUND-3 BLOCKER (B1), and the reason this group is shaped differently from

@@ -5,8 +5,8 @@
   "author": {
     "name": "Sergey Labut"
   },
-  "homepage": "https://github.com/o8o0o8o/crusher-plugin",
-  "repository": "https://github.com/o8o0o8o/crusher-plugin",
+  "homepage": "https://github.com/o8o0o8o/priest/tree/main/plugins/crusher",
+  "repository": "https://github.com/o8o0o8o/priest",
   "license": "MIT",
   "keywords": [
     "workflow",
