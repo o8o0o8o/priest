@@ -424,6 +424,46 @@ printf '%s' "$out" | grep -q 'merged but never reached done' \
   && bad 'an unresolvable branch is reported as stale' \
   || ok 'and it is not reported as stale on a guess'
 
+
+echo
+echo "================ an unmeasured diff is null, not zero (F8) ================"
+
+# The plugin's state skeleton seeded `quality.diff` with zeros, so a run that
+# never measured its diff shipped {files:0, loc_added:0, loc_removed:0} —
+# indistinguishable from a run that measured an empty diff. One real run recorded
+# files: 29 with both line counts 0 against an actual 291/56 diff. This is the
+# one substitution the project forbids everywhere else: 0 standing for unmeasured.
+SPINE="$ROOT/plugins/crusher/skills/crusher/SKILL.md"
+grep -q '"diff": { "files": null, "loc_added": null, "loc_removed": null }' "$SPINE" \
+  && ok 'the state skeleton seeds quality.diff null, not 0' \
+  || bad 'the skeleton seeds a zero diff, which reads downstream as a measurement'
+
+grep -q '`quality.diff` follows the same rule' "$SPINE" \
+  && ok 'and the spine states the rule beside the token/time one it shares' \
+  || bad 'the rule is not stated where an author would meet it'
+
+grep -q 'quality.diff.files` / `.loc_added` / `.loc_removed` are on the same rule' "$ROOT/docs/CONTRACT.md" \
+  && ok 'and CONTRACT.md says so too, since that is what priest may depend on' \
+  || bad 'CONTRACT.md still implies only token/time fields carry the null rule'
+
+# The consumer must degrade to null rather than summing nulls into a 0.
+out="$(printf '%s' '{"quality":{"diff":{"files":null,"loc_added":null,"loc_removed":null}}}' \
+  | jq -c 'def numN: if type=="number" then . else null end;
+     {diff_loc: (if (.quality.diff.loc_added|type)=="number" or (.quality.diff.loc_removed|type)=="number"
+                 then ((.quality.diff.loc_added|numN)//0)+((.quality.diff.loc_removed|numN)//0) else null end),
+      files_changed: (.quality.diff.files|numN)}')"
+eq "$out" '{"diff_loc":null,"files_changed":null}' \
+   'a null diff reaches the envelope as null rather than as 0'
+
+# And a measured zero still reads as a measured zero — the two must stay distinct.
+out="$(printf '%s' '{"quality":{"diff":{"files":0,"loc_added":0,"loc_removed":0}}}' \
+  | jq -c 'def numN: if type=="number" then . else null end;
+     {diff_loc: (if (.quality.diff.loc_added|type)=="number" or (.quality.diff.loc_removed|type)=="number"
+                 then ((.quality.diff.loc_added|numN)//0)+((.quality.diff.loc_removed|numN)//0) else null end),
+      files_changed: (.quality.diff.files|numN)}')"
+eq "$out" '{"diff_loc":0,"files_changed":0}' \
+   'and a genuinely empty diff still reads as a measured 0'
+
 echo
 printf 'PASS=%d FAIL=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
