@@ -304,7 +304,10 @@ fi
 # ---------------------------------------------------------------------------
 # Poll.
 # ---------------------------------------------------------------------------
-PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
+# Resolved and discarded on purpose: this is the early refusal, so an unlocatable
+# plugin says so before the poll rather than from inside the enumerator, which
+# resolves it again at the point of use.
+priest_plugin_root >/dev/null || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 PRIEST_VERSION="$(priest_version)"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 

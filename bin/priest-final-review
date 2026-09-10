@@ -96,7 +96,6 @@ priest_trap_errors "$@"
 
 priest_require jq
 
-REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
 
 # The n below which no rate is reported (R8). Named once so the refusal message

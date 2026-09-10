@@ -10,9 +10,15 @@
 #   priest-inquest --all                     check all runs in corpus
 #   priest-inquest --corpus <dir>            use specific corpus
 #   priest-inquest --verbose                 detailed output per check
-#   priest-inquest --json                    machine-readable results
 #
 # Exit: 0 if all checks pass, 1 if any check fails, 2 if data unavailable.
+#
+# NO --json, and its absence is deliberate rather than pending. The flag used to
+# be parsed here and nothing read the variable it set, so `--json` printed the
+# same prose and a caller piping it into jq got a parse error rather than a
+# refusal. Removed rather than implemented: the exit status above is already the
+# machine-readable half, and what a check row should look like is a decision
+# nobody has made — `priest-census --json` is where that decision does exist.
 
 set -uo pipefail
 
@@ -37,7 +43,6 @@ RUN_ID=""
 CORPUS_DIR="."
 ALL_RUNS=0
 VERBOSE=0
-OUTPUT_JSON=0
 CHECKS_FAILED=0
 CHECKS_PASSED=0
 CHECKS_SKIPPED=0
@@ -56,12 +61,9 @@ while [ $# -gt 0 ]; do
     --verbose)
       VERBOSE=1
       ;;
-    --json)
-      OUTPUT_JSON=1
-      ;;
     --help)
-      echo "Usage: priest-inquest <run-id> [--corpus <dir>] [--verbose] [--json]"
-      echo "       priest-inquest --all [--corpus <dir>] [--verbose] [--json]"
+      echo "Usage: priest-inquest <run-id> [--corpus <dir>] [--verbose]"
+      echo "       priest-inquest --all [--corpus <dir>] [--verbose]"
       echo ""
       echo "Verify run integrity and detect corruption."
       exit 0
@@ -134,7 +136,6 @@ check_run() {
   local unreadable
   local total_tokens
   local dec_count
-  local phase
 
   if [ "$VERBOSE" -eq 1 ]; then
     echo "Checking run: $rid"

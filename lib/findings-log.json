@@ -4,10 +4,11 @@
     "MAIN working tree of a clone (never a linked worktree — the log is cross-run",
     "by purpose and fragments into nothing if resolved per branch folder).",
     "",
-    "Plugin-specific knowledge, so it lives in the adapter rather than in bin/ or",
-    "lib/. The writer's own copy of this path is hooks/lib/clone-scope.sh",
-    "(CS_FINDINGS_BASENAME); tests/harvest.test.sh binds the two so a rename on",
-    "either side fails rather than silently harvesting nothing."
+    "Plugin-specific knowledge, so it lives here in lib/ rather than in bin/ — the",
+    "same rule the lib/*.jq modules follow. The writer's own copy of this path is",
+    "hooks/lib/clone-scope.sh (CS_FINDINGS_BASENAME); tests/harvest.test.sh binds",
+    "the two so a rename on either side fails rather than silently harvesting",
+    "nothing."
   ],
   "path": ".priest/crusher/findings.jsonl",
   "schema": 1

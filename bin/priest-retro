@@ -114,7 +114,6 @@ priest_trap_errors "$@"
 
 priest_require jq
 
-REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
 
 STATE=""; TARGET_REPO=""; RUN=""

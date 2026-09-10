@@ -1,4 +1,4 @@
-# The pipeline — stages, adapters, and what `priest` may wire together
+# The pipeline — workflows, stages, and what `priest` may wire together
 
 `priest` began as a dispatcher for **one** gated workflow. `lurker` and `ripper`
 are not that shape, and pretending they are is the design smell this document
@@ -16,7 +16,7 @@ adding to a flat list answers it in practice.
 
 ## Two contracts today, and two that are specified
 
-|  | **Adapter** | **Stage** | **Emissary** — R54 | **Spike** — R64 |
+|  | **Workflow** | **Stage** | **Emissary** — R54 | **Spike** — R64 |
 |---|---|---|---|---|
 | Example | `crusher` (`lib/*.jq` + `plugins/crusher/`) | `lurker`, `ripper`, `gleaner` | none yet. A posting `lurker` (V5) is the first | none yet |
 | Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** | a producer that also **emits** to a system outside this machine | work that **runs code to answer a question** and is then discarded |
@@ -26,7 +26,7 @@ adding to a flat list answers it in practice.
 | Can be resumed | yes, `(repo, branch)` | no; re-run it | **no, and it must not be** — a re-run would post twice | no; re-run it, or discard the question |
 | Status | **built** | **built** | **specified, unbuilt.** Gated by V7 — nothing posts externally for now | **specified, unbuilt.** Nothing is a spike today |
 
-An adapter has gates because a workflow that edits your repository over an hour
+A workflow has gates because code that edits your repository over an hour
 has moments where a human must be able to say no. A stage has none because it
 produces a document, and the moment to say no about a document is when you read
 it. Giving a stage gates would manufacture yield points that exist only so priest
@@ -241,16 +241,16 @@ context      decomposition    the gated workflow    issue report
 bundle       + HUMAN GATE                           + send
 ```
 
-`gleaner` is the only stage that runs **after** the adapter, and that placement is
+`gleaner` is the only stage that runs **after** the workflow, and that placement is
 the whole reason it can exist without gates: it reads a finished run, so there is
 nothing left to hold. It is also the only stage whose input is priest's own stores
 as well as run state — the 2i context gaps and the G7 verdict are priest's
 readings, not the plugin's, which is why the emitter adds those rows and the
-adapter does not.
+workflow does not.
 
 Every stage **defaults to `on`**, so the line above is what `/priest <task>` does
 out of the box. Each remains a key: `priest-config set lurker off` removes that
-step, and all three `off` is straight to the adapter, which is what the defaults
+step, and all three `off` is straight to the workflow, which is what the defaults
 used to be.
 
 That is still consistent with the property `CLAUDE.md` protects for priest itself
@@ -295,17 +295,17 @@ makes the run **seeded**: under **R52** priest escalates that run's plan gate
 instead of judging it, so escalation there becomes the common case. Priest gives
 up authority in exchange for the run having read the context.
 
-## Scenarios — one pipeline, several routes through the adapter
+## Scenarios — one pipeline, several routes through the workflow
 
 [`VISION.md`](VISION.md) **V3**: beyond the full task workflow there are narrower
 routes — **code review only**, **docs**, **refactor**, and more. **Status:
 `decided, unbuilt`.**
 
 The shape is settled even though nothing implements it: a scenario is a **route
-through the adapter**, not a new contract. It changes obligation 1 — *how to start
+through the workflow**, not a new contract. It changes obligation 1 — *how to start
 the workflow* — from one invocation into a named set of them, and touches none of
 the other four. That matters, because the alternative reading is that each
-scenario becomes its own adapter, which would multiply the four obligations that
+scenario becomes its own workflow, which would multiply the four obligations that
 have nothing to do with which route was taken.
 
 Two constraints, both already rules:
@@ -318,7 +318,7 @@ Two constraints, both already rules:
   "it is only a review" would be `priest` deciding a scope question by choosing a
   route, which is what R53 forbids.
 
-**Blocked on V3a**, which is the real reason there is only one adapter today:
+**Blocked on V3a**, which is the real reason there is only one workflow today:
 the two rows of `CONTRACT.md` §6 that say how the workflow is *invoked* and where
 its state *lives* are prose, read by nothing. Until they are read, a second route
 is an edit to core rather than a table entry.
@@ -393,7 +393,7 @@ this is the document the answer would change; not answered here, because it was
 asked as a question and a default answer is the one outcome worth avoiding.
 
 **Today:** a strict one-level hierarchy. `priest` invokes each component in the
-order above. No component invokes another; the adapter cannot invoke a stage.
+order above. No component invokes another; the workflow cannot invoke a stage.
 
 **What any answer must satisfy** — the current shape is load-bearing rather than
 conventional, which is what makes this a real question:
@@ -402,12 +402,12 @@ conventional, which is what makes this a real question:
    seeds a plan it later judges. **R52** pays for that path once, deliberately,
    in one direction, with an escalation. A general permission spends it everywhere
    and buys nothing back.
-2. **The denominator of every published rate.** Only the adapter writes decision
+2. **The denominator of every published rate.** Only the workflow writes decision
    rows. A component reachable mid-run at a gate becomes a decider, and rows that
    were never decisions inflate every agreement rate and the count that opens
    `ROADMAP` Step 1's exit gate (**R49**). Three commands already made that
    mistake; `tests/lifecycle-skills.test.sh` exists because of it.
-3. **Resumability.** An adapter resumes on `(repo, branch)`; a stage is re-run. A
+3. **Resumability.** A workflow resumes on `(repo, branch)`; a stage is re-run. A
    graph of mutually-calling components has neither rule, so `priest-attach` has
    nothing to re-enter — and V5's emissary shape makes a blind re-run a second
    post.

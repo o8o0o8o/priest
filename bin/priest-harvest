@@ -895,11 +895,11 @@ if [ "$FROM_FINDINGS" -eq 1 ]; then
   repo="$(clone_root_of "$repo_in")" || die "not a git repository: $repo_in"
   [ -n "$repo" ] || die "not a git repository: $repo_in"
 
-  # The log's location is PLUGIN-SPECIFIC and therefore the adapter's, not this
-  # command's. Hardcoding `.priest/crusher/findings.jsonl` here is the design smell
-  # CLAUDE.md names: core knows nothing about any particular plugin.
+  # The log's location is PLUGIN-SPECIFIC and therefore the declaring file's, not
+  # this command's. Hardcoding `.priest/crusher/findings.jsonl` here is the design
+  # smell CLAUDE.md names: plugin knowledge belongs in lib/, and nowhere in bin/.
   FLOG_REL="$(jq -r '.path // empty' "$ROOT/lib/findings-log.json" 2>/dev/null || true)"
-  [ -n "$FLOG_REL" ] || die "adapter declares no findings-log path"
+  [ -n "$FLOG_REL" ] || die "lib/findings-log.json declares no findings-log path"
   FLOG="$repo/$FLOG_REL"
 
   # Absent is not an error and must not read as one: it is the opt-in gate, and

@@ -155,7 +155,7 @@ measurably worked: a swappable directory a *stub* could be dropped into, which i
 how the progress driver was proved to carry no plugin assumption. It advertised one
 thing that was never true: that *how to invoke the workflow* and *where its state
 lives* were data. They were prose, and nothing read them. Since collapsing removed
-no logic — the five jq modules are the same files at a shorter path — the layer was
+no logic — the six jq modules are the same files at a shorter path — the layer was
 charging a boundary's price for half a boundary's value, and the advertisement was
 the worse half: a reader trusting it would badly underestimate what a second
 workflow costs.
@@ -177,11 +177,12 @@ moment of the adapter collapse: the one command with a stub test held zero liter
 and the thirteen without one held
 thirteen.
 
-Note what the ratchet does *not* flag, because that is the design: the five jq
+Note what the ratchet does *not* flag, because that is the design: the six jq
 modules trip nothing. They read plugin-shaped **field names** and never spell a
 plugin **path**. So the instrument measures exactly the leak worth measuring — shell
 files that hardcode the layout instead of asking a module — and V3a is now a number
-that should go down, printed on every run and asserted nowhere (**R7**/**R8**).
+that should go down, carried in prose and asserted nowhere (**R7**/**R8**). Nothing
+prints it: the ratchet that did is the thing that was deleted.
 
 **Why it still matters with one workflow forever.** V3's scenarios are routes
 through `CONTRACT.md` §6 row 1, so making that row readable is the prerequisite for
@@ -443,7 +444,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
 | V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
-| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **two different counts** are published, so a decrement must name which. The STATE-PATH subset, now nine: `CLAUDE.md`, `ROADMAP.md`, this file, `CONTRACT.md`. The wider BY-NAME set, now eleven: `README.md`. Nothing checks either figure, so both are as good as the last person to count |
+| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now nine: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now twelve: `README.md`. The widest — `.priest/crusher` on a non-comment line across `bin/`, `lib/` and `plugins/crusher/hooks/` — now seventeen: `CONTRACT.md`. Nothing checks any of the three, so each is only as good as the last person to count, which is why each is now published beside the one-line command that re-counts it |
 | V3b the wrong-way dependency — **withdrawn** | premise retired: `crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |

@@ -14,7 +14,7 @@ bundle       + HUMAN GATE    workflow           report
 
 All three default to `on`. `priest-config set lurker off` removes a step; all three `off` is straight to the workflow, which is what the defaults used to be. Handing the bundle over makes the run *seeded*, and priest pays for that by escalating the run's plan gate rather than judging it (**R52**) — context bought with authority, in that direction only.
 
-It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in five `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in eleven commands, and nothing holds that set any more — the ratchet that did was deleted, so it can grow quietly. Note that this is a DIFFERENT count from the state-path one in `CLAUDE.md` and `ROADMAP.md`: knowing the plugin by name is the wider set. See [`docs/VISION.md`](docs/VISION.md) V3a.
+It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in six `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in twelve commands, and nothing holds that set any more — the ratchet that did was deleted, so it can grow quietly. Since no test holds either figure, both are published with the command that reproduces them, so the next reader re-counts instead of trusting: the by-name set is `for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -q crusher && echo "$f"; done` (twelve), and the narrower state-path one in `CLAUDE.md` and `ROADMAP.md` is `grep -rl -e '\.priest/crusher' -e '\.crusher' bin/` (nine). Knowing the plugin by name is the wider set. See [`docs/VISION.md`](docs/VISION.md) V3a.
 
 **Where it is going:** `priest` **owns the task**, dispatches more than one kind of it (code review only, docs, refactor), and starts a run knowing what earlier runs found out. [`docs/VISION.md`](docs/VISION.md) is the one document that speaks about the future, and every statement in it carries a status — `built` / `decided, unbuilt` / `blocked` / `open` — so nothing there can be mistaken for something that works. What is described below is what works.
 
@@ -37,6 +37,7 @@ priest-config show              # every setting, resolved, and where each value 
 priest-pending --repo <clone>   # what is blocked on you right now
 priest-progress --repo <clone>  # where each run currently stands
 watch -n 10 priest-progress --repo <clone> --line   # ...and watch it move
+priest-tokens --repo <clone>    # tokens spent so far, scoped to one run's window
 priest-analyze --repo <clone>   # what happened, and what was decided without you
 priest-estimator --repo <clone> # how well each run's own cost estimate predicted itself
 priest-rework --repo <clone>    # did a later change rewrite the lines a run added (Q1)
@@ -134,7 +135,7 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 | [`docs/USE-CASES.md`](docs/USE-CASES.md) | The quality constraint: what may not be used as a quality measure, and the four signals that survive. Cited by section number from the code. |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | The dispatcher loop, the decision function, the escalation ladder, calibration. |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Build order. Each step gated on evidence from the previous one. |
-| [`docs/PIPELINE.md`](docs/PIPELINE.md) | Stages vs adapters — two contracts, why a stage has no gates, the third (**emissary**) shape for a component that writes, the scenario routes, and the open hierarchy question. |
+| [`docs/PIPELINE.md`](docs/PIPELINE.md) | The four component shapes and the contract each owes — **workflow** and **stage**, both built; **emissary** (R54) for a component that writes to a system it read and **spike** (R64) for work whose output is knowledge rather than a change, both specified and unbuilt. Also why a stage has no gates, the scenario routes, and the open hierarchy question. |
 | [`docs/SETTINGS.md`](docs/SETTINGS.md) | Every key, its default, the one precedence chain — plus what the *plugin* owns instead, and what is not configurable at all (split into deliberate and merely-unparameterised). |
 | [`docs/RESEARCH.md`](docs/RESEARCH.md) | The prior art the design rests on, with the findings that shaped it. |
 
@@ -157,6 +158,9 @@ each entry, and drops entries that stop matching:
 | Path | What it is |
 |---|---|
 | `lib/classify.jq` | The surface classifier. A pure function of one `STATE.json`; fails closed to `escalate`. Carries the plan-gate exception rule (R27). |
+| `lib/observations.jq` · `lib/progress.jq` · `lib/void-floor.jq` · `lib/findings.jq` · `lib/tokens.jq` | The other five plugin-shaped modules — the abnormality clauses, the phase ladder, the Q4 dimensions, the issue-feed extraction, and the names a tokens reading needs. With `classify.jq` they are the only place in `lib/` or `bin/` where plugin knowledge is supposed to live; nothing enforces that any more (`docs/VISION.md` V3a). |
+| `lib/priest-lib.sh` | The shared helpers every command sources — the store and run-root resolvers, the settings chain, the error recorder, the enumerator. |
+| `lib/consume-at.json` · `lib/findings-log.json` | The two data files beside them. `consume-at.json` is the frozen findings taxonomy — seven kinds and the run phase each becomes actionable at (LEDGER-PLAN Step 1) — read by `priest-distil`, `priest-harvest` and `priest-ledger` rather than restated in any of them. `findings-log.json` declares where the plugin's runs write their findings side-ledger; `tests/harvest.test.sh` binds it to the writer's own copy so a rename on either side fails rather than silently harvesting nothing. |
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
 | `bin/priest-preflight` | The three Phase 0a checks as **one** command and one line — a newer release, the standing answer about it, contract drift. Exit 3 when something needs the human. `--verbatim <file>` keeps every check's full reading for the debug store, so the reading is filed rather than discarded. Exists because four correct commands with four correct `--quiet` flags still got composed into `bash` blocks: a flag governs a call site, and what was missing was a call site for the *question*. It ran a fourth, `priest-pending`, until **R66** dropped it — a blocked run is prior state, and its reading landed in front of the gates of a run it was not about. |
@@ -166,6 +170,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-contract-drift` | Checks the plugin pin, the enumerator's fields, the tier caps, and the fields the classifier routes on. `--scan <clone>` adds the half that matters: the same claims against real run rows, which is the only way to catch a field priest reads and nothing writes. |
 | `bin/priest-analyze` | One run's reading, including the capture reading (H0) — whether each decision reached both ledgers. Never reads the diff, and says so. |
 | `bin/priest-estimator` | How well each run's own cost estimate predicted its own cost. Self-supervised — the label is the run's `actuals`. |
+| `bin/priest-tokens` | How many tokens a run has spent so far, **scoped to that run**. The plugin's usage hook already measured this correctly; invoked bare it sums every session transcript on the machine, which is the same shape and units as a run reading and so looks like an answer. This scopes it to the run's own window and reports `tokens_breakdown.output`. The figure is "tokens in this run's window", not "this run's tokens" — a wall-clock window catches whatever else the session did inside it — and the renderer says so rather than rounding up to a cleaner claim. **Not** a quality measure (`USE-CASES.md` §2.1). |
 | `bin/priest-rework` | **Q1** — did a later change modify the lines a run added. Content-addressed via blame of the parent. |
 | `bin/priest-final-review` | **Q3** — records and tallies the G7 verdict. Closed vocabulary; an out-of-vocabulary verdict is refused, not stored. |
 | `bin/priest-void-floor` | **Q4** — the runs whose gates could not have failed. Asserts its own population sums. |
@@ -173,6 +178,8 @@ each entry, and drops entries that stop matching:
 | `bin/priest-retro` | The 2i retrospective — one row per run in `retro.jsonl`. Refuses a row with no cause (R41). |
 | `bin/priest-report` | Every issue and insight a run recorded, as one row per item rather than the five tallies the envelope carried. Publishes `extracted` beside `seen` per source, so a partial extraction cannot read as complete coverage. Validates on write; decides nothing. |
 | `bin/priest-harvest` | The findings-ledger harvest (LEDGER-PLAN Step 2). |
+| `bin/priest-distil` | The deterministic half of LEDGER-SPEC 4.1 — hand out one raw record at a time and write back the judgement a model made about it. Writes only `entries.jsonl`, which is derived and rebuildable; never `raw.jsonl` or `feedback.jsonl`. One record at a time on purpose: the batch shape is what produced 808 duplicates from one false fact. |
+| `bin/priest-ledger` | The ledger's health, its serving, and the one write that cannot be regenerated — a `feedback.jsonl` row saying whether a serving was useful (`--health`, `--serve`, `--feedback`, `--metric`, `--promote`, `--supersede`). Read-only toward every run and every plugin file. A repeat judgement on the same (entry, phase) is refused without `--again`, because the precision rate is computed over rows. |
 | `bin/priest-send` | Telemetry. A command, never a hook. Anonymous by default: repo and branch leave as salted-HMAC pseudonyms, titles and state paths are dropped, human free text is kept. Off unless configured — no default endpoint, no bundled token. `--identified` opts out. |
 | `bin/priest-decompose` | Validates a `ripper` decomposition — its size verdict against `tasks[]`, that the ask was heavy enough to split at all (**R60**), and that no two tasks free to run at once declare the same file (**R61**). `--order` prints the dependency-derived run order in waves, as the *default* the human at the gate chooses from. Ships no `--approve` flag on purpose. |
 | `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
@@ -186,7 +193,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-policy` · `bin/priest-plan-summary` | The routing policy as data, and the plan-gate summary priest judges. |
 | `bin/priest-sound` | The short sound `/priest` plays where it stops — `Hero.aiff` once a dispatch finishes, `Submarine.aiff` wherever it needs you. Output from a run a human started, never a trigger: nothing schedules it and it cannot fire while priest is not running, so it narrows the open notifier question at `GOALS.md` §6 without closing it. Guarded to exit 0 and print nothing when there is no player, the player fails, or the file is missing; `notify_sound off` ends it. |
 | `bin/priest-update` · `bin/priest-check-version` · `bin/priest-release` | Install-side version management. |
-| `lib/schema/*.json` | The row shapes, pinned and versioned — `decisions`, `retro`, `final-review`, `operations`, `handoff`, `context-bundle`, `decomposition`. |
+| `lib/schema/*.json` | The row and artifact shapes, pinned and versioned. Eleven: `decisions`, `retro`, `final-review`, `operations`, `dispatch`, `report`, `run-state`, `context-bundle`, `decomposition`, `ledger-feedback`, `handoff` — the last of these describing rows that three commands read and nothing writes, so it is the only one of the eleven whose data does not exist (`docs/HANDOFF.md`). |
 
 ## The one-line summary
 

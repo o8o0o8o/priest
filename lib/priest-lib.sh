@@ -377,7 +377,7 @@ priest_run_state_files() {
 # (Written the other way first, and the printed source came out empty.)
 PRIEST_RUN_REPO_SOURCE=""; PRIEST_RUN_REPO_VALUE=""
 priest_run_repo_root() {
-  local hint="${1:-}" d gcd stripped
+  local hint="${1:-}" d stripped
   d="$hint"; [ -n "$d" ] || d="$PWD"
 
   # A hint may name a file — priest-withhold and priest-amend pass a STATE.json
@@ -1061,7 +1061,15 @@ priest_setting_resolve() {
     fi
   fi
 
-  # telemetry.json, for the three keys priest-send also reads it for.
+  # A FIFTH level that no other key has: the pre-existing
+  # ~/.claude/priest/telemetry.json, read by bin/priest-send. It is kept as its
+  # own file rather than folded into config.json — it holds a bearer token, and
+  # merging a credential into the file `priest-config set` writes to would put it
+  # one careless `cat` from a screen share.
+  #
+  # But `priest-config show` claiming a value that priest-send does not use is the
+  # exact failure `show` exists to prevent, so resolution consults it here too,
+  # below config.json and above the built-in. Same order priest-send applies.
   case "$key" in
     telemetry_endpoint|telemetry_token|telemetry_project)
       gcfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry.json"
@@ -1072,19 +1080,6 @@ priest_setting_resolve() {
   esac
 
   PRIEST_SETTING_SOURCE="built-in default"; PRIEST_SETTING_VALUE="$fallback"; printf '%s' "$fallback"
-}
-
-# The telemetry credentials have a FIFTH level that no other key has: the
-# pre-existing ~/.claude/priest/telemetry.json, read by bin/priest-send. It is
-# kept as its own file rather than folded into config.json — it holds a bearer
-# token, and merging a credential into the file `priest-config set` writes to
-# would put it one careless `cat` from a screen share.
-#
-# But `priest-config show` claiming a value that priest-send does not use is the
-# exact failure `show` exists to prevent, so resolution consults it here too,
-# below config.json and above the built-in. Same order priest-send applies.
-priest_telemetry_file() {
-  printf '%s/priest/telemetry.json' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 }
 
 # The value alone, for the ~40 call sites that just want a resolved setting.
@@ -1223,20 +1218,6 @@ priest_plugin_nested_candidates() {
     done | sort -t"$(printf '\t')" -k1,1 -V -r | cut -f2
   done
 }
-
-# Absolute physical path of $1, or nothing with a non-zero status.
-#
-# Exists because `cd ""` succeeds: it is a no-op that leaves you in $PWD, so
-# `"$(cd "$maybe_empty" && pwd -P)"` yields the CURRENT directory rather than the
-# empty string a caller comparing two paths is expecting. Refusing an empty
-# argument here is what makes those comparisons safe to write inline.
-priest_abspath() {
-  local p="${1:-}"
-  [ -n "$p" ] || return 1
-  ( cd "$p" 2>/dev/null && pwd -P ) || return 1
-}
-
-
 
 # Fix/review loop cap for an effort tier.
 #

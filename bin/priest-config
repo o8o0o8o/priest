@@ -118,7 +118,6 @@ cfg_mask_script() { [ -n "$1" ] && printf '(set)' || printf '(unset)'; }
 cfg_meta()    { printf '%s\n' "$PRIEST_CONFIG_KEYS" | awk -F'|' -v k="$1" '$1==k{print;exit}'; }
 cfg_allowed() { cfg_meta "$1" | cut -d'|' -f2; }
 cfg_default() { cfg_meta "$1" | cut -d'|' -f3; }
-cfg_desc()    { cfg_meta "$1" | cut -d'|' -f4; }
 # Extra env var names that resolve this same key. See the alias note in
 # lib/priest-lib.sh: a rename that silently reverts someone to the default is
 # worse than the duplication it replaced.

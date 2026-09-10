@@ -140,10 +140,9 @@ read_one() {
     return
   fi
 
-  local run worktree statejson decisions repo childrenjson cid crun cwt
+  local run worktree statejson decisions childrenjson cid crun cwt
   run="$(jq -r '.run // ""' "$rec")"
   worktree="$(jq -r '.worktree // ""' "$rec")"
-  repo="$(jq -r '.repo // ""' "$rec")"
 
   # --- the run's own state, through the POINTER the record holds --------------
   # Never a copy. A run's own state file belongs to the plugin and stays in the

@@ -35,12 +35,6 @@ extract_section() {
   sed -n "/^## $section/,/^## /p" "$plan_file" | sed '$d' | tail -n +2
 }
 
-extract_first_n_lines() {
-  local section="$1"
-  local n="$2"
-  extract_section "$section" | head -n "$n"
-}
-
 # Parse Estimate section if present (looking for tier, time, tokens)
 parse_estimate() {
   local estimate=$(extract_section "Estimate" 2>/dev/null || echo "")
@@ -98,11 +92,6 @@ get_key_learning() {
   if [[ -n "$notes" ]]; then
     echo "$notes" | head -2
   fi
-}
-
-# Get task files count
-count_blast_radius() {
-  extract_section "Tasks" 2>/dev/null | grep "Files:" | wc -l
 }
 
 if [[ "$json_output" == true ]]; then

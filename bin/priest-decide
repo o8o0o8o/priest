@@ -60,7 +60,6 @@ priest_trap_errors "$@"
 
 priest_require jq shasum
 
-REPO_ROOT="$(priest_repo_root)"
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"

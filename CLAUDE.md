@@ -25,10 +25,11 @@ skills/ripper/SKILL.md        stage 2 — decomposition, always a human gate
 skills/gleaner/SKILL.md       stage 3 — the issue report over a finished run
 skills/settings/SKILL.md      view and edit settings through priest-config / priest-policy
 lib/classify.jq               the stop → route policy      ┐
-lib/observations.jq           the abnormality clauses      │ the plugin-shaped
-lib/progress.jq               the phase ladder             │ half. These are
-lib/void-floor.jq             the Q4 dimensions            │ SUPPOSED to know.
-lib/findings.jq               the issue-feed extraction     ┘
+lib/observations.jq           the abnormality clauses      │
+lib/progress.jq               the phase ladder             │ the plugin-shaped
+lib/void-floor.jq             the Q4 dimensions            │ half. These are
+lib/findings.jq               the issue-feed extraction    │ SUPPOSED to know.
+lib/tokens.jq                 the tokens-reading names     ┘
 lib/priest-lib.sh, bin/       helpers, commands, read-only diagnostics
 plugins/crusher/              the workflow itself, shipped as part of priest
 docs/CONTRACT.md              what priest needs from the workflow (§6), and its fields
@@ -45,7 +46,7 @@ estimate off by a lot.
 
 Collapsing it deleted 31 lines of resolution machinery, one setting, five
 `--adapter` flags, a whole error class (*no such adapter*), and four `ADAPTER.md`
-files that were four-fifths restatement. It moved no logic: the five jq modules
+files that were four-fifths restatement. It moved no logic: the six jq modules
 above are the same files at a shorter path.
 
 **Nothing replaced the seam, and nothing holds the line now.** A ratchet at
@@ -55,7 +56,7 @@ rest of the doc-consistency suites, so the leak below is bounded by review alone
 Say so rather than let a reader assume a check is watching.
 
 The distinction that ratchet drew is still the right one, and still worth applying
-by hand: the five jq modules read plugin-shaped **field names** and never spell a
+by hand: the six jq modules read plugin-shaped **field names** and never spell a
 plugin **path**. The leak worth measuring is shell files that hardcode the layout
 instead of asking a module.
 
@@ -134,7 +135,7 @@ malformed), and **never reaches `priest-send`**: the envelope carries the user's
 own runs, and no consent covers third-party messages. `tests/pipeline.test.sh`
 holds that rather than this paragraph.
 
-Plugin knowledge belongs in the five `lib/*.jq` modules, and nowhere else in
+Plugin knowledge belongs in the six `lib/*.jq` modules, and nowhere else in
 `lib/` or `bin/`. That is the design smell to watch for, and **it is already
 present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 `ROADMAP.md`'s vision track:
@@ -147,8 +148,14 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
   comments — the one entry the ratchet's own declaration said would go when those
   comments did.
 
-Nothing pins that set any more. It can grow without anyone declaring the file,
-and the count is not printed anywhere — the ratchet that did both was deleted.
+Nothing pins that set any more: it can grow without anyone declaring the file,
+because the ratchet that declared it and counted it was deleted. Three counts are
+still *printed*, over three different denominators — the nine above, the wider
+by-name set over `bin/` in `README.md` (twelve), and the widest across `bin/`,
+`lib/` and the plugin's hooks in `CONTRACT.md` (seventeen). `docs/VISION.md` V3a
+lists which doc publishes which. None of the three is checked, so each is only as
+good as the last person to count; each is published next to the command that
+re-counts it.
 
 **A scenario is not a second plugin.** V3's routes — code-review-only, docs,
 refactor — all drive *this* workflow, so they change only *how it is invoked*

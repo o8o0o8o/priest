@@ -63,7 +63,9 @@ finishes where it started.
 
 **Resolved in two places is not the same as named in two, and this paragraph used
 to claim the stronger thing.** Seventeen files under `bin/`, `lib/` and
-`plugins/crusher/hooks/` spell `.priest/crusher` on a non-comment line. Three of
+`plugins/crusher/hooks/` spell `.priest/crusher` on a non-comment line — nothing
+holds that figure, so it is published with the command that re-counts it:
+`for f in $(find bin lib plugins/crusher/hooks -type f); do grep -v '^[[:space:]]*#' "$f" | grep -q '\.priest/crusher' && echo "$f"; done`. Three of
 them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-lib.sh`, and
 `rrs_run_root` in `hooks/lib/resolve-run-state.sh`, which holds the fallback used
 when `run-root.sh` itself fails to load. That leaves **fourteen** that merely

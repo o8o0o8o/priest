@@ -272,7 +272,7 @@ What remains is the actual leak: core resolves the plugin root by a crusher-name
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
 in nine `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
-Exit: the ten literals go down, counted by hand. There is no longer a number to
+Exit: the nine literals go down, counted by hand. There is no longer a number to
 watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this step
 needs its own measurement re-established before it can be called done.
 
