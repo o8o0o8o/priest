@@ -1,30 +1,38 @@
 #!/usr/bin/env bash
-# handoff-writer.test.sh — bin/priest-handoff, the writer handoff.jsonl never had.
+# self-recording.test.sh — does the pipeline record and observe what it did?
+#
+# One subject, five places it was failing, all from the same run review:
+#
+#   the writer     bin/priest-handoff — handoff.jsonl had three readers, a schema
+#                  and a spec, and nothing ever appended a row
+#   the seam       priest-dispatch --seam — `--record --child` existed the whole
+#                  time and how often it is CALLED had never been measured
+#   the bundle     priest-report --bundle — the last stage of the pipeline had no
+#                  access to its first artifact
+#   the shape      priest-analyze consulting bin/priest-run-state, which validated
+#                  a run's state against a schema and which nothing called
+#   the guard      the release-terminal-guard observation — three of five landed
+#                  runs wrote `done` with a configured release step unrun
 #
 # SEPARATE FROM tests/handoff.test.sh, which covers the SPEC and the SCHEMA —
 # docs/HANDOFF.md against lib/schema/handoff.schema.json. That file asks whether a
-# row shape is well defined; this one asks whether the command that emits a row
-# reads it off the artifact instead of taking the caller's word.
+# row shape is well defined; this one asks whether the commands that emit and read
+# those records take their values off the artifact instead of the caller's word.
 #
-# WHAT THIS COVERS. That a row is DERIVED from the artifact rather than taken on
-# the caller's word: the profile, the counts, the tier split and `readable` all
-# come out of the file, so a caller cannot record a bundle as readable that does
-# not parse, or as belonging to a profile it does not name. And that the three
-# refusals hold — a transition the pipeline does not have, an artifact with no
-# profile, and a `crusher → done` on a run that never reached `done`.
+# WHAT IT DOES NOT COVER, so its silence is not read as coverage (R3). Nothing
+# here proves a row is ever WRITTEN by a real run: every call site is prose in
+# skills/priest/SKILL.md, no test reads a transcript, and a green run of this file
+# says only that the commands behave when called. The seam reading exists because
+# that gap is real and had to become a number rather than an assumption.
 #
-# WHAT IT DOES NOT COVER, so its silence is not read as coverage (R3). The
-# command's --validate does not execute the schema: the `oneOf` on `metadata` and
-# every nested type beyond the required set are unchecked, here and there. So
-# these assertions prove a row carries the required fields and the enums the
-# readers switch on; they do not prove a row would satisfy a real JSON-Schema
-# validator. Same limit as bin/priest-context --validate, and stated for the same
-# reason.
+# --validate does not execute the schema: the `oneOf` on `metadata` and nested
+# types beyond the required set are unchecked, here and in the command. Same limit
+# as bin/priest-context --validate, and stated for the same reason.
 #
 # Fixtures are built here rather than read from .priest/, which is gitignored:
 # a test that needs a real dispatch record is a test that skips on a fresh clone.
 #
-# Usage: bash tests/handoff-writer.test.sh   (needs jq)
+# Usage: bash tests/self-recording.test.sh   (needs jq)
 # Exit 0 = all assertions passed, 77 = skipped.
 
 set -uo pipefail
@@ -304,6 +312,42 @@ grep -q 'shape_note=""' "$ROOT/bin/priest-analyze" \
 grep -q "grep -E '\^\[\[:space:\]\]\*(INVALID|MISSING)'" "$ROOT/bin/priest-analyze" \
   && ok 'and it quotes the validator reason lines rather than restating them' \
   || bad 'the shape note does not quote the validator, so it can drift from it'
+
+
+echo
+echo "================ the release terminal guard is observed (F3) ================"
+
+# The plugin defines the guard (phase-5-handover.md:211): no phase may write
+# `phase: "done"` while release_mode resolves to always/ask. Measured over five
+# landed runs, three wrote `done` anyway with release: null — a configured
+# release step silently skipped on a majority. Priest cannot enforce a plugin's
+# internal phase order, so this OBSERVES it; what was missing was anybody
+# noticing.
+obs() { printf '%s' "$1" | jq -r -L "$ROOT/lib" \
+  'include "observations"; [observations_ided[] | select(.id=="release-guard-skipped")] | length'; }
+
+eq "$(obs '{"phase":"done","settings":{"release_mode":"always"},"release":null}')" '1' \
+   'fires on done + release_mode always + no release'
+eq "$(obs '{"phase":"done","settings":{"release_mode":"ask"},"release":null}')" '1' \
+   'fires on ask too, which is equally applicable'
+eq "$(obs '{"phase":"done","settings":{"release_mode":"always"},"release":{"status":"released"}}')" '0' \
+   'silent when a release WAS recorded'
+eq "$(obs '{"phase":"done","settings":{"release_mode":"skip"},"release":null}')" '0' \
+   'silent on the default mode, where the guard is a no-op'
+eq "$(obs '{"phase":"handover","settings":{"release_mode":"always"},"release":null}')" '0' \
+   'silent before the run is terminal — the guard is about writing done'
+
+# UNMEASURED IS NOT COMPLIANT, and this is the clause's one subtle case. A run
+# with no Phase-1 settings snapshot cannot be judged against a mode nobody knows
+# it resolved, so it is silent — an absence, not a pass (R9/R11).
+eq "$(obs '{"phase":"done","release":null}')" '0' \
+   'silent with no settings snapshot: unmeasured, never asserted compliant'
+
+# Clause ids must stay unique — a label collected against one must not land on two.
+printf '%s' '{"phase":"done","settings":{"release_mode":"always"},"release":null}' \
+  | jq -e -L "$ROOT/lib" 'include "observations"; [observations_ided[]|.id] | length == (unique|length)' >/dev/null 2>&1 \
+  && ok 'and the new clause id does not collide with an existing one' \
+  || bad 'clause ids are no longer unique'
 
 echo
 printf 'PASS=%d FAIL=%d\n' "$pass" "$fail"

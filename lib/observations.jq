@@ -176,6 +176,27 @@ def observations_ided: [
        and (.actuals.tokens_breakdown.output | type) == "number"
        and .actuals.tokens_breakdown.output > (.estimate.tokens_output * 3))
    then { id: "est-tokens-3x", text: "Spent more than 3x its own output-token estimate (\(.actuals.tokens_breakdown.output) vs \(.estimate.tokens_output) estimated). Cost, not value (R10)." }
+   else empty end),
+  # THE RELEASE TERMINAL GUARD, OBSERVED RATHER THAN ENFORCED. The plugin defines
+  # it at phase-5-handover.md:211 — no phase may write `phase: "done"` while
+  # `release_mode` resolves to `always`/`ask`; it must set `phase: "release"` and
+  # advance to Phase 9, which owns the terminal state. Measured over five landed
+  # runs, three wrote `done` anyway with `release: null` and no Phase 9 marker, so
+  # a configured release step was silently skipped on a majority of them.
+  #
+  # This OBSERVES it and nothing more, which is the only thing priest may do here:
+  # the guard belongs to the plugin, priest does not control a run, and a
+  # dispatcher that enforced a plugin's internal phase order would be deciding a
+  # run's shape from outside it. What was missing was not enforcement — it was
+  # anybody noticing.
+  #
+  # Guarded on the mode being READ, not on its absence. `settings` is the run's
+  # own Phase-1 snapshot, so a run that recorded no snapshot cannot be judged
+  # against a mode nobody knows it resolved; that is unmeasured, not compliant.
+  (if .phase == "done"
+      and ((.settings.release_mode // null) | IN("always", "ask"))
+      and (.release == null)
+   then { id: "release-guard-skipped", text: "Run reached `done` with `release_mode: \(.settings.release_mode)` and no release recorded. The plugin's release terminal guard says a run in this state should have gone to `phase: \"release\"` and Phase 9 instead, so a configured release step was skipped rather than declined." }
    else empty end)
 ];
 
