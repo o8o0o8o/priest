@@ -406,6 +406,30 @@ expect "Attr: wrapper-prefixed commit BLOCKED" \
 expect "Attr: commit --amend BLOCKED" \
   "$(attrc "$(printf 'git commit --amend -m "%s"\n' "$AM")")" "2"
 
+# THE PIPEFAIL FAIL-OPEN CLASS, on the new code path. The reduction adds a pipe
+# (`printf … | shell_visible`), and this hook already shipped that class twice —
+# `grep -q` closes the pipe, SIGPIPE kills the `printf` builtin, pipefail promotes
+# 141, and `||` reads it as "no match". awk DRAINS its input, so the class does not
+# recur here; asserted rather than reasoned, at the length that triggers it.
+along(){ python3 -c '
+import sys
+n = int(sys.argv[1]); m = sys.argv[2]
+print("git commit -m \"feat: x")
+print("")
+print(m + " <a@b>\"")
+for i in range(n): print("# filler %d" % i)
+' "$1" "$AM"; }
+afp(){ python3 -c '
+import sys
+n = int(sys.argv[1]); m = sys.argv[2]
+print("cat > f <<" + chr(39) + "EOF" + chr(39))
+print("| `gh pr create` | mentions " + m + " |")
+for i in range(n): print("| row %d | text |" % i)
+print("EOF")
+' "$1" "$AM"; }
+expect "Attr: 5000-line commit still BLOCKED (no fail-open)" "$(attrc "$(along 5000)")" "2"
+expect "Attr: 5000-line markdown heredoc still ALLOWED"      "$(attrc "$(afp 5000)")"   "0"
+
 # The fallback branch keeps the OLD, un-narrowed guard: the raw envelope is one
 # JSON line whose every value is double-quoted, so blanking quoted spans there
 # would erase the payload. Reached by a jq that cannot answer.
