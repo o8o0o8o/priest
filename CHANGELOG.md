@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.54.0] — 2026-09-10
+
+27 dispatch dirs under `.priest/dispatch/`, 10 of them with a `report*.json`. The other 17 record that a run happened and nothing about what it found, which for every later reader is indistinguishable from a run that found nothing. The report was a stage, and a stage is a thing a setting turns off.
+
+### Added
+
+- **Every dispatched run leaves its report artifact, and no setting turns that off (R67).** The fix is a split at a seam `skills/priest/SKILL.md` already described rather than a wider `gleaner`. Step 1 — `bin/priest-report` writing a file validated against `lib/schema/report.schema.json` — now runs at Phase 3 of every `/priest` run whatever the `gleaner` key says. Steps 2 and 3, the subagent that wraps the report and offers to send it, keep the key. So `gleaner off` means *do not wrap and send*, never *do not record*.
+
+  **The asymmetry is what the two halves cost, not a carve-out for a favourite stage.** The doc already called the report *floor output, not an event*: it writes no `decisions.jsonl` row, nothing routes on it, so it grants no authority, and `.priest/` is gitignored, so the write publishes nothing and needs no consent. Turning it off buys a person nothing and costs every later reader the only durable record of the run. Spawning an agent and offering an outbound send is a thing a person can reasonably decline. `lurker` and `ripper` get no such split — both halves of each are the work, so `off` still means skip entirely for them.
+
+  **R67 is asserted in prose, because it has no code path.** Nothing in `bin/` or `lib/` reads the three stage keys; `SKILL.md` is their only reader. `tests/report.test.sh` therefore holds it with four grep-shaped assertions, for the reason `tests/one-prompt.test.sh` gives for the same shape — the failure to catch is someone folding step 1 back under the key, a one-line edit that reads as harmless. Each was confirmed red under mutation, one at a time, against a clean baseline.
+
+### Changed
+
+- **A change is made in a worktree, and only a change needs one.** `CLAUDE.md`'s commit conventions said not to create a branch before committing. That was right about the destination and wrong about where the work happens: `main` is unprotected and stays the only landing place, but an edit made in the primary checkout cannot fail without touching the tree the human is reading and running from — an abandoned worktree is removed and the checkout never saw it, while an abandoned edit in place has to be found and reverted, and until someone does it is indistinguishable from a change that was wanted. The condition is now whether a file will be written rather than how large the task is: a one-line fix takes a worktree, and a day of reading, a review pass or the suite over an unmodified tree does not. A dispatched run stops being the exception it was written as and becomes the same rule for the same reason, still landing on `main` at handover.
+
 ## [0.53.0] — 2026-09-09
 
 A dispatch opened with eleven lines about two runs it was not about. The check that printed them had already been fixed once — demoted from a gate nobody could answer to a report nobody asked for — and the demotion fixed the question while keeping the volume.
