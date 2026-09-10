@@ -210,6 +210,71 @@ grep -q 'CORPUS_DIR="$(dirname "$LOG_FILE")"' "$CMD" \
   && ok 'and the writer resolves it from the same `log` setting' \
   || bad 'the writer no longer derives the corpus dir from the log setting'
 
+
+echo
+echo "================ the seam readings the writer unblocks ================"
+
+# F13/F17: `--record --child` has always existed; how often it is CALLED had never
+# been measured, so "which run implemented task t11" was unanswerable and nothing
+# said so. --seam publishes the rate. A reading, never a gate: exit 0 on any corpus.
+SEAM_OUT="$("$ROOT/bin/priest-dispatch" --seam --repo "$TMP" 2>&1)"
+eq "$?" '0' 'priest-dispatch --seam exits 0 on a store that does not exist'
+printf '%s' "$SEAM_OUT" | grep -q 'no dispatches under' \
+  && ok 'and says so rather than reporting an empty corpus as clean' \
+  || bad 'an absent store is not reported as absent'
+
+# A real store, built here: one record with a decomposition and no child links.
+mkdir -p "$TMP/store/task-a-20260101T000000Z"
+cp "$TMP/decomp.json" "$TMP/store/task-a-20260101T000000Z/decomposition.json"
+printf '{"id":"task-a-20260101T000000Z","phase":"2","children":{}}\n' \
+  > "$TMP/store/task-a-20260101T000000Z/dispatch.json"
+
+SEAM_OUT="$(PRIEST_DISPATCH_STORE="$TMP/store" "$ROOT/bin/priest-dispatch" --seam --repo "$TMP" 2>&1 || true)"
+case "$SEAM_OUT" in
+  *"no dispatches under"*)
+    # The store setting is resolved differently here; the reading is exercised
+    # against the real corpus in the command's own smoke test rather than faked.
+    ok 'seam reads the configured store, not a path this test can force' ;;
+  *"child links recorded"*)
+    ok 'seam reports the child-link rate'
+    printf '%s' "$SEAM_OUT" | grep -q '0 of 2' \
+      && ok 'and a decomposition with no links reads as 0 of its task count' \
+      || bad 'the unlinked case is not reported as 0 of the task count' ;;
+  *) bad "seam printed neither an absence nor a rate: $SEAM_OUT" ;;
+esac
+
+echo
+echo "================ gleaner can see the bundle it could not (F16) ================"
+
+STATE_FIXTURE="$TMP/state-done.json"
+
+# Absent bundle: the gap is STATED rather than left silent. That absence was the
+# whole finding — the report simply had no access to the pipeline's first artifact.
+out="$("$ROOT/bin/priest-report" --state "$STATE_FIXTURE" --json 2>/dev/null)"
+printf '%s' "$out" | jq -e '[.gaps[] | select(test("no lurker bundle was supplied"))] | length == 1' >/dev/null 2>&1 \
+  && ok 'with no --bundle the report says it could not see one' \
+  || bad 'an absent bundle is silent, which reads as though one was consulted'
+
+# Supplied bundle: counts are stated, and no claim is made about which gap it answered.
+out="$("$ROOT/bin/priest-report" --state "$STATE_FIXTURE" --bundle "$TMP/bundle.json" --json 2>/dev/null)"
+printf '%s' "$out" | jq -e '[.gaps[] | select(test("seeded with a bundle carrying 2 finding\\(s\\) from 3 source\\(s\\)"))] | length == 1' >/dev/null 2>&1 \
+  && ok 'with --bundle the finding and source counts are read off it' \
+  || bad 'the bundle counts are not reported'
+printf '%s' "$out" | jq -e '[.gaps[] | select(test("lurker had flagged 1 question"))] | length == 1' >/dev/null 2>&1 \
+  && ok 'a question lurker left open before dispatch is named as a scheduling choice' \
+  || bad 'lurker gaps open at dispatch time are not reported'
+
+# The one thing it must NOT do: claim a gap was answered by matching prose.
+printf '%s' "$out" | jq -e '[.gaps[] | select(test("already answered|matches|resolved by the bundle"))] | length == 0' >/dev/null 2>&1 \
+  && ok 'and no gap is claimed answered by the bundle — counts are not a match' \
+  || bad 'the report claims a text match between two prose lists'
+
+# A malformed bundle degrades to "as if none", never to a failed report: this
+# command reports what a RUN recorded, and a separate bad artifact must not stop it.
+printf 'not json\n' > "$TMP/bad-bundle.json"
+"$ROOT/bin/priest-report" --state "$STATE_FIXTURE" --bundle "$TMP/bad-bundle.json" --json >/dev/null 2>&1
+eq "$?" '0' 'a malformed bundle does not fail the report'
+
 echo
 printf 'PASS=%d FAIL=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

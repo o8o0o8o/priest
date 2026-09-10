@@ -32,6 +32,7 @@
 # Usage:
 #   priest-dispatch --open <task> [--repo <clone>]     mint an id, write the record
 #   priest-dispatch --list [--repo <clone>]            every dispatch, newest first
+#   priest-dispatch --seam [--repo <clone>]            how much of the forward link is recorded
 #   priest-dispatch --show <id>                        one record, plus what exists
 #   priest-dispatch --path <id> [--artifact <name>]    the canonical path to write to
 #   priest-dispatch --record <id> [--phase P] [--run B] [--worktree W]
@@ -107,7 +108,7 @@ ROUTE=""; STAGES_PLAN=""; STAGES_BASIS=""; STAGES_REASON=""
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 
 set_mode() {
-  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --show, --path, --record, --debug-write or --validate"
+  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --debug-write or --validate"
   MODE="$1"; ARG="${2:-}"
 }
 
@@ -115,6 +116,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --open)     shift; [ -n "${1:-}" ] || priest_die "--open needs the task text"; set_mode open "$1" ;;
     --list)     set_mode list "" ;;
+    --seam)     set_mode seam "" ;;
     --show)     shift; [ -n "${1:-}" ] || priest_die "--show needs a dispatch id"; set_mode show "$1" ;;
     --path)     shift; [ -n "${1:-}" ] || priest_die "--path needs a dispatch id"; set_mode path "$1" ;;
     --record)   shift; [ -n "${1:-}" ] || priest_die "--record needs a dispatch id"; set_mode record "$1" ;;
@@ -276,6 +278,72 @@ if [ "$MODE" = "list" ]; then
   done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d \
              | sed -E 's|^(.*/([^/]*-([0-9]{8}T[0-9]{6}Z)))$|\3\t\1|' \
              | sort -r | cut -f2-)
+  exit 0
+fi
+
+# --- seam ---------------------------------------------------------------------
+#
+# HOW MUCH OF THE FORWARD LINK IS ACTUALLY RECORDED. `--record <id> --child <t>
+# --run <branch>` has existed the whole time; what had never been measured is how
+# often it is *called*. Read across every dispatch record, the answer was 6 links
+# for 79 tasks — so "which run implemented task t11" was unanswerable from the
+# pipeline's own records, and nothing said so.
+#
+# This reports it rather than fixing it, and that is the honest split: no command
+# can make a protocol step happen. What it can do is stop the miss being
+# invisible, which is the same move R39 makes for a field the classifier routes
+# on — publish the rate, so a gap is a number somebody can act on instead of an
+# absence nobody can see. A reading, not a gate: it exits 0 on any corpus.
+if [ "$MODE" = "seam" ]; then
+  if [ ! -d "$ROOT" ]; then
+    printf 'no dispatches under %s\n' "$ROOT"
+    exit 0
+  fi
+
+  records=0; splits=0; tasks=0; links=0; with_children=0; terminal=0
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    rec="$d/dispatch.json"
+    [ -f "$rec" ] && jq -e . "$rec" >/dev/null 2>&1 || continue
+    records=$((records+1))
+
+    [ "$(jq -r '.phase // ""' "$rec")" = "done" ] && terminal=$((terminal+1))
+
+    n_children="$(jq -r '(.children // {}) | length' "$rec")"
+    links=$((links + n_children))
+    [ "$n_children" -gt 0 ] && with_children=$((with_children+1))
+
+    dec="$d/decomposition.json"
+    if [ -f "$dec" ] && jq -e . "$dec" >/dev/null 2>&1; then
+      splits=$((splits+1))
+      tasks=$((tasks + $(jq -r '(.tasks // []) | length' "$dec")))
+    fi
+  done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d)
+
+  printf 'THE SEAM — how much of the pipeline records itself\n'
+  printf '%s\n' "------------------------------------------------------------"
+  printf '  dispatch records        %s\n' "$records"
+  # n=0 is printed as n=0 and never as a percentage of nothing. Every rate below
+  # is guarded the same way, because a 0/0 rendered as 0%% is the exact error
+  # this project refuses everywhere else.
+  if [ "$records" -eq 0 ]; then
+    printf '  nothing else to read: the store holds no readable record\n'
+    exit 0
+  fi
+  printf '  reached a terminal phase %s of %s\n' "$terminal" "$records"
+  printf '  decompositions           %s, holding %s task(s)\n' "$splits" "$tasks"
+  if [ "$tasks" -eq 0 ]; then
+    printf '  child links recorded     n=0 tasks — no denominator to report against\n'
+  else
+    printf '  child links recorded     %s of %s task(s), on %s of %s record(s)\n' \
+      "$links" "$tasks" "$with_children" "$records"
+    printf '                           %s%% of tasks are traceable to the run that did them\n' \
+      "$(( links * 100 / tasks ))"
+  fi
+  printf '\n'
+  printf '  A task with no child link cannot be traced to the run that implemented\n'
+  printf '  it. The link is written by:\n'
+  printf '    priest-dispatch --record <id> --child <task-id> --run <branch> --worktree <path>\n'
   exit 0
 fi
 

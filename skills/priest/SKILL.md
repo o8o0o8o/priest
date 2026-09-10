@@ -1387,7 +1387,12 @@ nothing about what any of them said.
 
 1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --repo <clone> --artifact report)"`
    — one row per finding, validated against `lib/schema/report.schema.json` on the
-   way out. `--out` took whatever the caller chose before the dispatch store
+   way out. **Pass `--bundle "$(priest-dispatch --path <id> --repo <clone> --artifact bundle)"` when
+   `lurker` ran.** The 2i context gaps are the one part of this report whose
+   evidence lives outside the run, and without the bundle the report can only say
+   that it could not see it. It cross-checks by count and never by matching gap
+   text against finding text — two prose lists fuzzily matched would be a
+   measurement priest invented rather than read. `--out` took whatever the caller chose before the dispatch store
    existed, so a report survived only as long as whoever ran it remembered where
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes

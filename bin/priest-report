@@ -30,6 +30,16 @@
 # Usage:
 #   priest-report --repo <clone> [--run <branch>]   report the runs in that clone
 #   priest-report --state <path>                    report one STATE.json directly
+#   priest-report --bundle <path>                   the lurker bundle this run was seeded with
+#
+#   --bundle closes the one thing the last stage of the pipeline could not see.
+#   gleaner's scope is the run, so the report had no access to the pipeline's
+#   FIRST artifact — and the 2i context gaps are the one part of it whose evidence
+#   lives outside the run. Without the flag the report now SAYS it could not see
+#   the bundle, rather than leaving the reader to assume it did; with it, the
+#   bundle's own counts are stated beside the run's gaps. It cross-checks by
+#   COUNT and never by matching gap text against finding text: a fuzzy match
+#   between two prose lists would be a measurement this invented.
 #   priest-report --validate <file>                 partial schema check of an artifact
 #
 #   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
@@ -71,6 +81,7 @@ REPOS=()
 RUN=""
 STATE=""
 OUT=""
+BUNDLE=""
 ARTIFACT=""
 AS_JSON=0
 # The report artifact records which extraction produced it (report.schema.json
@@ -92,10 +103,11 @@ while [ "$#" -gt 0 ]; do
                 REPOS+=("$PRIEST_RUN_REPO_VALUE"); shift 2 ;;
     --run)      RUN="${2:?--run needs a branch}"; shift 2 ;;
     --state)    STATE="${2:?--state needs a path}"; shift 2 ;;
+    --bundle)   BUNDLE="${2:?--bundle needs a path}"; shift 2 ;;
     --validate) MODE=validate; ARTIFACT="${2:-}"; shift 2 ;;
     --out)      OUT="${2:?--out needs a path}"; shift 2 ;;
     --json)     AS_JSON=1; shift ;;
-    -h|--help)  sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)          priest_die "unknown argument: $1" ;;
   esac
 done
@@ -235,8 +247,21 @@ FR_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jso
 
 # One report for one STATE.json.
 build_report() { # <repo> <state-path>
-  local repo="$1" state="$2" run title obs='[]' retro='null' fr='null'
+  local repo="$1" state="$2" run title obs='[]' retro='null' fr='null' bundle_json='null'
   run="$(jq -r '.branch // .run // ""' "$state" 2>/dev/null)"
+
+  # The bundle is OPTIONAL and read-only, and an unreadable one is reported as
+  # absent rather than as an error: this command's job is to report what a run
+  # recorded, and it must not fail to do that because a separate artifact the
+  # caller pointed at happens to be malformed. `priest-context --validate` is
+  # where a bad bundle is a refusal.
+  if [ -n "$BUNDLE" ]; then
+    if [ -f "$BUNDLE" ] && jq -e . "$BUNDLE" >/dev/null 2>&1; then
+      bundle_json="$(cat "$BUNDLE")"
+    else
+      printf 'priest-report: --bundle %s is missing or does not parse; reporting as if none was given\n' "$BUNDLE" >&2
+    fi
+  fi
   [ -n "$run" ] || run="$(basename "$(dirname "$state")")"
   title="$(jq -r '.title // ""' "$state" 2>/dev/null)"
 
@@ -317,7 +342,26 @@ build_report() { # <repo> <state-path>
                 else " — the remainder carried no text this could read." end) ]
          + (if $ev then [] else ["the detector had no inputs on this run: every source array was empty or unreadable, so an empty issue list here is NOT MEASURED rather than NOTHING FOUND (R9/R11)"] end)
          + (if $retro == null then ["no 2i retrospective recorded for this run, so nothing is known about what context it lacked"] else [] end)
-         + (if $fr == null then ["no G7 final review recorded for this run, so nothing here read the finished diff"] else [] end)) as $gapnotes
+         + (if $fr == null then ["no G7 final review recorded for this run, so nothing here read the finished diff"] else [] end)
+         # THE BUNDLE, WHICH THE LAST STAGE COULD NOT SEE. gleaner is scoped to
+         # the run, so the 2i context gaps — the one part of this report whose
+         # evidence lives OUTSIDE the run — had nothing to be read against. An
+         # absent bundle is now a stated gap rather than a silent one; a supplied
+         # one is stated by COUNT. No text is matched between the two lists: a
+         # gap and a finding are both prose, and a fuzzy match between them would
+         # be a measurement this invented rather than read.
+         + (if $bundle == null
+            then (if (($gaps | length) > 0)
+                  then ["this run recorded \($gaps | length) context gap(s) and no lurker bundle was supplied to read them against — pass --bundle <path> to state what context the run was actually given"]
+                  else ["no lurker bundle was supplied, so nothing here can say what context the run was given (pass --bundle <path>)"] end)
+            else ["the run was seeded with a bundle carrying \($bundle.findings // [] | length) finding(s) from \($bundle.sources // [] | length) source(s), and lurker itself recorded \($bundle.gaps // [] | length) unanswered question(s) at gather time"]
+                 + (if (($gaps | length) > 0 and (($bundle.findings // []) | length) > 0)
+                    then ["\($gaps | length) context gap(s) were paid for by this run DESPITE that bundle — whether any was already answered in it is not decidable from counts and is not claimed here"]
+                    else [] end)
+                 + (if (($bundle.gaps // []) | length) > 0
+                    then ["lurker had flagged \($bundle.gaps | length) question(s) as unanswered BEFORE the run started; a run dispatched over a known-open question is a scheduling choice, not a discovery"]
+                    else [] end)
+            end)) as $gapnotes
 
       | { schema: 1,
           at: $now,
@@ -343,6 +387,7 @@ build_report() { # <repo> <state-path>
           } }' \
     --argjson state "$(cat "$state")" \
     --argjson obs "$obs" --argjson retro "$retro" --argjson fr "$fr" \
+    --argjson bundle "$bundle_json" \
     --arg repo "$repo" --arg run "$run" --arg title "$title" \
     --arg adapter "$ADAPTER" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null
 }
