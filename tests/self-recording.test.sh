@@ -349,6 +349,81 @@ printf '%s' '{"phase":"done","settings":{"release_mode":"always"},"release":null
   && ok 'and the new clause id does not collide with an existing one' \
   || bad 'clause ids are no longer unique'
 
+
+echo
+echo "================ the work landed, the record did not (F4) ================"
+
+# A run whose branch is an ancestor of main has SHIPPED, so a state that never
+# reached `phase: done` is a stale record, not a run in flight. Two runs on
+# record sat at `handover` while already merged and `priest-pending` said nothing
+# was blocked — both answering different questions, with nothing asking this one.
+# Every completion-rate reading over such a corpus counts a shipped run as
+# stalled.
+FIX="$TMP/repo"
+mkdir -p "$FIX"
+git -C "$FIX" init -q
+git -C "$FIX" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$FIX" branch -M main
+git -C "$FIX" checkout -q -b feat/shipped
+git -C "$FIX" -c user.email=t@t -c user.name=t commit -q --allow-empty -m work
+git -C "$FIX" checkout -q main
+git -C "$FIX" -c user.email=t@t -c user.name=t merge -q --no-ff feat/shipped -m merge
+git -C "$FIX" checkout -q -b feat/inflight main
+git -C "$FIX" -c user.email=t@t -c user.name=t commit -q --allow-empty -m wip
+git -C "$FIX" checkout -q main
+
+mkdir -p "$FIX/.priest/crusher/feat/shipped" "$FIX/.priest/crusher/feat/inflight" "$FIX/corpus"
+printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/shipped"}\n'  > "$FIX/.priest/crusher/feat/shipped/STATE.json"
+printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/inflight"}\n' > "$FIX/.priest/crusher/feat/inflight/STATE.json"
+printf '{"run":"feat/shipped"}\n{"run":"feat/inflight"}\n' > "$FIX/corpus/decisions.jsonl"
+
+inq() { ( cd "$FIX" && PRIEST_CONFIG=/dev/null bash "$ROOT/bin/priest-inquest" "$1" --corpus "$FIX/corpus" 2>&1 ); }
+
+out="$(inq feat/shipped)"
+printf '%s' "$out" | grep -q 'merged but never reached done' \
+  && ok 'a merged run stuck short of done is reported' \
+  || bad "a merged, unfinished run is not reported: $out"
+printf '%s' "$out" | grep -q "phase 'handover'" \
+  && ok 'and the report names the phase it actually stopped at' \
+  || bad 'the report does not name the phase'
+
+# REPORTED, NEVER REPAIRED. Editing a run's STATE.json from outside is forbidden
+# outright, and a hygiene command is the tool most tempted to tidy.
+before="$(cat "$FIX/.priest/crusher/feat/shipped/STATE.json")"
+inq feat/shipped >/dev/null 2>&1
+eq "$(cat "$FIX/.priest/crusher/feat/shipped/STATE.json")" "$before" \
+   'and it changes nothing — the fix is to resume the run, never to edit its state'
+printf '%s' "$out" | grep -q 'resume the run' \
+  && ok 'and it says so, rather than leaving the reader to guess the remedy' \
+  || bad 'the report does not name the remedy'
+
+out="$(inq feat/inflight)"
+printf '%s' "$out" | grep -q 'merged but never reached done' \
+  && bad 'an unmerged run in flight is wrongly reported as stale' \
+  || ok 'an unfinished run that has NOT merged is left alone'
+
+# A run at `done` is not a candidate at all, whether merged or not.
+printf '{"phase":"done","expected_next_action":null,"branch":"feat/shipped"}\n' \
+  > "$FIX/.priest/crusher/feat/shipped/STATE.json"
+inq feat/shipped | grep -q 'merged but never reached done' \
+  && bad 'a finished run is reported as stale' \
+  || ok 'a run that reached done is not a candidate'
+
+# An unresolvable branch is UNMEASURED, not clean: this clone may not be the one
+# the run happened in.
+printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/elsewhere"}\n' \
+  > "$FIX/.priest/crusher/feat/shipped/STATE.json"
+# --verbose, because check_result prints a skip's detail only in verbose mode —
+# a pass and a skip are both silent otherwise, which is exactly the distinction
+# being asserted here.
+out="$( cd "$FIX" && PRIEST_CONFIG=/dev/null bash "$ROOT/bin/priest-inquest" feat/shipped --corpus "$FIX/corpus" --verbose 2>&1 )"
+printf '%s' "$out" | grep -q 'does not resolve in this clone' \
+  && ok 'a branch this clone cannot resolve is skipped as unmeasured, not passed' \
+  || bad "an unresolvable branch is not distinguished from a clean one: $out"
+printf '%s' "$out" | grep -q 'merged but never reached done' \
+  && bad 'an unresolvable branch is reported as stale' \
+  || ok 'and it is not reported as stale on a guess'
+
 echo
 printf 'PASS=%d FAIL=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

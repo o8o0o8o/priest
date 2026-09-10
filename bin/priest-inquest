@@ -231,6 +231,39 @@ check_run() {
     check_result "Decision rows exist" "skip" "(no decisions logged yet)"
   fi
 
+  # Check 6: the work landed but the record never finished.
+  #
+  # A run whose branch is an ancestor of the default branch has SHIPPED, so a
+  # state that never reached `phase: "done"` is a stale record rather than a run
+  # still in flight. Two runs on record sat at `handover` while already merged,
+  # and `priest-pending` said nothing was blocked — the two were not wrong about
+  # different things, they were answering different questions with nothing asking
+  # this one. Every completion-rate reading over such a corpus counts a shipped
+  # run as stalled.
+  #
+  # REPORTED, NEVER REPAIRED. The fix is to resume the run so it writes its own
+  # terminal state; editing STATE.json from outside is forbidden outright
+  # (CLAUDE.md), and a hygiene command is exactly the tool most tempted to tidy.
+  phase="$(jq -r '.phase // ""' "$state_file" 2>/dev/null)"
+  branch="$(jq -r '.branch // ""' "$state_file" 2>/dev/null)"
+  if [ -z "$branch" ] || [ -z "$phase" ]; then
+    check_result "Merged-but-unfinished check" "skip" "(state names no branch or no phase)"
+  elif [ "$phase" = "done" ]; then
+    check_result "Run reached a terminal phase" "pass"
+  elif ! priest_git rev-parse --verify --quiet "$branch" >/dev/null 2>&1; then
+    # An unresolvable branch is unmeasured, not clean: this clone may simply not
+    # be the one the run happened in.
+    check_result "Merged-but-unfinished check" "skip" "(branch '$branch' does not resolve in this clone)"
+  else
+    default_branch=main
+    if priest_git merge-base --is-ancestor "$branch" "$default_branch" >/dev/null 2>&1; then
+      check_result "Run is merged but never reached done (phase '$phase')" "fail" \
+        "the work is on $default_branch and the record is not finished — resume the run to close it; never edit its state from outside"
+    else
+      check_result "Unfinished run is not yet merged (phase '$phase')" "pass"
+    fi
+  fi
+
   # NOT `[ "$CHECKS_FAILED" -eq 0 ]`. The counters are global and the summary
   # below is what reports them, so a non-zero return here bought nothing and cost
   # an ERR-trap row on every run with a real finding — filing priest's own
