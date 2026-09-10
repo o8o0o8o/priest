@@ -42,16 +42,19 @@
 # one command cost one block on the screen; eight call sites in a protocol cost
 # eight.
 #
-# TWO CLAUSES ARE DELIBERATELY SUPERSETS, and the skill narrows them:
-#   ask=drift   fires on any exit 3, including a pin-only drift that SKILL.md's
-#               "A pin-only drift is not a question for the user" carve-out
-#               drops. Deciding that here would mean re-implementing the field
-#               checker's own semantics in a second place.
-#   ask=stages  fires only from the three stage KEYS. R65 lets priest also
-#               propose a stage set from its reading of the task, which no
-#               command can do — a command cannot read the ask.
-# Reporting a superset is safe in one direction only: priest may drop a row this
-# names, and may never add one it does not. Both narrowings stay in SKILL.md.
+# TWO CLAUSES DIVERGE FROM SKILL.md's TABLE, IN OPPOSITE DIRECTIONS, and
+# calling both "supersets" would invert one of them:
+#   ask=drift   is a SUPERSET — it fires on any exit 3, including the pin-only
+#               drift that SKILL.md's "A pin-only drift is not a question for
+#               the user" carve-out drops. Deciding that here would mean a
+#               second copy of the field checker's semantics. Priest narrows it.
+#   ask=stages  is a SUBSET, and therefore a FLOOR — it fires only from the
+#               three stage KEYS, while the table's row also covers R65, priest
+#               proposing a smaller set from its reading of the ask. No command
+#               can read an ask, so priest ADDS this row and its silence is
+#               never a bar to doing so.
+# One may be narrowed and the other must be extendable; a single rule covering
+# both would be wrong for one of them.
 #
 # Usage:
 #   priest-preflight --repo <clone> [--loaded <plugin-root>] [--verbatim <file>]
@@ -217,15 +220,21 @@ if [ "$RESOLVE" = "1" ]; then
   # SKILL.md Phase 0b's table, evaluated here so the answer is READ rather than
   # derived by a model from a twelve-row block. Two clauses are supersets, and
   # the header names both.
-  # A row is open when its key says `ask` — OR when the key could not be read.
-  # UNREADABLE OPENS THE ROW rather than dropping it, and that direction is the
-  # whole point: `priest-policy get push` DIES on a value outside its
-  # vocabulary, which is reachable from a hand-edited settings file, and
-  # `push=merge` is the one value the merge-gate invariant exists to make
-  # impossible. Treating that as "not ask, so resolved" turned the most
-  # dangerous possible setting into a silent pass — exit 1 was the only trace.
-  # Asking is the fail-safe direction; assuming is not.
-  row_open() { case "$(res_of "$1")" in ask|unreadable) return 0 ;; *) return 1 ;; esac; }
+  # A row is open when its key says `ask`, AND AN UNREADABLE KEY IS NOT THAT.
+  # `priest-policy get push` dies on a value outside its vocabulary, which a
+  # hand-edited settings file can carry, and `push=merge` is the one value the
+  # merge-gate invariant exists to make impossible. Two wrong answers were
+  # available and this file tried both: dropping the row (the first version)
+  # made the most dangerous possible setting a silent pass, and folding it into
+  # `ask=` makes it an ordinary prompt row — which SKILL.md's policy-surface
+  # table forbids in as many words: *"Escalate. Do not fall back to `ask`: an
+  # unreadable answer is not an unasked question, and the value that reached the
+  # file is exactly what a human needs to see."*
+  #
+  # So it is neither. It leaves `ask=` alone, is named in its own
+  # `unreadable=<key>` clause, and takes exit 1 — three signals a human sees
+  # rather than a question that would let them answer past it.
+  row_open() { [ "$(res_of "$1")" = "ask" ]; }
 
   ask=()
   [ "$(rc_of drift)"  = "3" ] && ask+=("drift")
@@ -237,10 +246,12 @@ if [ "$RESOLVE" = "1" ]; then
   # profile is not a choice, and asking anyway is the vacuous question the
   # ripper order gate is already bounded away from. An unreadable count opens
   # the row for the same reason an unreadable key does.
+  # An unreadable lurker key or profile count leaves this row alone for the
+  # same reason: unreadable travels in its own clause, never as a question.
   case "$(res_of lurker)" in
-    on|ask|unreadable)
+    on|ask)
       case "$profiles" in
-        unreadable) ask+=("profile") ;;
+        unreadable) ;;
         *) [ "$profiles" -gt 1 ] && ask+=("profile") ;;
       esac ;;
   esac
@@ -248,11 +259,8 @@ if [ "$RESOLVE" = "1" ]; then
     row_open "$k" && ask+=("${k%%_*}")
   done
   # `send` needs an endpoint as well as the key: asking whether to send
-  # telemetry nowhere is a question with one answer. An unreadable KEY still
-  # opens it, because the safe direction is asking.
-  if row_open send && { [ "$endpoint_state" = "set" ] || [ "$(res_of send)" = "unreadable" ]; }; then
-    ask+=("send")
-  fi
+  # telemetry nowhere is a question with one answer.
+  if row_open send && [ "$endpoint_state" = "set" ]; then ask+=("send"); fi
   row_open apply_suggestions && ask+=("suggestions")
 
   # `${a[@]}` on an EMPTY array is an unbound variable under `set -u` in bash

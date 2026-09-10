@@ -374,7 +374,19 @@ for the rest of the run:
 | `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a `priest-config get` of its own |
 | `stages=` | which of `lurker`, `ripper`, `gleaner` are `on`, `off` or `ask` — Phase 0c's input |
 | `ask=` | which of Phase 0b's rows are still open, or `none`. **`none` means there is no prompt** |
+| `profiles=` | how many `lurker` source profiles exist — the input to Phase 0b's profile row |
 | `root=` | the priest install root, which every relative path in this document is relative to |
+| `unreadable=` | **present only when a read failed**, naming the keys. Not a prompt row — see below |
+
+**`unreadable=<keys>` is an escalation, never a question.** It appears when a key
+could not be read at all, which a hand-edited settings file produces: a policy key
+resolving to a value outside its vocabulary makes its reader exit non-zero, and
+`push=merge` is the one value non-negotiable #1 exists to make impossible. The
+clause names those keys, `ask=` deliberately does **not** carry them, and the exit
+is **1**. Escalate with the clause verbatim; do not fall back to asking the row,
+because an unreadable answer is not an unasked question and the value in the file
+is what the human needs to see. That is the same rule §2c applies to a `policy`
+surface mid-run, arriving one phase earlier.
 
 **`root=` is why this document's paths resolve, and why you no longer compute
 it.** Every relative path here — `lib/`, `bin/`, `docs/` — is relative to the

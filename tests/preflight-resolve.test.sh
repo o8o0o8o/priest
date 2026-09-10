@@ -131,20 +131,32 @@ case "$(run --resolve)" in
   *)            bad "a fully-resolved config does not read ask=none — there would be a prompt with nothing in it" ;;
 esac
 
-# And each row must appear when its own key is `ask`. Asserted per row, because
-# one loop over a combined config would pass while a single row was unwired.
+# THE CLAUSE IS EXTRACTED, NOT PATTERN-MATCHED AGAINST THE WHOLE LINE, and this
+# is a defect this file shipped with for one review round. `*"ask="*"$token"*`
+# matches the token ANYWHERE after `ask=` — so `unreadable=push`, a clause that
+# comes later on the same line, satisfied a "the push row fires" assertion while
+# `ask=` did not contain `push` at all. It reported 45 green over a contract it
+# was not testing. Parse the clause, then test membership in it.
+ask_clause() { # reads the ask= clause of the current fixture's line
+  # Splitting on the separator leaves surrounding spaces, so both ends are
+  # trimmed: an untrimmed clause makes the LAST row in the list unmatchable,
+  # which is a green for every row but one.
+  run --resolve | tr '·' '\n' | sed -n 's/^ *ask=//p' | head -1 | sed 's/ *$//'
+}
+clause_has() { # <clause> <token> — exact membership in a comma list
+  case ",$1," in *",$2,"*) return 0 ;; *) return 1 ;; esac
+}
 check_row() { # <label> <config json> <expected token> <present|absent>
-  local label="$1" json="$2" token="$3" want="$4" out
+  local label="$1" json="$2" token="$3" want="$4" clause
   cfg_write "$json"
-  out="$(run --resolve)"
-  case "$out" in
-    *"ask="*"$token"*)
-      if [ "$want" = present ]; then ok "ask row fires: $label"
-      else bad "ask row fires when it must not: $label"; fi ;;
-    *)
-      if [ "$want" = absent ]; then ok "ask row correctly silent: $label"
-      else bad "ask row does NOT fire: $label (line: $out)"; fi ;;
-  esac
+  clause="$(ask_clause)"
+  if clause_has "$clause" "$token"; then
+    if [ "$want" = present ]; then ok "ask row fires: $label"
+    else bad "ask row fires when it must not: $label (ask=$clause)"; fi
+  else
+    if [ "$want" = absent ]; then ok "ask row correctly silent: $label"
+    else bad "ask row does NOT fire: $label (ask=$clause)"; fi
+  fi
 }
 
 check_row "lurker=ask → stages"        '{"lurker":"ask"}'            "stages"      present
@@ -218,10 +230,17 @@ case "$bad_out" in
   *"unreadable=push"*) ok "an unreadable key is NAMED on the line" ;;
   *)                   bad "the line does not say WHICH key was unreadable (line: $bad_out)" ;;
 esac
-case "$bad_out" in
-  *"ask="*"push"*) ok "an unreadable row OPENS rather than resolving silently" ;;
-  *)               bad "an out-of-vocabulary push=merge resolved silently — the fail-safe direction is asking" ;;
-esac
+# AND IT IS NOT A PROMPT ROW. Both wrong answers were shipped before this
+# assertion existed: dropping the row entirely (silent pass on the one value
+# non-negotiable #1 forbids), then folding it into `ask=` — which SKILL.md's
+# policy-surface table forbids outright: "Escalate. Do not fall back to `ask`:
+# an unreadable answer is not an unasked question." A row in the one prompt is
+# something a human can answer past without ever seeing `merge` in their file.
+if clause_has "$(ask_clause)" push; then
+  bad "an unreadable key became an ask= row — that is the fallback SKILL.md forbids"
+else
+  ok "an unreadable key stays out of ask= (it escalates instead)"
+fi
 if [ "$bad_rc" = "1" ]; then
   ok "an unreadable resolution exits 1 (got $bad_rc)"
 else
