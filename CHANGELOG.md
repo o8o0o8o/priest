@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.55.1] — 2026-09-10
+
+`crusher` stopped being its own project when it was vendored at v0.41.0, and six files had not been told. Two of them carried install commands that cannot work: `github.com/o8o0o8o/crusher-plugin` returns 404, checked with `gh repo view` rather than inferred.
+
+### Changed
+
+- **The plugin's project identity moved up to priest.** `LICENSE` is now at the repository root — it was the only licence in the repo and it sat two levels down, so priest itself carried none, which on a public repo means all-rights-reserved by default. `plugin.json`'s `homepage` and `repository` named the dead repository and now name priest. `docs/install.md` had been contradicting itself two headings apart — *Updating* already said crusher ships inside priest with "nothing to update *from*", while *Marketplace install* told you to add a standalone marketplace repo that does not exist; `claude plugin marketplace add` takes "a URL, path, or GitHub repo" per its own `--help`, so the marketplace is that directory, by path. The offline fallback cloned the dead repo too, and the plugin's `README.md` was titled `crusher-plugin` and opened with the same broken command.
+
+  **The marketplace NAME stays `crusher-plugin`.** It is the identifier in `.claude-plugin/marketplace.json` that `/plugin install crusher@crusher-plugin` resolves, documented in three places and baked into existing installs. It names a marketplace, not a repository, so the move does not touch it.
+
+  priest's own `install.sh` called crusher "the sibling plugin" and, on a miss, told you to clone it beside the repo. It ships *inside* the repo at `plugins/crusher`, the first path `priest_plugin_root` probes, so a miss is a partial checkout or a `plugin_root` pin aimed elsewhere. The advice says to check the pin.
+
+- **The plugin's changelog is an archive, and says so.** It stops at `[0.41.0]`, the vendoring point (`8c5b438`), and has no `[Unreleased]` section, because a file that cannot be released cannot have unreleased changes. One existed anyway and held three entries written after the vendoring — a section that could never close. They are recovered below under *Previously unlogged*; per-entry release attribution is not recoverable, so none is claimed. All 64 version headings are preserved untouched.
+
+  It is kept rather than deleted because four assertions in `plugins/crusher/tests/enforcement-spine.test.sh` read figures out of it and pin them to live code. Deleting the file would delete those guards.
+
+### Fixed
+
+- **A ratchet that would have pinned history to live code.** Freezing the archive moved the current `**N B spine**` figure up with the entry that stated it, so the assertion's `head -1` fell through to a stale historical value — 122,546 against an actual 122,499. The suite caught it; the verification pass before it had confirmed the four greps still *matched* without checking they matched the right *value*.
+
+  Putting the figure back would have been the wrong fix. A frozen archive cannot host a ratchet against live code: the three assertion counts are correct today and would have failed on the next test added, forcing an edit to a file just declared history — which is how a record becomes a second copy of current state. The lookup is now root-first, archive-second, behind one `published()` helper, so a drifted figure is fixed by stating the new one in this changelog. All four guards survive and none pins history. `enforcement-spine.test.sh`: 585 passed, 0 failed.
+
+### Removed
+
+- **`plugins/crusher/RELIABILITY-AUDIT.md`, 68 KB, which its own header disowned.** It opened with "**This file is deliberately NOT in git.** It is a working document, not something the plugin should ship… The commit that briefly carried it was removed from history." It was tracked anyway, so the claim and the tree disagreed and the tree was the one shipping. It is also wrong about what it records: a Status correction inside it says every "done" it lists was reverted when `main` was reset back 14 commits. `git rm --cached` rather than `rm`, and gitignored rather than left untracked — its open findings are worth keeping on disk, and an untracked file would make the tree dirty, which `bin/priest-release` refuses. Same treatment and reason as the root `.gitignore`'s RUN-REVIEW / FILE-REVIEW / FLOW-REVIEW entries.
+
 ## Previously unlogged — shipped between 0.42.0 and 0.55.0
 
 `crusher` was vendored into this repository at its own **v0.41.0** (`8c5b438`,
