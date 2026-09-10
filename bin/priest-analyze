@@ -123,13 +123,38 @@ _common="$(priest_git -C "$REPO_DIR" rev-parse --path-format=absolute --git-comm
 report() {
   printf '%s' "$RUNS" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r s; do
     [ -f "$s" ] || continue
+
+    # THE SHAPE VERDICT, AND WHY IT IS CONSULTED HERE. bin/priest-run-state
+    # validates a run's state against lib/schema/run-state.schema.json, and
+    # nothing called it — so a run that wrote a skeleton passed every reading
+    # unremarked. It could not be wired to a GATE: priest does not control a run
+    # and must never write to one, so the only honest consumer is the report that
+    # already distinguishes "looked and found nothing" from "could not look".
+    #
+    # A refusal is therefore a NOT CHECKED line, never a failure. The reading
+    # continues over whatever fields are readable, exactly as before; what changes
+    # is that a clean-looking report over an unreadable state now says so.
+    shape_note=""
+    if [ -x "$HERE/priest-run-state" ]; then
+      if ! shape_err="$("$HERE/priest-run-state" --validate "$s" 2>&1)"; then
+        # The validator's own REASON lines, not its whole output: the banner and
+        # the absolute path it prints are for someone who ran it directly, and
+        # this report already names the run. The reasons are quoted rather than
+        # paraphrased — two descriptions of one refusal drift, and this would be
+        # the copy no test holds.
+        shape_reasons="$(printf '%s' "$shape_err" | grep -E '^[[:space:]]*(INVALID|MISSING)' \
+                         | sed 's/^[[:space:]]*//' | paste -sd '; ' - )"
+        [ -n "$shape_reasons" ] || shape_reasons="the validator refused it and gave no reason line"
+        shape_note="Run-state shape — the schema refuses this state, so an absence below may be shape drift rather than a measurement: $shape_reasons"
+      fi
+    fi
     # gb_all / gb_readable / gb_broken and the observation clauses come from the
     # adapter, not from here: priest-send counts the same clauses as the run
     # envelope's `flags_raised`, and a count that disagreed with this list would
     # make the dashboard false-quiet reading false. See the header of
     # lib/observations.jq.
     jq -c -L "$ADAPTER_DIR" --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
-          --argjson caps "$CAPS_JSON" \
+          --argjson caps "$CAPS_JSON" --arg shape_note "$shape_note" \
           --arg clone "$CLONE_ID" 'include "observations";
       # `_unwalkable` marks a container jq cannot walk at all — not an array and
       # not an object. It exists because COERCION LOSES A FACT, which
@@ -409,6 +434,10 @@ report() {
         # reader can act on the first and not on the second: measurements that were
         # unavailable on this run, and things no field can answer.
         not_checked: [
+          # The whole-state shape verdict, first because it conditions every line
+          # under it: a state the schema refuses is one whose other absences may
+          # be shape drift rather than measurement.
+          (if $shape_note != "" then $shape_note else empty end),
           # R9: null is "not measured", never zero, and never silently skipped.
           (if .actuals.tokens_breakdown.output == null
            then "Output tokens — not recorded on this run, so no cost ratio (null means unmeasured, not zero)."

@@ -19,7 +19,7 @@ HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 H="$HOOKS/intent-add-untracked.sh"
 EG="$HOOKS/enforce-gates.sh"
 CHECKS="$HOOKS/checks.sh"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$H" ] || { echo "FAIL: $H missing"; exit 1; }
 
 PASS=0; FAIL=0

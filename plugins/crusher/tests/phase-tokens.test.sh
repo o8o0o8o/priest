@@ -22,7 +22,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PT="$REPO/hooks/phase-tokens.sh"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$PT" ] || { echo "FAIL: $PT missing"; exit 1; }
 
 PASS=0; FAIL=0

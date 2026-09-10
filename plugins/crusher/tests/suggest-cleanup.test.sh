@@ -16,7 +16,7 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 SH="$HOOKS/suggest-cleanup.sh"
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 [ -f "$SH" ] || { echo "FAIL: $SH missing"; exit 1; }
 
 PASS=0; FAIL=0

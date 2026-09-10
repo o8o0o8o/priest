@@ -1198,6 +1198,15 @@ four lines, and none of the extra three is addressed to anyone.
    `lurker=invalid:<bundle>`, `lurker=skipped`, `lurker=failed`. An `invalid`
    bundle recorded as such is a state an attach can see; a missing entry is
    indistinguishable from a stage that never ran.
+5. Record the **transition**, which is a different record from the stage outcome:
+   `bin/priest-handoff --record --from lurker --to ripper --artifact <bundle> --run <branch>`.
+   Step 4 says *this stage produced this file*; this says *the file crossed into
+   the next stage, and it parsed on arrival*. The command derives the counts and
+   the profile from the bundle itself and attests `readable` by parsing it, so
+   there is nothing here to fill in by hand. Run it even when the bundle is
+   `invalid` — a transition that handed on an unreadable artifact is exactly the
+   event the corpus exists to capture, and it records `readable: false` rather
+   than refusing.
 
 **Step 3: Use the context.**
 
@@ -1298,7 +1307,12 @@ big, so its first job is to decide whether this one needs splitting at all.
    The order is stored rather than recomputed because it is an
    **answer**: a resume that re-derived it would replace the user's choice with
    the default they chose instead of. `priest-dispatch --show <id>` reads it back.
-7. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
+7. Record the transition, as after `lurker`:
+   `bin/priest-handoff --record --from ripper --to crusher --artifact <decomposition> --run <branch>`.
+   It derives the task count, the tier split, the coverage claim and the bundle
+   this was decomposed from, so the corpus can answer *what crossed this seam*
+   without re-reading the artifact.
+8. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
    order**. Children that the recorded order places adjacently and that share no
    unmet dependency may still run in parallel; a child whose dependency has not
    landed does not start, whatever the order says. The dependency graph is a
@@ -1345,12 +1359,25 @@ nothing about what any of them said.
 
 1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --repo <clone> --artifact report)"`
    — one row per finding, validated against `lib/schema/report.schema.json` on the
-   way out. `--out` took whatever the caller chose before the dispatch store
+   way out. **Pass `--bundle "$(priest-dispatch --path <id> --repo <clone> --artifact bundle)"` when
+   `lurker` ran.** The 2i context gaps are the one part of this report whose
+   evidence lives outside the run, and without the bundle the report can only say
+   that it could not see it. It cross-checks by count and never by matching gap
+   text against finding text — two prose lists fuzzily matched would be a
+   measurement priest invented rather than read. `--out` took whatever the caller chose before the dispatch store
    existed, so a report survived only as long as whoever ran it remembered where
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
    `skill:gleaner` to wrap and send it, if the user wants it sent.
 3. `bin/priest-dispatch --record <id> --repo <clone> --stage gleaner=ok:<report>`.
+4. Close the transition record for the run itself:
+   `bin/priest-handoff --record --from crusher --to done --artifact <STATE.json> --run <branch>`.
+   This is the third and last transition, and the only one whose artifact belongs
+   to the plugin — so it is **read**, never written to, exactly as everywhere else.
+   The command refuses a state that is not at `phase: "done"` rather than
+   recording a run as finished on priest's say-so; a run that stalled short of it
+   leaves no terminal row, which is the honest record of a run that did not
+   terminate.
 
 **Step 1 runs on every dispatched run; the `gleaner` key governs steps 2 and 3
 only (R67).** So read the key in Phase 0b like the other two — `on` (the default)

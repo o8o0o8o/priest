@@ -164,7 +164,7 @@ Fail-open: if the engine cannot be located or errors, fall back to the original 
   "quality": {
     "defects": { "early": 0, "late": 0, "by_severity": {} },
     "tests_added": false, "flaky": false,
-    "diff": { "files": 0, "loc_added": 0, "loc_removed": 0 },
+    "diff": { "files": null, "loc_added": null, "loc_removed": null },
     "planning": { "est_time_ratio": null, "est_token_ratio": null, "drift": 0, "escalations": 0, "first_pass_ac": null },
     "maintainability_note": "<reused verbatim from the code-review verdict — NOT a bespoke score>",
     "not_measured": ["business impact", "collaboration", "long-term maintainability"],
@@ -262,6 +262,7 @@ Update this file at every phase transition and at the end of every loop iteratio
 
 Two invariants restated inline, because getting either wrong silently corrupts telemetry or strands a run:
 - **`estimate`/`actuals` token+time fields are `null`, never `0`** when unmeasured — `crusher-stats` excludes nulls instead of dividing by zero.
+- **`quality.diff` is on that same rule** — the skeleton seeds all three `null`, so an unmeasured diff cannot read as a measured empty one. Write the measured numbers, or leave the nulls.
 - **The estimate side is OUTPUT tokens only.** `estimate.tokens_output` is the sole token figure `estimate.sh` produces; it emits no `tokens_total` and no `tokens_breakdown`, because measured `input` is ~1k and measured `cache_read` swings 189×–467× of output, so neither is estimable. `actuals` still records `tokens_total` plus the full breakdown as a real measurement — but the estimate/actual comparison is **output-vs-output** (`estimate.tokens_output` vs `actuals.tokens_breakdown.output`). Comparing the two `tokens_total`-shaped numbers is a unit error worth **66×–434×** (measured across the four runs that have actuals), which is exactly the bug this shape prevents.
 - **A task needing an external change is NOT `done` until Phase 8 applies AND verifies it.** `declared`/`awaiting-external` stay `phase: "external"`; only `applied-verified`, an accepted `applied-unverified`, `none`, or an explicit descope reach `done`.
 

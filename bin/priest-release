@@ -107,8 +107,18 @@ BR="$(git rev-parse --abbrev-ref HEAD)"
 [ "$BR" = "main" ] || say "  warn  on branch '$BR', not main"
 
 say "Verifying before tagging"
-if bash tests/run-all.sh >/dev/null 2>&1; then say "  ok    full suite passes"
-else die "the suite fails — not tagging a release that does not install"; fi
+# Three outcomes, not two. The suite exits 77 when every assertion that ran held but
+# some file SKIPPED for a missing tool — which used to arrive here as 0, so a release
+# could be tagged on a suite that never ran a third of itself. An incomplete suite is
+# not evidence, and it is also not a failure to fix in the code: say which it is.
+bash tests/run-all.sh >/dev/null 2>&1; suite_rc=$?
+case "$suite_rc" in
+  0)  say "  ok    full suite passes" ;;
+  77) die "the suite is INCOMPLETE — files skipped for missing tools and asserted nothing.
+      Install them and re-run; a release tagged on a partial suite claims evidence it does not have.
+      Run 'bash tests/run-all.sh' to see which files skipped." ;;
+  *)  die "the suite fails — not tagging a release that does not install" ;;
+esac
 
 if [ "$DRY" -eq 1 ]; then
   say ""; say "Dry run. Would: write VERSION=$NEXT, commit, tag v$NEXT, push both."

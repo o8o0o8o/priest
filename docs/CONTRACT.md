@@ -308,7 +308,7 @@ Two fields matter to `priest`:
 
 ### Run metrics (gate nothing — but see the `checks[]` caveat above)
 
-`estimate`, `actuals`, `quality`. Token/time fields are `null` — never `0` — when a measurement could not be taken or was rejected.
+`estimate`, `actuals`, `quality`. Token/time fields are `null` — never `0` — when a measurement could not be taken or was rejected, and **`quality.diff.files` / `.loc_added` / `.loc_removed` are on the same rule**: the plugin's state skeleton seeds all three `null`, so an unmeasured diff cannot be read as a measured empty one.
 
 > ⚠️ **Output tokens are at `actuals.tokens_breakdown.output`, not `actuals.tokens_output`.** The latter is `null` on every real run. Compare output-vs-output against `estimate.tokens_output`; **never** use `actuals.tokens_total`, which is cache_read-dominated (520M of 533M on a sampled run) and has no estimate to divide against (`phase-5-handover.md:131`). `priest` reported a measured 394,286-token run as "not recorded" by reading the wrong one of these, and the drift check passed because the *name* exists — it just isn't at that path. **Treat `null` as "excluded", never as zero.** `actuals.duration_min` comes from the hook-stamped run clock (`.run-clock.json`), and spans that are negative or exceed 12h are rejected to `null`.
 

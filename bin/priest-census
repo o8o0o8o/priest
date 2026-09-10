@@ -193,7 +193,7 @@ else
       (.by_surface | map("  \(.key): \(.count)") | join("\n")) + "\n\n" +
       "COSTS\n" +
       ("-" * 60) + "\n" +
-      "  (No handoff.jsonl; nothing writes it yet — see docs/HANDOFF.md, Status)\n"
+      "  (No handoff.jsonl yet — bin/priest-handoff --record writes one row per stage\n   transition; no dispatched run has recorded one on this machine.)\n"
     '
   fi
 fi

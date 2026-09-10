@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The carve cut the always-loaded spine from **397,676 B to 122,499 B (−69.4%)** — roughly 97k tokens down to ~30k on every turn.
+The carve cut the always-loaded spine from **397,676 B to 122,698 B (−69.1%)** — roughly 97k tokens down to ~30k on every turn.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 

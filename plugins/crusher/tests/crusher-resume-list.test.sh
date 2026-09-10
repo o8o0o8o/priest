@@ -28,8 +28,8 @@ SH="$HOOKS/crusher-resume-list.sh"
 SKILL="$ROOTDIR/skills/crusher-resume/SKILL.md"
 CORE="$ROOTDIR/skills/crusher/SKILL.md"
 
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
-command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
+command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$SH" ] || { echo "FAIL: $SH missing"; exit 1; }
 
 PASS=0; FAIL=0

@@ -19,7 +19,7 @@
 set -uo pipefail
 
 TU="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)/token-usage.sh"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$TU" ] || { echo "FAIL: $TU missing"; exit 1; }
 
 PASS=0; FAIL=0

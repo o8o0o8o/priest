@@ -34,7 +34,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LB="$ROOT/hooks/lib/loop-budget.sh"
 HOOKS="$ROOT/hooks"
 GATES="$ROOT/skills/crusher/references/phase-3-gates.md"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$LB" ] || { echo "FAIL: $LB missing"; exit 1; }
 [ -f "$GATES" ] || { echo "FAIL: $GATES missing"; exit 1; }
 

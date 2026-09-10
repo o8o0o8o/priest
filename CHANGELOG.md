@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **`bin/priest-handoff` — the writer `handoff.jsonl` never had.** Three readers
+  (`priest-census`, `priest-inquest`, `priest-purge`), a schema and a spec, and
+  nothing ever appended a row, so every reading over stage transitions reported an
+  absence that was structural rather than measured. `skills/priest/SKILL.md` now
+  records each of the three transitions. The row is **derived, not declared** — the
+  profile, the counts, the tier split and `readable` are read out of the artifact,
+  and `readable` is attested by parsing it rather than by the caller promising it
+  parsed. That is deliberate: the spec's original plan was for `SKILL.md` to append
+  the row directly, which is the shape that already failed one artifact over —
+  nothing writes `STATE.json` either, and that corpus left the convergence detector
+  unable to evaluate a single round. Costs default to `null`, never `0`.
+- **`priest-dispatch --seam` — how much of the forward link is actually recorded.**
+  `--record --child` has existed the whole time; how often it is *called* had never
+  been measured. Across the real store: 11 links for 90 tasks on 4 of 27 records, so
+  *which run implemented task t11* was unanswerable from the pipeline's own records
+  and nothing said so. A reading, never a gate; `n=0` prints as `n=0`.
+- **`priest-report --bundle` — the last stage can see the pipeline's first artifact.**
+  `gleaner` is scoped to the run, so the 2i context gaps — the one part of the report
+  whose evidence lives outside the run — had nothing to be read against. The absence
+  is now stated either way: with no bundle the report *says* it could not see one.
+  Cross-checked by **count only**; matching gap text against finding text would be a
+  measurement priest invented rather than read.
+- **A run whose work merged while its record never finished is reported**
+  (`priest-inquest`). Two runs sat at `handover` with their branches already on
+  `main` while `priest-pending` printed "nothing is blocked on you" — neither wrong,
+  both answering a different question, with nothing asking this one. Reported, never
+  repaired: the fix is to resume the run.
+- **A configured release step that was skipped is noticed** (`lib/observations.jq`).
+  The plugin's release terminal guard says no phase may write `phase: "done"` while
+  `release_mode` is `always`/`ask`; three of five landed runs did anyway. Priest
+  observes it and cannot enforce it — the guard is the plugin's, and a dispatcher
+  enforcing a plugin's internal phase order would be deciding a run's shape from
+  outside it. What was missing was never enforcement; it was anybody noticing.
+- **`tests/skip-convention.test.sh` returns, covering both suites.** The original was
+  scoped to priest's tests and was deleted with the doc-consistency suites — which is
+  how the plugin corpus tripled the exposure with nothing watching.
+
 ### Changed
 
 - **Phase 0 is one command and one line, and the subagent boundary that used to hide it is deleted.** `priest-preflight` gains `--resolve`, which answers the phase's second question — *what does this dispatch start with* — in the same reading as its three checks: `verbosity=`, `stages=`, `profiles=`, `root=`, and `ask=`, the list of one-prompt rows still open. Phase 0 now instructs **one** command block and Phase 0b **none** — both counted by `tests/quiet-commands.test.sh` against the file. The eight blocks it replaces is the figure the deleted section published about its own measured dispatch, quoted rather than re-counted here.
@@ -17,6 +56,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   **What that buys is a check that can fail.** `Phase 0 costs one line` is now a measurement over a real command's real stdout — the same shape as `tests/preflight-volume.test.sh`, which bounds the attach reading at `records + 5` — rather than a phrase greped out of a document. `tests/preflight-resolve.test.sh` is 45 assertions: the one-line bound, every clause by name, the `ask=` row logic in both directions per row, and the two halves that are easy to get wrong (an endpoint-less `send`; one profile, which is not a choice). `skills/priest/SKILL.md` is 40 lines shorter than it was.
 
 ### Fixed
+
+- **`tests/run-all.sh` printed INCOMPLETE and exited 0.** Every reader keying on `$?`
+  saw green over a suite that asserted nothing in the skipped files, `bin/priest-release`
+  among them — it gated a tag on exactly this call, so a release could be tagged on a
+  suite that never ran a third of itself. Now exits **77**, one status per printed
+  outcome, and the release gate tells an incomplete suite from a passing one.
+- **32 skip guards across 28 plugin test files exited 0.** `run-all.sh` detects a skip
+  by exit code 77 and nothing else, so each printed "SKIP: jq not installed" and was
+  counted as a **pass**. This was live across the corpus a previous run had just wired
+  into the runner — verbatim the failure the next run existed to eliminate.
+- **Partial corpus loss is caught, against git's index.** Every check derived "what
+  should run" from the same glob it was checking, so a corpus cut from 34 files to 1
+  was self-consistent and passed. `git ls-files` is the outside reference the runner's
+  own comment said the repo did not have: a committed manifest, not a hardcoded count,
+  and removing a file from it is a staged deletion visible in a diff. Refuses at the
+  top of the run rather than warning at the end.
+- **The run-state shape verdict is consulted.** `bin/priest-run-state` validated a run's
+  `STATE.json` against its schema and nothing called it, so a skeleton passed every
+  reading unremarked. It could not be wired to a gate — priest does not control a run
+  and must never write to one — so `priest-analyze` reports a refusal in NOT CHECKED,
+  where "could not look" is already distinguished from "looked and found nothing".
+- **An unmeasured diff is `null`, not `0`.** The plugin's state skeleton seeded
+  `quality.diff` with zeros, so a run that never measured shipped zeros indistinguishable
+  from a measured empty diff — one run recorded `files: 29, loc_added: 0, loc_removed: 0`
+  against an actual 291/56 diff. The rule was already written two lines away for token
+  and time fields; `quality.diff` was never brought under it.
+- **`tests/plugin-test-isolation.test.sh` stripped comments with `sed 's/#.*$//'`,**
+  which truncates at the first `#` on a line whether or not it is quoted — so a real
+  call line carrying one was cut before the call and dropped out of all three sweeps.
+  A false negative in a guard. Whole-line comments only now; a fake call in a trailing
+  comment matches instead, which fails loudly.
+- **`docs/PITFALLS.md` documented the `pipefail` + `grep -q` trap twice**, as two full
+  entries with separate reproducers and no cross-reference between them.
 
 - **Two defects in `--resolve` that its own test caught before it shipped.** Both were in the first version, and both are the kind that pass a reading of the code.
 
@@ -120,8 +192,8 @@ that never happened.
   `docs/LESSONS.md` said 122,842 B. Two suite counts had rotted the same way, against
   a tree that now holds 35 test files.
 
-  **Spec accounting.** The always-loaded spine is a **122,499 B spine**, leaving
-  **1,317 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
+  **Spec accounting.** The always-loaded spine is a **122,698 B spine**, leaving
+  **182 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
   subject is a post-PR phase — Phases 6, 7, 8, 9, and the one Phase-5 row that routes
   into Phase 8 — were relocated **byte-exact** into `references/phase-6-8-post-pr.md`
   and `references/phase-9-release.md`, the two files those phases already make a
