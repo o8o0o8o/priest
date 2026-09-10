@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.55.0] — 2026-09-10
+
 `priest-inquest --json` parsed the flag, set a variable, and never read it. Every invocation printed the same prose, so a caller piping it into `jq` got a parse error rather than a refusal — an advertised capability that had never existed. It was the loudest of thirteen symbols nothing referenced, and the sweep that found it also found the docs describing a different repository than the one on disk: three commands, four schemas and five of the six `lib/*.jq` modules were absent from `README.md`'s `Code` table — `priest-tokens` from `README.md` and `docs/` alike — while of the three published plugin-literal counts one was off by one, one was contradicted by its own exit criterion, and one was attributed to the wrong denominator.
 
 ### Removed
