@@ -438,7 +438,10 @@ grep -q '"diff": { "files": null, "loc_added": null, "loc_removed": null }' "$SP
   && ok 'the state skeleton seeds quality.diff null, not 0' \
   || bad 'the skeleton seeds a zero diff, which reads downstream as a measurement'
 
-grep -q '`quality.diff` follows the same rule' "$SPINE" \
+# Short, because the spine has a hard 122,880 B cap and the long form of this
+# argument pushed it over. The spine carries the rule; CONTRACT.md and the
+# changelog carry why.
+grep -q '`quality.diff` is on that same rule' "$SPINE" \
   && ok 'and the spine states the rule beside the token/time one it shares' \
   || bad 'the rule is not stated where an author would meet it'
 
