@@ -96,8 +96,22 @@ $ bash -c 'set -uo pipefail; v="$(seq 1 100000)"; case "$v" in *"1"*) echo 0 ;; 
 The same applies to every early-exiting reader — `head`, `grep -m1`, `sed q` —
 and to `awk … | grep -q`, which is how it is usually met in a test file.
 
+**Check what `grep` resolves to before trusting your own measurement.** Some
+environments define a `grep` *shell function* that dispatches to another
+implementation. It applies in the interactive shell but not inside `sh -c`/`bash -c`,
+so `grep --version` typed at a prompt can describe a different program than the one a
+script just ran — and the version line in a note like this one is then wrong about
+what was tested. Resolve it with `type grep` and `/usr/bin/grep --version`.
+
 Measured on `GNU bash 3.2.57(1)-release (arm64-apple-darwin25)`. The exit status
 is `128 + SIGPIPE`, so `141` assumes `SIGPIPE == 13`, as it is on macOS and Linux.
+
+*Why it bit: a test asserting that a validator PRINTS a particular line piped the
+validator straight into `grep -q`. The line was printed and did match; the assertion
+failed anyway. Its neighbours in the same file captured to a variable first and
+passed — output small enough for capture to hide it — which made the failure look
+like a bug in the validator rather than in the assertion. A later draft named capture
+as the fix, and its own reproducer refuted it.*
 
 ---
 
@@ -309,65 +323,6 @@ by construction — the detail lines simply do not contain the pattern, so any c
 `grep` drops them. Not re-run under BSD or GNU grep, and the entry does not claim it was.*
 
 ---
-
-## `sh` — `grep -q` under `pipefail` turns a match into a failure
-
-`grep -q` exits the instant it matches and closes its input. If the producer is
-still writing, it writes into a closed pipe, takes `SIGPIPE`, and exits **141**.
-Under `set -o pipefail` the pipeline reports the rightmost non-zero status, so a
-**successful match is reported as a failed command** and the `if` takes its `else`
-branch — the exact opposite of the truth.
-
-```console
-$ bash -c 'set -o pipefail; seq 1 5000 | grep -q "^1$"; echo "status=$?"'
-status=141
-$ bash -c 'set -o pipefail; seq 1 5000 | grep -c "^1$" >/dev/null; echo "status=$?"'
-status=0
-```
-*Measured on: bash 3.2.57(1) (`/bin/bash`, arm64-apple-darwin25) with BSD grep
-2.6.0-FreeBSD (`/usr/bin/grep`). Every console line in this entry was run 10x; the
-statuses shown are what came back every time. Not measured on GNU grep or on bash 5 —
-the mechanism is `SIGPIPE` plus `pipefail` rather than anything grep-specific, so it
-should hold, but this entry does not claim it.*
-
-**Check what `grep` resolves to before trusting your own measurement.** Some
-environments define a `grep` *shell function* that dispatches to another
-implementation. It applies in the interactive shell but not inside `sh -c`/`bash -c`,
-so `grep --version` typed at a prompt can describe a different program than the one a
-script just ran — and the version line in a note like this one is then wrong about
-what was tested. Resolve it with `type grep` and `/usr/bin/grep --version`.
-
-**Capturing to a variable first is NOT a general fix**, which is the part worth
-knowing, because it is the obvious one and it works just often enough to be trusted:
-
-```console
-$ bash -c 'set -o pipefail; out="$(seq 1 100)";  printf "%s" "$out" | grep -q "^1$"; echo "status=$?"'
-status=0
-$ bash -c 'set -o pipefail; out="$(seq 1 5000)"; printf "%s" "$out" | grep -q "^1$"; echo "status=$?"'
-status=141
-```
-
-Capture only moves the producer from the original command to `printf`. It is safe
-when the whole string leaves `printf` before `grep` exits — true for a few hundred
-bytes, false by ~24 KB here — so the outcome depends on output size and on the
-platform's pipe buffer, not on having captured. Deterministic at both ends and
-therefore easy to "verify" on small output and ship broken.
-
-**Rule:** under `pipefail`, do not pipe into an early-exiting `grep`. Two idioms are
-safe at any size, both verified above and below:
-
-- `grep -c pat >/dev/null` — reads to EOF, so the pipe is never closed early.
-- no pipe at all: `case "$out" in *pat*) ... esac` — cannot SIGPIPE by construction.
-
-`grep -m N` has the same trap once the Nth match is seen. `grep -c` and a plain
-`grep pat >/dev/null` do not.
-
-*Why it bit: a test asserting that a validator PRINTS a particular line piped the
-validator straight into `grep -q`. The line was printed and did match; the assertion
-failed anyway. Its neighbours in the same file captured to a variable first and
-passed — output small enough for capture to hide it — which made the failure look
-like a bug in the validator rather than in the assertion. The first draft of THIS
-entry then named capture as the fix, and its own reproducer refuted it.*
 
 ## Contributing an entry
 
