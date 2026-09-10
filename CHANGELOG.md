@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.57.0] — 2026-09-10
+
+A whole-repo audit against a suite that was passing, which is the fact the release
+turns on. Two safety hooks failed OPEN on multi-line commands — the destructive-ops
+guard let `rm -rf /` through when 5000 lines followed it, measured end to end — and
+the run's one mandatory human gate was skipped in silence by any broken install,
+while the commit gate on the identical cause failed closed and said so. `priest-report
+--out` could overwrite a run's `STATE.json` from outside the run, past a static sweep
+that keys on names this write does not use. `priest-purge` ran an unbounded recursive
+delete rooted at the process working directory.
+
+None of it was red. Two measurements were wrong rather than absent — a detector
+reading one level too shallow, green only because its fixture wrote a shape no phase
+produces, and a classifier arm with no phase test shadowing every stop after handover
+— and a dozen published claims said more than the code did, including two of this
+project's own invariants. So every fix here ships with a regression case verified to
+go red against the code it replaces, and the claims that could not be held by a test
+now say what is true instead.
+
 ### Fixed
 
 - **Two safety hooks failed OPEN on multi-line commands, and one of them is the
