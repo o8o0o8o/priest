@@ -22,7 +22,7 @@ STOP="$HOOKS/prevent-mid-protocol-stall.sh"
 ATTR="$HOOKS/block-ai-attribution.sh"
 
 for tool in git jq; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "SKIP: $tool not installed (required by the hooks under test)"; exit 0; }
+  command -v "$tool" >/dev/null 2>&1 || { echo "SKIP: $tool not installed (required by the hooks under test)"; exit 77; }
 done
 
 PASS=0; FAIL=0

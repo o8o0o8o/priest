@@ -37,10 +37,10 @@ ok()   { PASS=$((PASS+1)); }
 bad()  { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
 
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "SKIP: python3 not on PATH — visual-diff behavior is untestable here"; exit 0
+  echo "SKIP: python3 not on PATH — visual-diff behavior is untestable here"; exit 77
 fi
 if ! command -v jq >/dev/null 2>&1; then
-  echo "SKIP: jq not on PATH"; exit 0
+  echo "SKIP: jq not on PATH"; exit 77
 fi
 
 T="$(mktemp -d)"

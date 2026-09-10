@@ -41,7 +41,7 @@ GATE="$HOOKS/enforce-gates.sh"
 INTENT="$HOOKS/intent-add-untracked.sh"
 
 for tool in git jq; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "SKIP: $tool not installed (required by the hook under test)"; exit 0; }
+  command -v "$tool" >/dev/null 2>&1 || { echo "SKIP: $tool not installed (required by the hook under test)"; exit 77; }
 done
 [ -f "$GATE" ] || { echo "FAIL: $GATE missing"; exit 1; }
 

@@ -18,6 +18,11 @@
 #
 # Usage: bash tests/run-all.sh
 #        bash tests/run-all.sh --list    # print the files that WOULD run, run nothing
+#
+# Exit status, one per printed outcome: 0 `all suites passed`, 1 FAILURES, 77
+# INCOMPLETE (every assertion that ran held, but some file skipped and asserted
+# nothing). A caller that treats non-zero as "broken" is right about 1 and wrong
+# about 77 — 77 means re-run with the missing tool installed.
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -308,6 +313,15 @@ elif [ "$skipped_n" -gt 0 ]; then
   printf '  %s\n' $skipped_files
   printf '\nThe rest passed. This is NOT `all suites passed`: install the missing tools\n'
   printf 'and re-run before treating this suite as evidence of anything.\n'
+  # The SUMMARY said INCOMPLETE and the STATUS used to say 0, so every reader that
+  # keys on `$?` rather than on the text saw a green suite — `bin/priest-release`
+  # among them, which gated a tag on exactly this call. Three printed outcomes need
+  # three statuses or the third one only exists for people.
+  #
+  # 77, not 1: a caller must be able to tell "assertions failed" from "assertions
+  # never ran", because the second is fixed by installing a tool rather than by
+  # editing code. It is the same 77 an individual file exits to skip, one level up.
+  rc=77
 else
   printf 'all suites passed\n'
 fi

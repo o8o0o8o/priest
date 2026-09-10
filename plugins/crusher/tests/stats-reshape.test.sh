@@ -13,8 +13,8 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 STATS="$HOOKS/crusher-stats.sh"; EST="$HOOKS/estimate.sh"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 PASS=0; FAIL=0
 expect(){ if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf '  PASS  %-54s (%s)\n' "$1" "$2"

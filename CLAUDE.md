@@ -199,7 +199,7 @@ summary is a second copy and the copy is the one no test holds.
 | [`LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) | the findings ledger. PLAN for what is next, SPEC only when building it. Its last two steps are blocked on **inputs, not effort** — run `bin/priest-ledger --health` for the numbers; manufacturing rows to clear either would corrupt the one corpus that measures it |
 | [`findings-ledger.html`](docs/findings-ledger.html) | a ledger decision needs its *why* |
 | [`RESEARCH.md`](docs/RESEARCH.md) | you want the prior art, each finding named with the doc it shaped |
-| [`HANDOFF.md`](docs/HANDOFF.md) | the `handoff.jsonl` row shape. **Specified, not produced** — three readers, no writer, and its own Status says so |
+| [`HANDOFF.md`](docs/HANDOFF.md) | the `handoff.jsonl` row shape. **Specified and produced** — `bin/priest-handoff --record` is the writer, called at each of the three transitions. The corpus starts empty, so an absence is still `n=0` and not a zero |
 | [`COST.md`](docs/COST.md) | the question is *what to spend less on*. Never when the question is *whether the work was good* — its own first section forbids that, and `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` as a quality measure |
 | [`RETROSPECTIVE.md`](docs/RETROSPECTIVE.md) | a rule's justification matters. It is the evidence base the rules cite |
 | [`BLIND-SPOTS.md`](docs/BLIND-SPOTS.md) | a detector's silence needs to be told apart from a clean run. **Not** a harvest file: it records a field the classifier routes on that some runs write unreadably, each entry with its readability rate and the command that reproduces it (**R39**) |

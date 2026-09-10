@@ -14,7 +14,7 @@
 set -uo pipefail
 
 SH="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)/settings.sh"
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$SH" ] || { echo "FAIL: $SH missing"; exit 1; }
 
 PASS=0; FAIL=0

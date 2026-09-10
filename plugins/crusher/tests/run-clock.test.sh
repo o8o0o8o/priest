@@ -25,7 +25,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB="$REPO/hooks/lib/run-clock.sh"
 HOOK="$REPO/hooks/stamp-run-clock.sh"
 
-command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$LIB" ]  || { echo "FAIL: $LIB missing"; exit 1; }
 [ -f "$HOOK" ] || { echo "FAIL: $HOOK missing"; exit 1; }
 

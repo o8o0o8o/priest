@@ -20,7 +20,7 @@
 set -uo pipefail
 
 AD="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)/analyzer-delta.sh"
-command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 0; }
+command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 [ -f "$AD" ] || { echo "FAIL: $AD missing"; exit 1; }
 
 PASS=0; FAIL=0

@@ -19,7 +19,7 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 GUARD="$HOOKS/guard-dangerous-ops.sh"
-for t in git jq; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t not installed"; exit 0; }; done
+for t in git jq; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t not installed"; exit 77; }; done
 [ -f "$GUARD" ] || { echo "FAIL: $GUARD missing"; exit 1; }
 
 PASS=0; FAIL=0

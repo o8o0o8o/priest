@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# priest-handoff — record one stage transition in handoff.jsonl.
+#
+# THE WRITER THAT DID NOT EXIST. `handoff.jsonl` has had three readers
+# (priest-census, priest-inquest, priest-purge), a schema, and a specification in
+# docs/HANDOFF.md since before any of them shipped, and nothing ever appended a
+# row. So every reading over stage transitions reported an absence — correctly,
+# under R9/R11, but an absence that was structural rather than measured. This is
+# the producer HANDOFF.md's own Status names as the missing piece.
+#
+# WHY A COMMAND AND NOT PROSE IN A SKILL. The spec said the producer would be
+# `skills/priest/SKILL.md` appending a row per transition. That is the shape that
+# already failed once, one artifact over: nothing writes STATE.json either — its
+# shape is prose a model follows — and the result was a corpus where the
+# convergence detector could not evaluate a single round. A row a model formats
+# by hand is a row that drifts silently. A command is held by its schema check.
+#
+# THE ROW IS DERIVED, NOT DECLARED. Everything that can be read out of the
+# artifact is read out of the artifact: the profile, the counts, the tiers, the
+# coverage claim, and `readable` — which is attested by actually parsing the file
+# rather than by the caller promising it parsed. What the caller passes is what no
+# file can know: which transition this is, and what the stage cost. Costs default
+# to null, never 0, because an unmeasured cost is not a free one (R9/R11).
+#
+# Usage:
+#   priest-handoff --record --from <stage> --to <stage> --artifact <path>
+#                  [--run <branch>]      run identity; defaults to the current branch
+#                  [--tokens <n>]        stage cost; omitted means unmeasured, not 0
+#                  [--seconds <n>]       wall clock; same rule
+#                  [--corpus <dir>]      override the corpus directory
+#                  [--dry-run]           print the row, write nothing
+#   priest-handoff --validate [<file>]   check every row in the corpus
+#   priest-handoff --path                print where rows are written
+#
+#   Transitions: lurker→ripper, ripper→crusher, crusher→done.
+#
+# Exit 0 = ok, 2 = invalid row or artifact, 1 = could not check.
+
+set -uo pipefail
+
+# Symlink-safe self-resolution — see the note in bin/priest-shadow.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+case "${1:-}" in -h|--help) usage 0 ;; esac
+
+priest_require jq
+
+SCHEMA="$HERE/../lib/schema/handoff.schema.json"
+
+# handoff.jsonl has no registry key of its own — it is specified as living beside
+# the decisions ledger, and every reader resolves it that way. Deriving it from
+# the same `log` setting is what keeps this writer and those three readers
+# pointing at one file.
+LOG_FILE="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
+CORPUS_DIR="$(dirname "$LOG_FILE")"
+
+MODE=""; FROM=""; TO=""; ARTIFACT=""; RUN=""; TOKENS="null"; SECONDS_ARG="null"
+DRY=0; VALIDATE_FILE=""
+usage_die() { printf 'priest-handoff: %s\n' "$1" >&2; usage 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --record)   MODE=record ;;
+    --validate) MODE=validate; case "${2:-}" in -*|"") ;; *) shift; VALIDATE_FILE="$1" ;; esac ;;
+    --path)     MODE=path ;;
+    --from)     shift; [ -n "${1:-}" ] || usage_die "--from needs a stage"; FROM="$1" ;;
+    --to)       shift; [ -n "${1:-}" ] || usage_die "--to needs a stage"; TO="$1" ;;
+    --artifact) shift; [ -n "${1:-}" ] || usage_die "--artifact needs a path"; ARTIFACT="$1" ;;
+    --run)      shift; [ -n "${1:-}" ] || usage_die "--run needs a branch name"; RUN="$1" ;;
+    --tokens)   shift; [ -n "${1:-}" ] || usage_die "--tokens needs a number"; TOKENS="$1" ;;
+    --seconds)  shift; [ -n "${1:-}" ] || usage_die "--seconds needs a number"; SECONDS_ARG="$1" ;;
+    --corpus)   shift; [ -n "${1:-}" ] || usage_die "--corpus needs a directory"; CORPUS_DIR="$1" ;;
+    --dry-run)  DRY=1 ;;
+    -h|--help)  usage 0 ;;
+    *)          usage_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+HANDOFF_FILE="$CORPUS_DIR/handoff.jsonl"
+
+case "$MODE" in
+  path) printf '%s\n' "$HANDOFF_FILE"; exit 0 ;;
+  "")   usage_die "nothing to do — pass --record, --validate or --path" ;;
+esac
+
+# --- validate ------------------------------------------------------------------
+#
+# WHAT THIS ENFORCES, stated because the sibling commands' --validate had to learn
+# to say so: the file parses as JSONL, every field in the schema's `required` is
+# present on every row, and the enums named below hold. It does NOT execute the
+# schema — no JSON-Schema validator is reachable here, so the `oneOf` on metadata
+# is unchecked and nested types beyond the required set are unchecked.
+validate_rows() {
+  local file="$1" n=0 bad=0 line row missing
+  [ -f "$file" ] || { printf 'priest-handoff: no handoff.jsonl at %s\n' "$file"; return 0; }
+
+  local required; required="$(jq -r '.required[]' "$SCHEMA")"
+
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n+1))
+    if ! row="$(printf '%s' "$line" | jq -c . 2>/dev/null)"; then
+      printf 'row %s: not valid JSON\n' "$n" >&2; bad=$((bad+1)); continue
+    fi
+    missing=""
+    for k in $required; do
+      printf '%s' "$row" | jq -e --arg k "$k" 'has($k)' >/dev/null 2>&1 || missing="$missing $k"
+    done
+    [ -z "$missing" ] || { printf 'row %s: missing required:%s\n' "$n" "$missing" >&2; bad=$((bad+1)); continue; }
+
+    printf '%s' "$row" | jq -e '
+      (.schema == 1)
+      and (.stage_from | IN("lurker","ripper","crusher"))
+      and (.stage_to   | IN("ripper","crusher","done"))
+      and (.artifact_type | IN("context-bundle","decomposition","diff","state"))
+      and (.readable | type == "boolean")
+    ' >/dev/null 2>&1 || { printf 'row %s: an enum or the schema version is wrong\n' "$n" >&2; bad=$((bad+1)); }
+  done < "$file"
+
+  if [ "$bad" -gt 0 ]; then
+    printf '%s of %s rows are invalid\n' "$bad" "$n" >&2
+    return 2
+  fi
+  # n=0 is reported as n=0 and never as a pass rate over nothing.
+  printf 'handoff.jsonl: %s rows, all valid\n' "$n"
+  return 0
+}
+
+if [ "$MODE" = "validate" ]; then
+  validate_rows "${VALIDATE_FILE:-$HANDOFF_FILE}"; exit $?
+fi
+
+# --- record --------------------------------------------------------------------
+
+[ -n "$FROM" ]     || usage_die "--record needs --from"
+[ -n "$TO" ]       || usage_die "--record needs --to"
+[ -n "$ARTIFACT" ] || usage_die "--record needs --artifact"
+
+# The three transitions the pipeline actually has. Refusing the others here is
+# what stops a row that no reader can interpret from reaching the corpus.
+case "$FROM/$TO" in
+  lurker/ripper|ripper/crusher|crusher/done) ;;
+  *) printf 'priest-handoff: %s → %s is not a pipeline transition (lurker→ripper, ripper→crusher, crusher→done)\n' \
+       "$FROM" "$TO" >&2; exit 2 ;;
+esac
+
+case "$FROM" in
+  lurker)  ARTIFACT_TYPE="context-bundle" ;;
+  ripper)  ARTIFACT_TYPE="decomposition" ;;
+  crusher) ARTIFACT_TYPE="state" ;;
+esac
+
+[ -f "$ARTIFACT" ] || { printf 'priest-handoff: no artifact at %s\n' "$ARTIFACT" >&2; exit 2; }
+
+# `readable` is ATTESTED, not asserted. The whole point of the field is that the
+# next stage can parse what it was handed, so the check is a parse — and a failure
+# is recorded as a row with readable:false and a note, never as a refusal to
+# record. A transition that happened and produced an unreadable artifact is
+# exactly the event this corpus exists to capture.
+READABLE=true; NOTE="null"
+if ! jq -e . "$ARTIFACT" >/dev/null 2>&1; then
+  READABLE=false; NOTE="artifact does not parse as JSON"
+fi
+
+# Profile comes off the artifact rather than off settings: a row must say which
+# profile the DATA was gathered under, so a cross-profile mix is visible in the
+# corpus instead of being smoothed over by whatever the writer happened to have
+# configured. An artifact that names none leaves the row unwritable, deliberately.
+PROFILE=""
+if [ "$READABLE" = "true" ]; then
+  PROFILE="$(jq -r '.profile // empty' "$ARTIFACT" 2>/dev/null)"
+fi
+if [ -z "$PROFILE" ]; then
+  case "$ARTIFACT_TYPE" in
+    context-bundle|decomposition)
+      printf 'priest-handoff: %s carries no profile — refusing to invent one\n' "$ARTIFACT" >&2; exit 2 ;;
+    *) PROFILE="local" ;;
+  esac
+fi
+
+if [ -z "$RUN" ]; then
+  RUN="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  [ -n "$RUN" ] && [ "$RUN" != "HEAD" ] || \
+    { printf 'priest-handoff: --run not given and no branch to infer it from\n' >&2; exit 2; }
+fi
+
+# Metadata is derived from the artifact per type. Where a count cannot be read it
+# stays null rather than 0 — the schema allows null on every optional count for
+# this reason, and a 0 that means "unmeasured" is the one error this repo forbids
+# everywhere else.
+case "$ARTIFACT_TYPE" in
+  context-bundle)
+    METADATA="$(jq -c '{
+      sources_checked: (.sources | length),
+      sources_reached: ([.sources[] | select(.status == "ok")]    | length),
+      sources_empty:   ([.sources[] | select(.status == "empty")] | length),
+      findings_count:  (.findings | length),
+      findings_quoted: null,
+      findings_inferred: null,
+      gaps_count:      (.gaps | length),
+      sensitivity:     .sensitivity
+    }' "$ARTIFACT" 2>/dev/null)" ;;
+  decomposition)
+    METADATA="$(jq -c '{
+      task_count: (.tasks | length),
+      task_tiers: {
+        light:    ([.tasks[] | select(.tier == "light")]    | length),
+        standard: ([.tasks[] | select(.tier == "standard")] | length),
+        heavy:    ([.tasks[] | select(.tier == "heavy")]    | length)
+      },
+      coverage_claim:    .coverage.claim,
+      unaddressed_count: (.coverage.unaddressed | length),
+      rejected_splits_count: (if has("rejected") then (.rejected | length) else null end),
+      context_bundle_ref: .context_bundle
+    }' "$ARTIFACT" 2>/dev/null)" ;;
+  state)
+    # crusher→done. `phase` must be "done" for a terminal handoff, so a run that
+    # has not reached it is refused rather than recorded as finished.
+    ph="$(jq -r '.phase // empty' "$ARTIFACT" 2>/dev/null)"
+    if [ "$ph" != "done" ]; then
+      printf 'priest-handoff: crusher→done needs a run at phase "done"; this one is at "%s"\n' \
+        "${ph:-unreadable}" >&2; exit 2
+    fi
+    METADATA="$(jq -c '{
+      phase: "done",
+      terminal_state: (if ([.checks[]?.result] | any(. == "fail")) then "failed"
+                       elif ((.checks // []) | length) == 0 then "inconclusive"
+                       else "passed" end),
+      commits_count: null,
+      diff_lines_added:   (.quality.diff.loc_added   // null),
+      diff_lines_removed: (.quality.diff.loc_removed // null),
+      diff_lines_changed: null,
+      test_results: null,
+      ac_results: null,
+      iterations: {
+        fix_loops:     (.iteration.fix    // 0),
+        review_rounds: (.iteration.review // 0)
+      },
+      gates_passed: null,
+      gates_failed: null
+    }' "$ARTIFACT" 2>/dev/null)" ;;
+esac
+[ -n "$METADATA" ] || METADATA='{}'
+
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ART_ABS="$(cd "$(dirname "$ARTIFACT")" && pwd)/$(basename "$ARTIFACT")"
+
+row="$(jq -cn \
+  --arg at "$NOW" --arg run "$RUN" --arg profile "$PROFILE" \
+  --arg from "$FROM" --arg to "$TO" --arg atype "$ARTIFACT_TYPE" \
+  --arg aref "$ART_ABS" --argjson readable "$READABLE" \
+  --arg note "$NOTE" --arg tokens "$TOKENS" --arg secs "$SECONDS_ARG" \
+  --argjson metadata "$METADATA" \
+  '{schema: 1, at: $at, run_id: $run, profile: $profile,
+    stage_from: $from, stage_to: $to,
+    artifact_type: $atype, artifact_ref: $aref,
+    readable: $readable,
+    readability_note: (if $note == "null" then null else $note end),
+    cost_tokens:             (if $tokens == "null" then null else ($tokens | tonumber) end),
+    cost_wall_clock_seconds: (if $secs   == "null" then null else ($secs   | tonumber) end),
+    metadata: $metadata}')"
+
+[ -n "$row" ] || priest_die "failed to assemble the row"
+
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' "$row"
+  printf 'priest-handoff (dry run): wrote nothing\n' >&2
+  exit 0
+fi
+
+mkdir -p "$CORPUS_DIR" || priest_die "cannot create $CORPUS_DIR"
+printf '%s\n' "$row" >> "$HANDOFF_FILE" || priest_die "cannot append to $HANDOFF_FILE"
+
+printf '%s' "$row" | jq -r '
+  "recorded \(.stage_from) → \(.stage_to)  \(.artifact_type)  readable=\(.readable)",
+  (if .readable == false then "  the artifact does not parse — the next stage cannot read it" else empty end),
+  (if .cost_tokens == null then "  no token cost recorded — this row scores nothing in the COSTS reading" else empty end)'

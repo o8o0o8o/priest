@@ -2,20 +2,32 @@
 
 Every stage in the priest pipeline (lurker → ripper → crusher) passes control and artifacts to the next via a **handoff envelope**. This document specifies what travels between stages, how readability is attested, and what metrics are tracked.
 
-**Status — specified, not yet produced.** `handoff.jsonl` has three *readers*
-(`bin/priest-census`, `bin/priest-inquest`, `bin/priest-purge`) and **no writer**:
-nothing in `bin/` appends a row. Every reader treats the file's absence as a skip
-rather than as an empty corpus, which is the right behaviour under **R9**/**R11** —
-an absence is not a zero — but it means no reading below has ever run against real
-data. The producer is the missing piece: `skills/priest/SKILL.md` must append one
-row per stage transition, validated against `lib/schema/handoff.schema.json`, before
-any number here means anything.
+**Status — produced, and the corpus starts empty.** `bin/priest-handoff --record`
+is the writer this spec went without: three *readers* (`bin/priest-census`,
+`bin/priest-inquest`, `bin/priest-purge`) had been reading a file nothing appended
+to. `skills/priest/SKILL.md` now calls it at each of the three transitions —
+after `lurker`, after `ripper`, and after a run reaches `done`.
 
-**Load-bearing for row shape.** While that is true, this spec is still the source of
-truth for what a row must contain — the readers and `lib/schema/handoff.schema.json`
-were written from it, and `tests/handoff.test.sh` holds them to it. Build the writer
-from this spec, not from empirical observation, because there is no empirical
-observation to build from.
+**A writer is not a corpus, and the difference matters for every number below.**
+Rows accumulate one dispatched run at a time from here; until they do, every
+reader still reports an absence, and that absence is still **not a zero**
+(**R9**/**R11**). Nothing below has been measured against real data yet — check
+`bin/priest-handoff --validate` for the row count before quoting any reading here,
+and report `n=0` as `n=0`.
+
+**The writer derives rather than declares, which is the one design decision worth
+carrying forward.** The spec's original plan was for `SKILL.md` to append the row
+directly. That is the shape that already failed one artifact over: nothing writes
+`STATE.json` either — its shape is prose a model follows — and the corpus that
+produced left the convergence detector unable to evaluate a single round. So the
+profile, the counts, the tier split and `readable` are all read out of the artifact
+by the command, and `readable` is attested by parsing the file rather than by the
+caller promising it parsed. What a caller passes is only what no file can know: the
+transition, and the cost.
+
+**Load-bearing for row shape.** This spec is still the source of truth for what a
+row must contain — the readers, `lib/schema/handoff.schema.json` and the writer were
+all written from it, and `tests/handoff.test.sh` holds them to it.
 
 Note on naming: `census`, `sustain`, `inquest` and `purge` are `bin/priest-*`
 commands, not skills. `skills/` holds exactly three — `priest`, `lurker`, `ripper`.
