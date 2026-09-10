@@ -317,11 +317,15 @@ until then the flag's useful mode is `--dry-run`.
 ### The gate keys are elsewhere
 
 `push`, `docs_update` and `release` belong to `priest-policy`, which owns their
-vocabulary and the argument for why each defaults to `ask`:
+vocabulary and the argument for each one's default. Those defaults are **not
+uniform**: `docs_update` and `release` default to `ask`, and `push` defaults to
+`push-and-pr` — priest pushes the branch and opens the PR without asking, because
+both are undone by one human command and neither is where the irreversible step
+lives. The merge gate is still never acked.
 
 ```bash
 priest-policy keys
-priest-policy set push push-and-pr     # or --repo <dir>
+priest-policy set push ask             # …if you would rather be asked each run
 ```
 
 They resolve through the same four-level chain and live in the same files. They

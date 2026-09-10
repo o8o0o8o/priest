@@ -12,11 +12,21 @@
 # AC, a destructive-op confirmation. Those are `escalate`, always, by definition —
 # a standing answer to an irreversible action is the thing GOALS L1/L2 forbid.
 #
+# THE THREE DEFAULTS ARE NOT THE SAME, and what separates them is how hard the
+# action is to take back. `docs_update` and `release` default to `ask`: a release
+# is published, and a docs edit lands in the same commit as the work, so neither
+# should happen merely because nobody said no. `push` defaults to `push-and-pr`,
+# which is priest ACTING by default — a branch push and an open PR are undone by
+# one human command, they are the point at which the work becomes reviewable at
+# all, and a run that stops there has stopped before anyone can look. The merge
+# gate is still never acked: opening a PR is reversible, merging is not, and that
+# is the line this default does not cross.
+#
 # Precedence, first match wins:
 #   1. $PRIEST_POLICY_<KEY>            environment, for one invocation
 #   2. <repo>/.priest.json             per-repo, next to the code it governs
 #   3. ~/.claude/priest/config.json    your default across repos
-#   4. the built-in default            always `ask` — never act without being told
+#   4. the built-in default            per key — `priest-policy keys` prints it
 #
 # `policy.json` is still READ, after config.json, so a policy file written before
 # the two commands shared a file keeps resolving. New writes go to config.json —
@@ -48,7 +58,7 @@ priest_trap_errors "$@"
 GLOBAL="$(priest_config_file)"
 
 # key|allowed|default|what it answers
-POLICY_KEYS='push|ask,hold,push,push-and-pr|ask|Phase-5 push / PR / hold
+POLICY_KEYS='push|ask,hold,push,push-and-pr|push-and-pr|Phase-5 push / PR / hold
 docs_update|ask,skip,always|ask|Phase-5 docs-update ask
 release|ask,skip,always|ask|Phase-9 release ask'
 
@@ -80,7 +90,7 @@ env_var_for() { printf 'PRIEST_POLICY_%s' "$(printf '%s' "$1" | tr '[:lower:]' '
 # inline `${PRIEST_X:-default}` at forty-odd call sites — and a precedence order
 # that is written down twice is one that can disagree with itself. The lib is now
 # the only implementation; this command keeps only what is genuinely its own: the
-# three gate keys, their vocabulary, and the argument for why the default is `ask`.
+# three gate keys, their vocabulary, and the argument for each one's default.
 #
 # The env var name is unchanged: $PRIEST_POLICY_PUSH still resolves `push`, passed
 # through as an alias. The file key stays the bare `push`, so every policy.json
@@ -111,9 +121,9 @@ done
 
 case "$CMD" in
   keys)
-    printf '%-12s %-24s %-8s %s\n' KEY ALLOWED DEFAULT ANSWERS
+    printf '%-12s %-24s %-12s %s\n' KEY ALLOWED DEFAULT ANSWERS
     printf '%s\n' "$POLICY_KEYS" | while IFS='|' read -r k a d w; do
-      printf '%-12s %-24s %-8s %s\n' "$k" "$a" "$d" "$w"
+      printf '%-12s %-24s %-12s %s\n' "$k" "$a" "$d" "$w"
     done
     printf '\nNo key exists for the merge gate, a clarify Asked bucket, an unresolved\n'
     printf 'INCONCLUSIVE AC, or a destructive-op confirmation. Those always escalate.\n'

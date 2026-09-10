@@ -1593,13 +1593,15 @@ push --repo <clone>` returns one of:
 | **a non-zero exit** | the key resolved to a value outside its vocabulary, which `set` refuses and a hand-edited settings file or a `PRIEST_POLICY_*` variable can still produce. **Escalate.** Do not fall back to `ask`: an unreadable answer is not an unasked question, and the value that reached the file is exactly what a human needs to see. |
 
 Opening a PR is reversible, so it is policy-able. **Merging is not, so the merge
-gate has no policy key and never will** (non-negotiable #1). `ask` stays the
-built-in: the settings rework moved *when* this is asked, and deliberately did not
-change *what priest does when nobody has answered*. If a user is answering it the
-same way every run, tell them the one command that stops the asking:
+gate has no policy key and never will** (non-negotiable #1). That reversibility is
+also why `push-and-pr` is the **built-in**: this is the one gate key whose default
+acts rather than asks, so a run that reaches this surface with nobody watching
+lands its work where a human can read it instead of stopping short of the point
+where the work becomes reviewable at all. A user who wants the stop back has one
+command, and it is worth naming when they are overriding it per run:
 
 ```bash
-priest-policy set push push-and-pr        # or --repo <dir> for just that repo
+priest-policy set push ask                # or --repo <dir> for just that repo
 ```
 
 ### 2d. Escalate so it can be answered from a phone

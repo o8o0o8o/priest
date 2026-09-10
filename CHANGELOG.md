@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`push` now defaults to `push-and-pr`, so a run ends with an open PR rather
+  than at a prompt.** It was `ask`, on the general principle that a built-in
+  should never act without being told — but the three gate keys do not all answer
+  the same kind of action, and this one answers the reversible one. A branch push
+  and an open PR are undone by a single human command, and they are the point at
+  which the work becomes reviewable at all: a run that stopped there had stopped
+  *before* anybody could look, which is the opposite of what the gate was
+  protecting. `docs_update` and `release` keep `ask` — a release is published, and
+  a docs edit lands in the same commit as the work. **The merge gate is untouched
+  and still has no policy key**; that is the line the change does not cross.
+
+  Two consequences worth naming. The Phase 0b prompt's *"Push / PR at the end?"*
+  row is included only when the key resolves to `ask`, so on a default install it
+  no longer appears — `bin/priest-preflight`'s `row_open` needed no edit for that,
+  which is what made the row data rather than prose. And **the plugin's own push
+  prompt is unchanged**: `/crusher` typed directly still asks, because that stop
+  belongs to the workflow and this key is only priest's standing answer to it
+  (**AP3**).
+
+  `priest-policy set push ask` restores the prompt, globally or `--repo`. The
+  defaults are no longer uniform, so the three tests that pinned them
+  (`policy`, `config`, `one-prompt`) now pin one expected value per key instead of
+  one for all three — a loop asserting a shared value could not have expressed the
+  difference it was guarding.
+
 ## [0.56.0] — 2026-09-10
 
 The pipeline stopped being able to say what it had done. `handoff.jsonl` had three readers, a schema and a specification, and no writer — so every reading over stage transitions reported an absence that was structural rather than measured. The forward link from a decomposition to the run that implemented each task was recorded 11 times for 90 tasks, which made *which run did t11* unanswerable from the pipeline's own records. And the suite that everything else is verified against exited 0 on a run that skipped a third of itself.

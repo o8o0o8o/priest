@@ -42,12 +42,16 @@ is()  { if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — expected '$2', g
 
 CLONE="$TMP/clone"; mkdir -p "$CLONE"
 
-# --- the built-in default is `ask`, for all three -------------------------
-# Checked per key rather than once. These are three independent decisions about
-# three different gates, and a loop that only ever tested `push` would not notice
-# a release key that had drifted.
-for k in push docs_update release; do
-  is "$k defaults to ask" "ask" "$("$POLICY" get "$k")"
+# --- the built-in defaults, one expected value per key --------------------
+# Checked per key rather than once, and the expected values are deliberately NOT
+# uniform: `push` defaults to `push-and-pr` because a branch push and an open PR
+# are undone by one human command, while `docs_update` and `release` default to
+# `ask`. Pinning each key separately is what makes this a guard — a loop
+# asserting one value for all three could not express the difference, and a loop
+# that only ever tested `push` would not notice a release key that had drifted.
+for kv in push:push-and-pr docs_update:ask release:ask; do
+  k="${kv%%:*}"; want="${kv##*:}"
+  is "$k defaults to $want" "$want" "$("$POLICY" get "$k")"
 done
 
 # --- the vocabulary is closed --------------------------------------------

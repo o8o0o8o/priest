@@ -471,10 +471,12 @@ convergence            → park IMMEDIATELY. Two rounds finding defects inside t
                          never harden harder.
 ```
 
-`push-prompt` is the common `policy` surface: `ask` (the default — answered in
-Step 2) · `hold` (commit locally, push nothing, say so) · `push` (push the branch,
-open no PR) · `push-and-pr`. **Opening a PR is reversible, so it is policy-able.
-Merging is not, so the merge gate has no policy key and never will.**
+`push-prompt` is the common `policy` surface: `push-and-pr` (the default — push
+and open the PR) · `ask` (answered in Step 2) · `hold` (commit locally, push
+nothing, say so) · `push` (push the branch, open no PR). **Opening a PR is
+reversible, so it is policy-able — which is also why it is the one gate key whose
+default acts. Merging is not, so the merge gate has no policy key and never
+will.**
 
 ### Step 8 — Escalation payload
 

@@ -21,8 +21,8 @@
 # behaviour by exporting a PRIEST_* var keeps working unchanged.
 #
 # THE GATE KEYS ARE NOT HERE. `push`, `docs_update` and `release` belong to
-# `priest-policy`, which owns their vocabulary and the argument for why their
-# default is `ask`. `show` reads them back from that command rather than keeping
+# `priest-policy`, which owns their vocabulary and the argument for each one's
+# default. `show` reads them back from that command rather than keeping
 # a second copy — a duplicated vocabulary that drifts is how a fail-open survives.
 #
 # Usage:
@@ -298,7 +298,7 @@ case "$CMD" in
     done
 
     # Read back rather than restate. priest-policy owns these three, including
-    # the argument for why their default is `ask`; a second copy here would be a
+    # the argument for each one's default; a second copy here would be a
     # vocabulary that can drift from the one that routes.
     printf '\n  gate policy (priest-policy):\n'
     if command -v priest-policy >/dev/null 2>&1; then

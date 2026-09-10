@@ -273,8 +273,8 @@ This section first said the review lands *before the human answers the merge gat
 On a corpus of 24 real `STATE.json` files that trigger does not always exist:
 `gates.merge.required` is `false` on 20 of them, because a `supervised` + `pr` run
 under `risk_gate_threshold` has **no merge gate at all**. Its only human stop is the
-Phase-5 push prompt — and a standing `priest-policy set push push-and-pr` answers
-that one without a person.
+Phase-5 push prompt — and the built-in `push` policy, `push-and-pr`, answers that
+one without a person on every run that has not overridden it.
 
 So the review would have skipped exactly the runs nobody was watching.
 

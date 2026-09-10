@@ -159,13 +159,16 @@ for k in send apply_suggestions; do
   esac
 done
 
-# --- the gate keys kept `ask` as their built-in ---------------------------
-# The rework moved WHEN these are asked. It must not have changed what priest
-# does when nobody has answered.
-for k in push docs_update release; do
+# --- the gate keys kept their own built-in --------------------------------
+# The rework moved WHEN these are asked. It must not move what priest does when
+# nobody has answered — so each key is pinned to its own default, which is what
+# decides whether its row appears in the one prompt at all. `push` acts
+# (`push-and-pr`, a reversible action); the other two ask.
+for kv in push:push-and-pr docs_update:ask release:ask; do
+  k="${kv%%:*}"; want="${kv##*:}"
   V="$("$POLICY" get "$k")"
-  [ "$V" = "ask" ] && ok "$k still defaults to ask" \
-                   || bad "$k's built-in default changed to '$V' during a settings rework"
+  [ "$V" = "$want" ] && ok "$k still defaults to $want" \
+                     || bad "$k's built-in default changed to '$V' during a settings rework"
 done
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

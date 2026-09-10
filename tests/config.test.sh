@@ -309,10 +309,12 @@ is "unset falls back to the built-in, not to empty" "600" "$("$CONFIG" get crash
 
 # --- 7. the gate keys resolve through the same chain ----------------------
 # priest-policy delegates to this resolver now. Its three keys must keep their
-# `ask` default and their own env var name, or a settings refactor has quietly
-# changed a gate — which is the one thing it was not allowed to do.
+# own built-in default and their own env var name, or a settings refactor has
+# quietly changed a gate — which is the one thing it was not allowed to do. The
+# three defaults differ on purpose (`push` acts, the other two ask), so each is
+# pinned to its own value rather than to a shared one.
 printf '{}\n' > "$PRIEST_CONFIG"
-is "push still defaults to ask" "ask" "$("$POLICY" get push)"
+is "push still defaults to push-and-pr" "push-and-pr" "$("$POLICY" get push)"
 is "docs_update still defaults to ask" "ask" "$("$POLICY" get docs_update)"
 is "release still defaults to ask" "ask" "$("$POLICY" get release)"
 is "the policy env var name is unchanged" "hold" \
