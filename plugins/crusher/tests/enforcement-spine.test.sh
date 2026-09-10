@@ -1552,6 +1552,30 @@ expect "spine: every reference is cited by a directive" \
   "$(grep -o 'references/[a-z0-9-]*\.md' "$SPINE_ONLY" | sort -u | wc -l | tr -d ' ')"                                "7"
 expect "spine: at least one directive per reference"    \
   "$([ "$(grep -c '\*\*MANDATORY READ' "$SPINE_ONLY")" -ge 7 ] && echo yes || echo no)"                               "yes"
+# WHERE A PUBLISHED FIGURE IS LOOKED UP, and why it is now two files.
+#
+# crusher was vendored into priest at its own v0.41.0 and stopped having a release
+# of its own, so `plugins/crusher/CHANGELOG.md` is an ARCHIVE — new entries go to
+# priest's `CHANGELOG.md`. The four assertions below pin a published figure to live
+# code, and such a figure can now be published in either file: the current spine
+# size already moved up with the entry that stated it, while the three assertion
+# counts are still stated in the archive.
+#
+# ROOT FIRST, ARCHIVE SECOND, and the ordering is the whole point. When a figure
+# drifts, the fix is to state the new one in priest's changelog — which then wins
+# this lookup — and never to edit history so a test goes green. A `head -1` against
+# the archive alone had the opposite effect: it made a frozen file the authority on
+# a number that keeps moving, so the next code change would have demanded an edit
+# to the archive. That is how a record becomes a second copy of current state.
+PLUGIN_CL="$HOOKS/../CHANGELOG.md"
+PRIEST_CL="$HOOKS/../../../CHANGELOG.md"
+published() {
+  local rx="$1" hit
+  hit="$(grep -oE "$rx" "$PRIEST_CL" 2>/dev/null | head -1)"
+  [ -n "$hit" ] || hit="$(grep -oE "$rx" "$PLUGIN_CL" 2>/dev/null | head -1)"
+  printf '%s' "$hit"
+}
+
 # The CHANGELOG quotes the spine's byte size, and that number drifted out of date twice
 # during this change (each re-carve shifts it). Pin it to reality so it cannot rot again.
 # GATE-B ROUND-2 FINDING: the byte-size claim was pinned but the two assertion COUNTS one
@@ -1559,7 +1583,7 @@ expect "spine: at least one directive per reference"    \
 # seven fix rounds. Pin them too — a published release note for a marketplace plugin should
 # not understate its own guard coverage.
 expect "spine: CHANGELOG spec-helper count is current" \
-  "$(grep -oE '`tests/spec-helper\.test\.sh`\*\* — [0-9]+ assertions' "$HOOKS/../CHANGELOG.md" | grep -oE '[0-9]+')" \
+  "$(published '`tests/spec-helper\.test\.sh`\*\* — [0-9]+ assertions' | grep -oE '[0-9]+')" \
   "$(bash "$HOOKS/../tests/spec-helper.test.sh" </dev/null 2>&1 | grep -oE '[0-9]+ passed' | head -1 | grep -oE '[0-9]+')"
 # --- analyzer-delta wiring in Step 0 ------------------------------------------
 # The layer is only real if Step 0 actually tells the orchestrator to run it and what
@@ -1585,14 +1609,14 @@ expect "spine: Step 0 keeps grading with the orchestrator" \
   "$(spine_has "$AW_GATES" 'Grade them exactly like any other Phase-4 finding, by the Step-A reachability test')"       "yes"
 
 expect "spine: CHANGELOG spine-guard count is current" \
-  "$(grep -oE 'enforcement-spine\.test\.sh`\*\* \(([0-9]+) assertions' "$HOOKS/../CHANGELOG.md" | grep -oE '[0-9]+' | head -1)" \
+  "$(published 'enforcement-spine\.test\.sh`\*\* \(([0-9]+) assertions' | grep -oE '[0-9]+' | head -1)" \
   "$(grep -cE '^expect "spine: ' "$HOOKS/../tests/enforcement-spine.test.sh" | tr -d ' ')"
 # CODE-REVIEW ROUND 2: the sibling gate-b-loop figure on that same CHANGELOG line was the
 # only count NOT pinned, and it promptly rotted (463 stated, 465 actual) when a later fix
 # added two assertions after the figures had been synced. The comment above says these
 # counts rot and must be pinned; this is the one that was missed.
 expect "spine: CHANGELOG gate-b-loop count is current" \
-  "$(grep -oE 'gate-b-loop\.test\.sh` grows to \*\*([0-9]+) assertions' "$HOOKS/../CHANGELOG.md" | grep -oE '[0-9]+' | head -1)" \
+  "$(published 'gate-b-loop\.test\.sh` grows to \*\*([0-9]+) assertions' | grep -oE '[0-9]+' | head -1)" \
   "$(bash "$HOOKS/../tests/gate-b-loop.test.sh" </dev/null 2>&1 | grep -oE 'PASS=[0-9]+' | head -1 | grep -oE '[0-9]+')"
 
 # GATE-B ROUND-4 FINDING: README carried its own size claim and its own "no behavior
@@ -1605,7 +1629,7 @@ expect "spine: README does not claim a pure no-behavior-change move" \
   "$(grep -c 'with no behavior change: the content is relocated' "$LBRDME")" "0"
 
 expect "spine: CHANGELOG size claim matches the actual spine" \
-  "$(grep -oE '\*\*[0-9,]+ B spine\*\*' "$HOOKS/../CHANGELOG.md" | head -1 | tr -d '*, B spine' )" \
+  "$(published '\*\*[0-9,]+ B spine\*\*' | tr -d '*, B spine' )" \
   "$(wc -c < "$SPINE_ONLY" | tr -d ' ')"
 
 expect "spine: under the 120 KB budget"            "$([ "$(wc -c < "$SPINE_ONLY")" -le 122880 ] && echo yes || echo no)" "yes"

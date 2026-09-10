@@ -1,139 +1,25 @@
-# Changelog
+# Changelog — the archive, up to the point this stopped being its own project
 
-All notable changes to `crusher-plugin` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project adheres to [Semantic Versioning](https://semver.org/).
+**This file is history, and it stops at `[0.41.0]`.** That is the version at which
+the plugin was vendored into [`priest`](https://github.com/o8o0o8o/priest)
+(`8c5b438`, "vendor auto-task-plugin v0.41.0 unmodified"), after which it had no
+release of its own — no tag, no version to check, nothing to update *from*. Every
+heading below is the record of a separately-released project that no longer exists
+as one, and the format it was kept in ([Keep a Changelog](https://keepachangelog.com/),
+[SemVer](https://semver.org/)) describes those entries, not this file's future.
 
-## [Unreleased]
+**New entries go to priest's `CHANGELOG.md`, not here.** There is no `[Unreleased]`
+section: this file cannot have unreleased changes, because it cannot be released.
+One existed anyway and had collected three entries written after the vendoring; they
+have been moved to priest's changelog under *Previously unlogged*, which is the only
+place a release note for them can ever appear.
 
-### Added
-
-- **The two fields that bound the review loops are now read at commit time, because
-  nothing read them and both had drifted.** `hooks/enforce-gates.sh` gains a **round
-  hygiene** block that refuses a commit when `gates.code_review.rounds[]` or
-  `gates.gate_b.passes[]` carries a row without a numeric `reopened`, or a
-  `passes[].scope` outside its declared vocabulary. Covered by the new
-  `tests/round-hygiene.test.sh` (34 assertions).
-
-  **The measurement, over 28 completed runs in one clone.** `reopened` was absent on
-  **16 of 115** `rounds[]` rows — all 16 from three runs that wrote an invented row
-  shape, `{round, blockers, required, at, summary}`, instead of the documented one.
-  Absence fails closed, so nothing was mis-advanced; but the convergence test compares
-  a count it does not have, so Phase 4's only in-loop bound was disarmed for the whole
-  of those runs. `scope` was off-vocabulary on **29 of 53** `passes[]` rows — `full`
-  and `delta` 9 each (the Step-1 delta-scoping vocabulary written into the Step-3
-  field), plus `re-attack`, `re-gate`, `regate`. That one does **not** fail closed:
-  Step 3 counts the passes recorded *for this scope*, so an unrecognised value is a
-  scope with zero passes spent and the cap never binds. **Seven runs exceeded their
-  Gate B cap.**
-
-  **Legacy tolerance in both directions.** A run carrying neither key is skipped, never
-  blocked — the same "an absent array counts as zero rows" grant the spec already makes,
-  probed by key absence rather than emptiness. An absent `passes[].scope` is tolerated
-  too, since the field postdates the earliest rows. Only a present-but-unusable value
-  blocks, and the message names the row index and prints the repair `jq`.
-
-- **`rounds[]` rows now record `scope` (`full` | `delta`) and `analyzer`
-  (`ran` | `skipped:<reason>`).** Both are additive and read by no gate, on the same
-  terms as `files`. They exist because the two things Phase 4 Step 0 requires before a
-  spawn were measured as almost never done: **10** `artifacts/review-<n>.diff` files
-  against **115** recorded rounds, and an analyzer base cache in **2 of 28** runs — the
-  *same* two runs, so 26 of 28 did neither, and every later round re-read the whole
-  accumulated diff instead of its delta.
-
-  **Why a field rather than firmer prose, since the prose was already there.** `via`
-  lives in the same row shape and is recorded on **89 of 115** rows, because
-  `record-outcome.sh` and `crusher-stats.sh` read it. Delta-scoping was a paragraph and
-  was recorded on none. A row shape asks a question at the moment of writing; a
-  paragraph does not. `full` on a later round stays a legitimate answer — the point is
-  that it becomes visible instead of silent.
-
-### Fixed
-
-- **The always-loaded spine is back under its own byte cap, and every count the docs
-  claim about it is true.** `skills/crusher/SKILL.md` had been **2,466 B over** its
-  122,880 B ceiling. `tests/enforcement-spine.test.sh` has asserted that ceiling all
-  along and had been **red for nine commits** — the first breach was the visual-
-  verification-rules change, and eight more landed on top of it — because nothing runs
-  `plugins/crusher/tests/`. The three places that state the spine's size had rotted
-  apart in the meantime and disagreed with each other *and* with the file: `README`'s
-  companion `docs/components.md` said 122,546 B, this changelog said 122,546 B, and
-  `docs/LESSONS.md` said 122,842 B. Two suite counts had rotted the same way, against
-  a tree that now holds 35 test files.
-
-  **Spec accounting.** The always-loaded spine is a **122,499 B spine**, leaving
-  **1,317 B of headroom** against the 122,880 B cap. The 25 yield-point rows whose
-  subject is a post-PR phase — Phases 6, 7, 8, 9, and the one Phase-5 row that routes
-  into Phase 8 — were relocated **byte-exact** into `references/phase-6-8-post-pr.md`
-  and `references/phase-9-release.md`, the two files those phases already make a
-  MANDATORY READ; the spine keeps the five permitted `expected_next_action` values,
-  the Stop-hook rules and every transition through Phase 5, plus a pointer row. A row
-  consulted only while executing a phase now lives with that phase.
-
-  **What the carve did NOT get to touch, and why it matters here.**
-  `tests/spec-inventory.sh` is the designed counterweight to this cap — its own header
-  says the cap "*rewards deletion*" and that nothing else in the suite would notice a
-  section quietly reduced to a summary, "because the tests grep for phrases, not mass."
-  It **cannot run in this repository**: its base revision lives in the plugin's upstream
-  history, and repointing it through its own `SPEC_BASE_REF` hatch reports `missing=62`
-  against a retired-prefix inventory calibrated to that base. So conservation was
-  verified over this change's own diff instead — 25 non-blank lines left the spine and
-  all 25 are present verbatim across `references/`, with exactly one line added. That
-  is the same property `spec-inventory.sh` asserts, checked for this commit only; the
-  general guard remains inert and that is a known gap, not a fixed one.
-
-- **The dangerous-ops guard now blocks the working-tree and shared-stash command
-  families**, which `agents/task-execution-verifier.md` had forbidden in prose with
-  nothing enforcing them. A verifier agent spawned read-only could run `git checkout
-  <ref> -- <path>` or `git stash pop` and the hook allowed both — the second is worse
-  than it looks, because a clone's stash stack is shared across its worktrees, so a
-  `pop` can apply and drop an entry belonging to a concurrent session. Now blocked:
-  `git checkout` over a pathspec (and `checkout .` / `./x`), `git restore` touching
-  the worktree, `git checkout`/`git switch` with `-f`/`--force`/`--discard-changes`,
-  and `git stash` other than `push`/`apply`/`list`/`show`/`save`. `git restore
-  --staged` stays allowed — the commit path runs it before every commit — and so do
-  `git checkout <branch>`, `-b`, and `git switch -c`.
-
-  The force-checkout family was **not** in the original scope and was found by review:
-  it carries no pathspec, so the pathspec discriminator was structurally blind to it,
-  while `references/phase-1-preamble.md` already forbade discarding a user's work in
-  prose twice over.
-
-  Two limits are deliberate and stated rather than closed badly. `git checkout <ref>
-  <path>` with **no** `--` separator is unmatched, because no pattern separates it
-  from a branch name like `feature/foo`. And matching is lexical, so an alias or a
-  shell function shadowing `git` bypasses it.
-
-- **The guard's git branches now anchor at a command position.** Unanchored, they
-  refused read-only investigation — `rg "git checkout -- " docs/` and `echo "run git
-  stash pop"` — which the hook's own header forbids it from policing, and which bites
-  because this repo's docs contain those commands literally. The anchor is wider than
-  the `$cpos` used by the SQL and deploy tiers: it also treats a subshell, a brace
-  group, a shell keyword after punctuation, `bash -c`, `eval`, `timeout`/`nohup`/
-  `setsid`/`exec`/`builtin`, a leading redirection and a `!` negation as command
-  positions. That width is the point — an anchor that misses is worse than no anchor,
-  since the older unanchored block catches all of those. A shell keyword counts only
-  *after* punctuation, never at a line start, because `grep` is line-oriented and the
-  line-start form refused heredoc prose.
-
-  `guard-dangerous-ops.test.sh` grows **71 → 143 assertions**, and stripping the new
-  branches out of a scratch copy of the hook fails **47** of them — so the suite holds
-  the behaviour rather than describing it. Both figures are runtime counts from the
-  suite's own summary line, not `grep` over `expect` (which undercounts: 67 at base,
-  139 now, because some assertions span two lines).
-
-### Changed
-
-- **Run state lives at `<worktree>/.priest/crusher/<branch>/`**, not
-  `<worktree>/.crusher/<branch>/`. This fork is vendored inside `priest` and is
-  never distributed alone, so one gitignored directory holds both halves' state.
-  The root is named once, in `hooks/lib/run-root.sh` (`crusher_run_root`), which
-  falls back to `.crusher/` when a clone has the old directory and not the new one
-  — for runs already on disk, not as a supported second layout. `hooks/lib/
-  resolve-run-state.sh` and `hooks/lib/clone-scope.sh` resolve through it, so the
-  outcome ledger, the findings log, the resume list, gc and the gate hooks all
-  agree on one root.
-- **Rule 0 of `priest`'s contract narrowed**: the plugin may call an installed
-  `priest-*` command (its Phase 1 does), and may never require a *dispatched* run.
-  `/crusher` typed directly, with no `/priest` in the loop, still works end to end.
+**It is not inert, which is why it is kept rather than deleted.** Four assertions in
+`tests/enforcement-spine.test.sh` read figures out of the entries below — the
+spec-helper and spine-guard assertion counts, the gate-b-loop count, and the
+`**N B spine**` size claim — and compare each against the live code, so a stale
+figure here fails the suite. `tests/clarify-router.test.sh` asserts one phrase in it.
+Deleting the file would delete those guards.
 
 ## [0.41.0]
 
