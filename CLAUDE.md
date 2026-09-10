@@ -359,19 +359,34 @@ which is worth saying rather than leaving as a silent append.
 
 ## Commit conventions
 
-**Work lands on `main`, and `main` is where you commit.** Do not create a branch
-before committing, do not offer to, and do not ask which branch to use — in this
-repo the answer is always `main`. This overrides the general "if on the default
-branch, branch first" habit, which exists for repos whose default branch is
-protected; this one's is not, and its history is direct commits to `main`. A
-branch created on the way to a commit here is one the human then has to notice,
-name and merge for no gain.
+**Changes are made in a worktree; they land on `main`.** Two rules answering two
+different questions — where the work happens, and where it ends up — and the
+first one is conditional while the second is not.
 
-The exception is a dispatched run, which is a different mechanism rather than a
-different preference: `/priest` and the plugin's workflow do their work in a
-worktree on their own branch, because a run must be able to fail without
-touching `main`. That branch is created by the run, not on the way to a commit,
-and it still lands on `main` at handover.
+**A change means a worktree, and the worktree comes before the first write.**
+Create it, edit nothing in the primary checkout, and make the whole change
+there — hand work exactly as much as a dispatched run. The reason is the one the
+run already had: a change must be able to fail without touching the tree the
+human is reading and running from. An abandoned worktree is removed and the
+primary checkout never saw the change; an abandoned edit in place has to be
+found and reverted, and until someone does, it is indistinguishable from a
+change that was wanted.
+
+**Work that changes nothing needs no worktree, and that is most of it.** Reading
+files, a review pass, the read-only `bin/priest-*` diagnostics, `bash
+tests/run-all.sh` over an unmodified tree — all of it belongs in the primary
+checkout. The condition is whether a file will be written, not how large the
+task is: a one-line fix takes a worktree and a day of reading does not.
+
+**`main` is the destination, and there is no branch to choose.** Do not ask which
+branch to use, and do not open a PR by default — in this repo the answer is
+always `main`, whose default branch is not protected and whose history is direct
+commits. The worktree's branch exists so the work can fail in private, not so it
+can live on: it lands on `main`, and the worktree goes.
+
+So a dispatched run is no longer the exception here that it used to be. `/priest`
+and the plugin's workflow work in a worktree on their own branch for the same
+reason every other change now does, and still land on `main` at handover.
 
 Conventional commits. Never add `Co-Authored-By: Claude`, a "Generated with Claude Code" line, or any other AI-attribution marker to a commit message or PR body.
 
