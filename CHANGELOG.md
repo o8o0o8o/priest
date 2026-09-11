@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The collapsed half of the PR body, made readable too
+
+0.64.0 moved the details out of the reader's way and stopped there — it added the
+two-zone split and the `<details>` wrappers without touching a sentence inside
+them. This is the other half of the same ask.
+
+**`## Task breakdown` drops from four columns to three: `| # | Planned | Outcome |`.**
+`Status` and `Done in fact` were separate columns, so every row read twice — take a
+marker from one, go hunting in the next for what it meant. Merged, a row is one
+marker and one sentence.
+
+**The load-bearing rule is not the column count: no table cell runs to a second
+sentence.** A four-column table of short cells reads fine and a three-column table
+of paragraphs does not, so the cell is what a reader actually hits. Anything needing
+a paragraph goes to `## Run notes` and the cell links to it.
+
+**`## Run notes` is bounded per line, never per count.** One line per bullet, no
+second sentence. A run that drifted six times still says so six times — truncating
+that would hide what the section exists to report.
+
+**The plan critique stops pasting its repaired half.** It quoted both `Auto-fixed`
+and `For your judgment` verbatim, and `Auto-fixed` was the single most unbounded
+thing in the body: a critique with a dozen repairs pasted a dozen paragraphs into
+the PR. A reviewer can act on a concern left open and cannot act on one already
+repaired, so the repaired half becomes a count — `plan critique auto-fixed 3 issues
+before approval` — which keeps the signal a reviewer would actually draw a
+conclusion from.
+
+**And the rule the collapse made easy to forget is now stated once:** a `<details>`
+hides a section from the reader who did not want it and does nothing for the reader
+who opened it — and that reader is the one who needed it. Collapsed sections are
+still written to be read.
+
+
 ## [0.64.0] — 2026-09-11
 
 ### The PR body a reviewer can actually read
