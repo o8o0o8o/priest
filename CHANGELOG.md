@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.62.0] — 2026-09-11
+
 ### Telemetry: measure it, keep it, show it — and send it from one place
 
 An audit of every telemetry store found the same defect four times: a reading was
@@ -94,6 +96,8 @@ including a run whose `actuals` are null that records its tokens anyway, and a n
 measurement that leaves state's figure intact. Two suites were pinned hermetically —
 both read the developer's real `~/.claude` and one scanned real transcripts, billing a
 throwaway fixture 37,615,190 output tokens against an expected 2,000,000.
+
+## [0.61.0] — 2026-09-11
 
 ### priest is the main program
 
