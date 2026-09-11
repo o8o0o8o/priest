@@ -37,11 +37,40 @@ expect_has(){ if printf '%s' "$2" | grep -qF -- "$3"; then PASS=$((PASS+1)); pri
 days_ago(){ date -u -v-"$1"d +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "$1 days ago" +%Y-%m-%dT%H:%M:%SZ; }
 now_iso(){ date -u +%Y-%m-%dT%H:%M:%SZ; }
 
+# --- Hermetic environment for the hook under test -----------------------------
+# TWO REAL RESOURCES THE ARCHIVER NOW REACHES FOR, both pinned here rather than
+# weakened in the hook, because a harness that does not model the host is worth
+# less than the reasoning it overrides.
+#
+#   CRUSHER_HOME              the archiver reads `outcome_ledger` through
+#                             settings.sh, which resolves under ${CRUSHER_HOME:-
+#                             $HOME/.claude}. Unpinned, this test would read the
+#                             DEVELOPER's settings and pass or fail according to
+#                             a file that is not in the repo.
+#   CRUSHER_TOKEN_USAGE_JSON  set EMPTY = "skip the measurement, keep whatever
+#                             state.actuals says". Unpinned, the archiver scans
+#                             real Claude Code transcripts: a throwaway repo
+#                             resolved to a real projects slug and a row that
+#                             should have carried the fixture's 2,000,000 came
+#                             back with 37,406,136 from somebody else's session.
+#                             Cases that WANT a measurement set it explicitly.
+CRUSHER_TEST_HOME="$(mktemp -d)"
+export CRUSHER_TEST_HOME
+
 # rec: invoke the archiver with a JSON payload on stdin (so `cat` never blocks),
 # CLAUDE_PROJECT_DIR pinned to the throwaway repo. Echoes the hook exit code.
-rec(){ printf '{"cwd":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$1" bash "$REC"; echo $?; }
+rec(){ printf '{"cwd":"%s"}' "$1" | env CLAUDE_PROJECT_DIR="$1" \
+  CRUSHER_HOME="${CRUSHER_TEST_HOME}" CRUSHER_TOKEN_USAGE_JSON="${TU_OVERRIDE-}" \
+  bash "$REC"; echo $?; }
 # rec_out: capture the archiver's stdout (must stay empty — it never emits a block).
-rec_out(){ printf '{"cwd":"%s"}' "$1" | CLAUDE_PROJECT_DIR="$1" bash "$REC" 2>/dev/null; }
+rec_out(){ printf '{"cwd":"%s"}' "$1" | env CLAUDE_PROJECT_DIR="$1" \
+  CRUSHER_HOME="${CRUSHER_TEST_HOME}" CRUSHER_TOKEN_USAGE_JSON="${TU_OVERRIDE-}" \
+  bash "$REC" 2>/dev/null; }
+# off: write a settings file that turns local outcome recording off for this test's
+# CRUSHER_HOME. `on` removes it, restoring the built-in default of `true`.
+ledger_off(){ mkdir -p "$CRUSHER_TEST_HOME/crusher" \
+  && printf '{"outcome_ledger":false}' > "$CRUSHER_TEST_HOME/crusher/settings.json"; }
+ledger_on(){ rm -f "$CRUSHER_TEST_HOME/crusher/settings.json" 2>/dev/null || true; }
 rows(){ [ -f "$1/.priest/crusher/outcomes.jsonl" ] && wc -l < "$1/.priest/crusher/outcomes.jsonl" | tr -d ' ' || echo 0; }
 
 echo "================ Archiver: record-outcome.sh ================"
@@ -64,17 +93,27 @@ cat > "$SD/STATE.json" <<EOF
           "code_review":{"rounds":[{"n":1},{"n":2},{"n":3},{"n":4}]}},"followups":[{"note":"a"},{"note":"b"}]}
 EOF
 
-# (c) opt-OUT first: no ledger file → nothing written, no sentinel.
+# (c) opt-OUT first: `outcome_ledger:false` → nothing written, no sentinel.
+# THE GATE IS A SETTING, NOT THE LEDGER FILE. It used to be the file: the hook
+# no-opped unless `outcomes.jsonl` already existed, which reads as a consent
+# switch and behaved as an off switch nobody knew they were holding down —
+# measured at 0 rows over 25 completed runs, every reader silently falling back
+# to live worktree STATE.json that a landed run no longer has.
+ledger_off
 expect "opt-out: hook exits 0"                       "$(rec "$T")"                  "0"
 expect "opt-out: no row written"                     "$(rows "$T")"                 "0"
 expect "opt-out: no sentinel"                        "$([ -f "$SD/.outcome-recorded" ] && echo yes || echo no)" "no"
+expect "opt-out: no ledger conjured"                 "$([ -f "$T/.priest/crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
+ledger_on
 
-# (a)(e) opt-IN: ledger exists → exactly one row, sentinel created, exit 0.
-: > "$T/.priest/crusher/outcomes.jsonl"
-expect "opt-in done: hook exits 0 (never blocks)"    "$(rec "$T")"                  "0"
-expect "opt-in done: exactly one row"                "$(rows "$T")"                 "1"
-expect "opt-in done: sentinel == base"               "$(cat "$SD/.outcome-recorded" 2>/dev/null)" "BASE1"
-expect "opt-in done: no block emitted on stdout"     "$(rec_out "$T" | grep -c block)" "0"
+# (a)(e) ON BY DEFAULT: no ledger file, no setting → the hook creates the ledger,
+# writes exactly one row, stamps the sentinel, exit 0.
+expect "default-on: no ledger beforehand"           "$([ -f "$T/.priest/crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
+expect "default-on: hook exits 0 (never blocks)"    "$(rec "$T")"                  "0"
+expect "default-on: the hook created the ledger"    "$([ -f "$T/.priest/crusher/outcomes.jsonl" ] && echo yes || echo no)" "yes"
+expect "default-on: exactly one row"                "$(rows "$T")"                 "1"
+expect "default-on: sentinel == base"               "$(cat "$SD/.outcome-recorded" 2>/dev/null)" "BASE1"
+expect "default-on: no block on stdout"     "$(rec_out "$T" | grep -c block)" "0"
 
 # (f) field correctness on the one row.
 ROW="$(head -1 "$T/.priest/crusher/outcomes.jsonl")"
@@ -112,6 +151,42 @@ expect "row.act_tokens_output key present"  "$(printf '%s' "$ROW" | jq -r 'has("
 # pre-recalibration would put it in the reader's exclusion count under a false reason.
 expect "row.est_tokens_scale null when no estimate" "$(printf '%s' "$ROW" | jq -r '.est_tokens_scale')" "null"
 expect "row.est_duration_min null"     "$(printf '%s' "$ROW" | jq -r '.est_duration_min')" "null"
+
+# --- The MEASUREMENT outranks model-written state.actuals ---------------------
+# THE DEFECT THIS CLOSES, measured rather than supposed: across 20 terminal runs
+# on the development machine only 10 carried output tokens and only 8 carried the
+# `handover-metrics` history entry that phase-5-handover.md calls "an OBLIGATION,
+# not best-effort". Restricted to the current state layout it was 6 of 12 — so
+# this is a live capture failure, not a migration artifact. The writer was a prose
+# step a model may simply not run, and a run's cost is unrecoverable once the
+# transcript window has moved on. `run-clock.sh` already made exactly this call
+# for duration; this is the same call for tokens.
+TOKT="$(mktemp -d)"
+( cd "$TOKT" && git init -q && git checkout -q -b feat/tok )
+TSD="$TOKT/.priest/crusher/feat/tok"; mkdir -p "$TSD"
+cat > "$TSD/STATE.json" <<'TOKEOF'
+{"phase":"done","branch":"feat/tok","base":"TOKBASE","description":"a run whose Phase 5 metrics step never ran",
+ "effort":{"tier":"light"},"iteration":{"fix":1,"review":1},
+ "actuals":{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null},"model":null},
+ "history":[{"phase":"execute","result":"ok","at":"2026-01-01T10:00:00Z"},
+            {"phase":"handover","result":"done","at":"2026-01-01T10:30:00Z"}],
+ "gates":{"gate_b":{"passed":true}},"followups":[]}
+TOKEOF
+TU_OVERRIDE='{"tokens_total":9000000,"tokens_breakdown":{"input":1200,"output":45678},"model":"claude-opus-5"}'   rec "$TOKT" >/dev/null
+TROW="$(head -1 "$TOKT/.priest/crusher/outcomes.jsonl" 2>/dev/null)"
+expect "null actuals: output tokens measured anyway" "$(printf '%s' "$TROW" | jq -r '.act_tokens_output')" "45678"
+expect "null actuals: input tokens measured anyway"  "$(printf '%s' "$TROW" | jq -r '.act_tokens_input')"  "1200"
+expect "null actuals: grand total measured anyway"   "$(printf '%s' "$TROW" | jq -r '.act_tokens')"        "9000000"
+expect "null actuals: the model is recorded"         "$(printf '%s' "$TROW" | jq -r '.model')"             "claude-opus-5"
+# ...and a measurement that comes back null must NOT erase a figure the
+# orchestrator DID record. Null is "not measured", never 0.
+rm -f "$TOKT/.priest/crusher/outcomes.jsonl" "$TSD/.outcome-recorded"
+: > "$TOKT/.priest/crusher/outcomes.jsonl"
+jq '.actuals.tokens_breakdown.output = 777 | .base = "TOKBASE2"' "$TSD/STATE.json" > "$TSD/s.tmp" && mv "$TSD/s.tmp" "$TSD/STATE.json"
+TU_OVERRIDE='{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null},"model":null}'   rec "$TOKT" >/dev/null
+expect "null measurement: state.actuals survives as the fallback" \
+  "$(jq -r '.act_tokens_output' "$TOKT/.priest/crusher/outcomes.jsonl" 2>/dev/null)" "777"
+rm -rf "$TOKT"
 expect "row.act_duration_min = dur"    "$(printf '%s' "$ROW" | jq -r '.act_duration_min')" "27"
 expect "row.checks_run default 0"      "$(printf '%s' "$ROW" | jq -r '.checks_run')"    "0"
 expect "row.defects_late default 0"    "$(printf '%s' "$ROW" | jq -r '.defects_late')"  "0"
@@ -585,13 +660,18 @@ else
 fi
 
 # --- AC7: opt-out still costs nothing, in a worktree too -----------------------
+# Opting out is `outcome_ledger:false` now, not the absence of a ledger file.
 use_wt feat/optout OPTOUT1; WMAIN="$WT_MAIN"; WWT="$WT_WT"
 WSD="$WWT/.priest/crusher/feat/optout"
+ledger_off
 expect "wt opt-out: hook exits 0" \
-  "$(printf '{"cwd":"%s"}' "$WWT" | CLAUDE_PROJECT_DIR="$WMAIN" bash "$REC"; echo $?)" "0"
+  "$(printf '{"cwd":"%s"}' "$WWT" | env CLAUDE_PROJECT_DIR="$WMAIN" \
+     CRUSHER_HOME="$CRUSHER_TEST_HOME" CRUSHER_TOKEN_USAGE_JSON="${TU_OVERRIDE-}" \
+     bash "$REC"; echo $?)" "0"
 expect "wt opt-out: no row at main"      "$(rows "$WMAIN")" "0"
 expect "wt opt-out: no row in worktree"  "$(rows "$WWT")"   "0"
 expect "wt opt-out: no sentinel"         "$([ -f "$WSD/.outcome-recorded" ] && echo yes || echo no)" "no"
+ledger_on
 
 # --- AC2: opt in at MAIN, run lives in the WORKTREE → row lands at MAIN --------
 # The headline regression. Pre-fix this wrote 0 rows and no sentinel.
@@ -1899,6 +1979,10 @@ frows(){ [ -f "$FLOG" ] && grep -c . "$FLOG" | tr -d ' ' || echo 0; }
 fq(){ jq -r "$1" "$FLOG" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 
 # --- opt-out: neither ledger ------------------------------------------------
+# Outcomes OFF across this block: it tests the FINDINGS opt-in, and with outcome
+# recording on by default the outcomes ledger legitimately appears and masks what
+# these assertions are about.
+ledger_off
 expect "findings opt-out: hook exits 0"        "$(rec "$FT")" "0"
 expect "findings opt-out: no findings file"    "$([ -f "$FLOG" ] && echo yes || echo no)" "no"
 expect "findings opt-out: hook creates neither ledger" "$(rows "$FT")" "0"
@@ -1959,6 +2043,7 @@ expect "findings-only path still stamps the sentinel" \
        "$([ -f "$FSD/.outcome-recorded" ] && echo yes || echo no)" "yes"
 
 # --- outcomes ONLY: the other direction of the consent split ---------------
+ledger_on
 FT2="$(mktemp -d)"
 ( cd "$FT2" && git init -q && git checkout -q -b feat/find )
 mkdir -p "$FT2/.priest/crusher/feat/find"; cp "$FSD/STATE.json" "$FT2/.priest/crusher/feat/find/STATE.json"
@@ -2038,6 +2123,15 @@ rm -rf "$FB"
 # (3) A FAILED findings append must withhold the sentinel, so the next turn-end
 #     retries. Stamping it made the hook write-once over a write that never
 #     happened, and the finding was unrecoverable.
+#
+#     OUTCOMES OFF for this case. The withholding is the FINDINGS-ONLY path's
+#     behaviour and always was: the block immediately below documents the limit —
+#     once both ledgers are collecting, the outcome append owns the sentinel and a
+#     findings failure must not withhold it, or the outcome row re-appends every
+#     turn-end forever. Outcome recording being on by default makes "both" the
+#     ordinary case, so the findings-only path is now reached exactly when someone
+#     has set `outcome_ledger:false`. That is what this case is asserting about.
+ledger_off
 FB="$(mktemp -d)"
 mkfind "$FB" '{"phase":"done","base":"B1","followups":[{"note":"src/a.ts must not be lost"}]}'
 chmod 400 "$FB/.priest/crusher/findings.jsonl"
@@ -2051,7 +2145,8 @@ expect "  ...and NOW the sentinel is stamped" \
        "$([ -f "$FB/.priest/crusher/feat/find/.outcome-recorded" ] && echo STAMPED || echo withheld)" "STAMPED"
 rm -rf "$FB"
 
-# The documented LIMIT of that withholding: with BOTH ledgers opted in the outcome
+ledger_on
+# The documented LIMIT of that withholding: with BOTH ledgers collecting the outcome
 # append owns the sentinel, so a findings failure must NOT withhold it — doing so
 # would re-append the outcome row every turn-end forever. A persistently unwritable
 # findings log costs that run's findings and leaves the outcome ledger intact.

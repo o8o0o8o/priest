@@ -116,6 +116,14 @@ default_for() {
     visual_assets_enabled)        printf 'true' ;;
     cloudinary_cloud_name)        printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_CLOUD" ;;
     cloudinary_upload_preset)     printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_PRESET" ;;
+    # The LOCAL run-outcome ledger (hooks/record-outcome.sh). On by default and
+    # independent of `telemetry_enabled`, which gates the NETWORK send: recording
+    # a row on your own disk and posting it to a dashboard are different consents.
+    # This used to be gated on the ledger FILE already existing, which read as an
+    # opt-in and behaved as an off switch nobody knew they had held down —
+    # measured at 0 rows over 25 completed runs, with every reader silently
+    # falling back to live worktree STATE.json that a pruned run no longer has.
+    outcome_ledger)               printf 'true' ;;
     telemetry_enabled)            printf 'false' ;;
     telemetry_endpoint)           printf '%s' "$CRUSHER_TELEMETRY_DEFAULT_ENDPOINT" ;;
     telemetry_ingest_token)       printf '%s' "$CRUSHER_TELEMETRY_DEFAULT_TOKEN" ;;
@@ -178,6 +186,7 @@ defaults_json() {
     visual_assets_enabled: true,
     cloudinary_cloud_name: $cloud,
     cloudinary_upload_preset: $preset,
+    outcome_ledger: true,
     telemetry_enabled: false,
     telemetry_endpoint: $ep,
     telemetry_ingest_token: $tok,
@@ -197,7 +206,7 @@ defaults_json() {
   }'
 }
 
-known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset telemetry_enabled telemetry_endpoint telemetry_ingest_token telemetry_satisfaction_prompt history_reminder_enabled worktree_cleanup_nudge worktree_cleanup_throttle_hours worktree_cleanup_prune_dirty worktree_stale_days_default worktree_stale_days_feat worktree_stale_days_refactor worktree_stale_days_fix worktree_stale_days_chore worktree_stale_days_deps worktree_stale_days_docs worktree_stale_days_cleanup"
+known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_enabled telemetry_endpoint telemetry_ingest_token telemetry_satisfaction_prompt history_reminder_enabled worktree_cleanup_nudge worktree_cleanup_throttle_hours worktree_cleanup_prune_dirty worktree_stale_days_default worktree_stale_days_feat worktree_stale_days_refactor worktree_stale_days_fix worktree_stale_days_chore worktree_stale_days_deps worktree_stale_days_docs worktree_stale_days_cleanup"
 
 # --- Path resolution ---------------------------------------------------------
 hash_str() {

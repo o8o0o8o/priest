@@ -22,6 +22,19 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 REC="$HOOKS/record-outcome.sh"; STATS="$HOOKS/crusher-stats.sh"
+
+# --- Hermetic environment for the archiver ------------------------------------
+# The archiver reads `outcome_ledger` through settings.sh (resolved under
+# ${CRUSHER_HOME:-$HOME/.claude}) and measures tokens through token-usage.sh.
+# Both are pinned here rather than weakened in the hook. Unpinned, this file's
+# throwaway repos resolved to real Claude Code transcripts and a row that should
+# have carried the fixture's 2,000,000 output tokens came back with 37,615,190 —
+# and its 400,000,000 total with 12,803,013,341. CRUSHER_TOKEN_USAGE_JSON set to
+# the empty string means "skip the measurement, keep state.actuals", which is
+# what every assertion in this file is written against.
+CRUSHER_TEST_HOME="$(mktemp -d)"
+export CRUSHER_TEST_HOME CRUSHER_HOME="$CRUSHER_TEST_HOME" CRUSHER_TOKEN_USAGE_JSON=""
+
 for t in git jq; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP: $t not installed"; exit 77; }; done
 
 PASS=0; FAIL=0

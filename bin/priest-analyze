@@ -32,7 +32,7 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-REPO_DIR=""; RUN=""; JSON=0
+REPO_DIR=""; RUN=""; JSON=0; CAVEATS=0
 # Through the settings chain, like priest-decide and priest-send. This was a
 # hardcoded path that ignored `log` entirely — see the note in bin/priest-shadow.
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
@@ -42,6 +42,7 @@ while [ $# -gt 0 ]; do
     --repo) shift; REPO_DIR="${1:-}"; [ -d "$REPO_DIR" ] || priest_die "--repo is not a directory: ${1:-}" ;;
     --run)  shift; RUN="${1:-}" ;;
     --json) JSON=1 ;;
+    --caveats) CAVEATS=1 ;;
     --log)  shift; LOG="${1:-}" ;;
     -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) priest_die "unknown argument: $1" ;;
@@ -119,6 +120,39 @@ CLONE_ID=""
 _common="$(priest_git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')"
 [ -n "$_common" ] && CLONE_ID="$(cd "$_common/.." 2>/dev/null && pwd || printf '')"
 
+# --- the three durable stores this report joins to ---------------------------
+#
+# WHY A REPORT ABOUT ONE RUN READS CROSS-RUN STORES. Everything this command used
+# to print came out of the run's own live STATE.json, and three of the readings a
+# reader actually wants are not in there:
+#
+#   cost      `actuals.tokens_breakdown.output` is written by a model following a
+#             prose step in Phase 5, and on this machine 10 of 20 terminal runs
+#             carry it. The report said "output tokens: not recorded" on every
+#             run whose model skipped the step — correctly, and uselessly. The
+#             outcome ledger carries a HOOK-measured figure for the same run.
+#   quality   the G7 verdict (Q3) and the 2i loop cause each live in their own
+#             durable store and were rendered nowhere. A run report with no
+#             quality reading in it is a report about effort only.
+#
+# All three are keyed `(repo, run)` on the clone root, which is what CLONE_ID
+# resolves to from inside any worktree — so the join is the same one priest-send
+# makes, and a run reads the same either way.
+LEDGER_ROWS='[]'
+_ledger="$CLONE_ID/.priest/crusher/outcomes.jsonl"
+[ -n "$CLONE_ID" ] && [ -f "$_ledger" ] && LEDGER_ROWS="$(
+  jq -R -c 'fromjson? // empty' "$_ledger" 2>/dev/null | jq -s -c '.' 2>/dev/null || printf '[]')"
+
+RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
+RETRO_ROWS='[]'
+[ -f "$RETRO_LOG" ] && RETRO_ROWS="$(
+  jq -R -c 'fromjson? // empty' "$RETRO_LOG" 2>/dev/null | jq -s -c '.' 2>/dev/null || printf '[]')"
+
+FINAL_REVIEW_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
+FR_ROWS='[]'
+[ -f "$FINAL_REVIEW_LOG" ] && FR_ROWS="$(
+  jq -R -c 'fromjson? // empty' "$FINAL_REVIEW_LOG" 2>/dev/null | jq -s -c '.' 2>/dev/null || printf '[]')"
+
 # One report object per run, assembled from state joined to the decision log.
 report() {
   printf '%s' "$RUNS" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r s; do
@@ -155,6 +189,8 @@ report() {
     # lib/observations.jq.
     jq -c -L "$ADAPTER_DIR" --argjson surfaces "$SURFACES" --argjson log "$LOGROWS" \
           --argjson caps "$CAPS_JSON" --arg shape_note "$shape_note" \
+          --argjson ledger "$LEDGER_ROWS" --argjson retros "$RETRO_ROWS" \
+          --argjson frs "$FR_ROWS" \
           --arg clone "$CLONE_ID" 'include "observations";
       # `_unwalkable` marks a container jq cannot walk at all — not an array and
       # not an object. It exists because COERCION LOSES A FACT, which
@@ -169,6 +205,13 @@ report() {
       # 100% on ordinary runs. docs/RULES.md R46 settles it. Three exclusions,
       # each counted and named separately, and a ratio only over what is left.
       (.branch // "unknown") as $run
+      # The newest row per store for this run. `last` for the same reason
+      # priest-send uses it: --replace supersedes by APPENDING, so `first` would
+      # render a retracted reading. `{}` rather than null for the ledger so every
+      # `$led.x` below reads as null instead of erroring on a missing store.
+      | ([ $ledger[]  | select((.branch // "") == $run) ] | last // {})   as $led
+      | ([ $retros[]  | select(.repo == $clone and .run == $run) ] | last) as $retro
+      | ([ $frs[]     | select(.repo == $clone and .run == $run) ] | last) as $fr
       # Run identity is (repo, branch). The two escape hatches are deliberate and
       # neither is a fail-open: `repo` is NOT in the schema'"'"'s required list, so a row
       # that carries none predates the field or had its resolution fail, and dropping
@@ -353,8 +396,39 @@ report() {
         # actuals.tokens_output (which is null on every real run). Compared
         # output-vs-output against estimate.tokens_output; tokens_total is
         # cache_read-dominated and has no estimate to divide against.
-        tokens_out:  .actuals.tokens_breakdown.output,
-        tokens_est:  .estimate.tokens_output,
+        # THE LEDGER WINS ON COST, and this is the same precedence record-outcome.sh
+        # applies when it writes the row: a hook measured it, a model may simply
+        # not have. State stays the fallback so a run recorded before the hook
+        # measured tokens keeps whatever its Phase 5 did write. Null is still
+        # "not measured" on both sides and is never coalesced to 0.
+        tokens_out:  ($led.act_tokens_output // .actuals.tokens_breakdown.output),
+        tokens_est:  (.estimate.tokens_output // (if ($led.est_tokens_scale // "") == "output"
+                                                  then $led.est_tokens else null end)),
+        tokens_in:   $led.act_tokens_input,
+        model:       ($led.model // .actuals.model),
+        duration_act: (.actuals.duration_min // $led.act_duration_min),
+        duration_est: (.estimate.duration_min // $led.est_duration_min),
+        diff_loc:    ((.quality.diff.loc_added // $led.diff_loc) // null),
+        diff_files:  (.quality.diff.files // $led.files_changed),
+
+        # ── quality, joined from the two durable stores ──────────────────────
+        # Neither is derivable from run state, and both were rendered nowhere.
+        final_review: ($fr | if . == null then null
+                             else { verdict, note, reviewer_model } end),
+        retro: ($retro | if . == null then null
+                         else { loop_cause, work_type, rounds,
+                                context_gaps: ((.context_gaps // []) | length) } end),
+        defects_late: (.quality.defects.late // $led.defects_late),
+        # ABSENT IS NOT ZERO here either. `(.checks | _arr) | length` reports 0
+        # for a state that never wrote the key, which is the same collapse R9
+        # forbids everywhere else in this file — and it is why a run whose ledger
+        # row recorded 4 checks rendered "0 run, 0 failed". The key has to be
+        # present for the count to be a measurement; otherwise the ledger answers.
+        checks_run:    (if (.checks | type) == "array" then (.checks | length)
+                        else $led.checks_run end),
+        checks_failed: (if (.checks | type) == "array"
+                        then (.checks | map(select(.result == "fail")) | length)
+                        else $led.checks_failed end),
 
         # Where effort went. Loop length is the cheapest stall signal there is.
         #
@@ -520,7 +594,7 @@ if [ "$JSON" -eq 1 ]; then
   exit 0
 fi
 
-printf '%s\n' "$ROWS" | jq -r '
+printf '%s\n' "$ROWS" | jq -r --argjson caveats "$CAVEATS" '
   '"$PRIEST_CI_JQ"'
 
   "═══ \(.run)\(if .title then " — \(.title)" else "" end)",
@@ -532,6 +606,38 @@ printf '%s\n' "$ROWS" | jq -r '
   (if (.owed | length) > 0
    then "  STILL OWED:", (.owed[] | "    - \(.)")
    else "  nothing outstanding" end),
+  "",
+  # ── QUALITY ──────────────────────────────────────────────────────────────────
+  # THE SECTION THIS REPORT DID NOT HAVE. Every line above and below it is about
+  # effort or process; nothing said whether the work was any good. Both readings
+  # here are durable and neither is derivable from run state, which is why they
+  # were rendered nowhere: the G7 verdict lives in final-review.jsonl and the 2i
+  # loop cause in retro.jsonl, and this report only ever read the worktree.
+  #
+  # "not recorded" is not "clean". A run nobody reviewed and a run reviewed as
+  # sound are different facts and are printed differently (R9/R11).
+  "QUALITY",
+  (if .final_review == null
+   then "  final review : not recorded — no G7 verdict for this run (priest-final-review --record)"
+   else "  final review : \(.final_review.verdict)\(if .final_review.reviewer_model then " (\(.final_review.reviewer_model))" else "" end)",
+        (if .final_review.note and (.final_review.note | length) > 0
+         then "                 \(.final_review.note)" else empty end) end),
+  (if .retro == null
+   then "  loop cause   : not recorded — no 2i retrospective for this run (priest-retro --record)"
+   else "  loop cause   : \(.retro.loop_cause)\(if .retro.work_type then " [\(.retro.work_type)]" else "" end)\(if .retro.context_gaps > 0 then " — \(.retro.context_gaps) context gap(s)" else "" end)" end),
+  "  defects late : \(if .defects_late == null then "not recorded" else .defects_late end)",
+  "  checks       : \(.checks_run) run, \(.checks_failed) failed",
+  "  not read here: whether the diff is correct — Q1 is `priest-rework`, Q2 is `priest-reversal`",
+  "",
+  # ── SPEED & COST ─────────────────────────────────────────────────────────────
+  # R23: cost is reported whether or not it is unflattering. R2: with its
+  # comparand. R10: these are cost, never worth.
+  "SPEED & COST",
+  "  duration     : \(if .duration_act == null then "not measured — the run clock never sealed, or the span was rejected as implausible" else "\(.duration_act) min\(if .duration_est == null then "" else " (est \(.duration_est))" end)" end)",
+  "  output tokens: \(if .tokens_out == null then "not measured" else "\(.tokens_out)\(if .tokens_est == null then " (no estimate to compare)" else " vs \(.tokens_est) estimated" end)" end)",
+  (if .model then "  model        : \(.model)" else empty end),
+  (if .diff_loc != null or .diff_files != null
+   then "  diff         : \(.diff_loc // "?") lines, \(.diff_files // "?") files" else empty end),
   "",
   "DECIDED WITHOUT YOU",
   (if (.dispatcher_calls | length) == 0
@@ -594,8 +700,6 @@ printf '%s\n' "$ROWS" | jq -r '
   "  gate B       : \(if (.gate_b_passes | length) > 0 then (.gate_b_passes | map("#\(.n) reopened=\(.reopened)\(if .self_inflicted then " SELF-INFLICTED" else "" end)") | join("; ")) else "none" end)",
   "  deferred     : \(if .deferred_unreadable then "not readable — the field is present but is not a list" else (.deferred | length) end)",
   "  follow-ups   : \(if .followups_unreadable then "not readable — the field is present but is not a list" else (.followups // "not recorded") end)",
-  # R23: cost is reported whether or not it is unflattering. R2: with its comparand.
-  "  output tokens: \(if .tokens_out == null then "not recorded" else "\(.tokens_out)\(if .tokens_est == null then " (no estimate to compare)" else " vs \(.tokens_est) estimated" end)" end)",
   "",
   "PLUGIN-LEVEL OBSERVATIONS (suggestions — nothing applied)",
   (if (.observations | length) == 0
@@ -605,8 +709,25 @@ printf '%s\n' "$ROWS" | jq -r '
   # R3: state what was NOT checked. A report listing only what it examined reads as
   # complete coverage, and the gaps here are real — several are unmeasurable rather
   # than merely unmeasured, which a reader cannot know unless told.
+  # R3: state what was NOT checked, every time. A report listing only what it
+  # examined reads as complete coverage.
+  #
+  # COLLAPSED BY DEFAULT, AND R3 IS STILL SATISFIED. The rule requires the report
+  # to SAY what it did not check; it does not require eleven bullets per run,
+  # which is what this section had grown to — 29 of the 149 lines a three-run
+  # report printed, mostly identical between runs, and read past for exactly that
+  # reason. The count and the flag are the statement; `--caveats` is the list.
+  #
+  # The SHAPE note is the one entry that stays inline unconditionally, because it
+  # conditions every other line: a state the schema refuses is one whose absences
+  # may be drift rather than measurement, and a reader who never passes the flag
+  # would otherwise take those absences at face value.
   "NOT CHECKED",
-  (.not_checked[] | "  - \(.)"),
+  (if $caveats == 1
+   then (.not_checked[] | "  - \(.)")
+   else ((.not_checked[] | select(startswith("Run-state shape")) | "  - \(.)") // empty),
+        "  \(.not_checked | length) item(s) — priest-analyze --caveats lists them"
+   end),
   ""
 '
 

@@ -1238,8 +1238,16 @@ if [ -f "$FREC" ]; then
            gates:{gate_b:{skipped_reason:"tier=light"}},
            followups:[{at:"2026-01-01T10:00:00Z",source:"code-review",
                        note:"src/q.ts:2 needs a bounds check"}]}' > "$AC6SD/STATE.json"
-  # The findings log is the SOLE opt-in here: outcomes.jsonl is deliberately
-  # absent, so nothing but the findings gate can be keeping this hook alive.
+  # The findings log is the SOLE opt-in here: outcome recording is deliberately
+  # switched OFF, so nothing but the findings gate can be keeping this hook alive.
+  #
+  # OFF IS NOW A SETTING, not an absent file. The outcome ledger used to be gated
+  # on `outcomes.jsonl` already existing, which read as consent and behaved as an
+  # off switch nobody knew they were holding down — 0 rows over 25 completed runs.
+  # It is on by default now, so a fixture that merely omits the file gets one
+  # created, and this case has to say what it means.
+  AC6HOME="$(mktemp -d)"; mkdir -p "$AC6HOME/crusher"
+  printf '{"outcome_ledger":false}' > "$AC6HOME/crusher/settings.json"
   AC6LOG="$AC6/.priest/crusher/findings.jsonl"; : > "$AC6LOG"
   # ASSERTED, not assumed. "No priest config at all" is the whole premise of this
   # case, and a fixture that quietly grew one would make it pass for the wrong
@@ -1248,12 +1256,14 @@ if [ -f "$FREC" ]; then
      "$([ -e "$AC6/.priest.json" ] && printf present || printf none)"
   AC6RC="$(printf '{"cwd":"%s"}' "$AC6" \
     | env -u PRIEST_FINDINGS CLAUDE_PROJECT_DIR="$AC6" PRIEST_CONFIG=/dev/null \
+      CRUSHER_HOME="$AC6HOME" CRUSHER_TOKEN_USAGE_JSON="" \
       bash "$FREC" >/dev/null 2>&1; printf '%s' $?)"
   eq "AC6: the Stop hook exits 0 with no priest config" "0" "$AC6RC"
   eq "AC6: and it STILL WROTE the finding — the plugin gates on the FILE" \
      "1" "$(grep -c . "$AC6LOG" 2>/dev/null || true)"
   eq "AC6: findings was the sole opt-in (no outcome ledger appeared)" "none" \
      "$([ -e "$AC6/.priest/crusher/outcomes.jsonl" ] && printf present || printf none)"
+  rm -rf "$AC6HOME"
 fi
 
 freset

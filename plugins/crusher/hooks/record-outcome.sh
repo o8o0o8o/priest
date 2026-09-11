@@ -7,10 +7,19 @@
 # (via the crusher-stats reader), preserving a record even after a per-branch
 # .priest/crusher/<branch>/ folder is pruned.
 #
-# OPT-IN: the hook is a no-op unless the append-only ledger already exists. Opt in
-# with `touch .priest/crusher/outcomes.jsonl` at the repo root; opt out by deleting it.
-# No network, no data leaves the machine — the row is derived from fields already
-# present locally in STATE.json.
+# ON BY DEFAULT, opt out with `outcome_ledger: false` (hooks/settings.sh). No
+# network, no data leaves the machine — recording a row on your own disk and
+# posting it to a dashboard are different consents, so this is deliberately NOT
+# gated on `telemetry_enabled`.
+#
+# IT USED TO BE OPT-IN, gated on the ledger FILE already existing (`touch
+# .priest/crusher/outcomes.jsonl`). That reads as a consent switch and behaved as
+# an off switch nobody knew they were holding down: measured at 0 rows over 25
+# completed runs on the development machine, with every reader silently falling
+# back to deriving from live worktree STATE.json — which a pruned run no longer
+# has, and which is exactly the loss this ledger exists to prevent. A default that
+# has never once been exercised is not a default, and a gate whose failure is
+# indistinguishable from "no runs yet" cannot be noticed from the reading side.
 #
 # CLONE-WIDE LEDGER, not per-worktree. The ledger path is resolved through
 # hooks/lib/clone-scope.sh to the MAIN working tree, NOT to `$project_dir` — which
@@ -86,6 +95,19 @@ if [ -f "$SCRIPT_DIR/lib/clone-scope.sh" ]; then
 fi
 [ -n "$ledger" ] || ledger="$project_dir/.priest/crusher/outcomes.jsonl"
 
+# --- Is local outcome recording on? ------------------------------------------
+# FAIL OPEN TOWARD RECORDING: anything that goes wrong resolving the setting —
+# no settings.sh, no jq, an unreadable file — leaves this `true`, because the
+# built-in default is `true` and a reader that cannot find the switch has not
+# been told to stop. Only an explicit `false` turns it off. `settings.sh get` is
+# itself fail-open and prints the built-in default on every error path.
+outcomes_on=true
+if [ -f "$SCRIPT_DIR/settings.sh" ]; then
+  if [ "$(bash "$SCRIPT_DIR/settings.sh" get outcome_ledger 2>/dev/null || echo true)" = "false" ]; then
+    outcomes_on=false
+  fi
+fi
+
 # The findings side-ledger, resolved HERE beside its sibling because the gate
 # below needs it. Separate file, separate opt-in — see cs_findings_path. No
 # fallback path when the helper cannot resolve one: the outcome ledger falls back
@@ -96,11 +118,12 @@ if command -v cs_findings_path >/dev/null 2>&1; then
   findings_log="$(cs_findings_path "$project_dir" 2>/dev/null || true)"
 fi
 
-# EITHER opt-in is enough to keep going. This gate used to be the outcome ledger
-# alone, which silently made findings collection depend on consenting to outcome
-# collection — the coupling the two-file split exists to prevent. Opted into
-# neither ⇒ silent no-op, exactly as before.
-if [ ! -f "$ledger" ] && { [ -z "$findings_log" ] || [ ! -f "$findings_log" ]; }; then
+# EITHER collection being on is enough to keep going. This gate used to be the
+# outcome ledger alone, which silently made findings collection depend on
+# consenting to outcome collection — the coupling the two-file split exists to
+# prevent. Findings stay FILE-gated (opt-in by `touch`) while outcomes are now
+# setting-gated and on by default; both off ⇒ silent no-op.
+if [ "$outcomes_on" != "true" ] && { [ -z "$findings_log" ] || [ ! -f "$findings_log" ]; }; then
   exit 0
 fi
 
@@ -392,10 +415,45 @@ fi
 
 
 # --- Derive the outcome row ---------------------------------------------------
+# --- Authoritative token measurement, at record time --------------------------
+# MEASURED HERE rather than read out of `state.actuals`, because `state.actuals`
+# is written by a model following a prose step in Phase 5 and that step is
+# frequently never run: measured at 6 of 12 completed runs carrying output
+# tokens, and 6 of 12 carrying the `handover-metrics` history entry that the
+# handover reference calls "an OBLIGATION, not best-effort". An obligation a hook
+# can discharge should not be left to prose — this is the same call `run-clock.sh`
+# already makes for duration, and the same block `send-telemetry.sh` has used to
+# measure tokens on every completed run.
+#
+# STATE STAYS THE FALLBACK, field by field: a measurement that comes back null
+# (no transcript in the window) must not erase a figure the orchestrator did
+# record. Null is "not measured", never 0 — token-usage.sh is explicit about
+# emitting null rather than 0 for an empty window, and that distinction is the
+# whole reason this ledger can be read as a cost series at all.
+#
+#   CRUSHER_TOKEN_USAGE_JSON (test hook): if SET, used verbatim instead of running
+#   the tool; empty => skip measurement and keep state.actuals. Unset in a real run
+#   => run the tool. Skipped in CRUSHER_STATE_FILE mode (hermetic) unless the
+#   override is given, so tests never scan a real transcript.
+tu_json="${CRUSHER_TOKEN_USAGE_JSON-__RUN__}"
+if [ "$tu_json" = "__RUN__" ]; then
+  if [ -z "${CRUSHER_STATE_FILE:-}" ] && [ -f "$SCRIPT_DIR/token-usage.sh" ]; then
+    run_start="$(jq -r '[.history[].at] | map(select(. != null)) | first // ""' "$state" 2>/dev/null || echo "")"
+    tu_json="$(bash "$SCRIPT_DIR/token-usage.sh" --since "$run_start" 2>/dev/null || true)"
+  else
+    tu_json=""
+  fi
+fi
+# A malformed or absent measurement degrades to the empty object, so the row jq
+# below reads `$tu.x` as null and every field falls through to STATE unchanged.
+printf '%s' "$tu_json" | jq empty 2>/dev/null || tu_json=""
+[ -n "$tu_json" ] || tu_json='{}'
+
 row="$(jq -c \
   --arg plugin_version "$plugin_version" \
   --argjson clock_dur "$clock_dur" \
   --arg clock_state "$clock_state" \
+  --argjson tu "$tu_json" \
   '
   # NUMERIC COERCION AT THE SOURCE. Every field below that a consumer does arithmetic
   # on is read through num0/numN, because these all come from model-written STATE.json
@@ -507,13 +565,25 @@ row="$(jq -c \
                          elif ((.estimate.tokens_total | numN) != null) then "total"
                          else null end),
       act_duration_min: $adur,
-      act_tokens: (.actuals.tokens_total | numN),
-      act_tokens_output: (.actuals.tokens_breakdown.output | numN),
+      act_tokens: (($tu.tokens_total | numN) // (.actuals.tokens_total | numN)),
+      act_tokens_output: (($tu.tokens_breakdown.output | numN)
+                          // (.actuals.tokens_breakdown.output | numN)),
+      act_tokens_input: (($tu.tokens_breakdown.input | numN)
+                         // (.actuals.tokens_breakdown.input | numN)),
+      # WHICH MODEL SPENT THEM. Recorded because a token count is not comparable
+      # across models, so a cost series pooled over an unrecorded mix is a number
+      # with no denominator. Measured alongside the tokens by the same reader, so
+      # it is present exactly when they are.
+      model: (($tu.model // .actuals.model) // null),
       defects_early: (.quality.defects.early | num0),
       defects_late: (.quality.defects.late | num0),
       flaky: (.quality.flaky // false),
       tests_added: (.quality.tests_added // false),
       diff_loc: (((.quality.diff.loc_added | num0) + (.quality.diff.loc_removed | num0))),
+      # Carried so a reader working from the ledger alone can render the diff.
+      # `numN`, not `num0`: a run that recorded no diff and a run whose diff was
+      # 0 files are different facts, and the payload has drawn that line since v2.
+      files_changed: (.quality.diff.files | numN),
       # NUMBER-ONLY. `quality.planning.first_pass_ac` is model-written and is, in real
       # state files, freely a string ("6/6 self-verify ACs green") or a boolean. The
       # aggregator sums this field, and jq cannot add a number to a string — that is a
@@ -544,13 +614,37 @@ printf '%s' "$row" | jq empty 2>/dev/null || exit 0
 # every finding on every subsequent turn-end for as long as the run stays `done`.
 # That is the unbounded duplicate storm guard 3 below exists to prevent, and the
 # findings log is subject to it just as much as the outcome ledger.
-if [ ! -f "$ledger" ]; then
+# Create the ledger on first use rather than demanding it pre-exist. This is
+# reached only for a run that is genuinely `done`, so an empty file never appears
+# in a repo that merely has the plugin installed.
+if [ "$outcomes_on" = "true" ] && [ ! -f "$ledger" ]; then
+  mkdir -p "$(dirname "$ledger")" 2>/dev/null || true
+  : > "$ledger" 2>/dev/null || true
+fi
+
+if [ "$outcomes_on" != "true" ]; then
+  # OPTED OUT of outcomes. There is no row to append, so the rest of this hook has
+  # nothing to do — but the sentinel is stamped anyway, because it is what makes
+  # this hook write-once per run and leaving it unstamped would re-append every
+  # finding on every subsequent turn-end for as long as the run stays `done`.
+  #
   # ...but only when the findings actually landed. See the withholding note above:
   # an unstamped sentinel means the next turn-end retries while the run stays
   # `done`, which is the whole recovery mechanism.
   if [ "$_ro_findings_failed" -eq 0 ]; then
     printf '%s' "$base" 2>/dev/null > "$sentinel" || true
   fi
+  exit 0
+fi
+
+if [ ! -f "$ledger" ]; then
+  # ON, and the ledger still is not a regular file after the creation attempt
+  # above. That is a WRITE FAILURE, not a consent — an unwritable directory, a
+  # path occupied by a device or a directory, a full disk. It must NOT be treated
+  # the way an opt-out is: the sentinel stays unstamped so the next turn-end
+  # retries while the run is still `done`, which is the same recovery the torn-
+  # write guard below relies on. Stamping here would convert a transient failure
+  # into permanent, silent data loss for that run.
   exit 0
 fi
 

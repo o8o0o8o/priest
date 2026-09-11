@@ -244,7 +244,14 @@ if [ -f "$RO" ]; then
   # NOT a superset of the local one. A negative control in tests/gate-b-loop.test.sh
   # keeps send-telemetry.sh from reading `via` at all, so this exclusion cannot be
   # satisfied by accident: if the sender ever starts deriving it, that control fails.
-  expected="$( { printf '%s\n' "$ro_keys" | grep -vE '^(task|branch|base|at|pr_url|act_tokens_output|est_tokens_scale|review_rounds_independent)$'
+  #
+  # `act_tokens_input` is excluded for the FIRST reason again — a rename, not an
+  # absence. The local row pairs it with `act_tokens` / `act_tokens_output`; the
+  # payload has carried the identical value as `tokens_input` since v2, and both
+  # read `.actuals.tokens_breakdown.input`. It joined the local row when the
+  # archiver started measuring tokens itself instead of trusting a model-written
+  # `state.actuals` that half of all completed runs never carried.
+  expected="$( { printf '%s\n' "$ro_keys" | grep -vE '^(task|branch|base|at|pr_url|act_tokens_output|act_tokens_input|est_tokens_scale|review_rounds_independent)$'
                  printf '%s\n' client_id plugin_version os schema_version \
                    satisfaction correctness comment \
                    difficulty risk task_type requirements_count drift_events \
