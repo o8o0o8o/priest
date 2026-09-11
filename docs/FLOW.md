@@ -970,7 +970,7 @@ the workflow's contract has drifted
 Each is checked by a test rather than by this file. They hold at every step above.
 
 ```
-ASSERT priest ships exactly one trigger, and it may only NOTIFY.
+ASSERT priest ships exactly two triggers, and they may only NOTIFY.
        hooks/priest-notify.sh, a SessionStart notice. It writes no decision row and
        calls nothing that does, it never transmits, and it never writes a run's
        state. No second hook, no cron, no launch agent, no shell-profile edit, no

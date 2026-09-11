@@ -263,17 +263,35 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   names defeats it in public. Keep `priest` and `priest-crusher-plugin`: they are this
   project, not someone else's.
 
-- **`priest` ships exactly one trigger, and it may only speak.** This invariant was
+- **`priest` ships exactly two triggers, and they may only speak.** This invariant was
   *inverted*, not deleted. It used to read *"priest must never run except when a human
   runs it"* and forbid every hook. priest is the main program now, and a main program
   that only speaks when spoken to cannot tell you a run went to sleep waiting on you —
   the gap `GOALS.md` §6 open question 6 named and could not close.
 
-  What ships is `hooks/priest-notify.sh`, a `SessionStart` hook that runs
-  `priest-pending --quiet` and prints nothing when nothing is blocked. `install.sh`
-  registers it into `settings.json` by an atomic, parse-checked **merge**;
-  `--no-trigger` skips it, `priest-config set trigger off` silences it, `--uninstall`
-  merges it back out.
+  What ships is two hooks, each registered into `settings.json` by an atomic,
+  parse-checked **merge**. `--no-trigger` skips both, `--uninstall` merges both back
+  out, and each has its own off switch:
+
+  - `hooks/priest-notify.sh`, a `SessionStart` hook that runs `priest-pending --quiet`
+    and prints nothing when nothing is blocked. Silenced by `priest-config set trigger off`.
+  - `hooks/priest-skill-banner.sh`, which prints one line naming the skill that is
+    starting. Silenced by `priest-config set banner off`.
+
+  **The banner takes TWO event registrations and that is not an oversight.** A skill
+  starts by two routes and only one of them is a tool call: typing `/priest <task>`
+  expands the slash command before the model runs, so **no `Skill` tool call is made
+  at all** and a `PreToolUse` hook never fires. Verified against a live session with a
+  match-all matcher — the same run logged a `Bash` call and no `Skill` call. So
+  `UserPromptSubmit` catches the typed path and `PreToolUse` catches the skills a run
+  invokes on its own. A banner on either alone is silent on half its job.
+
+  The banner is **further** bounded than the notice rather than equally: it reads no
+  run, shells out to nothing, and its whole input is the hook payload on stdin. It
+  cannot report on a run because it never looks at one. What it costs is cosmetic and
+  worth stating plainly — the CLI hardcodes a `<event> says: ` prefix on any hook
+  message, so the line renders as `UserPromptSubmit says: 📿 priest — driving the run`
+  and there is no way to suppress that.
 
   **The bound is the invariant, and it is three refusals with three different
   reasons:**
@@ -304,11 +322,12 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   appears, it asserts no `schedule:` trigger and no `priest-*` invocation in a non-comment
   line.
 
-  **Enforced by two suites, and the split is the point.**
+  **Enforced by three suites, and the split is the point.**
   `tests/no-silent-invocation.test.sh` was rewritten around the bound rather than deleted
-  — it asserts *exactly one trigger, and it is this one*, which is a stronger claim than
-  the *none* it used to make, because "none" stops being checkable the moment the first
-  hook lands. Mutation-tested against all three refusals.
+  — it asserts *exactly this SET of triggers*, which is a stronger claim than the *none*
+  it used to make, because "none" stops being checkable the moment the first hook lands,
+  and stronger than *exactly one*, which would have had to be deleted the moment a second
+  was wanted. Mutation-tested against all three refusals.
 
   That is a static sweep, and a sweep cannot tell a notifier that works from one that
   never speaks. `tests/trigger.test.sh` holds the behaviour: silent when off and when
@@ -317,6 +336,13 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   because the silent paths were all verifiable by hand on this machine and the speaking
   one was not — nothing was blocked — and shipping a notifier nobody had seen notify is
   the failure that would have been discovered by a user.
+
+  `tests/skill-banner.test.sh` holds the banner's behaviour on the same principle: it
+  speaks on both routes, is silent for anybody else's skill and on junk input, exits 0
+  on every path — a non-zero hook there would deny the tool call or block the prompt it
+  was decorating — and its glyph table **covers every skill this repo ships**. That last
+  one is the ratchet: skills are directories and the table is hand-written, so nothing
+  else connects them, and a skill added without a glyph would be silently unbannered.
 
 - **No rule that governs `priest` or `priest-crusher` may live in machine-global config.** Every
   instruction either project needs is checked in — this file, `docs/`, `skills/*/SKILL.md`,

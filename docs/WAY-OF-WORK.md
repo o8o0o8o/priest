@@ -19,7 +19,7 @@ and it is the one place in the repo where the answer to "what should I do next"
 is a habit rather than a command.
 
 **Nothing here is enforced.** No test asserts any of it, and no hook can — R70
-bounds the one trigger to notifying. It is held by a person reading it, which is
+bounds both triggers to notifying. It is held by a person reading it, which is
 stated plainly rather than implied, in keeping with the rest of the repo.
 
 ---

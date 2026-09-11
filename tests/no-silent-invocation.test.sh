@@ -59,9 +59,32 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 # until something installs it, so the guard moves from "does a hook file exist"
 # to "does priest's own installer wire one up". Delete check 5 and this exclusion
 # becomes the hole it looks like.
+# TWO FILES ARE EXCLUDED FOR THE SAME REASON, AND IT IS NOT "they are tests".
+# Each one necessarily names the forbidden things in order to assert something
+# about them, so leaving them in scope makes this guard fail on its own subject
+# matter — and a guard that fails on its own rationale is one somebody deletes
+# rather than satisfies.
+#
+#   tests/no-silent-invocation.test.sh  names every forbidden event and command
+#                                       because it is the file forbidding them.
+#   tests/skill-banner.test.sh          builds hook payloads, so it must spell
+#                                       `UserPromptSubmit`, `PreToolUse` and a
+#                                       `Stop` payload it asserts is IGNORED, and
+#                                       must name a `priest-crusher:`-prefixed
+#                                       skill to prove the prefix is stripped.
+#
+# WHAT THIS COSTS, STATED RATHER THAN GLOSSED: neither file is swept, so neither
+# is held to the bound by this suite. That is acceptable only because neither is
+# installed — `install.sh` links `bin/` and `skills/` and registers `hooks/`, and
+# reaches `tests/` at no point. A file that shipped would not qualify.
+#
+# EXCLUDED BY EXACT NAME, never by a `tests/` prefix. A blanket exclusion would
+# hide a real registration added to any future test, which is a plausible way for
+# one to arrive.
 tracked() {
   git -C "$REPO" ls-files 2>/dev/null \
     | grep -v 'tests/no-silent-invocation.test.sh$' \
+    | grep -v 'tests/skill-banner.test.sh$' \
     | grep -v '^plugins/'
 }
 
@@ -97,13 +120,26 @@ tracked_code() {
 # nobody chose at the moment it acted is indistinguishable from a dependency. A
 # trigger that can only ever NOTIFY is one a person can ignore; a trigger that can
 # decide, send or write is the thing that was actually forbidden.
+# THE COUNT MOVED FROM ONE TO TWO, DELIBERATELY, and the shape of the assertion
+# is what carries the invariant rather than the number. "Exactly this set" stays
+# checkable at any size; "exactly one" would have had to be deleted the moment a
+# second trigger was wanted, which is precisely when a guard is load-bearing.
+#
+# The second trigger is the skill banner. It earns its place by doing strictly
+# less than the notice: it reads no run, shells out to nothing, and its whole
+# input is the hook payload on stdin. Both are held to the same bound in 2a.
 TRIGGER_REL="hooks/priest-notify.sh"
-found="$(tracked | grep -E '(^|/)hooks/' || true)"
-if [ "$found" = "$TRIGGER_REL" ]; then ok "ships exactly one trigger, and it is $TRIGGER_REL"
-else bad "the set of shipped triggers is not {$TRIGGER_REL}: ${found:-none}"; fi
+BANNER_REL="hooks/priest-skill-banner.sh"
+TRIGGERS_REL="$TRIGGER_REL
+$BANNER_REL"
+found="$(tracked | grep -E '(^|/)hooks/' | sort || true)"
+if [ "$found" = "$TRIGGERS_REL" ]; then ok "ships exactly two triggers, and they are $TRIGGER_REL + $BANNER_REL"
+else bad "the set of shipped triggers is not {$TRIGGER_REL, $BANNER_REL}: ${found:-none}"; fi
 
-if [ -x "$REPO/$TRIGGER_REL" ]; then ok "the trigger is executable"
-else bad "$TRIGGER_REL is not executable — it would be registered and never run"; fi
+for t in "$TRIGGER_REL" "$BANNER_REL"; do
+  if [ -x "$REPO/$t" ]; then ok "$t is executable"
+  else bad "$t is not executable — it would be registered and never run"; fi
+done
 
 # A PLUGIN MANIFEST IS STILL FORBIDDEN. ROADMAP: do not package priest as a Claude
 # Code plugin until the policy stops changing. One hook registered into
@@ -125,18 +161,20 @@ else bad "plugin manifest present: $found"; fi
 #   send   — egress stays a command a human runs. That is the entire telemetry
 #            consent story, and a hook that sent would end it silently.
 #   write  — L3 did not move. The user lifted L8; L3 was not in the question.
-forbidden_in_trigger=""
-for c in priest-decide priest-label priest-send priest-amend priest-withhold priest-op \
-         priest-intervene priest-harvest priest-retro priest-final-review; do
-  if grep -vE '^[[:space:]]*#' "$REPO/$TRIGGER_REL" 2>/dev/null | grep -E "\b$c\b" >/dev/null; then
-    forbidden_in_trigger="$forbidden_in_trigger $c"
+for t in "$TRIGGER_REL" "$BANNER_REL"; do
+  forbidden_in_trigger=""
+  for c in priest-decide priest-label priest-send priest-amend priest-withhold priest-op \
+           priest-intervene priest-harvest priest-retro priest-final-review; do
+    if grep -vE '^[[:space:]]*#' "$REPO/$t" 2>/dev/null | grep -E "\b$c\b" >/dev/null; then
+      forbidden_in_trigger="$forbidden_in_trigger $c"
+    fi
+  done
+  if [ -z "$forbidden_in_trigger" ]; then
+    ok "$t calls nothing that decides, sends, or records"
+  else
+    bad "$t calls a command that decides/sends/records:$forbidden_in_trigger"
   fi
 done
-if [ -z "$forbidden_in_trigger" ]; then
-  ok "the trigger calls nothing that decides, sends, or records"
-else
-  bad "the trigger calls a command that decides/sends/records:$forbidden_in_trigger"
-fi
 
 # A REDIRECT TO A REAL FILE, OR ANY FILE-MUTATING COMMAND, IS THE VIOLATION. The
 # trigger reads; it has nothing to write. Stated as a shape rather than as a list
@@ -147,13 +185,15 @@ fi
 # `>/dev/null 2>&1` is how this file stays silent, which is the property being
 # protected rather than one being waived. What is left after the exclusion is a
 # redirect that lands somewhere a reader could later mistake for evidence.
-if grep -vE '^[[:space:]]*#' "$REPO/$TRIGGER_REL" 2>/dev/null \
-   | grep -E '>{1,2}[[:space:]]*(/dev/null|&[0-9])' -v \
-   | grep -E '>{1,2}[[:space:]]*[^&[:space:]]|\btee\b|\bmkdir\b|\brm\b|\bmv\b|\bcp\b' >/dev/null; then
-  bad "the trigger writes something — it may only notify"
-else
-  ok "the trigger opens no write to any real path"
-fi
+for t in "$TRIGGER_REL" "$BANNER_REL"; do
+  if grep -vE '^[[:space:]]*#' "$REPO/$t" 2>/dev/null \
+     | grep -E '>{1,2}[[:space:]]*(/dev/null|&[0-9])' -v \
+     | grep -E '>{1,2}[[:space:]]*[^&[:space:]]|\btee\b|\bmkdir\b|\brm\b|\bmv\b|\bcp\b' >/dev/null; then
+    bad "$t writes something — it may only notify"
+  else
+    ok "$t opens no write to any real path"
+  fi
+done
 
 # --- 2b. no OTHER Claude Code event registration --------------------------
 # Registering for any of these is how a tool becomes ambient in a way nobody
@@ -174,7 +214,7 @@ grep_code() { # <pattern> -> files whose NON-COMMENT lines match
   printf '%s' "${out# }"
 }
 
-for ev in PreToolUse PostToolUse UserPromptSubmit Notification PreCompact SubagentStop; do
+for ev in PostToolUse Notification PreCompact SubagentStop; do
   hits="$(grep_code "$ev")"
   if [ -z "$hits" ]; then ok "no $ev registration"
   else bad "$ev referenced in: $hits"; fi
@@ -196,6 +236,32 @@ hits="$(grep_code 'SessionStart')"
 expected="bin/priest-config install.sh"
 if [ "$hits" = "$expected" ]; then ok "SessionStart appears only where it is registered and described"
 else bad "SessionStart registration in an unexpected place: ${hits:-none} (want: $expected)"; fi
+
+# THE BANNER'S TWO EVENTS, asserted the same way SessionStart is: WHERE they may
+# appear rather than whether. Three files may name each in code, and listing them
+# is what makes a FOURTH a failure — a second registration path is exactly what
+# the trigger count exists to prevent.
+#
+#   install.sh                    registers them. The only writer.
+#   bin/priest-config             describes the `banner` key in the settings
+#                                 registry, which is data rather than prose and so
+#                                 is not comment-stripped. It names the events; it
+#                                 cannot register one.
+#   hooks/priest-skill-banner.sh  branches on the event name to read the payload,
+#                                 which differs per event. Naming an event is not
+#                                 registering it.
+#
+# WHY TWO EVENTS AND NOT ONE. Typing `/priest` produces no Skill tool call at all
+# — the slash command is expanded before the model runs — so a PreToolUse hook is
+# silent on the human-typed path. UserPromptSubmit catches that; PreToolUse
+# catches the skills a run invokes on its own. Verified against a live session
+# with a match-all matcher, not assumed.
+for ev in UserPromptSubmit PreToolUse; do
+  hits="$(grep_code "$ev")"
+  expected="bin/priest-config hooks/priest-skill-banner.sh install.sh"
+  if [ "$hits" = "$expected" ]; then ok "$ev appears only where it is registered, described and read"
+  else bad "$ev registration in an unexpected place: ${hits:-none} (want: $expected)"; fi
+done
 
 # `Stop` needs a word-boundary match — "Stop hook" appears in prose describing the
 # PLUGIN's hook, which is a thing priest reads about, not a thing priest registers.

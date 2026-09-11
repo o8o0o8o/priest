@@ -449,7 +449,7 @@ measured agreement per class, then a licence, checked at the moment of use. L8
 was *lifted*, because it was answering a question priest no longer asks — it
 assumed priest was something you might not run, and the whole of V1 is that work
 goes through it. What replaced L8 is not a weaker version of it but a different
-shape: one trigger, three refusals, asserted rather than promised.
+shape: a bounded set of triggers — two today — and three refusals, asserted rather than promised. The refusals are the bound; the count is not, which is why adding one costs an amendment to the invariant and its guard rather than a principle.
 
 The seven other rows did not move, and `bin/priest-intervene` enforces the two
 that would otherwise have been easiest to lose — it refuses the merge gate and

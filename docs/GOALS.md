@@ -253,7 +253,7 @@ Not goals — limits. They do not get traded against results.
 | **L5** | Never let a timeout stand for an approval. |
 | **L6** | Never disable or route around a plugin hook. |
 | **L7** | Never judge a plan in the context that produced it — subagent, different model. |
-| **L8** | ~~Never run unless a human invoked it.~~ **Lifted, and replaced by a bound.** priest ships exactly one trigger — `hooks/priest-notify.sh`, a `SessionStart` notice — which may **notify** and may never **decide**, **transmit**, or **write a run's state**. Cron, launch agents and shell-profile edits stay forbidden. See `CLAUDE.md`'s invariant and `tests/no-silent-invocation.test.sh`, which asserts the bound rather than an absence. |
+| **L8** | ~~Never run unless a human invoked it.~~ **Lifted, and replaced by a bound.** priest ships exactly two triggers — `hooks/priest-notify.sh`, a `SessionStart` notice, and `hooks/priest-skill-banner.sh`, which names the skill that is starting — each of which may **notify** and may never **decide**, **transmit**, or **write a run's state**. The count is not the bound; the three refusals are, which is why a second trigger costs an amendment rather than a principle. Cron, launch agents and shell-profile edits stay forbidden. See `CLAUDE.md`'s invariant and `tests/no-silent-invocation.test.sh`, which asserts the bound rather than an absence. |
 | **L9** | Never change code without explicit approval. The *during a run* half is **spent** — `bin/priest-intervene` is the third mode, licensed per class by **R55**. The *explicit approval* half is permanent: an unlicensed intervention needs `--force --reason` and records `licensed: false`. |
 
 **Seven of these nine are permanent. L8 was lifted and L9 half-spent, and the

@@ -119,7 +119,23 @@ FROM_REMOTE=0
 # other people's hooks, and an installer that rewrote it would take those with it.
 SETTINGS_FILE="${PRIEST_SETTINGS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
 TRIGGER_SRC="$SELF/hooks/priest-notify.sh"
+BANNER_SRC="$SELF/hooks/priest-skill-banner.sh"
 WITH_TRIGGER=1
+
+# THE TRIGGER TABLE — `event|matcher|source|label`, and it is the whole list of
+# things priest registers. Adding a row here is the deliberate act the invariant
+# in CLAUDE.md and tests/no-silent-invocation.test.sh are written around; both
+# must be amended in the same commit or the suite fails, which is the point.
+#
+# The banner takes TWO rows because a skill starts by two routes and only one is
+# a tool call: typing `/priest` produces no Skill tool call at all (verified
+# against a live session), so UserPromptSubmit catches the typed path while
+# PreToolUse catches the skills a run invokes on its own.
+TRIGGERS=(
+  "SessionStart||$TRIGGER_SRC|SessionStart notice"
+  "UserPromptSubmit||$BANNER_SRC|skill banner (typed)"
+  "PreToolUse|Skill|$BANNER_SRC|skill banner (model-invoked)"
+)
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -149,38 +165,40 @@ done
 # install and check paths and NOT safe for uninstall — a machine without jq would
 # have been told nothing while the registration stayed behind. So uninstall asks
 # the separate question below instead of inferring from this one.
-trigger_installed() {
+trigger_installed() { # <event> <src>
   [ -f "$SETTINGS_FILE" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
-  jq -e --arg c "$TRIGGER_SRC" \
-     '[.hooks.SessionStart[]?.hooks[]?.command] | index($c) != null' \
+  jq -e --arg e "$1" --arg c "$2" \
+     '[.hooks[$e][]?.hooks[]?.command] | index($c) != null' \
      "$SETTINGS_FILE" >/dev/null 2>&1
 }
 
 # trigger_unremovable — true when there is something to remove and we cannot.
 # A grep, deliberately: it needs no jq, which is the whole case it exists for.
-trigger_unremovable() {
+trigger_unremovable() { # <src>
   command -v jq >/dev/null 2>&1 && return 1
   [ -f "$SETTINGS_FILE" ] || return 1
-  grep -qF "$TRIGGER_SRC" "$SETTINGS_FILE" 2>/dev/null
+  grep -qF "$1" "$SETTINGS_FILE" 2>/dev/null
 }
 
-trigger_write() { # <jq filter>
-  local filter="$1" tmp
-  command -v jq >/dev/null 2>&1 || { warn "jq is not installed — the SessionStart notice was not changed"; return 1; }
+trigger_write() { # <event> <src> <matcher> <jq filter>
+  local ev="$1" src="$2" matcher="$3" filter="$4" tmp base
+  base="/hooks/${src##*/}"
+  command -v jq >/dev/null 2>&1 || { warn "jq is not installed — $SETTINGS_FILE was not changed"; return 1; }
   mkdir -p "$(dirname "$SETTINGS_FILE")" || return 1
   [ -f "$SETTINGS_FILE" ] || printf '{}\n' > "$SETTINGS_FILE"
   # A PARSE CHECK BEFORE A WRITE. If the file is already broken, adding to it
   # would either fail silently or replace a file the user still wants to repair.
   jq -e . "$SETTINGS_FILE" >/dev/null 2>&1 || {
-    warn "$SETTINGS_FILE is not valid JSON — left alone, and the notice was not registered"
+    warn "$SETTINGS_FILE is not valid JSON — left alone, and nothing was registered"
     return 1
   }
   tmp="$(mktemp "${SETTINGS_FILE}.priest.XXXXXX")" || return 1
   # WRITTEN TO A TEMP AND MOVED, so an interrupted install cannot leave a
   # half-written settings.json — the one file whose corruption breaks every
   # session, including the ones that never heard of priest.
-  if jq --arg c "$TRIGGER_SRC" "$filter" "$SETTINGS_FILE" > "$tmp" 2>/dev/null \
+  if jq --arg e "$ev" --arg c "$src" --arg m "$matcher" --arg b "$base" \
+        "$filter" "$SETTINGS_FILE" > "$tmp" 2>/dev/null \
      && jq -e . "$tmp" >/dev/null 2>&1; then
     mv "$tmp" "$SETTINGS_FILE"
     return 0
@@ -190,57 +208,61 @@ trigger_write() { # <jq filter>
   return 1
 }
 
-# trigger_foreign — a priest notice registered from a DIFFERENT checkout.
+# trigger_foreign — a priest hook registered from a DIFFERENT checkout.
 #
 # The dual-install path README documents makes this ordinary rather than exotic:
 # `--from-remote` installs from ~/.claude/priest/src and a plain `./install.sh`
 # installs from whatever checkout you are standing in. Doing both would register
-# two hooks that run the same `priest-pending --quiet` over the same machine, so
-# every session would open with the notice printed twice — and a notice you see
-# twice is one you start skipping, which is the failure the whole trigger exists
-# to avoid.
+# two hooks doing the same job on the same machine, so every session would show
+# the notice — or the banner — twice, and a line you see twice is one you start
+# skipping. That is the failure the whole trigger exists to avoid.
 #
 # Matched by BASENAME, not by path, because the point is "another priest, not
-# another tool": a hook of somebody else's that happens to live under a
-# differently-named file is none of our business and is left alone.
-trigger_foreign() {
+# another tool": somebody else's hook under a differently-named file is none of
+# our business and is left alone.
+trigger_foreign() { # <event> <src>
   [ -f "$SETTINGS_FILE" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
-  jq -e --arg c "$TRIGGER_SRC" \
-     '[.hooks.SessionStart[]?.hooks[]?.command
-       | select(endswith("/hooks/priest-notify.sh") and . != $c)] | length > 0' \
+  jq -e --arg e "$1" --arg c "$2" --arg b "/hooks/${2##*/}" \
+     '[.hooks[$e][]?.hooks[]?.command
+       | select(endswith($b) and . != $c)] | length > 0' \
      "$SETTINGS_FILE" >/dev/null 2>&1
 }
 
-trigger_add() {
-  trigger_installed && { ok "SessionStart notice already registered"; return 0; }
-  # A notice from another checkout is REPLACED rather than joined. Installing is
-  # a claim of ownership over the notice; two of them is never what anybody meant.
-  if trigger_foreign; then
-    warn "a SessionStart notice from another priest checkout was registered — replacing it"
-    trigger_write '
-      .hooks.SessionStart = [
-        .hooks.SessionStart[]
-        | .hooks = [ .hooks[]? | select((.command // "") | endswith("/hooks/priest-notify.sh") | not) ]
+trigger_add() { # <event> <matcher> <src> <label>
+  local ev="$1" matcher="$2" src="$3" label="$4"
+  trigger_installed "$ev" "$src" && { ok "$label already registered"; return 0; }
+  # A hook from another checkout is REPLACED rather than joined. Installing is a
+  # claim of ownership over it; two of them is never what anybody meant.
+  if trigger_foreign "$ev" "$src"; then
+    warn "a $label from another priest checkout was registered — replacing it"
+    trigger_write "$ev" "$src" "$matcher" '
+      .hooks[$e] = [
+        .hooks[$e][]
+        | .hooks = [ .hooks[]? | select((.command // "") | endswith($b) | not) ]
         | select((.hooks | length) > 0)
       ]
     ' || return 1
   fi
-  trigger_write '
-    .hooks //= {} | .hooks.SessionStart //= []
-    | .hooks.SessionStart += [{hooks: [{type: "command", command: $c}]}]
-  ' && ok "SessionStart notice → $TRIGGER_SRC"
+  # The matcher is omitted entirely when empty rather than written as "", because
+  # SessionStart entries carry no matcher and an empty one there is noise in
+  # somebody's settings file.
+  trigger_write "$ev" "$src" "$matcher" '
+    .hooks //= {} | .hooks[$e] //= []
+    | .hooks[$e] += [ (if $m == "" then {} else {matcher: $m} end)
+                      + {hooks: [{type: "command", command: $c}]} ]
+  ' && ok "$label → $src"
 }
 
-trigger_remove() {
-  trigger_installed || return 1
-  trigger_write '
-    .hooks.SessionStart = [
-      .hooks.SessionStart[]
+trigger_remove() { # <event> <src>
+  trigger_installed "$1" "$2" || return 1
+  trigger_write "$1" "$2" "" '
+    .hooks[$e] = [
+      .hooks[$e][]
       | .hooks = [ .hooks[]? | select(.command != $c) ]
       | select((.hooks | length) > 0)
     ]
-    | if (.hooks.SessionStart | length) == 0 then del(.hooks.SessionStart) else . end
+    | if (.hooks[$e] | length) == 0 then del(.hooks[$e]) else . end
     | if (.hooks | length) == 0 then del(.hooks) else . end
   '
 }
@@ -312,19 +334,26 @@ if [ "$MODE" = "uninstall" ]; then
       rm -f "$SKILL_DIR/$sk"; ok "removed the retired /$sk skill"; n=$((n+1))
     fi
   done
-  if trigger_installed; then
-    if trigger_remove; then ok "removed the SessionStart notice"; n=$((n+1))
-    else warn "the SessionStart notice is registered but could not be removed — $SETTINGS_FILE"
+  for row in "${TRIGGERS[@]}"; do
+    IFS='|' read -r ev matcher src label <<< "$row"
+    if trigger_installed "$ev" "$src"; then
+      if trigger_remove "$ev" "$src"; then ok "removed the $label"; n=$((n+1))
+      else warn "the $label is registered but could not be removed — $SETTINGS_FILE"
+      fi
     fi
-  elif trigger_unremovable; then
-    # The one case trigger_installed cannot distinguish. Saying nothing here would
-    # leave a hook behind after an uninstall that reported success, which is the
-    # failure this whole section is supposed to make impossible.
-    warn "jq is not installed, so the SessionStart notice could NOT be removed."
-    warn "  It is still registered in $SETTINGS_FILE."
-    warn "  Install jq and re-run --uninstall, or delete the entry naming:"
-    warn "  $TRIGGER_SRC"
-  fi
+  done
+  # The one case trigger_installed cannot distinguish. Saying nothing here would
+  # leave a hook behind after an uninstall that reported success, which is the
+  # failure this whole section is supposed to make impossible. Asked per SOURCE
+  # rather than per row, so a two-event hook is reported once.
+  for src in "$TRIGGER_SRC" "$BANNER_SRC"; do
+    if trigger_unremovable "$src"; then
+      warn "jq is not installed, so $(basename "$src") could NOT be removed."
+      warn "  It is still registered in $SETTINGS_FILE."
+      warn "  Install jq and re-run --uninstall, or delete the entry naming:"
+      warn "  $src"
+    fi
+  done
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched, and so is the"
   say "decisions ledger — it is machine-wide, not per checkout:"
@@ -350,19 +379,24 @@ if [ "$MODE" = "check" ]; then
     elif [ -e "$SKILL_DIR/$sk" ]; then warn "$SKILL_DIR/$sk present but not ours"
     else say "  ---   /$sk skill not installed"; fi
   done
-  if trigger_installed; then
-    ok "SessionStart notice registered in $SETTINGS_FILE"
-    say "  ---   and currently $(priest-config get trigger 2>/dev/null || echo '?') (priest-config get trigger)"
-  elif trigger_unremovable; then
+  for row in "${TRIGGERS[@]}"; do
+    IFS='|' read -r ev matcher src label <<< "$row"
+    case "$src" in "$BANNER_SRC") key=banner ;; *) key=trigger ;; esac
+    if trigger_installed "$ev" "$src"; then
+      ok "$label registered in $SETTINGS_FILE"
+      say "  ---   and currently $(priest-config get "$key" 2>/dev/null || echo '?') (priest-config get $key)"
+    else
+      say "  ---   $label not registered"
+    fi
+  done
+  if trigger_unremovable "$TRIGGER_SRC" || trigger_unremovable "$BANNER_SRC"; then
     # trigger_installed answers 1 for BOTH "absent" and "cannot tell", and --check
     # is the one mode whose entire job is to report accurately — so reporting the
     # ambiguity as a clean "not registered" would be the single most misleading
     # line this script can print. Uninstall already distinguishes these; check
     # had been left inferring from the weaker question.
-    warn "cannot tell: jq is not installed, but $SETTINGS_FILE names the notice"
+    warn "cannot tell: jq is not installed, but $SETTINGS_FILE names a priest hook"
     warn "  install jq and re-run --check to get a real answer"
-  else
-    say "  ---   SessionStart notice not registered"
   fi
   say ""
   if command -v priest-shadow >/dev/null 2>&1; then
@@ -450,16 +484,20 @@ say "        (restart Claude Code, or start a new session, to pick them up)"
 
 # 4b. the trigger — the one thing priest installs that runs without being typed
 say ""
-say "SessionStart notice"
+say "triggers"
 if [ "$WITH_TRIGGER" -eq 1 ]; then
-  if [ -x "$TRIGGER_SRC" ]; then
-    trigger_add || true
-    say "        it surfaces runs blocked on you, and may do nothing else —"
-    say "        no decision, no send, no write to a run. Silence it with"
-    say "        \`priest-config set trigger off\`; remove it with --uninstall."
-  else
-    warn "hooks/priest-notify.sh is missing or not executable — nothing registered"
-  fi
+  for row in "${TRIGGERS[@]}"; do
+    IFS='|' read -r ev matcher src label <<< "$row"
+    if [ -x "$src" ]; then
+      trigger_add "$ev" "$matcher" "$src" "$label" || true
+    else
+      warn "$(basename "$src") is missing or not executable — $label not registered"
+    fi
+  done
+  say "        they surface things, and may do nothing else — no decision, no"
+  say "        send, no write to a run. Silence them with \`priest-config set"
+  say "        trigger off\` / \`priest-config set banner off\`; remove them"
+  say "        with --uninstall."
 else
   say "  ---   skipped (--no-trigger)"
 fi

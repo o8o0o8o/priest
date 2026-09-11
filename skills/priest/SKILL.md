@@ -555,7 +555,7 @@ doc check ever written.
 every path including offline, and never gates the run. Mention its output if there
 is any, then carry on — an update is not a reason to refuse work. `priest` runs this
 here rather than from a background hook, and that survives priest shipping one:
-the single trigger priest registers surfaces BLOCKED RUNS and looks for no
+the SessionStart trigger priest registers surfaces BLOCKED RUNS and looks for no
 releases. The reason is the bound rather than the count — a trigger may notify
 (RULES.md R70), and a version check that applied an update would be acting. So
 the update is found where a human is already standing.
