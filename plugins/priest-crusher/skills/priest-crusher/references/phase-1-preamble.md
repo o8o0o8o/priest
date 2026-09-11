@@ -46,7 +46,7 @@ Fall-through, not first-*present*: if the project-local file is **absent, empty,
 
 **Apply the resolved voice:**
 
-- **Found a non-empty VOICE.md** → treat it as the tone/phrasing guide for the comment's **free prose**: the ticket-comment question wording, the PR body's opening **lede** and `## Run notes`, the "what to look at" half of each `## Review this first` line, the PR title, and the preview verdict sentence. Match its voice; do not quote or mention the file.
+- **Found a non-empty VOICE.md** → treat it as the tone/phrasing guide for the comment's **free prose**: the ticket-comment question wording, the PR body's opening **lede** and `## Run notes`, each `## Assumptions` bullet, the PR title, and the preview verdict sentence. The badge line and the issue line are **not** free prose — both are fixed forms from closed vocabularies, and voice does not touch them. Match its voice; do not quote or mention the file.
 - **Found none** → use the built-in default style contract already specified at each surface (this is the pre-VOICE behavior, unchanged).
 
 **Hard constraints always outrank voice.** VOICE.md shapes *how the prose reads*, never *what may appear*. It does **not** override, relax, or reinterpret:

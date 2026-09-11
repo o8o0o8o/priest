@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# review-highlights.sh — diff-side candidates for the PR body's "Review this first".
+# review-highlights.sh — diff-side risk signals for the PR body: the badge line,
+# and the candidates the badges are derived from.
 #
 # NOT a hook. A pure reader (invoked by the priest-crusher orchestrator at Phase 5
 # step 2b) that reads a run's diff and reports the small set of places a human
@@ -40,7 +41,19 @@
 # Deliberately ABSENT (decided when the detector list was combed): any signal
 # derived from a file's commit history rather than from this diff, structural
 # complexity scoring, module fan-in, sibling call sites, concurrency keyword
-# matching, a security-surface keyword list, and generated-file marking.
+# matching, and generated-file marking.
+#
+# A SECURITY PATH CLASS WAS ON THAT LIST AND HAS BEEN DELIBERATELY REVERSED, for
+# the badge output ONLY. The original refusal was of a security *detector* — a
+# line-level candidate that would have told a reviewer to go and look at a
+# specific line, where a false positive costs a wasted trip and teaches the
+# reader to distrust every other candidate. A *badge* has a different cost: it
+# says "this diff is in the security neighbourhood", it carries no coordinate,
+# and being wrong costs one scanned word. So the class is matched on PATH
+# COMPONENTS ONLY — never on file contents, never on a keyword inside a line —
+# which is what keeps the false-positive rate at the level a badge can afford.
+# It emits into `badges` and NEVER into `candidates`; the detector refusal stands
+# exactly as written for everything `candidates` carries.
 #
 # A fourth detector — "the run fought here" — is NOT implemented here. It reads
 # STATE.json (`gates.code_review.rounds[].files`,
@@ -48,8 +61,20 @@
 # and belongs to the orchestrator, which already holds that state.
 #
 # Output JSON, and the TWO shapes callers must distinguish:
-#   success  {"candidates":[{detector,path,line,evidence}, ...]}   (possibly empty)
+#   success  {"candidates":[{detector,path,line,evidence}, ...],
+#             "badges":["Security","API contract", ...]}            (both possibly empty)
 #   failure  {}                                                     (no key at all)
+#
+# `badges` is the diff-side half of the closed badge vocabulary that heads the PR
+# body (Phase 5 step 2b owns the whole table). Five of the seven are emitted here
+# — Security, API contract, Data migration, Weakened checks, Untested — and the
+# caller unions them with the state-side ones it derives itself. The array is
+# sorted and duplicate-free; an empty array means "no diff-side badge fired",
+# which is a fact, while a `{}` means the caller must say so. What a `{}` costs is
+# THREE badges outright — API contract, Data migration, Weakened checks — and the
+# diff-side HALF of two more: Security also fires from a `checks[]` security row,
+# and Untested also fires from a `tests-added` warn, so both remain evaluable from
+# state alone. Saying "five are lost" would overstate it in the PR body.
 # An empty `candidates` array means "the diff is clean"; `{}` means "this helper
 # could not run". They are different facts and the caller must not conflate them.
 # Probe with `jq -e 'has("candidates")'` FIRST — note that `jq '.candidates|length'`
@@ -137,6 +162,40 @@ is_logic_path(){
   esac
 }
 
+# The security neighbourhood, matched on PATH COMPONENTS ONLY (see the header's
+# reversal note). Badge-only: nothing here ever reaches `candidates`. The list is
+# deliberately short and names things that are security machinery rather than
+# things that merely touch user data — `user`, `account` and `admin` were tried
+# and dropped, because in most codebases they match half the tree and a badge
+# that fires on half the tree is a badge nobody reads.
+#
+# `*token*` AND `*session*` WERE IN THE BASENAME LIST AND WERE MEASURED OUT.
+# Run against this repo's 307 tracked files, the basename list flagged 7 — and all
+# 7 were `*token*` matching LLM-token ACCOUNTING (`lib/tokens.jq`,
+# `bin/priest-tokens`, `hooks/phase-tokens.sh`, …), a 100% false-positive rate on
+# the only corpus available. `design-tokens`, `tokenizer` and `token-usage` are the
+# same collision in most frontend repos, and `session` collides with UI session
+# lists and analytics sessions the same way. Both survive as PATH COMPONENTS above
+# (`*/session/*`), where a whole directory named for the concept is real evidence.
+# Reproduce with: git ls-files | while read -r f; do is_security_path "$f" && echo "$f"; done
+#
+# `*auth*` is KEPT WITH A KNOWN COLLISION, stated rather than hidden: it matches
+# `author.ts` / `authors.json` as well as `authenticate` / `authorize` / `oauth`.
+# It cannot be excluded by a `*author*` arm, because `authorization` contains
+# `author` and excluding it would kill the main true positive. Measured hits on
+# this repo: 0. The content-side half of the Security badge — a `checks[]` row with
+# `category: "security"` — is the stronger signal and is unaffected by any of this.
+is_security_path(){
+  case "$1" in
+    */auth/*|auth/*|*/authn/*|*/authz/*|*/oauth/*|*/crypto/*|*/session/*|*/permissions/*|*/acl/*) return 0 ;;
+  esac
+  b="$(basename "$1")"
+  case "$b" in
+    *auth*|*crypto*|*passwd*|*password*|*secret*|*credential*|*permission*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # A path whose blast radius is invisible in the diff itself.
 is_contract_path(){
   case "$1" in
@@ -168,9 +227,10 @@ DIFF_PIN="--no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/"
 # shellcheck disable=SC2086
 changed="$(git -C "$repo" $GIT_PIN diff --name-status $DIFF_PIN "$base" 2>/dev/null)" || emit_empty
 
-[ -n "$changed" ] || { printf '{"candidates":[]}\n'; exit 0; }
+[ -n "$changed" ] || { printf '{"candidates":[],"badges":[]}\n'; exit 0; }
 
 tsv=""
+badge_security=0
 add(){ tsv="${tsv}${1}	${2}	${3}	${4}
 "; }
 
@@ -186,6 +246,9 @@ while IFS='	' read -r status path rest; do
   if is_contract_path "$path"; then
     add "contract" "$path" "-" "public surface: migration/schema/IDL file"
   fi
+  # Badge-only, and deliberately OUTSIDE `add`: a security path is not a
+  # candidate, so it must never enter the tsv that becomes `candidates`.
+  if is_security_path "$path"; then badge_security=1; fi
   case "$status" in
     D*) if is_test_path "$path"; then
           add "weakened-check" "$path" "-" "test file deleted (removed)"
@@ -340,19 +403,36 @@ $changed
 CHANGED2
 
 # --- emit ---------------------------------------------------------------------
-if [ -z "$tsv" ]; then printf '{"candidates":[]}\n'; exit 0; fi
+# NO EARLY EXIT ON AN EMPTY `tsv`, and that is a deliberate removal. This branch
+# used to short-circuit to `{"candidates":[]}` before badges existed, and keeping it
+# meant assembling badges in two places — a diff can produce ZERO candidates and
+# still earn one, because `is_security_path` fires on the path alone. The jq below
+# already produces exactly the right answer for empty input (`split("\n")` on ""
+# yields [""], which the length filter drops), so falling through is both correct
+# and the only copy of the badge rules. A second copy here would drift the first
+# time a path-class badge is added.
 
-out="$(printf '%s' "$tsv" | jq -R -s -c '
-  { candidates: (
-      split("\n")
-      | map(select(length > 0))
-      | map(split("\t"))
-      | map(select(length >= 4))
-      | map({ detector: .[0], path: .[1],
-              line: (if .[2] == "-" then null else (.[2] | tonumber? // null) end),
-              evidence: .[3] })
-      | unique
-    ) }
+# `API contract` and `Data migration` are DISJOINT on purpose. Both come from the
+# `contract` detector, and firing both on one migration file would spend two badge
+# slots on one fact. The migration-class candidates are split out by their own
+# evidence string — the literal the emitter above writes, not a reading of it —
+# and `API contract` covers what is left (an exported signature, a package entry
+# point), which is a different thing a reviewer checks differently.
+out="$(printf '%s' "$tsv" | jq -R -s -c --argjson sec "$badge_security" '
+  ( split("\n")
+    | map(select(length > 0))
+    | map(split("\t"))
+    | map(select(length >= 4))
+    | map({ detector: .[0], path: .[1],
+            line: (if .[2] == "-" then null else (.[2] | tonumber? // null) end),
+            evidence: .[3] })
+    | unique ) as $c
+  | { candidates: $c,
+      badges: ( [ (if $sec == 1 then "Security" else empty end),
+                  (if ($c | any(.detector == "contract" and (.evidence | test("migration/schema/IDL")))) then "Data migration" else empty end),
+                  (if ($c | any(.detector == "contract" and ((.evidence | test("migration/schema/IDL")) | not))) then "API contract" else empty end),
+                  (if ($c | any(.detector == "weakened-check")) then "Weakened checks" else empty end),
+                  (if ($c | any(.detector == "untested")) then "Untested" else empty end) ] | unique ) }
 ' 2>/dev/null || true)"
 
 [ -n "$out" ] || emit_empty

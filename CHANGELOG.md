@@ -6,6 +6,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The PR body a reviewer can actually read
+
+The ask was *"ideal PR description: human readable, concise and strictly on
+matter — deliver important info, don't drown the reader in details."* A deep
+research pass over 24 sources (119 claims extracted, 25 adversarially verified,
+16 confirmed / 9 killed) is what decided which parts changed and which did not.
+
+**`## Review this first` is repealed.** It was the section this repo had invested
+most in, and it is the one the only available measurement runs against: MSR '26
+(Pirouzkhah, Wurzel Gonçalves & Bacchelli, arXiv:2602.14611 — 80K PRs, 156
+projects) finds author-authored reading-order guidance in 6.10% of descriptions,
+rated *least important* of eight elements by developers, with a merge odds ratio
+of **0.351** controlled and the largest latency coefficients in the model. The
+claim that would have supported it — that developers respond better and faster
+when an author supplies context and direction — was **refuted 0-3** against its
+cited source (Bacchelli & Bird, ICSE 2013). The section's two real signals were
+kept and re-homed rather than lost: risk classes became the badge line, and "where
+this run fought" moved to `## Run notes`, which is the sole consumer of
+`rounds[].files` and says so.
+
+**`## Assumptions` replaces it, and is deliberately unbounded.**
+`state.assumptions[]` had **no home in this body at all** — step 7b instructed
+`autonomous`+`pr` runs to include the merge-gate ledger in the PR body and named
+no place to put it, so in `pr` mode, where the PR *is* the merge gate, the ledger
+reached nobody. Every other list in the body has a cap; this one does not, because
+a cap would mean a run that decided twelve things in a human's absence shows some
+and silently drops the rest, which is the failure `CLAUDE.md`'s invariant exists to
+prevent. This is also the one element the research supports on measured effect
+size: framing the feedback you want is associated with **64–72% higher merge
+likelihood**, the only large effect among eight elements, and it is present in just
+16.20% of PRs. *Associational, unreplicated, and not an effect an author can be
+told they cause — the study's own threats section concedes residual confounding.*
+
+**The issue line is mandatory, with no omitted form.** It had none at all: zero
+hits for `issue`, `ticket` or `Closes #` across the entire Phase-5 spec. Three
+shapes — `Closes #n`, `Refs #n`, or `No linked issue — task given directly: "…"`.
+The third is why it is mandatory rather than conditional: an omitted line is
+indistinguishable from a forgotten one, and "there is no ticket" tells a reviewer
+the PR body is the whole of the context.
+
+**Badges: a closed seven-value vocabulary, one mechanical rule each.** `Security`,
+`UI regression`, `API contract`, `Data migration`, `Weakened checks`, `Untested`,
+`Concurrency`. No badge is inferred from prose — the discipline `lib/findings.jq`
+states in its own header. Five are emitted by `hooks/review-highlights.sh`, which
+gains a `badges` key; two are read from state. `Performance`, `Accessibility`,
+`Breaking change` and `Data loss` were **considered and refused** with the reason
+recorded: none has a field to read, and adding them would mean reading intent out
+of prose.
+
+**One documented refusal was deliberately reversed.** The helper's header listed "a
+security-surface keyword list" among signals combed out for false-positive rate.
+That refusal stands for `candidates` — a line-level finding sends a reviewer to a
+coordinate, where a false positive costs a wasted trip — and is lifted for `badges`
+only, where being wrong costs one scanned word. The class matches **path components
+only**, never file contents, and `tests/review-highlights.test.sh` pins that with a
+fixture whose content mentions a password in a non-security path.
+
+**The reversal was then measured, and the first version of it failed.** Run against
+this repo's 307 tracked files, the basename class flagged **7 — all 7 false**, every
+one of them `*token*` matching LLM-token *accounting* (`lib/tokens.jq`,
+`bin/priest-tokens`, `hooks/phase-tokens.sh`). `*token*` and `*session*` were
+removed from the basename arm and survive as path components, where a whole
+directory named for the concept is real evidence; the measurement is now **0 of
+307**, and two regression tests pin both halves. `*auth*` is kept with its known
+`author.ts` collision **stated rather than hidden** — it cannot be excluded, because
+`authorization` contains `author`.
+
+**The body now has two zones.** Always-read top: badge line, issue line, lede,
+external-changes banner, assumptions, a one-line AC verdict. Everything else keeps
+its full content inside `<details>`, with its headline number in the `<summary>` so
+a reader can decide whether to open it without opening it. Three rules govern the
+top zone — no tables, no nested bullets, and every line earns its place by changing
+a decision. **Collapsing is not the same as the cut that exiled the four
+run-metrics sections**: those measure the run and stay cut; these are evidence about
+the change and are merely not first.
+
+**`gates.code_review.rounds[].tags` is new** — presentational and inert to control
+flow, on the same terms as `files`. The reviewer already computes a Phase-4
+classification and threw it away at the end of every round; it now closes with a
+fixed `tags: …` roll-up line and the round records it. It feeds the `Concurrency`
+badge and is the only persisted axis a future badge can derive from without
+inferring one from prose.
+
+**What the research did NOT support, recorded so nobody cites it later.** Nothing
+in the verified corpus measures defect escape or review quality as a function of
+description content — every quantitative outcome is merge probability, latency,
+first response, comment count or iterations. Nothing survived on whether reviewers
+use screenshots, test output, diagrams or sample log lines, so `## Visual changes`
+and `## New surfaces` are unevidenced and unrefuted, and were collapsed rather than
+cut on that basis. Nothing survived on whether boilerplate, checklists or
+section proliferation measurably hurt. Three quantitative Google-2018 size claims
+were refuted 0-3 and must not be quoted.
+
+
 ## [0.63.0] — 2026-09-11
 
 ### The way of work, and the three things that were blocking it

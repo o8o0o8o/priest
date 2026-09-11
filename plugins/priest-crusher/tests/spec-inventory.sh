@@ -568,22 +568,62 @@ RETIRED_PREFIXES = {
   # The voice sentence retires to re-point its list of free-prose surfaces. Every
   # clause it carried still holds — free prose takes the voice, machine-structured
   # content does not — but two of the named surfaces changed: the `## Summary`
-  # bullets are gone, and two new free-prose surfaces exist (the lede, and the
-  # "what to look at" half of each `## Review this first` line). The replacement
+  # bullets are gone, and two new free-prose surfaces exist (the lede, and — after
+  # `## Review this first` was itself repealed, below — each `## Assumptions`
+  # bullet). The replacement
   # also states MORE than the retired line: it names the lede's 300-char cap as a
   # hard constraint outranking voice, which the retired line did not cover because
   # the surface did not exist.
   "   Write the PR's **free-prose** parts — the title, the `## Summary` bullets, and `## Run notes`": 1,
   #
   # Same edit, mirrored in the comment-voice reference: the VOICE.md application
-  # bullet retires to name the lede and the highlight lines instead of the retired
-  # bullets. The rule is identical; only the enumeration of surfaces moved.
+  # bullet retires to name the lede and the assumptions bullets instead of the
+  # retired `## Summary` bullets. The rule is identical; only the enumeration of surfaces moved.
   "- **Found a non-empty VOICE.md** → treat it as the tone/phrasing guide for the comment's **free prose**": 1,
   #
   # The per-surface length-limit bullet retires to ADD the lede's 300-char cap
   # alongside the ticket comment's brevity rule and the PR title's 70-char cap.
   # Strictly additive — every limit the retired line bound is still bound.
   '- the **per-surface length/brevity limits** — the ticket comment\'s "keep it short / tightly phrased" rule': 1,
+
+  # --- `## Review this first` is REPEALED and replaced by `## Assumptions`;
+  # --- the PR body gains a badge line, a mandatory issue line, and
+  # --- a two-zone always-read / `<details>` split ------------------------------
+  #
+  # NOTE FOR WHOEVER RUNS THIS: the four entries below were added by hand. This
+  # suite resolves its base inside the PLUGIN's own history, so it SKIPs in the
+  # priest monorepo and could not confirm the exact tracked strings at the time of
+  # the edit. Re-run it in the standalone plugin repo and correct any key that does
+  # not match; a wrong key here fails open (the line reads as un-retired), which is
+  # the direction worth failing in.
+  #
+  # The section is repealed, not reworded. Its job was to point a reviewer at
+  # PLACES in the diff; that job splits in two. The risk-class half became the
+  # badge line (a closed seven-value vocabulary, each with one mechanical
+  # derivation rule, Phase 5 step 2b), and the "where this run fought" half moved
+  # to `## Run notes`, which is where the run's own narrative already lived. What
+  # is deliberately NOT carried forward is the ranked, capped, prose-per-line form:
+  # the one measurement available on author-authored reading order finds it rare,
+  # rated least important by developers, and negatively associated with merge, and
+  # nothing in the corpus supports it. The replacement surfaces `assumptions[]`
+  # instead, which had no home in this body at all — step 7b told `autonomous`+`pr`
+  # runs to include the ledger here and named no place to put it.
+  '   ## Review this first': 1,
+  '2b. **Collect `## Review this first` candidates.**': 1,
+  #
+  # The free-prose sentence retires AGAIN, same clause, third enumeration: the
+  # "what to look at" surface is gone and the assumptions bullets replace it. The
+  # rule is unchanged — free prose takes the voice, machine-structured content does
+  # not — and the replacement additionally names the badge line, the issue line and
+  # the `<details>` wrappers as structural, which the retired line did not cover
+  # because none of them existed.
+  '   Write the PR\'s **free-prose** parts — the title, the **lede**, the "what to look at" half of each `## Review this first` line': 1,
+  #
+  # The New-surfaces bound line retires for one referent: it bounded that section
+  # "like `## Review this first`", and the section it named is repealed. The bound
+  # is unchanged — representative sample, not an inventory — and now cites the
+  # badge line, which is the surviving bounded element.
+  '   Bound it like `## Review this first`:': 1,
 
   # --- PLAIN-LANGUAGE REWRITE of every string a HUMAN reads --------------------
   # Each line below is reworded, in this same commit, by the `user-facing-voice`

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Focused test for hooks/review-highlights.sh — diff-side "Review this first" candidates.
+# Focused test for hooks/review-highlights.sh — diff-side candidates and the badge
+# line they feed (PR body, Phase 5 step 2b).
 #
 # Asserts: each of the three detectors fires on its own signal and STAYS SILENT on
 # the near-miss that would make it noisy (a guard ADDED rather than removed, a
@@ -139,7 +140,10 @@ printf 'a\n' > "$T/clean/tests/x.test.js"
 commit_all clean base; B="$(base_of clean)"
 printf 'a\nb\n' > "$T/clean/tests/x.test.js"
 JC="$(run clean "$B")"
-expect "nothing fires -> candidates:[]"    "$(printf '%s' "$JC" | jq -c .)" '{"candidates":[]}'
+# Pinned as the WHOLE object, not just the candidates array: the success shape is a
+# contract two callers depend on, and a key appearing or vanishing is exactly what a
+# length check would miss. It gained `badges` when the badge line was added.
+expect "nothing fires -> both keys empty" "$(printf '%s' "$JC" | jq -c .)" '{"candidates":[],"badges":[]}'
 printf '%s' "$JC" | jq -e 'has("candidates")' >/dev/null 2>&1
 expect "nothing fires -> has(candidates)"  "$?" "0"
 
@@ -346,6 +350,95 @@ expect "package.json entry point still fires" "$(count "$(run pkg "$B")" contrac
 # history. Comments are stripped first so the header may name what it excludes.
 expect "no history-derived signal implemented" \
   "$(sed 's/#.*//' "$SH" | grep -ciE 'churn|hotspot|fan.?in|revert' | tr -d ' ')" "0"
+
+# --- badges: the diff-side half of the PR body's badge line -------------------
+# Five of the seven badges are emitted here; the caller unions them with the two it
+# derives from state. Each assertion below pins ONE badge to ONE signal, because a
+# badge whose rule is not pinned is a badge that can drift into a judgement.
+badges(){ printf '%s' "$1" | jq -r '.badges | join(",")'; }
+hasbadge(){ printf '%s' "$1" | jq -r --arg b "$2" '[.badges[]|select(.==$b)]|length'; }
+# `git diff <base>` compares base to the WORKING TREE and skips untracked files, so a
+# fixture that only writes a new file produces an empty diff and the badge under test
+# silently does not fire. Staging (without committing) is what makes an added file
+# visible to the same command the real run uses at handover, where Phase 5 has already
+# staged everything. Existing fixtures above modify tracked files and never needed it.
+stage(){ git -C "$T/$1" add -A; }
+
+newrepo bdg; mkdir -p "$T/bdg/src/auth" "$T/bdg/migrations"
+printf 'export function login(u) {\n  if (!u) throw new Error("no");\n  return 1;\n}\n' > "$T/bdg/src/auth/login.ts"
+commit_all bdg base; B="$(base_of bdg)"
+printf 'export function login(u, opts) {\n  return 1;\n}\n' > "$T/bdg/src/auth/login.ts"
+printf 'ALTER TABLE t ADD c int;\n' > "$T/bdg/migrations/001.sql"
+stage bdg; J="$(run bdg "$B")"
+expect "badges key present on success"   "$(printf '%s' "$J" | jq -e 'has("badges")' >/dev/null 2>&1 && echo ok)" "ok"
+expect "auth path -> Security"           "$(hasbadge "$J" Security)" "1"
+expect "migration -> Data migration"     "$(hasbadge "$J" "Data migration")" "1"
+expect "exported sig -> API contract"    "$(hasbadge "$J" "API contract")" "1"
+expect "removed guard -> Weakened checks" "$(hasbadge "$J" "Weakened checks")" "1"
+expect "no co-changed test -> Untested"  "$(hasbadge "$J" Untested)" "1"
+expect "badges are unique + sorted"      "$(badges "$J")" "API contract,Data migration,Security,Untested,Weakened checks"
+
+# DISJOINT: a migration-only diff must NOT also claim API contract. Both come from
+# the `contract` detector, and firing both on one fact would spend two badge slots
+# on it — the split is by the emitter's own evidence literal, not by a reading of it.
+newrepo mig; mkdir -p "$T/mig/migrations"
+printf 'x\n' > "$T/mig/README.md"; commit_all mig base; B="$(base_of mig)"
+printf 'ALTER TABLE t ADD c int;\n' > "$T/mig/migrations/001.sql"
+stage mig; J="$(run mig "$B")"
+expect "migration alone -> Data migration" "$(hasbadge "$J" "Data migration")" "1"
+expect "migration alone -> NO API contract" "$(hasbadge "$J" "API contract")" "0"
+
+# A security path with ZERO candidates still badges. This is the branch that used to
+# short-circuit to an empty object before badges existed, and it drops the Security
+# badge on exactly the diffs most worth badging if it is written back that way.
+newrepo sec; mkdir -p "$T/sec/config/auth"
+printf 'x\n' > "$T/sec/README.md"; commit_all sec base; B="$(base_of sec)"
+printf '{"ttl":30}\n' > "$T/sec/config/auth/settings.json"
+stage sec; J="$(run sec "$B")"
+expect "security path, no candidates -> still badges" "$(hasbadge "$J" Security)" "1"
+expect "security path, no candidates -> empty candidates" \
+  "$(printf '%s' "$J" | jq -r '.candidates|length')" "0"
+
+# A clean diff reports an empty badge ARRAY (a fact); a failure reports no key at
+# all (an absence). Callers must not conflate them, same as `candidates`.
+newrepo cln; printf 'x\n' > "$T/cln/README.md"; commit_all cln base; B="$(base_of cln)"
+printf 'y\n' > "$T/cln/README.md"
+expect "docs-only diff -> empty badges array" "$(badges "$(run cln "$B")")" ""
+expect "helper failure -> no badges key" \
+  "$(bash "$SH" --repo "$T/cln" --base nope | jq -r 'has("badges")')" "false"
+
+# The security class is PATH-ONLY. A logic file mentioning a password in its CONTENT
+# is not in the security neighbourhood, and matching content is what the header's
+# reversal note explicitly does not license.
+newrepo sct; mkdir -p "$T/sct/src"
+printf 'export const a = 1;\n' > "$T/sct/src/thing.ts"
+printf 'covered\n' > "$T/sct/src/thing.test.ts"
+commit_all sct base; B="$(base_of sct)"
+printf 'export const a = 1;\n// the password field is validated upstream\n' > "$T/sct/src/thing.ts"
+expect "password in content, not path -> no Security" "$(hasbadge "$(run sct "$B")" Security)" "0"
+
+# REGRESSION: `*token*` was in the basename class and was measured out — against
+# this repo's 307 tracked files it flagged 7, all of them LLM-token ACCOUNTING and
+# none of them security. `design-tokens` / `tokenizer` are the same collision in
+# most frontend repos. A badge whose only measured firings are false is worse than
+# no badge, so this pins the exclusion rather than trusting the comment.
+newrepo tok; mkdir -p "$T/tok/src"
+printf 'export const a = 1;\n' > "$T/tok/src/tokens.ts"
+printf 'covered\n' > "$T/tok/src/tokens.test.ts"
+commit_all tok base; B="$(base_of tok)"
+printf 'export const a = 2;\n' > "$T/tok/src/tokens.ts"
+stage tok
+expect "tokens.ts is not the security class" "$(hasbadge "$(run tok "$B")" Security)" "0"
+
+# ...but a real security directory still is. The path-component arm is what carries
+# the class now, and dropping the two basenames must not have disarmed it.
+newrepo sdir; mkdir -p "$T/sdir/src/session"
+printf 'export const a = 1;\n' > "$T/sdir/src/session/store.ts"
+printf 'covered\n' > "$T/sdir/src/session/store.test.ts"
+commit_all sdir base; B="$(base_of sdir)"
+printf 'export const a = 2;\n' > "$T/sdir/src/session/store.ts"
+stage sdir
+expect "a session/ DIRECTORY still is" "$(hasbadge "$(run sdir "$B")" Security)" "1"
 
 echo "review-highlights.sh: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ] || exit 1
