@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ripper decomposition",
+  "title": "priest-ripper decomposition",
   "description": "Stage obligation 2. One task split into standard-size tasks. ALWAYS a human gate \u2014 docs/PIPELINE.md.",
   "type": "object",
   "required": [
@@ -52,7 +52,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["verdict", "invariant_files"],
-      "description": "VISION V6, the architect half of ripper: does the SHAPE of this split contradict the design it is being built into? The same three-way verdict the plan gate returns over a plan, run earlier and over a decomposition, which catches a different thing \u2014 an architecture violated by where the boundaries were drawn rather than by a step of a plan. REQUIRED, and that is the point: R3 says a clean gate on a repo with nothing written down must not read as 'the design was checked', so an ABSENT design node and a `not-assessable` one must not be the same artifact. Decompositions written before V6 therefore stop validating, deliberately \u2014 the same intended break as merged_max_dr, and the affected artifacts are the gitignored run artifacts under .priest/dispatch/, which are re-derivable rather than data. It REPORTS and never ROUTES: ripper has n=0 labelled decompositions, so a `contradicts` goes in front of the human at a gate that was already unconditional, and never changes an exit code.",
+      "description": "VISION V6, the architect half of priest-ripper: does the SHAPE of this split contradict the design it is being built into? The same three-way verdict the plan gate returns over a plan, run earlier and over a decomposition, which catches a different thing \u2014 an architecture violated by where the boundaries were drawn rather than by a step of a plan. REQUIRED, and that is the point: R3 says a clean gate on a repo with nothing written down must not read as 'the design was checked', so an ABSENT design node and a `not-assessable` one must not be the same artifact. Decompositions written before V6 therefore stop validating, deliberately \u2014 the same intended break as merged_max_dr, and the affected artifacts are the gitignored run artifacts under .priest/dispatch/, which are re-derivable rather than data. It REPORTS and never ROUTES: priest-ripper has n=0 labelled decompositions, so a `contradicts` goes in front of the human at a gate that was already unconditional, and never changes an exit code.",
       "properties": {
         "verdict": {
           "enum": ["conforms", "contradicts", "not-assessable"],
@@ -114,7 +114,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 8,
-          "description": "The max(difficulty, risk) the WHOLE ASK would carry AS ONE TASK, on the plugin's own D/R rubric \u2014 USE-CASES.md \u00a710.5, R60. This is what makes the verdict derivable rather than asserted: >= 6 is a split failure as one task (R56), so the ask is heavy and splitting is forced; <= 5 is one standard-size unit, so the ask is a pass-through. priest-decompose refuses `split-needed` at <= 5 and `already-standard-size` at >= 6, which leaves the verdict as a reading OF this number rather than a claim beside it. A TYPED integer rather than prose in signals[] because a COMMAND reads it \u2014 grepping a number out of a sentence would make the one checkable half of the rule depend on phrasing. The number itself is ripper's reading, not a measurement; whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict was."
+          "description": "The max(difficulty, risk) the WHOLE ASK would carry AS ONE TASK, on the plugin's own D/R rubric \u2014 USE-CASES.md \u00a710.5, R60. This is what makes the verdict derivable rather than asserted: >= 6 is a split failure as one task (R56), so the ask is heavy and splitting is forced; <= 5 is one standard-size unit, so the ask is a pass-through. priest-decompose refuses `split-needed` at <= 5 and `already-standard-size` at >= 6, which leaves the verdict as a reading OF this number rather than a claim beside it. A TYPED integer rather than prose in signals[] because a COMMAND reads it \u2014 grepping a number out of a sentence would make the one checkable half of the rule depend on phrasing. The number itself is priest-ripper's reading, not a measurement; whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict was."
         },
         "signals": {
           "type": "array",
@@ -251,7 +251,7 @@
     },
     "fog": {
       "type": "array",
-      "description": "Open decisions ripper can identify but cannot yet phrase sharply enough to become a task. The THIRD place a piece of the ask can go, beside tasks[] (phrased) and rejected[] (a closed judgment) \u2014 and distinct from coverage.unaddressed[], which is a part no task covers and forces claim=partial. Fog does NOT change the coverage claim: coverage answers 'does a task cover this', fog answers 'is there an open decision here I cannot yet phrase'. Required, may be empty \u2014 same shape and same show-your-work purpose as rejected[], because an optional one is one a producer quietly omits.",
+      "description": "Open decisions priest-ripper can identify but cannot yet phrase sharply enough to become a task. The THIRD place a piece of the ask can go, beside tasks[] (phrased) and rejected[] (a closed judgment) \u2014 and distinct from coverage.unaddressed[], which is a part no task covers and forces claim=partial. Fog does NOT change the coverage claim: coverage answers 'does a task cover this', fog answers 'is there an open decision here I cannot yet phrase'. Required, may be empty \u2014 same shape and same show-your-work purpose as rejected[], because an optional one is one a producer quietly omits.",
       "items": {
         "type": "object",
         "required": [

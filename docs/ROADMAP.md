@@ -8,7 +8,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 > order. Read `VISION.md` for *why* an item exists and this document for *what it
 > waits on*.
 >
-> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It drives **one** workflow, `crusher`; the adapter layer that once wrapped it was collapsed into `lib/` (see V3a on the vision track).
+> **Restructured 2026-08-06.** The original plan assumed `priest` was a headless poller that resumed runs found across worktrees. It is not: it is a **front door** you type — `/priest <task>` — that drives a plugin workflow in your session and stands at its gates. It drives **one** workflow, `priest-crusher`; the adapter layer that once wrapped it was collapsed into `lib/` (see V3a on the vision track).
 >
 > What that changed:
 > - `DESIGN.md` §1's external `claude -p` supervisor loop is **no longer the primary design**. In-session means no headless supervisor, no worktree polling, no resume loop.
@@ -20,7 +20,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 
 ## Step 1 — Shadow mode (read-only) — **BUILT**
 
-**Built:** a poller over `.priest/crusher/<branch>/STATE.json` across a target clone (shells out to `crusher-plugin/hooks/crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
+**Built:** a poller over `.priest/priest-crusher/<branch>/STATE.json` across a target clone (shells out to `priest-crusher-plugin/hooks/priest-crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
 
 ```
 lib/classify.jq   the classifier — pure, fails closed to escalate
@@ -99,7 +99,7 @@ entries with 0 reads.
 | **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **BUILT** — `bin/priest-retro` records one row per run to `retro.jsonl` in *this* repo, gitignored; `priest-send`'s envelope reads it as a nullable `retro`, ids only |
 | **R2** — `bin/priest-prior-art` | **BUILT**, exit criterion met |
 | **R3** — the cell table becomes computable | **open** · dependency on R1 now satisfied; blocked on rows accumulating, not on code |
-| **R4** — the proposal to `crusher-plugin` | **open** · depends on R2 only |
+| **R4** — the proposal to `priest-crusher-plugin` | **open** · depends on R2 only |
 | **R5** — the falsification | **open** · entry-gated on time |
 
 **R3 — the cell table.** `RETROSPECTIVE.md` §3 was computed by hand from a
@@ -109,7 +109,7 @@ mean below n=5** (**R8**). *Exit:* the table reproduces from `retro` rows, and
 cells that are currently one-repo hypotheses print as hypotheses (**R12**).
 
 **R4 — the proposal, and none of it is `priest` code.** C1 belongs in the
-plugin's own Phase 1: `crusher` reading its own `.priest/crusher/` followups for the
+plugin's own Phase 1: `priest-crusher` reading its own `.priest/priest-crusher/` followups for the
 blast radius it just computed. Rule 0 clean — it needs no *dispatched* run — delivered
 by **Route A** (**R45**) and never by a handover hint. What `priest` contributes
 is the evidence — 354 parked entries across 50 runs, 0 reads, the `cdc` chain,
@@ -214,7 +214,7 @@ the instrument, not the corpus — but A4 waits on runs actually being driven, a
 
 All deterministic, all reversible, no LLM in the path. Plus `flock`, `timeout`, resume cap, cost cap.
 
-**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
+**Flakiness retry is struck from this list.** It was listed as mechanical, but the signal is not there when it is needed: `state.quality` is *assembled at Phase 5* (`phase-5-handover.md:131`), so `quality.flaky` is still its initialised `false` while a mid-loop clause-4 surface is happening. Mid-loop, the clause exists only in the TRACE `priest-crusher:surfaced` summary — prose, which `priest` does not read. A mid-loop flakiness surface therefore lands in `unclassified` and escalates, which is correct. `lib/classify.jq` keeps a `flakiness` branch, but it only fires for a run already at handover.
 
 Reviving it as an acting class needs a structured mid-loop signal that does not exist today, and Rule 0 forbids asking the plugin for one.
 
@@ -268,7 +268,7 @@ finished: it charged a boundary's price for half a boundary's value, and the hal
 it did not deliver — *invoke* and *locate state* as data — was the half it
 advertised. Collapsing moved no logic and deleted the claim.
 
-What remains is the actual leak: core resolves the plugin root by a crusher-named
+What remains is the actual leak: core resolves the plugin root by a priest-crusher-named
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
 in nine `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
@@ -279,7 +279,7 @@ needs its own measurement re-established before it can be called done.
 **V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
 **Withdrawn — nothing to build.** It asked for a guard around the fork's
 unconditional `priest-*` call in Phase 1, so that the plugin would work with
-`priest` off `PATH`. `crusher` is part of `priest` and is never distributed
+`priest` off `PATH`. `priest-crusher` is part of `priest` and is never distributed
 alone, so that state does not occur and the guard would be dead code.
 `docs/VISION.md` V3b records the withdrawal; **AP3** now forbids the narrower
 thing that is still real — depending on a run being *dispatched*, as opposed to
@@ -296,9 +296,9 @@ three-way verdict the plan gate returns over a plan — `conforms` /
 `contradicts` / `not-assessable`, under **R25** (quote it or drop it) and **R26**
 (nothing written down is `not-assessable`, and that changes no routing) — run over
 a *decomposition* instead. Locator, procedure and reasoning in
-`skills/ripper/references/architect.md`; shape validation in `bin/priest-decompose`;
-15 cases in `tests/ripper.test.sh`. Both things not to get wrong were held: it
-reports and never routes (`ripper` still has `n=0`), and the plan-gate half stayed.
+`skills/priest-ripper/references/architect.md`; shape validation in `bin/priest-decompose`;
+15 cases in `tests/priest-ripper.test.sh`. Both things not to get wrong were held: it
+reports and never routes (`priest-ripper` still has `n=0`), and the plan-gate half stayed.
 `design` is required, so an absent verdict cannot read as `not-assessable` (**R3**).
 
 **V4 — carry insights forward.** *Blocked on distillation, not on effort.* **R52**
@@ -321,20 +321,38 @@ stage's four: gate every emission, be idempotent or be un-resumable, record what
 left. Nothing posts externally today and nothing should until someone decides
 otherwise, per source.
 
-**V1 — the third mode.** *Blocked on Step 1, exactly as Step 2 is.* Ownership means
-`priest` may act on a run in flight, which is the one limit in `GOALS.md` §C that
-V1 stages. **R55** is the price: a licence per class from measured agreement,
-recorded as a scoreable decision, and never bought with a detector, a confidence
-number, or the fact that a run is visibly going wrong.
+**V1 — the third mode.** ***Built.*** `bin/priest-intervene` acts on a run in
+flight. It reached the front of this list rather than the back, which reverses
+the ordering argument below, and the reversal is worth recording rather than
+quietly correcting: V1 was last *because* it is the only item that adds a new
+deciding power over the hardest place to measure a mistake. What changed is not
+that the argument got weaker but that **R55's price was paid in the mechanism
+instead of in the sequence**. The licence is checked per class at the moment of
+use — `priest-shadow --licence <class>`, the same arithmetic `--stats` publishes
+— so an unlicensed class refuses whatever any roadmap says, and `--force`
+requires a written reason and records `licensed: false`.
 
-**It is last on purpose, and the reason is the same one this whole document is
-ordered by.** Every other item here makes a run *better informed* or a route
-*better named* — cheap to reverse, and none of them can decide anything in a
-human's place that it could not already. V1 is the only one that adds a new
-deciding power, and it wants that power over a run in flight, which is the hardest
-place to measure a mistake. `priest-shadow --stats` currently reports `STATUS: not
-met` and flags the corpus as `RUBBER-STAMP`; a dispatcher that cannot yet be shown
-to answer a *gate* the way a human would should not be handed the wheel.
+That is a different safety property from "build it later", and in one respect a
+better one: a gate in a document is satisfied once, by whoever decides the
+moment has come, while a gate in the command is satisfied on every call. It is
+worse in another, and the worse half should not be smoothed over — **the corpus
+that licences are computed from is small, and every class is currently
+unlicensed**. Run `priest-shadow --stats` for the numbers. What the third mode
+does today, on this machine, is refuse; `--force` is the only way through, and
+it is countable afterwards.
+
+**What did not move with it.** L1 and L2 are refused *before* the licence is
+read and *even under `--force`* — the merge gate, a clarify Asked bucket and an
+unresolved INCONCLUSIVE AC are not refused for want of evidence, so no amount of
+it buys them. L3 did not move: an intervention is a directive the run applies to
+itself, proved by checksum in `tests/intervene.test.sh` rather than by reading
+the source.
+
+**L8 was lifted in the same change**, which was not on this track at all and is
+recorded here so the two are not confused. priest now ships one `SessionStart`
+notice, bounded to notifying — `RULES.md` **R70**. That bought a notifier for
+the escalations `GOALS.md` §6 said reached nobody; it bought no deciding power,
+and the bound is what keeps those separate.
 
 **V8 — hierarchy.** Not a build item. `open`, recorded in `PIPELINE.md`, and the
 thing that would settle it is a named case where the one-level hierarchy actually
@@ -360,7 +378,7 @@ a human invoked it. An owner you did not invoke is a poller.
 
 ## Out of scope until the inner loop is calibrated
 
-The **outer loop** — reading `outcomes.jsonl` across runs, diagnosing pipeline-level failure patterns, proposing changes to `crusher-plugin` itself, proving them against `eval/verifier-eval.js`, opening a PR.
+The **outer loop** — reading `outcomes.jsonl` across runs, diagnosing pipeline-level failure patterns, proposing changes to `priest-crusher-plugin` itself, proving them against `eval/verifier-eval.js`, opening a PR.
 
 It is a genuinely good idea and it is *not* next. A dispatcher that has not yet demonstrated it can answer a plan gate correctly has no business rewriting the pipeline's prompts. When it does start: patches must pass the eval before landing, and prompt memory must be pruned as well as appended, or SKILL.md accretes into scar tissue that degrades the thing it was meant to improve.
 
@@ -368,7 +386,7 @@ It is a genuinely good idea and it is *not* next. A dispatcher that has not yet 
 
 ## Open questions
 
-- **Task intake — and one blocker inside it.** `priest` currently assumes runs exist; it resumes, it does not spawn. Where runs come from is still open, but the option this document used to name is gone: **`crusher-plugin` has no `AUTONOMOUS-MODE.md`**, in `main` or in deleted history, so there is no board adapter to reuse. Intake is unbuilt on both sides.
+- **Task intake — and one blocker inside it.** `priest` currently assumes runs exist; it resumes, it does not spawn. Where runs come from is still open, but the option this document used to name is gone: **`priest-crusher-plugin` has no `AUTONOMOUS-MODE.md`**, in `main` or in deleted history, so there is no board adapter to reuse. Intake is unbuilt on both sides.
 
   The blocker to solve first is not the adapter, it is Phase 1. The plugin fails open on every headless prompt — first-run setup, telemetry, visual assets, the Phase-5 docs ask, the Phase-9 release ask — **except** the clarify router (`phase-1-preamble.md:241`, "ALWAYS FIRST, MANDATORY"). Both of its branches are the only writers of `clarify_forward_pending`, so a headless run that reaches it produces neither the router nor the marker, and the questions survive only in the model's context. CONTRACT §3.1's fail-closed inference detects *that a stop happened*; it cannot recover *what was asked*. Per Rule 0 this may not be fixed by adding a plugin field.
 

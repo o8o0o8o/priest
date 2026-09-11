@@ -64,11 +64,11 @@ newrepo() { # <name> [default-branch] -> path
 }
 
 state() { # <repo> <branch> [pr_url]
-  mkdir -p "$1/.priest/crusher/$2"
+  mkdir -p "$1/.priest/priest-crusher/$2"
   jq -cn --arg b "$2" --arg pr "${3:-}" \
     '{branch:$b, phase:"done", title:"t", effort:{tier:"standard"},
       estimate:{}, actuals:{}, assumptions:[], followups:[], requirements:[],
-      pr_url:(if $pr == "" then null else $pr end), gates:{}}' > "$1/.priest/crusher/$2/STATE.json"
+      pr_url:(if $pr == "" then null else $pr end), gates:{}}' > "$1/.priest/priest-crusher/$2/STATE.json"
 }
 
 # ==========================================================================

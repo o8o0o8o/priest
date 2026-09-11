@@ -2,7 +2,7 @@
 # priest-dispatch — open and update the workspace record for one /priest run.
 #
 # WHAT THIS IS FOR. The /priest protocol was resumable in exactly one of its two
-# halves. The crusher run can be resumed — `priest-sustain` locates it and prints
+# halves. The priest-crusher run can be resumed — `priest-sustain` locates it and prints
 # the commands, and the plugin owns the resume itself. Priest's own position in
 # Phase 0 -> 2i lived only in the session driving it, so a session lost at a gate
 # left the next `/priest` able to see that a run was blocked and with no path to
@@ -19,14 +19,14 @@
 # (R49), and nothing sends it.
 #
 # IT KEYS ON A DISPATCH ID, NOT ON THE RUN, and that is an ordering fact rather
-# than a preference: lurker and ripper run at Phase 0c, BEFORE Phase 1 hands the
+# than a preference: priest-lurker and priest-ripper run at Phase 0c, BEFORE Phase 1 hands the
 # task over, so at the moment their artifacts exist there is no branch and no
 # STATE.json to key them on. `--run` fills the branch in once it exists.
 #
 # IT NEVER TOUCHES THE RUN. No STATE.json is read for writing, nothing is copied
 # into a worktree, and `--worktree` stores a POINTER. The run's own state stays
-# where the plugin puts it: relocating it under .priest/ would make crusher-plugin
-# depend on being DISPATCHED — a plain /crusher run has no dispatch store — which
+# where the plugin puts it: relocating it under .priest/ would make priest-crusher-plugin
+# depend on being DISPATCHED — a plain /priest-crusher run has no dispatch store — which
 # the invariants forbid outright.
 #
 # Usage:
@@ -52,18 +52,18 @@
 #   patterns beyond those named are unchecked, because no JSON-Schema validator is
 #   reachable here. Held by tests/schema-enforcement.test.sh.
 #
-# --artifact is one of: bundle (lurker), decomposition (ripper), report (gleaner).
+# --artifact is one of: bundle (priest-lurker), decomposition (priest-ripper), report (priest-gleaner).
 #
 # THE DEBUG STORE is the one thing here that is gated by a setting. With `debug`
 # off (the default) --debug-write consumes its input and writes nothing, so a run
 # that never turned it on leaves no trace beyond the record. With it on, every
 # capture lands as its own timestamped file beside dispatch.json — the same
-# directory that already holds the lurker bundle, so it inherits the same
+# directory that already holds the priest-lurker bundle, so it inherits the same
 # handling: under `.priest/`, never committed, never read by priest-send. The
 # run's own TRACE.md and CONTEXT.md are LINKED (--debug-link), never copied.
 #
-# --order records the execution order a HUMAN chose at ripper's split gate, as a
-# comma-separated list of task ids. It applies to the `ripper` stage and to no
+# --order records the execution order a HUMAN chose at priest-ripper's split gate, as a
+# comma-separated list of task ids. It applies to the `priest-ripper` stage and to no
 # other, and it is only ever RECORDED here — never derived. The derivation lives
 # in `priest-decompose --order`, which prints the dependency-derived default; the
 # graph fixes only what cannot start before what, and every ordering it leaves
@@ -593,7 +593,7 @@ if [ -n "$CHILD" ]; then
     || priest_die "this dispatch already records a single top-level run ($(jq -r '.run' "$TMP")) — a dispatch is single-run or multi-child, never both"
   # The order is the human's answer at the split gate, so a child id it does not
   # name is a child the human never approved. Checked only when an order exists:
-  # a dispatch whose ripper stage has not been recorded yet has nothing to check
+  # a dispatch whose priest-ripper stage has not been recorded yet has nothing to check
   # against, and refusing there would block the first child of every split.
   ord="$(jq -r '.stages.ripper.order // empty | join(" ")' "$TMP" 2>/dev/null)"
   if [ -n "$ord" ]; then
@@ -642,13 +642,13 @@ done
 # --order IS RIPPER'S ALONE, AND THAT IS A FACT ABOUT THE BATCH, NOT ABOUT EACH
 # STAGE IN IT. The refusal used to live inside the loop below, so it fired on
 # whichever stage came first — and a single --record carrying `--stage lurker=…
-# --stage ripper=… --order t1,t2` died on the lurker iteration, before the stage
+# --stage ripper=… --order t1,t2` died on the priest-lurker iteration, before the stage
 # the order belongs to was ever reached. One command recording what one gate
 # produced is the ordinary shape, and it was refused for the order being in the
 # same batch as the bundle that preceded it.
 #
 # So the question asked here is the one that was meant: does this batch record a
-# ripper stage at all? Recording an order against a batch that does not is still
+# priest-ripper stage at all? Recording an order against a batch that does not is still
 # refused, which is the v0.32.0 rule intact — it has moved, not gone.
 if [ -n "$ORDER" ]; then
   have_ripper=0
@@ -683,10 +683,10 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
   # …and a path that names no file is the same claim with nothing behind it. `ok`
   # asserts a validator accepted the artifact, and nothing can have accepted a file
   # that is not there. Deliberately shared by all three stages rather than scoped to
-  # ripper: the claim means the same thing whichever stage made it.
+  # priest-ripper: the claim means the same thing whichever stage made it.
   [ "$status" != "ok" ] || [ -f "$path" ] \
     || priest_die "stage $name=ok names an artifact that does not exist: $path — ok means its validator accepted one, and nothing accepts a file that is not there"
-  # --order is ripper's alone. Accepting it on lurker or gleaner would record a
+  # --order is priest-ripper's alone. Accepting it on priest-lurker or priest-gleaner would record a
   # field neither produces and nothing reads, which is the "a field added for the
   # dispatcher that nothing on the direct path reads" smell CLAUDE.md names.
   # `null` here means "this --record said nothing about the order", which is not

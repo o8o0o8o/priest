@@ -10,7 +10,7 @@
 #
 # WHY THIS FILE EXISTS AGAIN. A `tests/skip-convention.test.sh` held this for priest's
 # own suite and was deleted with the doc-consistency suites. In the window after that,
-# `plugins/crusher/tests/` was wired into the same runner with 26 of its files exiting
+# `plugins/priest-crusher/tests/` was wired into the same runner with 26 of its files exiting
 # 0 from a skip guard — so the convention was unheld at exactly the moment the corpus
 # it had to cover tripled. This version covers BOTH suites for that reason: a guard
 # scoped to one directory is a guard that the next directory silently escapes.
@@ -49,7 +49,7 @@ GUARD_BAD='echo "SKIP[^"]*";[[:space:]]*exit 0'
 
 echo "================ both suites: a skip guard exits 77, never 0 ================"
 
-for dir in "$ROOT/tests" "$ROOT/plugins/crusher/tests"; do
+for dir in "$ROOT/tests" "$ROOT/plugins/priest-crusher/tests"; do
   label="${dir#"$ROOT"/}"
   [ -d "$dir" ] || { bad "$label: directory is missing"; continue; }
 

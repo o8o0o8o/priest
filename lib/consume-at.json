@@ -2,7 +2,7 @@
   "_provenance": {
     "what": "The findings-ledger routing table: which run phase each finding kind becomes actionable at.",
     "authority": "LEDGER-SPEC sections 3.1 and 3.2. Cited by NAME, not by path: docs/LEDGER-SPEC.md is tracked, but a machine-readable table that resolved a doc path would make a doc rename a silent behaviour change. The earlier wording said the spec was untracked, which stopped being true and made the reason unreadable.",
-    "derivation": "The seven kinds were revised against a real corpus of 423 parked findings across 60 crusher runs in 12 repositories. Counts below are keyword-derived, overlapping and indicative: they establish that a population exists, not its exact size.",
+    "derivation": "The seven kinds were revised against a real corpus of 423 parked findings across 60 priest-crusher runs in 12 repositories. Counts below are keyword-derived, overlapping and indicative: they establish that a population exists, not its exact size.",
     "dropped": "`convention` was in an earlier five-kind draft and is deliberately absent: zero instances in a 20-note hand classification, and no keyword population. A kind the corpus does not contain.",
     "status": "The KINDS are evidence-backed. Their PHASES are a first cut and are NOT validated. Correcting a cell requires measured per-(kind, phase) not-useful rates, and any change to this table bumps table_version and re-derives every stored entry."
   },

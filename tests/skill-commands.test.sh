@@ -7,7 +7,7 @@
 # checked that those instructions were runnable, and three kinds of rot had
 # accumulated, each silent in a different way:
 #
-#   * A KEY ON THE WRONG COMMAND. `skills/gleaner/SKILL.md` said
+#   * A KEY ON THE WRONG COMMAND. `skills/priest-gleaner/SKILL.md` said
 #     `priest-policy get send`. `send` is a settings key, not a policy key, so
 #     the command exits with "unknown key: send" — and the step that reads it is
 #     the one deciding whether the run's telemetry may be sent.
@@ -50,10 +50,30 @@ ok "found $(printf '%s\n' "$SKILLS" | wc -l | tr -d ' ') skill file(s) to check"
 # --- 1. every command named exists ------------------------------------------
 # `priest-lib` is excluded by name: `lib/priest-lib.sh` is a sourced library, not
 # a command, and the bare token appears when a doc names the file.
-NAMED="$(grep -ohE 'priest-[a-z][a-z-]+' $SKILLS | sort -u | grep -v '^priest-lib$')"
+#
+# SKILL NAMES ARE EXCLUDED TOO, and they have to be derived rather than listed.
+# Every shipped skill now carries the `priest-` prefix — `priest-lurker`,
+# `priest-crusher`, `priest-gleaner` — so the token pattern below cannot tell a
+# skill from a command by shape any more, and a skill is not expected in `bin/`.
+# The exclusion set is read from the skill directories THEMSELVES (priest's own
+# and the plugin's) so that adding a skill cannot make this suite fail for the
+# wrong reason, and renaming one cannot leave a stale name silently exempting a
+# command that really is missing.
+SKILL_NAMES="$( { ls -d "$REPO"/skills/*/ "$REPO"/plugins/*/skills/*/ 2>/dev/null; } \
+                | sed 's:/*$::; s:.*/::' | sort -u )"
+# HOOK SCRIPTS ARE EXCLUDED FOR THE SAME REASON AND ARE ALSO DERIVED. priest
+# ships one — `hooks/priest-notify.sh` — and a skill may legitimately name it
+# when explaining what runs unprompted. It is not a command and is not on PATH.
+SKILL_NAMES="$SKILL_NAMES
+$( ls "$REPO"/hooks/*.sh 2>/dev/null | sed 's:.*/::; s:\.sh$::' )
+priest-crusher-plugin
+priest-lib"
+is_skill() { printf '%s\n' "$SKILL_NAMES" | grep -qx "$1"; }
+NAMED="$(grep -ohE 'priest-[a-z][a-z-]+' $SKILLS | sort -u)"
 [ -n "$NAMED" ] || bad "extracted no command names — the sweep below is vacuous"
 missing=0
 for c in $NAMED; do
+  is_skill "$c" && continue
   [ -f "$REPO/bin/$c" ] || { bad "skills name $c, which does not exist in bin/"; missing=$((missing+1)); }
 done
 [ "$missing" -eq 0 ] && ok "every command the skills name exists in bin/ ($(printf '%s\n' "$NAMED" | wc -l | tr -d ' ') commands)"

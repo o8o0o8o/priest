@@ -108,7 +108,7 @@ CAPS_JSON="$(
 # into a row, so the two strings are equal by construction rather than by the user
 # happening to type the path the same way. `--git-common-dir` resolves to the main
 # clone's .git from inside any of its worktrees, which is the whole point: every
-# crusher run lives in its own worktree, and --show-toplevel would make each run
+# priest-crusher run lives in its own worktree, and --show-toplevel would make each run
 # look like a different repository.
 #
 # Run identity is (repo, branch) and never branch alone — the schema's `repo` field
@@ -139,8 +139,9 @@ _common="$(priest_git -C "$REPO_DIR" rev-parse --path-format=absolute --git-comm
 # resolves to from inside any worktree — so the join is the same one priest-send
 # makes, and a run reads the same either way.
 LEDGER_ROWS='[]'
-_ledger="$CLONE_ID/.priest/crusher/outcomes.jsonl"
-[ -n "$CLONE_ID" ] && [ -f "$_ledger" ] && LEDGER_ROWS="$(
+_ledger=""
+[ -n "$CLONE_ID" ] && _ledger="$(priest_outcomes_ledger "$CLONE_ID")"
+[ -n "$_ledger" ] && [ -f "$_ledger" ] && LEDGER_ROWS="$(
   jq -R -c 'fromjson? // empty' "$_ledger" 2>/dev/null | jq -s -c '.' 2>/dev/null || printf '[]')"
 
 RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"

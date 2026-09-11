@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # priest-shadow — ROADMAP Step 1. Read-only.
 #
-# Enumerates every crusher run on the clone, classifies each one that is
+# Enumerates every priest-crusher run on the clone, classifies each one that is
 # sitting at a human surface, computes what priest WOULD decide, appends that to
 # decisions.jsonl — and then does nothing.
 #
 # THE READ-ONLY GUARANTEE, stated so it can be checked rather than trusted:
 #   - the only file this script writes is its own log (--log, default
 #     ./decisions.jsonl in the priest repo)
-#   - it never writes inside .priest/crusher/<branch>/, never invokes `claude`,
+#   - it never writes inside .priest/priest-crusher/<branch>/, never invokes `claude`,
 #     never runs git write commands, never resumes a run
-#   - the one plugin script it executes is hooks/crusher-resume-list.sh, which
+#   - the one plugin script it executes is hooks/priest-crusher-resume-list.sh, which
 #     is documented read-only and exits 0 always (CONTRACT §1)
 #
 # Step 1 cannot affect a run even when its decisions are wrong. That is the whole
@@ -63,17 +63,20 @@ CLASSIFY="$REPO/lib/classify.jq"
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 DRY=0; EMIT=0; STATS=0
 # How quiet an `auto-continue` run must be before it reads as crashed rather than
-# in flight. 10 minutes: crusher phases legitimately run long between state
+# in flight. 10 minutes: priest-crusher phases legitimately run long between state
 # writes, so a shorter window would call working runs dead — and a crash row is
 # worse than a missed one here, because the corpus is the deliverable.
 STALE_SEC="$(priest_setting crash_stale_sec 600)"
 TARGETS=()
+LICENCE_CLASS=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
     --json)    EMIT=1 ;;
     --stats)   STATS=1 ;;
+    --licence) shift; LICENCE_CLASS="${1:-}"
+               [ -n "$LICENCE_CLASS" ] || priest_die "--licence needs a surface class" ;;
     --log)     shift; LOG="${1:-}"; [ -n "$LOG" ] || priest_die "--log needs a path" ;;
     --repo)    shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
                [ -d "$1" ] || priest_die "--repo is not a directory: $1"
@@ -89,6 +92,59 @@ done
 
 priest_require jq shasum
 [ -f "$CLASSIFY" ] || priest_die "no classifier: $CLASSIFY is missing (is this a complete checkout?)"
+
+# ---------------------------------------------------------------------------
+# --licence <class> — the same reading as --stats, for ONE class, as an exit code.
+#
+# WHY IT LIVES HERE AND NOT IN THE CALLER. `bin/priest-intervene` needs to know
+# whether a class is licensed (R55), and the honest way to answer is the
+# arithmetic --stats already runs. A second implementation in the caller would be
+# a second copy of the bound that decides whether priest may act on a run in
+# flight — and the copy is the one that drifts loose, in the direction of
+# permitting more.
+#
+# Exit 0 = licensed. Exit 3 = not licensed, for a reason it prints. Exit 3 rather
+# than 1 because "not licensed" is a legitimate answer to a legitimate question,
+# and the caller must be able to tell it from "the command broke" — the same
+# split priest-preflight and priest-context already use.
+#
+# R50'S SECOND CONDITION IS ENFORCED HERE TOO, and it is the one a per-class
+# reading is most likely to lose: with a single label category the bound carries
+# no information at all, because a constant classifier reading none of its inputs
+# also scores 100%. A class cannot buy a licence out of a corpus that holds no
+# example of priest being wrong.
+if [ -n "$LICENCE_CLASS" ]; then
+  [ -f "$LOG" ] || { printf 'not licensed: %s — no decision log at %s (n=0)\n' "$LICENCE_CLASS" "$LOG"; exit 3; }
+  MAXDIS="$(priest_setting promotion_max_disagreement 15)"
+  case "$MAXDIS" in ''|*[!0-9.]*) priest_die "promotion_max_disagreement must be a number, got '$MAXDIS'" ;; esac
+  verdict="$(jq -s -r --argjson maxdis "$MAXDIS" --arg cls "$LICENCE_CLASS" '
+    '"$PRIEST_CI_JQ"'
+    map(select(.outcome != "none" and .surface != "unparseable")) as $d0
+    | ($d0 | map(. + { rec: ('"$PRIEST_REC_JQ"') })) as $d
+    | ($d | map(select(.rec != null and .human != null and .human != "abstain"))) as $scored
+    | ($scored | map(.human) | unique | length >= 2) as $has_variance
+    | ($scored | map(select(.surface == $cls))) as $c
+    | ($c | length) as $n
+    | ($c | map(select(.human != .rec)) | length) as $dis
+    | if $n == 0 then "no:\($cls) has no scorable labelled rows (n=0)"
+      elif ($has_variance | not) then "no:every human label in the corpus is one category, so no bound is informative (R50)"
+      else (cp_upper95($dis; $n) * 100) as $ub
+           | if $ub <= $maxdis
+             then "yes:\($cls) \($n - $dis)/\($n) agree, disagreement <=\((($ub * 10) | round) / 10)% at 95%, tolerance \($maxdis)%"
+             else "no:\($cls) \($n - $dis)/\($n) agree, but disagreement <=\((($ub * 10) | round) / 10)% at 95% exceeds the \($maxdis)% tolerance"
+             end
+      end' "$LOG")"
+  # AN UNPARSEABLE LEDGER IS A REFUSAL WITH A REASON, not a refusal with a blank.
+  # jq failing leaves $verdict empty, and the `*)` arm below would then print
+  # "not licensed: " and nothing else — a caller (priest-intervene) prints that
+  # straight through, so the operator sees a refusal whose cause is a missing
+  # word. Fail closed, but say which failure it was.
+  [ -n "$verdict" ] || verdict="no:the decision log at $LOG could not be read as JSON, so no rate can be computed over it"
+  case "$verdict" in
+    yes:*) printf 'licensed: %s\n' "${verdict#yes:}"; exit 0 ;;
+    *)     printf 'not licensed: %s\n' "${verdict#no:}"; exit 3 ;;
+  esac
+fi
 
 # ---------------------------------------------------------------------------
 # --stats — what the exit criterion is measured against.
@@ -307,7 +363,7 @@ fi
 # Resolved and discarded on purpose: this is the early refusal, so an unlocatable
 # plugin says so before the poll rather than from inside the enumerator, which
 # resolves it again at the point of use.
-priest_plugin_root >/dev/null || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
+priest_plugin_root >/dev/null || priest_die "cannot locate priest-crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 PRIEST_VERSION="$(priest_version)"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 

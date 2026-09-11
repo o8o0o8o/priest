@@ -4,7 +4,7 @@
 # WHAT THIS HOLDS. `debug` is the one setting that makes priest write MORE than it
 # otherwise would: with it on, every piece of context priest hands between phases
 # lands as a timestamped file beside the dispatch record. That store is as
-# identified as a lurker bundle — it holds the verbatim task, the handover, the
+# identified as a priest-lurker bundle — it holds the verbatim task, the handover, the
 # judge and reviewer briefs — so the claims worth pinning are about containment,
 # not about content:
 #

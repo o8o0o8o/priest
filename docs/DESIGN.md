@@ -5,13 +5,27 @@ How `priest` decides, and when it hands back to a person.
 Read [`CONTRACT.md`](CONTRACT.md) first — this document assumes the field names in it.
 
 **This document describes the decision function that exists.**
-[`VISION.md`](VISION.md) V1 adds a **third mode** — acting on a run in flight —
-which is `decided, unbuilt` and appears nowhere below. When it lands it does not
-replace §3; it adds a caller, under **R55**, whose licence comes from the same
-per-class agreement reading §5 already describes. Two things in this document are
-what make that safe and are quoted by R55 rather than restated by it: **§3's
-refusal to route on a confidence score**, and **§48's rule that the judge's own
-approve may not stand in for a human**.
+[`VISION.md`](VISION.md) V1's **third mode** — acting on a run in flight — is now
+**built**, and it did exactly what this paragraph predicted: it did not replace
+§3, it added a caller.
+
+**The third mode as a caller of §3, in one line.** `bin/priest-intervene` reads a
+run that has *not* stopped, classifies it through the same `lib/classify.jq` §3
+describes, and then — instead of routing on that surface — spends a **licence**
+on a class named by the operator. The classified surface is recorded rather than
+acted on, which is the distinction that keeps §3 intact: the classifier still
+says what the run is doing, and nothing about a run's state authorises an
+intervention by itself.
+
+Two things in this document are what make that safe, and R55 quotes them rather
+than restating them: **§3's refusal to route on a confidence score** — a licence
+is a measured interval over labelled outcomes, not a self-report — and **the rule
+that the judge's own approve may not stand in for a human**. A third follows from
+them and is worth stating here because this is where a reader will look for it:
+**no detector may authorise an intervention.** Every signal in `GOALS.md` §B is a
+process signal, `USE-CASES.md` §2.1 disqualifies those as quality measures, and a
+run visibly going wrong is the most compelling possible moment to intervene and
+the worst possible moment to decide the policy.
 
 ---
 
@@ -26,7 +40,7 @@ Headless `claude -p` is **single-turn and exits**. It is not a daemon. Anything 
 ```bash
 while :; do
   claude -p "$MSG" --output-format stream-json --permission-mode acceptEdits
-  S=".priest/crusher/$BRANCH/STATE.json"
+  S=".priest/priest-crusher/$BRANCH/STATE.json"
   phase=$(jq -r .phase "$S")
   ena=$(jq -r .expected_next_action "$S")
 
@@ -76,7 +90,13 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 |---|---|---|
 | `answer` | Resume with the decision; log it; append to `assumptions[]`. | none now; visible at the merge gate |
 | `escalate` | A human is blocked-on **now**. Notify, keep warm, expect minutes-to-hours. | pages someone |
-| `park` | Stop this run. It waits in the `crusher-resume` list. | none |
+| `park` | Stop this run. It waits in the `priest-crusher-resume` list. | none |
+
+There is a fourth outcome, and it is deliberately not in `decide()`'s signature:
+`intervene`. It is not reachable from a stop, because it is what happens when
+there is **no** stop — `bin/priest-intervene` is invoked against a working run,
+not returned by the function that reads one. Folding it into this table would
+suggest the classifier can produce it, and it cannot.
 
 Keeping `escalate` and `park` distinct is what stops the notification channel from becoming a muted pager. Abstention is a non-event; a blocked run is not.
 
@@ -266,7 +286,7 @@ It also makes "no human in almost all cases" measurable rather than aspirational
 
 1. **Fixes to the task's code** → **always by resuming the run with a directive.** Never by `priest` editing files. Direct edits break `reviewed_diff_sha`, the single-commit rule, and Gate B's delta boundary.
 2. **Fixes to the run** (wrong effort tier, wrong scope) → abandon and re-invoke with different parameters; record why.
-3. **Fixes to `crusher-plugin` itself** → out of band, never in the dispatcher's hot loop, and gated by the plugin's `eval/verifier-eval.js` regression suite before landing.
+3. **Fixes to `priest-crusher-plugin` itself** → out of band, never in the dispatcher's hot loop, and gated by the plugin's `eval/verifier-eval.js` regression suite before landing.
 
 Target 3 is a separate outer loop (read `outcomes.jsonl` across runs, propose prompt/hook changes, prove them against the eval, open a PR). **It is explicitly out of scope until the inner loop is calibrated.** A self-modifying dispatcher that has not yet demonstrated it can answer a plan gate correctly is not a system, it is a drift generator.
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# priest-decompose — the deterministic half of the `ripper` stage.
+# priest-decompose — the deterministic half of the `priest-ripper` stage.
 #
 # READ-ONLY. Reports; changes nothing, writes nothing, touches no run. A command
 # a human types, registered nowhere.
 #
-# WHAT LIVES HERE rather than in skills/ripper/SKILL.md: everything that must not
+# WHAT LIVES HERE rather than in skills/priest-ripper/SKILL.md: everything that must not
 # be left to the model that produced the split. A decomposition is the one
 # artifact in the pipeline whose errors are SILENT — each child run verifies
 # itself against its own acceptance criteria and passes, while the whole is
@@ -40,7 +40,7 @@
 #                 deadlocks the pipeline with no run ever eligible to start.
 #   acceptance    every task has at least one criterion, and none of them is one
 #                 of the unverifiable phrasings that read as criteria and are not.
-#   assessment    ripper's SIZE READING of the ask, and whether tasks[] agrees with
+#   assessment    priest-ripper's SIZE READING of the ask, and whether tasks[] agrees with
 #                 it. `already-standard-size` with four tasks, or `split-needed`
 #                 with one, is a decomposition contradicting its own verdict —
 #                 and the verdict is what the gate leads with, so a wrong one is
@@ -48,7 +48,7 @@
 #   design        VISION V6, the architect half: does the SHAPE of this split
 #                 contradict the design it is being built into? `conforms` /
 #                 `contradicts` / `not-assessable`, over the invariant files the
-#                 locator returned. REPORTS, NEVER ROUTES — ripper has n=0, so a
+#                 locator returned. REPORTS, NEVER ROUTES — priest-ripper has n=0, so a
 #                 `contradicts` does not refuse the decomposition and does not
 #                 move the exit code; it reaches the human at a gate that is
 #                 already unconditional. What IS refused is a verdict nobody
@@ -57,7 +57,7 @@
 #                 beside it — `not-assessable` naming files, or `conforms` over
 #                 none. Required, because an absent node and a `not-assessable`
 #                 one must not be the same artifact (R3). Procedure and locator:
-#                 skills/ripper/references/architect.md.
+#                 skills/priest-ripper/references/architect.md.
 #   fog           an open decision the split could not yet phrase sharply. A THIRD
 #                 place a piece can go, beside tasks[] and rejected[] — and NOT a
 #                 coverage hole, which is what coverage.unaddressed[] is for. An
@@ -68,7 +68,7 @@
 #
 # THE GATE IS NOT OPTIONAL AND NOT IMPLEMENTED HERE. This command NEVER approves
 # a decomposition; `--check` reports and exits, and there is deliberately no
-# `--approve`. docs/PIPELINE.md: ripper's output is always a human gate, with no
+# `--approve`. docs/PIPELINE.md: priest-ripper's output is always a human gate, with no
 # exception rule, because a bad split is unrecoverable downstream and there is no
 # labelled sample that would justify an exception. n=0 is not evidence of safety.
 #
@@ -311,10 +311,10 @@ if jq -e 'has("assessment")' "$DEC" >/dev/null 2>&1; then
     elif [ "$verdict" = "already-standard-size" ]; then
       ok "assessment: already standard-size at merged max(D,R)=$mdr, and tasks[] agrees (1 task, the ask restated with criteria)"
       note "this is a PASS-THROUGH, not a split. The gate is unchanged: a wrong size reading is exactly as unrecoverable downstream as a wrong split, because nothing after this is still holding the original ask"
-      note "the number is ripper's reading, not a measurement — whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict itself is"
+      note "the number is priest-ripper's reading, not a measurement — whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict itself is"
     elif [ "$verdict" = "split-needed" ]; then
       ok "assessment: split needed at merged max(D,R)=$mdr, a split failure as one task, and tasks[] agrees ($ntasks tasks)"
-      note "the number is ripper's reading, not a measurement — whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict itself is"
+      note "the number is priest-ripper's reading, not a measurement — whether the merged ask really is that size is the human's judgement at the gate, exactly as the verdict itself is"
     fi
 
     # `rejected` is required HERE rather than in the presence loop above, because
@@ -332,7 +332,7 @@ fi
 #
 # THE ONE RULE THIS BLOCK OBEYS: shape errors REFUSE, verdicts NEVER DO.
 #
-# `ripper` has n=0 labelled decompositions, so its design reading has earned no
+# `priest-ripper` has n=0 labelled decompositions, so its design reading has earned no
 # deciding power — V6 settled that before anyone had to decide it under pressure.
 # A `contradicts` therefore goes in front of the human at a gate that is already
 # unconditional, and changes no exit code. What IS refused is a verdict nobody at
@@ -393,12 +393,12 @@ else
   case "$dverdict" in
     conforms)
       ok "design: the split conforms to the $dfiles invariant file(s) read — $(jq -r '.design.invariant_files | join(", ")' "$DEC" 2>/dev/null)"
-      note "ripper's reading, not a measurement, and it routes nothing (V6): the split is still the human's call at the gate below"
+      note "priest-ripper's reading, not a measurement, and it routes nothing (V6): the split is still the human's call at the gate below"
       ;;
     contradicts)
       # Deliberately `note`, never `bad`. The finding is the most useful thing in
       # this report and it still must not move the exit code.
-      note "design: the split CONTRADICTS $dfind stated invariant(s) — this does NOT refuse the decomposition (V6: ripper reports, never routes). It is for the human at the gate:"
+      note "design: the split CONTRADICTS $dfind stated invariant(s) — this does NOT refuse the decomposition (V6: priest-ripper reports, never routes). It is for the human at the gate:"
       jq -r '.design.findings[]
              | "         " + .file + " — \"" + .quote + "\""
              + "\n           violated by: " + .violated_by
@@ -611,7 +611,7 @@ else
   # counts them to refuse, and if the two ever disagree the gate would enforce a
   # shape different from the one on screen. They are not shared — one builds the wave
   # LIST for printing, this one only the COUNT — so the property is held by a test
-  # instead of by construction: `tests/ripper.test.sh` asserts the two agree on the
+  # instead of by construction: `tests/priest-ripper.test.sh` asserts the two agree on the
   # same fixture, in both the serial and the hub shape. Change either recursion and
   # that test is what tells you the other did not follow.
   #

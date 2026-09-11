@@ -29,7 +29,7 @@ CENSUS_BIN="$REPO_ROOT/bin/priest-census"
 # --- corpus isolation -----------------------------------------------------
 # This pointed at $REPO_ROOT, whose `decisions.jsonl` is GITIGNORED. It exists in
 # a clone that has driven real runs and in no fresh checkout or worktree — which
-# is where crusher runs every task — so four of these seven assertions passed only
+# is where priest-crusher runs every task — so four of these seven assertions passed only
 # on the author's machine and failed everywhere else. Same defect, same shape, as
 # the `--log` pin in tests/error-capture.test.sh.
 #

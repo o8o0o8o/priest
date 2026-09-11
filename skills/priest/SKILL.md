@@ -1,6 +1,6 @@
 ---
 name: priest
-description: Drive a plugin workflow end to end — invoke it, stand at its human gates and answer the ones policy allows, escalate the ones it must, then report an analysis. Use when the user types "/priest <task>" to start a new run, or a bare "/priest" with no task, when they want to pick up an earlier run rather than start one, or asks to run a task through crusher with priest supervising, or to dispatch/supervise a workflow run.
+description: Drive a plugin workflow end to end — invoke it, stand at its human gates and answer the ones policy allows, escalate the ones it must, then report an analysis. Use when the user types "/priest <task>" to start a new run, or a bare "/priest" with no task, when they want to pick up an earlier run rather than start one, or asks to run a task through priest-crusher with priest supervising, or to dispatch/supervise a workflow run.
 ---
 
 # priest — drive a plugin workflow end to end
@@ -24,7 +24,7 @@ invariants is `not-assessable` and that changes no routing.
 [`docs/VISION.md`](../../docs/VISION.md) states where `priest` is going: it **owns
 the task** rather than only standing at gates (V1), it carries forward what earlier
 runs recorded (V4), and it dispatches more than one scenario (V3) — all three
-`decided, unbuilt`. `ripper`'s architect role (V6) is now **`built`**, and it
+`decided, unbuilt`. `priest-ripper`'s architect role (V6) is now **`built`**, and it
 changes nothing here: it reports on a decomposition and routes nothing, so no phase
 below reads it.
 
@@ -94,7 +94,7 @@ each stage artifact inline instead of in one line.
 **`normal` is wired at each site; `verbose` is not, and deliberately.** Each
 emission instruction below carries its own `At \`normal\`, …` clause, because what
 one more level of detail *means* is different at every site — and twice it means
-**nothing extra**, since the ripper gate and the 2d payload already print what
+**nothing extra**, since the priest-ripper gate and the 2d payload already print what
 expanding would have duplicated. A central table could not have said that.
 `verbose` needs no per-site clause because it is the uniform case: the contract
 is off and you narrate freely, everywhere, which is why it is the debugging value
@@ -102,7 +102,7 @@ rather than a third amount of detail.
 
 **A stage's silence is expected, and `summoning` is what makes it so.** A stage
 in a subagent emits nothing into this transcript — measured at **4m20s** for one
-`lurker` run — and the vocabulary deliberately has no heartbeat event for it. A
+`priest-lurker` run — and the vocabulary deliberately has no heartbeat event for it. A
 row per poll is the same defect the progress row is bounded away from: it scrolls
 the gate off the screen. So the `summoning` line says outright that it is the
 last line until the outcome, which converts unexplained silence into expected
@@ -138,9 +138,9 @@ never replaces it.** Four components, one glyph each, declared here and nowhere
 else:
 
 - `◇` **priest** — its own events: `◇ priest · dispatch during-run-…`
-- `○` **lurker** — `○ priest · summoning lurker`
-- `△` **ripper** — `△ priest · ripper ok`
-- `▶` **crusher** — `▶ priest · handing over`
+- `○` **priest-lurker** — `○ priest · summoning priest-lurker`
+- `△` **priest-ripper** — `△ priest · priest-ripper ok`
+- `▶` **priest-crusher** — `▶ priest · handing over`
 
 **A list rather than a table, and the reason is mechanical.** `tests/transcript.test.sh`
 counts every table row inside this section and holds the total against its own
@@ -159,7 +159,7 @@ one.** All four are single-width single codepoints in Unicode's Geometric Shapes
 block, so they render in any monospace font, need no variation selector, and
 occupy one column — which matters because these lines are read beside a run's own
 output. Emoji are double-width and terminal-dependent. The precedent is already
-in this codebase: the workflow's own banner is `▶ crusher:`, which is why crusher
+in this codebase: the workflow's own banner is `▶ priest-crusher:`, which is why priest-crusher
 keeps `▶`.
 
 **No emitted line may BEGIN with a glyph and lack the prefix.** That is the
@@ -179,7 +179,7 @@ picture of one. `tests/icons.test.sh` asserts that negative rather than trusting
 this paragraph.
 
 And **the floor**, which no verbosity level may suppress: the Phase 0b one
-prompt, the ripper split gate, every escalation, every clarifying question the
+prompt, the priest-ripper split gate, every escalation, every clarifying question the
 workflow asks the user, and the Phase 3 report. A setting that could hide one of
 those would not be a display preference, it would be a consent form for a
 decision nobody saw — and two of them are the hard stops that survive even the
@@ -245,7 +245,7 @@ Measured on one dispatch: four compliant event lines, against sixteen command
 blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
 
 - **No waiting line, and no waiting *command* either.** Not *"Waiting on
-  lurker."*, not *"Holding until ripper returns."*, not *"I'll wait for the
+  priest-lurker."*, not *"Holding until priest-ripper returns."*, not *"I'll wait for the
   plumbing pass before writing anything."*, not a re-print of `summoning`. The
   `summoning` line already promised it was the last line until the outcome, so a
   waiting line breaks a promise made two lines earlier — and it is the heartbeat
@@ -276,7 +276,7 @@ blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
 **And a `note` may not restate what the `summoning` line already said.** `note`
 carries a command's own error bytes for a failure the protocol continues past —
 which is a *new* fact. A dispatch spent one on `priest-route-sources: manifest not
-found`, two lines under a `summoning lurker` that had already said *no sources
+found`, two lines under a `summoning priest-lurker` that had already said *no sources
 manifest and no profiles configured*: the same fact, in the vocabulary's own
 words, immediately after the line that stated it. If the `summoning` line named
 the condition, the command confirming it is not news. Forward the bytes only where
@@ -363,7 +363,7 @@ priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile> --resolve
 It prints **one line**, and that line is the whole phase:
 
 ```
-preflight: priest current · contract in sync · verbosity=quiet · stages=lurker:on,ripper:on,gleaner:on · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
+preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
 ```
 
 Read the clauses by **name**, never by position. Four of them are what you carry
@@ -372,9 +372,9 @@ for the rest of the run:
 | Clause | What it settles |
 |---|---|
 | `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a `priest-config get` of its own |
-| `stages=` | which of `lurker`, `ripper`, `gleaner` are `on`, `off` or `ask` — Phase 0c's input |
+| `stages=` | which of `priest-lurker`, `priest-ripper`, `priest-gleaner` are `on`, `off` or `ask` — Phase 0c's input |
 | `ask=` | which of Phase 0b's rows are still open, or `none`. **`none` means there is no prompt** |
-| `profiles=` | how many `lurker` source profiles exist — the input to Phase 0b's profile row |
+| `profiles=` | how many `priest-lurker` source profiles exist — the input to Phase 0b's profile row |
 | `root=` | the priest install root, which every relative path in this document is relative to |
 | `unreadable=` | **present only when a read failed**, naming the keys. Not a prompt row — see below |
 
@@ -500,11 +500,13 @@ front of the gates of this one. **A report nobody asked for and nobody can act o
 here is the noise this contract exists to remove**, and it does not stop being that
 because it is short of a question. **R66** is the drop.
 
-**What it cost, and who accepted it.** The old paragraph carried a real argument:
-`priest` ships no hook and no poller, so an escalation raised after the user walked
-away reaches nobody until they next engage, and a dispatch was that moment. That is
-now given up rather than replaced — a blocked run reaches a person through
-`priest-pending` typed by hand, and through no other door. **R62 already gave up the
+**What it cost, and what has since paid part of it back.** The old paragraph
+carried a real argument: an escalation raised after the user walked away reached
+nobody until they next engaged, and a dispatch was that moment. R66 gave that up.
+It is now **partly replaced**: `hooks/priest-notify.sh` runs `priest-pending
+--quiet` at session start, so a blocked run surfaces at the next session as well
+as when typed by hand. That is a better door than none and still not a pager —
+it reaches somebody who came back to this machine, and nobody who went home. **R62 already gave up the
 same guarantee for every surface that is *not* an escalation**; this extends it to
 the class that was still covered, so the two now say one thing instead of drawing a
 line no reader could find. The alternative that would actually page someone is a
@@ -520,8 +522,8 @@ as advice, which is how the dropped block came back the first time.
 
 **`--loaded` is not optional in practice — pass the plugin root Claude Code actually
 loaded.** You know it: it is the adapter skill's own base directory, printed when the
-skill loads (for `crusher`, something like
-`~/.claude/plugins/cache/crusher-plugin/crusher/<version>/skills/crusher`). Any
+skill loads (for `priest-crusher`, something like
+`~/.claude/plugins/cache/priest-crusher-plugin/priest-crusher/<version>/skills/priest-crusher`). Any
 path inside the plugin works; the check walks up to the root itself.
 
 Without it the check reads whichever root it can find — the dev checkout, or the newest
@@ -552,9 +554,11 @@ doc check ever written.
 **The version check only ever notifies.** It prints one line or nothing, exits 0 on
 every path including offline, and never gates the run. Mention its output if there
 is any, then carry on — an update is not a reason to refuse work. `priest` runs this
-here rather than from a background hook because it ships no hooks at all (GOALS L8):
-a tool whose claim is "runs only when you invoke it" must not install a trigger just
-to announce its own updates.
+here rather than from a background hook, and that survives priest shipping one:
+the single trigger priest registers surfaces BLOCKED RUNS and looks for no
+releases. The reason is the bound rather than the count — a trigger may notify
+(RULES.md R70), and a version check that applied an update would be acting. So
+the update is found where a human is already standing.
 
 **What happens to a found update is the `auto_update` setting, and it defaults to
 applying it without asking.** `priest-update --auto` reads that key and acts:
@@ -638,7 +642,7 @@ whitespace-only carried no task, so it takes the bare branch. What the host does
 with a no-argument invocation — omit the arguments block, or pass it empty — is
 **not** the test and must not become one; nothing in this repo can hold a claim
 about that rendering. The workflow's own skill draws the same distinction for
-`/crusher` and specifies no mechanism either. Priest's skill accepts no flags, so
+`/priest-crusher` and specifies no mechanism either. Priest's skill accepts no flags, so
 there is no third shape to resolve.
 
 **A task-carrying invocation does not read the dispatch store.** No block is
@@ -729,7 +733,7 @@ stage finishes:
 # one child of a split — the id is the task id the split gate approved
 priest-dispatch --record <id> --repo <clone> --phase 2 --child t1 --run <branch> --worktree <path>
 
-# a dispatch with no split (ripper passed through) — no --child
+# a dispatch with no split (priest-ripper passed through) — no --child
 priest-dispatch --record <id> --repo <clone> --phase 2 --run <branch> --worktree <path>
 ```
 
@@ -769,7 +773,7 @@ nothing, creates nothing and prints nothing, so a run that never turned it on
 leaves no trace beyond the record itself. Nothing in the store is ever sent —
 `priest-send` does not read the dispatch store — and nothing in it is committed,
 because the store sits under `.priest/`. It holds the same kind of content a
-lurker bundle does (task text, other people's words), and gets the same handling.
+priest-lurker bundle does (task text, other people's words), and gets the same handling.
 
 **The run's own `TRACE.md` and `CONTEXT.md` are linked, never copied.** Once the
 worktree exists, record their paths so `priest-dispatch --show <id>` can point at
@@ -777,8 +781,8 @@ them and say whether each is still on disk:
 
 ```bash
 priest-dispatch --record <id> --repo <clone> \
-  --debug-link trace=<worktree>/.priest/crusher/<branch>/TRACE.md \
-  --debug-link context=<worktree>/.priest/crusher/<branch>/CONTEXT.md
+  --debug-link trace=<worktree>/.priest/priest-crusher/<branch>/TRACE.md \
+  --debug-link context=<worktree>/.priest/priest-crusher/<branch>/CONTEXT.md
 ```
 
 One copy of each fact: a pruned worktree shows as `MISSING ON DISK` rather than
@@ -800,7 +804,7 @@ note; the slugs are `preflight`, `prompt-0b`, `handover`, `classify`,
 **Everything answerable before implementation is asked here, once, or not at all.**
 
 The asks used to be scattered: a blocked run in Phase 0, a drifted contract a few
-paragraphs later, stage opt-in in Phase 0c, a profile inside `lurker`, a push
+paragraphs later, stage opt-in in Phase 0c, a profile inside `priest-lurker`, a push
 policy the first time a `policy` surface fired mid-run, and two more after the run
 had finished. Six interruptions for one task, none of which needed anything the
 run produced. An interruption you always answer the same way trains you to stop
@@ -851,7 +855,7 @@ column is how a user makes it stop being asked.
 | Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
 | Apply the priest update? | `priest-update --auto` exited 3 (`auto_update` = `ask`) | `priest-config set auto_update background\|never` |
 | **Which stages for this run?** — ONE question, with priest's reading as the default (**R65**, below) | any stage = `ask`, **or** the ask reads as needing fewer than the settings would run | `priest-config set lurker\|ripper\|gleaner on\|off` |
-| Which profile? | `lurker` is running and more than one profile exists | — |
+| Which profile? | `priest-lurker` is running and more than one profile exists | — |
 | Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
@@ -875,14 +879,14 @@ its options.
 
 **Not every task wants the whole pipeline, and the pipeline should not pretend
 otherwise.** Three stages default to `on`, so a single code review used to draw a
-`ripper` gate whose only honest answer was a pass-through — a gate manufactured so
+`priest-ripper` gate whose only honest answer was a pass-through — a gate manufactured so
 priest had somewhere to stand, which is the failure the stage contract exists to
 prevent.
 
 **So read the ask, and propose.** Say which stages this run needs and why, in one
 sentence, as the question's **default**:
 
-> Stages for this run — `lurker off · ripper off · gleaner on`. This reads as a
+> Stages for this run — `priest-lurker off · priest-ripper off · priest-gleaner on`. This reads as a
 > single code review: there is no external context to gather and nothing to split.
 > Accept, or name the stages.
 
@@ -895,7 +899,7 @@ wrong silently means finding out at the gate that did not happen. So:
   of the task. Same discipline as a `contradicts` verdict quoting its invariant:
   the claim is checkable because its author is named.
 - **The human's answer is what runs**, and it is recorded —
-  `priest-dispatch --record <id> --stages lurker=off,ripper=off,gleaner=on
+  `priest-dispatch --record <id> --stages priest-lurker=off,priest-ripper=off,priest-gleaner=on
   --stages-basis human --stages-reason "<your one sentence>"`. `basis` is
   mandatory and distinguishes *asked and answered* from *nobody was asked*,
   because a plan that cannot be told apart from an unconfirmed guess is one nobody
@@ -980,7 +984,7 @@ is not a place to pre-authorise a decision whose subject does not exist yet:
 - **A clarify Asked bucket, or an unresolved INCONCLUSIVE AC.** They are generated
   by the run from the task; there is nothing to ask before the run has asked
   (non-negotiable #2).
-- **`ripper`'s split.** Whether to *run* ripper belongs here. Whether to accept the
+- **`priest-ripper`'s split.** Whether to *run* priest-ripper belongs here. Whether to accept the
   split it produced does not — that gate has no exception rule and no timeout path,
   and the split does not exist yet.
 - **A destructive-op confirmation**, and any `escalate` or plan-gate escalation.
@@ -1001,7 +1005,7 @@ did not move.
 
 ## Phase 0c — The stages, and the default pipeline
 
-`lurker`, `ripper` and `gleaner` are **stages**, not adapters: bounded producers
+`priest-lurker`, `priest-ripper` and `priest-gleaner` are **stages**, not adapters: bounded producers
 that run to completion and hand on an artifact.
 [`docs/PIPELINE.md`](../../docs/PIPELINE.md) carries the contract and the reason it
 is a different one.
@@ -1009,7 +1013,7 @@ is a different one.
 **All three default to `on`, and that is the shape of a dispatched run:**
 
 ```
-lurker  ──►  ripper  ──►  crusher (×N)  ──►  gleaner
+priest-lurker  ──►  priest-ripper  ──►  priest-crusher (×N)  ──►  priest-gleaner
 context      split          the gated          issue
 bundle       + HUMAN GATE   workflow           report
 ```
@@ -1049,28 +1053,28 @@ before the field existed.
   manufactured split is the failure mode of a decompositor that always splits.
 - **A handed-over bundle costs priest the plan gate.** Phase 1 hands the bundle to
   the workflow, which makes the run *seeded*, which under **R52** means priest
-  escalates its plan gate instead of judging it (§2e). Running lurker by default
+  escalates its plan gate instead of judging it (§2e). Running priest-lurker by default
   therefore makes escalation the common case at that gate, not the exception. That
   is the price of the seam, and it is the right way round: priest gives up
   authority in exchange for the run having read the context.
 
 ### Every stage runs in a subagent — the workflow does not
 
-Spawn `lurker`, `ripper` and `gleaner` as **subagents**, each invoking its own
+Spawn `priest-lurker`, `priest-ripper` and `priest-gleaner` as **subagents**, each invoking its own
 skill. Do not invoke a stage skill inline in this context.
 
 **A stage is a skill, not an agent type — and the distinction costs a visible
-error block when it is missed.** There is no agent type called `lurker`; spawn a
-**general-purpose** subagent whose prompt invokes `skill:lurker`. A run that
-passed `lurker` as the agent type got
+error block when it is missed.** There is no agent type called `priest-lurker`; spawn a
+**general-purpose** subagent whose prompt invokes `skill:priest-lurker`. A run that
+passed `priest-lurker` as the agent type got
 
 ```
-Error: Agent type 'lurker' not found. Available agents: …
+Error: Agent type 'priest-lurker' not found. Available agents: …
 ```
 
 into the main thread, then retried correctly — two blocks where the contract
 budgets none, and both of them noise about priest's own plumbing rather than
-about the task. The same holds for `ripper` and `gleaner`.
+about the task. The same holds for `priest-ripper` and `priest-gleaner`.
 
 **It spawns detached, and that is the floor rather than a defect to work
 around.** The `Agent` tool always returns asynchronously — there is no foreground
@@ -1126,15 +1130,15 @@ say in what a stage does, only in how much of its result is printed.
 
 **What it costs, named rather than waived.** A stage in a subagent cannot ask the
 user anything. That is fine for these three and only because none of them is
-gated: `lurker` is read-only, `gleaner` is read-only and grants no authority, and
-`ripper` **produces** a human gate rather than standing at one — the gate is
+gated: `priest-lurker` is read-only, `priest-gleaner` is read-only and grants no authority, and
+`priest-ripper` **produces** a human gate rather than standing at one — the gate is
 yours, at step 4 below, after the artifact is on disk and validated. A stage that
 needed to ask a question mid-flight would be the wrong shape for a subagent, and
 the right response to that would be to question the stage, not to widen this rule.
 
-**The workflow is the exception, and it is not an oversight.** `crusher` is
+**The workflow is the exception, and it is not an oversight.** `priest-crusher` is
 invoked inline, synchronously, exactly as Phase 1 says. A subagent has no human in
-front of it, and `crusher` stops at its gates by *asking a question* — so a run
+front of it, and `priest-crusher` stops at its gates by *asking a question* — so a run
 driven from inside a subagent puts that question to a model that was told to
 finish a task. The failure mode is not that it stalls; it is that it answers.
 That converts a visible gate into an invisible auto-answer, which is
@@ -1142,14 +1146,14 @@ non-negotiables #1 and #2 in the one place nobody could see it happen. Trading a
 noisy transcript for that is trading the thing the transcript is *for*.
 
 It is also blocked from the plugin side: a yield-and-return mode added to
-`crusher` so a dispatcher could drive it quietly is a field the direct-invocation
+`priest-crusher` so a dispatcher could drive it quietly is a field the direct-invocation
 path never reads, which `CLAUDE.md` names as the design smell under **AP3**. The
 run stays loud, and the `workflow rule` event marks where its output begins so a
 reader can tell whose voice they are in.
 
-### lurker — if context is wanted
+### priest-lurker — if context is wanted
 
-**Emit `summoning lurker` before the spawn, and the recorded outcome after
+**Emit `summoning priest-lurker` before the spawn, and the recorded outcome after
 step 4.** Those two lines are this stage's entire appearance in the main thread
 — see *The transcript contract*.
 
@@ -1172,21 +1176,21 @@ why (`pattern_matched`), and which profile they belong to (`primary_profile`).
 Routing happens in order — first pattern to match wins.
 
 `--quiet` prints those three facts on **one** line, and that line is what the
-`summoning lurker` event forwards — §2i again: a routing you retype is a
+`summoning priest-lurker` event forwards — §2i again: a routing you retype is a
 different claim from the routing the command computed. Without it the reading is
 four lines, and none of the extra three is addressed to anyone.
 
-**Step 2: Invoke lurker with the routed sources.**
+**Step 2: Invoke priest-lurker with the routed sources.**
 
 1. `bin/priest-context --profiles --quiet` — ensure the profile is available.
    One line; the eight-line block that explains how to *create* a profile is for
    a human who ran it to find out, not for this step.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that
-   invokes `skill:lurker --sources <routed-sources> --profile <primary-profile>`,
+   invokes `skill:priest-lurker --sources <routed-sources> --profile <primary-profile>`,
    telling it where to write:
    `bin/priest-dispatch --path <id> --repo <clone> --artifact bundle` is the path, and it is the
    only one an attach can find. The bundle used to go to either of two places
-   `skills/lurker/SKILL.md` offered, which is why nothing could locate it.
+   `skills/priest-lurker/SKILL.md` offered, which is why nothing could locate it.
 
    Have it report the bundle path and nothing else. Its prose is not an input —
    step 3 validates the file, and a bundle the agent describes as complete but
@@ -1194,8 +1198,8 @@ four lines, and none of the extra three is addressed to anyone.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
 4. Record the outcome, including a bad one:
-   `bin/priest-dispatch --record <id> --repo <clone> --stage lurker=ok:<bundle>` — or
-   `lurker=invalid:<bundle>`, `lurker=skipped`, `lurker=failed`. An `invalid`
+   `bin/priest-dispatch --record <id> --repo <clone> --stage priest-lurker=ok:<bundle>` — or
+   `priest-lurker=invalid:<bundle>`, `priest-lurker=skipped`, `priest-lurker=failed`. An `invalid`
    bundle recorded as such is a state an attach can see; a missing entry is
    indistinguishable from a stage that never ran.
 5. Record the **transition**, which is a different record from the stage outcome:
@@ -1210,7 +1214,7 @@ four lines, and none of the extra three is addressed to anyone.
 
 **Step 3: Use the context.**
 
-The bundle goes to `ripper` as its input, and its **path** is named in the Phase 1
+The bundle goes to `priest-ripper` as its input, and its **path** is named in the Phase 1
 handover so the workflow's own reconnaissance can read it instead of re-reading
 the same ticket. It does **not** go into `priest-send`, is never committed, and
 its `inferred` findings are not passed on as fact — the workflow is told to carry
@@ -1224,13 +1228,13 @@ which would trade the run's context for priest's own convenience.
 **R45 is untouched, because its subject is different.** What earlier *runs*
 recorded reaches a run through the plugin's own Phase 1 or through the user —
 never through this handover, and `tests/prior-art.test.sh` sweeps this file to
-hold that. A lurker bundle is a different artifact with its own provenance
+hold that. A priest-lurker bundle is a different artifact with its own provenance
 discipline; conflating the two would spend R45's guard on something it was not
 built for.
 
-### ripper — sizing the task, and splitting it if it needs it
+### priest-ripper — sizing the task, and splitting it if it needs it
 
-**Emit `summoning ripper` before the spawn, and the recorded outcome after step
+**Emit `summoning priest-ripper` before the spawn, and the recorded outcome after step
 6.** The split itself is not an event: it goes to the human as the gate at step
 4, which is floor output and shown at every verbosity level.
 
@@ -1243,7 +1247,7 @@ Ripper runs on **every** dispatched task now, not only on ones already judged to
 big, so its first job is to decide whether this one needs splitting at all.
 
 1. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
-   `skill:ripper` with the task verbatim, and the bundle if there is one,
+   `skill:priest-ripper` with the task verbatim, and the bundle if there is one,
    writing to `bin/priest-dispatch --path <id> --repo <clone> --artifact decomposition`. The
    split it produces is an artifact, not an answer — the gate at step 4 is yours
    and comes after the file is on disk, so nothing about the subagent boundary
@@ -1297,17 +1301,17 @@ big, so its first job is to decide whether this one needs splitting at all.
    they would drop if the first two go badly. Offer the derived order as the
    default and let them reorder within what the dependencies allow.
 6. Record both, together:
-   `bin/priest-dispatch --record <id> --repo <clone> --stage ripper=ok:<decomposition> --order t1,t3,t2`.
+   `bin/priest-dispatch --record <id> --repo <clone> --stage priest-ripper=ok:<decomposition> --order t1,t3,t2`.
    The order must be a permutation of `tasks[]` — an unknown id, an omitted task
    or a repeat is refused — and it must also **respect `depends_on`**: an order
    placing a child before one it depends on is refused too, naming the edge, so
    the floor below cannot be dug under by the order recorded here rather than only
-   by the scheduling that reads it. Recording `ripper=ok:<path>` additionally
+   by the scheduling that reads it. Recording `priest-ripper=ok:<path>` additionally
    refuses a path naming no file, since `ok` claims a validator accepted one.
    The order is stored rather than recomputed because it is an
    **answer**: a resume that re-derived it would replace the user's choice with
    the default they chose instead of. `priest-dispatch --show <id>` reads it back.
-7. Record the transition, as after `lurker`:
+7. Record the transition, as after `priest-lurker`:
    `bin/priest-handoff --record --from ripper --to crusher --artifact <decomposition> --run <branch>`.
    It derives the task count, the tier split, the coverage claim and the bundle
    this was decomposed from, so the corpus can answer *what crossed this seam*
@@ -1343,9 +1347,9 @@ Both answers came from the human directly — nothing was decided in their place
 there is no counterfactual to score, and a row here would inflate the denominator
 of every agreement rate priest publishes (**R49**).
 
-### gleaner — if the issues a finished run recorded are wanted
+### priest-gleaner — if the issues a finished run recorded are wanted
 
-**Emit `summoning gleaner` before the spawn, and the recorded outcome after step
+**Emit `summoning priest-gleaner` before the spawn, and the recorded outcome after step
 3.** The report itself is floor output, not an event.
 
 At `normal`, the outcome line expands into the report's per-category counts, read
@@ -1360,7 +1364,7 @@ nothing about what any of them said.
 1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --repo <clone> --artifact report)"`
    — one row per finding, validated against `lib/schema/report.schema.json` on the
    way out. **Pass `--bundle "$(priest-dispatch --path <id> --repo <clone> --artifact bundle)"` when
-   `lurker` ran.** The 2i context gaps are the one part of this report whose
+   `priest-lurker` ran.** The 2i context gaps are the one part of this report whose
    evidence lives outside the run, and without the bundle the report can only say
    that it could not see it. It cross-checks by count and never by matching gap
    text against finding text — two prose lists fuzzily matched would be a
@@ -1368,8 +1372,8 @@ nothing about what any of them said.
    existed, so a report survived only as long as whoever ran it remembered where
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
-   `skill:gleaner` to wrap and send it, if the user wants it sent.
-3. `bin/priest-dispatch --record <id> --repo <clone> --stage gleaner=ok:<report>`.
+   `skill:priest-gleaner` to wrap and send it, if the user wants it sent.
+3. `bin/priest-dispatch --record <id> --repo <clone> --stage priest-gleaner=ok:<report>`.
 4. Close the transition record for the run itself:
    `bin/priest-handoff --record --from crusher --to done --artifact <STATE.json> --run <branch>`.
    This is the third and last transition, and the only one whose artifact belongs
@@ -1379,7 +1383,7 @@ nothing about what any of them said.
    leaves no terminal row, which is the honest record of a run that did not
    terminate.
 
-**Step 1 runs on every dispatched run; the `gleaner` key governs steps 2 and 3
+**Step 1 runs on every dispatched run; the `priest-gleaner` key governs steps 2 and 3
 only (R67).** So read the key in Phase 0b like the other two — `on` (the default)
 runs the stage at Phase 3 without asking, `ask` puts it in the one prompt, `off`
 skips it — and read `off` as *do not wrap and send*, never as *do not record*.
@@ -1390,8 +1394,8 @@ The asymmetry is not a carve-out for a favourite stage. It is what the two halve
 cost: step 1 writes a gitignored file that no `decisions.jsonl` row and no route
 depends on, so turning it off buys a person nothing and costs every later reader
 the only durable record of what the run found. Steps 2 and 3 spawn an agent and
-offer an outbound send, which is a thing a person can reasonably decline. `lurker`
-and `ripper` have no such split — both halves of each are the work — which is why
+offer an outbound send, which is a thing a person can reasonably decline. `priest-lurker`
+and `priest-ripper` have no such split — both halves of each are the work — which is why
 `off` still means *skip entirely* for them.
 
 It writes no `decisions.jsonl` row and nothing may route on it, so it grants no
@@ -1404,7 +1408,7 @@ so while this section did not exist, `priest-config set gleaner on` succeeded,
 changed nothing, and reported success. A key nobody reads is worse than a missing
 one.
 
-Neither `lurker` nor `ripper` writes a `decisions.jsonl` row, and neither does
+Neither `priest-lurker` nor `priest-ripper` writes a `decisions.jsonl` row, and neither does
 this — the defaults flipping to `on` changed nothing about that. A stage decides
 nothing in a human's place, and rows that were never decisions would inflate the denominator
 of every agreement rate priest publishes — including `ROADMAP` Step 1's exit
@@ -1412,8 +1416,8 @@ criterion, which would then be met by arithmetic rather than by judgment.
 
 ## Phase 1 — Hand the task over
 
-Invoke the workflow with the task, verbatim. For `crusher`: invoke the
-`crusher` skill with the user's task description, **synchronously** (do not use
+Invoke the workflow with the task, verbatim. For `priest-crusher`: invoke the
+`priest-crusher` skill with the user's task description, **synchronously** (do not use
 `run_in_background` or any async flag — the skill must return its output so you
 can proceed to Phase 2 immediately after).
 
@@ -1445,12 +1449,12 @@ pass hints about what you think the plan should be. The workflow's own Phase 1 i
 the contract — corrupting its input to make your later judging easier defeats the
 point of a second opinion.
 
-**Hand over the context bundle when `lurker` produced one.** Name its path in the
+**Hand over the context bundle when `priest-lurker` produced one.** Name its path in the
 handover so the workflow's own Phase 1 can read it, and say plainly that it is a
 bundle: the workflow's reconnaissance defers to it for the *task-side* reading —
 the ticket, the thread, the page, the history — and still does the *code-side*
-reading itself. That is the seam `skills/lurker/SKILL.md` sets out, and the reason
-`lurker` runs by default at all: without the handover, both components read the
+reading itself. That is the seam `skills/priest-lurker/SKILL.md` sets out, and the reason
+`priest-lurker` runs by default at all: without the handover, both components read the
 same ticket, and nothing records which reading the plan was built on.
 
 **This is V4's route, and it costs exactly what R52 says it costs.**
@@ -1474,7 +1478,7 @@ all* — now has a second way to answer no.
    reads the findings store. `tests/prior-art.test.sh` holds that as a sweep over
    this file, so the guard is tripped by *naming* the reader here at all, not only
    by calling it — which is why this paragraph does not name it. R45's subject is
-   the findings corpus; a lurker bundle is a different artifact with a different
+   the findings corpus; a priest-lurker bundle is a different artifact with a different
    provenance discipline, and conflating them would spend R45's guard on something
    it was not built for.
 2. **Your own judgment never rides along.** Do not pre-plan the task, do not
@@ -1492,7 +1496,7 @@ the run it was gathered for.
 the **user**, not to you. They are surfaced in this session; let them be answered
 by the person. This is non-negotiable #2 in its most common form.
 
-**After the crusher skill returns, immediately proceed to Phase 2** — do not stop.
+**After the priest-crusher skill returns, immediately proceed to Phase 2** — do not stop.
 The workflow will stop at documented gates (plan-approval, merge-gate, etc.);
 priest stands at those gates and decides whether to resume, escalate, or park.
 
@@ -1577,7 +1581,7 @@ tier, with no key behind it either.
 Neither absence is a commitment; both are simply unparameterised, which
 [`docs/SETTINGS.md`](../../docs/SETTINGS.md) now separates from the absences that
 *are* commitments (the merge gate, the clarify bucket, an unresolved inconclusive
-AC, a destructive-op confirmation, `ripper`'s split gate). If you are asked to make
+AC, a destructive-op confirmation, `priest-ripper`'s split gate). If you are asked to make
 a cap configurable, that is a real candidate; if you are asked to make a gate
 configurable, it is not.
 
@@ -1660,7 +1664,7 @@ formality — it is the difference between a dispatcher and a pass-through.
 | `plan-approval-exception` | **escalate.** Do not spawn a judge, do not resume. |
 
 **Before the clauses: did you seed this run's input? (R52.)** If Phase 1 handed
-the workflow a `lurker` bundle, **escalate this gate and do not judge it**, whatever
+the workflow a `priest-lurker` bundle, **escalate this gate and do not judge it**, whatever
 `classify.jq` returned. Say why in the escalation — that priest supplied part of
 the input the plan was written from, so its second opinion is not second.
 
@@ -1868,8 +1872,8 @@ git -C <worktree> ls-files -z \
 
 `*` crosses `/` in a git pathspec, so the starred entries reach nested files at any
 depth. That is load-bearing rather than incidental: the first version of this
-locator was rooted at `docs/` and returned **nothing** for `crusher-plugin`,
-whose architecture lives at `skills/crusher/ARCHITECTURE.md` — 37KB of stated
+locator was rooted at `docs/` and returned **nothing** for `priest-crusher-plugin`,
+whose architecture lives at `skills/priest-crusher/ARCHITECTURE.md` — 37KB of stated
 design, scored `not-assessable`. R26 would have reported it honestly and the check
 would still have been useless on the repo it matters most for.
 
@@ -1914,7 +1918,7 @@ Payload material for the judge, never the detector.
 
 ### 2f. Record every decision you made for the human
 
-For each decision, append to the run's own decision ledger — for `crusher`,
+For each decision, append to the run's own decision ledger — for `priest-crusher`,
 `state.assumptions[]` with kind `dispatcher-<surface>` — **by including it in the
 directive you resume the run with.** Never write the state file yourself
 (non-negotiable #3).
@@ -1965,7 +1969,7 @@ Also log it for calibration — **before you resume, never after.**
 ```bash
 bin/priest-decide --repo <clone> --state <state_path> \
   --surface <the surface you are standing at> \
-  --verdict approve --snapshot <worktree>/.priest/crusher/<branch>/PLAN.md \
+  --verdict approve --snapshot <worktree>/.priest/priest-crusher/<branch>/PLAN.md \
   [--cause constitutional|blind|unproven] \
   [--reason "..."]
 ```
@@ -2045,6 +2049,44 @@ Observed 2026-08-06: a run decided at eight surfaces, sampled once in Phase 3,
 contributed zero rows; `priest-analyze` then correctly printed *"no logged decisions
 for this run"*. Step 2f is inside the 2a→2g loop for this reason — it fires once per
 decision, not once per run.
+
+### 2f-bis. The third mode — acting on a run that has NOT stopped
+
+**Everything else in Phase 2 answers a question the workflow asked. This does
+not**, and that is the whole of why it is bounded the way it is. `/priest` may
+reach for it while a run is working; it is not something the loop produces.
+
+```
+priest-intervene --repo <clone> --run <branch> --class <surface> --directive "<text>"
+```
+
+**Four rules, and none of them is discretionary.**
+
+1. **It is a directive the run applies to itself.** You never edit the run. This
+   is L3, which V1 did not move — the mechanism for changing a run is the one it
+   always was, and what changed is only *when* priest may reach for it.
+2. **It spends a licence on a CLASS, never a reading of the run.** The command
+   refuses a class `priest-shadow --licence` does not license. Do not argue with
+   that refusal from a detector: a run at eleven review rounds is a run to look
+   at, and `USE-CASES.md` §2.1 disqualifies every process signal as evidence
+   about quality. A run visibly going wrong is the most persuasive possible
+   moment to intervene and the worst possible moment to decide the policy.
+3. **`--force` is a human's call, not yours.** It needs `--reason` and records
+   `licensed: false`. **Never pass it on your own initiative** — it is the
+   "explicit approval" half of L9, which is permanent, so it is the user's word
+   and not your inference from one.
+4. **The merge gate, a clarify Asked bucket and an unresolved INCONCLUSIVE AC are
+   not reachable**, licence or no licence, `--force` or not. The command refuses
+   them before it reads anything.
+
+**What to do when you think a run needs one.** Say so, name the class and the
+directive you would issue, and run it only if the class is licensed or the user
+says to force it. `--dry-run` prints exactly what would be recorded and issues
+nothing — prefer it when you are showing the user a proposal rather than acting
+on one.
+
+**This is a Phase 2 capability and not a Phase 2 step.** Nothing in the loop
+calls it, no cap counts it, and a run that never needs one is the ordinary case.
 
 ### 2g. Repeat
 
@@ -2280,7 +2322,7 @@ and a count you narrate is a different measurement from a count you read.
 **Record it with the recorder, not by hand:**
 
 ```bash
-bin/priest-retro --repo <clone> --state <worktree>/.priest/crusher/<branch>/STATE.json \
+bin/priest-retro --repo <clone> --state <worktree>/.priest/priest-crusher/<branch>/STATE.json \
   --loop-cause <one of the six> [--work-type <one of the five>] \
   [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...] \
   [--no-context-gaps]
@@ -2311,7 +2353,7 @@ every one of them.
 
 **Where the context goes** (**R45**). Into the plugin's own Phase 1, or into the
 human's hands, and never into your handover. C1 — prior-run followups for the
-blast radius — belongs in `crusher` itself, reading its own `.priest/crusher/`
+blast radius — belongs in `priest-crusher` itself, reading its own `.priest/priest-crusher/`
 directory; what you contribute is the evidence for that proposal, not the code.
 Everything else is printed as a paste-ready block the user may choose to include
 in the next task. Seeding a plan you will later judge at 2e leaves no second
@@ -2438,7 +2480,7 @@ find" is that yes handed over in advance. `priest-config` refuses it.
 |---|---|
 | **AP1** | Out of band. The run is over; never with a run in flight. |
 | **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. |
-| **AP3** | The plugin must still work when `/crusher` is invoked directly, with no `/priest` in the loop. They ship together; requiring a *dispatched* run is the thing forbidden. |
+| **AP3** | The plugin must still work when `/priest-crusher` is invoked directly, with no `/priest` in the loop. They ship together; requiring a *dispatched* run is the thing forbidden. |
 | **AP4** | One suggestion, one change, one approval. Never batch an approved fix with an unapproved one. |
 | **AP5** | Prune, don't only append. A change that only adds text states why nothing can come out. |
 
@@ -2507,7 +2549,7 @@ rather than `always` would also be wrong to assume:
   one decision per project rather than one per run.
 - **Show what it will send** before sending it, on every path including `always`.
   `--dry-run` mutates nothing.
-- **Report the result honestly.** `priest-send` is *not* fail-open, unlike crusher's
+- **Report the result honestly.** `priest-send` is *not* fail-open, unlike priest-crusher's
   sender: a person typed it, so a failure must surface rather than be swallowed. A
   stale dashboard read as a current one is the failure this prevents.
 - **It is still a command, never a hook.** `always` means "send at the end of a run
@@ -2563,7 +2605,7 @@ Nothing else. Do not re-summarise the run.
 priest-sound done         # Hero.aiff; silent if notify_sound is off
 ```
 
-**Once per dispatch, never once per child.** A task `ripper` split three ways ends with
+**Once per dispatch, never once per child.** A task `priest-ripper` split three ways ends with
 one `Hero.aiff`, not three: the children are steps inside one answer to one ask, and a
 sound per child would report progress as completion three times over. This line is the
 last thing the protocol does, which is what makes "the dispatch is finished" the thing it

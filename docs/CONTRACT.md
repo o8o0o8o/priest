@@ -1,9 +1,9 @@
-# Contract — the `crusher-plugin` interface
+# Contract — the `priest-crusher-plugin` interface
 
 Everything `priest` is allowed to read from, and write to, a run. **This is the load-bearing document.** If a field is not listed here, do not depend on it.
 
 **Adapter-scoped, and that is about to matter more.** Every field here is a
-`crusher` field and none of it is `priest` core — the document sits under `docs/`
+`priest-crusher` field and none of it is `priest` core — the document sits under `docs/`
 because it is long and cross-referenced, not because it is plugin-neutral.
 [`VISION.md`](VISION.md) V3 adds more scenarios and V3a makes the adapter
 interface real, so the rule to hold onto is: **a second adapter gets its own
@@ -28,14 +28,14 @@ bin/priest-contract-drift          # exits 3 when the pin is stale
 
 When the pin is stale, re-verify the field claims below against the plugin **before** trusting them. CLAUDE.md's rule stands: when the plugin and this document disagree, the plugin wins and this document is stale.
 
-> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `crusher` lives at `plugins/crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. What it may never require is a **dispatched** run: `/crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
+> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `priest-crusher` lives at `plugins/priest-crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. What it may never require is a **dispatched** run: `/priest-crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `priest-crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
 
 ---
 
 ## 1. Where a run lives
 
 ```
-<worktree>/.priest/crusher/<branch>/
+<worktree>/.priest/priest-crusher/<branch>/
   STATE.json          # machine-readable run state — the interface
   PLAN.md             # the approved contract: task breakdown + Acceptance Criteria table
   CONTEXT.md          # the task's gathered context
@@ -47,15 +47,15 @@ When the pin is stale, re-verify the field claims below against the plugin **bef
   .stall-block-count  # Stop-hook block counter
 ```
 
-`<branch>` keeps its slashes literally: branch `fix/auth-bug` → `.priest/crusher/fix/auth-bug/`. It must match `git branch --show-current` verbatim, because the hooks resolve state from it.
+`<branch>` keeps its slashes literally: branch `fix/auth-bug` → `.priest/priest-crusher/fix/auth-bug/`. It must match `git branch --show-current` verbatim, because the hooks resolve state from it.
 
 **The root moved, and the legacy one is still readable.** Runs used to live at
-`<worktree>/.crusher/<branch>/`; they live under `.priest/crusher/` now, because
-`crusher` is part of `priest` and is never distributed alone — one gitignored
+`<worktree>/.crusher/<branch>/`; they live under `.priest/priest-crusher/` now, because
+`priest-crusher` is part of `priest` and is never distributed alone — one gitignored
 directory holds both halves' state instead of two kept in sync. The root is
-*resolved* in two places, one per side: `crusher_run_root` in
-`plugins/crusher/hooks/lib/run-root.sh` and `priest_run_root` /
-`priest_state_path` in `lib/priest-lib.sh`. Both prefer `.priest/crusher/` and
+*resolved* in two places, one per side: `priest_crusher_run_root` in
+`plugins/priest-crusher/hooks/lib/run-root.sh` and `priest_run_root` /
+`priest_state_path` in `lib/priest-lib.sh`. Both prefer `.priest/priest-crusher/` and
 fall back to `.crusher/` **only when a clone has the old directory and not the
 new one** — that is for runs already on disk at the moment of the move, not a
 supported second layout. Nothing migrates a run automatically; a run in flight
@@ -63,9 +63,9 @@ finishes where it started.
 
 **Resolved in two places is not the same as named in two, and this paragraph used
 to claim the stronger thing.** Seventeen files under `bin/`, `lib/` and
-`plugins/crusher/hooks/` spell `.priest/crusher` on a non-comment line — nothing
+`plugins/priest-crusher/hooks/` spell `.priest/priest-crusher` on a non-comment line — nothing
 holds that figure, so it is published with the command that re-counts it:
-`for f in $(find bin lib plugins/crusher/hooks -type f); do grep -v '^[[:space:]]*#' "$f" | grep -q '\.priest/crusher' && echo "$f"; done`. Three of
+`for f in $(find bin lib plugins/priest-crusher/hooks -type f); do grep -v '^[[:space:]]*#' "$f" | grep -q '\.priest/priest-crusher' && echo "$f"; done`. Three of
 them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-lib.sh`, and
 `rrs_run_root` in `hooks/lib/resolve-run-state.sh`, which holds the fallback used
 when `run-root.sh` itself fails to load. That leaves **fourteen** that merely
@@ -101,7 +101,7 @@ Runs live in **per-branch git worktrees**. One clone can hold many in flight sim
 The clone-wide terminal ledger is separate:
 
 ```
-<clone>/.priest/crusher/outcomes.jsonl   # append-only, one row per run that reached phase: "done"
+<clone>/.priest/priest-crusher/outcomes.jsonl   # append-only, one row per run that reached phase: "done"
 ```
 
 It is **opt-in** — `hooks/record-outcome.sh` is a silent no-op unless the file already exists (`touch` to enable; `record-outcome.sh:88`). Multi-writer, lock-protected. It fires only at `phase: "done"`. Rows carry the run's terminal shape across 36 fields: `terminal_state`, `tier`/`tier_initial`, `fix_iterations`, `review_iterations`, `gate_b`, `defects_early`/`defects_late`, `first_pass_ac`, `flaky`, `test_integrity_fail`, `diff_loc`, `merge_gate_required`/`_acked`, `external_status`, `plugin_version`, est/act token+duration pairs.
@@ -112,7 +112,7 @@ It is **opt-in** — `hooks/record-outcome.sh` is a silent no-op unless the file
 
 ### Enumerating runs
 
-Do not hand-roll a worktree scan. `crusher-plugin/hooks/crusher-resume-list.sh` already enumerates every run on the clone (all worktrees plus the main tree) and is **read-only** — it never writes state, touches git history, or removes anything (`exit 0` always, fail-open). Shell out to it with `--json`.
+Do not hand-roll a worktree scan. `priest-crusher-plugin/hooks/priest-crusher-resume-list.sh` already enumerates every run on the clone (all worktrees plus the main tree) and is **read-only** — it never writes state, touches git history, or removes anything (`exit 0` always, fail-open). Shell out to it with `--json`.
 
 Each `--json` object carries, with explicit `null` when unknown:
 
@@ -123,7 +123,7 @@ resumable effort last_activity last_activity_ts pr_url state_path parse_ok
 
 Sorted most-recent-first by `last_activity_ts`. `resumable = phase != "done" && parse_ok`.
 
-> ⚠️ **`last_activity_ts` is not file freshness.** It is `(($lastat | fromdateiso8601?) // $mtime)` (`crusher-resume-list.sh:130`) — it *prefers* a timestamp the run wrote about itself and falls back to mtime only when that is unparseable. A run whose history entries are stamped at midnight reports `last_activity: "10h ago"` for a `STATE.json` written seconds earlier; this was observed on the first live poll. For "is this run moving right now", `stat` the state file. **Narrated activity is not observed activity** — the third field in this contract whose name promises more than it measures.
+> ⚠️ **`last_activity_ts` is not file freshness.** It is `(($lastat | fromdateiso8601?) // $mtime)` (`priest-crusher-resume-list.sh:130`) — it *prefers* a timestamp the run wrote about itself and falls back to mtime only when that is unparseable. A run whose history entries are stamped at midnight reports `last_activity: "10h ago"` for a `STATE.json` written seconds earlier; this was observed on the first live poll. For "is this run moving right now", `stat` the state file. **Narrated activity is not observed activity** — the third field in this contract whose name promises more than it measures.
 
 **It does not emit `expected_next_action`.** So enumeration is two hops: take `state_path` from the enumerator, then read the interrupt vector out of that `STATE.json` directly. Do not ask for the field to be added — that is a Rule-0 violation (a plugin change existing only for the dispatcher), and the second read is free.
 
@@ -276,7 +276,7 @@ Entry shape: `{ source, note, at }`, `source ∈ code-review | gate-b | …`. No
 | `gates.self_verify.passed` | Phase 3. Blocked by any `inconclusive` AC. |
 | `gates.gate_a.passed` | Completeness verifier. |
 | `gates.code_review.passed` | Phase 4. |
-| `gates.code_review.tool` | Must be `"skill:crusher-code-review"` — `enforce-gates.sh` blocks the Phase-5 commit otherwise. |
+| `gates.code_review.tool` | Must be `"skill:priest-crusher-code-review"` — `enforce-gates.sh` blocks the Phase-5 commit otherwise. |
 | `gates.code_review.reviewed_diff_sha` | Hook-checked staleness boundary. **Any edit `priest` makes outside a run invalidates this.** |
 | `gates.code_review.clean_pass_after_last_fix` | Whether a review round has run clean since the most recent fix. |
 | `gates.code_review.rounds[]` | Per-round records: `{ n, blockers, required, reopened, deferred, followups, batch, diff_sha, at }`. **This is the Phase-4 loop's clause-5 convergence data** — distinct from `gate_b.passes[]`, which covers the Gate-B loop. A convergence check that reads only `passes[]` is blind to the Phase-4 loop. |
@@ -396,7 +396,7 @@ Clause 5 exists because clause 1 cannot catch a loop finding genuine-but-trivial
 When the loop rule fires, the plugin already:
 
 1. Sets `expected_next_action: "user-approval"`.
-2. Appends a TRACE entry `operation: crusher:surfaced`, `outcome: surfaced`, with the clause, the evidence, and links to artifacts.
+2. Appends a TRACE entry `operation: priest-crusher:surfaced`, `outcome: surfaced`, with the clause, the evidence, and links to artifacts.
 3. Writes a status containing **why stopped** (clause + evidence) · **current state** (done / pending / failing) · **suggested next move** (one or two concrete options).
 
 `priest` **forwards** this. It does not author it. Its own additions are the recommendation, the reasoning, and the resume command.
@@ -448,14 +448,14 @@ These are hooks in the plugin, and a hook returning `deny` blocks the tool **eve
 ## 6. How `priest` drives this plugin
 
 Five things `priest` needs from a gated workflow. They lived in
-`adapters/crusher/ADAPTER.md` until that layer was collapsed into `lib/` — the layer
+`adapters/priest-crusher/ADAPTER.md` until that layer was collapsed into `lib/` — the layer
 went, the obligations did not ([`VISION.md`](VISION.md) V3a) — and they are here now
 because this is the document that owns the interface.
 
 | # | What `priest` needs | This plugin's answer |
 |---|---|---|
-| 1 | **Invoke** — how to start the workflow | invoke the `crusher` skill with the task description. **A V3 route changes this row and none of the other four** — it is a named invocation with the tail steps (docs, push, release) toggled, so it touches how the workflow starts and nothing about where its state lives, how a yield is detected, how a stop is classified, or what a gate means. Specified in `PIPELINE.md` → *The route shape*; unbuilt |
-| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.priest/crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/crusher-resume-list.sh --json` |
+| 1 | **Invoke** — how to start the workflow | invoke the `priest-crusher` skill with the task description. **A V3 route changes this row and none of the other four** — it is a named invocation with the tail steps (docs, push, release) toggled, so it touches how the workflow starts and nothing about where its state lives, how a yield is detected, how a stop is classified, or what a gate means. Specified in `PIPELINE.md` → *The route shape*; unbuilt |
+| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.priest/priest-crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/priest-crusher-resume-list.sh --json` |
 | 3 | **Detect a yield** — how to tell it stopped, and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `awaiting-agent` \| `null`. See §1 for what separates `awaiting-agent` from `auto-continue` |
 | 4 | **Classify** — map a stop to a surface class and a route | `lib/classify.jq` |
 | 5 | **Record** — where a decision made in a human's place is surfaced back | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |

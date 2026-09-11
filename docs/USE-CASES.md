@@ -219,7 +219,7 @@ than a tax:
   human, and anchoring is what **R28** exists to prevent. A hold-out escalation is
   raised *without* the recommendation, so it is the one label formed from the same
   inputs `priest` had and nothing else.
-- **Drift detection on the plugin.** A cell can degrade because `crusher`
+- **Drift detection on the plugin.** A cell can degrade because `priest-crusher`
   changed, not because `priest` did. The hold-out is measured under the same plugin
   version, so the comparison survives a plugin release.
 - **A demotion trigger that needs no argument.** Q(auto) worse than Q(hold-out) by
@@ -567,7 +567,7 @@ awk -F'\t' 'NR>1{print $2}' ~/.claude/priest/corpus/meta/index-20260821T053555Z.
 ```
 
 The consequence is worth stating rather than discovering: the freeze was taken
-because `crusher-gc` reclaims the worktrees the originals live in, and it
+because `priest-crusher-gc` reclaims the worktrees the originals live in, and it
 rescues **Q4 but not Q1**. Every reclaimed worktree removes a run from Q1's
 denominator permanently, and the rate over the survivors is not the rate over the
 corpus — pruning is not random with respect to outcome. A Q1 reading over a
@@ -615,7 +615,7 @@ question; a fixture asserting the same wrong path the reader used proves nothing
 *The mechanical-file caveat §2.2 predicted is now visible in the data, and it
 dominates.* The four most-reworked files are all bookkeeping: `release-notes.json`
 (6×), `marketplace.json` (5×), `plugin.json` (5×) and `README.md` (5×) — 21 of the
-42 file-level hits, all in `crusher-plugin`, all rewritten near their last edit by
+42 file-level hits, all in `priest-crusher-plugin`, all rewritten near their last edit by
 every release. Strip them and the signal is a long tail of single hits. No filename
 filter is applied, because deciding which files are mechanical is a judgment; the
 report leads with the file so the pattern stays legible instead. Two of ours are in
@@ -796,7 +796,7 @@ gate-time snapshot unscorable. That is a supply problem, not a design gap.
 - **It has no reading on `domain`**, and 2-of-33 is not a basis for one. The axis is
   specified so it can be filled in, and reported `null` until it is.
 - **It does not survive the plugin dropping a field.** Every axis except surface
-  reversibility is a value `crusher` chooses to record, and Rule 0 forbids asking
+  reversibility is a value `priest-crusher` chooses to record, and Rule 0 forbids asking
   for one. **H1** is the instrument that would notice — not a mitigation.
 - **It does not make Q fast.** Q1 and Q2 arrive in days to weeks. Nothing here gates
   a run on quality; it gates a *policy*, which is the only granularity the signal
@@ -809,11 +809,11 @@ gate-time snapshot unscorable. That is a supply problem, not a design gap.
 **This section exists because `standard-size` was a closed-vocabulary verdict with
 no definition.** `already-standard-size` is an enum value in
 `lib/schema/decomposition.schema.json`, a validated contradiction in
-`bin/priest-decompose`, a branch in `FLOW.md`, and the first line of `ripper`'s own
+`bin/priest-decompose`, a branch in `FLOW.md`, and the first line of `priest-ripper`'s own
 description — and until this section, nothing said what size it was. Ripper carried
 the *unit of measure* and no *quantity*:
 
-> `skills/ripper/SKILL.md` — "Count verification boundaries, never files or line
+> `skills/priest-ripper/SKILL.md` — "Count verification boundaries, never files or line
 > estimates. Three files behind one criterion is one unit; one file carrying three
 > unrelated criteria is three."
 
@@ -850,13 +850,13 @@ criteria is three.
 > criterion is a **pass-through or a merge**, never a child of a split.
 
 R56 subsumes the older `tier=heavy` check rather than sitting beside it. The tier is
-a lossy bucketing of this same axis — `plugins/crusher/hooks/estimate.sh` derives it
+a lossy bucketing of this same axis — `plugins/priest-crusher/hooks/estimate.sh` derives it
 as `0-2 light, 3-5 standard, 6-8 heavy` — so a rule stated on `max(D,R)` catches
 every case the tier rule caught and the ones the bucketing hid.
 
 ### 10.2 What may not be split
 
-The failure this prevents is the one ripper already names twice and guards
+The failure this prevents is the one priest-ripper already names twice and guards
 everywhere except at the boundary itself: **a bad split fails green.** Each child
 verifies against its own criteria and passes, while the whole is unfinished.
 
@@ -875,7 +875,7 @@ Three consequences, each stated because it was reachable before:
   shape R57 was written for: a child that lands a comment, verifies itself green
   against a criterion a comment satisfies, and reports success while the behaviour
   the parent asked for is untouched.
-- **Never along file lines when one criterion spans the files.** Already ripper's
+- **Never along file lines when one criterion spans the files.** Already priest-ripper's
   rule; restated here because it is the same rule as the first two seen from the
   other side.
 
@@ -970,7 +970,7 @@ no floor drifts toward splitting, which is the failure mode §10.2 already names
 the inside.
 
 **The measurement is `max(difficulty, risk)` scored on the ask AS ONE TASK**, on the
-plugin's own rubric (`plugins/crusher/skills/crusher/SKILL.md` — four additive 0/1/2
+plugin's own rubric (`plugins/priest-crusher/skills/priest-crusher/SKILL.md` — four additive 0/1/2
 dimensions per axis), recorded as `assessment.merged_max_dr`.
 
 > **R60** — A decomposition records `assessment.merged_max_dr`: the
@@ -986,7 +986,7 @@ store: 7 were pass-throughs whose entire ~2,100-token artifact resolved to *run 
 task as asked*, and across the corpus `rejected[]` ran to 26,420 characters against
 `tasks[]`'s 27,135 — the justification for splits not taken was as large as the
 splits. The one decomposition a human overrode at the gate was overridden in the
-**over-split** direction: ripper read `split-needed` on three verification
+**over-split** direction: priest-ripper read `split-needed` on three verification
 instruments and the human re-read the ask as one unit at D5/R4, which is `max(D,R)=5`
 and exactly what this threshold now concludes without them. `n=1` on the override, so
 it is a data point rather than a rate, and it is reported as one.

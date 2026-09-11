@@ -50,7 +50,7 @@ TMP="$(mktemp -d)"
 cleanup() { rm -rf "$TMP"; return 0; }
 trap cleanup EXIT INT TERM HUP
 
-# A real git clone that holds no crusher runs. This is the control: it is what a
+# A real git clone that holds no priest-crusher runs. This is the control: it is what a
 # CORRECT empty answer looks like, and it must stay exit 0.
 EMPTY="$TMP/empty-clone"
 mkdir -p "$EMPTY" && git -C "$EMPTY" init -q
@@ -64,8 +64,8 @@ export PRIEST_ERROR_LOG="$TMP/errors.jsonl"
 # The plugin ships inside this repo, so a run of this suite always has one to point
 # at. Resolving it explicitly rather than letting the probe find it keeps the
 # success cases from depending on what else is installed on the machine.
-PLUGIN="$REPO/plugins/crusher"
-[ -f "$PLUGIN/hooks/crusher-resume-list.sh" ] || { echo "SKIP: vendored plugin not present"; exit 77; }
+PLUGIN="$REPO/plugins/priest-crusher"
+[ -f "$PLUGIN/hooks/priest-crusher-resume-list.sh" ] || { echo "SKIP: vendored plugin not present"; exit 77; }
 
 # run <plugin-root> <cmd> <args...> — leaves the result in RC, OUT and ERR.
 run() {

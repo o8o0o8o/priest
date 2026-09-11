@@ -54,12 +54,12 @@ newrepo() { # <name> -> path
 }
 
 state() { # <repo> <branch>
-  mkdir -p "$1/.priest/crusher/$2"
+  mkdir -p "$1/.priest/priest-crusher/$2"
   jq -cn --arg b "$2" '{branch:$b, phase:"done", estimate:{}, actuals:{}, gates:{}, pr_url:null}' \
-    > "$1/.priest/crusher/$2/STATE.json"
+    > "$1/.priest/priest-crusher/$2/STATE.json"
 }
 
-# A bundle is the artifact lurker emits. Only the human-written strings matter here —
+# A bundle is the artifact priest-lurker emits. Only the human-written strings matter here —
 # task, each finding's claim and provenance, and the gaps.
 bundle() { # <path> <claim-line>...
   local p="$1"; shift
@@ -221,9 +221,9 @@ has "a clone --repo did not name" "$OUTN2" "N: an out-of-scope run says so"
 NB="$TMP/nodefault"; mkdir -p "$NB"
 git -C "$NB" init -q -b weird >/dev/null 2>&1
 printf 'x\n' > "$NB/f.txt"; git -C "$NB" add -A >/dev/null 2>&1; git -C "$NB" commit -qm init >/dev/null 2>&1
-mkdir -p "$NB/.priest/crusher/fix/nb"
+mkdir -p "$NB/.priest/priest-crusher/fix/nb"
 jq -cn '{branch:"fix/nb", phase:"done", estimate:{}, actuals:{}, gates:{}, pr_url:null}' \
-  > "$NB/.priest/crusher/fix/nb/STATE.json"
+  > "$NB/.priest/priest-crusher/fix/nb/STATE.json"
 BNB="$TMP/bundle-nb.json"
 bundle "$BNB" "$LEAKED"
 JNB="$(L --repo "$NB" --run fix/nb --bundle "$BNB" --json 2>/dev/null)"
@@ -247,10 +247,10 @@ O="$(newrepo O)"
 # state is reachable through the enumerator and NOT through a clone-relative path.
 git -C "$O" worktree add -q -b fix/o "$O/.claude/worktrees/fix-o" >/dev/null 2>&1 \
   || { echo "SKIP: git worktree add unavailable"; exit 77; }
-mkdir -p "$O/.claude/worktrees/fix-o/.priest/crusher/fix/o"
+mkdir -p "$O/.claude/worktrees/fix-o/.priest/priest-crusher/fix/o"
 jq -cn '{branch:"fix/o", phase:"done", estimate:{}, actuals:{}, gates:{},
          pr_url:"https://github.com/o/r/pull/42"}' \
-  > "$O/.claude/worktrees/fix-o/.priest/crusher/fix/o/STATE.json"
+  > "$O/.claude/worktrees/fix-o/.priest/priest-crusher/fix/o/STATE.json"
 # The run's own commit stays on its branch and never lands — so the tip is NOT an
 # ancestor of main and the `direct` arm cannot fire, and there is no merge commit
 # either. What landed is ONE squash commit on main whose subject ends `(#42)`, which

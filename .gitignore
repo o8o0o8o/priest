@@ -25,7 +25,7 @@ final-review.jsonl
 .DS_Store
 *.swp
 
-# lurker context bundles — identified third-party content (message text, ticket
+# priest-lurker context bundles — identified third-party content (message text, ticket
 # titles, names of people who are not the user). The strongest case of the same
 # rule as the four above: docs/PIPELINE.md, Sensitivity. `.priest/` already
 # covers the default location; this names the artifact so the reason travels.
@@ -77,12 +77,12 @@ docs/FLOW-REVIEW.md
 # plugin appends at Phase 1 of a run. Neither travels with a clone. A fresh clone on a
 # machine with an empty global config sees `?? .claude/settings.local.json` the moment
 # a permission is approved, and `?? .claude/worktrees/` the moment anyone follows
-# "a change means a worktree" for a docs edit, with no `/crusher` run in the loop to
+# "a change means a worktree" for a docs edit, with no `/priest-crusher` run in the loop to
 # write the exclude. `git -c core.excludesFile=/dev/null status --porcelain` is how to
 # see what a stranger sees.
 #
 # This does NOT contradict the plugin's "per-clone, never to the repo's `.gitignore`"
-# rule (ARCHITECTURE.md). That rule is about the repos crusher RUNS IN — it may not
+# rule (ARCHITECTURE.md). That rule is about the repos priest-crusher RUNS IN — it may not
 # edit a stranger's tracked file — and this is priest's own repo deciding for itself,
 # the same call `.priest/` above already represents.
 .claude/settings.local.json

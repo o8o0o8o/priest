@@ -72,14 +72,14 @@ CLONE="$TMP/clone"; mkdir -p "$CLONE"; git -C "$CLONE" init -q . 2>/dev/null
 [ -f "$SKILL" ] && ok "self-check: the priest skill is readable" \
                 || bad "self-check: $SKILL missing — groups 3 are vacuous"
 
-PLUGIN_SRC="$REPO/plugins/crusher"
-BROKEN="$TMP/crusher-broken"
+PLUGIN_SRC="$REPO/plugins/priest-crusher"
+BROKEN="$TMP/priest-crusher-broken"
 if [ -d "$PLUGIN_SRC" ]; then
   cp -R "$PLUGIN_SRC" "$BROKEN"
   # One needle, removed from the file priest-contract-drift checks it in. Chosen
   # because check_doc greps for it literally, so its absence is a genuine field
   # drift and not a synthetic exit code.
-  BSKILL="$BROKEN/skills/crusher/SKILL.md"
+  BSKILL="$BROKEN/skills/priest-crusher/SKILL.md"
   if [ -f "$BSKILL" ] && grep -q 'define-requirements' "$BSKILL"; then
     perl -pi -e 's/define-requirements/DEFINE-REQ-REMOVED/g' "$BSKILL"
     ok "self-check: the forced-drift fixture really removed the needle"
@@ -337,7 +337,7 @@ esac
 # beside a gate a human is answering: wrapping each in a subagent costs an agent
 # block plus a file read to save one bash block, so the count goes UP. A later
 # edit "finishing the job" by moving those too would be a regression wearing a
-# consistency argument — the same shape transcript.test.sh guards for crusher.
+# consistency argument — the same shape transcript.test.sh guards for priest-crusher.
 case "$flat" in
   *"Phase 2 keeps its commands inline"*)
     ok "the plumbing rule keeps its Phase 2 limit" ;;

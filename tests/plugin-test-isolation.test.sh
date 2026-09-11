@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # plugin-test-isolation.test.sh — no plugin test may read the developer's own settings.
 #
-# WHY THIS EXISTS. `plugins/crusher/hooks/settings.sh` merges two files over its
+# WHY THIS EXISTS. `plugins/priest-crusher/hooks/settings.sh` merges two files over its
 # built-in defaults:
 #
-#     ${CRUSHER_HOME:-$HOME/.claude}/crusher/<project-key>/settings.json   PROJECT
-#     ${CRUSHER_HOME:-$HOME/.claude}/crusher/settings.json                 GLOBAL
+#     ${CRUSHER_HOME:-$HOME/.claude}/priest-crusher/<project-key>/settings.json   PROJECT
+#     ${CRUSHER_HOME:-$HOME/.claude}/priest-crusher/settings.json                 GLOBAL
 #
 # A plugin test that runs it without pinning `CRUSHER_HOME`, `CRUSHER_SETTINGS_FILE`
 # or `CRUSHER_GLOBAL_SETTINGS_FILE` therefore asserts against whatever the person
 # running the suite happens to have configured. Measured: with a project file setting
-# `release_mode: always`, `plugins/crusher/tests/release-step.test.sh` reported
+# `release_mode: always`, `plugins/priest-crusher/tests/release-step.test.sh` reported
 # `325 passed, 2 failed` — two assertions about what the DEFAULT is, reading a value
 # no default produces.
 #
@@ -68,7 +68,7 @@
 # one that has been wrong four times.
 #
 # THE DISTINCTION THAT MAKES THIS TEST WORTH ANYTHING: invoking settings.sh is not the
-# same as MENTIONING it. `plugins/crusher/tests/docs-step.test.sh` refers to it four
+# same as MENTIONING it. `plugins/priest-crusher/tests/docs-step.test.sh` refers to it four
 # times and executes it zero times — every reference is a `grep -c` over the file's own
 # text, which no environment variable can affect. A sweep keyed to the string
 # `settings.sh` reports that file, is wrong, and has to be silenced with an exemption
@@ -88,7 +88,7 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 : "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TESTDIR="${PLUGIN_TESTDIR:-$HERE/../plugins/crusher/tests}"
+TESTDIR="${PLUGIN_TESTDIR:-$HERE/../plugins/priest-crusher/tests}"
 
 pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
@@ -100,7 +100,7 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 #
 # `invokes` matches settings.sh in COMMAND position, and does it in two passes because
 # one is not enough. The obvious pattern — `bash` followed by a literal path or the
-# name `$SETTINGS` — misses `plugins/crusher/tests/settings.test.sh`, which assigns
+# name `$SETTINGS` — misses `plugins/priest-crusher/tests/settings.test.sh`, which assigns
 #     SH="$(cd ... /hooks && pwd)/settings.sh"
 # and then runs `bash "$SH"`. Hardcoding the variable name would make this sweep depend
 # on every test author choosing the same one, and the file that breaks that assumption
@@ -318,7 +318,7 @@ done
 # PLUGIN_TESTDIR override — how every negative control in this file runs — a declaration
 # for a file that fixture directory simply does not contain is not stale, it is
 # out of scope, and reporting it would put a spurious failure in every control's output.
-if [ "$TESTDIR" = "$HERE/../plugins/crusher/tests" ]; then
+if [ "$TESTDIR" = "$HERE/../plugins/priest-crusher/tests" ]; then
 for entry in "${NON_INVOKING[@]}"; do
   base="${entry%%|*}"
   if [ ! -f "$TESTDIR/$base" ]; then
@@ -476,7 +476,7 @@ fi
 printf '\n' >&2
 CLEAN_ROOT="$(mktemp -d)"; POISON_ROOT="$(mktemp -d)"
 trap 'rm -rf "$SYNTH" "$CLEAN_ROOT" "$POISON_ROOT"' EXIT
-mkdir -p "$POISON_ROOT/crusher"
+mkdir -p "$POISON_ROOT/priest-crusher"
 
 SETTINGS_SH="$TESTDIR/../hooks/settings.sh"
 # Built FROM the defaults rather than hand-listed, so a key added to settings.sh later
@@ -486,7 +486,7 @@ CRUSHER_HOME="$CLEAN_ROOT" bash "$SETTINGS_SH" all 2>/dev/null \
         | with_entries(.value |= (
             if type=="boolean" then (.|not)
             elif type=="number" then (.+1)
-            else "ZZ-poison" end))' > "$POISON_ROOT/crusher/settings.json" 2>/dev/null
+            else "ZZ-poison" end))' > "$POISON_ROOT/priest-crusher/settings.json" 2>/dev/null
 
 # CONTROL: the poison must actually be reachable. If settings.sh does not resolve a
 # poisoned value under this root, every comparison below is between two identical clean

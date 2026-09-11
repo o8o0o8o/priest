@@ -21,7 +21,7 @@
 #      calibration corpus, or the corpus counts how often somebody looked.
 #
 # The fifth case is structural rather than behavioural: the driver must not know
-# anything about crusher. That is checked twice — once by grep, and once by
+# anything about priest-crusher. That is checked twice — once by grep, and once by
 # actually pointing it at a different adapter and watching it render.
 #
 # Usage: bash tests/progress.test.sh
@@ -65,8 +65,8 @@ mkdir -p "$CLONE"; git -C "$CLONE" init -q
 git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
 echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 
-mk() { mkdir -p "$CLONE/.priest/crusher/$1"; printf '%s' "$2" > "$CLONE/.priest/crusher/$1/STATE.json"; }
-clock() { printf '%s' "$2" > "$CLONE/.priest/crusher/$1/.run-clock.json"; }
+mk() { mkdir -p "$CLONE/.priest/priest-crusher/$1"; printf '%s' "$2" > "$CLONE/.priest/priest-crusher/$1/STATE.json"; }
+clock() { printf '%s' "$2" > "$CLONE/.priest/priest-crusher/$1/.run-clock.json"; }
 run()  { "$PROG" --repo "$CLONE" "$@" 2>/dev/null; }
 
 # Capture, then match — never `run | grep -q`. `grep -q` exits on its first hit
@@ -97,16 +97,16 @@ CLONE2="$TMP/target2"
 mkdir -p "$CLONE2"; git -C "$CLONE2" init -q
 git -C "$CLONE2" config user.email t@t.t; git -C "$CLONE2" config user.name t
 echo y > "$CLONE2/f"; git -C "$CLONE2" add f; git -C "$CLONE2" commit -qm init
-mkdir -p "$CLONE2/.priest/crusher/feat/second"
+mkdir -p "$CLONE2/.priest/priest-crusher/feat/second"
 printf '%s' '{"branch":"feat/second","phase":"execute","title":"second clone","gates":{}}' \
-  > "$CLONE2/.priest/crusher/feat/second/STATE.json"
-mkdir -p "$CLONE/.priest/crusher/feat/first"
+  > "$CLONE2/.priest/priest-crusher/feat/second/STATE.json"
+mkdir -p "$CLONE/.priest/priest-crusher/feat/first"
 printf '%s' '{"branch":"feat/first","phase":"execute","title":"first clone","gates":{}}' \
-  > "$CLONE/.priest/crusher/feat/first/STATE.json"
+  > "$CLONE/.priest/priest-crusher/feat/first/STATE.json"
 both="$("$PROG" --repo "$CLONE" --repo "$CLONE2" --json 2>/dev/null)"
 printf '%s' "$both" | jq -e 'map(.branch) | (index("feat/first") != null) and (index("feat/second") != null)' \
   >/dev/null 2>&1 || c_ok=0
-rm -rf "$CLONE/.priest/crusher/feat/first" "$CLONE2"
+rm -rf "$CLONE/.priest/priest-crusher/feat/first" "$CLONE2"
 [ "$c_ok" -eq 1 ] && ok "conventions" || bad "conventions — prologue, --help, arg refusal or repeatable --repo"
 
 # ── the fixtures ─────────────────────────────────────────────────────────────
@@ -220,7 +220,7 @@ fi
 w_noclock="$(run --json | jq -r '.[] | select(.branch=="feat/early") | .bar.withheld_reason')"
 
 clock "feat/late" "{\"created_at\":\"$(iso $((NOW - 7200)))\",\"updated_at\":\"$(iso $((NOW - 7200)))\",\"base\":\"bbb\",\"sealed\":false}"
-touch "$CLONE/.priest/crusher/feat/late/STATE.json"
+touch "$CLONE/.priest/priest-crusher/feat/late/STATE.json"
 w_behind="$(run --json | jq -r '.[] | select(.branch=="feat/late") | .bar.withheld_reason')"
 
 mk "feat/wrongclock" '{
@@ -257,7 +257,7 @@ fi
 # ── reqs-and-tier ────────────────────────────────────────────────────────────
 # The requirements count carries its label wherever it appears, and the tier is
 # read from where state actually puts it. The decoy matters: `.tier` looks like
-# the obvious path and is not the one crusher writes.
+# the obvious path and is not the one priest-crusher writes.
 mk "feat/decoy" '{
   "branch":"feat/decoy","phase":"execute","title":"decoy","approved":true,
   "expected_next_action":"auto-continue","tier":"WRONG",
@@ -292,14 +292,14 @@ garb="$(run --json | jq -r '.[] | select(.branch=="feat/garbage") | .readable')"
 # anything regardless of mode, since there the fixture proves nothing.
 noperm_ok=1
 mk "feat/noperm" '{"branch":"feat/noperm","phase":"execute","gates":{}}'
-chmod 000 "$CLONE/.priest/crusher/feat/noperm/STATE.json" 2>/dev/null || noperm_ok=0
-if [ "$noperm_ok" -eq 1 ] && ! jq empty "$CLONE/.priest/crusher/feat/noperm/STATE.json" >/dev/null 2>&1; then
+chmod 000 "$CLONE/.priest/priest-crusher/feat/noperm/STATE.json" 2>/dev/null || noperm_ok=0
+if [ "$noperm_ok" -eq 1 ] && ! jq empty "$CLONE/.priest/priest-crusher/feat/noperm/STATE.json" >/dev/null 2>&1; then
   noperm="$(run --json | jq -r '.[] | select(.branch=="feat/noperm") | .readable')"
 else
   noperm="false"   # running with override-everything privileges; not a real case here
 fi
-chmod 644 "$CLONE/.priest/crusher/feat/noperm/STATE.json" 2>/dev/null || true
-rm -rf "$CLONE/.priest/crusher/feat/noperm"
+chmod 644 "$CLONE/.priest/priest-crusher/feat/noperm/STATE.json" 2>/dev/null || true
+rm -rf "$CLONE/.priest/priest-crusher/feat/noperm"
 
 run >/dev/null 2>&1; rc=$?
 BLK="$(run)"
@@ -404,7 +404,7 @@ if [ "$inject_row" -eq 1 ] && [ "$forged_line" -eq 0 ] && [ "$forged_blk" -eq 0 
 else
   bad "sanitised-display — $inject_row rows, $forged_line forged tick lines, $forged_blk forged block lines, $sep_bytes separator bytes surviving, python saw $py_lines lines where the shell saw $sh_lines"
 fi
-rm -rf "$CLONE/.priest/crusher/feat/inject"
+rm -rf "$CLONE/.priest/priest-crusher/feat/inject"
 
 # ── fallback-and-unreadable-sanitised ────────────────────────────────────────
 # The path that survived five review rounds and two adversarial passes.
@@ -421,13 +421,13 @@ rm -rf "$CLONE/.priest/crusher/feat/inject"
 # wrong about the directory name, which is why this case asserts rather than argues.
 SEP="$(printf '\342\200\250')"     # U+2028, as bytes — portable to bash 3.2
 
-FB="$CLONE/.priest/crusher/feat/fb${SEP}FAKE-FALLBACK-ROW"
+FB="$CLONE/.priest/priest-crusher/feat/fb${SEP}FAKE-FALLBACK-ROW"
 mkdir -p "$FB"
 printf '%s' '{"phase":"execute","approved":true,"expected_next_action":"auto-continue",
   "effort":{"tier":"light"},"gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}}}' \
   > "$FB/STATE.json"
 
-UN="$CLONE/.priest/crusher/feat/bad${SEP}FAKE-UNREADABLE-ROW"
+UN="$CLONE/.priest/priest-crusher/feat/bad${SEP}FAKE-UNREADABLE-ROW"
 mkdir -p "$UN"
 printf '%s' 'not json' > "$UN/STATE.json"
 
@@ -504,7 +504,7 @@ fi
 
 # ── driver carries no plugin knowledge ──────────────────────────────────────
 # This used to be `adapter-swappable`: a stub adapter that knew nothing about
-# crusher was placed in adapters/, driven through `--adapter stubby`, and the
+# priest-crusher was placed in adapters/, driven through `--adapter stubby`, and the
 # sentinel it rendered proved the driver carried no plugin assumption. The adapter
 # layer was collapsed into lib/, so there is no directory to swap a stub into and
 # the case cannot be expressed here any more.
@@ -519,7 +519,7 @@ fi
 # 1-vs-13 measurement that motivated keeping any check at all.
 #
 # The one property still asserted here: this file's driver holds no literal.
-if grep -qE '\.priest/crusher/|crusher-resume-list\.sh' "$PROG"; then
+if grep -qE '\.priest/priest-crusher/|priest-crusher-resume-list\.sh' "$PROG"; then
   bad "the progress driver now spells out a plugin path — put it in lib/progress.jq"
 else
   ok "driver carries no plugin literal"
@@ -621,7 +621,7 @@ if printf '%s' "$s_future" | grep -q 'quantum-pending' \
 else
   bad "unknown-ena — unrecognised gave '$s_future' (must name the raw value, and differ from null), null gave '$s_null'; non-string shapes colliding with the absent wording:$type_report"
 fi
-rm -rf "$CLONE/.priest/crusher/feat/pushprompt" "$CLONE/.priest/crusher/feat/future" "$CLONE/.priest/crusher/feat/nullena"
+rm -rf "$CLONE/.priest/priest-crusher/feat/pushprompt" "$CLONE/.priest/priest-crusher/feat/future" "$CLONE/.priest/priest-crusher/feat/nullena"
 
 # ── neutrality ───────────────────────────────────────────────────────────────
 # The grep half of the same claim. `progress` is the module name the driver
@@ -635,8 +635,8 @@ rm -rf "$CLONE/.priest/crusher/feat/pushprompt" "$CLONE/.priest/crusher/feat/fut
 # and the earlier pattern could not see it, because it looked only for phase names
 # and gate paths. A vocabulary is plugin knowledge exactly as much as a path is.
 if sed 's/[[:space:]]*#.*$//' "$PROG" \
-   | grep -qE 'self-verify|gate-a|gate_b|code_review|run-clock|loop_budget|\.priest/crusher|user-approval|user-push-prompt|awaiting-agent|auto-continue'; then
-  bad "neutrality — a crusher phase name, gate path or sidecar path leaked into the driver"
+   | grep -qE 'self-verify|gate-a|gate_b|code_review|run-clock|loop_budget|\.priest/priest-crusher|user-approval|user-push-prompt|awaiting-agent|auto-continue'; then
+  bad "neutrality — a priest-crusher phase name, gate path or sidecar path leaked into the driver"
 else
   ok "neutrality"
 fi

@@ -13,7 +13,7 @@
 # produce the same green.
 #
 # It matters more here than in a benchmark, and for a reason the design chose on
-# purpose: `lurker` runs by default and its whole job is to enrich the input. **R52**
+# purpose: `priest-lurker` runs by default and its whole job is to enrich the input. **R52**
 # already concedes that a seeded run is a different object AT THE PLAN GATE — priest
 # escalates rather than judging it. This is that same concession arriving at the
 # MEASUREMENT stage, which R52 never covered.
@@ -195,7 +195,7 @@ added_lines() { # <repo> <commit>...
 # being wrong.
 #
 # `pr_url` comes from the ENUMERATOR and not from `priest_state_path`. A run's state
-# lives in its own worktree — `<clone>/.claude/worktrees/<slug>/.priest/crusher/…` —
+# lives in its own worktree — `<clone>/.claude/worktrees/<slug>/.priest/priest-crusher/…` —
 # so the clone-relative path resolves to nothing for every real run, `pr` came back
 # empty, and the `squash` arm of `priest_landed_commits` could never fire. A
 # squash-merged run then reported `not-landed`: "nothing to measure", which is the
@@ -205,7 +205,7 @@ run_index() { # -> "<branch>\t<repo>\t<pr_url>" per line
   local repo runs
   for repo in "${REPOS[@]}"; do
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
-      "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+      "cannot enumerate runs in $repo — the priest-crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
     printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path' 2>/dev/null \
       | while read -r sp; do
           [ -f "$sp" ] && jq -r --arg repo "$repo" \
@@ -213,7 +213,7 @@ run_index() { # -> "<branch>\t<repo>\t<pr_url>" per line
         done
   done \
   | awk -F'\t' '$1 != "" {
-      # One branch legitimately has several state files — crusher keeps earlier
+      # One branch legitimately has several state files — priest-crusher keeps earlier
       # attempts as prev-run-* — and first-wins made measurability depend on
       # enumeration order. Prefer a row WITH a pr_url, so the answer is
       # deterministic and never less resolvable than the data.
@@ -404,7 +404,7 @@ printf '%s' "$AGG" | jq -r '
   "    run then moved overlaps for the opposite reason: context doing its job.",
   "  - Anything the run read that was not the bundle. The ticket it opened itself, a",
   "    doc it fetched, a comment in the code — none of that is in this artifact, and",
-  "    `lurker` is only one of the ways an input arrives.",
+  "    `priest-lurker` is only one of the ways an input arrives.",
   "  - A run whose bundle was deleted. Gitignored and profile-scoped, so most of them.",
   "    That is a missing measurement, and it is counted as one.",
   "  - A run in a clone `--repo` did not name. handoff.jsonl is machine-global and",

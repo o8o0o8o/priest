@@ -23,7 +23,7 @@
 #
 # WHAT IT DELIBERATELY DOES NOT DO. It never reads or writes a real run. Every
 # fixture is a throwaway clone under `mktemp -d`, removed on EXIT. A test that
-# pointed at this machine's own `.priest/crusher/` would pass or fail on which
+# pointed at this machine's own `.priest/priest-crusher/` would pass or fail on which
 # runs happened to be lying around.
 #
 # THE TRAP IT IS WRITTEN AGAINST. Commit 331342b fixed this same class of bug in
@@ -81,7 +81,7 @@ mk_run() {  # <worktree-dir> <branch> <run-root> <state-json>
   printf '%s\n' "$4" > "$1/$3/$2/STATE.json"
 }
 
-mk_run "$TMP/wt-new"    "feat/alpha-run"  ".priest/crusher" \
+mk_run "$TMP/wt-new"    "feat/alpha-run"  ".priest/priest-crusher" \
   '{"phase":"review","expected_next_action":"auto-continue","title":"alpha"}'
 mk_run "$TMP/wt-legacy" "fix/legacy-run"  ".crusher" \
   '{"phase":"handover","expected_next_action":"user-push-prompt","title":"legacy"}'
@@ -92,7 +92,7 @@ WT_NEW="$(phys "$TMP/wt-new")"; WT_LEGACY="$(phys "$TMP/wt-legacy")"
 # A fixture that silently failed to build makes every assertion below compare
 # empty against empty and report agreement it never checked.
 check "self-check: the new-root state file exists at the layout path" \
-  "$([ -f "$WT_NEW/.priest/crusher/feat/alpha-run/STATE.json" ] && echo yes)" "yes"
+  "$([ -f "$WT_NEW/.priest/priest-crusher/feat/alpha-run/STATE.json" ] && echo yes)" "yes"
 check "self-check: the legacy-root state file exists at the layout path" \
   "$([ -f "$WT_LEGACY/.crusher/fix/legacy-run/STATE.json" ] && echo yes)" "yes"
 RID_SAMPLE="feat/alpha-run"
@@ -103,7 +103,7 @@ check "self-check: each fixture worktree is checked out on its run's branch" \
 [ "$fail" -eq 0 ] || { printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1; }
 
 # --- 1. AC1 — found from a checkout that is NOT the run's worktree ------------
-for spec in "feat/alpha-run|$WT_NEW|.priest/crusher" "fix/legacy-run|$WT_LEGACY|.crusher"; do
+for spec in "feat/alpha-run|$WT_NEW|.priest/priest-crusher" "fix/legacy-run|$WT_LEGACY|.crusher"; do
   RID="${spec%%|*}"; rest="${spec#*|}"; WANT="${rest%%|*}"; ROOT="${rest##*|}"
   OUT="$(cd "$CLONE" && "$SUSTAIN" "$RID" 2>&1)"; RC=$?
   check "AC1 [$ROOT] exits 0 from the clone's main tree, with no --worktree" "$RC" "0"
@@ -195,12 +195,12 @@ has "AC6 README.md still lists the command" \
 # always residual". That is false. `git worktree add --force` puts a second
 # worktree on a branch that already has one — reproduced, and asserted below — so
 # two genuinely live candidates exist and refusing between them is correct.
-mk_run "$TMP/wt-dup-a" "feat/dup-run" ".priest/crusher" \
+mk_run "$TMP/wt-dup-a" "feat/dup-run" ".priest/priest-crusher" \
   '{"phase":"review","expected_next_action":"auto-continue","title":"dup-a"}'
 git -C "$CLONE" worktree add -q -b feat/dup-other "$TMP/wt-dup-b" >/dev/null 2>&1
-mkdir -p "$TMP/wt-dup-b/.priest/crusher/feat/dup-run"
+mkdir -p "$TMP/wt-dup-b/.priest/priest-crusher/feat/dup-run"
 printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"dup-b"}' \
-  > "$TMP/wt-dup-b/.priest/crusher/feat/dup-run/STATE.json"
+  > "$TMP/wt-dup-b/.priest/priest-crusher/feat/dup-run/STATE.json"
 WT_DUP_A="$(phys "$TMP/wt-dup-a")"; WT_DUP_B="$(phys "$TMP/wt-dup-b")"
 
 # AC2 — REVERSED from the old AC7a. One live, one residual: no ambiguity.
@@ -242,7 +242,7 @@ check "a genuinely absent run still exits 1" "$RC" "1"
 has   "a genuinely absent run keeps its message" "$OUT" "Run not found: feat/no-such-run"
 
 # A run that is not paused is not resumable, and that is a different refusal.
-mk_run "$TMP/wt-done" "chore/done-run" ".priest/crusher" \
+mk_run "$TMP/wt-done" "chore/done-run" ".priest/priest-crusher" \
   '{"phase":"done","expected_next_action":null,"title":"done"}'
 OUT="$(cd "$CLONE" && "$SUSTAIN" chore/done-run 2>&1)"; RC=$?
 check "a finished run is refused, not located" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
@@ -255,7 +255,7 @@ check "--worktree pointing nowhere is refused" "$([ "$RC" -ne 0 ] && echo yes)" 
 # priest reads a run through a pointer and never writes it. If this command ever
 # starts mutating state, this is where it shows up.
 check "the command wrote nothing into the run's state" \
-  "$(jq -r '.title' "$WT_NEW/.priest/crusher/feat/alpha-run/STATE.json")" "alpha"
+  "$(jq -r '.title' "$WT_NEW/.priest/priest-crusher/feat/alpha-run/STATE.json")" "alpha"
 
 # --- 9. a successful lookup files no defect candidates -----------------------
 # GATE B, pass 1. Searching every worktree means probing worktrees that do not
@@ -290,7 +290,7 @@ check "a genuine refusal DOES still record one" "$([ "$AFTER" -gt "$BEFORE" ] &&
 # is the first release in which the line can be printed at all.
 APOS_WT="$TMP/Sergey's Runs/wt"
 mkdir -p "$TMP/Sergey's Runs"
-if mk_run "$APOS_WT" "feat/apos-run" ".priest/crusher" \
+if mk_run "$APOS_WT" "feat/apos-run" ".priest/priest-crusher" \
      '{"phase":"review","expected_next_action":"auto-continue","title":"apos"}'; then
   OUT="$(cd "$CLONE" && "$SUSTAIN" feat/apos-run 2>&1)"; RC=$?
   check "AC2/AC5 a path with an apostrophe still locates" "$RC" "0"
@@ -320,13 +320,13 @@ fi
 # this by default and allows it under --force, so the case is reachable and the
 # refusal is correct. The old comment in section 6 claimed it was impossible.
 git -C "$CLONE" worktree add -q -b feat/two-live "$TMP/live-a" >/dev/null 2>&1
-mkdir -p "$TMP/live-a/.priest/crusher/feat/two-live"
+mkdir -p "$TMP/live-a/.priest/priest-crusher/feat/two-live"
 printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"la"}' \
-  > "$TMP/live-a/.priest/crusher/feat/two-live/STATE.json"
+  > "$TMP/live-a/.priest/priest-crusher/feat/two-live/STATE.json"
 if git -C "$CLONE" worktree add -q --force "$TMP/live-b" feat/two-live >/dev/null 2>&1; then
-  mkdir -p "$TMP/live-b/.priest/crusher/feat/two-live"
+  mkdir -p "$TMP/live-b/.priest/priest-crusher/feat/two-live"
   printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"lb"}' \
-    > "$TMP/live-b/.priest/crusher/feat/two-live/STATE.json"
+    > "$TMP/live-b/.priest/priest-crusher/feat/two-live/STATE.json"
   LIVE_A="$(phys "$TMP/live-a")"; LIVE_B="$(phys "$TMP/live-b")"
   check "self-check: --force really put two worktrees on one branch" \
     "$(git -C "$CLONE" worktree list --porcelain | grep -c 'branch refs/heads/feat/two-live')" "2"
@@ -355,9 +355,9 @@ fi
 # case a filter would have destroyed, so it is asserted by its message, not just
 # by an exit code.
 git -C "$CLONE" worktree add -q -b feat/elsewhere "$TMP/lonely" >/dev/null 2>&1
-mkdir -p "$TMP/lonely/.priest/crusher/feat/lonely-run"
+mkdir -p "$TMP/lonely/.priest/priest-crusher/feat/lonely-run"
 printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"lonely"}' \
-  > "$TMP/lonely/.priest/crusher/feat/lonely-run/STATE.json"
+  > "$TMP/lonely/.priest/priest-crusher/feat/lonely-run/STATE.json"
 OUT="$(cd "$CLONE" && "$SUSTAIN" feat/lonely-run 2>&1)"; RC=$?
 check "AC5a a lone residual holder is still found" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
 has   "AC5a it reaches the branch check and says so" "$OUT" "Branch mismatch"
@@ -368,9 +368,9 @@ hasnt "AC5a it is NOT reported as missing" "$OUT" "Run not found"
 # beats silence, because each is a real directory holding real state.
 for n in o1 o2; do
   git -C "$CLONE" worktree add -q -b "feat/orph-$n" "$TMP/orph-$n" >/dev/null 2>&1
-  mkdir -p "$TMP/orph-$n/.priest/crusher/feat/orphan-run"
+  mkdir -p "$TMP/orph-$n/.priest/priest-crusher/feat/orphan-run"
   printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"o"}' \
-    > "$TMP/orph-$n/.priest/crusher/feat/orphan-run/STATE.json"
+    > "$TMP/orph-$n/.priest/priest-crusher/feat/orphan-run/STATE.json"
 done
 OUT="$(cd "$CLONE" && "$SUSTAIN" feat/orphan-run 2>&1)"; RC=$?
 check "AC5b several candidates, none on-branch, refuses" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
@@ -386,9 +386,9 @@ QA="$TMP/Ambiguous Runs/wt"; QB="$TMP/Sergey's Ambiguity/wt"
 git -C "$CLONE" worktree add -q -b feat/quoted-a "$QA" >/dev/null 2>&1
 git -C "$CLONE" worktree add -q -b feat/quoted-b "$QB" >/dev/null 2>&1
 for d in "$QA" "$QB"; do
-  mkdir -p "$d/.priest/crusher/feat/quoted-run"
+  mkdir -p "$d/.priest/priest-crusher/feat/quoted-run"
   printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"q"}' \
-    > "$d/.priest/crusher/feat/quoted-run/STATE.json"
+    > "$d/.priest/priest-crusher/feat/quoted-run/STATE.json"
 done
 OUT="$(cd "$CLONE" && "$SUSTAIN" feat/quoted-run 2>&1)"; RC=$?
 check "AC4 a quoted-path ambiguity refuses" "$([ "$RC" -ne 0 ] && echo yes)" "yes"
@@ -422,10 +422,10 @@ check "AC4 every printed candidate round-trips through eval to a real directory"
 # worktree root.
 git -C "$CLONE" worktree add -q -b feat/vv-run "$TMP/vvW" >/dev/null 2>&1
 git -C "$CLONE" worktree add -q -b feat/vv-oth "$TMP/vvR" >/dev/null 2>&1
-mkdir -p "$TMP/vvW/backup/.priest/crusher/feat/vv-run" "$TMP/vvR/.priest/crusher/feat/vv-run"
+mkdir -p "$TMP/vvW/backup/.priest/priest-crusher/feat/vv-run" "$TMP/vvR/.priest/priest-crusher/feat/vv-run"
 for d in "$TMP/vvW/backup" "$TMP/vvR"; do
   printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"v"}' \
-    > "$d/.priest/crusher/feat/vv-run/STATE.json"
+    > "$d/.priest/priest-crusher/feat/vv-run/STATE.json"
 done
 # self-check: the trap is real — a plain directory really does report a branch
 check "self-check: git -C on a non-worktree dir reports the enclosing branch" \
@@ -448,9 +448,9 @@ hasnt "and it does not die on the worktree check instead" "$OUT" "Not a git work
 # one, so the whole class closes at once. These assertions cover the shapes a
 # `-e` proxy cannot tell apart.
 mkdir -p "$TMP/vvW/emptygit/.git"
-mkdir -p "$TMP/vvW/emptygit/.priest/crusher/feat/vv-run"
+mkdir -p "$TMP/vvW/emptygit/.priest/priest-crusher/feat/vv-run"
 printf '%s\n' '{"phase":"review","expected_next_action":"auto-continue","title":"eg"}' \
-  > "$TMP/vvW/emptygit/.priest/crusher/feat/vv-run/STATE.json"
+  > "$TMP/vvW/emptygit/.priest/priest-crusher/feat/vv-run/STATE.json"
 check "self-check: an empty dir named .git satisfies -e, so the old proxy passed it" \
   "$([ -e "$TMP/vvW/emptygit/.git" ] && echo yes)" "yes"
 check "self-check: but git does not treat it as a root" \

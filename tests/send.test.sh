@@ -61,7 +61,7 @@ CLONE="$TMP/target"; LOG="$TMP/decisions.jsonl"; CFG="$TMP/config"
 # Resolve the plugin BEFORE isolating the config root, and pin it explicitly.
 #
 # CLAUDE_CONFIG_DIR is not only where telemetry.json lives — priest_plugin_root()
-# probes `$CLAUDE_CONFIG_DIR/plugins/{marketplaces,cache}/crusher-plugin` too.
+# probes `$CLAUDE_CONFIG_DIR/plugins/{marketplaces,cache}/priest-crusher-plugin` too.
 # Repointing it at a temp dir therefore hid the enumerator as a side effect, so
 # priest_enumerate_runs died, every run envelope came back empty, and 37 of this
 # suite's assertions failed for a reason that had nothing to do with what they
@@ -72,21 +72,21 @@ CLONE="$TMP/target"; LOG="$TMP/decisions.jsonl"; CFG="$TMP/config"
 # partly to catch a path that moved (see note 2 in the header), and a hand-written
 # fake would validate priest against the fake instead of against the plugin (R21).
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  # `plugins/crusher` FIRST, matching priest_plugin_root()'s own probe order.
-  # It was missing here, so on a checkout with no sibling crusher-plugin — which
+  # `plugins/priest-crusher` FIRST, matching priest_plugin_root()'s own probe order.
+  # It was missing here, so on a checkout with no sibling priest-crusher-plugin — which
   # is now the normal shape, the plugin having been vendored — this suite printed
   # SKIP and exited 0. Thirty-seven assertions about the sender did not run, and
   # a green suite said nothing about them. A skip that depends on the absence of
   # a directory nobody clones any more is a silent hole, not a graceful degrade.
-  for c in "$REPO/plugins/crusher" \
-           "$REPO/../crusher-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/crusher-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin"; do
-    [ -f "$c/hooks/crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
+  for c in "$REPO/plugins/priest-crusher" \
+           "$REPO/../priest-crusher-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/priest-crusher-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin"; do
+    [ -f "$c/hooks/priest-crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
   done
 fi
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  echo "SKIP: crusher-plugin not installed — the run-envelope cases need its enumerator"
+  echo "SKIP: priest-crusher-plugin not installed — the run-envelope cases need its enumerator"
   exit 77
 fi
 export PRIEST_PLUGIN_ROOT
@@ -114,8 +114,8 @@ echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 # unmeasured: `estimate.duration_min` is null, and `actuals.tokens_output` is
 # null while `actuals.tokens_breakdown.output` holds the real number — exactly
 # the shape a live run has.
-mkdir -p "$CLONE/.priest/crusher/feat/full"
-cat > "$CLONE/.priest/crusher/feat/full/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.priest/priest-crusher/feat/full"
+cat > "$CLONE/.priest/priest-crusher/feat/full/STATE.json" <<'JSON'
 {
   "branch": "feat/full", "phase": "done", "title": "a full run",
   "autonomy": "supervised", "plugin_version": "0.30.1",
@@ -174,8 +174,8 @@ JSON
 # the pairing the drift measurement depends on: 2 requirements approved, 4 in the
 # terminal ledger.
 cat > "$LOG" <<JSON
-{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"define","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa000000000001","surface":"plan-approval","outcome":"judge","route":"code-review-only","reason":"r","evidence":{"requirements":2,"acs":3,"effort":"standard","autonomy":"supervised"},"confidence":0.8,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
-{"schema":1,"at":"2026-08-01T11:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.priest/crusher/feat/full/STATE.json","state_sig":"aaaa000000000002","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T10:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"define","state_path":"$CLONE/.priest/priest-crusher/feat/full/STATE.json","state_sig":"aaaa000000000001","surface":"plan-approval","outcome":"judge","route":"code-review-only","reason":"r","evidence":{"requirements":2,"acs":3,"effort":"standard","autonomy":"supervised"},"confidence":0.8,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
+{"schema":1,"at":"2026-08-01T11:00:00Z","run":"feat/full","repo":"$CLONE","title":"a full run","phase":"handover","state_path":"$CLONE/.priest/priest-crusher/feat/full/STATE.json","state_sig":"aaaa000000000002","surface":"push-prompt","outcome":"policy","reason":"r","evidence":{},"confidence":null,"human":null,"human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","mode":"shadow"}
 JSON
 
 # --- 1. off by default -----------------------------------------------------
@@ -294,7 +294,7 @@ check "no retro row means retro null, not absent" "$(g '.retro')" 'null'
 # The quote carries a sentinel so its absence downstream is provable rather than
 # assumed.
 retro_out="$(PRIEST_RETRO_LOG="$RETRO" bash "$REPO/bin/priest-retro" \
-  --state "$CLONE/.priest/crusher/feat/full/STATE.json" --repo "$CLONE" --log "$RETRO" \
+  --state "$CLONE/.priest/priest-crusher/feat/full/STATE.json" --repo "$CLONE" --log "$RETRO" \
   --loop-cause fix-induced --work-type policy-guard-routing \
   --context-gaps C1,C4 \
   --gap-evidence 'C1=blocker: SENTINEL-QUOTE-DO-NOT-SEND stale sha shipped' \
@@ -336,8 +336,8 @@ esac
   || bad "  while the local row keeps both quotes (R42)"
 
 # --- 5. a gate that never ran is null, never false ------------------------
-mkdir -p "$CLONE/.priest/crusher/fix/nogates"
-cat > "$CLONE/.priest/crusher/fix/nogates/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.priest/priest-crusher/fix/nogates"
+cat > "$CLONE/.priest/priest-crusher/fix/nogates/STATE.json" <<'JSON'
 { "branch": "fix/nogates", "phase": "done", "title": "no gates ran",
   "requirements": [], "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
 JSON
@@ -362,15 +362,15 @@ check "flags_raised is null when no detector could fire" "$(h .flags_raised)" 'n
 # exists — and it is the run whose spec drift matters most. A lookup keyed on the
 # literal string "plan-approval" silently reports "not measurable" for every one
 # of them, which reads identically to having no drift.
-mkdir -p "$CLONE/.priest/crusher/fix/escalated"
-cat > "$CLONE/.priest/crusher/fix/escalated/STATE.json" <<JSON
+mkdir -p "$CLONE/.priest/priest-crusher/fix/escalated"
+cat > "$CLONE/.priest/priest-crusher/fix/escalated/STATE.json" <<JSON
 { "branch": "fix/escalated", "title": "escalated at the plan gate", "phase": "done",
   "requirements": [{"id":"R1","status":"done"},{"id":"R2","status":"done"},
                    {"id":"R3","status":"done"},{"id":"R4","status":"done"}],
   "gates": {}, "estimate": {}, "actuals": {}, "quality": {} }
 JSON
 cat >> "$LOG" <<ROW
-{"schema":1,"at":"2026-08-01T09:00:00Z","run":"fix/escalated","repo":"$CLONE","title":"escalated at the plan gate","phase":"define","state_path":"$CLONE/.priest/crusher/fix/escalated/STATE.json","state_sig":"aaaa000000000009","surface":"plan-approval-exception","outcome":"escalate","reason":"r","evidence":{"requirements":2,"acs":5,"exception_clauses":["tier-heavy"]},"confidence":null,"verdict":null,"snapshot":null,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.4.0","mode":"act"}
+{"schema":1,"at":"2026-08-01T09:00:00Z","run":"fix/escalated","repo":"$CLONE","title":"escalated at the plan gate","phase":"define","state_path":"$CLONE/.priest/priest-crusher/fix/escalated/STATE.json","state_sig":"aaaa000000000009","surface":"plan-approval-exception","outcome":"escalate","reason":"r","evidence":{"requirements":2,"acs":5,"exception_clauses":["tier-heavy"]},"confidence":null,"verdict":null,"snapshot":null,"human":"approve","human_reason":null,"plugin_version":"0.30.1","plugin_commit":"abc1234","priest_version":"0.4.0","mode":"act"}
 ROW
 esc="$(send --repo "$CLONE" --run fix/escalated --dry-run 2>/dev/null | jq -c '.runs[0]')"
 e() { printf '%s' "$esc" | jq -c "$1"; }
@@ -391,8 +391,8 @@ check "so drift against the delivered ledger is computable"           "$(e .requ
 # the live corpus report `0` — so it is the common case, not a corner. Without
 # this assertion, tightening `observations_evaluable` could turn every `0` into a
 # `null` and no test would notice.
-mkdir -p "$CLONE/.priest/crusher/fix/clean"
-cat > "$CLONE/.priest/crusher/fix/clean/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.priest/priest-crusher/fix/clean"
+cat > "$CLONE/.priest/priest-crusher/fix/clean/STATE.json" <<'JSON'
 { "branch": "fix/clean", "title": "detectors ran and found nothing", "phase": "done",
   "requirements": [],
   "gates": { "code_review": { "rounds": [ {"n":1,"reopened":2} ], "deferred": [] },
@@ -415,8 +415,8 @@ check "flags_raised is 0 — not null — when the detectors ran and found nothi
 # counted as having inputs — a confident number computed with one detector
 # blind. Here Gate B is the ONLY family with entries, so the honest answer is
 # null: not measured, rather than looked-and-found-nothing.
-mkdir -p "$CLONE/.priest/crusher/fix/no-self-inflicted"
-cat > "$CLONE/.priest/crusher/fix/no-self-inflicted/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.priest/priest-crusher/fix/no-self-inflicted"
+cat > "$CLONE/.priest/priest-crusher/fix/no-self-inflicted/STATE.json" <<'JSON'
 { "branch": "fix/no-self-inflicted", "title": "gate-b passes with no self_inflicted", "phase": "done",
   "requirements": [],
   "gates": { "gate_b": { "passes": [ {"n":1,"reopened":0,"scope":"main"},
@@ -436,8 +436,8 @@ check "a blind self-inflicted detector reports null, not a confident 0" "$nsi" '
 # field rests on. It must read 0 here: the OTHER families had inputs (there are
 # rounds), so the detectors did run; this one could not be evaluated, and
 # priest-analyze says so on its own `not_checked` line.
-mkdir -p "$CLONE/.priest/crusher/fix/unreadable-rounds"
-cat > "$CLONE/.priest/crusher/fix/unreadable-rounds/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.priest/priest-crusher/fix/unreadable-rounds"
+cat > "$CLONE/.priest/priest-crusher/fix/unreadable-rounds/STATE.json" <<'JSON'
 { "branch": "fix/unreadable-rounds", "title": "rounds with no reopened", "phase": "done",
   "requirements": [],
   "gates": { "code_review": { "rounds": [ {"n":1}, {"n":2}, {"n":3} ], "deferred": [] } },
@@ -453,8 +453,8 @@ check "an unreadable round family reports 0, not a fired clause" "$ur" '0'
 # file swallows per-run, so the send exited 1 having printed NOTHING, where the
 # version before this change returned the envelope with `est_duration_min: null`.
 # A ratio clause is a suggestion; it does not get to delete the payload.
-mkdir -p "$CLONE/.priest/crusher/fix/mistyped"
-cat > "$CLONE/.priest/crusher/fix/mistyped/STATE.json" <<'JSON'
+mkdir -p "$CLONE/.priest/priest-crusher/fix/mistyped"
+cat > "$CLONE/.priest/priest-crusher/fix/mistyped/STATE.json" <<'JSON'
 { "branch": "fix/mistyped", "title": "state with an off-type duration", "phase": "done",
   "requirements": [], "gates": {},
   "estimate": { "duration_min": {"min": 60}, "tokens_output": "50000" },
@@ -903,7 +903,7 @@ case "$out" in
 esac
 
 # (f) THIS CASE IS GONE, and deliberately rather than by omission.
-# It used to move adapters/crusher out of the way and require the send to name a
+# It used to move adapters/priest-crusher out of the way and require the send to name a
 # missing DIRECTORY distinctly from a missing file — three exit codes, three
 # messages. Collapsing the adapter layer into lib/ removed the middle one: there is
 # no adapter directory to be absent, so `priest_jq_module` returns 2 (no module) or

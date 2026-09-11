@@ -1,0 +1,33 @@
+# Crusher local history (never committed; per the skill's own contract).
+.priest/priest-crusher/
+
+# Editor / OS noise
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Test scratch
+/tmp/
+/scratch/
+
+# The reliability audit — a working document, ignored rather than shipped.
+#
+# The file says of itself, in its own header, that it is "deliberately NOT in
+# git … not something the plugin should ship". It was tracked anyway, all 68 KB
+# of it, so the claim and the tree disagreed and the tree was the one shipping.
+# This is the entry that makes the header true.
+#
+# Ignored rather than deleted, and rather than left merely untracked: it carries
+# a Status correction saying every "done" it recorded was reverted when main was
+# reset back 14 commits, so as a record of what landed it is actively wrong — but
+# its open findings (no orchestrator eval, among others) are still worth having
+# on disk next to the plugin. An untracked file would also make the tree dirty,
+# and `bin/priest-release` refuses a dirty tree.
+#
+# Same rule and same reason as the root .gitignore's RUN-REVIEW / FILE-REVIEW /
+# FLOW-REVIEW entries: a verdicts-only audit whose findings have landed is a
+# second copy of the code's own state with nothing holding it true.
+RELIABILITY-AUDIT.md

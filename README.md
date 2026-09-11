@@ -1,20 +1,37 @@
 # priest
 
-**An optional dispatcher for plugin workflows.** You type `/priest <task>`. It hands the task to a plugin's workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end. Typed bare — `/priest`, with nothing after it — it starts nothing, and instead shows you the earlier invocations that can still be picked up.
+**The main program.** Work goes through `/priest <task>`. It hands the task to the workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, acts on a run in flight where it has earned the licence to, and reports an analysis at the end. Typed bare — `/priest`, with nothing after it — it starts nothing, and instead shows you the earlier invocations that can still be picked up.
+
+**Every component is still callable on its own**, and that is a property rather than a leftover: `/priest-crusher`, `/priest-lurker`, `/priest-ripper`, `/priest-gleaner` each work typed directly, with no dispatcher in the loop. The front door is the default, not a requirement — a component that only works when something else calls it cannot be tested, reviewed or reasoned about alone. What changed is which way round the default runs, not whether the parts come apart.
+
+**It used to call itself optional, and that word is gone deliberately.** It carried three unrelated meanings and only one of them has changed. *This* one — priest as a thing you might or might not put in front of your work — is now false: priest is where the work goes. The other two are untouched and are load-bearing: **optional plan-approval** is the plugin's own term for a plan gate that policy may answer, and **AP3** is the rule that the workflow must never come to require a dispatched run. Neither moved.
 
 **The default shape of a run is a pipeline**, and every step of it is a setting you can turn off:
 
 ```
-lurker  ──►  ripper  ──►  crusher (×N)  ──►  gleaner
+priest-lurker  ──►  priest-ripper  ──►  priest-crusher (×N)  ──►  priest-gleaner
 context      size + split    the gated          issue
 bundle       + HUMAN GATE    workflow           report
 ```
 
-`lurker` reads everything reachable about the task — the ticket, the thread, the history — and is the **only** component that does; the workflow's own reconnaissance defers to its bundle and reads the *code* instead. `ripper` sizes the ask and splits it **only if it is heavy**, then stops at a human gate. On a split that gate asks two questions — approve the split, and **choose the order** the children run in; on a pass-through it asks one, whether the ask really is a single unit, because a one-task graph has only one legal ordering. `gleaner` reports what the finished run recorded.
+`priest-lurker` reads everything reachable about the task — the ticket, the thread, the history — and is the **only** component that does; the workflow's own reconnaissance defers to its bundle and reads the *code* instead. `priest-ripper` sizes the ask and splits it **only if it is heavy**, then stops at a human gate. On a split that gate asks two questions — approve the split, and **choose the order** the children run in; on a pass-through it asks one, whether the ask really is a single unit, because a one-task graph has only one legal ordering. `priest-gleaner` reports what the finished run recorded.
 
 All three default to `on`. `priest-config set lurker off` removes a step; all three `off` is straight to the workflow, which is what the defaults used to be. Handing the bundle over makes the run *seeded*, and priest pays for that by escalating the run's plan gate rather than judging it (**R52**) — context bought with authority, in that direction only.
 
-It drives **one** workflow, `crusher`, and names it openly. Plugin-shaped logic lives in six `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in fifteen commands, and nothing holds that set any more — the ratchet that did was deleted, so it can grow quietly. It just did: `priest-reversal` and `priest-leakage` took it from thirteen to fifteen, one through the enumerator's failure message and one through the `stage_to == "crusher"` filter over the handoff corpus. Neither touches the narrower state-path set, which is still nine. Since no test holds either figure, both are published with the command that reproduces them, so the next reader re-counts instead of trusting: the by-name set is `for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -q crusher && echo "$f"; done` (fifteen), and the narrower state-path one in `CLAUDE.md` and `ROADMAP.md` is `grep -rl -e '\.priest/crusher' -e '\.crusher' bin/` (nine). Knowing the plugin by name is the wider set. See [`docs/VISION.md`](docs/VISION.md) V3a.
+It drives **one** workflow, `priest-crusher`, and names it openly. Plugin-shaped logic lives in six `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in **fourteen** commands, and nothing holds that set — the ratchet that did was deleted, so it can grow quietly. It was fifteen before this change and went *down* for the same reason the state-path figure did, below.
+
+**The state-path leak went down rather than up in the rename, and the mechanism is worth more than the number.** Giving the run root an ordered *list* of layouts, instead of a current-plus-legacy pair, removed the last hand-rolled two-clause `-path A -o -path B` from `bin/priest-inquest` — so the set that spells the layout at all is **nine**, and the set that spells it on a NON-COMMENT line, which is the only figure that measures the leak, is **two** (`bin/priest-pending`, `bin/priest-plan-summary`). The other seven name it in prose. Since no test holds any of these, each is published with the command that reproduces it, so the next reader re-counts instead of trusting:
+
+```bash
+# by name, over bin/ — fourteen
+for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -q priest-crusher && echo "$f"; done | wc -l
+# the layout, anywhere in bin/ — nine
+grep -rl -e '\.priest/priest-crusher' -e '\.crusher' bin/ | wc -l
+# the layout, on a line that RUNS — two. This is the one V3a is about.
+for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -qE '\.priest/priest-crusher|\.crusher' && echo "$f"; done | wc -l
+```
+
+The previous wording published **nine** for the middle figure while its own command returned ten, and named `bin/priest-leakage` as outside the set when the command counted it. Both are true now, and the third figure is new — it exists because "nine files mention a path" and "two files depend on it" are different facts and only the second is a design smell. See [`docs/VISION.md`](docs/VISION.md) V3a.
 
 **Where it is going:** `priest` **owns the task**, dispatches more than one kind of it (code review only, docs, refactor), and starts a run knowing what earlier runs found out. [`docs/VISION.md`](docs/VISION.md) is the one document that speaks about the future, and every statement in it carries a status — `built` / `decided, unbuilt` / `blocked` / `open` — so nothing there can be mistaken for something that works. What is described below is what works.
 
@@ -49,6 +66,8 @@ priest-prior-art --repo <clone> --files <p>   # what earlier runs already parked
 priest-retro --repo <c> --run <br> --show   # why the loop ran as long as it did (2i)
 priest-report --repo <clone> --out <dir>  # every issue a run recorded, one row per item
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
+priest-shadow --licence <class> # is this surface class licensed for the third mode? (exit 3 = no)
+priest-intervene --repo <c> --run <br> --class <surface> --directive <text>   # act on a run in flight
 priest-label --next             # label one decision blind, from the inputs priest had
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
 priest-run-state --validate <STATE.json>  # does one run's state still carry the shape priest reads
@@ -60,12 +79,12 @@ failure — and every error path its author wrote — to `~/.claude/priest/error
 No configuration, no socket: `priest-send --errors` is the only way a row leaves the
 machine, and a human runs that.
 
-**It never runs on its own.** `/priest` is a skill: it fires when you type it and at no other time. No hook, no cron, no launch agent — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
+**One thing runs without being typed, and it may only speak.** priest registers a single SessionStart hook (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no telemetry, no write to a run. `install.sh --no-trigger` skips it, `priest-config set trigger off` silences it, `--uninstall` removes it. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 **Updates.** `priest-check-version` prints one line when a newer release exists and
 nothing otherwise; `priest-update` applies it. **There is still no background
-check** — `priest` ships no hooks, so `/priest` looks once at Phase 0 and otherwise
-only when asked. What *is* answered in the background is the update itself:
+check** — the one hook priest ships surfaces blocked runs and does not look for
+releases, so `/priest` looks once at Phase 0 and otherwise only when asked. What *is* answered in the background is the update itself:
 `auto_update` defaults to `background`, so a release found at Phase 0 is applied
 without a prompt. Set it to `ask` to be asked each time, or `never` to be left
 alone (`priest-config set auto_update never`). The setting changes whether you are
@@ -75,20 +94,20 @@ which refuses to tag a tree whose suite fails.
 
 `install.sh --check` reports what is linked, `--uninstall` removes it, `--prefix <dir>` picks a different target. It symlinks rather than copies (a copy of a repo under active development goes stale silently) and refuses to overwrite anything it does not own. Deliberately **not** a Claude Code plugin — see ROADMAP.
 
-**Running the workflow's current code.** `plugins/crusher/` ships inside this repo and has no version of its own —
+**Running the workflow's current code.** `plugins/priest-crusher/` ships inside this repo and has no version of its own —
 it is released with priest and never separately. Claude Code still installs it by *copying* the directory into a
 cache path keyed by the resolved version, and with no version to resolve that key is the constant `unknown`, so the
 copy never changes on its own and that copy is what an ordinary session runs. `claude plugin update` reports
 `already at the latest version` and re-copies nothing. Two things do refresh it. For the **persistent** copy,
-`claude plugin uninstall crusher@crusher-plugin -s <scope>` then `claude plugin install crusher@crusher-plugin -s
+`claude plugin uninstall priest-crusher@priest-crusher-plugin -s <scope>` then `claude plugin install priest-crusher@priest-crusher-plugin -s
 <scope>` re-copies the tree — pass the scope it is installed at on both, because an unscoped uninstall refuses
 outright on a project-scope install and an unscoped install re-adds it at `user`. To run the checkout in place with
-no copy at all, `claude --plugin-dir <this-repo>/plugins/crusher`, which applies **for this session only** rather
+no copy at all, `claude --plugin-dir <this-repo>/plugins/priest-crusher`, which applies **for this session only** rather
 than as a persistent setting. Measured on Claude Code 2.1.258.
 
 **Settings need no setting up.** Every knob resolves a working default with nothing
 configured; `priest-config show` lists them all and says where each value came from,
-and `docs/SETTINGS.md` is the reference. `/settings` walks the same two commands
+and `docs/SETTINGS.md` is the reference. `/priest-settings` walks the same two commands
 (`priest-config`, `priest-policy`) with pickers, and writes nothing itself. The two telemetry credentials are the
 deliberate exception — no default endpoint, no bundled token. Precedence is
 `$PRIEST_<KEY>` → `<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in.
@@ -99,7 +118,7 @@ One knob worth knowing: `--stale-sec` (default 600) is how quiet an `auto-contin
 
 ## What it is
 
-`/crusher` is a gated pipeline. Between plan-approval and the merge gate it runs unattended, but it still stops at a handful of documented **yield points** and waits for a human: approve this plan, grant another fix-loop round, this AC came back inconclusive, push or hold.
+`/priest-crusher` is a gated pipeline. Between plan-approval and the merge gate it runs unattended, but it still stops at a handful of documented **yield points** and waits for a human: approve this plan, grant another fix-loop round, this AC came back inconclusive, push or hold.
 
 `priest` stands at those yield points. For each one it does one of three things:
 
@@ -111,7 +130,9 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 - **escalate** — a human is blocked-on now. Notify, keep the run warm, wait.
 - **park** — stop this run, block nobody, leave it in the resume list.
 
-It is **optional at the moment of use**: `/crusher` typed directly works exactly as it does with a dispatcher attached, and `priest` is a caller rather than a driver. The two do *ship* together — the workflow lives at `plugins/crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `crusher-plugin` may be made to require a **dispatched** run.
+**`/priest-crusher` typed directly still works exactly as it does under a dispatcher (AP3), and that survives priest becoming the main program.** The two ship together — the workflow lives at `plugins/priest-crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `priest-crusher-plugin` may be made to require a **dispatched** run.
+
+The reason is not backward compatibility. A workflow that only runs under its dispatcher can only be debugged through its dispatcher, and every bug report then arrives with two programs in it. Being the default front door is a statement about where work *should* go; it is not a licence to make the parts inseparable.
 
 ## What it is not
 
@@ -131,7 +152,7 @@ The full field-level interface is in [`docs/CONTRACT.md`](docs/CONTRACT.md). It 
 | File | What's in it |
 |---|---|
 | [`docs/VISION.md`](docs/VISION.md) | **The direction, and the only doc about the future.** Nine statements, each with a status. Never an authority for the present tense. |
-| [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `crusher-plugin` interface: state fields, yield points, surface classes, artifacts. **Load-bearing.** |
+| [`docs/CONTRACT.md`](docs/CONTRACT.md) | The `priest-crusher-plugin` interface: state fields, yield points, surface classes, artifacts. **Load-bearing.** |
 | [`docs/GOALS.md`](docs/GOALS.md) | What `priest` is for: guarantees, detectors, limits, the final review. |
 | [`docs/RULES.md`](docs/RULES.md) | How it behaves — R1–R28 and R41+, each one checkable, several test-enforced. |
 | [`docs/USE-CASES.md`](docs/USE-CASES.md) | The quality constraint: what may not be used as a quality measure, and the four signals that survive. Cited by section number from the code. |
@@ -164,6 +185,7 @@ each entry, and drops entries that stop matching:
 | `lib/priest-lib.sh` | The shared helpers every command sources — the store and run-root resolvers, the settings chain, the error recorder, the enumerator. |
 | `lib/consume-at.json` · `lib/findings-log.json` | The two data files beside them. `consume-at.json` is the frozen findings taxonomy — seven kinds and the run phase each becomes actionable at (LEDGER-PLAN Step 1) — read by `priest-distil`, `priest-harvest` and `priest-ledger` rather than restated in any of them. `findings-log.json` declares where the plugin's runs write their findings side-ledger; `tests/harvest.test.sh` binds it to the writer's own copy so a rename on either side fails rather than silently harvesting nothing. |
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
+| `bin/priest-intervene` | **The third mode** (VISION V1, priced by R55). Acts on a run that has *not* stopped. It is a **directive the run applies to itself** — it opens no write under a run root, and `tests/intervene.test.sh` proves that by checksumming the run directory rather than by reading the source. The licence is per surface class from measured agreement, asked of `priest-shadow --licence` rather than recomputed. `--force` needs `--reason` and records `licensed: false`, so an unlicensed intervention stays countable. The merge gate, a clarify Asked bucket and an unresolved INCONCLUSIVE AC are refused **before** the licence is read and **even under `--force`** — they are not refused for want of evidence, so evidence is the wrong currency. Logs under its own `intervention` surface, so no existing class's published rate moves. |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
 | `bin/priest-preflight` | The three Phase 0a checks as **one** command and one line — a newer release, the standing answer about it, contract drift. Exit 3 when something needs the human. `--verbatim <file>` keeps every check's full reading for the debug store, so the reading is filed rather than discarded. Exists because four correct commands with four correct `--quiet` flags still got composed into `bash` blocks: a flag governs a call site, and what was missing was a call site for the *question*. It ran a fourth, `priest-pending`, until **R66** dropped it — a blocked run is prior state, and its reading landed in front of the gates of a run it was not about. |
 | `bin/priest-progress` | Where each run currently stands — ladder position, loop counters, and an uncapped elapsed-vs-estimate bar that is withheld rather than zeroed when the run clock cannot be believed. Writes nothing. `watch -n 10 priest-progress --repo <clone> --line` gives a live board: the output is ordered by the enumerator and byte-identical while nothing changes, so the screen only moves when a run does. |
@@ -175,21 +197,21 @@ each entry, and drops entries that stop matching:
 | `bin/priest-tokens` | How many tokens a run has spent so far, **scoped to that run**. The plugin's usage hook already measured this correctly; invoked bare it sums every session transcript on the machine, which is the same shape and units as a run reading and so looks like an answer. This scopes it to the run's own window and reports `tokens_breakdown.output`. The figure is "tokens in this run's window", not "this run's tokens" — a wall-clock window catches whatever else the session did inside it — and the renderer says so rather than rounding up to a cleaner claim. **Not** a quality measure (`USE-CASES.md` §2.1). |
 | `bin/priest-rework` | **Q1** — did a later change modify the lines a run added. Content-addressed via blame of the parent. |
 | `bin/priest-reversal` | **Q2** — did a human undo the work: a revert of a landed commit, a `CHANGES_REQUESTED` review, a labelled merge-gate rejection. Three legs over three denominators, never pooled, and **negative evidence only** — a reversal absent is not evidence anything was right. |
-| `bin/priest-leakage` | Was the fix already in the input. Content-addressed overlap between the lines a run added and the `lurker` bundle it was handed — **computed, never declared**, because a boolean a run sets about itself is the self-report `USE-CASES.md` §2.1 disqualifies. Conditions a quality reading; is not one. |
+| `bin/priest-leakage` | Was the fix already in the input. Content-addressed overlap between the lines a run added and the `priest-lurker` bundle it was handed — **computed, never declared**, because a boolean a run sets about itself is the self-report `USE-CASES.md` §2.1 disqualifies. Conditions a quality reading; is not one. |
 | `bin/priest-final-review` | **Q3** — records and tallies the G7 verdict. Closed vocabulary; an out-of-vocabulary verdict is refused, not stored. |
 | `bin/priest-void-floor` | **Q4** — the runs whose gates could not have failed. Asserts its own population sums. |
 | `bin/priest-prior-art` | What earlier runs already parked about the files you are about to touch. Reaches a run through Phase 1 or through you, never through handover (R45). |
 | `bin/priest-retro` | The 2i retrospective — one row per run in `retro.jsonl`. Refuses a row with no cause (R41). |
-| `bin/priest-report` | Every issue and insight a run recorded, as one row per item rather than the five tallies the envelope carried. Publishes `extracted` beside `seen` per source, so a partial extraction cannot read as complete coverage. Validates on write; decides nothing. `--bundle` supplies the lurker bundle the run was seeded with, so the 2i context gaps — the one part of the report whose evidence lives outside the run — are stated against what the run was actually given. Cross-checked by count, never by matching prose. |
+| `bin/priest-report` | Every issue and insight a run recorded, as one row per item rather than the five tallies the envelope carried. Publishes `extracted` beside `seen` per source, so a partial extraction cannot read as complete coverage. Validates on write; decides nothing. `--bundle` supplies the priest-lurker bundle the run was seeded with, so the 2i context gaps — the one part of the report whose evidence lives outside the run — are stated against what the run was actually given. Cross-checked by count, never by matching prose. |
 | `bin/priest-harvest` | The findings-ledger harvest (LEDGER-PLAN Step 2). |
 | `bin/priest-distil` | The deterministic half of LEDGER-SPEC 4.1 — hand out one raw record at a time and write back the judgement a model made about it. Writes only `entries.jsonl`, which is derived and rebuildable; never `raw.jsonl` or `feedback.jsonl`. One record at a time on purpose: the batch shape is what produced 808 duplicates from one false fact. |
 | `bin/priest-ledger` | The ledger's health, its serving, and the one write that cannot be regenerated — a `feedback.jsonl` row saying whether a serving was useful (`--health`, `--serve`, `--feedback`, `--metric`, `--promote`, `--supersede`). Read-only toward every run and every plugin file. A repeat judgement on the same (entry, phase) is refused without `--again`, because the precision rate is computed over rows. |
 | `bin/priest-send` | Telemetry. A command, never a hook. Anonymous by default: repo and branch leave as salted-HMAC pseudonyms, titles and state paths are dropped, human free text is kept. Off unless configured — no default endpoint, no bundled token. `--identified` opts out. |
-| `bin/priest-decompose` | Validates a `ripper` decomposition — its size verdict against `tasks[]`, that the ask was heavy enough to split at all (**R60**), and that no two tasks free to run at once declare the same file (**R61**). `--order` prints the dependency-derived run order in waves, as the *default* the human at the gate chooses from. Ships no `--approve` flag on purpose. |
-| `bin/priest-context` · `bin/priest-route-sources` | The `lurker` context bundle and its source routing. |
+| `bin/priest-decompose` | Validates a `priest-ripper` decomposition — its size verdict against `tasks[]`, that the ask was heavy enough to split at all (**R60**), and that no two tasks free to run at once declare the same file (**R61**). `--order` prints the dependency-derived run order in waves, as the *default* the human at the gate chooses from. Ships no `--approve` flag on purpose. |
+| `bin/priest-context` · `bin/priest-route-sources` | The `priest-lurker` context bundle and its source routing. |
 | `bin/priest-run-state` | Does a run's `STATE.json` still carry the shape priest reads? Checks presence **and** the declared type of every required field, both read out of `lib/schema/run-state.schema.json` rather than restated. The type half is the load-bearing one: `has("reopened")` is true for an explicit `null`, and `classify.jq` then reads that null as a real `0`, so a presence-only check accepted the one shape whose whole problem is that it cannot be read. A **shape** schema, not a total description of `STATE.json` — it declares five of ~26 top-level keys and refuses no undeclared one. Read-only, and it never edits the state it is handed. |
 | `bin/priest-census` · `bin/priest-inquest` · `bin/priest-purge` · `bin/priest-sustain` | Lifecycle and hygiene over the local stores. The first three read `handoff.jsonl`, which `bin/priest-handoff` writes. `inquest` also reports a run whose branch has merged while its own state never reached `done` — a shipped run every completion-rate reading counts as stalled. Reported, never repaired: the fix is to resume the run, since editing its state from outside is forbidden. |
-| `bin/priest-handoff` | Records one stage transition in `handoff.jsonl` — the writer those three readers went without. Derives the profile, the counts and the tier split from the artifact itself, and attests `readable` by parsing it, so the row is a measurement rather than the caller's claim. Refuses a transition the pipeline does not have, and a `crusher → done` whose run never reached `done`. |
+| `bin/priest-handoff` | Records one stage transition in `handoff.jsonl` — the writer those three readers went without. Derives the profile, the counts and the tier split from the artifact itself, and attests `readable` by parsing it, so the row is a measurement rather than the caller's claim. Refuses a transition the pipeline does not have, and a `priest-crusher → done` whose run never reached `done`. |
 | `bin/priest-dispatch` · `bin/priest-attach` | The workspace record for one `/priest` invocation, and the reading that says where it stands. `dispatch` writes it (phase reached, the run's branch and worktree pointer, one entry per stage artifact, and — when `debug` is on — the timestamped captures and the TRACE/CONTEXT links of the debug store); `attach` reads it, the run's own live state through that pointer, and the decision rows already logged, then names the phase to re-enter. **Not a fifth ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. `attach` writes nothing and resumes nothing: a resume is a human entering the worktree. `--seam` reads the whole store and publishes how much of the forward link is actually recorded — how many decomposition tasks can be traced to the run that implemented them. A reading, never a gate. |
 | `bin/priest-amend` · `bin/priest-withhold` · `bin/priest-op` | Operator actions against a run, and **none writes the run's `STATE.json`** — that invariant is the point of them. `amend` validates an amended state, names the fields it would change, and emits the directive for the run to apply itself; `withhold` records an operator's hold and states plainly that priest cannot enforce a pause on a run it does not control; `op` records any operator action in the closed vocabulary, including the `suggestion-offered` / `suggestion-applied` pair Phase 3 writes so that "were priest's suggestions any good" has data behind it. All log to `operations.jsonl` — anchored to the clone the run lives in — never to `decisions.jsonl` (**R49**). |
 | `bin/priest-migrate-stores` | Gathers ledgers left in old per-checkout locations into the machine-wide store. Dry-run by default; nothing is deleted, sources are renamed `.bak`, the merge is crash-safe and skips any source a live run is still appending to. `priest-config show` names a legacy store when it finds one. |
@@ -204,10 +226,22 @@ each entry, and drops entries that stop matching:
 
 Escalations are not the failure mode — they are the training data. Every escalation logs what `priest` *would* have decided; the human's answer is the label. Coverage grows from measured agreement, never from a model's self-reported confidence.
 
-## It never runs on its own
+## What runs without being typed, and what it may do
 
-`priest` executes when you type one of its commands, and at no other time. It ships no hook, no `hooks.json`, no settings fragment, no cron entry, no launch agent, and no shell-profile edit; `install.sh` only places executables on `PATH`. It is never invoked from inside an `/crusher` run.
+Exactly one thing: `hooks/priest-notify.sh`, a SessionStart hook that prints the runs blocked on you and prints nothing otherwise. Everything else in `priest` executes when you type it.
 
-This is the other half of "optional", and the half that is easy to lose. A dispatcher that installs a trigger has stopped being optional whatever its README claims, because nobody chose it at the moment it acted — an automatic poll is indistinguishable from a dependency to the person whose run it touched.
+**The limit this replaces was real, and only half of it was lifted.** `GOALS.md` L8 said priest must never run unless a human invoked it, and the argument was never that hooks are bad — it was that *a thing nobody chose at the moment it acted is indistinguishable from a dependency*. That argument still holds, so what changed is not the rule's removal but its shape. The trigger is bounded rather than absent:
 
-Enforced by `tests/no-silent-invocation.test.sh` rather than by this paragraph.
+| A trigger may | A trigger may never |
+|---|---|
+| notify — surface a run that is waiting on you | **decide.** It writes no `decisions.jsonl` row and calls nothing that does |
+| | **transmit.** It never calls `priest-send`; egress stays a command a human runs |
+| | **write a run's state.** L3 did not move and was not in question |
+
+Each refusal has its own reason, and none of them is style. A gate answered by a hook has no human in the loop at all, so its row would be unlabellable — **R28** needs a blind view taken at the moment someone was asked, and nobody was asked — while the row would still land in the denominator of every rate priest publishes (**R49**). A hook that sent would end the telemetry consent story silently. A hook that wrote would break `reviewed_diff_sha` under a gate that already passed.
+
+**Cron, launch agents and shell-profile edits stay forbidden**, and that is not an oversight now that a hook is allowed. A SessionStart hook fires when a person starts a session — they are already here, and the notice is one line they can ignore. A crontab entry runs priest on a machine nobody is sitting at, which is the poller this project has refused from the start and the thing `--uninstall` could not reliably take back.
+
+`install.sh --no-trigger` never registers it · `priest-config set trigger off` silences it without uninstalling · `install.sh --uninstall` removes it, merging the change back out of `settings.json` rather than rewriting the file.
+
+Enforced by `tests/no-silent-invocation.test.sh` rather than by this paragraph — and that suite asserts the bound above, not an absence, so it keeps biting after the first hook lands.

@@ -1,4 +1,4 @@
-# progress.jq — where one crusher run currently stands, as one row.
+# progress.jq — where one priest-crusher run currently stands, as one row.
 #
 # WHAT THIS IS FOR. `priest-pending` answers "is a human blocked?" and
 # `priest-analyze` answers "how did that run go?". Neither answers the question
@@ -7,7 +7,7 @@
 # rather than a score: every field below is a position or a count, and nothing
 # here ranks a run against another one.
 #
-# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every fact it needs is crusher-shaped — the
+# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every fact it needs is priest-crusher-shaped — the
 # phase ladder and its ORDER, `gates.code_review.rounds`, `gates.gate_b.passes`,
 # `gates.loop_budget.acked_through`, `effort.tier`, and the run-clock sidecar's
 # field names. That is plugin knowledge, and CLAUDE.md names putting it in `lib/`
@@ -257,13 +257,13 @@ def _bar:
     else { state: "withheld", pct: null, withheld_reason: $why }
     end;
 
-# The run clock is a crusher sidecar, so its NAME is the adapter's to state. The
+# The run clock is a priest-crusher sidecar, so its NAME is the adapter's to state. The
 # driver has to read the file before it can hand anything to `progress_row`, so it
 # asks for the name first — which is why this is arity-0 and usable under `jq -n`.
 def progress_clock_file: ".run-clock.json";
 
 # The words a human reads for "where is this run waiting", rendered HERE because
-# the vocabulary being rendered is crusher's. `expected_next_action` and its four
+# the vocabulary being rendered is priest-crusher's. `expected_next_action` and its four
 # values are named in this adapter's own ADAPTER.md as obligation 3, so mapping
 # them is plugin knowledge — and it used to sit in the neutral driver, in TWO
 # places with different coverage, so a run held at the push prompt printed the
@@ -367,7 +367,7 @@ def progress_row:
     ena:       (_st.expected_next_action | _str),
     status:    progress_status,
 
-    # A LIST, not two named fields. crusher happens to have exactly two bounded
+    # A LIST, not two named fields. priest-crusher happens to have exactly two bounded
     # loops; another plugin may have one, or five, or none, and a driver carrying
     # `review` and `gate_b` as row keys would have this plugin's shape baked into
     # the neutral layer. The driver renders whatever loops it is handed and knows

@@ -10,6 +10,6 @@
     "the two so a rename on either side fails rather than silently harvesting",
     "nothing."
   ],
-  "path": ".priest/crusher/findings.jsonl",
+  "path": ".priest/priest-crusher/findings.jsonl",
   "schema": 1
 }

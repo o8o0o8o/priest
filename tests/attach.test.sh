@@ -2,7 +2,7 @@
 # attach.test.sh — the dispatch workspace, and the resume path it makes possible.
 #
 # The defect this covers: `/priest` was resumable in exactly one of its two
-# halves. The crusher run can be resumed; priest's own position in Phase 0 -> 2i
+# halves. The priest-crusher run can be resumed; priest's own position in Phase 0 -> 2i
 # lived only in the session driving it, so a lost session left the next `/priest`
 # able to see a blocked run, instructed not to start a second one on top of it,
 # and with no path to continue the first.
@@ -203,15 +203,15 @@ esac
 
 # --- 5. attach with a paused run ----------------------------------------------
 # THE FIXTURE IS BRANCH-NESTED, and that is the whole point of the path. A run's
-# state lives at `.priest/crusher/<branch>/STATE.json`, and `<branch>` here
+# state lives at `.priest/priest-crusher/<branch>/STATE.json`, and `<branch>` here
 # contains a slash — which is the ordinary case, since every branch this repo
 # cuts is `<type>/<slug>`. A fixture written one level up passes against code
 # that resolves the path the same wrong way, so the two agree and the suite goes
 # green over a defect no real run survives. It did: attach could not read any
 # run's state from the day it was introduced.
 RUNB='priest/resume-path'
-WT="$TMP/wt"; mkdir -p "$WT/.priest/crusher/$RUNB"
-cat > "$WT/.priest/crusher/$RUNB/STATE.json" <<'JSON'
+WT="$TMP/wt"; mkdir -p "$WT/.priest/priest-crusher/$RUNB"
+cat > "$WT/.priest/priest-crusher/$RUNB/STATE.json" <<'JSON'
 {"phase": "3-verify", "expected_next_action": "user-approval", "title": "a run"}
 JSON
 D --record "$ID" --phase 2 --run "$RUNB" --worktree "$WT" >/dev/null
@@ -228,8 +228,8 @@ case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
 esac
 
 # THE POINTER IS A POINTER. Nothing copied the run's state under .priest/ —
-# doing so would make crusher-plugin's state depend on a dispatch store that a
-# plain /crusher run never creates, which is the design smell the invariants name
+# doing so would make priest-crusher-plugin's state depend on a dispatch store that a
+# plain /priest-crusher run never creates, which is the design smell the invariants name
 # outright.
 check "no copy of STATE.json was made under the dispatch store" \
   "$(find "$CLONE/.priest" -name 'STATE.json' | wc -l | tr -d ' ')" "0"
@@ -248,7 +248,7 @@ mv "$WT.moved" "$WT"
 
 # A run that is not paused: expected_next_action null means finished OR a turn
 # still in flight, and those two are NOT guessed apart.
-printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.priest/crusher/$RUNB/STATE.json"
+printf '{"phase":"done","expected_next_action":null}\n' > "$WT/.priest/priest-crusher/$RUNB/STATE.json"
 r="$(A "$ID" --json | jq -r '.dispatches[0].reason')"
 check "attach: a run that is not paused is not resumable" \
   "$(A "$ID" --json | jq -r '.dispatches[0].resumable')" "false"
@@ -258,7 +258,7 @@ case "$r" in
 esac
 
 # A truncated STATE.json is a real state, not a hypothetical.
-printf '{"phase":"3-ver\n' > "$WT/.priest/crusher/$RUNB/STATE.json"
+printf '{"phase":"3-ver\n' > "$WT/.priest/priest-crusher/$RUNB/STATE.json"
 case "$(A "$ID" --json | jq -r '.dispatches[0].state.reason')" in
   *"not valid JSON"*) ok "attach: a truncated STATE.json is reported, not treated as absent" ;;
   *) bad "attach: a truncated STATE.json was misreported" ;;
@@ -329,7 +329,7 @@ done
 
 # priest-send reads the decisions log, the run envelopes and the issue feed. It
 # must never learn to read this store — the record holds the user's task text
-# verbatim and sits beside a lurker bundle, the most identified artifact in this
+# verbatim and sits beside a priest-lurker bundle, the most identified artifact in this
 # repo's orbit. Same assertion operations.jsonl already earns for itself.
 if grep -nE 'dispatch_store|priest_dispatch_(root|dir|id)|dispatch\.json' "$BIN/priest-send" >/dev/null 2>&1; then
   bad "priest-send has learned to read the dispatch store"

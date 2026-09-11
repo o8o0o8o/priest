@@ -10,21 +10,21 @@
 #
 # NOT tests/void-floor.test.sh, which guards a different thing that shares the word
 # "floor": priest's Q4 verification-floor READING (USE-CASES §6.2). This file guards
-# the crusher plugin's contract for a quality check that could not be executed.
+# the priest-crusher plugin's contract for a quality check that could not be executed.
 #
-# WHY IT LIVES IN priest/tests/ RATHER THAN plugins/crusher/tests/.
+# WHY IT LIVES IN priest/tests/ RATHER THAN plugins/priest-crusher/tests/.
 # `tests/run-all.sh:41` globs only `"$HERE"/*.test.sh` — priest's own suite. The
 # plugin directory holds 36 test files and no runner, and nothing executes them:
 # measured at the base of this change, 32 passed and 4 failed and no automated path
 # reported it. An assertion placed there would be a comment with syntax. Precedent
-# for asserting on plugin spec from here: tests/ripper.test.sh (which also checks an
+# for asserting on plugin spec from here: tests/priest-ripper.test.sh (which also checks an
 # AP3 property the same way).
 #
 # WHAT THIS FILE DOES NOT COVER, so its silence is not read as coverage (R3).
 # Every assertion below is a grep over spec prose. That proves the contract is
 # WRITTEN; it cannot prove a run HONOURS it, because the floor has no mechanical
 # enforcement — the plugin says so itself ("The floor is prose the model must
-# honor", skills/crusher/SKILL.md). Runtime behaviour needs a live /crusher run.
+# honor", skills/priest-crusher/SKILL.md). Runtime behaviour needs a live /priest-crusher run.
 # The mutation proof in artifacts/mutation-proof.txt shows each assertion is live —
 # it goes red when the literal it guards is broken — which closes the vacuous-guard
 # failure but not the case where prose and test share one misreading.
@@ -46,9 +46,9 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE/.."
 
-VERIFY="$ROOT/plugins/crusher/skills/crusher-verify/SKILL.md"
-GATES="$ROOT/plugins/crusher/skills/crusher/references/phase-3-gates.md"
-SPINE="$ROOT/plugins/crusher/skills/crusher/SKILL.md"
+VERIFY="$ROOT/plugins/priest-crusher/skills/priest-crusher-verify/SKILL.md"
+GATES="$ROOT/plugins/priest-crusher/skills/priest-crusher/references/phase-3-gates.md"
+SPINE="$ROOT/plugins/priest-crusher/skills/priest-crusher/SKILL.md"
 
 pass=0; fail=0
 
@@ -168,7 +168,7 @@ has "$GATES" 'HEAVY run, where `build` was in scope' \
 # WHAT THESE THREE DO NOT COVER, stated so their silence is not read as coverage.
 # They are a DENYLIST OF PHRASINGS, and a denylist of phrasings cannot terminate —
 # the same argument docs/COST.md §5 records as the partial-enumeration defect, and
-# the same bound skills/ripper/SKILL.md states about its own fog check. Measured, not
+# the same bound skills/priest-ripper/SKILL.md states about its own fog check. Measured, not
 # assumed: after the three were added, both of these were injected into the clause
 # file and the suite stayed green at 38/38 —
 #   "the gate reads `checks[].result` to decide."

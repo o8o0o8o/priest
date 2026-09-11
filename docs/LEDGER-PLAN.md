@@ -48,11 +48,11 @@ Read the two rules that set the order before the steps:
 
 Done. `~/.claude/priest/corpus/` holds 60 verbatim `STATE.json` copies and an index
 (seq, repo, branch, phase, branch-tip epoch, source path, sha256), outside every
-repository so no `crusher-gc` run can reach it.
+repository so no `priest-crusher-gc` run can reach it.
 
 Two findings from doing it: one run's branch ref is already gone, and the corpus is 12
-repos rather than 13 — a path-stripping rule that handled `.priest/crusher/` and not
-`.priest/crusher-archived/`.
+repos rather than 13 — a path-stripping rule that handled `.priest/priest-crusher/` and not
+`.priest/priest-crusher-archived/`.
 
 ## Step 1 — Freeze the taxonomy and routing table ✅
 
@@ -314,13 +314,13 @@ own both halves.
 ### The claim, unchanged
 
 `outcomes.jsonl` records `"followups": 6` — how many findings a run parked — and discards
-**which**. `crusher-stats` can report a count it cannot explain. Measured on the test
+**which**. `priest-crusher-stats` can report a count it cannot explain. Measured on the test
 fixture: the tally says **3**, the findings are **7**. The two numbers are not the same
 measurement and never were, because one array is not the only place a run parks a finding.
 
 ### What was built
 
-**Writer** — `plugins/crusher/hooks/record-outcome.sh`, one append at the same `Stop`
+**Writer** — `plugins/priest-crusher/hooks/record-outcome.sh`, one append at the same `Stop`
 event, resolved clone-wide through `hooks/lib/clone-scope.sh` (`cs_findings_path`). Same
 fail-open policy, same write-once sentinel, no network. The row carries the finding's text,
 its `kind` where the run *derived* one, its file, and the base commit — all of which the run
@@ -386,7 +386,7 @@ Four properties are load-bearing rather than incidental, and each was a defect f
 **Opt-in is the first honest reading, and it is deliberately not pre-answered.** The gate
 that makes this privacy-respecting is the same gate that makes it empty: a clone with no
 `findings.jsonl` harvests nothing and reports `opted_in: false` rather than an error.
-Nothing in priest creates that file — opting in is `: > .priest/crusher/findings.jsonl`, typed by
+Nothing in priest creates that file — opting in is `: > .priest/priest-crusher/findings.jsonl`, typed by
 a human, which is the same rule that keeps `telemetry_endpoint` unset.
 
 **This ships no new hook and registers nothing.** It is one append inside a hook the
@@ -395,7 +395,7 @@ command — the write side must not become the trigger the dispatcher is forbidd
 install. `tests/no-silent-invocation.test.sh` still holds that in both directions.
 
 Held by `tests/harvest.test.sh` (reader) and
-`plugins/crusher/tests/record-outcome.test.sh` (writer), each shape with its near-miss,
+`plugins/priest-crusher/tests/record-outcome.test.sh` (writer), each shape with its near-miss,
 and mutation-verified in ten places — including the pair that only shows when **both**
 guards are removed together, because per-array isolation and the type guards each cover
 the malformed-array case alone. One of those near-misses was itself wrong and is

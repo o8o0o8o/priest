@@ -14,7 +14,7 @@
 # stall, and the recipe without the vocabulary is a way to paper over a real block.
 #
 # WHY IT LIVES IN priest/tests/ — `tests/run-all.sh:41` globs only this directory.
-# plugins/crusher/tests/ holds 36 files, has no runner, and nothing executes them
+# plugins/priest-crusher/tests/ holds 36 files, has no runner, and nothing executes them
 # (measured at this change's base: 32 pass / 4 fail, reported by no automated path).
 #
 # WHAT THIS FILE PROVES, AND WHAT IT CANNOT (R3 — so its silence is not coverage).
@@ -44,7 +44,7 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE/.."
-VERIFY="$ROOT/plugins/crusher/skills/crusher-verify/SKILL.md"
+VERIFY="$ROOT/plugins/priest-crusher/skills/priest-crusher-verify/SKILL.md"
 
 pass=0; fail=0
 has()   { if grep -q "$2" "$1" 2>/dev/null; then printf 'ok   %s\n' "$3"; pass=$((pass+1)); else printf 'FAIL %s — pattern not found: %s\n' "$3" "$2"; fail=$((fail+1)); fi; }

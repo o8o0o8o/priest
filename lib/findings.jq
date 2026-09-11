@@ -1,4 +1,4 @@
-# findings.jq — crusher's per-ITEM insight feed, defined once.
+# findings.jq — priest-crusher's per-ITEM insight feed, defined once.
 #
 # WHAT THIS IS FOR. The run envelope already carries `followups: 12`,
 # `deferred_findings: 3`, `reopened_total: 5`, `assumptions: 8`. Every one is a
@@ -9,7 +9,7 @@
 # the count and the list are two views of a single extraction rather than two
 # numbers that can disagree.
 #
-# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every path below is crusher-shaped —
+# WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every path below is priest-crusher-shaped —
 # `gates.code_review.deferred`, `followups[].source`, `assumptions[].kind`,
 # `gates.gate_b.passes[].self_inflicted`. That is plugin knowledge, and CLAUDE.md
 # names putting it in `lib/` or `bin/` as the design smell to watch for. Another

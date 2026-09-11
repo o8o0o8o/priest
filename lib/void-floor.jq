@@ -1,4 +1,4 @@
-# void-floor.jq — crusher's read of Q4, the verification floor.
+# void-floor.jq — priest-crusher's read of Q4, the verification floor.
 #
 # USE-CASES §2.2 Q4: "Verification floor — `test-coverage = 2` on touched code",
 # sourced from `dimensions[]`. §6.2 names the reading "Void-floor rate — runs with
@@ -10,7 +10,7 @@
 #    evidence with no failure mode."
 #
 # WHY THIS FILE IS IN THE ADAPTER. It reads `history[]` entries whose `phase` is
-# `define-disclaimer`, and the shape of that entry is crusher's, not priest's.
+# `define-disclaimer`, and the shape of that entry is priest-crusher's, not priest's.
 # `CLAUDE.md`: "Adding plugin-specific knowledge to skills/, lib/, or bin/ is the
 # design smell to watch for — it belongs in an adapter." `bin/priest-void-floor`
 # resolves this module and knows none of the field names below.

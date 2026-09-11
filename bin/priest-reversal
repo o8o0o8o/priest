@@ -176,10 +176,10 @@ collect() {
       continue
     }
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
-      "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+      "cannot enumerate runs in $repo — the priest-crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
 
     # (branch, pr_url) per run, deduped, preferring a row that carries a pr_url.
-    # One branch legitimately has several state files — crusher keeps earlier
+    # One branch legitimately has several state files — priest-crusher keeps earlier
     # attempts as prev-run-* — and first-wins made measurability depend on
     # enumeration order. Same shape, same reason, as bin/priest-rework.
     local pairs

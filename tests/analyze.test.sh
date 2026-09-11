@@ -56,7 +56,7 @@ mkdir -p "$CLONE"; git -C "$CLONE" init -q
 git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
 echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
 
-mk() { mkdir -p "$CLONE/.priest/crusher/$1"; printf '%s' "$2" > "$CLONE/.priest/crusher/$1/STATE.json"; }
+mk() { mkdir -p "$CLONE/.priest/priest-crusher/$1"; printf '%s' "$2" > "$CLONE/.priest/priest-crusher/$1/STATE.json"; }
 
 # --- a run with NOTHING measured: the R9 / R3 case ------------------------
 # Every metric null, no rounds, no passes, no assumptions. The report must say so
@@ -595,9 +595,9 @@ cp "$REPO"/lib/*.jq "$STUB/lib/"
 # cache by accident of that probe's name, so the fixture worked without it and
 # nobody noticed the dependency; the rename removed the accident. A fixture that
 # resolves its plugin from outside itself is testing the machine, not the code.
-mkdir -p "$STUB/plugins/crusher/hooks"
-cp "$REPO/plugins/crusher/hooks/crusher-resume-list.sh" "$STUB/plugins/crusher/hooks/" 2>/dev/null
-[ -d "$REPO/plugins/crusher/hooks/lib" ] && cp -R "$REPO/plugins/crusher/hooks/lib" "$STUB/plugins/crusher/hooks/"
+mkdir -p "$STUB/plugins/priest-crusher/hooks"
+cp "$REPO/plugins/priest-crusher/hooks/priest-crusher-resume-list.sh" "$STUB/plugins/priest-crusher/hooks/" 2>/dev/null
+[ -d "$REPO/plugins/priest-crusher/hooks/lib" ] && cp -R "$REPO/plugins/priest-crusher/hooks/lib" "$STUB/plugins/priest-crusher/hooks/"
 printf '%s' '{"properties":{"surface":{}}}' > "$STUB/lib/schema/decisions.schema.json"
 [ -f "$REPO/VERSION" ] && cp "$REPO/VERSION" "$STUB/VERSION"
 OUTS="$("$STUB/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
@@ -1028,7 +1028,7 @@ esac
 # row's `run` reads "unknown" and a selector on it matches nothing whether the
 # run is present or not — a check that passes for the wrong reason either way.
 # The number of rows against the number of state files is the claim that holds.
-STATES="$(find "$CLONE/.priest/crusher" -name STATE.json 2>/dev/null | wc -l | tr -d ' ')"
+STATES="$(find "$CLONE/.priest/priest-crusher" -name STATE.json 2>/dev/null | wc -l | tr -d ' ')"
 ROWS="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --json 2>/dev/null | jq 'length' 2>/dev/null)"
 if [ -n "$ROWS" ] && [ "$ROWS" = "$STATES" ]; then
   ok "…and --json still carries every run ($ROWS of $STATES)"

@@ -1,12 +1,12 @@
 # Handoff Envelope Specification
 
-Every stage in the priest pipeline (lurker → ripper → crusher) passes control and artifacts to the next via a **handoff envelope**. This document specifies what travels between stages, how readability is attested, and what metrics are tracked.
+Every stage in the priest pipeline (priest-lurker → priest-ripper → priest-crusher) passes control and artifacts to the next via a **handoff envelope**. This document specifies what travels between stages, how readability is attested, and what metrics are tracked.
 
 **Status — produced, and the corpus starts empty.** `bin/priest-handoff --record`
 is the writer this spec went without: three *readers* (`bin/priest-census`,
 `bin/priest-inquest`, `bin/priest-purge`) had been reading a file nothing appended
 to. `skills/priest/SKILL.md` now calls it at each of the three transitions —
-after `lurker`, after `ripper`, and after a run reaches `done`.
+after `priest-lurker`, after `priest-ripper`, and after a run reaches `done`.
 
 **A writer is not a corpus, and the difference matters for every number below.**
 Rows accumulate one dispatched run at a time from here; until they do, every
@@ -30,7 +30,7 @@ row must contain — the readers, `lib/schema/handoff.schema.json` and the write
 all written from it, and `tests/handoff.test.sh` holds them to it.
 
 Note on naming: `census`, `sustain`, `inquest` and `purge` are `bin/priest-*`
-commands, not skills. `skills/` holds five — `priest`, `lurker`, `ripper`, `gleaner` and `settings`.
+commands, not skills. `skills/` holds five — `priest`, `priest-lurker`, `priest-ripper`, `priest-gleaner` and `settings`.
 
 ---
 
@@ -44,8 +44,8 @@ Every handoff is one row in `handoff.jsonl`:
   "at": "2026-08-27T14:32:15Z",
   "run_id": "fix/auth-bug",
   "profile": "staging-a",
-  "stage_from": "lurker",
-  "stage_to": "ripper",
+  "stage_from": "priest-lurker",
+  "stage_to": "priest-ripper",
   "artifact_type": "context-bundle",
   "artifact_ref": "/path/to/context-bundle.json",
   "readable": true,
@@ -73,8 +73,8 @@ Every handoff is one row in `handoff.jsonl`:
 | `at` | ISO 8601 datetime | When this handoff occurred. |
 | `run_id` | string | The run's branch name (stable run identity). |
 | `profile` | string | User profile this ran under. Matches context-bundle profile. |
-| `stage_from` | enum | Source stage: `lurker`, `ripper`, `crusher`. |
-| `stage_to` | enum | Target stage: `ripper`, `crusher`, `done`. |
+| `stage_from` | enum | Source stage: `priest-lurker`, `priest-ripper`, `priest-crusher`. |
+| `stage_to` | enum | Target stage: `priest-ripper`, `priest-crusher`, `done`. |
 | `artifact_type` | string | Type of artifact being passed (see §2). |
 | `artifact_ref` | string | Path to artifact (or ID if not a file). |
 | `readable` | boolean | **Attestation:** Can the next stage parse this artifact? Must be `true` or the row is inquest-failing. |
@@ -126,17 +126,17 @@ be written against these fields.
 **What Lurker receives:**
 - Task description (string)
 - Profile ID
-- Optional prior-art references (from lurker-prior-art)
+- Optional prior-art references (from priest-lurker-prior-art)
 
 **What Lurker produces:**
 - One `context-bundle.json` per task per profile
 
-**Readability check (lurker → ripper):**
+**Readability check (priest-lurker → priest-ripper):**
 ```bash
 jq -e '.schema_version == 1 and .profile and .task and .findings and (.findings | all(.id; .source_id and .claim and .provenance))' context-bundle.json
 ```
 
-**Metadata (ripper reads):**
+**Metadata (priest-ripper reads):**
 ```json
 {
   "sources_checked": 7,
@@ -157,17 +157,17 @@ jq -e '.schema_version == 1 and .profile and .task and .findings and (.findings 
 **What Ripper receives:**
 - Context bundle (or `null` if ripped without context)
 - Task description
-- Estimated tier and risk from crusher's prior phase
+- Estimated tier and risk from priest-crusher's prior phase
 
 **What Ripper produces:**
 - One `decomposition.json` per task
 
-**Readability check (ripper → crusher):**
+**Readability check (priest-ripper → priest-crusher):**
 ```bash
 jq -e '.schema_version == 1 and .task and .tasks and (.tasks | all(.id; .title and .tier and .acceptance and (.acceptance | length > 0)))' decomposition.json
 ```
 
-**Metadata (crusher reads):**
+**Metadata (priest-crusher reads):**
 ```json
 {
   "task_count": 5,
@@ -188,7 +188,7 @@ jq -e '.schema_version == 1 and .task and .tasks and (.tasks | all(.id; .title a
 ### 2.3 Crusher → Done: `diff`
 
 **What Crusher receives:**
-- One decomposed child task per crusher run (or full task if not decomposed)
+- One decomposed child task per priest-crusher run (or full task if not decomposed)
 - Acceptance criteria per task
 - Base commit
 
@@ -197,7 +197,7 @@ jq -e '.schema_version == 1 and .task and .tasks and (.tasks | all(.id; .title a
 - `STATE.json` (terminal)
 - `TRACE.md` (terminal)
 
-**Readability check (crusher → done):**
+**Readability check (priest-crusher → done):**
 ```bash
 git diff --check HEAD~1.. 2>/dev/null && \
   jq -e '.phase == "done" and .expected_next_action == null' STATE.json
@@ -278,11 +278,11 @@ A run's complete handoff chain looks like:
 
 ```
 task input
-   ↓ (lurker → ripper)
+   ↓ (priest-lurker → priest-ripper)
 context-bundle.json
-   ↓ (ripper → crusher)
+   ↓ (priest-ripper → priest-crusher)
 decomposition.json (×N child tasks)
-   ↓ (crusher → done)
+   ↓ (priest-crusher → done)
 STATE.json (terminal)
 ```
 
@@ -332,8 +332,8 @@ done
   "at": "2026-08-27T14:32:15Z",
   "run_id": "fix/auth-bug",
   "profile": "staging-a",
-  "stage_from": "lurker",
-  "stage_to": "ripper",
+  "stage_from": "priest-lurker",
+  "stage_to": "priest-ripper",
   "artifact_type": "context-bundle",
   "artifact_ref": "/home/user/.clerk/priest/runs/fix-auth-bug/context.json",
   "readable": true,
@@ -362,14 +362,14 @@ done
   "at": "2026-08-27T14:35:02Z",
   "run_id": "feature/new-api",
   "profile": "prod-b",
-  "stage_from": "ripper",
-  "stage_to": "crusher",
+  "stage_from": "priest-ripper",
+  "stage_to": "priest-crusher",
   "artifact_type": "decomposition",
   "artifact_ref": "/home/user/.clerk/priest/runs/feature-new-api/decomp.json",
   "readable": false,
   "cost_tokens": 8900,
   "cost_wall_clock_seconds": 31,
-  "readability_note": "Schema version 2 found; ripper produced schema v1. Re-run ripper.",
+  "readability_note": "Schema version 2 found; priest-ripper produced schema v1. Re-run priest-ripper.",
   "metadata": {
     "task_count": 0,
     "coverage_claim": null,

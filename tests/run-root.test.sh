@@ -3,7 +3,7 @@
 # a bridge for runs already on disk rather than a second supported layout.
 #
 # WHY THIS EXISTS. Runs moved from `<worktree>/.crusher/<branch>/` to
-# `<worktree>/.priest/crusher/<branch>/` because crusher is part of priest and is
+# `<worktree>/.priest/priest-crusher/<branch>/` because priest-crusher is part of priest and is
 # never distributed alone. A rename that leaves a fallback in place has two ways to
 # fail quietly, and both of them look like success:
 #
@@ -39,38 +39,38 @@ check() { if [ "$2" = "$3" ]; then ok "$1 ($2)"; else bad "$1" "$2" "$3"; fi; }
 # shellcheck source=/dev/null
 . "$REPO/lib/priest-lib.sh"
 # shellcheck source=/dev/null
-. "$REPO/plugins/crusher/hooks/lib/run-root.sh"
+. "$REPO/plugins/priest-crusher/hooks/lib/run-root.sh"
 
 echo "== the default: the new root, even when nothing exists yet =="
 W="$TMP/empty"; mkdir -p "$W"
-check "priest_run_root defaults to .priest/crusher" "$(priest_run_root "$W")" "$W/.priest/crusher"
-check "crusher_run_root agrees"                     "$(crusher_run_root "$W")" "$W/.priest/crusher"
+check "priest_run_root defaults to .priest/priest-crusher" "$(priest_run_root "$W")" "$W/.priest/priest-crusher"
+check "priest_crusher_run_root agrees"                     "$(priest_crusher_run_root "$W")" "$W/.priest/priest-crusher"
 
 echo "== legacy only: a run already on disk stays reachable =="
 L="$TMP/legacy"; mkdir -p "$L/.crusher/main"
 check "priest_run_root falls back"  "$(priest_run_root "$L")"  "$L/.crusher"
-check "crusher_run_root falls back" "$(crusher_run_root "$L")" "$L/.crusher"
+check "priest_crusher_run_root falls back" "$(priest_crusher_run_root "$L")" "$L/.crusher"
 
 echo "== BOTH present: the new root wins, and the old one is inert =="
-B="$TMP/both"; mkdir -p "$B/.crusher/main" "$B/.priest/crusher/main"
-check "priest_run_root prefers the new root"  "$(priest_run_root "$B")"  "$B/.priest/crusher"
-check "crusher_run_root prefers the new root" "$(crusher_run_root "$B")" "$B/.priest/crusher"
+B="$TMP/both"; mkdir -p "$B/.crusher/main" "$B/.priest/priest-crusher/main"
+check "priest_run_root prefers the new root"  "$(priest_run_root "$B")"  "$B/.priest/priest-crusher"
+check "priest_crusher_run_root prefers the new root" "$(priest_crusher_run_root "$B")" "$B/.priest/priest-crusher"
 
 echo "== priest_state_path prefers a state file that EXISTS =="
-S="$TMP/state"; mkdir -p "$S/.crusher/fix/auth" "$S/.priest/crusher"
+S="$TMP/state"; mkdir -p "$S/.crusher/fix/auth" "$S/.priest/priest-crusher"
 printf '{}' > "$S/.crusher/fix/auth/STATE.json"
 check "a legacy run is found although the new root exists" \
   "$(priest_state_path "$S" "fix/auth")" "$S/.crusher/fix/auth/STATE.json"
-mkdir -p "$S/.priest/crusher/fix/auth"
-printf '{}' > "$S/.priest/crusher/fix/auth/STATE.json"
+mkdir -p "$S/.priest/priest-crusher/fix/auth"
+printf '{}' > "$S/.priest/priest-crusher/fix/auth/STATE.json"
 check "once the new one exists it takes precedence" \
-  "$(priest_state_path "$S" "fix/auth")" "$S/.priest/crusher/fix/auth/STATE.json"
+  "$(priest_state_path "$S" "fix/auth")" "$S/.priest/priest-crusher/fix/auth/STATE.json"
 check "a run that exists nowhere resolves to the NEW root, not the legacy one" \
-  "$(priest_state_path "$S" "nope")" "$S/.priest/crusher/nope/STATE.json"
+  "$(priest_state_path "$S" "nope")" "$S/.priest/priest-crusher/nope/STATE.json"
 
 echo "== branch names keep their slashes =="
 check "the <branch> segment is verbatim" \
-  "$(priest_state_path "$TMP/empty" "feat/a/b")" "$TMP/empty/.priest/crusher/feat/a/b/STATE.json"
+  "$(priest_state_path "$TMP/empty" "feat/a/b")" "$TMP/empty/.priest/priest-crusher/feat/a/b/STATE.json"
 
 echo "== ONE PLACE PER SIDE. The resolvers are where the literal is allowed. =="
 # Not a grep over all of bin/ — tests/plugin-knowledge.test.sh (deleted) was the ratchet for
@@ -79,30 +79,30 @@ echo "== ONE PLACE PER SIDE. The resolvers are where the literal is allowed. =="
 grep -q 'PRIEST_RUN_DIRNAME=' "$REPO/lib/priest-lib.sh" \
   && ok "lib/priest-lib.sh declares PRIEST_RUN_DIRNAME" \
   || bad "lib/priest-lib.sh no longer declares the run dirname"
-grep -q 'CRUSHER_RUN_DIRNAME=' "$REPO/plugins/crusher/hooks/lib/run-root.sh" \
+grep -q 'CRUSHER_RUN_DIRNAME=' "$REPO/plugins/priest-crusher/hooks/lib/run-root.sh" \
   && ok "hooks/lib/run-root.sh declares CRUSHER_RUN_DIRNAME" \
   || bad "hooks/lib/run-root.sh no longer declares the run dirname"
 for f in resolve-run-state.sh clone-scope.sh; do
-  grep -q 'crusher_run_root' "$REPO/plugins/crusher/hooks/lib/$f" \
-    && ok "hooks/lib/$f resolves through crusher_run_root" \
+  grep -q 'priest_crusher_run_root' "$REPO/plugins/priest-crusher/hooks/lib/$f" \
+    && ok "hooks/lib/$f resolves through priest_crusher_run_root" \
     || bad "hooks/lib/$f stopped asking the resolver"
 done
 
 # The run ENUMERATOR is the third consumer, and it was missing from this list while
 # it hardcoded the literal at three sites — so a clone holding runs under the legacy
 # root enumerated as EMPTY, and every consumer of priest_enumerate_runs (priest-analyze,
-# priest-report --repo, crusher-resume) reported zero runs. It sits in hooks/ rather
+# priest-report --repo, priest-crusher-resume) reported zero runs. It sits in hooks/ rather
 # than hooks/lib/, so it gets its own assertion rather than joining the loop above.
 # Overridable so the assertions below can be pointed at an OLDER copy of the
 # enumerator and shown to fail — the difference between a test that would have
 # caught this bug and a test that merely claims it would. Reproduce with:
-#   git show <pre-fix-sha>:plugins/crusher/hooks/crusher-resume-list.sh > /tmp/old.sh
+#   git show <pre-fix-sha>:plugins/priest-crusher/hooks/priest-crusher-resume-list.sh > /tmp/old.sh
 #   CRUSHER_ENUM_UNDER_TEST=/tmp/old.sh bash tests/run-root.test.sh
 # Unset in normal runs, so the suite always tests the real file.
-ENUM="${CRUSHER_ENUM_UNDER_TEST:-$REPO/plugins/crusher/hooks/crusher-resume-list.sh}"
-grep -q 'crusher_run_root' "$ENUM" \
-  && ok "hooks/crusher-resume-list.sh resolves through crusher_run_root" \
-  || bad "hooks/crusher-resume-list.sh stopped asking the resolver"
+ENUM="${CRUSHER_ENUM_UNDER_TEST:-$REPO/plugins/priest-crusher/hooks/priest-crusher-resume-list.sh}"
+grep -q 'priest_crusher_run_root' "$ENUM" \
+  && ok "hooks/priest-crusher-resume-list.sh resolves through priest_crusher_run_root" \
+  || bad "hooks/priest-crusher-resume-list.sh stopped asking the resolver"
 
 echo "== the enumerator spells no run-root literal in code =="
 # The criterion exempts comments and prose; a resolution or strip expression is not
@@ -118,13 +118,13 @@ echo "== the enumerator spells no run-root literal in code =="
 # matching — "compares empty against empty and reports agreement it never checked"
 # — and it is guarded the same way: require the pattern to still match SOMETHING
 # (the file legitimately keeps its comment mentions) before trusting the zero.
-total_lits="$(grep -cE '\.priest/crusher|[^a-zA-Z0-9_]\.crusher' "$ENUM" || true)"
+total_lits="$(grep -cE '\.priest/priest-crusher|[^a-zA-Z0-9_]\.crusher' "$ENUM" || true)"
 if [ "${total_lits:-0}" -gt 0 ]; then
   ok "the literal pattern still matches the file ($total_lits mention(s), comments included)"
 else
   bad "the literal pattern matches NOTHING — the check below cannot discriminate" "0" ">0"
 fi
-lits="$(grep -nE '\.priest/crusher|[^a-zA-Z0-9_]\.crusher' "$ENUM" | grep -vcE '^[0-9]+:[[:space:]]*#' || true)"
+lits="$(grep -nE '\.priest/priest-crusher|[^a-zA-Z0-9_]\.crusher' "$ENUM" | grep -vcE '^[0-9]+:[[:space:]]*#' || true)"
 check "no run-root literal on a non-comment line" "$lits" "0"
 
 echo "== the ENUMERATOR itself, on all three layouts =="
@@ -157,17 +157,17 @@ check "legacy-only clone: the run is found"                "$(enum_json "$LO" | 
 check "legacy-only: branch comes from the path, root stripped" \
   "$(enum_json "$LO" | jq -r '.[0].branch')" "fix/foo"
 
-NL="$TMP/enum-new"; mkfixture "$NL" ".priest/crusher"
+NL="$TMP/enum-new"; mkfixture "$NL" ".priest/priest-crusher"
 check "new-layout clone: the run is found"                 "$(enum_json "$NL" | jq 'length')" "1"
 check "new-layout: branch comes from the path"             "$(enum_json "$NL" | jq -r '.[0].branch')" "fix/foo"
 
-BO="$TMP/enum-both"; mkfixture "$BO" ".crusher" ".priest/crusher"
+BO="$TMP/enum-both"; mkfixture "$BO" ".crusher" ".priest/priest-crusher"
 check "both layouts: exactly one run — the legacy root is inert" \
   "$(enum_json "$BO" | jq 'length')" "1"
 sp="$(enum_json "$BO" | jq -r '.[0].state_path')"
 case "$sp" in
-  */.priest/crusher/*) ok "both layouts: the NEW root is the one read" ;;
-  *)                   bad "both layouts: read the legacy root" "$sp" "*/.priest/crusher/*" ;;
+  */.priest/priest-crusher/*) ok "both layouts: the NEW root is the one read" ;;
+  *)                   bad "both layouts: read the legacy root" "$sp" "*/.priest/priest-crusher/*" ;;
 esac
 
 for d in "$LO" "$NL" "$BO"; do

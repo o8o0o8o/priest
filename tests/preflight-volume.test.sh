@@ -111,8 +111,8 @@ D --record "$SPLIT_ID" --stage "ripper=ok:$SPLIT_DEC" --order t3,t1,t2 >/dev/nul
 # The paused run: a worktree with a real STATE.json carrying a non-null
 # expected_next_action, which is the whole of the paused predicate.
 WT="$TMP/wt"; RUN="fix/sitting-at-a-gate"
-mkdir -p "$WT/.priest/crusher/$RUN"
-cat > "$WT/.priest/crusher/$RUN/STATE.json" <<'JSON'
+mkdir -p "$WT/.priest/priest-crusher/$RUN"
+cat > "$WT/.priest/priest-crusher/$RUN/STATE.json" <<'JSON'
 {"phase":"handover","expected_next_action":"user-approval","title":"sitting at a gate"}
 JSON
 D --record "$PAUSED_ID" --run "$RUN" --worktree "$WT" >/dev/null 2>&1
@@ -322,9 +322,9 @@ esac
 # an unreadable record rather than skipping it.
 BS="$TMP/both"; mkdir -p "$BS"; git -C "$BS" init -q . 2>/dev/null
 BS_ID="$("$BIN/priest-dispatch" --repo "$BS" --open 'both a leaf and a split' 2>/dev/null | tail -1 | sed 's|.*/||')"
-BS_WT="$TMP/bs-wt"; mkdir -p "$BS_WT/.priest/crusher/fix/parent"
+BS_WT="$TMP/bs-wt"; mkdir -p "$BS_WT/.priest/priest-crusher/fix/parent"
 printf '%s\n' '{"phase":"handover","expected_next_action":"user-approval"}' \
-  > "$BS_WT/.priest/crusher/fix/parent/STATE.json"
+  > "$BS_WT/.priest/priest-crusher/fix/parent/STATE.json"
 "$BIN/priest-dispatch" --repo "$BS" --record "$BS_ID" --run fix/parent --worktree "$BS_WT" >/dev/null 2>&1
 BS_REC="$("$BIN/priest-dispatch" --repo "$BS" --path "$BS_ID")/dispatch.json"
 # The CLI guard is itself worth asserting — it is the reason this shape is rare.

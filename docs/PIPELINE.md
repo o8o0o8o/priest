@@ -1,6 +1,6 @@
 # The pipeline — workflows, stages, and what `priest` may wire together
 
-`priest` began as a dispatcher for **one** gated workflow. `lurker` and `ripper`
+`priest` began as a dispatcher for **one** gated workflow. `priest-lurker` and `priest-ripper`
 are not that shape, and pretending they are is the design smell this document
 exists to prevent.
 
@@ -18,7 +18,7 @@ adding to a flat list answers it in practice.
 
 |  | **Workflow** | **Stage** | **Emissary** — R54 | **Spike** — R64 |
 |---|---|---|---|---|
-| Example | `crusher` (`lib/*.jq` + `plugins/crusher/`) | `lurker`, `ripper`, `gleaner` | none yet. A posting `lurker` (V5) is the first | none yet |
+| Example | `priest-crusher` (`lib/*.jq` + `plugins/priest-crusher/`) | `priest-lurker`, `priest-ripper`, `priest-gleaner` | none yet. A posting `priest-lurker` (V5) is the first | none yet |
 | Shape | a long-running workflow that **yields** and waits | a bounded producer that **runs to completion** | a producer that also **emits** to a system outside this machine | work that **runs code to answer a question** and is then discarded |
 | priest's job | stand at its gates, answer or escalate | invoke it, validate its artifact, carry it forward | validate the artifact, then **gate the emission** | invoke it, validate its finding, and never route on it |
 | Contract | the five rows of [`CONTRACT.md`](CONTRACT.md) §6 | the four in *Stage obligations* below | the four, plus the three in *Emissary obligations* below | the three in *Spike obligations* below, and **not** the stage's four — a spike is not a stage |
@@ -52,9 +52,9 @@ collapsed into `lib/`. Those three files were roughly four-fifths restatement of
 that it is not the thing its directory means — so the compact part is here, once,
 and the arguments stayed with the skills where a reader is already looking.
 
-| | `lurker` | `ripper` | `gleaner` |
+| | `priest-lurker` | `priest-ripper` | `priest-gleaner` |
 |---|---|---|---|
-| invoke | `skill:lurker` | `skill:ripper` | `skill:gleaner` |
+| invoke | `skill:priest-lurker` | `skill:priest-ripper` | `skill:priest-gleaner` |
 | deterministic half | `bin/priest-context` | `bin/priest-decompose` | `bin/priest-report` |
 | artifact | context bundle | decomposition, carrying a size `assessment` | issue report |
 | schema | `lib/schema/context-bundle.schema.json` | `lib/schema/decomposition.schema.json` | `lib/schema/report.schema.json` |
@@ -67,10 +67,10 @@ and the arguments stayed with the skills where a reader is already looking.
 | writes a decision row | no | no | no |
 | egress | **NONE** — never committed, never sent. Its PATH is named in the workflow handover, which seeds the run (R52) | none | `priest-send` only |
 
-Two cells are load-bearing rather than descriptive. `ripper`'s gate has no
+Two cells are load-bearing rather than descriptive. `priest-ripper`'s gate has no
 exception rule because it has been measured on nothing, and a bad split fails
 **green** — every child passes its own acceptance criteria while the whole is
-unfinished. And `lurker`'s `egress NONE` is the current contract rather than a
+unfinished. And `priest-lurker`'s `egress NONE` is the current contract rather than a
 placeholder: [`VISION.md`](VISION.md) V5 will make it an **emissary**, which is a
 change of shape and not a relaxation of this row.
 
@@ -101,7 +101,7 @@ the running UI, the actual flow, the states the acceptance criteria did not name
 
 | # | Obligation | How it would be satisfied |
 |---|---|---|
-| 1 | **Invoke** | Against a *finished* run, after handover — never as a substitute for `crusher-verify`, which is the run proving its own criteria. QA asks a different question: what else broke |
+| 1 | **Invoke** | Against a *finished* run, after handover — never as a substitute for `priest-crusher-verify`, which is the run proving its own criteria. QA asks a different question: what else broke |
 | 2 | **Emit** | One `lib/schema/qa-report.schema.json` artifact: per observation, what was done, what happened, what was expected. Screenshots referenced by path, never inlined |
 | 3 | **Declare provenance** | The build or commit exercised, and how it was reached. A QA observation against an unnamed build cannot be reproduced, and an irreproducible bug report costs more than no bug report |
 | 4 | **Declare sensitivity** | High by default. A QA pass touches real screens with real data in them, which is the most identified artifact any of these stages would produce |
@@ -111,7 +111,7 @@ the running UI, the actual flow, the states the acceptance criteria did not name
 Not a reason against either, and not a number to argue with — the point is that
 the toll is paid in places the proposal does not mention:
 
-- **The name spreads.** `gleaner` is named in **20 tracked files** as of this
+- **The name spreads.** `priest-gleaner` is named in **20 tracked files** as of this
   writing. That is what the third stage cost, and it is the honest estimate for a
   fourth. (The split that commissioned this section measured **21**; the
   difference is one file, `tests/settings-drift.test.sh`, deleted with the
@@ -123,7 +123,7 @@ the toll is paid in places the proposal does not mention:
   one more question the Phase 0b prompt may have to carry. That prompt has a
   stated bound; a fourth and fifth stage spend it.
 - **The pipeline prose.** Every ordering statement that today says
-  `lurker → ripper → workflow → gleaner` becomes wrong rather than incomplete.
+  `priest-lurker → priest-ripper → workflow → priest-gleaner` becomes wrong rather than incomplete.
 
 ### And this is a decision taken under an open question
 
@@ -137,7 +137,7 @@ standing on V8 and not resolving it. Nothing here resolves it either.
 
 The stage/workflow split says what each component *owes*. This says what each one
 is allowed to *read*, which is a different question and was for a long time
-answered twice: `lurker` read the ticket to build a bundle, and the workflow's own
+answered twice: `priest-lurker` read the ticket to build a bundle, and the workflow's own
 Phase 1 reconnaissance read the same ticket to build a plan. Two API calls, two
 readings that can disagree, and no record of which one the plan was built on.
 
@@ -146,15 +146,15 @@ happens to live:
 
 | the question | who reads it |
 |---|---|
-| what the task **is** — the ticket, the Slack thread, the Notion page, the repo history, what earlier runs parked | **`lurker`** |
+| what the task **is** — the ticket, the Slack thread, the Notion page, the repo history, what earlier runs parked | **`priest-lurker`** |
 | what the code **is** — the running UI, the baseline screenshot, a library's current API, live DOM and console | **the workflow's own recon** |
 
 The second half needs a checkout, a browser, or an already-chosen approach, and it
-is answered *while planning against a specific codebase*. `lurker` has none of
+is answered *while planning against a specific codebase*. `priest-lurker` has none of
 those: it runs before a worktree exists, and a screenshot with no branch to compare
 against is a picture rather than context.
 
-**The workflow keeps its full recon when nothing dispatched it.** `/crusher` typed
+**The workflow keeps its full recon when nothing dispatched it.** `/priest-crusher` typed
 directly by a human is a supported path (**AP3**) and has no bundle, so its recon
 reads external sources itself in that case. What a bundle buys is **deference, not
 amputation** — when one is handed over, recon cites it for the task-side reading
@@ -186,7 +186,7 @@ stage rule looks like when the thing being produced leaves the machine.
 ## Emissary obligations — R54, specified and unbuilt
 
 Three, on top of the four a stage owes. They exist because
-[`VISION.md`](VISION.md) V5 wants `lurker` to post comments eventually, and the
+[`VISION.md`](VISION.md) V5 wants `priest-lurker` to post comments eventually, and the
 worst way to ship that is to widen the stage contract until it fits.
 
 | # | Obligation | Why |
@@ -236,12 +236,12 @@ emissary contract above was written before anything posts.
 ## The order, and the one gate that is not optional
 
 ```
-lurker  ──►  ripper  ──►  crusher (×N)  ──►  gleaner
+priest-lurker  ──►  priest-ripper  ──►  priest-crusher (×N)  ──►  priest-gleaner
 context      decomposition    the gated workflow    issue report
 bundle       + HUMAN GATE                           + send
 ```
 
-`gleaner` is the only stage that runs **after** the workflow, and that placement is
+`priest-gleaner` is the only stage that runs **after** the workflow, and that placement is
 the whole reason it can exist without gates: it reads a finished run, so there is
 nothing left to hold. It is also the only stage whose input is priest's own stores
 as well as run state — the 2i context gaps and the G7 verdict are priest's
@@ -254,8 +254,11 @@ step, and all three `off` is straight to the workflow, which is what the default
 used to be.
 
 That is still consistent with the property `CLAUDE.md` protects for priest itself
-— *a thing nobody chose at the moment it acted has stopped being optional* —
-because the choosing did not disappear, it moved. A default a user can read in
+— *a thing nobody chose at the moment it acted is indistinguishable from a
+dependency* — because the choosing did not disappear, it moved. (That sentence
+used to end "has stopped being optional"; priest is no longer optional, and the
+property it names is not about optionality but about consent at the moment of
+action, which is why the wording moved and the rule did not.) A default a user can read in
 `SETTINGS.md`, see named in the one prompt when it is `ask`, and override with one
 command is a choice they make once. A step with **no key** would be the thing that
 rule forbids, and none of these is that.
@@ -266,7 +269,7 @@ change moved *who set the standing instruction* — the shipped configuration ra
 than each user individually — and changed nothing about priest deciding a task
 looks like it would benefit.
 
-**Two consequences, both paid rather than waived.** `ripper` now runs on tasks
+**Two consequences, both paid rather than waived.** `priest-ripper` now runs on tasks
 nobody called big, so it sizes the ask first and records the verdict in
 `assessment` — a **pass-through** (one task, the ask restated with criteria) is a
 legitimate answer, and manufacturing a split is the failure mode of a decompositor
@@ -290,7 +293,7 @@ a rule that penalised the edge would make omitting it the cheapest way to pass. 
 names *add the edge* as its first remedy and *merge them* as its second, for the same
 reason from the other side: if merging were the only escape, under-declaring a path
 would be cheaper than either, and an omission is silent where an added edge is one
-line. And `lurker`'s bundle is now handed to the workflow, which
+line. And `priest-lurker`'s bundle is now handed to the workflow, which
 makes the run **seeded**: under **R52** priest escalates that run's plan gate
 instead of judging it, so escalation there becomes the common case. Priest gives
 up authority in exchange for the run having read the context.
@@ -434,24 +437,24 @@ Revisit when there is a labelled sample, not before.
 ## Sensitivity, and the rule that survives convenience
 
 A stage's artifact is **identified data** unless its schema says otherwise.
-`lurker`'s is the most identified thing in this repository's orbit: third-party
+`priest-lurker`'s is the most identified thing in this repository's orbit: third-party
 message text, ticket titles, client names, the names of people who are not the
 user. It therefore:
 
 - is written outside the repo (`.priest/` is gitignored; the default lives under
   `~/.claude/priest/`, beside the corpus and for the same reason),
 - **never** reaches `priest-send`'s envelope — not redacted, not summarised, not
-  counted. The envelope's existing fields are the user's own runs; lurker's are
+  counted. The envelope's existing fields are the user's own runs; priest-lurker's are
   other people's messages, and no consent covers that,
 - is scoped to **one profile**, so a bundle gathered for one client cannot be
   read into another's task. This is enforced structurally rather than carefully:
   the bundle records its profile and `priest-context --require-profile` refuses a
   mismatch.
 
-`ripper`'s artifact inherits the sensitivity of whatever lurker fed it, which is
+`priest-ripper`'s artifact inherits the sensitivity of whatever priest-lurker fed it, which is
 why it carries the field rather than recomputing it.
 
-`gleaner`'s artifact is `identified` with **no second value available**, and the
+`priest-gleaner`'s artifact is `identified` with **no second value available**, and the
 reason is worth stating because it looks like an oversight: an issue's text is a
 reviewer's own prose about the run's own code and it routinely quotes a
 repo-relative path. There is no redaction that leaves it useful. So the artifact is
@@ -466,6 +469,6 @@ a limit written down, because only the first gets relied upon. This is the same
 position `reason` and `human_reason` already occupy — they ship verbatim and name
 files (**R28**).
 
-Unlike lurker's bundle, gleaner's artifact therefore **may** reach `priest-send`.
-The distinction is whose words they are: lurker carries other people's messages and
-no consent covers that, while a gleaner row carries the sender's own run.
+Unlike priest-lurker's bundle, priest-gleaner's artifact therefore **may** reach `priest-send`.
+The distinction is whose words they are: priest-lurker carries other people's messages and
+no consent covers that, while a priest-gleaner row carries the sender's own run.

@@ -1,6 +1,10 @@
 # priest — working instructions
 
-`priest` is an **optional dispatcher for plugin workflows**, entered by a human typing `/priest <task>`. It hands the task to a plugin's workflow, stands at that workflow's human gates, answers the ones policy permits, escalates the ones it must not, and reports an analysis at the end.
+`priest` is **the main program**. Work goes through `/priest <task>`: it hands the task to the workflow, stands at that workflow's human gates, answers the ones policy permits, escalates the ones it must not, acts on a run in flight where it holds a licence to (**R55**), and reports an analysis at the end.
+
+**Every component is still callable alone** — `/priest-crusher`, `/priest-lurker`, `/priest-ripper`, `/priest-gleaner` each work typed directly, with no dispatcher in the loop. That is a property, not a leftover: a component that only works when something else calls it cannot be tested, reviewed or reasoned about alone, and every bug report against it then arrives with two programs in it. **AP3 is unchanged.**
+
+**The word *optional* is gone from priest's own description, and only from there.** It carried three unrelated meanings. *Priest as a thing you might not put in front of your work* is now false. *Optional plan-approval* — the plugin's term for a plan gate policy may answer — is untouched, and so is *the workflow must never require a dispatched run*. When you meet the word in this repo, check which one it is before editing it.
 
 **Where it is going is [`docs/VISION.md`](docs/VISION.md), and that is a different sentence: `priest` **owns the task**.** Nine statements, each with a status from a closed four-value vocabulary — `built` / `decided, unbuilt` / `blocked` / `open`. Read it before proposing a change to purpose; read the rest of this file for what actually runs.
 
@@ -8,10 +12,10 @@ The split is load-bearing rather than tidy. Everything else in this repo is writ
 
 Four things the vision changes that are worth knowing before you read further, because each contradicts something this file used to state flatly:
 
-- **The goal is ownership** (V1), which stages exactly one limit — `GOALS.md` L9, *never change code during a run*. The other eight survive permanently, and **R55** is the price L9's staging has to pay. Nothing has paid it: there is no third mode in `bin/`, `lib/` or `skills/`.
+- **The goal is ownership** (V1), and the third mode is now **built**: `bin/priest-intervene` acts on a run in flight. It has paid **R55**'s price rather than waived it — a licence per class from measured agreement, read from `priest-shadow --licence`, and an intervention recorded as a scoreable `decisions.jsonl` row under its own `intervention` surface. Of `GOALS.md` §C's nine limits, **L8** was lifted deliberately (priest now ships one bounded trigger) and **L9**'s first half is what the third mode spends. L1–L7 are untouched, and `bin/priest-intervene` refuses the merge gate, a clarify bucket and an unresolved inconclusive AC even under `--force`.
 - **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge, it escalates. R45 is still the *enforced* behaviour and `tests/prior-art.test.sh` still holds it.
-- **There will be more than one scenario** (V3) — code-review-only, docs, refactor. Blocked on V3a, below, which is also the honest answer to "why is `crusher` the only one".
-- **`lurker` will post, not only read** (V5), which needs a third contract shape rather than a wider stage. `docs/PIPELINE.md` specifies it as an **emissary** (**R54**). Nothing posts externally today (V7).
+- **There will be more than one scenario** (V3) — code-review-only, docs, refactor. Blocked on V3a, below, which is also the honest answer to "why is `priest-crusher` the only one".
+- **`priest-lurker` will post, not only read** (V5), which needs a third contract shape rather than a wider stage. `docs/PIPELINE.md` specifies it as an **emissary** (**R54**). Nothing posts externally today (V7).
 
 And one that is deliberately **`open`**: whether the components should stay a one-level hierarchy or be able to call each other (V8). `docs/PIPELINE.md` records the question and the three constraints any answer must satisfy. It is not answered anywhere, on purpose.
 
@@ -20,10 +24,10 @@ layer was collapsed in favour of naming the plugin openly:
 
 ```
 skills/priest/SKILL.md        the /priest protocol
-skills/lurker/SKILL.md        stage 1 — read-only context gathering
-skills/ripper/SKILL.md        stage 2 — decomposition, always a human gate
-skills/gleaner/SKILL.md       stage 3 — the issue report over a finished run
-skills/settings/SKILL.md      view and edit settings through priest-config / priest-policy
+skills/priest-lurker/SKILL.md        stage 1 — read-only context gathering
+skills/priest-ripper/SKILL.md        stage 2 — decomposition, always a human gate
+skills/priest-gleaner/SKILL.md       stage 3 — the issue report over a finished run
+skills/priest-settings/SKILL.md      view and edit settings through priest-config / priest-policy
 lib/classify.jq               the stop → route policy      ┐
 lib/observations.jq           the abnormality clauses      │
 lib/progress.jq               the phase ladder             │ the plugin-shaped
@@ -31,7 +35,7 @@ lib/void-floor.jq             the Q4 dimensions            │ half. These are
 lib/findings.jq               the issue-feed extraction    │ SUPPOSED to know.
 lib/tokens.jq                 the tokens-reading names     ┘
 lib/priest-lib.sh, bin/       helpers, commands, read-only diagnostics
-plugins/crusher/              the workflow itself, shipped as part of priest
+plugins/priest-crusher/              the workflow itself, shipped as part of priest
 docs/CONTRACT.md              what priest needs from the workflow (§6), and its fields
 ```
 
@@ -65,8 +69,8 @@ collapse untouched.** A workflow is gated and priest supervises it, standing at 
 stops (what it owes priest is [`docs/CONTRACT.md`](docs/CONTRACT.md) §6); a stage is
 a bounded producer that runs to completion and hands on a validated artifact (four
 obligations, [`docs/PIPELINE.md`](docs/PIPELINE.md), whose stage table replaced the
-three per-stage descriptors). `crusher` is the first, `lurker`, `ripper` and
-`gleaner` the second. `PIPELINE.md` also specifies two further shapes, both
+three per-stage descriptors). `priest-crusher` is the first, `priest-lurker`, `priest-ripper` and
+`priest-gleaner` the second. `PIPELINE.md` also specifies two further shapes, both
 unbuilt: the **emissary** (**R54**), for a component that writes to a system it
 read, and the **spike** (**R64**), for work whose output is knowledge rather than
 a change — which is explicitly *not* a stage and may reuse none of the
@@ -76,8 +80,8 @@ because a stage decides nothing in a human's place and rows that were never
 decisions inflate every agreement rate priest publishes.
 
 **All three stages default to `on`, and the pipeline is what a dispatched run
-does.** `/priest <task>` runs `lurker` → `ripper` → the human split gate →
-`crusher` per child → `gleaner`. Each is still a key: `priest-config set lurker
+does.** `/priest <task>` runs `priest-lurker` → `priest-ripper` → the human split gate →
+`priest-crusher` per child → `priest-gleaner`. Each is still a key: `priest-config set lurker
 off` removes that step, and all three `off` is straight to the adapter, which is
 what the defaults used to be. That is consistent with *optional* rather than a
 retreat from it — a default a user can read, see named in the one prompt, and
@@ -89,7 +93,7 @@ gets to decide a task looks like it would benefit.
 **R65 moved that line once, deliberately.** Priest may now read the ask and
 **propose** a stage set — one question in the Phase 0b prompt, priest's reading as
 the default, its reason stated — because not every task wants the whole pipeline
-and a single code review used to draw a `ripper` gate whose only honest answer was
+and a single code review used to draw a `priest-ripper` gate whose only honest answer was
 a pass-through. What it may not do is apply one unconfirmed, or re-derive one on
 resume: the answer is the human's, recorded on the dispatch record with a `basis`
 that tells *asked and answered* apart from *nobody was asked*. Proposing is not
@@ -103,7 +107,7 @@ Two things running by default costs, both paid rather than waived:
   `priest-decompose` refuses a verdict that contradicts `tasks[]`. Manufacturing a
   split is the failure mode of a decompositor that always splits.
 - **The bundle is handed to the workflow**, which makes the run **seeded**: under
-  **R52** priest escalates that run's plan gate instead of judging it. With lurker
+  **R52** priest escalates that run's plan gate instead of judging it. With priest-lurker
   on by default, escalation there is the common case. That is the right way round
   — priest gives up authority over the plan in exchange for the run having read the
   context — and **R45 is untouched**, because its subject is the findings corpus
@@ -120,12 +124,12 @@ answer is **recorded** (`priest-dispatch --record … --order t1,t3,t2`), never
 recomputed, because a resume that re-derived it would replace the human's choice
 with the default they chose instead of.
 
-**One reader per question.** `lurker` is the only component that reads an external
+**One reader per question.** `priest-lurker` is the only component that reads an external
 system to learn what the *task* is — the ticket, the thread, the page, the history.
 The workflow's own recon reads what the *code* is — the running UI, a baseline
 screenshot, a library's current API — which needs a checkout or a browser that
-`lurker` does not have. When a bundle is handed over, recon **defers** on the
-task-side half and cites it; with no bundle (`/crusher` typed directly, **AP3**) it
+`priest-lurker` does not have. When a bundle is handed over, recon **defers** on the
+task-side half and cites it; with no bundle (`/priest-crusher` typed directly, **AP3**) it
 does the whole job. Deference, never amputation.
 
 **A context bundle is the most identified artifact in this repo's orbit** — other
@@ -141,7 +145,7 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 `ROADMAP.md`'s vision track:
 
 - **`lib/priest-lib.sh` knows the plugin by name.** It resolves the plugin root by
-  looking for a crusher-named hook script, and the run enumerator executes that
+  looking for a priest-crusher-named hook script, and the run enumerator executes that
   script.
 - **The state path is still a literal in nine `bin/` commands** rather than read from
   a module. It was ten until `bin/priest-attach` stopped naming the layout in its
@@ -164,12 +168,12 @@ names the route, and `priest` never infers one from the task text — the same r
 **R44** arriving from the other side, where the human names what is *chosen* and the
 diff names what is *observed*.
 
-**`crusher` ships as part of `priest`, and is never distributed alone.** The
-workflow at `plugins/crusher/` lives in this repo and is released with it;
+**`priest-crusher` ships as part of `priest`, and is never distributed alone.** The
+workflow at `plugins/priest-crusher/` lives in this repo and is released with it;
 there is no build in which one exists without the other. So its Phase 1
 calling a `priest-*` command unconditionally is not a defect — the command is
 always installed. What that decision does *not* buy is a licence to make the
-plugin require a *dispatched* run: `/crusher` typed directly by a human, with no
+plugin require a *dispatched* run: `/priest-crusher` typed directly by a human, with no
 `/priest` in the loop, must still work end to end. That is what **AP3** now says
 and what the invariant below holds. V3b is withdrawn — `docs/VISION.md` records
 why.
@@ -177,12 +181,12 @@ why.
 ## Read before writing any code
 
 0. [`docs/VISION.md`](docs/VISION.md) — **the direction, and the only doc that speaks about the future.** Read it first when the question is *should this exist*; skip it entirely when the question is *what does this do today*, because it is deliberately not an authority for that. Nine statements, each stamped with a status.
-1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
+1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `priest-crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
 3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
 4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — the quality constraint, and **the one doc whose definitions the code cites by section number**. §2.1 what is forbidden as a quality measure (`actuals.tokens_*` among them), §2.2 the four signals that survive and Q1's rework separator, §3 the control group, §5.5 the cohort as `type × domain × tier × risk-band`. `bin/priest-estimator`, `bin/priest-rework` and their tests quote these sections in their own output — change a definition here and you have changed what those commands claim.
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
-6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and V6 is built — the architect half of `ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
+6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
 
 ### Read on demand — never at session start
 
@@ -228,7 +232,7 @@ exists only under the constraints that killed the first — adding a number or a
 paraphrased rule to it is the design smell there, and the test catches the number
 but only review catches the paraphrase.
 
-The workflow's own spec lives at `plugins/crusher/`. Its `skills/crusher/SKILL.md`
+The workflow's own spec lives at `plugins/priest-crusher/`. Its `skills/priest-crusher/SKILL.md`
 and `references/state-schema.md` are the authority for anything `CONTRACT.md`
 summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 
@@ -248,25 +252,74 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 
   **Held by prose, not by code, and the distinction is worth stating because the wording here used to hide it.** priest has no gate timeout: the only timeouts in `bin/` and `lib/` are network ones, and nothing writes an `outcome: "park"` on elapsed time. What exists is the Phase 0b prompt's own rule in `skills/priest/SKILL.md` — an unanswered prompt takes the conservative option and *applies nothing*: no drift proceeds, no update, no stage, no push, no send. That is a no-op rather than a park row, so a timeout leaves no ledger entry, and the two gates that could not be timed out anyway say so in their own text (`no timeout path`). `tests/one-prompt.test.sh` greps for that wording; nothing holds it at runtime, because there is no runtime path to hold.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
-- **`crusher-plugin` must never be made to depend on being *dispatched*.** The two ship together, so calling an installed `priest-*` command is fine; requiring a `/priest` run around it is not. A human typing `/crusher` with no dispatcher in the loop must get every phase. The corollaries are the ones that were already being enforced: a run's state belongs to the plugin and `priest` reads it through a **pointer**, never a copy under `.priest/` and never a write; and a field added to the plugin "for the dispatcher" is still a design smell if nothing in the direct-invocation path reads it — propose it on its own independent merits.
+- **`priest-crusher-plugin` must never be made to depend on being *dispatched*.** The two ship together, so calling an installed `priest-*` command is fine; requiring a `/priest` run around it is not. A human typing `/priest-crusher` with no dispatcher in the loop must get every phase. The corollaries are the ones that were already being enforced: a run's state belongs to the plugin and `priest` reads it through a **pointer**, never a copy under `.priest/` and never a write; and a field added to the plugin "for the dispatcher" is still a design smell if nothing in the direct-invocation path reads it — propose it on its own independent merits.
 - **Never commit another project's identity.** Measurements come from real clones, and
   the clone's name is not the measurement. Repo names, client names, and branch names
   that carry either one are replaced with stable neutral labels (`repo-A`, `repo-B`, …)
   or with the property that actually mattered ("a clone holding one archived run").
   This is the same rule that keeps `decisions.jsonl` and `snapshots/` out of git —
   those are gitignored *because* they are identified — and a docs file quoting the same
-  names defeats it in public. Keep `priest` and `crusher-plugin`: they are this
+  names defeats it in public. Keep `priest` and `priest-crusher-plugin`: they are this
   project, not someone else's.
 
-- **`priest` must never run except when a human runs it.** It is invoked by typing a command, and by nothing else. It ships **no** hook, no `hooks.json`, no settings fragment, no `SessionStart`/`Stop`/`PreToolUse` registration, no cron entry, no launch agent, and no shell-profile edit. It is never invoked from inside an `/crusher` run, and `install.sh` may only ever place executables on `PATH`.
+- **`priest` ships exactly one trigger, and it may only speak.** This invariant was
+  *inverted*, not deleted. It used to read *"priest must never run except when a human
+  runs it"* and forbid every hook. priest is the main program now, and a main program
+  that only speaks when spoken to cannot tell you a run went to sleep waiting on you —
+  the gap `GOALS.md` §6 open question 6 named and could not close.
 
-  **This repo has no CI.** There is no `.github/workflows/`, no GitHub Actions, no scheduled job of any kind — the suite is run by a human typing `bash tests/run-all.sh`. Every "enforced by `tests/X`" claim in this file therefore depends on that being done, and the trade was made deliberately: an automated runner is one helpful two-line addition away from being a poller nobody chose. `tests/no-silent-invocation.test.sh` still guards the door — if a workflow directory ever appears, it asserts no `schedule:` trigger (a schedule is cron by another name) and no `priest-*` invocation in a non-comment line; with no workflows present it reports exactly that.
+  What ships is `hooks/priest-notify.sh`, a `SessionStart` hook that runs
+  `priest-pending --quiet` and prints nothing when nothing is blocked. `install.sh`
+  registers it into `settings.json` by an atomic, parse-checked **merge**;
+  `--no-trigger` skips it, `priest-config set trigger off` silences it, `--uninstall`
+  merges it back out.
 
-  This is the other half of "optional", and the half that is easy to lose: a dispatcher that installs a trigger has stopped being optional no matter what its README says, because nobody chose it at the moment it acted. "Convenient" is not a reason — an automatic poll is indistinguishable from a dependency to the person whose run it touched. Enforced by `tests/no-silent-invocation.test.sh`, not by this paragraph.
+  **The bound is the invariant, and it is three refusals with three different
+  reasons:**
 
-- **No rule that governs `priest` or `crusher` may live in machine-global config.** Every
+  | A trigger may | A trigger may never | Because |
+  |---|---|---|
+  | notify | **decide** | A gate answered by a hook has no human in the loop, so its row is unlabellable — **R28** needs a blind view taken when someone was asked, and nobody was — while the row still lands in the denominator of every rate priest publishes (**R49**) |
+  | | **transmit** | Egress stays a command a human runs. That is the whole of the telemetry consent story, and a hook that sent would end it silently |
+  | | **write a run's state** | **L3** did not move and was never in question. The mechanism for changing a run is still to resume it with a directive |
+
+  **Cron, launch agents and shell-profile edits stay forbidden**, and that is not an
+  oversight now that one hook is allowed. A `SessionStart` hook fires when a person
+  starts a session — they are already here, and the notice is a line they can ignore.
+  A crontab entry runs priest on a machine nobody is sitting at, which is the poller
+  this project has refused from the start and the one thing `--uninstall` could not
+  reliably take back.
+
+  The original argument survives whole and is the reason for the bound rather than a
+  casualty of it: *a thing nobody chose at the moment it acted is indistinguishable
+  from a dependency to the person whose run it touched.* A trigger that can only ever
+  notify is one you can ignore; a trigger that could decide, send or write is the thing
+  that was actually being forbidden.
+
+  **This repo has no CI.** There is no `.github/workflows/`, no GitHub Actions, no
+  scheduled job of any kind — the suite is run by a human typing `bash tests/run-all.sh`.
+  Every "enforced by `tests/X`" claim in this file therefore depends on that being done.
+  `tests/no-silent-invocation.test.sh` still guards the door: if a workflow directory ever
+  appears, it asserts no `schedule:` trigger and no `priest-*` invocation in a non-comment
+  line.
+
+  **Enforced by two suites, and the split is the point.**
+  `tests/no-silent-invocation.test.sh` was rewritten around the bound rather than deleted
+  — it asserts *exactly one trigger, and it is this one*, which is a stronger claim than
+  the *none* it used to make, because "none" stops being checkable the moment the first
+  hook lands. Mutation-tested against all three refusals.
+
+  That is a static sweep, and a sweep cannot tell a notifier that works from one that
+  never speaks. `tests/trigger.test.sh` holds the behaviour: silent when off and when
+  there is nothing to say, **the notice passed through verbatim when there is**, and
+  exit 0 when `priest-pending` fails or priest is not installed at all. It exists
+  because the silent paths were all verifiable by hand on this machine and the speaking
+  one was not — nothing was blocked — and shipping a notifier nobody had seen notify is
+  the failure that would have been discovered by a user.
+
+- **No rule that governs `priest` or `priest-crusher` may live in machine-global config.** Every
   instruction either project needs is checked in — this file, `docs/`, `skills/*/SKILL.md`,
-  `plugins/crusher/**`, the hooks — and **never** in `~/.claude/CLAUDE.md`, a global
+  `plugins/priest-crusher/**`, the hooks — and **never** in `~/.claude/CLAUDE.md`, a global
   `settings.json`, a personal skill, or any other untracked file in a developer's home
   directory. This is a **public repo**, so the test is blunt: a fresh clone on a machine
   with an empty `~/.claude` must behave exactly as it does here. Anything that fails that
@@ -312,7 +365,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 ## Code quality
 
 **These are the author's rules.** The reviewer's half already exists and is not
-repeated here: `plugins/crusher/skills/crusher-code-review/SKILL.md` carries the
+repeated here: `plugins/priest-crusher/skills/priest-crusher-code-review/SKILL.md` carries the
 scope test and the Phase 3 dimensions, and both fire *after* the code is written. A rule that only exists in a
 reviewer's checklist arrives too late to stop the thing it is about, which is why
 these live where an author meets them and that one stays where it is. Two copies of
@@ -419,7 +472,7 @@ otherwise have to reconstruct, and a reviewer who has to reconstruct it either
 doesn't, or approves on faith.
 
 Enforcement is the PR-body skeleton in
-[`plugins/crusher/skills/crusher/references/phase-5-handover.md`](plugins/crusher/skills/crusher/references/phase-5-handover.md)
+[`plugins/priest-crusher/skills/priest-crusher/references/phase-5-handover.md`](plugins/priest-crusher/skills/priest-crusher/references/phase-5-handover.md)
 — which section carries which category, and where the skip is recorded — held by that
 contract at the moment the body is written, **not by a hook** and not by a test. That
 file is the operational contract; this paragraph does not restate it, because two

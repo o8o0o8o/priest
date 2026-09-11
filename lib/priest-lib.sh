@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # priest-lib.sh — shared helpers. Sourced, never executed.
 #
-# Everything here is read-only with respect to crusher runs: nothing in this
+# Everything here is read-only with respect to priest-crusher runs: nothing in this
 # file writes inside a run directory.
 #
 # It touches exactly two plugin files, both named in docs/CONTRACT.md §1:
-#   - hooks/crusher-resume-list.sh   executed (documented read-only, exit 0 always)
+#   - hooks/priest-crusher-resume-list.sh   executed (documented read-only, exit 0 always)
 #   - hooks/lib/loop-budget.sh         SOURCED, in a subshell, for lb_cap_for_tier
 #
 # Sourcing runs the file's top level, so it is only acceptable because that lib is
@@ -192,27 +192,48 @@ priest_store_root() {
 
 # The on-disk run root, named in ONE place on priest's side.
 #
-# A run's state lives at `<worktree>/.priest/crusher/<branch>/STATE.json`. It used
+# A run's state lives at `<worktree>/.priest/priest-crusher/<branch>/STATE.json`. It used
 # to live at `<worktree>/.crusher/<branch>/`, and the move happened because
-# `crusher` is part of `priest` and is never distributed alone — one gitignored
+# `priest-crusher` is part of `priest` and is never distributed alone — one gitignored
 # directory holds both halves instead of two that have to be kept in sync.
 #
-# THE LEGACY FALLBACK IS FOR RUNS ALREADY ON DISK, not a supported second layout.
-# A clone holding `.crusher/` and no `.priest/crusher/` still resolves to the old
-# root, so a run in flight across the move stays readable; once the new root
-# exists it wins. Sixteen `bin/` commands used to spell the literal themselves
+# THE OLDER LAYOUTS ARE FOR RUNS ALREADY ON DISK, not supported second and third
+# layouts. A clone holding an older root and not the current one still resolves to
+# the old root, so a run in flight across a move stays readable; once the current
+# root exists it wins. Sixteen `bin/` commands used to spell the literal themselves
 # (docs/VISION.md V3a) — new callers use this.
-PRIEST_RUN_DIRNAME=".priest/crusher"
-PRIEST_LEGACY_RUN_DIRNAME=".crusher"
+#
+# TWO MOVES ARE RECORDED HERE, NOT ONE, and the list is ordered newest first:
+#
+#   .crusher/               the original
+#   .priest/crusher/        the workflow is part of priest and is never shipped
+#                           alone, so one gitignored directory holds both halves
+#   .priest/priest-crusher/ every shipped skill took the `priest-` prefix, and
+#                           this segment names the plugin
+#
+# A LIST RATHER THAN A SECOND SCALAR, and that is the load-bearing choice. The
+# previous shape was `PRIEST_RUN_DIRNAME` plus `PRIEST_LEGACY_RUN_DIRNAME`, which
+# made every enumerating caller spell a two-clause `-path A -o -path B` by hand —
+# four of them did. A third layout under that shape is a third clause in four
+# places, and the one that gets forgotten does not error: it silently enumerates
+# a smaller population, which is the exact failure `priest_run_state_files` below
+# already documents having been bitten by. Callers iterate the list instead.
+#
+# NOTHING MIGRATES A RUN. A run in flight finishes where it started — moving its
+# directory from outside is the write L3 forbids, wearing a tidy-up's clothes.
+PRIEST_RUN_LAYOUTS=(".priest/priest-crusher" ".priest/crusher" ".crusher")
+# Where a NEW run's state goes: the head of the list, never a separate constant
+# that could disagree with it.
+PRIEST_RUN_DIRNAME="${PRIEST_RUN_LAYOUTS[0]}"
 
 # priest_run_root [base_dir]
-#   Echoes the run root for that worktree. Creates nothing.
+#   Echoes the run root for that worktree — the first layout that EXISTS, else the
+#   current one. Creates nothing.
 priest_run_root() {
-  local d="${1:-$PWD}"
-  if [ ! -d "$d/$PRIEST_RUN_DIRNAME" ] && [ -d "$d/$PRIEST_LEGACY_RUN_DIRNAME" ]; then
-    printf '%s/%s\n' "$d" "$PRIEST_LEGACY_RUN_DIRNAME"
-    return 0
-  fi
+  local d="${1:-$PWD}" layout
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    [ -d "$d/$layout" ] && { printf '%s/%s\n' "$d" "$layout"; return 0; }
+  done
   printf '%s/%s\n' "$d" "$PRIEST_RUN_DIRNAME"
 }
 
@@ -221,12 +242,74 @@ priest_run_root() {
 #   EXISTS so a legacy run is found even once the new root has been created for
 #   something else. Echoes the new-root path when neither exists.
 priest_state_path() {
-  local d="${1:-$PWD}" rid="${2:-}" candidate
-  for candidate in "$d/$PRIEST_RUN_DIRNAME/$rid/STATE.json" \
-                   "$d/$PRIEST_LEGACY_RUN_DIRNAME/$rid/STATE.json"; do
-    [ -f "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
+  local d="${1:-$PWD}" rid="${2:-}" layout
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    [ -f "$d/$layout/$rid/STATE.json" ] \
+      && { printf '%s/%s/%s/STATE.json\n' "$d" "$layout" "$rid"; return 0; }
   done
   printf '%s/%s/%s/STATE.json\n' "$d" "$PRIEST_RUN_DIRNAME" "$rid"
+}
+
+# priest_outcomes_ledger <clone>
+#   Echoes the clone-wide run-outcome ledger, the first layout that HOLDS one,
+#   else the current layout's path. Creates nothing.
+#
+#   ITERATES THE LIST FOR THE REASON THE LIST EXISTS. The ledger is written by
+#   `hooks/record-outcome.sh` beside the run roots, so it moved with them — and a
+#   reader that spelled one layout would silently read an empty corpus on a clone
+#   whose runs predate the rename, which is indistinguishable from a clone that
+#   has completed no runs. That is the same silent-smaller-population failure
+#   `priest_run_state_files` documents, arriving through the reader instead of
+#   the enumerator.
+#
+#   CLONE-WIDE, NEVER PER-WORKTREE: surviving the per-run worktree it describes is
+#   the ledger's entire purpose, so callers must pass the MAIN working tree.
+priest_outcomes_ledger() {
+  local d="${1:-$PWD}" layout
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    [ -f "$d/$layout/outcomes.jsonl" ] \
+      && { printf '%s/%s/outcomes.jsonl\n' "$d" "$layout"; return 0; }
+  done
+  printf '%s/%s/outcomes.jsonl\n' "$d" "$PRIEST_RUN_DIRNAME"
+}
+
+# priest_run_find_args [tail]
+#   Sets PRIEST_RUN_FIND_ARGS to a `find` clause matching a run path under ANY
+#   layout, each layout's `-archived` sibling included. `tail` is what follows the
+#   layout segment, default `*`.
+#
+#   AN ARRAY, NOT AN ECHOED STRING. A string has to be word-split or eval'd back
+#   into arguments at the call site, and both break on a clone path containing a
+#   space — which is the bug `priest_checkout_candidates` already carries a
+#   paragraph about, arriving by a different route. The array crosses no quoting
+#   boundary.
+priest_run_find_args() {
+  local tail="${1:-*}" layout first=1
+  PRIEST_RUN_FIND_ARGS=( '(' )
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    [ $first -eq 1 ] || PRIEST_RUN_FIND_ARGS+=( -o )
+    PRIEST_RUN_FIND_ARGS+=( -path "*/$layout/$tail" \
+                         -o -path "*/${layout}-archived/$tail" )
+    first=0
+  done
+  PRIEST_RUN_FIND_ARGS+=( ')' )
+}
+
+# priest_run_root_of <absolute_state_path>
+#   Echoes the clone a run state path sits in, by stripping the layout segment.
+#
+#   THE ORDER IS THE INVARIANT, not exclusivity. A path can hold two of these
+#   segments at once — a clone living under a directory literally named
+#   `.crusher` is the ordinary case — and `%%` takes the EARLIEST match, so the
+#   newest layout must be tried first. PRIEST_RUN_LAYOUTS is ordered newest
+#   first for exactly this reason; reordering it silently returns the wrong clone.
+priest_run_root_of() {
+  local p="$1" layout head
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    head="${p%%/"$layout"/*}"
+    [ "$head" != "$p" ] && { printf '%s\n' "$head"; return 0; }
+  done
+  return 1
 }
 
 # priest_run_state_files <clone>
@@ -242,7 +325,7 @@ priest_state_path() {
 # root can miss. But it resolves only the CURRENT root: measured against this clone
 # it returned 7 runs where a both-layout walk finds 15 state files, because it does
 # not reach the legacy `.crusher/` layout — and separately it returned 0 of a clone's
-# `.priest/crusher-archived/` run. A reader trusting either half alone silently
+# `.priest/priest-crusher-archived/` run. A reader trusting either half alone silently
 # loses a population, and the archived one is the population most likely to be old
 # enough to matter.
 #
@@ -250,10 +333,10 @@ priest_state_path() {
 # same notes twice and would double every count computed over them.
 #
 # THE PATH MATCH IS ANCHORED TO THE THREE REAL LAYOUTS, not to the substring
-# `crusher`, and that distinction is a correctness one rather than a tidiness one.
+# `priest-crusher`, and that distinction is a correctness one rather than a tidiness one.
 #
 # A substring match harvests any `STATE.json` under any path merely CONTAINING
-# `crusher` — `docs/crusher-notes/STATE.json`, `old-crusher-configs/`, a vendored
+# `priest-crusher` — `docs/priest-crusher-notes/STATE.json`, `old-priest-crusher-configs/`, a vendored
 # copy, another tool that happens to use the same filename. Demonstrated: a doc
 # example and a real run both came back from the same call. For a read-only report
 # that is a cosmetic over-count; here it feeds a WRITE into the findings ledger, so
@@ -330,10 +413,9 @@ priest_run_state_files() {
     # glob here would keep matching the OLD name after such a rename while silently
     # missing the new one, which is this function's own failure class. The archived
     # layout has no constant of its own, so it is derived from the primary one.
+    priest_run_find_args
     find "$clone" -maxdepth 8 \( -name .git -o -name node_modules \) -prune -o \
-         -name STATE.json \( -path "*/$PRIEST_RUN_DIRNAME/*" \
-                             -o -path "*/${PRIEST_RUN_DIRNAME}-archived/*" \
-                             -o -path "*/$PRIEST_LEGACY_RUN_DIRNAME/*" \) \
+         -name STATE.json "${PRIEST_RUN_FIND_ARGS[@]}" \
          -print0 2>/dev/null || true
   } | while IFS= read -r -d '' p; do
         [ -f "$p" ] || continue
@@ -425,27 +507,27 @@ priest_run_repo_root() {
   fi
 
   # ABSOLUTISE BEFORE MATCHING. The callers pass a RELATIVE state path when no
-  # --worktree was given (`.priest/crusher/<branch>/STATE.json`), and a `*/.priest/crusher/*`
-  # pattern does not match a string that starts with `.priest/crusher/`. Resolving
+  # --worktree was given (`.priest/priest-crusher/<branch>/STATE.json`), and a `*/.priest/priest-crusher/*`
+  # pattern does not match a string that starts with `.priest/priest-crusher/`. Resolving
   # first makes the strip below work on both forms.
   d="$(cd "$d" 2>/dev/null && pwd)" || d="$PWD"
 
-  # A run's state lives at `<repo>/.priest/crusher/<branch>/STATE.json`, so anything at
-  # or under `.priest/crusher/` is INSIDE the repo rather than being it. Cut there:
-  # without this, a state-path hint anchors to `.priest/crusher/<branch>/` and the
+  # A run's state lives at `<repo>/.priest/priest-crusher/<branch>/STATE.json`, so anything at
+  # or under `.priest/priest-crusher/` is INSIDE the repo rather than being it. Cut there:
+  # without this, a state-path hint anchors to `.priest/priest-crusher/<branch>/` and the
   # ASK GIT FIRST, BEFORE ANY STRING SURGERY.
   #
   # git resolves a clone from ANY directory inside it — including from inside
-  # `.priest/crusher/<branch>/`, which is an ordinary (gitignored) subdirectory of the
-  # repo. So for a real clone the `.priest/crusher` strip below is not needed at all,
+  # `.priest/priest-crusher/<branch>/`, which is an ordinary (gitignored) subdirectory of the
+  # repo. So for a real clone the `.priest/priest-crusher` strip below is not needed at all,
   # and it is the strip that carries every corner case:
   #
-  #   - a clone whose own path ENDS IN `/.priest/crusher` had its PARENT returned
+  #   - a clone whose own path ENDS IN `/.priest/priest-crusher` had its PARENT returned
   #     (Gate B, pass 1);
   #   - such a clone that also has a run dispatched from it yields a path with TWO
-  #     `/.priest/crusher/` components, and neither `%%` (cut at the first) nor `%`
+  #     `/.priest/priest-crusher/` components, and neither `%%` (cut at the first) nor `%`
   #     (cut at the last) is right for both that and a branch literally named
-  #     `.priest/crusher` — a branch name may contain a slash (Gate B, pass 2).
+  #     `.priest/priest-crusher` — a branch name may contain a slash (Gate B, pass 2).
   #
   # Trying to pick the correct occurrence is guessing at a layout git already
   # knows. So: ask git, and fall back to the strip only when git cannot answer —
@@ -486,39 +568,39 @@ priest_run_repo_root() {
   }
 
   # THE STRIPPED FORM IS TRIED FIRST, AND THE STRIP CUTS AT THE **LAST**
-  # `/.priest/crusher/`, NOT THE FIRST.
+  # `/.priest/priest-crusher/`, NOT THE FIRST.
   #
   # Three rounds of this function went wrong here, each fix exposing the next
   # corner, so the reasoning is written out rather than left in the diff:
   #
   #   - Strip-first at the FIRST occurrence: a clone whose path ends in
-  #     `/.priest/crusher` and that also
-  #     has a run in it has two `/.priest/crusher/` components, and cutting at the first
+  #     `/.priest/priest-crusher` and that also
+  #     has a run in it has two `/.priest/priest-crusher/` components, and cutting at the first
   #     returns the clone's parent.
   #   - Git-first on the unstripped path: correct for that, but wrong whenever
   #     something INSIDE a run's history folder is itself a git repo — a scratch
-  #     clone under `.priest/crusher/<branch>/recon/` is exactly the kind of thing that
+  #     clone under `.priest/priest-crusher/<branch>/recon/` is exactly the kind of thing that
   #     ends up there. git then answers with the nested repo, and the operator
   #     log lands in an unrelated project.
   #
-  # What is actually true: a `.priest/crusher/<branch>/` component means the repo is the
+  # What is actually true: a `.priest/priest-crusher/<branch>/` component means the repo is the
   # thing CONTAINING it, so cut there — and cut at the LAST such component, since
-  # any `.priest/crusher` further left belongs to a directory name rather than to the
+  # any `.priest/priest-crusher` further left belongs to a directory name rather than to the
   # run-history folder we are standing in.
   #
   # Then hand the result to git, which repairs an imperfect cut for free: git
   # resolves a clone from any directory inside it, so even a wrong-but-still-
-  # inside-the-repo strip (a branch literally named `.priest/crusher`) comes back with
+  # inside-the-repo strip (a branch literally named `.priest/priest-crusher`) comes back with
   # the right clone. That is why this order needs no further special cases.
   stripped="$d"
-  case "$d" in */.priest/crusher/*) stripped="${d%/.priest/crusher/*}" ;; esac
+  case "$d" in */.priest/priest-crusher/*) stripped="${d%/.priest/priest-crusher/*}" ;; esac
 
   if [ "$stripped" != "$d" ] && resolve_via_git "$stripped"; then
     printf '%s' "$PRIEST_RUN_REPO_VALUE"
     return 0
   fi
 
-  # No `.priest/crusher` component, or the stripped form is not in a clone. The path
+  # No `.priest/priest-crusher` component, or the stripped form is not in a clone. The path
   # itself may still be one — this is the `--repo <a clone>` case.
   if resolve_via_git "$d"; then
     printf '%s' "$PRIEST_RUN_REPO_VALUE"
@@ -527,7 +609,7 @@ priest_run_repo_root() {
 
   # Not a clone at all. Prefer the stripped form for the non-git fixture case,
   # so the operator log lands beside the run rather than inside the run's own
-  # history folder — a different file per run, in a directory `/crusher-gc`
+  # history folder — a different file per run, in a directory `/priest-crusher-gc`
   # reclaims.
   d="$stripped"
 
@@ -1118,15 +1200,15 @@ priest_setting() {
 # Locate the plugin. A candidate counts only if it carries the read-only
 # enumerator — that is the single file we depend on being executable.
 #
-# `plugins/crusher` is the vendored copy and is probed FIRST: crusher is
-# deprecated, and crusher is the implementation this repo now owns. The sibling
+# `plugins/priest-crusher` is the vendored copy and is probed FIRST: priest-crusher is
+# deprecated, and priest-crusher is the implementation this repo now owns. The sibling
 # and cache candidates stay behind it so an existing checkout keeps resolving
 # while the vendored copy is still being proven, and so a run that executed under
 # the sibling can still be read by pinning PRIEST_PLUGIN_ROOT at it.
 #
-# The wire format is NOT renamed with the plugin. `.priest/crusher/` as the state
-# directory, `skill:crusher-code-review` as the value of gates.code_review.tool,
-# and the `crusher-*` hook filenames are FROZEN IDENTIFIERS in STATE.json, not
+# The wire format is NOT renamed with the plugin. `.priest/priest-crusher/` as the state
+# directory, `skill:priest-crusher-code-review` as the value of gates.code_review.tool,
+# and the `priest-crusher-*` hook filenames are FROZEN IDENTIFIERS in STATE.json, not
 # names. Tidying them is a schema change wearing a rename's clothes, and it resets
 # every baseline in docs/ to n=0.
 #
@@ -1155,7 +1237,7 @@ priest_plugin_root() {
   # a different checkout would be the same defect as an exported one.
   pin="$(priest_setting plugin_root "")"
   if [ -n "$pin" ]; then
-    if [ -f "$pin/hooks/crusher-resume-list.sh" ]; then
+    if [ -f "$pin/hooks/priest-crusher-resume-list.sh" ]; then
       ( cd "$pin" && pwd )
       return 0
     fi
@@ -1179,15 +1261,15 @@ priest_plugin_root() {
   # NOTE, so nobody debugs this twice: a marketplace copy of the DEPRECATED
   # plugin will not match, because its enumerator is still under the old
   # filename. That is a consequence of the rename, not a bug in the probe —
-  # priest reads crusher now, and an old install is reached by pinning
+  # priest reads priest-crusher now, and an old install is reached by pinning
   # PRIEST_PLUGIN_ROOT at it, which bypasses this loop entirely.
   for c in \
-    "$(priest_repo_root)/plugins/crusher" \
+    "$(priest_repo_root)/plugins/priest-crusher" \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/marketplaces/*/ \
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/
   do
     [ -n "$c" ] || continue
-    [ -f "$c/hooks/crusher-resume-list.sh" ] || continue
+    [ -f "$c/hooks/priest-crusher-resume-list.sh" ] || continue
     ( cd "$c" && pwd )
     return 0
   done
@@ -1195,7 +1277,7 @@ priest_plugin_root() {
   # above are one level too shallow to see it: an installed plugin lives at
   # `<marketplaces|cache>/<marketplace>/<plugin>/<version>/`, so on this machine
   # every shallow candidate failed the probe while the enumerator sat at
-  # `cache/crusher-plugin/crusher/0.41.0/hooks/`. The shallow probes are kept
+  # `cache/priest-crusher-plugin/priest-crusher/0.41.0/hooks/`. The shallow probes are kept
   # rather than replaced — a flat install is still legal, and they are what the
   # existing fixtures resolve through.
   #
@@ -1206,7 +1288,7 @@ priest_plugin_root() {
     [ -n "$c" ] || continue
     ( cd "$c" && pwd )
     return 0
-  done < <(priest_plugin_nested_candidates 'hooks/crusher-resume-list.sh')
+  done < <(priest_plugin_nested_candidates 'hooks/priest-crusher-resume-list.sh')
   return 1
 }
 
@@ -1338,9 +1420,9 @@ priest_schema_unknown_keys() {
 
 priest_enumerate_runs() {
   local repo="${1:?priest_enumerate_runs needs a target repo path}" plugin
-  plugin="$(priest_plugin_root)" || priest_die "cannot locate the crusher plugin at plugins/crusher (set PRIEST_PLUGIN_ROOT)"
+  plugin="$(priest_plugin_root)" || priest_die "cannot locate the priest-crusher plugin at plugins/priest-crusher (set PRIEST_PLUGIN_ROOT)"
   [ -d "$repo" ] || { printf '[]'; return 0; }
-  ( cd "$repo" && bash "$plugin/hooks/crusher-resume-list.sh" --json 2>/dev/null ) || printf '[]'
+  ( cd "$repo" && bash "$plugin/hooks/priest-crusher-resume-list.sh" --json 2>/dev/null ) || printf '[]'
 }
 
 # Enumerate runs across SEVERAL target clones, annotating each row with the clone
@@ -1397,7 +1479,7 @@ priest_enumerate_runs_targets() {
 #
 # This is the only truthful "is the run moving right now" signal, and it is
 # deliberately NOT the enumerator's last_activity_ts. That field is
-# `(($lastat | fromdateiso8601?) // $mtime)` (crusher-resume-list.sh:130) — it
+# `(($lastat | fromdateiso8601?) // $mtime)` (priest-crusher-resume-list.sh:130) — it
 # PREFERS a timestamp the run wrote about itself and falls back to mtime only when
 # that is unparseable. A run whose history entries are stamped at midnight reports
 # "10h ago" for a file written seconds ago, which is exactly the case observed on
@@ -1720,7 +1802,7 @@ priest_record_operation() {
 # nothing sends it.
 #
 # It is keyed on a DISPATCH ID rather than on `(repo, state_sig)` because of an
-# ordering fact rather than a preference: lurker and ripper run at Phase 0c,
+# ordering fact rather than a preference: priest-lurker and priest-ripper run at Phase 0c,
 # before Phase 1 hands the task over, so at the moment their artifacts exist
 # there is no branch and no STATE.json to key them on. The run's branch is
 # recorded into the dispatch once it exists.
@@ -1887,7 +1969,7 @@ priest_landed_commits() { # <repo> <branch> <default> <pr> -> "<path>\t<sha8> <s
   # ancestor itself. So the path could never resolve a landed branch, and priest'"'"'s
   # own `feat/decision-ledger-capture` reported not-landed while sitting on main.
   #
-  # One commit, per crusher'"'"'s single-commit rule. A run that landed several
+  # One commit, per priest-crusher'"'"'s single-commit rule. A run that landed several
   # fast-forwarded commits is under-counted here rather than guessed at: the fork
   # point is not recoverable from a linear history, and `--fork-point` reads the
   # reflog, which is local, expiring, and absent on a fresh clone.

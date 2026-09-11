@@ -15,7 +15,7 @@
 # subagent boundary because their output is a validated artifact and their prose
 # was never an input. The workflow did NOT move, because a gate put to a subagent
 # gets answered rather than surfaced (non-negotiables #1 and #2). A later change
-# that "finishes the job" by moving crusher too would be a safety regression
+# that "finishes the job" by moving priest-crusher too would be a safety regression
 # wearing a consistency argument, so both directions are asserted.
 #
 # SELF-CHECK FIRST, per tests/one-prompt.test.sh and tests/settings-drift.test.sh (deleted):
@@ -63,7 +63,7 @@ else
 fi
 
 # --- extract the stage-subagent rule, and self-check it too ----------------
-awk '/^### Every stage runs in a subagent/{f=1} /^### lurker/{f=0} f' "$SKILL" > "$TMP/stages.md"
+awk '/^### Every stage runs in a subagent/{f=1} /^### priest-lurker/{f=0} f' "$SKILL" > "$TMP/stages.md"
 M="$(wc -l < "$TMP/stages.md" | tr -d ' ')"
 if [ "$M" -gt 15 ]; then
   ok "self-check: the stage-subagent rule extracted ($M lines)"
@@ -118,7 +118,7 @@ grep -qi 'never a substitute for an escalation' "$TMP/contract.flat" \
   || bad "nothing stops a note being used where an escalation is required"
 
 # --- a stage's silence is declared, not merely tolerated -------------------
-# Measured: one lurker run went 4m20s between `summoning` and its outcome with
+# Measured: one priest-lurker run went 4m20s between `summoning` and its outcome with
 # nothing in between. The fix is NOT a heartbeat event — a row per poll is the
 # defect the progress row is already bounded away from — so `summoning` must say
 # it is the last line until the outcome, and the contract must admit that this
@@ -190,12 +190,12 @@ fi
 # Ripper runs on every dispatched task, so a pass-through is the common case. One
 # task in one wave has exactly one permutation; asking anyway trains the user to
 # click through the question that will one day carry a real choice.
-awk '/^### ripper/{f=1} /^### gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
+awk '/^### priest-ripper/{f=1} /^### priest-gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
   | grep -qi 'exactly one' \
   && ok "the order question is skipped when there is no order to choose" \
   || bad "a pass-through still asks a vacuous order question"
 
-awk '/^### ripper/{f=1} /^### gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
+awk '/^### priest-ripper/{f=1} /^### priest-gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
   | grep -qi 'exception to the \*question\*, never' \
   && ok "the exception is scoped to the question, not the gate" \
   || bad "nothing stops the pass-through exception being read as skipping the gate"
@@ -223,7 +223,7 @@ grep -qi 'printed by a command, never typed by you' "$TMP/contract.flat" \
   || bad "the read-not-narrated rule is gone — a narrated number looks like a read one"
 
 # --- the key is still READ, by whatever now owns the reading ----------------
-# A key nothing reads is the defect the gleaner section calls out: `set`
+# A key nothing reads is the defect the priest-gleaner section calls out: `set`
 # succeeds, changes nothing, and reports success. SKILL.md used to read it
 # itself with `priest-config get verbosity`; the reading moved into
 # priest-preflight --resolve when Phase 0 became one command, so the assertion
@@ -278,7 +278,7 @@ grep -q 'skills/priest/SKILL.md' "$DOC" \
   || bad "SETTINGS.md does not point at the one place the vocabulary is defined"
 
 # --- the stages moved -------------------------------------------------------
-for stage in lurker ripper gleaner; do
+for stage in priest-lurker priest-ripper priest-gleaner; do
   if grep -B4 "skill:$stage" "$SKILL" | grep -qi 'spawn a subagent'; then
     ok "$stage is spawned as a subagent"
   else
@@ -315,7 +315,7 @@ grep -qi 'cannot ask the user' "$TMP/stages.flat" \
 # freely) and is stated once in the contract, so a per-site clause for it would
 # be eight copies of one sentence — the drift this file argues against elsewhere.
 EVENT_SITES='dispatch|Emit the `dispatch` event once, here|the four pre-flight readings print with it
-summoning <stage>|summoning lurker|source list and its
+summoning <stage>|summoning priest-lurker|source list and its
 <stage> ok|recorded outcome|per-category counts, read
 handing over|handing over|names the bundle path and how many
 the workflow rule|workflow rule|the debug store captures it verbatim
@@ -388,9 +388,9 @@ grep -qi 'verbose` needs no per-site clause' "$TMP/contract.flat" \
   && ok "the contract says why verbose is uniform" \
   || bad "nothing explains why only normal is wired per-site"
 
-# The three stage sections individually, because "summoning lurker" passing above
-# says nothing about ripper and gleaner.
-for stage in lurker ripper gleaner; do
+# The three stage sections individually, because "summoning priest-lurker" passing above
+# says nothing about priest-ripper and priest-gleaner.
+for stage in priest-lurker priest-ripper priest-gleaner; do
   if awk -v s="### $stage" '$0 ~ "^"s{f=1;next} /^### /{f=0} f' "$SKILL" \
        | grep -q "summoning $stage"; then
     ok "the $stage section instructs its own summoning event"
@@ -422,7 +422,7 @@ P="$(wc -l < "$PHASE1" | tr -d ' ')"
 if [ "$P" -gt 15 ]; then
   ok "self-check: Phase 1 extracted ($P lines)"
 else
-  bad "self-check: Phase 1 did not extract — the crusher-inline assertions are vacuous"
+  bad "self-check: Phase 1 did not extract — the priest-crusher-inline assertions are vacuous"
   printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
 fi
 
@@ -440,10 +440,10 @@ grep -qi 'run_in_background' "$PHASE1" \
 
 # The reason lives in the stage rule, in its own words. Both halves are checked:
 # WHAT goes wrong (the gate is answered, not surfaced) and WHICH invariant that
-# breaks. Without the second, "move crusher too" reads as a consistency cleanup.
+# breaks. Without the second, "move priest-crusher too" reads as a consistency cleanup.
 grep -qi 'invisible auto-answer' "$TMP/stages.flat" \
   && ok "the stage rule records what breaks if the workflow moves (an unseen auto-answer)" \
-  || bad "the reason is gone — 'move crusher too' now looks like a tidy-up"
+  || bad "the reason is gone — 'move priest-crusher too' now looks like a tidy-up"
 
 grep -qi 'non-negotiables #1 and #2' "$TMP/stages.flat" \
   && ok "the stage rule names the invariants that a moved workflow would break" \
@@ -451,7 +451,7 @@ grep -qi 'non-negotiables #1 and #2' "$TMP/stages.flat" \
 
 # And the plugin-side blocker, which is a second independent reason.
 grep -qi 'AP3' "$TMP/stages.flat" \
-  && ok "the stage rule cites AP3 — crusher may not be made to require a dispatcher" \
+  && ok "the stage rule cites AP3 — priest-crusher may not be made to require a dispatcher" \
   || bad "AP3 is not cited; the plugin-side half of the argument is gone"
 
 echo

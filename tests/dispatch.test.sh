@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dispatch.test.sh — a recorded order is checked against the graph and the artifact.
 #
-# `--order` is the execution order a HUMAN chose at ripper's split gate. It was
+# `--order` is the execution order a HUMAN chose at priest-ripper's split gate. It was
 # validated four ways — parseable, `t<N>`-shaped, no repeats, and a permutation of
 # `tasks[]` — and not at all in the way that decides whether the run can actually
 # start: `depends_on`. An order placing a child before the child it depends on
@@ -23,7 +23,7 @@
 #      that reaches it alone. Two probes that collapse into one input would leave
 #      an arm untested while looking like coverage.
 #   2. THE GRAPH IS READ THE WAY `priest-decompose` READS IT. This command is now a
-#      third independent reader of `depends_on`, and `tests/ripper.test.sh` exists
+#      third independent reader of `depends_on`, and `tests/priest-ripper.test.sh` exists
 #      because two readers of the same graph can disagree. A missing key, an
 #      explicit null and `[]` must all mean "no edges" here exactly as they do
 #      there, or this refusal enforces a graph the human was never shown.
@@ -251,7 +251,7 @@ fi
 # --- 6. the ok-artifact rule is stage-generic, in BOTH directions -------------
 # It lives in the loop shared by all three stages. Asserting only that a present
 # artifact records would pass an implementation that quietly scoped the refusal
-# back to ripper, so the missing case is asserted for each stage too.
+# back to priest-ripper, so the missing case is asserted for each stage too.
 for st in lurker gleaner; do
   G="$(open_one "stage-generic present $st")"
   "$DISPATCH" --record "$G" --repo "$CLONE" --stage "$st=ok:$PRESENT" >/dev/null 2>&1
@@ -259,7 +259,7 @@ for st in lurker gleaner; do
   else bad "$st=ok naming a present artifact was refused"; fi
   "$DISPATCH" --record "$G" --repo "$CLONE" --stage "$st=ok:/nonexistent.json" >/dev/null 2>&1
   if [ "$?" -ne 0 ]; then ok "$st=ok naming a missing artifact is refused too"
-  else bad "$st=ok naming a missing artifact recorded — the rule was scoped to ripper"; fi
+  else bad "$st=ok naming a missing artifact recorded — the rule was scoped to priest-ripper"; fi
 done
 
 # --- a re-record keeps the human's answer -----------------------------------
@@ -403,7 +403,7 @@ done
 #
 # The refusal used to sit inside the per-stage loop, so it fired on whichever
 # stage came first: `--stage lurker=… --stage ripper=… --order t1,t2` died on the
-# lurker iteration, before the stage the order belongs to was reached. Recording
+# priest-lurker iteration, before the stage the order belongs to was reached. Recording
 # what one gate produced in one command is the ordinary shape.
 ID="$(open_one "a multi-stage batch")"
 out="$("$DISPATCH" --record "$ID" --repo "$CLONE" \
@@ -412,16 +412,16 @@ out="$("$DISPATCH" --record "$ID" --repo "$CLONE" \
   && ok "a batch carrying both stages and an order records (exit 0)" \
   || bad "a multi-stage batch was refused: $(printf '%s' "$out" | head -1)"
 [ "$(jq -c '.stages.ripper.order' "$(rec_of "$ID")" 2>/dev/null)" = '["t1","t3","t2"]' ] \
-  && ok "…and the order is attached to the ripper stage" \
-  || bad "the order did not reach ripper: $(jq -c '.stages.ripper.order' "$(rec_of "$ID")")"
+  && ok "…and the order is attached to the priest-ripper stage" \
+  || bad "the order did not reach priest-ripper: $(jq -c '.stages.ripper.order' "$(rec_of "$ID")")"
 [ "$(jq -r '.stages.lurker.order' "$(rec_of "$ID")" 2>/dev/null)" = "null" ] \
-  && ok "…and NOT to the lurker stage beside it" \
-  || bad "the order leaked onto lurker: $(jq -c '.stages.lurker.order' "$(rec_of "$ID")")"
+  && ok "…and NOT to the priest-lurker stage beside it" \
+  || bad "the order leaked onto priest-lurker: $(jq -c '.stages.lurker.order' "$(rec_of "$ID")")"
 [ "$(jq -r '.stages.lurker.status' "$(rec_of "$ID")" 2>/dev/null)" = "ok" ] \
-  && ok "…and the lurker stage still recorded its own status" \
-  || bad "the lurker stage was lost from the batch"
+  && ok "…and the priest-lurker stage still recorded its own status" \
+  || bad "the priest-lurker stage was lost from the batch"
 
-# The graph check must still run inside a batch — hoisting the ripper test must
+# The graph check must still run inside a batch — hoisting the priest-ripper test must
 # not have hoisted the validation with it.
 ID="$(open_one "a batch with a violating order")"
 out="$("$DISPATCH" --record "$ID" --repo "$CLONE" \
@@ -434,11 +434,11 @@ out="$("$DISPATCH" --record "$ID" --repo "$CLONE" \
   || bad "a refused batch left stages behind: $(jq -c '.stages' "$(rec_of "$ID")" 2>/dev/null)"
 
 # --- the refusal moved, it did not go --------------------------------------
-ID="$(open_one "an order with no ripper stage")"
+ID="$(open_one "an order with no priest-ripper stage")"
 out="$("$DISPATCH" --record "$ID" --repo "$CLONE" --stage "lurker=ok:$BUNDLE" --order t1,t2 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] \
-  && ok "--order naming only a non-ripper stage is still refused (exit $rc)" \
-  || bad "--order on a lurker-only record was accepted"
+  && ok "--order naming only a non-priest-ripper stage is still refused (exit $rc)" \
+  || bad "--order on a priest-lurker-only record was accepted"
 case "$out" in
   *"ripper stage only"*) ok "…and the refusal still says why" ;;
   *) bad "the refusal no longer names the rule: $(printf '%s' "$out" | head -1)" ;;

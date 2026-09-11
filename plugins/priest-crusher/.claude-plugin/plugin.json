@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "priest-crusher",
+  "description": "End-to-end autonomous task workflow for Claude Code. One human gate at plan approval; everything after runs unattended until success, a hard blocker, or test flakiness.",
+  "author": {
+    "name": "Sergey Labut"
+  },
+  "homepage": "https://github.com/o8o0o8o/priest/tree/main/plugins/priest-crusher",
+  "repository": "https://github.com/o8o0o8o/priest",
+  "license": "MIT",
+  "keywords": [
+    "workflow",
+    "automation",
+    "autonomous",
+    "code-review",
+    "pull-request"
+  ]
+}

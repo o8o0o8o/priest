@@ -6,9 +6,9 @@
 # hook, no cron, no launch agent. `tests/no-silent-invocation.test.sh` holds that,
 # not this comment.
 #
-# THE DETERMINISTIC HALF OF THE `gleaner` STAGE. Same split as `lurker`:
+# THE DETERMINISTIC HALF OF THE `priest-gleaner` STAGE. Same split as `priest-lurker`:
 # `bin/priest-context` owns everything that must not be left to a model's
-# discretion and `skills/lurker/SKILL.md` owns the reading. Here the split is
+# discretion and `skills/priest-lurker/SKILL.md` owns the reading. Here the split is
 # sharper still, because there is nothing to read — extraction, tallying, gap
 # derivation and validation are all mechanical, so the skill's whole job is to
 # invoke this, judge what came back, and hand it on. A summary a model retyped is
@@ -30,10 +30,10 @@
 # Usage:
 #   priest-report --repo <clone> [--run <branch>]   report the runs in that clone
 #   priest-report --state <path>                    report one STATE.json directly
-#   priest-report --bundle <path>                   the lurker bundle this run was seeded with
+#   priest-report --bundle <path>                   the priest-lurker bundle this run was seeded with
 #
 #   --bundle closes the one thing the last stage of the pipeline could not see.
-#   gleaner's scope is the run, so the report had no access to the pipeline's
+#   priest-gleaner's scope is the run, so the report had no access to the pipeline's
 #   FIRST artifact — and the 2i context gaps are the one part of it whose evidence
 #   lives outside the run. Without the flag the report now SAYS it could not see
 #   the bundle, rather than leaving the reader to assume it did; with it, the
@@ -89,7 +89,7 @@ AS_JSON=0
 # so this is a constant rather than a setting — kept because a sent artifact that
 # did not name its extraction could not be reproduced, and dropping a required
 # field would be a wire-format change to something a dashboard already reads.
-ADAPTER="crusher"
+ADAPTER="priest-crusher"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -343,7 +343,7 @@ build_report() { # <repo> <state-path>
          + (if $ev then [] else ["the detector had no inputs on this run: every source array was empty or unreadable, so an empty issue list here is NOT MEASURED rather than NOTHING FOUND (R9/R11)"] end)
          + (if $retro == null then ["no 2i retrospective recorded for this run, so nothing is known about what context it lacked"] else [] end)
          + (if $fr == null then ["no G7 final review recorded for this run, so nothing here read the finished diff"] else [] end)
-         # THE BUNDLE, WHICH THE LAST STAGE COULD NOT SEE. gleaner is scoped to
+         # THE BUNDLE, WHICH THE LAST STAGE COULD NOT SEE. priest-gleaner is scoped to
          # the run, so the 2i context gaps — the one part of this report whose
          # evidence lives OUTSIDE the run — had nothing to be read against. An
          # absent bundle is now a stated gap rather than a silent one; a supplied
@@ -352,14 +352,14 @@ build_report() { # <repo> <state-path>
          # be a measurement this invented rather than read.
          + (if $bundle == null
             then (if (($gaps | length) > 0)
-                  then ["this run recorded \($gaps | length) context gap(s) and no lurker bundle was supplied to read them against — pass --bundle <path> to state what context the run was actually given"]
-                  else ["no lurker bundle was supplied, so nothing here can say what context the run was given (pass --bundle <path>)"] end)
-            else ["the run was seeded with a bundle carrying \($bundle.findings // [] | length) finding(s) from \($bundle.sources // [] | length) source(s), and lurker itself recorded \($bundle.gaps // [] | length) unanswered question(s) at gather time"]
+                  then ["this run recorded \($gaps | length) context gap(s) and no priest-lurker bundle was supplied to read them against — pass --bundle <path> to state what context the run was actually given"]
+                  else ["no priest-lurker bundle was supplied, so nothing here can say what context the run was given (pass --bundle <path>)"] end)
+            else ["the run was seeded with a bundle carrying \($bundle.findings // [] | length) finding(s) from \($bundle.sources // [] | length) source(s), and priest-lurker itself recorded \($bundle.gaps // [] | length) unanswered question(s) at gather time"]
                  + (if (($gaps | length) > 0 and (($bundle.findings // []) | length) > 0)
                     then ["\($gaps | length) context gap(s) were paid for by this run DESPITE that bundle — whether any was already answered in it is not decidable from counts and is not claimed here"]
                     else [] end)
                  + (if (($bundle.gaps // []) | length) > 0
-                    then ["lurker had flagged \($bundle.gaps | length) question(s) as unanswered BEFORE the run started; a run dispatched over a known-open question is a scheduling choice, not a discovery"]
+                    then ["priest-lurker had flagged \($bundle.gaps | length) question(s) as unanswered BEFORE the run started; a run dispatched over a known-open question is a scheduling choice, not a discovery"]
                     else [] end)
             end)) as $gapnotes
 
@@ -433,14 +433,15 @@ render() { # <artifact-json>
 # guard adds nothing to the plugin-knowledge leak V3a tracks.
 out_is_run_owned() { # <dest>
   # Absolutised FIRST. The run dirnames are path fragments, so matching them raw
-  # needs a leading component to anchor against — and `--out .priest/crusher/x/r.json`,
+  # needs a leading component to anchor against — and `--out .priest/priest-crusher/x/r.json`,
   # typed from inside the clone, has none. It walked straight through the first
   # version of this guard.
   local d="$1"
   case "$d" in /*) ;; *) d="$PWD/$d" ;; esac
-  case "$d" in
-    */"$PRIEST_RUN_DIRNAME"/*|*/"$PRIEST_LEGACY_RUN_DIRNAME"/*) return 0 ;;
-  esac
+  local layout
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    case "$d" in */"$layout"/*) return 0 ;; esac
+  done
   [ "${d##*/}" = "STATE.json" ]
 }
 
@@ -476,7 +477,7 @@ if [ -n "$STATE" ]; then
   # DERIVED FROM THE PATH, because STATE.json does not carry the clone it lives in
   # — `jq .repo` returns empty on every real run, and an empty `repo` breaks the
   # (repo, run) identity every store here is keyed on. A run's state lives at
-  # `<clone>/.priest/crusher/<branch>/STATE.json`, possibly under a worktree, so the clone
+  # `<clone>/.priest/priest-crusher/<branch>/STATE.json`, possibly under a worktree, so the clone
   # is everything left of that segment. A path with no such segment (a bare fixture)
   # reports the file's own directory rather than an empty string: wrong-but-visible
   # beats absent-and-silent for an identity field.
@@ -484,25 +485,18 @@ if [ -n "$STATE" ]; then
   # below to match, so it missed the split entirely and fell through to the
   # fixture branch — reporting the run's own branch folder as the clone.
   state_abs="$(cd "$(dirname "$STATE")" && pwd)/$(basename "$STATE")"
-  # Both layouts, because a clone that holds only the legacy `.crusher/` root is
-  # exactly the clone the fallback in priest_run_root exists for. THE ORDER IS THE
-  # INVARIANT, not exclusivity: a path can hold both segments — a clone living
-  # under a directory named `.crusher` is the ordinary case — and `%%` takes the
-  # earliest match, so the new root must be tried first. Reordering this loop, or
-  # making it order-independent, silently returns the wrong clone.
-  state_repo=""
-  for seg in "$PRIEST_RUN_DIRNAME" "$PRIEST_LEGACY_RUN_DIRNAME"; do
-    head="${state_abs%%/"$seg"/*}"
-    [ "$head" != "$state_abs" ] || continue
-    state_repo="$head"
-    break
-  done
-  [ -n "$state_repo" ] || state_repo="$(dirname "$state_abs")"
+  # Every layout, because a clone that holds only an older root is exactly the
+  # clone the fallback in priest_run_root exists for. The ordering invariant this
+  # depends on — newest layout first, because `%%` takes the earliest match and a
+  # path can hold two segments at once — lives with the list in
+  # `priest_run_root_of`, which is now the only place it is spelled.
+  state_repo="$(priest_run_root_of "$state_abs")" \
+    || state_repo="$(dirname "$state_abs")"
   emit_one "$state_repo" "$STATE" || rc=$?
 elif [ "${#REPOS[@]}" -gt 0 ]; then
   for repo in "${REPOS[@]}"; do
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
-      "cannot enumerate runs in $repo — the crusher plugin is not locatable (set PRIEST_PLUGIN_ROOT)"
+      "cannot enumerate runs in $repo — the priest-crusher plugin is not locatable (set PRIEST_PLUGIN_ROOT)"
     [ -n "$runs" ] || priest_die "cannot enumerate runs in $repo — the enumerator returned nothing"
     [ -n "$RUN" ] && runs="$(printf '%s' "$runs" | jq -c --arg r "$RUN" '[ .[] | select(.branch == $r) ]')"
     if [ -n "$RUN" ] && [ "$(printf '%s' "$runs" | jq 'length')" -eq 0 ]; then

@@ -279,7 +279,7 @@ ROWS
 # PIN THE DECISION LOG, the same way tests/send.test.sh does. Without `--log`,
 # priest-send resolves it to `<repo>/decisions.jsonl` — a GITIGNORED file. It
 # exists in a working clone that has driven real runs, so the assertions below
-# passed there and failed in every fresh worktree, which is where crusher runs
+# passed there and failed in every fresh worktree, which is where priest-crusher runs
 # every task: the command died on "no log at …/decisions.jsonl" before it could
 # build a payload, and all ten assertions in this group read that empty output as
 # a scrubbing failure. A test that only passes on the author's machine is not a
@@ -680,7 +680,7 @@ fi
 echo "== every test file diverts the error log =="
 
 undiverted=""
-for t in "$REPO"/tests/*.test.sh "$REPO"/plugins/crusher/tests/*.test.sh; do
+for t in "$REPO"/tests/*.test.sh "$REPO"/plugins/priest-crusher/tests/*.test.sh; do
   [ -f "$t" ] || continue
   grep -q 'PRIEST_ERROR_LOG' "$t" || undiverted="$undiverted $(basename "$t")"
 done
@@ -694,7 +694,7 @@ fi
 # checking nothing, which is the accounting failure run-all.sh records about its
 # own corpus count.
 swept=0
-for t in "$REPO"/tests/*.test.sh "$REPO"/plugins/crusher/tests/*.test.sh; do
+for t in "$REPO"/tests/*.test.sh "$REPO"/plugins/priest-crusher/tests/*.test.sh; do
   [ -f "$t" ] && swept=$((swept+1))
 done
 [ "$swept" -gt 1 ] && ok "the sweep saw $swept test files" \

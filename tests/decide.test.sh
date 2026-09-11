@@ -225,7 +225,7 @@ echo "== the repo identity a row is stored under =="
 # handed — otherwise a row logged from inside a worktree matches nothing, and the
 # capture reading (H0) reports a decision that WAS logged as `LOST to
 # calibration`: the exact R33 failure that reading exists to detect, produced by
-# the reading itself. Every crusher run lives in a worktree, so this is the
+# the reading itself. Every priest-crusher run lives in a worktree, so this is the
 # common path, not an edge case.
 CLONE="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
 
@@ -488,6 +488,7 @@ bin/priest-decideX    ROUTE="${ROUTE%"${ROUTE##*[![:space:]]}"}"normalises it
 bin/priest-decideP  priest_die "refusing to loosen a route: the classifieNOT-A-REFERENCE: a priest_die argument about outcome routing. Prefix-matched, and its tail is NOT inert — it carries a live command substitution, which is the limit the header states
 bin/priest-decideX  --arg route "$ROUTE" \passes it to jq: the row builder input
 bin/priest-decideX    route:(if $route == "" then null else $route end),writes it: the row builder
+bin/priest-interveneP# IT DOES NOT ROUTE ON A DETECTOR.PROSE: the header of the third mode, stating the clause R55 makes hardest to keep — a licence is spent on a CLASS, never on a detector firing. It names no field and reads none: bin/priest-intervene writes surface and outcome, and no route at all
 bin/priest-reportP# IT DECIDES NOTHING, AND NOTHING MAY ROUTE ON IT. A roPROSE: a sentence about a report row, not this field
 bin/priest-sendX        | (if has("route") then .route = null else . end)scrubs it: nulls the value in the decision row
 bin/priest-shadowX        route:null,writes it: null in a row literal
@@ -532,8 +533,8 @@ if [ "$found_n" -eq 0 ]; then
   bad "route field: the reference sweep matched NOTHING, so it is vacuous"
 elif [ -n "$undeclared" ]; then
   bad "route field: an undeclared reference to the field (R38): $(printf '%s' "$undeclared" | tr '\n' ' ')"
-elif [ "$found_n" -ne 22 ]; then
-  bad "route field: expected 22 declared references, found $found_n — the list is stale"
+elif [ "$found_n" -ne 23 ]; then
+  bad "route field: expected 23 declared references, found $found_n — the list is stale"
 else
   ok "route field: no undeclared reference, and every declared one is unchanged (R38, as far as a line-keyed sweep reaches)"
 fi
