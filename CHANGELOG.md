@@ -6,6 +6,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The analyzer layer now catches comments a rename left behind
+
+A deep research pass over the empirical comment literature produced exactly one
+finding with a mechanical detector behind it, and this is it. Across 1,500 Java
+systems and 3.3M commits, identifier renames are the change class **least** likely
+to carry a comment update — statistically significantly so, with the documented
+inconsistencies surviving 20 days in one case and a full year in another. Roughly
+80% of code changes leave their comments untouched, which is the size of the window
+the failure hides in rather than a measure of the rot itself.
+
+**`hooks/analyzer-delta.sh` grows a second, independent layer emitting
+`rename_comments`.** It reports an identifier this run removed from the code, which
+a comment in a touched file still names, and which no longer appears in that file's
+code. All three conditions are required, and the third is the one that earns its
+keep: it separates a rename whose comment is now wrong from a deletion whose comment
+still describes code in the same file.
+
+**It runs BEFORE analyzer discovery, and that placement is the whole feature.** A
+repo with no resolvable linter still renames identifiers, so `status: "skip"` at the
+top level routinely accompanies `rename_comments.status: "ok"`. Placed after, the
+layer would silently not exist for exactly those repos, and the emitted status would
+have read perfectly fine while it did.
+
+**It is deliberately not merged into `introduced`.** That array's `severity` and
+`code` come from the analyzer's own output, and the consumer is told so. A finding
+with no tool behind it wearing that field set would misreport its own provenance.
+
+**Why a parser and not a prompt.** The same research pass found that prompting
+strategy alone does not shift test smells — five strategies across four models, and
+assertion roulette stays above 90% at method level. A rule that lives only in prose
+has no hold on what gets written; a check does. That is the argument for spending a
+helper on this rather than a paragraph in a skill.
+
+**Bounded on input, and truncation is reported rather than silent.** The inner loop
+is files × identifiers × comments, and a large refactor drives all three at once.
+It cannot use `run_bounded` — the call site precedes that function's definition — so
+the caps are on the input (500 identifiers, 200 files, both overridable). A cap that
+quietly returned less would weaken the check exactly as the diff grew, which is when
+it is worth most.
+
+**The limit is stated where it is read.** The code test is file-local: an identifier
+surviving in a file this diff did not touch still produces an entry. That entry is
+not noise — a comment describing a call the file no longer makes has come loose from
+its code — but it is a weaker claim than *this name is gone*, and `phase-3-gates.md`
+says so rather than letting a reviewer over-grade it. `count` is stale **names**,
+not stale comments: one entry per file-and-identifier.
+
+**One test-harness bug was fixed, not worked around.** `jstr()` in the suite read the
+LAST occurrence of a key through a greedy `.*`, which after a nested object became
+the inner layer's `status` — 12 assertions flipped from skip to ok with the analyzer
+logic untouched. A single sed strip is not enough at two levels of nesting and was
+tried; it is a depth-aware reader now.
+
+**And one thing is recorded as NOT covered.** The per-line `p` reset in the comment
+splitter is a guard no test holds. The mutation was run: deleting it leaves the whole
+suite green, because every path setting `inblock` also zeroes `p` on the same line,
+so the hazard is unreachable by construction. It stays against a future edit to that
+branch, and both the source and the suite say outright that nothing pins it — a
+fixture cannot hold an unreachable branch, and claiming one did would be the false
+coverage the suite exists to avoid.
+
 ### The collapsed half of the PR body, made readable too
 
 0.64.0 moved the details out of the reader's way and stopped there — it added the
