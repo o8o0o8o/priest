@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.60.0] — 2026-09-11
+
 A data audit asked one question — *do we collect only data that helps measure or
 improve quality, speed or tokens* — and the answer split three ways. Two of its
 eight findings were **already closed** and are recorded here as corrections rather
@@ -65,7 +67,7 @@ human, not a commit.
   nothing; a clone whose default branch cannot be resolved still accounts for its
   pair rather than disappearing from the total. **R69**; `tests/leakage.test.sh`.
 
-### Changed
+### Removed
 
 - **`decisions.confidence` is gone; schema 3.** The field was specified as the
   one-way downgrade of `answer`→`escalate` and **the downgrade was never
@@ -84,6 +86,8 @@ human, not a commit.
   drops it from `required`, so the 19 rows already on disk still validate — the same
   treatment `plugin_version` got at schema 2, and for the same reason: rows are never
   reshaped in place.
+
+### Changed
 
 - **Every counter on a `handoff.jsonl` row is labelled a diagnostic, in the schema
   and in the spec.** `task_count`, `commits_count`, `diff_lines_*`,
