@@ -7,16 +7,16 @@
       "id": "main-repo",
       "type": "git",
       "scope": "local",
-      "description": "The primary repository: priest, lurker, ripper, docs",
-      "keywords": ["priest", "lurker", "ripper", "dispatcher", "context", "stage"],
+      "description": "The primary repository: priest, priest-lurker, priest-ripper, docs",
+      "keywords": ["priest", "priest-lurker", "priest-ripper", "dispatcher", "context", "stage"],
       "profile": "local"
     },
     {
-      "id": "crusher-plugin",
+      "id": "priest-crusher-plugin",
       "type": "git",
       "scope": "external",
-      "description": "The crusher-plugin repository (vendored or linked)",
-      "keywords": ["crusher", "workflow", "plugin", "adapter", "phase"],
+      "description": "The priest-crusher-plugin repository (vendored or linked)",
+      "keywords": ["priest-crusher", "workflow", "plugin", "adapter", "phase"],
       "profile": "local"
     },
     {
@@ -48,14 +48,14 @@
     "description": "Task patterns to source routing. Patterns are matched in order.",
     "patterns": [
       {
-        "match": "(?i)(priest|dispatcher|lurker|ripper|context)",
+        "match": "(?i)(priest(?!-)|dispatcher|priest-lurker|priest-ripper|context)",
         "sources": ["main-repo"],
         "reason": "Task is about priest codebase"
       },
       {
-        "match": "(?i)(crusher|workflow|plugin|phase|gate)",
-        "sources": ["main-repo", "crusher-plugin"],
-        "reason": "Task involves crusher plugin or workflow"
+        "match": "(?i)(priest-crusher|workflow|plugin|phase|gate)",
+        "sources": ["main-repo", "priest-crusher-plugin"],
+        "reason": "Task involves priest-crusher plugin or workflow"
       },
       {
         "match": "(?i)(issue|bug|feedback|problem)",

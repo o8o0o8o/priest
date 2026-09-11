@@ -145,7 +145,7 @@ esac
 # measure. Failing loudly is the only honest answer when nothing can be read.
 require_plugin_root() {
   priest_plugin_root >/dev/null 2>&1 && return 0
-  priest_die "cannot locate the crusher plugin — set PRIEST_PLUGIN_ROOT, or the plugin_root setting, to a checkout that carries its hooks. Refusing to report 'no runs', which is what an unreadable plugin used to look like here."
+  priest_die "cannot locate the priest-crusher plugin — set PRIEST_PLUGIN_ROOT, or the plugin_root setting, to a checkout that carries its hooks. Refusing to report 'no runs', which is what an unreadable plugin used to look like here."
 }
 
 # READ ONCE, HERE, and fatal if they cannot be read. `priest_jq_module` has just

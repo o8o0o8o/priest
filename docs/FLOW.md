@@ -74,8 +74,8 @@ further down carries the predicates; this one carries only the shape.
 flowchart TD
     S1["1 · four pre-flight checks<br/>gate on exit 3, nothing else"] --> S2["2 · the one prompt<br/>every answerable ask, once — or none"]
     S2 --> S3{"3 · stages?<br/>all default on"}
-    S3 -- "lurker" --> S3a["context bundle → the task TEXT only"]
-    S3 -- "ripper" --> S3b["split → HUMAN GATE, no exception rule"]
+    S3 -- "priest-lurker" --> S3a["context bundle → the task TEXT only"]
+    S3 -- "priest-ripper" --> S3b["split → HUMAN GATE, no exception rule"]
     S3 -- "neither" --> S4
     S3a --> S4
     S3b --> S4["4 · hand the task over, verbatim"]
@@ -225,7 +225,7 @@ enter it, at any value of any key:
 
 ```
 the merge gate · a clarify Asked bucket · an unresolved INCONCLUSIVE AC ·
-ripper's split · a destructive-op confirmation · any escalate · any plan-gate escalation
+priest-ripper's split · a destructive-op confirmation · any escalate · any plan-gate escalation
 ```
 
 Their subjects do not exist yet. Consolidating the answerable asks was only
@@ -242,17 +242,17 @@ ELSE                                → SKIP. Never insert one because the task
                                       looks like it would benefit.
 ```
 
-#### 3a. `lurker`, if context is wanted
+#### 3a. `priest-lurker`, if context is wanted
 
 ```
 RUN    bin/priest-route-sources "<task>"   → { sources, pattern_matched, primary_profile }
                                              first pattern to match wins
 RUN    bin/priest-context --profiles       → the profile exists
-RUN    skill:lurker --sources <routed> --profile <primary>
+RUN    skill:priest-lurker --sources <routed> --profile <primary>
 RUN    bin/priest-context --validate <bundle> --require-profile <name>
 IF     exit == 3                    → profile mismatch. RE-GATHER. Never override.
 IF     exit == 2                    → malformed bundle.
-THEN   the bundle goes to 3b as ripper's input, AND its path is named in the
+THEN   the bundle goes to 3b as priest-ripper's input, AND its path is named in the
        Step 4 handover so the workflow's own recon reads it instead of re-reading
        the same ticket. That makes the run SEEDED → Step 5's plan gate ESCALATES
        rather than being judged (R52).
@@ -261,10 +261,10 @@ THEN   the bundle goes to 3b as ripper's input, AND its path is named in the
        still travels the plugin's own Phase 1 or the human, never this handover.
 ```
 
-#### 3b. `ripper`, sizing the task and splitting it if it needs it
+#### 3b. `priest-ripper`, sizing the task and splitting it if it needs it
 
 ```
-RUN    skill:ripper <task verbatim> [+ the bundle]
+RUN    skill:priest-ripper <task verbatim> [+ the bundle]
 RUN    bin/priest-decompose --check <decomposition> [--bundle <bundle>]
 IF     exit == 0                    → WELL-FORMED, **not approved**
                                       prints the SIZE VERDICT first:
@@ -287,7 +287,7 @@ ASK    on a SPLIT, two questions: approve the split, AND choose the run ORDER. T
        max(D,R) recorded? There is no split to approve and a one-task graph has
        exactly one legal ordering, so asking for it would be asking the human to
        ratify a derivation.
-RUN    bin/priest-dispatch --record <id> --stage ripper=ok:<dec> --order t1,t3,t2
+RUN    bin/priest-dispatch --record <id> --stage priest-ripper=ok:<dec> --order t1,t3,t2
                                     → the order must be a PERMUTATION of tasks[];
                                       unknown / omitted / repeated ids are refused.
                                       RECORDED, never recomputed — a resume that
@@ -302,7 +302,7 @@ WRITE  nothing. No stage writes a decision row — a stage decides nothing in a
        there is no counterfactual to score.
 ```
 
-#### 3c. `gleaner`, if the issues a finished run recorded are wanted
+#### 3c. `priest-gleaner`, if the issues a finished run recorded are wanted
 
 Runs AFTER the work, unlike 3a and 3b. Reached from Step 12c.
 
@@ -310,7 +310,7 @@ Runs AFTER the work, unlike 3a and 3b. Reached from Step 12c.
 RUN    bin/priest-report --repo <clone> --run <branch>
                                     → one row per issue or insight the run recorded,
                                       validated against lib/schema/report.schema.json
-RUN    skill:gleaner                → wraps it; sending is the `send` key, not this one
+RUN    skill:priest-gleaner                → wraps it; sending is the `send` key, not this one
 WRITE  nothing — no decision row, and nothing may route on it (R49). It grants no
        authority, so it needs no gate.
 ```
@@ -496,7 +496,7 @@ IF       no → that is a bug in the escalation, not a hard question.
 #### 9a. First: may you judge it at all?
 
 ```
-IF     priest SEEDED this run's input (Step 4 handed over a lurker bundle)
+IF     priest SEEDED this run's input (Step 4 handed over a priest-lurker bundle)
        → ESCALATE (R52). Do not spawn a judge, whatever the surface says.
          A PRECONDITION, not a clause: it is answered from priest's OWN record
          (priest-dispatch --show <id>), not from anything the run wrote, which is
@@ -508,7 +508,7 @@ IF     surface == "plan-approval"
        → continue to 9b.
 ```
 
-With `lurker` defaulting to `on`, the first branch is the COMMON case, not the
+With `priest-lurker` defaulting to `on`, the first branch is the COMMON case, not the
 exception. That is the price of the seam and it is the right way round: priest
 gives up authority over the plan in exchange for the run having read the context.
 It is an escalate, not a park — a human can answer it now.
@@ -662,7 +662,7 @@ Two ledgers, two different populations, and neither substitutes for the other.
 (b) PRIEST'S OWN LEDGER — so agreement can be measured later
     RUN    bin/priest-decide --repo <clone> --state <state_path> \
              --verdict approve|reject|descope \
-             --snapshot <worktree>/.priest/crusher/<branch>/PLAN.md \
+             --snapshot <worktree>/.priest/priest-crusher/<branch>/PLAN.md \
              [--cause constitutional|blind|unproven] [--confidence 0.8] [--reason "..."]
     WHEN   at EVERY surface, not only the plan gate. An escalation is a decision
            too — the decision to hand it back — and it is the row the corpus most
@@ -806,7 +806,7 @@ READS  gates.code_review.rounds[] (n, required, blockers, reopened, files) ·
        the TRACE entries for the review phase · 12a's verdict
        Nothing new is fetched, and IT DOES NOT RE-READ THE DIFF — a third read of
        the diff is a third review; this is an analysis of the loop.
-RUN    bin/priest-retro --repo <clone> --state <worktree>/.priest/crusher/<branch>/STATE.json \
+RUN    bin/priest-retro --repo <clone> --state <worktree>/.priest/priest-crusher/<branch>/STATE.json \
          --loop-cause <one of six> [--work-type <one of five>] \
          [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...]
        3 fields JUDGED (by 12a's reviewer) + 3 DERIVED (rounds, cohort, confidence).
@@ -885,7 +885,7 @@ IF     no explicit yes → APPLY NOTHING (L5). Silence is not approval, and
 ON approval:
   AP1  out of band. The run is over; never with a run in flight.
   AP2  must pass the plugin's own eval/verifier-eval.js before landing.
-  AP3  the plugin must still work when /crusher is invoked DIRECTLY, with no
+  AP3  the plugin must still work when /priest-crusher is invoked DIRECTLY, with no
        /priest in the loop. They ship together; a DISPATCHED run may not be required.
   AP4  one suggestion, one change, one approval. Never batch an approved fix with
        an unapproved one.
@@ -905,7 +905,7 @@ never   → nothing, and say nothing
 ask     → already answered in Step 2. Act on that answer.
 per-run → ask now, with the payload in front of you
 always  → send, after showing the payload
-REPORT the result honestly. priest-send is NOT fail-open, unlike crusher's sender:
+REPORT the result honestly. priest-send is NOT fail-open, unlike priest-crusher's sender:
        a person typed it, so a failure must surface. A stale dashboard read as a
        current one is the failure this prevents.
 ```
@@ -970,10 +970,11 @@ the workflow's contract has drifted
 Each is checked by a test rather than by this file. They hold at every step above.
 
 ```
-ASSERT priest never runs except when a human runs it.
-       No hook, no hooks.json, no settings fragment, no SessionStart/Stop/PreToolUse
-       registration, no cron, no launch agent, no shell-profile edit. install.sh may
-       only place executables on PATH.          — tests/no-silent-invocation.test.sh
+ASSERT priest ships exactly one trigger, and it may only NOTIFY.
+       hooks/priest-notify.sh, a SessionStart notice. It writes no decision row and
+       calls nothing that does, it never transmits, and it never writes a run's
+       state. No second hook, no cron, no launch agent, no shell-profile edit, no
+       plugin manifest.                         — tests/no-silent-invocation.test.sh
 ASSERT no command transmits RUN DATA except priest-send.
        Three commands reach the network with git and are named exceptions: priest-release
        (pushes priest's own commits and tags), priest-check-version (git ls-remote --tags)
@@ -1023,15 +1024,15 @@ flowchart TD
     P0bAll -- yes --> P0c[no prompt at all — the silence is the deliverable]
     P0bAll -- no --> P0bAsk[one message, one numbered list, defaults marked<br/>name the command that stops each recurring<br/>then WAIT — a timeout degrades to the conservative option]
     P0bAsk --> P0c
-    P0b -.- P0bNever["MAY NEVER ENTER IT: the merge gate · a clarify Asked bucket ·<br/>an unresolved INCONCLUSIVE AC · ripper's split ·<br/>a destructive-op confirmation · any escalation<br/>— none of their subjects exists yet"]
+    P0b -.- P0bNever["MAY NEVER ENTER IT: the merge gate · a clarify Asked bucket ·<br/>an unresolved INCONCLUSIVE AC · priest-ripper's split ·<br/>a destructive-op confirmation · any escalation<br/>— none of their subjects exists yet"]
 
     P0c{Phase 0c — optional stages<br/>OFF by default}
     P0c -- "neither asked" --> P1
-    P0c -- "lurker on/asked" --> Lurk[priest-route-sources → skill:lurker<br/>priest-context --validate --require-profile<br/>bundle informs the task TEXT only<br/>never sent · never committed · R45]
-    Lurk --> P0c2{ripper?}
-    P0c -- "ripper on/asked" --> P0c2
+    P0c -- "priest-lurker on/asked" --> Lurk[priest-route-sources → skill:priest-lurker<br/>priest-context --validate --require-profile<br/>bundle informs the task TEXT only<br/>never sent · never committed · R45]
+    Lurk --> P0c2{priest-ripper?}
+    P0c -- "priest-ripper on/asked" --> P0c2
     P0c2 -- no --> P1
-    P0c2 -- yes --> Rip[skill:ripper → priest-decompose --check<br/>exit 0 = well-formed, NOT approved]
+    P0c2 -- yes --> Rip[skill:priest-ripper → priest-decompose --check<br/>exit 0 = well-formed, NOT approved]
     Rip --> RipGate{{HUMAN GATE — the split<br/>no exception rule · no confidence threshold<br/>no timeout path · never classified<br/>a bad split fails GREEN downstream}}
     RipGate -- approved --> RipEach[each child = its own Phase 1→2 pass, in dependency order<br/>independent children may run in parallel]
     RipGate -- not approved --> StopUser([stop / wait])
@@ -1115,7 +1116,7 @@ flowchart TD
 |---|---|---|---|---|
 | **0** Pre-flight | four checks, once; `priest-shadow` not on `PATH` is the only install blocker | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
 | **0b** One prompt | ask every *answerable* item, once — or nothing | nothing | answered, or no item was unresolved | unanswered ⇒ the conservative option, every item |
-| **0c** Stages | `lurker` (context), `ripper` (size + split) and `gleaner` (the issue report, at Step 12c), all defaulting to `on` | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
+| **0c** Stages | `priest-lurker` (context), `priest-ripper` (size + split) and `priest-gleaner` (the issue report, at Step 12c), all defaulting to `on` | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
 | **1** Handover | invoke the workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |
 | **2a–2g** The loop | read state → classify → route → **log** → resume | `decisions.jsonl` + the run's `assumptions[]` via the directive | run terminal, parked, or escalated | a cap, a park class, or `unclassified` ⇒ hand back |
 | **2h** Final review (G7) | one independent read of the **work** | `final-review.jsonl` | a verdict in the closed vocabulary | it has no veto; a `shortfall` is recorded and reported anyway |
@@ -1190,7 +1191,7 @@ what the old locations left behind. `operations.jsonl` is the exception and stay
 **repo-local**, anchored to the clone the run lives in: it records who did what to
 runs in one repository, which is not calibration data and does not pool.
 
-**A stage writes no decision row at all.** `lurker`, `ripper` and `gleaner` decide
+**A stage writes no decision row at all.** `priest-lurker`, `priest-ripper` and `priest-gleaner` decide
 nothing in a human's place, and rows that were never decisions inflate every
 agreement rate priest publishes — including Step 1's own exit criterion (**R49**).
 
@@ -1221,14 +1222,14 @@ reads as dead weight whether or not it is.
 
 `priest-plan-summary` is **not** in this list, though a sweep of priest's own docs
 suggests it should be. It is invoked by the adapter, at every plan-approval gate —
-`plugins/crusher/skills/crusher/SKILL.md`. Wired, just not from here.
+`plugins/priest-crusher/skills/priest-crusher/SKILL.md`. Wired, just not from here.
 
 The readings — `priest-estimator`, `priest-rework`, `priest-reversal`,
 `priest-void-floor`, `priest-prior-art`, `priest-report` — are named in `SKILL.md`
 Phase 3 and are in the flow already.
 
 `priest-leakage` is **not** in the flow, and that is deliberate rather than an
-omission. It reads the `lurker` bundle a run was handed, which is identified data
+omission. It reads the `priest-lurker` bundle a run was handed, which is identified data
 scoped to one profile, and it answers a question about the CORPUS — can a quality
 reading be attributed to the agent's work — rather than about the run in front of
 you. It is typed by a human looking at Q1/Q2/Q3, and nothing invokes it.
@@ -1245,7 +1246,7 @@ key:
 2. **A non-empty clarify Asked bucket, or an unresolved INCONCLUSIVE AC.** These
    survive even the plugin's own autonomous mode — they are what makes optional
    plan-approval defensible at all.
-3. **`ripper`'s split.** Whether to *run* ripper is configurable; whether to
+3. **`priest-ripper`'s split.** Whether to *run* priest-ripper is configurable; whether to
    accept the split it produced is not, and `bin/priest-decompose` ships no
    `--approve` flag on purpose.
 
@@ -1293,4 +1294,4 @@ trend (**R12**).
 - [`docs/CONTRACT.md`](CONTRACT.md) §6 — the five things priest needs from a workflow
 - [`lib/classify.jq`](../lib/classify.jq) — the routes, authoritative
 - [`GOALS.md`](GOALS.md) · [`USE-CASES.md`](USE-CASES.md) · [`ROADMAP.md`](ROADMAP.md)
-- `plugins/crusher/skills/crusher/ARCHITECTURE.md` — the same treatment for the workflow priest supervises
+- `plugins/priest-crusher/skills/priest-crusher/ARCHITECTURE.md` — the same treatment for the workflow priest supervises

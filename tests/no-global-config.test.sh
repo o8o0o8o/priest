@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# no-global-config.test.sh — no rule that governs priest or crusher may live in
+# no-global-config.test.sh — no rule that governs priest or priest-crusher may live in
 # machine-global config. CLAUDE.md's invariant; this file is its enforcement.
 #
 # WHY IT IS AN INVARIANT AND NOT A PREFERENCE. `priest` is a public repo, so a
@@ -41,8 +41,8 @@
 #     the skills. Every install puts something there; that is how a skill is found.
 #   - `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/…` — where the loaded
 #     plugin lives. `lib/priest-lib.sh` resolves it; reading it is the point.
-#   - `~/.claude/settings.json` and `${CRUSHER_HOME:-$HOME/.claude}/crusher/**` —
-#     hook wiring on the manual-install fallback, and crusher's own settings store,
+#   - `~/.claude/settings.json` and `${CRUSHER_HOME:-$HOME/.claude}/priest-crusher/**` —
+#     hook wiring on the manual-install fallback, and priest-crusher's own settings store,
 #     which `references/settings.md` places outside the repo ON PURPOSE so a user's
 #     preferences are not commits. Settings are choices; this test is about rules.
 #
@@ -93,8 +93,8 @@ cd "$REPO" || { printf 'cannot cd to %s\n' "$REPO" >&2; exit 1; }
 ALLOWED="CLAUDE.md
 CHANGELOG.md
 docs/PROCESS-RULES.md
-plugins/crusher/skills/crusher/ARCHITECTURE.md
-plugins/crusher/skills/crusher/references/phase-5-handover.md
+plugins/priest-crusher/skills/priest-crusher/ARCHITECTURE.md
+plugins/priest-crusher/skills/priest-crusher/references/phase-5-handover.md
 $SELF"
 
 # A home-config path immediately followed by an instruction filename. Anchored to
@@ -152,7 +152,7 @@ fi
 # put executables on PATH — CLAUDE.md's invariant permits exactly that — and
 # neither may create or edit a file that carries rules.
 inst_hits=""
-for inst in install.sh plugins/crusher/install.sh; do
+for inst in install.sh plugins/priest-crusher/install.sh; do
   [ -f "$inst" ] || continue
   # Writes: a redirect, cp/mv/ln/tee/sed -i targeting an instruction file.
   w="$(LC_ALL=C grep -nE '(>>?[[:space:]]*[^|;]*CLAUDE\.md|(cp|mv|ln|tee|install)[[:space:]][^|;]*CLAUDE\.md|sed[[:space:]]+-i[^|;]*CLAUDE\.md)' \

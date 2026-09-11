@@ -1061,8 +1061,8 @@ mkdir -p "$FREPO/src"
   && git add -A && git commit -qm init ) >/dev/null 2>&1
 FBASE="$(git -C "$FREPO" rev-parse HEAD)"
 
-FLOG="$FREPO/.priest/crusher/findings.jsonl"
-mkdir -p "$FREPO/.priest/crusher"
+FLOG="$FREPO/.priest/priest-crusher/findings.jsonl"
+mkdir -p "$FREPO/.priest/priest-crusher"
 
 frow() {  # <text> <loc> <kind> <base> [resolved]
   jq -nc --arg t "$1" --arg l "$2" --arg k "$3" --arg b "$4" \
@@ -1221,7 +1221,7 @@ rm -f "$FREPO/.priest.json"
 # This is the one assertion in this block whose failure would be a design
 # regression rather than a bug: it goes red the moment anyone teaches the hook to
 # read the setting.
-FREC="$HERE/../plugins/crusher/hooks/record-outcome.sh"
+FREC="$HERE/../plugins/priest-crusher/hooks/record-outcome.sh"
 if [ -f "$FREC" ]; then
   AC6="$WORK/ac6"
   mkdir -p "$AC6/src"
@@ -1230,7 +1230,7 @@ if [ -f "$FREC" ]; then
     && git checkout -q -b feat/ac6 \
     && printf 'export function q() {\n  return 1;\n}\n' > src/q.ts \
     && git add -A && git commit -qm init ) >/dev/null 2>&1
-  AC6SD="$AC6/.priest/crusher/feat/ac6"; mkdir -p "$AC6SD"
+  AC6SD="$AC6/.priest/priest-crusher/feat/ac6"; mkdir -p "$AC6SD"
   jq -nc '{phase:"done",approved:true,branch:"feat/ac6",base:"AC6BASE1",
            description:"ac6 fixture",effort:{tier:"light",history:[]},
            iteration:{review:0,fix:0},
@@ -1240,7 +1240,7 @@ if [ -f "$FREC" ]; then
                        note:"src/q.ts:2 needs a bounds check"}]}' > "$AC6SD/STATE.json"
   # The findings log is the SOLE opt-in here: outcomes.jsonl is deliberately
   # absent, so nothing but the findings gate can be keeping this hook alive.
-  AC6LOG="$AC6/.priest/crusher/findings.jsonl"; : > "$AC6LOG"
+  AC6LOG="$AC6/.priest/priest-crusher/findings.jsonl"; : > "$AC6LOG"
   # ASSERTED, not assumed. "No priest config at all" is the whole premise of this
   # case, and a fixture that quietly grew one would make it pass for the wrong
   # reason while still printing ok.
@@ -1253,7 +1253,7 @@ if [ -f "$FREC" ]; then
   eq "AC6: and it STILL WROTE the finding — the plugin gates on the FILE" \
      "1" "$(grep -c . "$AC6LOG" 2>/dev/null || true)"
   eq "AC6: findings was the sole opt-in (no outcome ledger appeared)" "none" \
-     "$([ -e "$AC6/.priest/crusher/outcomes.jsonl" ] && printf present || printf none)"
+     "$([ -e "$AC6/.priest/priest-crusher/outcomes.jsonl" ] && printf present || printf none)"
 fi
 
 freset
@@ -1361,8 +1361,8 @@ case "$out" in *"applies only to --from-findings"*) ok "--repo is refused on the
 # on either side would make this command harvest nothing and report a clean
 # `opted_in: false` — a silence indistinguishable from nobody having opted in.
 ADAPTER_PATH="$(jq -r '.path' "$HERE/../lib/findings-log.json" 2>/dev/null || true)"
-eq "the adapter declares the findings-log path" ".priest/crusher/findings.jsonl" "${ADAPTER_PATH:-<none>}"
-CS="$HERE/../plugins/crusher/hooks/lib/clone-scope.sh"
+eq "the adapter declares the findings-log path" ".priest/priest-crusher/findings.jsonl" "${ADAPTER_PATH:-<none>}"
+CS="$HERE/../plugins/priest-crusher/hooks/lib/clone-scope.sh"
 if [ -f "$CS" ]; then
   WRITER_BASE="$(grep -oE '^CS_FINDINGS_BASENAME="[^"]+"' "$CS" | sed 's/.*="//;s/"//' || true)"
   eq "the writer's basename matches the adapter's declared path" \
@@ -1423,9 +1423,9 @@ mk_run() {  # <clone> <state-root> <branch> <phase> <base> <cited-path>
 
 # One run per LAYOUT, plus one that is still in flight.
 RCLONE="$RUNSREPO"
-mk_run "$RCLONE" ".priest/crusher" "feat/alpha" "done"   "$RUNS_C1" "src/alpha.ts"
+mk_run "$RCLONE" ".priest/priest-crusher" "feat/alpha" "done"   "$RUNS_C1" "src/alpha.ts"
 mk_run "$RCLONE" ".crusher"        "fix/beta"   "done"   "$RUNS_C1" "src/beta.ts"
-mk_run "$RCLONE" ".priest/crusher" "feat/gamma" "review" "$RUNS_C1" "src/beta.ts"
+mk_run "$RCLONE" ".priest/priest-crusher" "feat/gamma" "review" "$RUNS_C1" "src/beta.ts"
 
 runs_json() {  # <ledger-dir> [extra args]
   local l="$1"; shift
@@ -1439,33 +1439,33 @@ runs_json() {  # <ledger-dir> [extra args]
 # ---------------------------------------------------------------------------
 # THE DISCOVERY GATE FEEDS A WRITE, so what it matches is a correctness question.
 #
-# The walk this helper was lifted from matched the SUBSTRING `crusher`, which is
+# The walk this helper was lifted from matched the SUBSTRING `priest-crusher`, which is
 # harmless in a read-only report and not harmless here: any STATE.json under any
 # path containing that substring — a doc example, a vendored copy, another tool
 # reusing the filename — gets pinned, anchored and stored as a parked finding
 # attributed to a branch it never belonged to. Fabricated rows in the corpus every
 # published rate is computed over. The match is anchored to the three real layouts.
 # ---------------------------------------------------------------------------
-mkdir -p "$RCLONE/docs/crusher-notes" "$RCLONE/old-crusher-configs"
+mkdir -p "$RCLONE/docs/priest-crusher-notes" "$RCLONE/old-priest-crusher-configs"
 printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 decoy note that must never be harvested"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
-  "$RUNS_C1" > "$RCLONE/docs/crusher-notes/STATE.json"
-cp "$RCLONE/docs/crusher-notes/STATE.json" "$RCLONE/old-crusher-configs/STATE.json"
+  "$RUNS_C1" > "$RCLONE/docs/priest-crusher-notes/STATE.json"
+cp "$RCLONE/docs/priest-crusher-notes/STATE.json" "$RCLONE/old-priest-crusher-configs/STATE.json"
 
 RLDEC="$WORK/.ledger-decoy"; mkdir -p "$RLDEC"
 DECJ="$(runs_json "$RLDEC")"
 case "$(jq -Rr 'fromjson? | .verbatim' "$RLDEC/raw.jsonl" 2>/dev/null | grep -c 'decoy note' || true)" in
-  0) ok "a STATE.json under a crusher-SUBSTRING path is not harvested as a run" ;;
-  *) bad "a STATE.json under a crusher-SUBSTRING path is not harvested as a run" \
+  0) ok "a STATE.json under a priest-crusher-SUBSTRING path is not harvested as a run" ;;
+  *) bad "a STATE.json under a priest-crusher-SUBSTRING path is not harvested as a run" \
          "the decoy note reached raw.jsonl" ;;
 esac
-rm -rf "$RCLONE/docs/crusher-notes" "$RCLONE/old-crusher-configs"
+rm -rf "$RCLONE/docs/priest-crusher-notes" "$RCLONE/old-priest-crusher-configs"
 
 # A run under a directory whose name contains a NEWLINE. POSIX forbids only `/` and
 # NUL in a filename, so this is legal — and a newline-delimited discovery contract
 # makes it unrepresentable, dropping the run with no trace in any funnel. That is
 # the silently-shrinking denominator this project refuses everywhere else, so the
 # helper emits NUL and this asserts the run is actually reached.
-NL_DIR="$RCLONE/.priest/crusher/feat/new
+NL_DIR="$RCLONE/.priest/priest-crusher/feat/new
 line"
 mkdir -p "$NL_DIR"
 printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/beta.ts:2 newline-path run must be reached"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
@@ -1497,7 +1497,7 @@ rm -rf "$NL_DIR"
 # half's real purpose: reaching worktrees that do not live under the clone root.
 STUB="$WORK/stub-plugin"
 mkdir -p "$STUB/hooks"
-NLSTATE="$WORK/outside-clone/.priest/crusher/feat/enum
+NLSTATE="$WORK/outside-clone/.priest/priest-crusher/feat/enum
 newline"
 mkdir -p "$NLSTATE"
 printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 enumerator-half newline path reached"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
@@ -1506,8 +1506,8 @@ printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x"
 # enumerator uses (`--json`, objects carrying parse_ok and state_path).
 { printf '#!/usr/bin/env bash\n'
   printf 'jq -nc --arg p "%s" \x27[{parse_ok:true,state_path:$p}]\x27\n' "$NLSTATE/STATE.json"
-} > "$STUB/hooks/crusher-resume-list.sh"
-chmod +x "$STUB/hooks/crusher-resume-list.sh"
+} > "$STUB/hooks/priest-crusher-resume-list.sh"
+chmod +x "$STUB/hooks/priest-crusher-resume-list.sh"
 
 RLENUM="$WORK/.ledger-enum"; mkdir -p "$RLENUM"
 ENUMJ="$(PRIEST_PLUGIN_ROOT="$STUB" PRIEST_LEDGER="$RLENUM" \
@@ -1531,7 +1531,7 @@ rm -rf "$NLSTATE" "$STUB"
 # on the failure branch fails this and nothing else.
 STUB2="$WORK/stub-plugin-baddecode"
 mkdir -p "$STUB2/hooks"
-GOODSTATE="$WORK/outside-clone-2/.priest/crusher/feat/good"
+GOODSTATE="$WORK/outside-clone-2/.priest/priest-crusher/feat/good"
 mkdir -p "$GOODSTATE"
 printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 good record survives a sibling decode failure"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
   "$RUNS_C1" > "$GOODSTATE/STATE.json"
@@ -1539,8 +1539,8 @@ printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x"
 # emitted line is not decodable.
 { printf '#!/usr/bin/env bash\n'
   printf 'printf %%s \x27[{"parse_ok":true,"state_path":"%s"}]\x27\n' "$GOODSTATE/STATE.json"
-} > "$STUB2/hooks/crusher-resume-list.sh"
-chmod +x "$STUB2/hooks/crusher-resume-list.sh"
+} > "$STUB2/hooks/priest-crusher-resume-list.sh"
+chmod +x "$STUB2/hooks/priest-crusher-resume-list.sh"
 
 # THE DECODE CANNOT BE MADE TO FAIL THROUGH THE STUB, and that is worth stating:
 # jq base64-ENCODES whatever path it is handed, so the emitted line is always valid
@@ -1573,7 +1573,7 @@ rm -rf "$GOODSTATE" "$STUB2" "$BADBIN"
 # than a note in a review transcript.
 LONGSEG="$(printf 'a%.0s' $(seq 1 300))"
 eq "a 300-char path base64-encodes to a single unwrapped line" \
-   "1" "$(printf '%s' "/tmp/$LONGSEG/.priest/crusher/feat/x/STATE.json" \
+   "1" "$(printf '%s' "/tmp/$LONGSEG/.priest/priest-crusher/feat/x/STATE.json" \
             | jq -Rs -r '@base64' | grep -c . | tr -d ' ')"
 
 # THE NEWLINE'S POSITION MATTERS, and testing one position hid a bug through six
@@ -1587,7 +1587,7 @@ eq "a 300-char path base64-encodes to a single unwrapped line" \
 # realpath resolution is skipped for that one case because `$(pwd -P)` cannot
 # represent such a path either — the run is emitted unresolved, with a complaint,
 # so the cost is a possible visible over-count rather than a silent loss.
-TRAIL_DIR="$RCLONE/.priest/crusher/feat/trailing-nl
+TRAIL_DIR="$RCLONE/.priest/priest-crusher/feat/trailing-nl
 "
 mkdir -p "$TRAIL_DIR"
 printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/beta.ts:2 trailing-newline run must be reached"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \
@@ -1735,7 +1735,7 @@ esac
 # fixtures on the ordinary entry_id path and the test measures that instead — which
 # is what the first version of this fixture did, reporting `duplicate: 2`.
 SHAREDNOTE="reused boilerplate reviewer note"
-SHARED_D="$RCLONE/.priest/crusher/feat/shared"
+SHARED_D="$RCLONE/.priest/priest-crusher/feat/shared"
 mkdir -p "$SHARED_D"
 # The path must come from the structured `location` field, NOT from inside the note
 # — because the note text is what `raw_id` hashes. Embedding the path in the prose
@@ -1774,7 +1774,7 @@ rm -rf "$SHARED_D"
 # ambiguity is COUNTED. This asserts the counting, which is the whole mitigation —
 # an unreported double-count would be indistinguishable from correct dedup.
 # ---------------------------------------------------------------------------
-DRIFT_D="$RCLONE/.priest/crusher/feat/drift"
+DRIFT_D="$RCLONE/.priest/priest-crusher/feat/drift"
 mkdir -p "$DRIFT_D"
 # Same run, same array, same text, but TWO DIFFERENT resolved paths — which is
 # exactly the shape a rename produces across two pins.

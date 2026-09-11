@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "crusher run state — the fields priest reads",
+  "title": "priest-crusher run state — the fields priest reads",
   "description": "A SHAPE schema, not a total description of STATE.json. The plugin writes ~26 top-level keys; this declares the five priest routes on, so `additionalProperties` is TRUE at the top level — the only schema in lib/schema/ that sets it, and deliberately: `false` here would refuse every real run for carrying the 21 keys this file does not describe. Do not 'fix' that flag to match its siblings. What this file exists for is docs/RUN-REVIEW.md finding 2 — a run whose gates.code_review.rounds[] rows are keyed `round` instead of `n`, or whose gates.gate_b.passes[] rows omit `reopened`, leaves the convergence detector unable to evaluate a single round while the run loops on. See bin/priest-run-state and tests/run-state.test.sh.",
   "type": "object",
   "required": ["phase", "gates", "history", "estimate", "actuals"],

@@ -11,7 +11,7 @@
 #   0. THE STUB RESOLVES. Every figure assertion below depends on intercepting
 #      the hook, and the interception is easy to get wrong in a way that is
 #      invisible: `priest_plugin_root` validates a pin by testing for ONE marker
-#      file, `hooks/crusher-resume-list.sh`. A stub carrying only the usage hook
+#      file, `hooks/priest-crusher-resume-list.sh`. A stub carrying only the usage hook
 #      does not resolve at all. So the first thing this file does is prove the
 #      stub took effect; without that, groups 1-3 could pass against whatever
 #      plugin happens to be installed, or fail for a reason that is not the code.
@@ -61,7 +61,7 @@ check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got 
 
 # --- the stub plugin ---------------------------------------------------------
 # TWO files, and the marker is not optional: priest_plugin_root tests for
-# hooks/crusher-resume-list.sh and returns failure on a pin without it. The
+# hooks/priest-crusher-resume-list.sh and returns failure on a pin without it. The
 # enumerator is stubbed too, so the runs this file reports are the fixture's and
 # not the machine's.
 STUB="$TMP/stub"; mkdir -p "$STUB/hooks"
@@ -87,19 +87,19 @@ mk_enumerator() {   # $@ = branch:worktree pairs
       printf '{"branch":"%s","worktree":"%s"}' "${p%%:*}" "${p#*:}"
     done
     printf ']\nJSON\n'
-  } > "$STUB/hooks/crusher-resume-list.sh"
-  chmod +x "$STUB/hooks/crusher-resume-list.sh"
+  } > "$STUB/hooks/priest-crusher-resume-list.sh"
+  chmod +x "$STUB/hooks/priest-crusher-resume-list.sh"
 }
 export PRIEST_PLUGIN_ROOT="$STUB"
 
 # A fixture run: a worktree with a STATE.json whose history timestamps are known.
 mk_run() {  # $1=worktree $2=branch $3=phase $4..=history timestamps
   local wt="$1" br="$2" ph="$3"; shift 3
-  mkdir -p "$wt/.priest/crusher/$br"
+  mkdir -p "$wt/.priest/priest-crusher/$br"
   local hist="[]" t
   for t in "$@"; do hist="$(jq -c --arg a "$t" '. + [{phase:"x",at:$a}]' <<<"$hist")"; done
   jq -n --arg p "$ph" --argjson h "$hist" '{phase:$p, expected_next_action:null, history:$h}' \
-    > "$wt/.priest/crusher/$br/STATE.json"
+    > "$wt/.priest/priest-crusher/$br/STATE.json"
 }
 
 CLONE="$TMP/clone"; mkdir -p "$CLONE"; git -C "$CLONE" init -q . 2>/dev/null
@@ -237,7 +237,7 @@ case "$r" in *"no history"*) ok "a run with no history is withheld for the right
   *) bad "empty-history case not distinguished: [$r]" ;; esac
 figure_is_zero "$r" && bad "the empty-history case printed 0" || ok "the empty-history case never prints 0"
 
-printf '{ not json' > "$WT3/.priest/crusher/feat/nohist/STATE.json"
+printf '{ not json' > "$WT3/.priest/priest-crusher/feat/nohist/STATE.json"
 r="$(T 2>&1 | head -1)"
 case "$r" in *"could not be read as JSON"*) ok "an unreadable state file is withheld for the right reason" ;;
   *) bad "unreadable-state case not distinguished: [$r]" ;; esac
@@ -249,7 +249,7 @@ WT5="$TMP/wt5"; mk_run "$WT5" "feat/b" "execute" "2026-04-02T00:00:00Z"
 WT6="$TMP/wt6"; mk_run "$WT6" "feat/c" "execute" "2026-04-03T00:00:00Z"
 # One fixture carries a run clock, one deliberately does not: a missing sidecar
 # must be a stated convention (absent before, absent after) and not an error.
-printf '{"started":"2026-04-01T00:00:00Z"}' > "$WT4/.priest/crusher/feat/a/.run-clock.json"
+printf '{"started":"2026-04-01T00:00:00Z"}' > "$WT4/.priest/priest-crusher/feat/a/.run-clock.json"
 mk_enumerator "feat/a:$WT4" "feat/b:$WT5" "feat/c:$WT6"
 
 # THREE STATES, and the `&&`/`||` one-liner could only express two. The first
@@ -281,8 +281,8 @@ hash_or_absent() {
   [ -n "$out" ] || { printf 'UNHASHABLE'; return 0; }
   printf '%s' "${out%% *}"
 }
-S_A="$WT4/.priest/crusher/feat/a/STATE.json"; C_A="$WT4/.priest/crusher/feat/a/.run-clock.json"
-S_B="$WT5/.priest/crusher/feat/b/STATE.json"; C_B="$WT5/.priest/crusher/feat/b/.run-clock.json"
+S_A="$WT4/.priest/priest-crusher/feat/a/STATE.json"; C_A="$WT4/.priest/priest-crusher/feat/a/.run-clock.json"
+S_B="$WT5/.priest/priest-crusher/feat/b/STATE.json"; C_B="$WT5/.priest/priest-crusher/feat/b/.run-clock.json"
 before_sa="$(hash_or_absent "$S_A")"; before_ca="$(hash_or_absent "$C_A")"
 before_sb="$(hash_or_absent "$S_B")"; before_cb="$(hash_or_absent "$C_B")"
 # ALL THREE fixtures, not two. WT6 is enumerated by mk_enumerator and therefore
@@ -293,7 +293,7 @@ before_sb="$(hash_or_absent "$S_B")"; before_cb="$(hash_or_absent "$C_B")"
 # this block and none of them asked whether the fixture set the comparison ran
 # against was complete. A check can be non-vacuous and still be pointed at the
 # wrong subject.
-S_C="$WT6/.priest/crusher/feat/c/STATE.json"; C_C="$WT6/.priest/crusher/feat/c/.run-clock.json"
+S_C="$WT6/.priest/priest-crusher/feat/c/STATE.json"; C_C="$WT6/.priest/priest-crusher/feat/c/.run-clock.json"
 before_sc="$(hash_or_absent "$S_C")"; before_cc="$(hash_or_absent "$C_C")"
 before_ls="$(find "$WT4/.priest" "$WT5/.priest" "$WT6/.priest" -type f | sort)"
 

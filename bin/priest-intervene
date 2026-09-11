@@ -1,0 +1,288 @@
+#!/usr/bin/env bash
+# priest-intervene — the third mode. Act on a run that has NOT stopped.
+#
+# VISION V1 said priest owns the task, and named the one thing ownership adds:
+# a third mode. GOALS' governing principle had two — participate at a yield
+# point, analyse after the run is terminal — and said flatly "there is no third
+# mode". There is one now, and this is it.
+#
+# WHAT IT IS NOT, and every line of this file exists to keep it that way.
+#
+# IT DOES NOT WRITE THE RUN. L3 has not moved and was never in question: the
+# mechanism for changing a run is what it always was — resume it with a
+# directive. What V1 changed is only WHEN priest may reach for that mechanism.
+# So this command reads state, decides, records, and PRINTS a directive. It
+# opens no file under a run root for writing. Editing a run from outside breaks
+# `gates.code_review.reviewed_diff_sha`, the single-commit rule and Gate B's
+# delta boundary — creating exactly the unreviewed-diff condition the plugin's
+# hooks exist to catch — and none of that became untrue because the goal grew.
+#
+# IT DOES NOT ROUTE ON A DETECTOR. This is R55's sharpest clause and the easiest
+# to lose, because a detector firing is the most persuasive possible reason to
+# intervene. Every signal in GOALS §B is a PROCESS signal, and USE-CASES §2.1
+# disqualifies process signals as quality measures. A run with eleven review
+# rounds is a run to look at; it is not evidence that interrupting it is right.
+# So the licence is per SURFACE CLASS from measured agreement, and `--class` is
+# the licence being spent, never a finding being acted on.
+#
+# IT DOES NOT DECIDE WHAT IT MAY NOT DECIDE. The merge gate, a clarify Asked
+# bucket and an unresolved INCONCLUSIVE AC are refused here as absolutely as
+# they are refused at a yield point. VISION's own table marks L1 and L2 as
+# surviving V1 permanently: an owner that could ack its own merge gate is not an
+# owner, it is an unsupervised process. A mid-run intervention is a WEAKER
+# warrant than a gate, not a stronger one — nobody asked priest anything.
+#
+# THE LICENCE, AND WHY IT IS NOT OPTIONAL. R55: the third mode is licensed per
+# class from measured agreement, and an intervention is recorded as a decision
+# or it does not happen. `priest-shadow --licence <class>` is that reading, and
+# it is asked rather than reimplemented — a second copy of the bound that decides
+# whether priest may steer a live run is the copy that drifts loose, and it drifts
+# in the direction of permitting more.
+#
+# --force EXISTS AND IS NOT A BACK DOOR. GOALS L9's second half — never without
+# explicit approval — is permanent, and a human typing --force with a written
+# reason IS explicit approval. What --force may not do is hide: the row records
+# `licensed: false` and the reason, so an unlicensed intervention is countable
+# afterwards rather than indistinguishable from a licensed one. That is the same
+# move `priest-op` makes for operator actions and the same reason.
+#
+# Usage:
+#   priest-intervene --repo <clone> --run <branch> --class <surface> \
+#                    --directive <text> [--reason <text>]
+#   priest-intervene ... --dry-run      classify and check the licence; write nothing
+#   priest-intervene ... --force --reason <why>   act without a licence, recorded as such
+#
+# Exit: 0 acted (or --dry-run would act) · 2 bad usage · 3 refused (no licence,
+# or a class that is never intervenable) · 1 something broke.
+
+set -uo pipefail
+
+# Resolve this script through any symlink chain, so an installed symlink in
+# ~/.local/bin finds the lib/ beside the REAL script rather than beside the link.
+# `readlink -f` is not portable (older macOS ships a readlink without -f), so walk
+# the chain by hand. This must be inline: it is what locates the lib.
+#
+# COPIED, NOT INVENTED — this is the same function every other command in bin/
+# defines, and it is inline in each for the bootstrap reason above. A one-shot
+# `readlink` was written here first and was wrong twice over: it stops at the
+# first hop of a chain, and `dirname` of a RELATIVE target resolves against the
+# caller's cwd rather than the link's directory, so the command would have
+# sourced a different checkout's library or none at all.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors
+
+REPO=""; RUN=""; CLASS=""; DIRECTIVE=""; REASON=""; DRY=0; FORCE=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo)      shift; REPO="${1:-}"; [ -n "$REPO" ] || priest_die "--repo needs a path" ;;
+    --run)       shift; RUN="${1:-}"; [ -n "$RUN" ] || priest_die "--run needs a branch" ;;
+    --class)     shift; CLASS="${1:-}"; [ -n "$CLASS" ] || priest_die "--class needs a surface class" ;;
+    --directive) shift; DIRECTIVE="${1:-}"; [ -n "$DIRECTIVE" ] || priest_die "--directive needs text" ;;
+    --reason)    shift; REASON="${1:-}"; [ -n "$REASON" ] || priest_die "--reason needs text" ;;
+    --dry-run)   DRY=1 ;;
+    --force)     FORCE=1 ;;
+    -h|--help)   sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)           priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+[ -n "$REPO" ]      || priest_die "--repo is required"
+[ -n "$RUN" ]       || priest_die "--run is required"
+[ -n "$CLASS" ]     || priest_die "--class is required — it names the licence being spent, and there is no default"
+[ -n "$DIRECTIVE" ] || priest_die "--directive is required — an intervention with no directive changes nothing and would log a decision nobody made"
+[ -d "$REPO" ]      || priest_die "--repo is not a directory: $REPO"
+REPO="$(cd "$REPO" && pwd)"
+
+priest_require jq
+
+# --- the class must be one that EXISTS ------------------------------------
+#
+# Checked against the schema enum rather than a list here, because the enum is
+# where the surface vocabulary already lives.
+#
+# WITHOUT THIS, A TYPO IS SILENT AND THEN PERMANENT. `--class convergance` finds
+# no labelled rows, so the licence reads "not licensed (n=0)" and the command
+# refuses — which looks like the right answer and is the right answer for the
+# wrong reason. Add `--force` and it becomes a written row whose
+# `evidence.licence_class` names a class that does not exist, in the one ledger
+# every published rate is computed over and which nothing downstream can
+# cross-reference back to a real surface.
+SURFACES="$HERE/../lib/schema/decisions.schema.json"
+if [ -f "$SURFACES" ]; then
+  jq -e --arg c "$CLASS" '.properties.surface.enum | index($c) != null' "$SURFACES" >/dev/null 2>&1 \
+    || priest_die "unknown surface class '$CLASS' — it must be one the classifier can emit. Known: $(jq -r '.properties.surface.enum | join(", ")' "$SURFACES" 2>/dev/null)"
+fi
+
+# --- the classes that are never intervenable -------------------------------
+#
+# REFUSED BEFORE THE LICENCE IS EVEN READ, so that no amount of measured
+# agreement can buy one. A licence is evidence that priest answers a class the
+# way a human would; these three are not refused because priest answers them
+# badly, they are refused because the answer is not priest's to give. Evidence
+# is the wrong currency, so the check sits where evidence cannot reach it.
+#
+# --force does not reach here either. That is the difference between "act
+# without a licence, on your explicit say-so" and "act where a limit says never".
+case "$CLASS" in
+  merge-gate)
+    printf 'refused: the merge gate is never acked by priest, and a mid-run directive is not a way round it (L1).\n' >&2
+    exit 3 ;;
+  clarify-forwarded|inconclusive-ac)
+    printf 'refused: %s is never auto-answered, at any coverage level (L2). It is what makes an optional plan gate defensible.\n' "$CLASS" >&2
+    exit 3 ;;
+esac
+
+# --- the run, read through the pointer -------------------------------------
+#
+# priest_state_path walks the layout list and prefers one that EXISTS, so a run
+# that predates either directory move is still found rather than reported absent.
+STATE="$(priest_state_path "$REPO" "$RUN")"
+[ -f "$STATE" ] || priest_die "no run state at $STATE — priest-intervene reads a run, it does not create one"
+jq -e . "$STATE" >/dev/null 2>&1 || priest_die "$STATE is not valid JSON — refusing to intervene on a run whose state cannot be read"
+
+CLASSIFY="$HERE/../lib/classify.jq"
+[ -f "$CLASSIFY" ] || priest_die "no classifier: $CLASSIFY is missing (is this a complete checkout?)"
+
+# THE AGE COMES FROM THE SHARED HELPER, not from a second `stat` here. The
+# classifier needs it to tell a live turn from a crash, and this command is used
+# on precisely a live turn more often than anything else — so getting it wrong
+# would mis-describe the state of every run it is pointed at. `stat -f` is BSD
+# and `stat -c` is GNU; the helper tries both, and a copy here would have picked
+# one platform.
+age="$(priest_state_age_sec "$STATE")"; age="${age:--1}"
+STALE_SEC="$(priest_setting crash_stale_sec 600)"
+
+# INVOKED EXACTLY AS THE POLLER INVOKES IT — `-f` over the script, with the same
+# three arguments. classify.jq is a program rather than a module, and it reads
+# `$cap` as well as the two clock values; a call that omitted `$cap` would fail
+# to compile and report "cannot read the state", which is a different and much
+# more alarming sentence than "I called it wrong".
+cap="$(priest_tier_cap "$(jq -r '.effort.tier // "standard"' "$STATE" 2>/dev/null)")"
+cls="$(jq --argjson cap "${cap:-4}" \
+          --argjson age_sec "$age" \
+          --argjson stale_sec "$STALE_SEC" \
+          -f "$CLASSIFY" "$STATE" 2>/dev/null)" \
+  || priest_die "the classifier could not read $STATE"
+[ -n "$cls" ] || priest_die "the classifier returned nothing for $STATE"
+classified="$(printf '%s' "$cls" | jq -r '.surface // "unclassified"')"
+
+# --- the licence -----------------------------------------------------------
+#
+# Asked of priest-shadow rather than recomputed. Exit 3 there means "not
+# licensed, and here is why", which is a legitimate answer and is passed through
+# as this command's own exit 3.
+LICENSED=false
+REFUSED=0
+lic_out="$(bash "$HERE/priest-shadow" --licence "$CLASS" 2>&1)"; lic_rc=$?
+if [ "$lic_rc" -eq 0 ]; then
+  LICENSED=true
+elif [ "$FORCE" -eq 1 ]; then
+  [ -n "$REASON" ] || priest_die "--force requires --reason: an unlicensed intervention is only defensible if the reason it was taken anyway is on the record"
+else
+  REFUSED=1
+fi
+
+# A REFUSAL STILL RENDERS UNDER --dry-run, and the reason is that the refusal is
+# the common case rather than the exception. Every class is unlicensed until the
+# corpus licenses one, so a --dry-run that exited here would print nothing at all
+# on the only path most users will ever take — and --dry-run exists to be the way
+# you show somebody a proposed intervention before taking it.
+#
+# THE EXIT CODE STILL SAYS REFUSED (3). Rendering the preview is not the same as
+# permitting the act: the caller's contract is unchanged, and what changes is only
+# that a human can see what WOULD have been recorded and why it was not.
+if [ "$REFUSED" -eq 1 ] && [ "$DRY" -eq 0 ]; then
+  printf '%s\n' "$lic_out" >&2
+  printf 'refused: the third mode is licensed per class from measured agreement (R55), and `%s` is not licensed.\n' "$CLASS" >&2
+  printf '         Raise the evidence (priest-label the blind views, then priest-shadow --stats),\n' >&2
+  printf '         or take it anyway with --force --reason "<why>" — which records licensed:false.\n' >&2
+  exit 3
+fi
+
+# --- what would be written --------------------------------------------------
+ROW="$(jq -n \
+  --arg at        "$(date -u +%FT%TZ)" \
+  --arg run       "$RUN" \
+  --arg repo      "$REPO" \
+  --arg state     "$STATE" \
+  --arg sig       "$(priest_state_signature "$STATE" 2>/dev/null || echo "")" \
+  --arg reason    "${REASON:-a mid-run directive was issued for class $CLASS}" \
+  --arg directive "$DIRECTIVE" \
+  --arg cls       "$CLASS" \
+  --arg classified "$classified" \
+  --argjson licensed "$LICENSED" \
+  --arg lic       "$lic_out" \
+  --arg prv       "$(priest_version 2>/dev/null || echo "")" \
+  '{ schema: 3, at: $at, run: $run, repo: $repo,
+     state_path: $state, state_sig: $sig,
+     surface: "intervention",
+     outcome: "intervene",
+     cause: null,
+     reason: $reason,
+     evidence: {
+       # THE CLASS WHOSE LICENCE WAS SPENT, and the state the run was ACTUALLY
+       # in. Two different things, and recording only the first would make an
+       # intervention unauditable: the question a labeller is asked is "would
+       # you have interrupted a run in THIS state", and the state is the half
+       # priest does not choose.
+       licence_class:      $cls,
+       classified_surface: $classified,
+       licensed:           $licensed,
+       licence_reading:    $lic,
+       directive:          $directive
+     },
+     human: null, human_reason: null,
+     priest_version: $prv,
+     mode: "act" }')"
+
+if [ "$DRY" -eq 1 ]; then
+  if [ "$REFUSED" -eq 1 ]; then
+    printf 'DRY RUN — and this intervention would be REFUSED.\n\n'
+  else
+    printf 'DRY RUN — nothing was written and no directive was issued.\n\n'
+  fi
+  printf '  run          : %s\n' "$RUN"
+  printf '  state        : %s\n' "$STATE"
+  printf '  run is at    : %s (age %ss)\n' "$classified" "$age"
+  printf '  licence      : %s\n' "$lic_out"
+  if [ "$REFUSED" -eq 1 ]; then
+    printf '  would record : NOTHING — `%s` is not licensed (R55) and --force was not given\n' "$CLASS"
+    printf '  to take it   : --force --reason "<why>", which records licensed:false\n'
+    printf '\n  the directive that would have been issued:\n\n'
+    printf '%s\n' "$DIRECTIVE"
+    exit 3
+  fi
+  printf '  would record : surface=intervention outcome=intervene licensed=%s\n' "$LICENSED"
+  printf '\n  would print the directive below for the run to apply to ITSELF.\n'
+  printf '  priest does not write a run: resuming it with this text is the only mechanism (L3).\n\n'
+  printf '%s\n' "$DIRECTIVE"
+  exit 0
+fi
+
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
+mkdir -p "$(dirname "$LOG")" || priest_die "cannot create $(dirname "$LOG")"
+printf '%s\n' "$(printf '%s' "$ROW" | jq -c .)" >> "$LOG" \
+  || priest_die "cannot append to $LOG"
+
+# RECORDED BEFORE THE DIRECTIVE IS PRINTED, and the ordering is the safety
+# property — the same one `priest-decide` uses. A directive that reached a human
+# with no row behind it is an intervention that, to every later reading, never
+# happened; the reverse costs a row nobody acted on, which is visible and
+# harmless.
+printf 'recorded: intervention on %s (class %s, licensed=%s)\n' "$RUN" "$CLASS" "$LICENSED"
+[ "$LICENSED" = "true" ] || printf 'NOTE: unlicensed — this row carries licensed:false and your stated reason.\n'
+printf '\nResume the run with this directive. priest does not apply it (L3):\n\n'
+printf '%s\n' "$DIRECTIVE"

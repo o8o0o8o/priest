@@ -339,8 +339,8 @@ if command -v git >/dev/null 2>&1; then
       git -C "$c" add -A >/dev/null 2>&1
     GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.t \
       git -C "$c" commit -qm init >/dev/null 2>&1
-    mkdir -p "$c/.priest/crusher/$b"
-    entry_state "$c/.priest/crusher/$b/STATE.json" "$b" "$e"
+    mkdir -p "$c/.priest/priest-crusher/$b"
+    entry_state "$c/.priest/priest-crusher/$b/STATE.json" "$b" "$e"
   }
   # Deliberately DIFFERENT readings behind one branch name, so a collapse is not
   # merely a count error — it silently picks one run's answer for both.
@@ -348,7 +348,7 @@ if command -v git >/dev/null 2>&1; then
   mk_clone "$TMP/cloneB" fix/typo '{"phase":"define-disclaimer","result":"not-required"}'
   JT="$("$VF" --repo "$TMP/cloneA" --repo "$TMP/cloneB" --json 2>/dev/null)"
   if [ -z "$JT" ]; then
-    printf 'skip  the run enumerator is unavailable (the crusher plugin not locatable)\n'
+    printf 'skip  the run enumerator is unavailable (the priest-crusher plugin not locatable)\n'
   else
     if [ "$(jq -r '.runs' <<<"$JT")" = "2" ] && [ "$(jq -r '.collapsed' <<<"$JT")" = "0" ]; then
       ok "two clones sharing a branch name stay two runs — identity is (repo, run)"
@@ -368,7 +368,7 @@ if command -v git >/dev/null 2>&1; then
   # invocation — and the only reason it was missed is that D2's unparseable case
   # above tests --corpus and nothing tested --repo.
   mk_clone "$TMP/cloneC" fix/broken '{"phase":"define-disclaimer","result":"not-required"}'
-  printf '{ truncated\n' > "$TMP/cloneC/.priest/crusher/fix/broken/STATE.json"
+  printf '{ truncated\n' > "$TMP/cloneC/.priest/priest-crusher/fix/broken/STATE.json"
   JC="$("$VF" --repo "$TMP/cloneC" --json 2>/dev/null)"
   if [ -z "$JC" ]; then
     printf 'skip  the run enumerator is unavailable — the --repo unparseable case not exercised\n'

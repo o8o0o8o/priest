@@ -7,7 +7,7 @@
 # began "Critical when invoked through `/priest`". That was wrong twice.
 #
 #   1. AP3. Nothing in the plugin may condition its behaviour on being dispatched.
-#      A human typing `/crusher` with no dispatcher in the loop must get every
+#      A human typing `/priest-crusher` with no dispatcher in the loop must get every
 #      phase, and an instruction scoped to "when invoked through priest" is that
 #      dependency written down.
 #   2. It misdescribed the stop. `AskUserQuestion` is answered INSIDE the turn, so
@@ -34,7 +34,7 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
-PREAMBLE="$REPO/plugins/crusher/skills/crusher/references/phase-1-preamble.md"
+PREAMBLE="$REPO/plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md"
 CLASSIFY="$REPO/lib/classify.jq"
 
 pass=0; fail=0

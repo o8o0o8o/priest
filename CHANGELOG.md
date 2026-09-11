@@ -6,6 +6,145 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### priest is the main program
+
+Three changes that arrive together because each is unsafe without the others.
+
+**Every shipped skill carries the `priest-` prefix.** `lurker` → `priest-lurker`,
+`ripper` → `priest-ripper`, `gleaner` → `priest-gleaner`, `settings` →
+`priest-settings`, `crusher` → `priest-crusher` with its twelve sub-skills. The
+front door stays `priest`, because it *is* priest. Skills install flat into a
+`~/.claude/skills` shared with every other tool on the machine, and `settings`
+was squatting a global name.
+
+**One rule decides what got renamed, and it is worth knowing before editing:**
+*invocables are prefixed; stored and configured identifiers are not.* So
+`/priest-lurker` but `priest-config get lurker`, `.stages.lurker`, and
+`stage_from: "lurker"`. Two reasons, both mechanical: jq parses
+`.priest-lurker` as subtraction, and renaming stored keys would have orphaned
+every dispatch record and config file in the wild for no user-visible gain.
+
+**Run state moved to `.priest/priest-crusher/<branch>/`,** and nothing was
+orphaned. The run root now resolves through an ordered *list* of layouts —
+`.priest/priest-crusher` → `.priest/crusher` → `.crusher` — instead of a
+current-plus-legacy pair. That shape is the point: the pair made every
+enumerating caller spell a two-clause `-path A -o -path B` by hand, four of them
+did, and a third layout under that shape is a third clause in four places where
+the one that gets forgotten does not error, it silently enumerates a smaller
+population. Callers iterate the list. `bin/priest-inquest` was the last
+hand-rolled pair and lost its literal in the conversion, which took the
+state-path leak from ten files to nine — and to **two** on the non-comment
+count, which is the only figure that measures it.
+
+**`GOALS.md` L8 was lifted, and replaced rather than deleted.** priest now ships
+exactly one trigger: `hooks/priest-notify.sh`, a `SessionStart` hook that runs
+`priest-pending --quiet` and prints nothing when nothing is blocked. It closes
+the gap `GOALS.md` §6 open question 6 named — an escalation raised after you
+walked away reached nobody until you next typed `/priest`.
+
+The old argument survives whole and is now the *bound* rather than the
+prohibition: a trigger may **notify**, and may never **decide** (a gate answered
+by a hook has no human in the loop, so its row is unlabellable under R28 while
+still landing in every denominator R49 defines), **transmit** (egress stays a
+command a human runs), or **write a run's state** (L3 did not move). Cron,
+launch agents and shell-profile edits stay forbidden: a `SessionStart` hook
+fires when a person is already here; a crontab entry runs priest on a machine
+nobody is sitting at. `install.sh` registers it by an atomic, parse-checked
+**merge** into `settings.json`; `--no-trigger` skips it, `priest-config set
+trigger off` silences it, `--uninstall` merges it back out.
+`tests/no-silent-invocation.test.sh` was rewritten around the bound — it asserts
+*exactly one trigger, and it is this one*, which is a stronger claim than the
+*none* it used to make, because "none" stops being checkable the moment the
+first hook lands. Mutation-tested against all three refusals. A second suite,
+`tests/trigger.test.sh`, holds what a static sweep cannot see: that the notice is
+**passed through verbatim** when a run is blocked, and that the hook exits 0 when
+`priest-pending` fails or priest is not installed. It was written because every
+silent path was checkable by hand on the machine this landed on and the speaking
+one was not — nothing was blocked — and a notifier nobody has seen notify is one
+the user discovers is broken.
+
+**The third mode is built (VISION V1), and it paid R55 rather than waiving it.**
+`bin/priest-intervene` acts on a run in flight. It is a **directive the run
+applies to itself** — it opens no write under a run root, and
+`tests/intervene.test.sh` proves that by checksumming the run directory rather
+than by reading the source. The licence is per surface class from measured
+agreement, read from the new `priest-shadow --licence <class>`, which reuses the
+`--stats` arithmetic instead of copying it: a second copy of the bound that
+decides whether priest may steer a live run is the copy that drifts, and it
+drifts toward permitting more. `--force` exists and requires `--reason`, and
+records `licensed: false` so an unlicensed intervention stays countable.
+
+L1 and L2 are unreachable: the merge gate, a clarify Asked bucket and an
+unresolved INCONCLUSIVE AC are refused **before** the licence is read and
+**even under `--force`**, because they are not refused for want of evidence and
+evidence is therefore the wrong currency. An intervention logs under its own
+`intervention` surface rather than the run's current one, so no existing class's
+published rate moves when one is recorded — the state the run was actually in is
+kept in `evidence.classified_surface`, because "would you have interrupted a run
+in THIS state" is the question a labeller is asked.
+
+**Updating across the rename cleans up after itself.** `install.sh` carries a
+`RETIRED_SKILLS` list — `lurker`, `ripper`, `gleaner`, `settings` — and sweeps
+those names on install as well as uninstall. Without it an update would leave
+four dangling symlinks in a shared `~/.claude/skills`, and a broken skill link
+does not error: it is simply a skill that stops loading, so the user would keep
+a `/settings` that silently does nothing and no reason to connect it to a priest
+update. The sweep removes a link **only if it points into this checkout's own
+`skills/`**, so a `settings` skill somebody else installed under that very
+common name is left alone — which is the case the list is most likely to meet,
+since squatting a generic name is the reason the prefix exists.
+
+**One behavioural regression the rename caused, caught by a test rather than by
+reading.** `.claude/sources-manifest.json` routes a task to context sources by
+**first match**, and its first pattern was `(?i)(priest|dispatcher|lurker|ripper|
+context)`. Prefixing every component made *every* task text that names one
+contain the substring `priest`, so the first pattern began swallowing everything
+and the `priest-crusher` rule below it became unreachable — the router degraded
+to "always main-repo" without erroring. The bare alternative is now
+`priest(?!-)`, so a prefixed component name falls through to the rule that is
+actually about it, while `priest-lurker` and `priest-ripper` keep their own
+explicit alternatives in the first rule. Worth recording because it is the
+general hazard of this rename rather than a one-off: a shared prefix turns a
+discriminating token into a universal one, and a first-match matcher is where
+that shows up.
+
+**What was NOT renamed, and why — the `CRUSHER_*` environment variables.** All
+33 of them keep their names: `CRUSHER_HOME`, `CRUSHER_SETTINGS_FILE`,
+`CRUSHER_TELEMETRY_DEFAULT_ENDPOINT`, `CRUSHER_NOW` and the rest, across 479
+occurrences.
+
+Two reasons, and the first is the one that decided it. **A missed read site does
+not error, it falls back to a default** — so a mechanical 479-site edit in this
+particular class of identifier fails silently, in the direction of quietly
+ignoring configuration a person had set. The safety net for that is a test suite,
+and a suite proves a seam is still read only where a test happens to set it.
+Second, these are not what the rename was for: nobody types an environment
+variable at a prompt, most of the 33 are test seams (`CRUSHER_NOW`,
+`CRUSHER_ENUM_UNDER_TEST`, `CRUSHER_TELEMETRY_DRYRUN`), and the collision this
+change exists to fix was between *skill names* in a flat `~/.claude/skills`.
+
+If they should move too, the safe shape is an inline fallback at each read —
+`${PRIEST_CRUSHER_X:-${CRUSHER_X:-default}}` — rather than a straight
+substitution, so a configured value keeps working while the new name takes over.
+There are 53 defaulted reads and 23 plain ones:
+
+```bash
+git grep -cE 'CRUSHER_' -- . ':!CHANGELOG.md' ':!plugins/priest-crusher/CHANGELOG.md'
+```
+
+**Spec accounting.** The always-loaded spine is a **123,804 B spine**, leaving
+**182 B of headroom** against a cap raised from 122,880 B to 123,986 B. The cap
+moved by exactly the naming delta: the prefix added 7 bytes at ~158 sites, 1,106
+B in total, all of it name and none of it content. Raising a budget to fit your
+own change is a goalpost move, so the headroom is deliberately the same 182 B it
+was before — the budget bites on the next commit exactly as hard as it did on
+the last — and the reasoning sits beside the assertion in
+`tests/enforcement-spine.test.sh`. The alternative was rejected on risk rather
+than effort: 1,435 assertions pin exact spine phrases, so reclaiming 924 B by
+rewording would have been a large edit to the one document every turn loads,
+made to satisfy arithmetic rather than a reader. The next overrun is carrying
+content, and AP5 applies to it in full.
+
 ## [0.60.0] — 2026-09-11
 
 A data audit asked one question — *do we collect only data that helps measure or

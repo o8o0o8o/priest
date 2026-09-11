@@ -154,7 +154,7 @@ check "still exactly one link per command" \
   "$(find "$BIN" -type l | wc -l | tr -d ' ')" "$N_CMDS"
 
 # --- every command and skill in the tree is actually linked ---------------
-# The regression: fourteen bin/ commands and skills/gleaner were once
+# The regression: fourteen bin/ commands and skills/priest-gleaner were once
 # present in the repo and absent from install.sh, so they were working code a user
 # could not invoke after installing. There is no repo-only tier — README.md
 # documents all of them — so the check is a set comparison, and a command added to
@@ -172,8 +172,8 @@ for d in "$REPO"/skills/*/; do
   sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n' | grep -qxF "$b" || missing_skills="$missing_skills $b"
 done
 check "every skill is in SKILLS" "${missing_skills:-none}" "none"
-check "the gleaner skill is linked" "$(readlink "$PRIEST_SKILL_DIR/gleaner")" "$REPO/skills/gleaner"
-check "the settings skill is linked" "$(readlink "$PRIEST_SKILL_DIR/settings")" "$REPO/skills/settings"
+check "the priest-gleaner skill is linked" "$(readlink "$PRIEST_SKILL_DIR/priest-gleaner")" "$REPO/skills/priest-gleaner"
+check "the settings skill is linked" "$(readlink "$PRIEST_SKILL_DIR/priest-settings")" "$REPO/skills/priest-settings"
 
 # --- check mode changes nothing -------------------------------------------
 before="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"

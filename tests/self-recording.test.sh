@@ -157,7 +157,7 @@ eq "$(printf '%s' "$row" | jq -r '.metadata.terminal_state')" 'failed' 'one fail
 # The invariant this protects: priest reads a run's state and never decides on its
 # behalf that the run finished.
 run --record --from crusher --to done --artifact "$TMP/state-running.json" --run 'fix/a' --dry-run >/dev/null
-eq "$?" '2' 'crusher → done is refused when the run is not at phase done'
+eq "$?" '2' 'priest-crusher → done is refused when the run is not at phase done'
 grep -q 'is at "running"' "$TMP/err" && ok 'and the refusal names the phase it actually found' \
                                       || bad 'the refusal does not name the phase it found'
 
@@ -256,14 +256,14 @@ case "$SEAM_OUT" in
 esac
 
 echo
-echo "================ gleaner can see the bundle it could not (F16) ================"
+echo "================ priest-gleaner can see the bundle it could not (F16) ================"
 
 STATE_FIXTURE="$TMP/state-done.json"
 
 # Absent bundle: the gap is STATED rather than left silent. That absence was the
 # whole finding — the report simply had no access to the pipeline's first artifact.
 out="$("$ROOT/bin/priest-report" --state "$STATE_FIXTURE" --json 2>/dev/null)"
-printf '%s' "$out" | jq -e '[.gaps[] | select(test("no lurker bundle was supplied"))] | length == 1' >/dev/null 2>&1 \
+printf '%s' "$out" | jq -e '[.gaps[] | select(test("no priest-lurker bundle was supplied"))] | length == 1' >/dev/null 2>&1 \
   && ok 'with no --bundle the report says it could not see one' \
   || bad 'an absent bundle is silent, which reads as though one was consulted'
 
@@ -272,9 +272,9 @@ out="$("$ROOT/bin/priest-report" --state "$STATE_FIXTURE" --bundle "$TMP/bundle.
 printf '%s' "$out" | jq -e '[.gaps[] | select(test("seeded with a bundle carrying 2 finding\\(s\\) from 3 source\\(s\\)"))] | length == 1' >/dev/null 2>&1 \
   && ok 'with --bundle the finding and source counts are read off it' \
   || bad 'the bundle counts are not reported'
-printf '%s' "$out" | jq -e '[.gaps[] | select(test("lurker had flagged 1 question"))] | length == 1' >/dev/null 2>&1 \
-  && ok 'a question lurker left open before dispatch is named as a scheduling choice' \
-  || bad 'lurker gaps open at dispatch time are not reported'
+printf '%s' "$out" | jq -e '[.gaps[] | select(test("priest-lurker had flagged 1 question"))] | length == 1' >/dev/null 2>&1 \
+  && ok 'a question priest-lurker left open before dispatch is named as a scheduling choice' \
+  || bad 'priest-lurker gaps open at dispatch time are not reported'
 
 # The one thing it must NOT do: claim a gap was answered by matching prose.
 printf '%s' "$out" | jq -e '[.gaps[] | select(test("already answered|matches|resolved by the bundle"))] | length == 0' >/dev/null 2>&1 \
@@ -386,9 +386,9 @@ git -C "$FIX" checkout -q -b feat/inflight main
 git -C "$FIX" -c user.email=t@t -c user.name=t commit -q --allow-empty -m wip
 git -C "$FIX" checkout -q main
 
-mkdir -p "$FIX/.priest/crusher/feat/shipped" "$FIX/.priest/crusher/feat/inflight" "$FIX/corpus"
-printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/shipped"}\n'  > "$FIX/.priest/crusher/feat/shipped/STATE.json"
-printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/inflight"}\n' > "$FIX/.priest/crusher/feat/inflight/STATE.json"
+mkdir -p "$FIX/.priest/priest-crusher/feat/shipped" "$FIX/.priest/priest-crusher/feat/inflight" "$FIX/corpus"
+printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/shipped"}\n'  > "$FIX/.priest/priest-crusher/feat/shipped/STATE.json"
+printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/inflight"}\n' > "$FIX/.priest/priest-crusher/feat/inflight/STATE.json"
 printf '{"run":"feat/shipped"}\n{"run":"feat/inflight"}\n' > "$FIX/corpus/decisions.jsonl"
 
 inq() { ( cd "$FIX" && PRIEST_CONFIG=/dev/null bash "$ROOT/bin/priest-inquest" "$1" --corpus "$FIX/corpus" 2>&1 ); }
@@ -403,9 +403,9 @@ printf '%s' "$out" | grep -q "phase 'handover'" \
 
 # REPORTED, NEVER REPAIRED. Editing a run's STATE.json from outside is forbidden
 # outright, and a hygiene command is the tool most tempted to tidy.
-before="$(cat "$FIX/.priest/crusher/feat/shipped/STATE.json")"
+before="$(cat "$FIX/.priest/priest-crusher/feat/shipped/STATE.json")"
 inq feat/shipped >/dev/null 2>&1
-eq "$(cat "$FIX/.priest/crusher/feat/shipped/STATE.json")" "$before" \
+eq "$(cat "$FIX/.priest/priest-crusher/feat/shipped/STATE.json")" "$before" \
    'and it changes nothing — the fix is to resume the run, never to edit its state'
 printf '%s' "$out" | grep -q 'resume the run' \
   && ok 'and it says so, rather than leaving the reader to guess the remedy' \
@@ -418,7 +418,7 @@ printf '%s' "$out" | grep -q 'merged but never reached done' \
 
 # A run at `done` is not a candidate at all, whether merged or not.
 printf '{"phase":"done","expected_next_action":null,"branch":"feat/shipped"}\n' \
-  > "$FIX/.priest/crusher/feat/shipped/STATE.json"
+  > "$FIX/.priest/priest-crusher/feat/shipped/STATE.json"
 inq feat/shipped | grep -q 'merged but never reached done' \
   && bad 'a finished run is reported as stale' \
   || ok 'a run that reached done is not a candidate'
@@ -426,7 +426,7 @@ inq feat/shipped | grep -q 'merged but never reached done' \
 # An unresolvable branch is UNMEASURED, not clean: this clone may not be the one
 # the run happened in.
 printf '{"phase":"handover","expected_next_action":"user-approval","branch":"feat/elsewhere"}\n' \
-  > "$FIX/.priest/crusher/feat/shipped/STATE.json"
+  > "$FIX/.priest/priest-crusher/feat/shipped/STATE.json"
 # --verbose, because check_result prints a skip's detail only in verbose mode —
 # a pass and a skip are both silent otherwise, which is exactly the distinction
 # being asserted here.
@@ -447,7 +447,7 @@ echo "================ an unmeasured diff is null, not zero (F8) ===============
 # indistinguishable from a run that measured an empty diff. One real run recorded
 # files: 29 with both line counts 0 against an actual 291/56 diff. This is the
 # one substitution the project forbids everywhere else: 0 standing for unmeasured.
-SPINE="$ROOT/plugins/crusher/skills/crusher/SKILL.md"
+SPINE="$ROOT/plugins/priest-crusher/skills/priest-crusher/SKILL.md"
 grep -q '"diff": { "files": null, "loc_added": null, "loc_removed": null }' "$SPINE" \
   && ok 'the state skeleton seeds quality.diff null, not 0' \
   || bad 'the skeleton seeds a zero diff, which reads downstream as a measurement'

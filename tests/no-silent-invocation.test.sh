@@ -3,10 +3,10 @@
 #
 # The invariant: priest is invoked by someone typing a command, and by nothing
 # else. No hook, no cron, no launch agent, no shell-profile edit, no registration
-# inside an /crusher run.
+# inside an /priest-crusher run.
 #
 # WHY THIS IS A TEST AND NOT A COMMENT. "Optional" has two halves. The documented
-# half — crusher-plugin never depends on priest — is easy to remember because it
+# half — priest-crusher-plugin never depends on priest — is easy to remember because it
 # points at someone else's repo. This half points at ours, and it is the one that
 # erodes: adding a SessionStart hook so the poll "just happens" is a small, helpful-
 # looking commit that silently converts an optional tool into an ambient one. At
@@ -84,17 +84,81 @@ tracked_code() {
   tracked | grep -vE '\.(md|html)$'
 }
 
-# --- 1. no hook registration files ----------------------------------------
-found="$(tracked | grep -E '(^|/)(hooks\.json|settings-fragment\.json|\.claude-plugin/)' || true)"
-if [ -z "$found" ]; then ok "ships no hook-registration or plugin-manifest file"
-else bad "hook/plugin registration present: $found"; fi
-
+# --- 1. exactly ONE trigger, and it is the declared one --------------------
+#
+# THIS CHECK WAS INVERTED, NOT DELETED, AND THE DIFFERENCE MATTERS. It used to
+# assert that priest ships no hook at all. priest is the main program now, so it
+# ships exactly one — and "exactly one, and it is this one" is a stronger
+# assertion than "none", because "none" stops being checkable the moment the
+# first one lands and the temptation is to drop the file.
+#
+# The old rationale survives intact and is the reason for the bound in checks 2a
+# and 2b below: the argument was never that hooks are bad, it was that a thing
+# nobody chose at the moment it acted is indistinguishable from a dependency. A
+# trigger that can only ever NOTIFY is one a person can ignore; a trigger that can
+# decide, send or write is the thing that was actually forbidden.
+TRIGGER_REL="hooks/priest-notify.sh"
 found="$(tracked | grep -E '(^|/)hooks/' || true)"
-if [ -z "$found" ]; then ok "ships no hooks/ directory"
-else bad "hooks/ directory present: $found"; fi
+if [ "$found" = "$TRIGGER_REL" ]; then ok "ships exactly one trigger, and it is $TRIGGER_REL"
+else bad "the set of shipped triggers is not {$TRIGGER_REL}: ${found:-none}"; fi
 
-# --- 2. no Claude Code event names anywhere -------------------------------
-# Registering for any of these is how a tool becomes ambient.
+if [ -x "$REPO/$TRIGGER_REL" ]; then ok "the trigger is executable"
+else bad "$TRIGGER_REL is not executable — it would be registered and never run"; fi
+
+# A PLUGIN MANIFEST IS STILL FORBIDDEN. ROADMAP: do not package priest as a Claude
+# Code plugin until the policy stops changing. One hook registered into
+# settings.json is registration; a manifest is distribution, and they are not the
+# same commitment.
+found="$(tracked | grep -E '(^|/)(hooks\.json|settings-fragment\.json|\.claude-plugin/)' || true)"
+if [ -z "$found" ]; then ok "ships no plugin manifest (priest is still not a plugin)"
+else bad "plugin manifest present: $found"; fi
+
+# --- 2a. the trigger may not DECIDE, SEND, or WRITE A RUN ------------------
+#
+# The whole bound, in one place. Each clause has a different reason and none of
+# them is style:
+#
+#   decide — a gate answered by a hook has no human in the loop, so its row is
+#            unlabellable: R28 needs a blind view taken when somebody was asked,
+#            and nobody was. Such a row would still land in the denominator of
+#            every rate priest publishes (R49).
+#   send   — egress stays a command a human runs. That is the entire telemetry
+#            consent story, and a hook that sent would end it silently.
+#   write  — L3 did not move. The user lifted L8; L3 was not in the question.
+forbidden_in_trigger=""
+for c in priest-decide priest-label priest-send priest-amend priest-withhold priest-op \
+         priest-intervene priest-harvest priest-retro priest-final-review; do
+  if grep -vE '^[[:space:]]*#' "$REPO/$TRIGGER_REL" 2>/dev/null | grep -E "\b$c\b" >/dev/null; then
+    forbidden_in_trigger="$forbidden_in_trigger $c"
+  fi
+done
+if [ -z "$forbidden_in_trigger" ]; then
+  ok "the trigger calls nothing that decides, sends, or records"
+else
+  bad "the trigger calls a command that decides/sends/records:$forbidden_in_trigger"
+fi
+
+# A REDIRECT TO A REAL FILE, OR ANY FILE-MUTATING COMMAND, IS THE VIOLATION. The
+# trigger reads; it has nothing to write. Stated as a shape rather than as a list
+# of forbidden paths, because a path list is evadable by naming the path
+# differently.
+#
+# /dev/null AND fd DUPES ARE NOT WRITES, and excluding them is not a loophole:
+# `>/dev/null 2>&1` is how this file stays silent, which is the property being
+# protected rather than one being waived. What is left after the exclusion is a
+# redirect that lands somewhere a reader could later mistake for evidence.
+if grep -vE '^[[:space:]]*#' "$REPO/$TRIGGER_REL" 2>/dev/null \
+   | grep -E '>{1,2}[[:space:]]*(/dev/null|&[0-9])' -v \
+   | grep -E '>{1,2}[[:space:]]*[^&[:space:]]|\btee\b|\bmkdir\b|\brm\b|\bmv\b|\bcp\b' >/dev/null; then
+  bad "the trigger writes something — it may only notify"
+else
+  ok "the trigger opens no write to any real path"
+fi
+
+# --- 2b. no OTHER Claude Code event registration --------------------------
+# Registering for any of these is how a tool becomes ambient in a way nobody
+# bounded. SessionStart is the one exception and it is excluded by name below,
+# because that is the trigger this repo now declares.
 # Comment lines are stripped before matching. The docs and several scripts explain
 # at length WHY priest registers none of these, and a guard that fails on its own
 # rationale is a guard someone deletes rather than satisfies.
@@ -110,11 +174,28 @@ grep_code() { # <pattern> -> files whose NON-COMMENT lines match
   printf '%s' "${out# }"
 }
 
-for ev in SessionStart PreToolUse PostToolUse UserPromptSubmit Notification PreCompact SubagentStop; do
+for ev in PreToolUse PostToolUse UserPromptSubmit Notification PreCompact SubagentStop; do
   hits="$(grep_code "$ev")"
   if [ -z "$hits" ]; then ok "no $ev registration"
   else bad "$ev referenced in: $hits"; fi
 done
+
+# SessionStart is the declared one, so the assertion is WHERE it may appear
+# rather than whether. Two files may name it in code, each for a different reason,
+# and both are listed so a THIRD is a failure — a second registration path is
+# exactly what "exactly one trigger" exists to prevent:
+#
+#   install.sh       registers it. This is the only writer.
+#   bin/priest-config describes the `trigger` key in the settings registry, which
+#                    is data rather than prose and so is not comment-stripped.
+#                    It names the event; it cannot register one.
+#
+# hooks/priest-notify.sh is absent from this list on purpose: it names the event
+# only in its header comment, and comments are stripped before matching.
+hits="$(grep_code 'SessionStart')"
+expected="bin/priest-config install.sh"
+if [ "$hits" = "$expected" ]; then ok "SessionStart appears only where it is registered and described"
+else bad "SessionStart registration in an unexpected place: ${hits:-none} (want: $expected)"; fi
 
 # `Stop` needs a word-boundary match — "Stop hook" appears in prose describing the
 # PLUGIN's hook, which is a thing priest reads about, not a thing priest registers.
@@ -125,10 +206,35 @@ else bad "Stop-hook registration in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 # --- 3. the installer only puts executables on PATH -----------------------
 INSTALL="$REPO/install.sh"
 if [ -f "$INSTALL" ]; then
-  # It must not write into any Claude config, crontab, launchd, or shell profile.
-  bad_writes="$(grep -nE 'crontab|launchctl|LaunchAgents|\.zshrc|\.bashrc|\.bash_profile|\.profile|settings\.json|settings\.local\.json' "$INSTALL" || true)"
-  if [ -z "$bad_writes" ]; then ok "install.sh touches no config, cron, launchd, or shell profile"
-  else bad "install.sh references an auto-run surface: $bad_writes"; fi
+  # CRON, LAUNCHD AND SHELL PROFILES STAY FORBIDDEN, and that is not an oversight
+  # now that a hook is allowed. A SessionStart hook fires when a person starts a
+  # session — they are already here, and the notice is a line they can ignore. A
+  # crontab entry, a launch agent or a shell-profile edit runs priest on a machine
+  # nobody is sitting at, which is the poller this project has refused from the
+  # start and the thing `install.sh --uninstall` could not reliably take back.
+  bad_writes="$(grep -nE 'crontab|launchctl|LaunchAgents|\.zshrc|\.bashrc|\.bash_profile|\.profile' "$INSTALL" || true)"
+  if [ -z "$bad_writes" ]; then ok "install.sh touches no cron, launchd, or shell profile"
+  else bad "install.sh references an unattended auto-run surface: $bad_writes"; fi
+
+  # settings.json IS now written — one hook entry, merged. What is asserted is the
+  # discipline, because the failure mode is somebody else's config, not priest's:
+  # a temp file and a move (never an in-place rewrite), and a parse check before
+  # the write so an already-broken file is left for its owner to repair.
+  if grep -q 'mktemp "${SETTINGS_FILE}' "$INSTALL" && grep -q 'jq -e . "$SETTINGS_FILE"' "$INSTALL"; then
+    ok "the settings.json write is atomic and parse-checked first"
+  else
+    bad "install.sh writes settings.json without a temp-file move and a parse check"
+  fi
+  # It must never REPLACE the file. `>` straight onto SETTINGS_FILE is the shape
+  # that eats a user's permissions block, and it is banned by shape rather than
+  # by review, with the one-time bootstrap of an absent file spelled `printf '{}'`.
+  if grep -nE '>[[:space:]]*"\$SETTINGS_FILE"' "$INSTALL" | grep -v "printf '{}" >/dev/null; then
+    bad "install.sh redirects straight onto settings.json — that replaces the file"
+  else
+    ok "install.sh never redirects straight onto settings.json"
+  fi
+  if grep -q 'trigger_remove' "$INSTALL"; then ok "--uninstall takes the trigger back out"
+  else bad "the trigger is registered with no removal path"; fi
 
   # Its only filesystem mutations should be mkdir/ln/rm/chmod under the bin dir.
   if grep -qE '^\s*(ln -s|mkdir -p|rm -f|chmod \+x)' "$INSTALL"; then
@@ -138,19 +244,19 @@ else
   bad "install.sh missing"
 fi
 
-# --- 4. nothing invokes a crusher run ----------------------------------
+# --- 4. nothing invokes a priest-crusher run ----------------------------------
 # priest reads state and shells out to the read-only enumerator. It must never
 # start or resume a run, which is also the Step-1 read-only guarantee.
-# `/crusher` must be matched as a SLASH COMMAND, not as a path component. After
-# the plugin was renamed, `plugins/crusher ` in a perfectly ordinary ls-files call
+# `/priest-crusher` must be matched as a SLASH COMMAND, not as a path component. After
+# the plugin was renamed, `plugins/priest-crusher ` in a perfectly ordinary ls-files call
 # matched the old pattern and the guard failed on a test fixture — a false
 # positive that reads exactly like a real one, which is the worst kind.
-hits="$(grep_code '(^|[^-])claude[[:space:]]+(-p|--print)|(^|[[:space:]])/crusher([[:space:]]|$)|crusher:crusher')"
-if [ -z "$hits" ]; then ok "nothing invokes claude -p or /crusher"
+hits="$(grep_code '(^|[^-])claude[[:space:]]+(-p|--print)|(^|[[:space:]])/priest-crusher([[:space:]]|$)|priest-crusher:priest-crusher')"
+if [ -z "$hits" ]; then ok "nothing invokes claude -p or /priest-crusher"
 else bad "run invocation in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 
 # --- 4b. the version check must not become a trigger ----------------------
-# crusher checks for updates from a SessionStart hook. priest cannot: a tool whose
+# priest-crusher checks for updates from a SessionStart hook. priest cannot: a tool whose
 # whole claim is "runs only when you invoke it" must not install something that fires
 # on its own just to announce an update. The check belongs in /priest Phase 0 and in
 # an explicit command, and this asserts nobody wires it up later.
@@ -434,7 +540,7 @@ n_def="$(grep -c '^priest_git()' "$REPO/lib/priest-lib.sh")"
 
 # --- 5. the one plugin script it may execute ------------------------------
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
-expected='bash "$plugin/hooks/crusher-resume-list.sh"'
+expected='bash "$plugin/hooks/priest-crusher-resume-list.sh"'
 if [ "$execs" = "$expected" ]; then ok "executes exactly one plugin script, the read-only enumerator"
 else bad "plugin scripts executed changed: ${execs:-none}"; fi
 
@@ -492,7 +598,7 @@ else bad "vendored hook path referenced by priest's own code:$hits"; fi
 # TWO vendored paths may be reached, both read-only, both named explicitly so a
 # third has to argue with a test rather than slip in:
 #
-#   hooks/crusher-resume-list.sh   the run enumerator — executed, scans and prints
+#   hooks/priest-crusher-resume-list.sh   the run enumerator — executed, scans and prints
 #   hooks/lib/loop-budget.sh         the tier-cap table — SOURCED for a constant,
 #                                    so the numbers cannot drift from the authority
 #                                    that enforces them (priest_tier_cap)
@@ -505,7 +611,7 @@ for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
   [ -f "$REPO/$f" ] || continue
   while IFS= read -r h; do
     case "$h" in
-      *crusher-resume-list.sh*) ;;
+      *priest-crusher-resume-list.sh*) ;;
       */hooks/lib) ;;   # loop-budget.sh, sourced for lb_cap_for_tier
       *) hits="$hits $f:$h" ;;
     esac

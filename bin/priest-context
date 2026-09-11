@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# priest-context — the deterministic half of the `lurker` stage.
+# priest-context — the deterministic half of the `priest-lurker` stage.
 #
 # READ-ONLY. Reports; changes nothing, writes nothing outside the bundle path it
 # is given, touches no run. A command a human types, registered nowhere.
 #
-# WHAT THIS IS AND IS NOT. `lurker` reads sources priest cannot re-read — Slack,
+# WHAT THIS IS AND IS NOT. `priest-lurker` reads sources priest cannot re-read — Slack,
 # Jira, Asana, a repo's own history — and the reading itself is a model's job, so
-# it lives in skills/lurker/SKILL.md. What lives HERE is everything that must not
+# it lives in skills/priest-lurker/SKILL.md. What lives HERE is everything that must not
 # be left to a model's discretion:
 #
 #   --profiles          which scopes exist, and what each may reach
@@ -167,13 +167,13 @@ fi
 # gathering stage reports a clean sweep it never performed.
 if [ "$MODE" = sources ]; then
   # Local sources need no credentials and are always available. They are what
-  # makes lurker useful on day one with nothing configured at all.
+  # makes priest-lurker useful on day one with nothing configured at all.
   printf 'local (no configuration required)\n'
   # ASK GIT, don't stat `.git`. In a LINKED WORKTREE `.git` is a *file* holding a
   # gitdir: pointer, not a directory — so `[ -d "$REPO/.git" ]` reports a perfectly
-  # good clone as unreachable. That is not a corner case here: crusher runs every
+  # good clone as unreachable. That is not a corner case here: priest-crusher runs every
   # task in a linked worktree, so the stat test failed for the whole population
-  # lurker exists to gather context for. `rev-parse --git-dir` is true for a main
+  # priest-lurker exists to gather context for. `rev-parse --git-dir` is true for a main
   # tree, a linked worktree, and any subdirectory of either.
   if [ -n "$REPO" ] && git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
     printf '  %-14s %-14s %s\n' git ok "$REPO"

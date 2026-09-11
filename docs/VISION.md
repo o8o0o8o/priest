@@ -42,8 +42,17 @@ question, and a default answer is the one result worth avoiding.
 > `priest` is the orchestrator. It takes responsibility for the task's outcome,
 > not only for standing at the workflow's gates.
 
-**Status: `decided, unbuilt`.** This is a change of purpose, and it is the
-statement the other seven follow from.
+**Status: `built`.** This was a change of purpose, and it is the statement the
+other seven follow from. `bin/priest-intervene` is the third mode;
+`priest-shadow --licence <class>` is the licence reading that R55 requires;
+`tests/intervene.test.sh` holds the four things it may not become.
+
+**It left this document's `decided, unbuilt` column by being built, not by being
+re-scoped**, so per the exit rule below this section keeps one line pointing at
+the mechanism rather than a second copy of the argument: `GOALS.md` §C owns the
+limits it spends, `RULES.md` **R55** owns the price, and the command's own
+header owns the reasoning. The three properties settled in advance all held —
+directive not write, licence not detector, recorded as a decision.
 
 What is built today is narrower, and `GOALS.md` says so in its own first
 paragraph: *"`priest` does not do the work — the workflow does."* Today `priest`
@@ -70,12 +79,16 @@ So the third mode is not "the limits are lifted". It is a mode that has to be
 measured agreement per class, then a licence. **R55** is the rule that holds
 that, and `ROADMAP.md` carries the build order.
 
-**Blocked on:** the same thing Step 2 onward is blocked on — `priest-shadow
---stats` reports `STATUS: not met`, and every human label in the corpus is
-`approve`, which `--stats` flags as `RUBBER-STAMP` and treats as blocking rather
-than as an annotation. A dispatcher that cannot yet be shown to answer a gate the
-way a human would is not a dispatcher that should be given a run to steer. Run
-the command for the numbers; they are not copied here.
+**What it was blocked on, and what that became.** This read *blocked on Step 1's
+exit criterion* — `priest-shadow --stats` reporting `STATUS: not met`, with every
+human label in the corpus `approve` and therefore flagged `RUBBER-STAMP`. That
+argument was right and is now **enforced by the mechanism instead of by the
+roadmap**: the licence is checked per class at the moment of use, so an
+unlicensed class refuses whatever the roadmap says. A dispatcher that cannot be
+shown to answer a class the way a human would still cannot steer a run of that
+class — the difference is that the check now lives in the command rather than in
+a document, and `--force --reason` makes the exception countable instead of
+invisible. Run `priest-shadow --stats` for the numbers; they are not copied here.
 
 ---
 
@@ -128,8 +141,8 @@ them without deleting anything.
 **Status: `decided, unbuilt`. Blocked on V3a below.**
 
 The scenarios are not speculative — the plugin already ships the skills for most
-of them (`crusher-code-review`, `crusher-docs`, `crusher-fix`, `crusher-plan`,
-`crusher-implement`, `crusher-verify`, `crusher-release`). What is missing is any
+of them (`priest-crusher-code-review`, `priest-crusher-docs`, `priest-crusher-fix`, `priest-crusher-plan`,
+`priest-crusher-implement`, `priest-crusher-verify`, `priest-crusher-release`). What is missing is any
 way for `priest` to ask for one. The adapter's obligation 1 is a single
 invocation of the whole workflow, and `priest-dispatch --open` takes task text
 and nothing else. There is no scenario, mode or route concept at intake anywhere
@@ -162,7 +175,7 @@ workflow costs.
 
 **What is left, and it is the real thing:**
 
-- `lib/priest-lib.sh` resolves the plugin root by looking for a **named crusher
+- `lib/priest-lib.sh` resolves the plugin root by looking for a **named priest-crusher
   hook script**, and `priest_enumerate_runs` executes that script.
 - The state path is hardcoded as a literal in **nine** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name.
 - The two rows of `CONTRACT.md` §6 that name the invocation and the state location
@@ -197,15 +210,15 @@ command unconditionally, with no guard, so with `priest` uninstalled that step
 has nothing to run — fix it before V3's routes multiply the places the mistake
 can be made.
 
-The premise was *`priest` uninstalled*. `crusher` is part of `priest` and is
-never distributed alone: the fork lives at `plugins/crusher/` in this repo and
+The premise was *`priest` uninstalled*. `priest-crusher` is part of `priest` and is
+never distributed alone: the fork lives at `plugins/priest-crusher/` in this repo and
 ships with it, so there is no build in which the command is absent. A guard
 against a state that cannot occur is dead code that reads like a safety net.
 
 **What the withdrawal does not license.** The rule it was serving survives, one
 step narrower, and is the version now written in `CLAUDE.md` and `GOALS.md`
 **AP3**: the plugin may depend on a `priest-*` command being *installed*, and may
-never depend on a run being *dispatched*. `/crusher` typed directly by a human,
+never depend on a run being *dispatched*. `/priest-crusher` typed directly by a human,
 with no `/priest` in the loop, must work end to end — and a run's state stays the
 plugin's, read by `priest` through a pointer. Those are the properties the old
 statement was actually protecting; only the packaging claim is gone.
@@ -225,7 +238,7 @@ through the human, *never* through priest's handover. **R52** replaces it and ke
 its argument by **pricing** it: a plan whose input `priest` seeded is a plan
 `priest` may not judge — it escalates. `RULES.md` R52 carries the full argument,
 including why that direction is safe under miscalibration and the two limits on what
-may be handed over (recorded findings with provenance only; never a `lurker`
+may be handed over (recorded findings with provenance only; never a `priest-lurker`
 bundle).
 
 **Built already, and unwired:** the retrieval side exists in three pieces — the
@@ -247,9 +260,9 @@ unbuilt` rather than `built`.
 
 ---
 
-## V5 — `lurker` gathers context now, and posts later
+## V5 — `priest-lurker` gathers context now, and posts later
 
-> `lurker` reads every source it can reach. Later it will also post comments.
+> `priest-lurker` reads every source it can reach. Later it will also post comments.
 
 **Status: reading is `built`. Writing is `decided, unbuilt`, and gated by V7.**
 
@@ -265,7 +278,7 @@ Not a permission to loosen — a contract that does not exist yet:
 1. The skill's own non-negotiable #1, *read-only everywhere*, whose stated reason
    is that a write to someone else's system is not a mistake you can apologise
    for afterwards.
-2. `PIPELINE.md`'s stage table, whose `egress` row for `lurker` reads **NONE** and
+2. `PIPELINE.md`'s stage table, whose `egress` row for `priest-lurker` reads **NONE** and
    which forbids writing to any source it reads.
 3. The **stage** contract itself. `docs/PIPELINE.md` gives a stage no gates,
    because a stage produces a document and the moment to say no about a document
@@ -273,26 +286,26 @@ Not a permission to loosen — a contract that does not exist yet:
    someone else's ticket, which is irreversible in the way the merge gate is
    irreversible.
 
-So a posting `lurker` is a **third shape**, not a bigger stage — **R54**, and
+So a posting `priest-lurker` is a **third shape**, not a bigger stage — **R54**, and
 `docs/PIPELINE.md` now carries the shape.
 
 ---
 
-## V6 — `ripper` decomposes *and* architects · **built, and left**
+## V6 — `priest-ripper` decomposes *and* architects · **built, and left**
 
-> `ripper` is the decompositor and the architect.
+> `priest-ripper` is the decompositor and the architect.
 
 **Status: `built`, both halves — so this statement has left**, per the exit rule
 below. The argument for it, the locator, the three-way verdict and the two
 constraints that make it safe now live where the mechanism does:
-[`skills/ripper/references/architect.md`](../skills/ripper/references/architect.md),
-with the short form in [`skills/ripper/SKILL.md`](../skills/ripper/SKILL.md) and the
-shape validation in `bin/priest-decompose`. Held by `tests/ripper.test.sh`.
+[`skills/priest-ripper/references/architect.md`](../skills/priest-ripper/references/architect.md),
+with the short form in [`skills/priest-ripper/SKILL.md`](../skills/priest-ripper/SKILL.md) and the
+shape validation in `bin/priest-decompose`. Held by `tests/priest-ripper.test.sh`.
 
 One line rather than a section, deliberately: a second copy of the argument here
 would be the copy no test holds, and this file is the one most likely to become a
 museum. The two things it was important not to get wrong were both kept — it
-reports and never routes, because `ripper` still has `n=0`, and the plan-gate half
+reports and never routes, because `priest-ripper` still has `n=0`, and the plan-gate half
 stayed, because it is the only place a *plan* is checked against written design.
 
 ---
@@ -304,7 +317,7 @@ stayed, because it is the only place a *plan* is checked against written design.
 **Status: `built`**, in the sense that it is what the code does, enforced in
 several places at once and by more than prose.
 
-An explicit hold rather than an absence: `lurker` is read-only by contract, the
+An explicit hold rather than an absence: `priest-lurker` is read-only by contract, the
 context bundle never reaches the telemetry envelope, telemetry itself is a command
 with no default endpoint and no bundled token, and
 `tests/no-silent-invocation.test.sh` asserts that no command transmits run data
@@ -363,7 +376,7 @@ answered.
 
 ## V9 — the flow is a default, and the knobs are declared
 
-> The usual flow is `priest → lurker → ripper → tasks → crusher`. Settings adjust
+> The usual flow is `priest → priest-lurker → priest-ripper → tasks → priest-crusher`. Settings adjust
 > it: how many review rounds, whether work runs in the main thread or in agents,
 > and more.
 
@@ -427,11 +440,21 @@ results", and V1 is exactly the pressure that would trade them. So, explicitly:
 | Never let a timeout stand for an approval | **yes, permanently** |
 | Never disable or route around a plugin hook | **yes, permanently** |
 | Never judge a plan in the context that produced it | **yes** — and V4 adds a case that escalates rather than judging |
-| Never run unless a human invoked it | **yes, permanently.** An owner you did not invoke is a poller |
-| Never change code during a run, and never without explicit approval | **staged.** This is the limit V1 changes, and **R55** is the price |
+| Never run unless a human invoked it | **lifted, and bounded.** priest ships one `SessionStart` notice that may only NOTIFY — never decide, transmit, or write a run. Cron and launch agents stay forbidden: an owner you did not invoke *on a machine nobody is sitting at* is still a poller, and that is the half the bound keeps |
+| Never change code during a run, and never without explicit approval | **half spent.** *During a run* is what V1 bought, at R55's price. *Without explicit approval* is permanent — an unlicensed intervention needs `--force --reason` and is recorded as unlicensed |
 
-The last row is the only one that moves, and it moves onto a ladder rather than
-off a cliff.
+**Two rows moved, and they moved for different reasons — that difference is the
+thing to carry away.** L9's first half was *bought*, on the ladder R55 describes:
+measured agreement per class, then a licence, checked at the moment of use. L8
+was *lifted*, because it was answering a question priest no longer asks — it
+assumed priest was something you might not run, and the whole of V1 is that work
+goes through it. What replaced L8 is not a weaker version of it but a different
+shape: one trigger, three refusals, asserted rather than promised.
+
+The seven other rows did not move, and `bin/priest-intervene` enforces the two
+that would otherwise have been easiest to lose — it refuses the merge gate and
+the two never-answerable stops *before* reading a licence, and *even under
+`--force`*, because they are not refused for want of evidence.
 
 ---
 
@@ -444,11 +467,11 @@ This document is the intent. The mechanisms live where they are checked:
 | V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
 | V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
-| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now nine: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now fifteen — `priest-reversal` and `priest-leakage` each added one, and neither is in the state-path set: `README.md`. The widest — `.priest/crusher` on a non-comment line across `bin/`, `lib/` and `plugins/crusher/hooks/` — now seventeen: `CONTRACT.md`. Nothing checks any of the three, so each is only as good as the last person to count, which is why each is now published beside the one-line command that re-counts it |
-| V3b the wrong-way dependency — **withdrawn** | premise retired: `crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
+| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now nine: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now fifteen — `priest-reversal` and `priest-leakage` each added one, and neither is in the state-path set: `README.md`. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now seventeen: `CONTRACT.md`. Nothing checks any of the three, so each is only as good as the last person to count, which is why each is now published beside the one-line command that re-counts it |
+| V3b the wrong-way dependency — **withdrawn** | premise retired: `priest-crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
-| V5 lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/lurker/SKILL.md` |
-| V6 ripper as architect | `skills/ripper/SKILL.md`, `skills/ripper/references/architect.md`, `lib/schema/decomposition.schema.json`, `bin/priest-decompose`, `tests/ripper.test.sh` |
+| V5 priest-lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/priest-lurker/SKILL.md` |
+| V6 priest-ripper as architect | `skills/priest-ripper/SKILL.md`, `skills/priest-ripper/references/architect.md`, `lib/schema/decomposition.schema.json`, `bin/priest-decompose`, `tests/priest-ripper.test.sh` |
 | V7 the posting hold | `PIPELINE.md`, `tests/no-silent-invocation.test.sh` |
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |

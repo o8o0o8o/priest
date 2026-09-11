@@ -209,16 +209,35 @@ check "the validator does not touch the file it read" "$(shasum -a 256 < "$TMP/f
 # --- 2. the real corpus --------------------------------------------------------
 # The clone root is the parent of the git common dir, so this resolves identically
 # from the main checkout and from any linked worktree — which matters, because every
-# crusher run lives in a worktree and the suite is run from whichever one you are in.
+# priest-crusher run lives in a worktree and the suite is run from whichever one you are in.
 COMMON="$(git -C "$REPO" rev-parse --git-common-dir 2>/dev/null)"
 case "$COMMON" in /*) ;; *) COMMON="$REPO/$COMMON" ;; esac
 CLONE="$(cd -P "$(dirname "$COMMON")" && pwd 2>/dev/null)" || CLONE=""
-GLOB="$CLONE/.claude/worktrees/*/.priest/crusher/*/*/STATE.json"
+# EVERY LAYOUT, READ FROM THE LIBRARY RATHER THAN SPELLED HERE. The run root has
+# moved twice (`.crusher/` -> `.priest/crusher/` -> `.priest/priest-crusher/`) and
+# `PRIEST_RUN_LAYOUTS` in lib/priest-lib.sh is the one place that knows all three.
+#
+# THIS EXACT DRIFT ALREADY HAPPENED ONCE, and it is why the list is sourced now
+# instead of written out: the rename that introduced the third layout rewrote this
+# glob to the newest one, while every run on the machine was still sitting in the
+# previous layout — so the corpus half of this file skipped, announced "no run
+# corpus in this clone", and asserted nothing against real state. A single-layout
+# glob in the suite that validates real runs is the same bug as a single-layout
+# reader in the code, and it fails the same way: quietly, as an empty population.
+# shellcheck source=../lib/priest-lib.sh
+. "$REPO/lib/priest-lib.sh" 2>/dev/null || true
+LAYOUTS=( ${PRIEST_RUN_LAYOUTS[@]+"${PRIEST_RUN_LAYOUTS[@]}"} )
+[ "${#LAYOUTS[@]}" -gt 0 ] || LAYOUTS=(".priest/priest-crusher" ".priest/crusher" ".crusher")
+GLOB="$(printf '%s ' "${LAYOUTS[@]/#/$CLONE/.claude/worktrees/*/}")"
 
 states=()
 if [ -n "$CLONE" ]; then
-  for s in $GLOB; do [ -f "$s" ] && states+=("$s"); done
-  for s in "$CLONE"/.priest/crusher/*/*/STATE.json; do [ -f "$s" ] && states+=("$s"); done
+  for layout in "${LAYOUTS[@]}"; do
+    for s in "$CLONE"/.claude/worktrees/*/"$layout"/*/*/STATE.json; do
+      [ -f "$s" ] && states+=("$s")
+    done
+  done
+  for s in "$CLONE"/.priest/priest-crusher/*/*/STATE.json; do [ -f "$s" ] && states+=("$s"); done
 fi
 
 if [ "${#states[@]}" -eq 0 ]; then
@@ -226,7 +245,7 @@ if [ "${#states[@]}" -eq 0 ]; then
   # looks exactly like a clone with no runs — that ambiguity is what turns a
   # broken test into a green one.
   printf 'no run corpus found. Resolved glob:\n  %s\n' "$GLOB"
-  printf 'If this clone HAS crusher runs, the glob is wrong — that is a bug in this test, not an empty corpus.\n'
+  printf 'If this clone HAS priest-crusher runs, the glob is wrong — that is a bug in this test, not an empty corpus.\n'
   printf '\n%d passed, %d failed\n' "$pass" "$fail"
   # A failed fixture is a failure, not a skip: the corpus half being unreachable
   # does not excuse the half that ran.
@@ -234,7 +253,7 @@ if [ "${#states[@]}" -eq 0 ]; then
   # The announcement sits immediately above its exit, per the exit-77 skip convention
   # — the sweep reads the `exit` on the guard's own line or the next one, and a skip
   # whose exit is four lines away is one a reader cannot check at a glance either.
-  echo "SKIP: no crusher run corpus in this clone"; exit 77
+  echo "SKIP: no priest-crusher run corpus in this clone"; exit 77
 fi
 
 # EXIT 2 IS A REFUSAL; EXIT 1 IS "COULD NOT CHECK", AND CONFLATING THEM IS HOW THIS
@@ -269,10 +288,10 @@ printf 'corpus: %d run states — %d accepted, %d refused, %d could-not-check\n'
                       || bad "every real run state was accepted — this validator detects nothing, which is the defect it exists to catch"
 
 # The reference run named by the acceptance criterion, when it is still on disk.
-# Named rather than assumed: crusher-gc reclaims worktrees, and a pruned reference
+# Named rather than assumed: priest-crusher-gc reclaims worktrees, and a pruned reference
 # is a criterion that can no longer be verified — which is a different thing from
 # one that fails, and is reported as such rather than quietly skipped.
-REF="$CLONE/.claude/worktrees/feat-progress-elapsed-tokens/.priest/crusher/feat/progress-elapsed-tokens/STATE.json"
+REF="$CLONE/.claude/worktrees/feat-progress-elapsed-tokens/.priest/priest-crusher/feat/progress-elapsed-tokens/STATE.json"
 if [ -f "$REF" ]; then
   "$CMD" --validate "$REF" >/dev/null 2>&1 \
     && ok "the reference run feat/progress-elapsed-tokens validates" \

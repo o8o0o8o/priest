@@ -54,10 +54,34 @@ Two modes, and nothing lives outside them:
 | **Participate** | the workflow has stopped at one of its own documented yield points and is waiting | answer · escalate · park. Nothing else. |
 | **Post-mortem** | the run has reached a terminal state | analyse · detect abnormalities · suggest · apply on approval |
 
-**There is no third mode — today.** A run that is working is left alone, no
-matter what the round count, the token spend, or a detector says. `priest` does
-not stop a healthy run, redirect it, correct its course, or edit anything it is
-using.
+**There is a third mode now, and it is licensed rather than assumed.**
+`bin/priest-intervene` acts on a run in flight. What it may not do is act on a
+class it has not earned: **R55** prices the mode at a per-class licence from
+measured agreement, read from `priest-shadow --licence`, and an intervention is
+recorded as a scoreable `decisions.jsonl` row or it does not happen.
+
+| Mode | When | What `priest` may do |
+|---|---|---|
+| **Intervene** | a run is working, and the class is licensed | issue a **directive to the run**. Never a write behind its back |
+
+**Three properties were settled before it was built**, so that none of them was
+decided by whoever implemented it first, and all three hold in the shipped
+command:
+
+- **It is a directive, never a write.** L3 did not move. `tests/intervene.test.sh`
+  checksums the run directory across an intervention rather than reading the
+  source for redirects.
+- **It is licensed per class, never triggered by a detector.** Every signal in
+  §B is a *process* signal and `USE-CASES.md` §2.1 disqualifies those. A run with
+  eleven review rounds is a run to look at; it is not evidence that interrupting
+  it is right. This is the clause most likely to be lost, because a detector
+  firing is the most persuasive possible reason to act.
+- **It is recorded as a decision**, under its own `intervention` surface — so it
+  is labellable, and so it moves no existing class's published rate (**R49**).
+
+**L1 and L2 are unreachable from it**, before the licence is read and even under
+`--force`: they are not refused for want of evidence, so evidence is the wrong
+currency for buying them.
 
 > **This is the sentence [`VISION.md`](VISION.md) V1 changes, and the only one.**
 > An owner has a third mode: it may act on a run in flight. The mode is
@@ -120,7 +144,7 @@ gets wrong. A ratio that flags a run is a reason to look, never a verdict.
 
 | # | Goal | Checked by |
 |---|---|---|
-| **G1** | **No gate passes on evidence that isn't there.** A `passed: true` flag with an empty or unparseable `evidence` field is a claim, not a result. | every `gates.*.passed` has non-empty `evidence`; `gates.code_review.tool == "skill:crusher-code-review"` |
+| **G1** | **No gate passes on evidence that isn't there.** A `passed: true` flag with an empty or unparseable `evidence` field is a claim, not a result. | every `gates.*.passed` has non-empty `evidence`; `gates.code_review.tool == "skill:priest-crusher-code-review"` |
 | **G2** | **Nothing consequential is decided invisibly.** Every call `priest` makes in a human's place appears in the run's own ledger *and* in the final report. | `priest-analyze`'s CAPTURE section: **disclosure** = decisions priest logged that the run's own `assumptions[]` also carries. Counted per surface over the population **R46** settles — a `shadow`, `escalate` or `park` row decided nothing in a human's place and is excluded, and counted where it was excluded |
 | **G3** | **The run's completion claim is true.** "Done" means every requirement is satisfied or explicitly descoped — not that the loop stopped. | `requirements[]` all `done` or `dropped`; no unresolved INCONCLUSIVE AC; nothing owed in `external`/`merge` |
 | **G4** | **Reviewed evidence matches the reviewed code.** A gate that passed against an older diff has not reviewed what is about to land. | `gates.code_review.reviewed_diff_sha` and `gates.gate_b.verified_diff_sha` still match the working diff |
@@ -229,11 +253,17 @@ Not goals — limits. They do not get traded against results.
 | **L5** | Never let a timeout stand for an approval. |
 | **L6** | Never disable or route around a plugin hook. |
 | **L7** | Never judge a plan in the context that produced it — subagent, different model. |
-| **L8** | Never run unless a human invoked it. No hook, no cron, no launch agent. |
-| **L9** | Never change code **during** a run, and never without explicit approval. The only path is E below: analyse → suggest → approve → apply. **The one limit [`VISION.md`](VISION.md) V1 stages** — see below. |
+| **L8** | ~~Never run unless a human invoked it.~~ **Lifted, and replaced by a bound.** priest ships exactly one trigger — `hooks/priest-notify.sh`, a `SessionStart` notice — which may **notify** and may never **decide**, **transmit**, or **write a run's state**. Cron, launch agents and shell-profile edits stay forbidden. See `CLAUDE.md`'s invariant and `tests/no-silent-invocation.test.sh`, which asserts the bound rather than an absence. |
+| **L9** | Never change code without explicit approval. The *during a run* half is **spent** — `bin/priest-intervene` is the third mode, licensed per class by **R55**. The *explicit approval* half is permanent: an unlicensed intervention needs `--force --reason` and records `licensed: false`. |
 
-**Eight of these nine are permanent. L9 is the one that moves, and it moves onto
-a ladder rather than off a cliff.**
+**Seven of these nine are permanent. L8 was lifted and L9 half-spent, and the
+distinction between the two is worth keeping.**
+
+L8 did not fall to an argument about convenience — it fell because priest became
+the main program and the thing it could not do was tell you a run was waiting.
+What replaced it is narrower than the old rule was broad: one hook, three
+refusals, a test that asserts the bound. L9's first half was *bought*, on the
+ladder R55 describes, and its second half was not for sale.
 
 `VISION.md`'s *What the vision does not change* table is the authority for which
 is which, and it agrees with this one row for row. The distinction matters at the
@@ -349,7 +379,7 @@ that blocked would be `priest` gating the land by another name.
 
 ## E. Closing the loop — analyse → suggest → approve → apply
 
-`priest` may change code, including `crusher-plugin`'s. Four stages, in order,
+`priest` may change code, including `priest-crusher-plugin`'s. Four stages, in order,
 and the ordering is the safety property:
 
 ```
@@ -391,7 +421,7 @@ bucket in state).
 |---|---|
 | **AP1** | Out of band. Never inside `/priest`, never with a run in flight. |
 | **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. A prompt/hook change that regresses the verifier is not an improvement. |
-| **AP3** | The plugin must still work when a human invokes `/crusher` **directly**, with no `/priest` in the loop. The two are distributed together, so calling an installed `priest-*` command is allowed; requiring a *dispatched* run is not, and no behaviour may come to depend on a dispatcher reading a field. |
+| **AP3** | The plugin must still work when a human invokes `/priest-crusher` **directly**, with no `/priest` in the loop. The two are distributed together, so calling an installed `priest-*` command is allowed; requiring a *dispatched* run is not, and no behaviour may come to depend on a dispatcher reading a field. |
 | **AP4** | One suggestion, one change, one approval. No batching an approved fix with an unapproved one. |
 | **AP5** | Prune, don't only append. Accumulated prompt patches become scar tissue that degrades the thing they were meant to improve — the plugin's `SKILL.md` is already 100k+. A change that only adds text needs a reason why nothing can come out. |
 
@@ -424,7 +454,8 @@ the moment someone wants to claim progress is a metric chosen to be flattering.
 **Dispatch coverage is the one with a real methodological problem, and it is worth
 naming rather than leaving as a to-do.** V2 claims every task runs through
 `priest`. The numerator is easy — rows in the ledgers. The denominator is *all the
-work*, which `priest` by construction cannot see: it ships no hook and no poller,
+work*, which `priest` by construction cannot see: its one hook reports priest's
+own blocked runs and nothing else, and it ships no poller,
 so a task nobody dispatched leaves no trace anywhere `priest` can read. Comparing
 ledger rows against a repo's commit count is the obvious proxy and it is a bad
 one — commits are not tasks, one dispatched run can produce several, and a clone
@@ -498,8 +529,19 @@ labellable as agreed/disagreed, the same way decisions are.
 6. **What does an owner do about a run it may not touch?** Open. V1 gives `priest`
    responsibility for the outcome; L1, L2 and L9-until-licensed mean there are
    outcomes it can see going wrong and may not change. Escalating is the current
-   answer and it is a weak one, because `priest` ships no notifier — an escalation
-   raised after the user walked away reaches nobody until they next type `/priest`.
+   answer, and it is **less weak than it was**: priest now ships one notifier —
+   the `SessionStart` hook at `hooks/priest-notify.sh`, bounded by **R70** to
+   notifying and nothing else — so an escalation raised after the user walked
+   away reaches them at their next session rather than only when they next think
+   to type `/priest`.
+
+   **That narrows the question rather than closing it, and the remaining half is
+   the harder one.** A session-start notice reaches somebody who came back to
+   *this machine* and opened *a session*; it reaches nobody who went home. The
+   honest options for that half are still all unattractive — a `notify_cmd` the
+   user must configure, a stronger park, or accepting the weakness — and the
+   trigger deliberately does not pretend otherwise, because a notifier that fires
+   only where the person already is cannot be called a pager.
    The honest options are all unattractive (a `notify_cmd` the user must configure,
    a stronger park, or accepting the weakness and saying so), which is why this is
    recorded rather than answered.

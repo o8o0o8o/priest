@@ -14,10 +14,10 @@ re-argued. Where it does not, it says so.
 Self-contained on purpose: everything below is enough to build from without reading the
 design page.
 
-**The problem.** 60 finished crusher runs across 12 repos wrote **423 defect findings**
+**The problem.** 60 finished priest-crusher runs across 12 repos wrote **423 defect findings**
 (407 `followups[]` + 16 `gates.code_review.deferred[]`) and parked them as out of scope.
 **No run has ever read one.** Three runs reworked the same file in seven days with each
-one's notes sitting unread in `.priest/crusher/`.
+one's notes sitting unread in `.priest/priest-crusher/`.
 
 **Why they went unread — the load-bearing finding.** Not storage, not search. The findings
 were on disk, structured, keyed by branch. The failure is *timing*. Meta deployed Infer with
@@ -33,7 +33,7 @@ obsolete TODOs *with the fix already written* got 9 merged of 18 PRs, so **~50% 
 the ceiling** even done well.
 
 **Why storage is dedicated rather than harvested.** The corpus lives inside the worktrees
-`crusher-gc` reclaims — merged-and-clean always, 7 days for chore/docs, 14 for fix, 30 for
+`priest-crusher-gc` reclaims — merged-and-clean always, 7 days for chore/docs, 14 for fix, 30 for
 feat. One run's branch ref is already gone. But the plugin already solved this for a
 different record: `hooks/record-outcome.sh` is a `Stop` hook writing a **clone-wide**
 append-only ledger resolved through `hooks/lib/clone-scope.sh` to the *main* working tree,
@@ -83,8 +83,8 @@ ledger is advisory by construction.
 
 | Path | Owner | Lifetime | In git |
 |---|---|---|---|
-| `<main-tree>/.priest/crusher/findings.jsonl` | **plugin** (proposed) | clone-lifetime; `gc` does not touch it | no |
-| `<main-tree>/.priest/crusher/outcomes.jsonl` | plugin (exists) | clone-lifetime | no |
+| `<main-tree>/.priest/priest-crusher/findings.jsonl` | **plugin** (proposed) | clone-lifetime; `gc` does not touch it | no |
+| `<main-tree>/.priest/priest-crusher/outcomes.jsonl` | plugin (exists) | clone-lifetime | no |
 | `~/.claude/priest/corpus/` | priest | permanent; the frozen backfill source | no |
 | `~/.claude/priest/ledger/entries.jsonl` | priest | derived, rebuildable | no |
 | `~/.claude/priest/ledger/raw.jsonl` | priest | derived, rebuildable | no |
@@ -102,7 +102,7 @@ truncate it on a rebuild.
 
 **And "rebuilt from their sources" is weaker than it sounds, which matters because the one
 thing this file calls irreplaceable is not the only thing a rebuild loses.** Live run state
-is not frozen: `crusher-gc` reclaims merged worktrees, so a run harvested today may be gone
+is not frozen: `priest-crusher-gc` reclaims merged worktrees, so a run harvested today may be gone
 tomorrow and its findings unrebuildable from anything. Distillation is also lost — `claim`
 and `kind` are a judgement, `distil_hops` is pinned at 1 so re-deriving is forbidden, and a
 rebuild drops them. So a rebuild recovers the rows it can still see, not the store.
@@ -286,7 +286,7 @@ other kind's, and a reader that looks for it in followups will find none and con
 ### 3.2 The routing table
 
 Committed as data (`lib/consume-at.json`), read by both the tagger and the
-server so they cannot drift — the lesson `plugins/crusher/hooks/lib/clone-scope.sh`
+server so they cannot drift — the lesson `plugins/priest-crusher/hooks/lib/clone-scope.sh`
 records. (Spelled in full, because there is no `lib/clone-scope.sh`; the two other
 references in this file, in §1 and §10, already give the path correctly.)
 
@@ -483,7 +483,7 @@ answerable — the audit trail every measurement in §6 rests on.
 **Precondition — `files[]` must be supplied; priest cannot derive it.**
 
 The blast-radius file list lives in **`PLAN.md`**, as prose ("Diff the remaining list
-against PLAN.md's Blast Radius file list", `crusher/SKILL.md:553`). It is **not** in
+against PLAN.md's Blast Radius file list", `priest-crusher/SKILL.md:553`). It is **not** in
 `STATE.json`: across all 60 frozen runs the only arrays present are `followups`,
 `history`, `checks`, `requirements`, `assumptions` and `human_choices` — there is no
 pre-work file list field at all.
@@ -816,7 +816,7 @@ owning both halves is exactly when that discipline stops being enforced by anyon
 > text is lost from `raw.jsonl` as well as from the entry. Test length explicitly.
 
 **Claim:** `outcomes.jsonl` records `"followups": 6` — how many findings a run parked — and
-discards which. `crusher-stats` can report a count it cannot explain.
+discards which. `priest-crusher-stats` can report a count it cannot explain.
 
 **Change surface** (as built):
 

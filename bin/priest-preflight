@@ -242,11 +242,11 @@ if [ "$RESOLVE" = "1" ]; then
   for k in lurker ripper gleaner; do
     if row_open "$k"; then ask+=("stages"); break; fi
   done
-  # The profile row needs lurker to be RUNNING and a choice to exist. One
+  # The profile row needs priest-lurker to be RUNNING and a choice to exist. One
   # profile is not a choice, and asking anyway is the vacuous question the
-  # ripper order gate is already bounded away from. An unreadable count opens
+  # priest-ripper order gate is already bounded away from. An unreadable count opens
   # the row for the same reason an unreadable key does.
-  # An unreadable lurker key or profile count leaves this row alone for the
+  # An unreadable priest-lurker key or profile count leaves this row alone for the
   # same reason: unreadable travels in its own clause, never as a question.
   case "$(res_of lurker)" in
     on|ask)

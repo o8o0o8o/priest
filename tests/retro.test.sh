@@ -528,7 +528,7 @@ norm_tally="$(PRIEST_FINAL_REVIEW_LOG="$T_NORM/fr.jsonl" "$REPO/bin/priest-final
 # mismatch into a factual claim about the run is worse than one that errors.
 #
 # THIS NEEDS A REAL RUN ON DISK, and the first version of this check did not have
-# one. It pointed priest-report at a branch with no `.priest/crusher/<b>/STATE.json`,
+# one. It pointed priest-report at a branch with no `.priest/priest-crusher/<b>/STATE.json`,
 # so the command died at "no run '<b>' in <repo>" long before the final-review
 # lookup — and the assertion, grepping for a string neither branch prints, passed
 # against the FIXED and the UNFIXED tree alike. Vacuous in both worlds, which is
@@ -539,8 +539,8 @@ norm_tally="$(PRIEST_FINAL_REVIEW_LOG="$T_NORM/fr.jsonl" "$REPO/bin/priest-final
 # NOT to stdout, so the grep has to read the artifact; and the discriminator is
 # the gap's ABSENCE once a row exists, so the fixture must record one.
 NORM_CLONE="$T_NORM/clone"
-mkdir -p "$NORM_CLONE/.priest/crusher/feat/probe"
-cat > "$NORM_CLONE/.priest/crusher/feat/probe/STATE.json" <<'JSON'
+mkdir -p "$NORM_CLONE/.priest/priest-crusher/feat/probe"
+cat > "$NORM_CLONE/.priest/priest-crusher/feat/probe/STATE.json" <<'JSON'
 {"branch":"feat/probe","phase":"done","approved":true,"effort":{"tier":"standard","risk":2},
  "gates":{"code_review":{"rounds":[]},"gate_b":{"passes":[]}},
  "followups":[],"requirements":[],"assumptions":[],"history":[]}

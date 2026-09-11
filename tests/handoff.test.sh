@@ -225,7 +225,7 @@ test_crusher_done_handoff() {
       stage_from: "crusher",
       stage_to: "done",
       artifact_type: "state",
-      artifact_ref: "/tmp/.priest/crusher/fix/auth-bug/STATE.json",
+      artifact_ref: "/tmp/.priest/priest-crusher/fix/auth-bug/STATE.json",
       readable: true,
       readability_note: null,
       cost_tokens: 15200,
@@ -262,7 +262,7 @@ test_readable_false_with_note() {
       artifact_type: "decomposition",
       artifact_ref: "/tmp/decomp-bad.json",
       readable: false,
-      readability_note: "Schema version 2 found; expected v1. Re-run ripper.",
+      readability_note: "Schema version 2 found; expected v1. Re-run priest-ripper.",
       cost_tokens: 8900,
       cost_wall_clock_seconds: 31,
       metadata: {}
@@ -350,7 +350,7 @@ test_invalid_stage_transition() {
       metadata: {}
     }')
 
-  # This should fail validation (lurker can only go to ripper)
+  # This should fail validation (priest-lurker can only go to priest-ripper)
   ! echo "$row" | validate_json /dev/stdin "$SCHEMA_FILE" 2>/dev/null
 }
 

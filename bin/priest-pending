@@ -8,9 +8,18 @@
 # dispatched run sat at a `user-approval` stop for sixteen hours while
 # `priest-analyze` rendered it as "not done — nothing outstanding".
 #
-# WHY THIS IS A COMMAND AND NOT A POLLER. priest ships no hook, no cron and no
-# launch agent, and that is not negotiable for a convenience (GOALS L8). So the
-# notification cannot come to you on its own.
+# WHY THIS IS A COMMAND, AND WHAT NOW CALLS IT FOR YOU. This used to read "priest
+# ships no hook, no cron and no launch agent, so the notification cannot come to
+# you on its own." The first half is no longer true and the second half is what
+# changed: `hooks/priest-notify.sh` is a SessionStart hook that runs this command
+# with --quiet, so a run blocked on you surfaces at your next session instead of
+# waiting until you think to ask.
+#
+# THIS COMMAND DID NOT CHANGE, AND THAT IS THE POINT. The hook is bounded to
+# NOTIFYING (RULES.md R70) precisely because what it runs is this — a reader that
+# writes nothing, not even the decision log. A trigger is only as safe as the
+# thing it triggers, so the bound and this command's read-only property are the
+# same guarantee stated from two ends.
 #
 # AND IT IS NO LONGER CARRIED BY /priest EITHER. This ran at Phase 0 of every
 # dispatch, so you found out the moment you next engaged. R66 dropped that call:
@@ -143,7 +152,7 @@ SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" '
   "\($n) run(s) blocked on you:",
   (.[] | "  \(.run)  [\(.surface)]  \(.repo // "?")",
          "    \(.reason)",
-         "    worktree: \(.state_path | sub("/\\.priest/crusher/.*$"; ""))",
+         "    worktree: \(.state_path | sub("/\\.priest/priest-crusher/.*$"; ""))",
          "    detail:   priest-analyze --repo \(.repo // "<clone>") --run \(.run)")')"
 
 printf '%s\n' "$SUMMARY"

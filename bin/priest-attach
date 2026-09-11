@@ -7,7 +7,7 @@
 # `priest-sustain`'s reading and the reason that command is a locator rather than
 # a driver. Priest does not control the run.
 #
-# WHY IT EXISTS. The protocol was resumable in one of its two halves. The crusher
+# WHY IT EXISTS. The protocol was resumable in one of its two halves. The priest-crusher
 # run can be resumed; priest's own position in Phase 0 -> 2i lived only in the
 # session driving it. A session lost at a gate left the next `/priest` able to see
 # that a run was blocked, told by SKILL.md not to start a second run on top of it,
@@ -147,8 +147,8 @@ read_one() {
   # --- the run's own state, through the POINTER the record holds --------------
   # Never a copy. A run's own state file belongs to the plugin and stays in the
   # worktree, at whatever path the plugin puts it — this command resolves it
-  # through `priest_state_path` and does not spell that path out. crusher ships
-  # inside priest, but a run invoked as plain /crusher has no `.priest/` store to
+  # through `priest_state_path` and does not spell that path out. priest-crusher ships
+  # inside priest, but a run invoked as plain /priest-crusher has no `.priest/` store to
   # look in, so a second copy of a run's state there would make the plugin depend
   # on being DISPATCHED, which the invariants name outright, wearing a cache's
   # clothes.
@@ -176,7 +176,7 @@ read_one() {
   # wrote. Without this the bare listing can only print `t1 -> t2 -> t4`, which
   # names the shape of the split and nothing about what it is FOR — the id is an
   # index into a document the reader does not have. Read-only, and absent for a
-  # dispatch whose ripper stage never ran, in which case the listing falls back
+  # dispatch whose priest-ripper stage never ran, in which case the listing falls back
   # to the ask itself.
   local titles
   titles='{}'
@@ -443,7 +443,7 @@ if [ -z "$ID" ]; then
     # is the first task in the human-chosen order with no child recorded yet,
     # named by its TITLE from the decomposition; if every task has a child it is
     # the first PAUSED one, because that is where the run actually stands. For a
-    # leaf, and for a split whose ripper stage never ran, it falls back to the ask
+    # leaf, and for a split whose priest-ripper stage never ran, it falls back to the ask
     # itself. Every branch names work; none of them prints a bare task id.
     def clip($n): if (. | length) > $n then (.[0:$n-1] + "\u2026") else . end;
     def oneline: (. // "") | gsub("\\s+"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "");

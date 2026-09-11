@@ -3,8 +3,8 @@
 #
 # WHAT THIS HOLDS. A dispatched transcript has two authors and, until this
 # existed, one marker: the `priest ·` prefix, which says priest wrote a line and
-# nothing about which component the line is about. So `summoning lurker`,
-# `summoning ripper` and a `handing over` to crusher all looked alike at a
+# nothing about which component the line is about. So `summoning priest-lurker`,
+# `summoning priest-ripper` and a `handing over` to priest-crusher all looked alike at a
 # glance. Four glyphs fix that — but a glyph that DISPLACED the prefix would
 # trade a machine-checkable boundary for a picture of one, because the prefix is
 # what the workflow rule points at and a glyph is decoration a font may fail to
@@ -57,7 +57,7 @@ check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got 
 # The four, and their codepoints, named here so a change to the set is a change
 # to this line rather than a silent drift in a regex.
 GLYPHS='◇ ○ △ ▶'
-COMPONENTS='priest lurker ripper crusher'
+COMPONENTS='priest priest-lurker priest-ripper priest-crusher'
 
 # --- 0. self-checks ----------------------------------------------------------
 # A sweep whose extraction has stopped matching compares empty against empty and
@@ -82,7 +82,7 @@ check "self-check: a blank line does not match the glyph anchor" "$probe_empty" 
 # transcript-contract section is counted by tests/transcript.test.sh against its
 # own event vocabulary, so declaring components in a table there read as five
 # extra events and broke a check that was right.
-DECL_ROWS="$(grep -cE '^- `[◇○△▶]` \*\*(priest|lurker|ripper|crusher)\*\*' "$SKILL")"
+DECL_ROWS="$(grep -cE '^- `[◇○△▶]` \*\*(priest|priest-lurker|priest-ripper|priest-crusher)\*\*' "$SKILL")"
 check "each of the four components has a declaration row" "$DECL_ROWS" "4"
 for c in $COMPONENTS; do
   n="$(grep -cE "^- \`[◇○△▶]\` \*\*$c\*\*" "$SKILL")"
@@ -93,22 +93,22 @@ done
 # THE COMPLEMENT, and it is the half the first version missed. Every check above
 # is anchored to the four literal component names, so all four can be present and
 # correct while a FIFTH line declares something else entirely — Gate B planted
-# `- `◆` **gleaner**` and the suite still reported 24/0, because `◆` is not in
-# $GLYPHS and `gleaner` is not in the name alternation, so nothing looked at it.
+# `- `◆` **priest-gleaner**` and the suite still reported 24/0, because `◆` is not in
+# $GLYPHS and `priest-gleaner` is not in the name alternation, so nothing looked at it.
 # The plan's own prose commits to the stronger reading ("four glyphs and they do
 # not grow"), so the test has to hold that rather than the weaker one. Counted on
 # the declaration SHAPE, name-agnostic and glyph-agnostic.
 DECL_ANY="$(grep -cE '^- `[^`]+` \*\*[A-Za-z][A-Za-z-]*\*\*' "$SKILL")"
 check "the declaration block declares FOUR components and no fifth" "$DECL_ANY" "4"
 
-UNIQ_GLYPHS="$(grep -oE '^- `[◇○△▶]` \*\*(priest|lurker|ripper|crusher)\*\*' "$SKILL" \
+UNIQ_GLYPHS="$(grep -oE '^- `[◇○△▶]` \*\*(priest|priest-lurker|priest-ripper|priest-crusher)\*\*' "$SKILL" \
   | grep -oE '[◇○△▶]' | sort -u | wc -l | tr -d ' ')"
 check "the four declaration lines use four DISTINCT glyphs" "$UNIQ_GLYPHS" "4"
 # AND the declaration must not be a table inside this section, because that is
 # what broke tests/transcript.test.sh's event count. Asserted, not remembered.
 check "the declaration adds no table row to the transcript contract" \
   "$(awk '/^## The transcript contract/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' "$SKILL" \
-     | grep -cE '^\| (priest|lurker|ripper|crusher) \|' || true)" "0"
+     | grep -cE '^\| (priest|priest-lurker|priest-ripper|priest-crusher) \|' || true)" "0"
 
 # --- 2. the characters -------------------------------------------------------
 # Geometric Shapes, single codepoint, no variation selector. Asserted on the

@@ -10,13 +10,13 @@
 # was out of scope — and **no run reads any of them**. Nothing in the plugin does and
 # nothing in priest does. The `cdc` chain is the same corpus seen from the quality
 # side: three runs reworked `cdc/consumer.ts` in seven days with each one's parked
-# notes sitting in `.priest/crusher/` while the next one planned.
+# notes sitting in `.priest/priest-crusher/` while the next one planned.
 #
 # WHERE THE OUTPUT MAY GO, AND WHERE IT MAY NOT (**R45**).
 #
 # This command produces **evidence**, not a hint that priest injects anywhere.
 #
-#   Route A — the plugin's own Phase 1 reads its own `.priest/crusher/` followups for the
+#   Route A — the plugin's own Phase 1 reads its own `.priest/priest-crusher/` followups for the
 #             blast radius it just computed. Rule 0 clean, no dependency on priest.
 #             What priest contributes is the evidence for that proposal, never code.
 #   Route B — a human reads this output and decides what to put in the next task.
@@ -89,7 +89,7 @@ REPO_DIR="$(cd "$REPO_DIR" && pwd)"
 # --- where the state files are ------------------------------------------------
 #
 # TWO SOURCES, unioned, and the second is not redundant: the plugin's enumerator
-# reaches worktree copies but **not** `.priest/crusher-archived/`. Measured on a clone
+# reaches worktree copies but **not** `.priest/priest-crusher-archived/`. Measured on a clone
 # holding one archived run: the enumerator returned 0 of it. A
 # reader that trusted the enumerator alone would silently lose every archived run's
 # parked notes, which is the population most likely to be old enough to matter.
@@ -99,7 +99,7 @@ REPO_DIR="$(cd "$REPO_DIR" && pwd)"
 state_files() {
   { priest_enumerate_runs "$REPO_DIR" 2>/dev/null | jq -r '.[]? | select(.parse_ok) | .state_path' 2>/dev/null || true
     find "$REPO_DIR" -maxdepth 8 \( -name .git -o -name node_modules \) -prune -o \
-         -name STATE.json -path '*crusher*' -print 2>/dev/null || true
+         -name STATE.json -path '*priest-crusher*' -print 2>/dev/null || true
   } | while read -r p; do [ -f "$p" ] && (cd "$(dirname "$p")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$p")"); done \
     | sort -u
 }

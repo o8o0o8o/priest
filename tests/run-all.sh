@@ -6,7 +6,7 @@
 # nobody is holding up any more.
 #
 # TWO suites run here, and the second one used not to. `tests/*.test.sh` is priest's
-# own; `plugins/crusher/tests/*.test.sh` is the plugin's, and for a long time nothing
+# own; `plugins/priest-crusher/tests/*.test.sh` is the plugin's, and for a long time nothing
 # ran it — 34 files written, maintained, and never executed by the thing that prints
 # `all suites passed`. That is a worse failure than a red suite, because it reads
 # exactly like a green one.
@@ -32,7 +32,7 @@ rc=0
 # disagree about what the suite covers — a list that is assembled separately from the
 # loops is a list that eventually describes a suite nobody runs.
 PRIEST_TESTS="$HERE"
-PLUGIN_TESTS="$HERE/../plugins/crusher/tests"
+PLUGIN_TESTS="$HERE/../plugins/priest-crusher/tests"
 
 suite_files() {
   local t
@@ -89,7 +89,7 @@ if command -v git >/dev/null 2>&1 && git -C "$HERE/.." rev-parse --git-dir >/dev
   while IFS= read -r tracked; do
     [ -n "$tracked" ] || continue
     [ -f "$HERE/../$tracked" ] || missing="$missing $(basename "$tracked")"
-  done < <(git -C "$HERE/.." ls-files 'tests/*.test.sh' 'plugins/crusher/tests/*.test.sh')
+  done < <(git -C "$HERE/.." ls-files 'tests/*.test.sh' 'plugins/priest-crusher/tests/*.test.sh')
   if [ -n "$missing" ]; then
     printf '\n!! CORPUS: these test files are tracked in git and absent from the tree:\n' >&2
     printf '   %s\n' $missing >&2
@@ -173,7 +173,7 @@ while IFS= read -r t; do
   if [ "$d" != "$prev_dir" ]; then
     case "$d" in
       "$HERE") printf '\n########## priest tests ##########\n' ;;
-      *)       printf '\n########## crusher plugin tests ##########\n' ;;
+      *)       printf '\n########## priest-crusher plugin tests ##########\n' ;;
     esac
     prev_dir="$d"
   fi
@@ -272,7 +272,7 @@ fi
 # The mode is reported rather than assumed, because "it passed" means two
 # different things here and the difference is invisible otherwise.
 loaded=""
-cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin/crusher"
+cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin/priest-crusher"
 if [ -n "${PRIEST_LOADED_PLUGIN:-}" ] && [ -d "${PRIEST_LOADED_PLUGIN}" ]; then
   loaded="$PRIEST_LOADED_PLUGIN"
 elif [ -d "$cache" ]; then
@@ -291,7 +291,7 @@ fi
 # to the vendored copy, so a `--loaded` root that is neither produces a check about
 # a different plugin than the mode line names. Mirrored here for those two cases
 # rather than assumed.
-checked="${PRIEST_PLUGIN_ROOT:-$(cd "$HERE/../plugins/crusher" 2>/dev/null && pwd)}"
+checked="${PRIEST_PLUGIN_ROOT:-$(cd "$HERE/../plugins/priest-crusher" 2>/dev/null && pwd)}"
 
 printf '\n=== contract drift ===\n'
 if [ -n "$loaded" ]; then

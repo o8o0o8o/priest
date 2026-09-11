@@ -69,11 +69,11 @@ newrepo() { # <name> [default-branch] -> path
 # A run is a STATE.json the plugin's enumerator can find, plus whatever git shape the
 # fixture builds. pr_url is what makes the squash path resolvable.
 state() { # <repo> <branch> [pr_url]
-  mkdir -p "$1/.priest/crusher/$2"
+  mkdir -p "$1/.priest/priest-crusher/$2"
   jq -cn --arg b "$2" --arg pr "${3:-}" \
     '{branch:$b, phase:"done", title:"t", effort:{tier:"standard"},
       estimate:{}, actuals:{}, assumptions:[], followups:[], requirements:[],
-      pr_url:(if $pr == "" then null else $pr end), gates:{}}' > "$1/.priest/crusher/$2/STATE.json"
+      pr_url:(if $pr == "" then null else $pr end), gates:{}}' > "$1/.priest/priest-crusher/$2/STATE.json"
 }
 
 # ==========================================================================
@@ -349,11 +349,11 @@ git -C "$P" commit -qm "fix: squashed (#77)"
 ( cd "$P" && printf 'Q1\nl2\nl3\nl4\nl5\nl6\n' > f.txt && git add -A && git commit -qm "later" )
 # Two state rows for ONE branch: an earlier attempt with no PR, and one with it.
 state "$P" fix/multi
-mkdir -p "$P/.priest/crusher/fix/multi/prev-run-2026-01-01"
+mkdir -p "$P/.priest/priest-crusher/fix/multi/prev-run-2026-01-01"
 jq -cn '{branch:"fix/multi", phase:"done", title:"t", effort:{tier:"standard"},
          estimate:{}, actuals:{}, assumptions:[], followups:[], requirements:[],
          pr_url:"https://github.com/org/repo/pull/77", gates:{}}' \
-  > "$P/.priest/crusher/fix/multi/prev-run-2026-01-01/STATE.json"
+  > "$P/.priest/priest-crusher/fix/multi/prev-run-2026-01-01/STATE.json"
 OUTP1="$("$REPO/bin/priest-rework" --repo "$P" 2>&1)"
 has "resolved by  : squash x1" "$OUTP1" "the row carrying a pr_url is preferred, so the run resolves"
 has "rework rate  : 1/1"       "$OUTP1" "and its rework is found"

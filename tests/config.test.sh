@@ -352,9 +352,9 @@ printf '{"plugin_root":"%s/nowhere"}\n' "$TMP" > "$PRIEST_CONFIG"
   && bad "a bad configured plugin_root fell through to a probe" \
   || ok "a configured plugin_root is a pin: wrong means fail, not fall through"
 
-printf '{"plugin_root":"%s/plugins/crusher"}\n' "$REPO" > "$PRIEST_CONFIG"
+printf '{"plugin_root":"%s/plugins/priest-crusher"}\n' "$REPO" > "$PRIEST_CONFIG"
 GOT="$( . "$REPO/lib/priest-lib.sh"; priest_plugin_root 2>/dev/null )"
-is "a good configured plugin_root resolves" "$REPO/plugins/crusher" "$GOT"
+is "a good configured plugin_root resolves" "$REPO/plugins/priest-crusher" "$GOT"
 
 printf '{}\n' > "$PRIEST_CONFIG"
 

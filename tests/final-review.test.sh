@@ -138,13 +138,13 @@ fi
 # the documented flags "MUST match those the enforce-gates.sh hook uses verbatim"
 # — so the hook is the authority and the docs are the copy.
 #
-# This assertion first looked only at `skills/crusher/SKILL.md` and went red at
+# This assertion first looked only at `skills/priest-crusher/SKILL.md` and went red at
 # plugin v0.30.1, when the formula RELOCATED into `references/phase-3-gates.md`
 # during the spine/references split. The flags had not moved at all. A drift check
 # keyed on which file the prose happens to live in measures the docs' filing
 # system; keyed on the hook it measures the thing that would actually make 2h
 # review different bytes than the gates covered.
-PLUGIN_HOOK="$REPO/../crusher-plugin/hooks/enforce-gates.sh"
+PLUGIN_HOOK="$REPO/../priest-crusher-plugin/hooks/enforce-gates.sh"
 if [ -f "$PLUGIN_HOOK" ]; then
   if grep -F -- "$FLAGS" "$PLUGIN_HOOK" >/dev/null 2>&1; then
     ok "drift: the plugin's hook still hashes reviewed_diff_sha with those same flags"
@@ -153,14 +153,14 @@ if [ -f "$PLUGIN_HOOK" ]; then
   fi
   # The documented copy must still agree with the hook somewhere in the spec, or
   # the plugin is telling its own runs to hash differently from what it enforces.
-  PLUGIN_SPEC="$REPO/../crusher-plugin/skills/crusher"
+  PLUGIN_SPEC="$REPO/../priest-crusher-plugin/skills/priest-crusher"
   if grep -rF -- "$FLAGS" "$PLUGIN_SPEC" >/dev/null 2>&1; then
     ok "drift: the plugin's spec documents the same flag set as its hook"
   else
     bad "drift: the plugin's spec no longer documents the hook's flag set"
   fi
 else
-  printf 'skip  drift: sibling crusher-plugin not present\n'
+  printf 'skip  drift: sibling priest-crusher-plugin not present\n'
 fi
 
 # ==========================================================================
@@ -178,7 +178,7 @@ FR="$REPO/bin/priest-final-review"
 # THE REPO KEY IS THE CLONE, NOT THE CHECKOUT THIS FILE LIVES IN.
 #
 # `--repo` is half of the run identity (repo, run), and the commands under test
-# deliberately resolve it to the clone via `--git-common-dir` — every crusher run
+# deliberately resolve it to the clone via `--git-common-dir` — every priest-crusher run
 # works in its own linked worktree, so resolving to the worktree would make one
 # clone look like a dozen repositories. `$REPO` above is the checkout this test
 # lives in, which IS the clone only when the suite runs from the main working
@@ -416,7 +416,7 @@ fi
 # `--repo` is half of the run identity, and the read paths resolve it to the clone
 # via --git-common-dir. The WRITE path used `cd && pwd`, which yields an absolute
 # PATH — the clone only when you are standing in the main working tree. Every
-# crusher run works in its own linked worktree, so a verdict recorded inside a run
+# priest-crusher run works in its own linked worktree, so a verdict recorded inside a run
 # was stored under the worktree key while --show and --tally looked under the
 # clone key. The row was there and the reader said "no verdict recorded", which is
 # indistinguishable from the review never having happened.

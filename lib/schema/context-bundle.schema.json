@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "lurker context bundle",
+  "title": "priest-lurker context bundle",
   "description": "Stage obligation 2. Read-only context gathered for one task, under one profile. IDENTIFIED DATA — see docs/PIPELINE.md, Sensitivity. Never committed, never sent.",
   "type": "object",
   "required": ["schema_version", "profile", "task", "gathered_at", "sensitivity", "sources", "findings", "gaps"],
@@ -51,7 +51,7 @@
           "source_id": { "type": "string", "minLength": 1 },
           "claim": { "type": "string", "minLength": 1 },
           "provenance": { "type": "string", "minLength": 1, "description": "Where exactly: a URL, a commit sha, a file:line, a message permalink. Not 'Slack'." },
-          "confidence": { "type": "string", "enum": ["quoted", "inferred"], "description": "'quoted' = the source says this. 'inferred' = lurker concluded it. Only 'quoted' may be handed on as fact." }
+          "confidence": { "type": "string", "enum": ["quoted", "inferred"], "description": "'quoted' = the source says this. 'inferred' = priest-lurker concluded it. Only 'quoted' may be handed on as fact." }
         }
       }
     },

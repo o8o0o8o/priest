@@ -34,7 +34,7 @@
 #   - decisions.jsonl (or --log)
 #   - snapshots/<state_sig>.<ext> inside the priest repo
 #
-# It never writes inside .priest/crusher/, never resumes a run, never invokes `claude`,
+# It never writes inside .priest/priest-crusher/, never resumes a run, never invokes `claude`,
 # and runs only when a human's /priest session calls it. It ships no hook and is
 # registered nowhere — tests/no-silent-invocation.test.sh is what holds that,
 # not this comment.
@@ -203,7 +203,16 @@ cls_surface="$(printf '%s' "$cls" | jq -r '.surface // ""')"
 # class is the right thing to do to the person waiting is DESIGN §169's question
 # and is not settled here — this guard is not the place that would enforce it, and
 # an existing test depends on the override being permitted.
-_decides() { case "$1" in answer|judge|policy) return 0 ;; *) return 1 ;; esac; }
+# `intervene` is DECIDING, and grouping it here is what makes the direction guard
+# cover it: an override that turned a classifier `escalate` into an `intervene`
+# would be loosening — recording priest as having acted where the classifier said
+# ask a human — and the guard refuses that already, with no new clause.
+#
+# It is never PRODUCED here. `bin/priest-intervene` writes intervention rows,
+# because an intervention happens where there is no stop for priest-decide to be
+# standing at. This group exists so the route cannot be smuggled in through an
+# --outcome override.
+_decides() { case "$1" in answer|judge|policy|intervene) return 0 ;; *) return 1 ;; esac; }
 _defers()  { case "$1" in escalate|park) return 0 ;; *) return 1 ;; esac; }
 # The test is `NOT _decides`, not `_defers`. Naming the deferring routes
 # positively left `none` in neither group and so outside the guard — and `none`
@@ -350,7 +359,7 @@ branch="$(jq -r '.branch // "unknown"' "$STATE" 2>/dev/null || printf 'unknown')
 title="$(jq -r '.title // ""' "$STATE" 2>/dev/null || printf '')"
 phase="$(jq -r '.phase // ""' "$STATE" 2>/dev/null || printf '')"
 # Run identity is (repo, branch), and `repo` means the CLONE — never the
-# worktree. Every crusher run lives in its own worktree, so --show-toplevel
+# worktree. Every priest-crusher run lives in its own worktree, so --show-toplevel
 # would make each run look like it came from a different repository and the
 # grouping in --stats and priest-send would silently fragment. --git-common-dir
 # resolves to the main clone's .git from inside any of its worktrees.

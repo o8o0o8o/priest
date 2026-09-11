@@ -10,7 +10,7 @@
 # returns something real. This module holds the names that scoping needs.
 #
 # WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every string below is
-# crusher-shaped: the hook's own filename, the directory it lives in, and the
+# priest-crusher-shaped: the hook's own filename, the directory it lives in, and the
 # field paths its JSON uses. `tests/plugin-knowledge.test.sh` (deleted) was a ratchet over
 # `bin/` and `lib/` that fails in BOTH directions, and the design rule it holds is
 # that plugin knowledge lives in `lib/*.jq` and nowhere else in those two trees.

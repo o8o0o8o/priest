@@ -2,19 +2,19 @@
 # run-root-fallback.test.sh — every CONSUMER of the run root honours the legacy
 # layout, not only the two resolvers that define it.
 #
-# `tests/run-root.test.sh` pins the resolvers: `crusher_run_root` and
-# `priest_run_root` both prefer `.priest/crusher/` and fall back to `.crusher/`.
+# `tests/run-root.test.sh` pins the resolvers: `priest_crusher_run_root` and
+# `priest_run_root` both prefer `.priest/priest-crusher/` and fall back to `.crusher/`.
 # That test passes whether or not anything CALLS them, which is the gap this file
 # closes. Three consumers spelled the new path as a literal instead:
 #
-#   * `enforce-gates.sh` built `$project_dir/.priest/crusher/$branch/STATE.json`
+#   * `enforce-gates.sh` built `$project_dir/.priest/priest-crusher/$branch/STATE.json`
 #     directly. On a legacy clone it found no state and took its `exit 0` — a
 #     SILENT FAIL-OPEN of every gate in the file, on precisely the clones the
 #     fallback exists for. Measured before the fix: exit 0 against a state with
 #     `gates.code_review.passed=false`, where the new layout exits 2.
 #   * `prevent-mid-protocol-stall.sh` did the same and emitted nothing, so the
 #     anti-stall guarantee was off for the whole run.
-#   * `bin/priest-report` split the clone root on the literal `/.priest/crusher/`,
+#   * `bin/priest-report` split the clone root on the literal `/.priest/priest-crusher/`,
 #     so a legacy path reported the run's own branch folder AS the clone — and a
 #     relative `--state` missed the split for a second reason (no leading `/`)
 #     and reported the same wrong thing.
@@ -34,7 +34,7 @@ set -uo pipefail
 : "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
-HOOKS="$REPO/plugins/crusher/hooks"
+HOOKS="$REPO/plugins/priest-crusher/hooks"
 
 pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
@@ -69,7 +69,7 @@ make_clone() {  # make_clone <dir> <layout>
 }
 
 echo "== enforce-gates.sh blocks a commit on either layout =="
-for layout in .priest/crusher .crusher; do
+for layout in .priest/priest-crusher .crusher; do
   d="$TMP/eg-$(name_for "$layout")"
   make_clone "$d" "$layout"
   CLAUDE_PROJECT_DIR="$d" bash "$HOOKS/enforce-gates.sh" \
@@ -77,7 +77,7 @@ for layout in .priest/crusher .crusher; do
     >/dev/null 2>"$TMP/eg.err"
   rc=$?
   check "layout $layout blocks" "$rc" "2"
-  if grep -q 'crusher run in progress' "$TMP/eg.err"; then
+  if grep -q 'priest-crusher run in progress' "$TMP/eg.err"; then
     ok "  and blocks for the gate, not for some unrelated reason"
   else
     bad "  blocked, but not on the gate: $(head -c 120 "$TMP/eg.err")"
@@ -85,7 +85,7 @@ for layout in .priest/crusher .crusher; do
 done
 
 echo "== prevent-mid-protocol-stall.sh engages on either layout =="
-for layout in .priest/crusher .crusher; do
+for layout in .priest/priest-crusher .crusher; do
   d="$TMP/ps-$(name_for "$layout")"
   make_clone "$d" "$layout"
   out="$(CLAUDE_PROJECT_DIR="$d" bash "$HOOKS/prevent-mid-protocol-stall.sh" \
@@ -119,7 +119,7 @@ norm() {
   # has no `\|`, and a pattern that silently matches nothing is how this check
   # went inert the first time.
   strip "$1" | sed -e 's#/eg-new#/<clone>#g' -e 's#/eg-old#/<clone>#g' \
-                   -e 's#\.priest/crusher#<root>#g' -e 's#\.crusher#<root>#g'
+                   -e 's#\.priest/priest-crusher#<root>#g' -e 's#\.crusher#<root>#g'
 }
 # Guard the normalisation itself. If `norm` ever stops finding a root name to
 # fold, this check silently weakens into "the two messages match", which the
@@ -150,7 +150,7 @@ else
 fi
 
 echo "== the merge gate survives a missing lib/run-root.sh =="
-# The gate hook reaches `crusher_run_root` only through lib/resolve-run-state.sh,
+# The gate hook reaches `priest_crusher_run_root` only through lib/resolve-run-state.sh,
 # which sources run-root.sh permissively. Called by NAME, an absent function makes
 # the substitution empty, the sibling scan finds nothing, and the one mandatory
 # human gate in the pipeline fails OPEN — the exact shape of the bug this file
@@ -165,9 +165,9 @@ if [ -n "$(find "$HCOPY" -type l)" ]; then
 else
   rm -f "$HCOPY/lib/run-root.sh"
   d="$TMP/mg"
-  make_clone "$d" ".priest/crusher"
+  make_clone "$d" ".priest/priest-crusher"
   printf '%s\n' '{"approved":true,"phase":"handover","base":"HEAD","gates":{"merge":{"required":true,"acked":false}},"iteration":{"fix":0,"review":0}}' \
-    > "$d/.priest/crusher/fix/demo/STATE.json"
+    > "$d/.priest/priest-crusher/fix/demo/STATE.json"
   # The checkout must be on ANOTHER branch, which is what routes the decision
   # through the sibling scan — the only site that named the bare function. On
   # fix/demo itself the current-branch state answers first and the scan is never
@@ -190,7 +190,7 @@ else
 
   # The commit gate, same degraded install, on a LEGACY clone — the case a
   # fallback that merely guesses the new layout gets wrong. The guess is right on
-  # a `.priest/crusher` clone, so a fixture using that layout cannot see this:
+  # a `.priest/priest-crusher` clone, so a fixture using that layout cannot see this:
   # the hook finds no state under the guessed root and allows the commit with no
   # message at all, which is the fail-open this whole file exists to close.
   d="$TMP/mg-legacy"
@@ -214,7 +214,7 @@ fi
 echo "== bin/priest-report derives the clone root, not the branch folder =="
 # The identity field every store here is keyed on. Getting it wrong is silent:
 # the record is written, just filed under a repo that does not exist.
-for layout in .priest/crusher .crusher; do
+for layout in .priest/priest-crusher .crusher; do
   d="$TMP/rep-$(name_for "$layout")"
   make_clone "$d" "$layout"
   got="$(cd "$REPO" && bash bin/priest-report --state "$d/$layout/fix/demo/STATE.json" --json 2>/dev/null \
@@ -225,7 +225,7 @@ done
 # A relative --state matched no segment at all before the fix, for a reason of its
 # own: the split looks for a LEADING slash the relative form does not carry.
 d="$TMP/rep-new"
-got="$(cd "$d" && bash "$REPO/bin/priest-report" --state ".priest/crusher/fix/demo/STATE.json" --json 2>/dev/null \
+got="$(cd "$d" && bash "$REPO/bin/priest-report" --state ".priest/priest-crusher/fix/demo/STATE.json" --json 2>/dev/null \
        | jq -r '.repo // .[0].repo // ""' 2>/dev/null)"
 check "a relative --state" "$got" "$d"
 

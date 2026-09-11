@@ -146,7 +146,7 @@ STATES="$(mktemp)"; trap 'rm -f "$STATES"' EXIT
 # fewer than the population observed.
 if [ -n "$CORPUS" ]; then
   # A frozen snapshot is a flat directory of state files with no clone around
-  # them, which is the only way to read a run whose worktree crusher-gc has
+  # them, which is the only way to read a run whose worktree priest-crusher-gc has
   # already reclaimed. The snapshot has LOST the clone each file came from, so
   # every file in it shares one label — see the NOT CHECKED note on what that
   # cannot separate.
@@ -157,11 +157,11 @@ fi
 
 for repo in ${REPOS[@]+"${REPOS[@]}"}; do
   runs="$(priest_enumerate_runs "$repo")" || priest_die \
-    "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+    "cannot enumerate runs in $repo — the priest-crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
   # NO `select(.parse_ok)` HERE, and that omission is the fix rather than an
   # oversight. The enumerator emits a degraded row for an unparseable or truncated
   # STATE.json — `parse_ok: false` with a real `state_path`
-  # (`crusher-resume-list.sh`: "degraded: unparseable/truncated STATE.json — full
+  # (`priest-crusher-resume-list.sh`: "degraded: unparseable/truncated STATE.json — full
   # key set, explicit nulls"). Filtering on that flag dropped the file before it
   # reached this command's own population count, so it was never counted as
   # `unparseable` and never appeared anywhere — the exact vanishing this reading was
@@ -174,7 +174,7 @@ done
 
 FILES_SEEN="$(awk 'END{print NR}' "$STATES" 2>/dev/null)"; FILES_SEEN="${FILES_SEEN:-0}"
 
-# One run can legitimately own several state files — crusher keeps earlier
+# One run can legitimately own several state files — priest-crusher keeps earlier
 # attempts as prev-run-*. Q4 is a property of the RUN, so dedupe on (repo, branch)
 # and let the strongest reading win, the same way the adapter resolves several
 # disclaimer entries within one run.
@@ -220,7 +220,7 @@ SUMMARY="$(jq -s -c --argjson min "$MIN_N" --argjson files "$FILES_SEEN" '
   | ( $named | group_by([.repo, .run]) | map(max_by(rank)) ) as $runs
   # A parsed file naming no branch cannot be keyed to a run; counted, not dropped.
   | ( [ $parsed[] | select(.run == "") ] | length ) as $unkeyed
-  # Several state files for one run — crusher keeps prev-run-* attempts. Counted
+  # Several state files for one run — priest-crusher keeps prev-run-* attempts. Counted
   # so the file-level accounting closes without pretending they were separate runs.
   | ( ($named | length) - ($runs | length) ) as $collapsed
   | ( $runs | map(select(.outcome == "decomposable"))   | length ) as $dec

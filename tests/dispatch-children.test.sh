@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # dispatch-children.test.sh — a split has N children, and the record must hold all of them.
 #
-# The dispatch record used to carry ONE `run` and ONE `worktree`. A ripper split
+# The dispatch record used to carry ONE `run` and ONE `worktree`. A priest-ripper split
 # records a run per child, so child 2 overwrote child 1 and the first was gone —
 # unrecoverable, silently, at exit 0. `priest-attach` then derived resumability
 # from that single run, and once a child finished its `expected_next_action` was
@@ -52,11 +52,11 @@ rec_of()   { printf '%s/.priest/dispatch/%s/dispatch.json' "$CLONE" "$1"; }
 # is how a FINISHED child reads; a non-null value is a paused one.
 make_child() {  # make_child <name> <branch> <ena-or-null>
   local d="$TMP/$1" b="$2" ena="$3"
-  mkdir -p "$d/.priest/crusher/$b"
+  mkdir -p "$d/.priest/priest-crusher/$b"
   if [ "$ena" = "null" ]; then
-    printf '{"phase":"done","expected_next_action":null,"title":"%s"}\n' "$1" > "$d/.priest/crusher/$b/STATE.json"
+    printf '{"phase":"done","expected_next_action":null,"title":"%s"}\n' "$1" > "$d/.priest/priest-crusher/$b/STATE.json"
   else
-    printf '{"phase":"review","expected_next_action":"%s","title":"%s"}\n' "$ena" "$1" > "$d/.priest/crusher/$b/STATE.json"
+    printf '{"phase":"review","expected_next_action":"%s","title":"%s"}\n' "$ena" "$1" > "$d/.priest/priest-crusher/$b/STATE.json"
   fi
   printf '%s' "$d"
 }
@@ -237,8 +237,8 @@ JSON
 UNV="$(open_one "an unreadable child among finished ones")"
 "$DISPATCH" --record "$UNV" --repo "$CLONE" --stage "ripper=ok:$DEC3" --order t1,t2,t3 >/dev/null 2>&1
 WD="$(make_child unv_done branchT null)"
-WT="$TMP/unv_trunc"; mkdir -p "$WT/.priest/crusher/branchR"
-printf '{"phase":"rev' > "$WT/.priest/crusher/branchR/STATE.json"   # truncated mid-write
+WT="$TMP/unv_trunc"; mkdir -p "$WT/.priest/priest-crusher/branchR"
+printf '{"phase":"rev' > "$WT/.priest/priest-crusher/branchR/STATE.json"   # truncated mid-write
 "$DISPATCH" --record "$UNV" --repo "$CLONE" --child t3 --run branchT --worktree "$WD" >/dev/null 2>&1
 "$DISPATCH" --record "$UNV" --repo "$CLONE" --child t1 --run branchR --worktree "$WT" >/dev/null 2>&1
 outU="$("$ATTACH" --repo "$CLONE" --json 2>/dev/null | jq -r --arg id "$UNV" '.dispatches[] | select(.id==$id) | .reason')"

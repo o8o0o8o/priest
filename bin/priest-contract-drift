@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # priest-contract-drift — is docs/CONTRACT.md still describing the installed plugin?
 #
-# CLAUDE.md's rule is that when priest and crusher-plugin disagree, the plugin
+# CLAUDE.md's rule is that when priest and priest-crusher-plugin disagree, the plugin
 # wins and CONTRACT.md is stale. That rule is only actionable if staleness is
 # detectable, and a version number alone does not detect it — the plugin's main
 # moved two commits past the v0.29.0 tag before CONTRACT.md was first written.
@@ -23,7 +23,7 @@
 # loaded into the session. Both can be installed at once, and the cache keeps
 # every version it has ever fetched. Observed 2026-08-06: this script reported
 # "version 0.30.1 matches the pin" while the session was running 0.29.0 out of
-#   ~/.claude/plugins/cache/crusher-plugin/crusher/0.29.0/skills/crusher
+#   ~/.claude/plugins/cache/priest-crusher-plugin/priest-crusher/0.29.0/skills/priest-crusher
 # so a genuinely drifted contract would have passed silently. A confidently-wrong
 # classification is worse than none, so an unverified loaded version now downgrades
 # the verdict instead of being ignored.
@@ -93,7 +93,7 @@ priest_trap_errors "$@"
 # priest invented it, and nothing compared the invention to a real row.
 
 priest_require jq
-PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate crusher-plugin (set PRIEST_PLUGIN_ROOT)"
+PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate priest-crusher-plugin (set PRIEST_PLUGIN_ROOT)"
 
 # ONE counter, and it counts rather than flags. There is no pin any more — the
 # plugin ships with priest, so there is no separate version or revision to be
@@ -131,7 +131,7 @@ if [ -n "$LOADED_ROOT" ]; then
   # base dir), so a caller can pass what it already has without massaging it.
   probe="$LOADED_ROOT"
   while [ -n "$probe" ] && [ "$probe" != "/" ]; do
-    if [ -f "$probe/.claude-plugin/plugin.json" ] || [ -f "$probe/hooks/crusher-resume-list.sh" ]; then
+    if [ -f "$probe/.claude-plugin/plugin.json" ] || [ -f "$probe/hooks/priest-crusher-resume-list.sh" ]; then
       break
     fi
     probe="$(dirname "$probe")"
@@ -146,7 +146,7 @@ if [ -n "$LOADED_ROOT" ]; then
   if [ -n "$probe" ] && [ "$probe" != "/" ] && [ -d "$probe" ]; then
     loaded_root_resolved="$(cd -P "$probe" && pwd)"
   fi
-  # The cache lays versions out as .../crusher/<version>/ — fall back to that
+  # The cache lays versions out as .../priest-crusher/<version>/ — fall back to that
   # when the manifest is absent, since it is the authoritative path segment.
   if [ -z "$loaded_version" ]; then
     loaded_version="$(printf '%s' "$LOADED_ROOT" \
@@ -158,7 +158,7 @@ if [ -z "$LOADED_ROOT" ]; then
   warn "loaded plugin version NOT verified — pass --loaded <path> (or set"
   warn "      \$PRIEST_LOADED_PLUGIN_ROOT) so this can be checked. Checks 1-2 above"
   warn "      describe $PLUGIN, which is not necessarily what this session is running."
-  cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin/crusher" \
+  cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin/priest-crusher" \
              -maxdepth 1 -mindepth 1 -type d -exec basename {} \; 2>/dev/null | sort -V | tr '\n' ' ')"
   [ -n "$cached" ] && warn "      versions present in the cache: $cached"
 else
@@ -206,7 +206,7 @@ if [ -n "$LOADED_ROOT" ]; then
 fi
 
 # 3 — the enumerator's contract
-RL="$PLUGIN/hooks/crusher-resume-list.sh"
+RL="$PLUGIN/hooks/priest-crusher-resume-list.sh"
 if [ -f "$RL" ]; then
   if bash "$RL" --json >/dev/null 2>&1; then
     missing=""
@@ -220,7 +220,7 @@ if [ -f "$RL" ]; then
     bad "enumerator --json failed"
   fi
 else
-  bad "enumerator not found at hooks/crusher-resume-list.sh"
+  bad "enumerator not found at hooks/priest-crusher-resume-list.sh"
 fi
 
 # 4 — tier caps (the fallback table in priest-lib.sh must match the authority)
@@ -237,9 +237,9 @@ else
 fi
 
 # 5 — the fields classify.jq routes on
-SCHEMA="$PLUGIN/skills/crusher/references/state-schema.md"
-SKILL="$PLUGIN/skills/crusher/SKILL.md"
-PREAMBLE="$PLUGIN/skills/crusher/references/phase-1-preamble.md"
+SCHEMA="$PLUGIN/skills/priest-crusher/references/state-schema.md"
+SKILL="$PLUGIN/skills/priest-crusher/SKILL.md"
+PREAMBLE="$PLUGIN/skills/priest-crusher/references/phase-1-preamble.md"
 
 check_doc() { # <needle> <file> <label>
   if [ -f "$2" ] && grep -qF -- "$1" "$2"; then ok "$3"
@@ -257,7 +257,7 @@ check_doc 'define-disclaimer' "$PREAMBLE" "define-disclaimer history marker (CON
 # pinning only it would have gone on passing while the authority moved, which is the
 # exact rot this command exists to catch.
 check_doc 'lb_cap_for_effort' "$LB" "lb_cap_for_effort is the cap authority"
-check_doc 'lb_cap_for_tier' "$LB" "lb_cap_for_tier survives as its fallback (legacy runs, direct /crusher)"
+check_doc 'lb_cap_for_tier' "$LB" "lb_cap_for_tier survives as its fallback (legacy runs, direct /priest-crusher)"
 check_doc 'lb_gate_b_cap' "$LB" "lb_gate_b_cap still separate (tier-stepped, NOT interpolated)"
 
 # The INCONCLUSIVE hard stop. These two assertions exist because their absence
@@ -266,7 +266,7 @@ check_doc 'lb_gate_b_cap' "$LB" "lb_gate_b_cap still separate (tier-stepped, NOT
 check_doc 'self-verify-ac' "$SKILL" "AC verdicts still logged to history as *-ac entries"
 check_doc 'result: "info"' "$SKILL" "INCONCLUSIVE still records info in checks[] (so checks[] stays unusable as the signal)"
 check_doc 'covered_by_acs' "$SKILL" "requirements[].covered_by_acs — the descope-resolution path"
-HANDOVER="$PLUGIN/skills/crusher/references/phase-5-handover.md"
+HANDOVER="$PLUGIN/skills/priest-crusher/references/phase-5-handover.md"
 check_doc '"flaky": false' "$SKILL" "quality.flaky present in the state skeleton"
 # The TIMING is the load-bearing part, not the field's existence: quality is
 # assembled at Phase 5, so the field is unset while a mid-loop clause-4 surface is

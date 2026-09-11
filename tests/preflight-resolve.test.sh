@@ -204,17 +204,17 @@ check_row "send=ask, endpoint set"   '{"send":"ask","telemetry_endpoint":"https:
 check_row "send=ask, NO endpoint"    '{"send":"ask"}'                                                "send" absent
 
 # The profile row needs a CHOICE to exist. Zero profiles cannot be chosen
-# between and neither can one — the same vacuous-question defect the ripper
+# between and neither can one — the same vacuous-question defect the priest-ripper
 # order gate is bounded away from.
 mkdir -p "$PROFILES"
-check_row "lurker on, 0 profiles"    '{"lurker":"on"}' "profile" absent
+check_row "priest-lurker on, 0 profiles"    '{"lurker":"on"}' "profile" absent
 printf '{}\n' > "$PROFILES/one.json"
-check_row "lurker on, 1 profile"     '{"lurker":"on"}' "profile" absent
+check_row "priest-lurker on, 1 profile"     '{"lurker":"on"}' "profile" absent
 printf '{}\n' > "$PROFILES/two.json"
-check_row "lurker on, 2 profiles"    '{"lurker":"on"}' "profile" present
-# And lurker being off removes the question entirely: there is nothing to pick a
+check_row "priest-lurker on, 2 profiles"    '{"lurker":"on"}' "profile" present
+# And priest-lurker being off removes the question entirely: there is nothing to pick a
 # profile FOR.
-check_row "lurker off, 2 profiles"   '{"lurker":"off"}' "profile" absent
+check_row "priest-lurker off, 2 profiles"   '{"lurker":"off"}' "profile" absent
 
 # THE COUNT IS READ, NOT COUNTED, and this is the assertion that caught it.
 # `priest-context --profiles --quiet` prints ONE summary line — `2 profile(s):

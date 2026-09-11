@@ -1,0 +1,25 @@
+{
+  "name": "priest-crusher-plugin",
+  "description": "Marketplace for the priest-crusher plugin: end-to-end autonomous task workflow for Claude Code.",
+  "owner": {
+    "name": "Sergey Labut"
+  },
+  "plugins": [
+    {
+      "name": "priest-crusher",
+      "source": "./",
+      "description": "End-to-end autonomous task workflow: define -> execute -> verify -> review -> handover, with one human gate at plan approval.",
+      "author": {
+        "name": "Sergey Labut"
+      },
+      "license": "MIT",
+      "keywords": [
+        "workflow",
+        "automation",
+        "autonomous",
+        "code-review",
+        "pull-request"
+      ]
+    }
+  ]
+}

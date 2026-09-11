@@ -16,7 +16,7 @@ versioned and reviewable in the repo rather than in a personal config file.
 
 ## How this file earns its place
 
-Harvested from **61 crusher runs across 11 clones** (largest four: 17, 9, 8 and
+Harvested from **61 priest-crusher runs across 11 clones** (largest four: 17, 9, 8 and
 7 runs; the rest 5 or fewer). Of 70 unique `history[]` entries with `result` ∈ fail/drift/reopened,
 plus 16 `gates.code_review.deferred[]`:
 
@@ -51,22 +51,22 @@ produced it. **No evidence, no entry** — same discipline as R25.
 
 ---
 
-## crusher-plugin
+## priest-crusher-plugin
 
-**Every path in this section is relative to `plugins/crusher/`**, the vendored
+**Every path in this section is relative to `plugins/priest-crusher/`**, the vendored
 plugin — not to this repo's root. The two tests named below are
-`plugins/crusher/tests/spec-inventory.sh` and
-`plugins/crusher/tests/enforcement-spine.test.sh`. **`enforcement-spine.test.sh`
+`plugins/priest-crusher/tests/spec-inventory.sh` and
+`plugins/priest-crusher/tests/enforcement-spine.test.sh`. **`enforcement-spine.test.sh`
 is now run by `tests/run-all.sh`** — the runner gained a second loop over
-`plugins/crusher/tests/*.test.sh`, so the plugin's suite is no longer written and
+`plugins/priest-crusher/tests/*.test.sh`, so the plugin's suite is no longer written and
 never executed. **`spec-inventory.sh` still is not**, and the reason is the glob
 rather than a decision: it is not a `*.test.sh` file, so nothing picks it up.
 Written out because the bare `tests/…` form read as priest's own directory,
 where no file of either name exists — so both triggers named an enforcer a reader
 could not find, in the file whose whole discipline is "no evidence, no entry".
 
-**TRIGGER — editing `plugins/crusher/skills/crusher/**/*.md`**
-`plugins/crusher/tests/spec-inventory.sh` is a **line-level conservation guard**: every non-blank
+**TRIGGER — editing `plugins/priest-crusher/skills/priest-crusher/**/*.md`**
+`plugins/priest-crusher/tests/spec-inventory.sh` is a **line-level conservation guard**: every non-blank
 line of the pre-split spec must still exist somewhere, so the first legitimate
 deletion or reword reports `MISSING` and reddens the suite. Fix it by adding the
 line to `RETIRED_PREFIXES` with a per-line count — **not** by moving
@@ -75,14 +75,14 @@ included. Counts matter: a heading that exists in both the CONTEXT.md and PR
 templates is retired at 1 so the surviving copy stays under guard.
 *Evidence: `execute-checkpoint` drift, "a FIFTH coupling surfaced only after the spec edits landed"; and `f3d74ad`, retired 83 → 90.*
 
-**TRIGGER — editing `plugins/crusher/CHANGELOG.md`, or anything that changes spine byte size**
-`plugins/crusher/tests/enforcement-spine.test.sh` pins three CHANGELOG figures against HEAD (the
+**TRIGGER — editing `plugins/priest-crusher/CHANGELOG.md`, or anything that changes spine byte size**
+`plugins/priest-crusher/tests/enforcement-spine.test.sh` pins three CHANGELOG figures against HEAD (the
 spine byte size, the spine-guard assertion count, and the retired count). A
 CHANGELOG edit is therefore never "docs-only", and a spec edit that moves the
 spine forces a CHANGELOG edit that was not in the blast radius.
 *Evidence: `execute-checkpoint` drift, "CHANGELOG.md was not in the plan's blast radius but had to change".*
 
-**TRIGGER — editing `plugins/crusher/skills/crusher/SKILL.md`**
+**TRIGGER — editing `plugins/priest-crusher/skills/priest-crusher/SKILL.md`**
 The spine has a hard byte ceiling (122,880 B; currently 122,499 with 381 B of
 headroom). A section with no slack forces edits into lines the plan explicitly
 said not to touch. Check `wc -c` before planning where the text goes.
@@ -90,7 +90,7 @@ Nothing holds the figure on the line above: `tests/spine-size-claims.test.sh`
 read it out of this file and compared it to the live `wc -c`, and it was deleted.
 The figure had rotted to 122,842 while the file was 125,346 once already, so treat
 it as stale until re-measured. The **cap itself** is still asserted, by
-`plugins/crusher/tests/enforcement-spine.test.sh`, which `tests/run-all.sh` now
+`plugins/priest-crusher/tests/enforcement-spine.test.sh`, which `tests/run-all.sh` now
 runs — it is only the number quoted here that has no reader.
 *Evidence: `execute-checkpoint` drift, "Plan task T2 said not to touch SKILL.md lines 604/608. Both were edited, for the byte ceiling".*
 
@@ -133,7 +133,7 @@ wrong mechanism. The discipline that catches this is the one
 the claim, and if it does not reproduce, the claim does not ship.
 *Evidence: `tests/void-floor.test.sh`'s drift block shipped `LC_ALL=C` on `comm` with the comment "Measured: mutating one alias produced exactly that empty diagnostic". Both halves were false. The empty output came from the inspection command — the suite was piped through `grep -E 'FAIL drift|only in'`, which matches the two header lines and not the indented table rows under them. Re-running the mutation with and without `LC_ALL=C` gives identical, correct output. The flag was kept as collation hygiene and the comment rewritten to say so; the general trap is now a `PITFALLS.md` entry.*
 
-**TRIGGER — writing an `at` timestamp into `.priest/crusher/<branch>/STATE.json` by hand**
+**TRIGGER — writing an `at` timestamp into `.priest/priest-crusher/<branch>/STATE.json` by hand**
 Read it from `date -u` per write, or leave the field to the hook-stamped clock.
 Hand-written ISO strings drift, and they drift *forward* — a plausible-looking
 value that no longer measures anything. `lib/priest-lib.sh` already states the
@@ -211,8 +211,8 @@ feature depends on.
 - **A trigger that fires on everything is not a rule.** If you find yourself
   reading an entry on runs it does not apply to, narrow the trigger or drop it.
 - Re-run the harvest before adding by hand — the same scan that produced this
-  file is a `jq` pass over `.priest/crusher/*/STATE.json` across clones, filtering
+  file is a `jq` pass over `.priest/priest-crusher/*/STATE.json` across clones, filtering
   `history[]` on `result` ∈ fail/drift/reopened.
 - **Not every rule comes from a run.** Three of the sharpest entries here came
   from an ordinary session with no `STATE.json` at all, so a capture path wired
-  only into crusher's phases would have missed them.
+  only into priest-crusher's phases would have missed them.

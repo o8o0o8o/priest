@@ -9,7 +9,7 @@
 #   0: syntax error in expression (error token is "0")
 #
 # The command is called at the plan-approval gate by the vendored fork's
-# skills/crusher/SKILL.md, so it fails exactly where a plan is being judged. It
+# skills/priest-crusher/SKILL.md, so it fails exactly where a plan is being judged. It
 # had no test at all, which is plausibly why nothing caught it.
 #
 # Usage: bash tests/plan-summary.test.sh

@@ -33,13 +33,13 @@ PASS=0 FAIL=0
 
 echo "=== Testing priest-route-sources ==="
 
-# Test 1: Route a task about crusher to crusher-plugin source
-result=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "Fix crusher workflow" --json)
+# Test 1: Route a task about priest-crusher to priest-crusher-plugin source
+result=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "Fix priest-crusher workflow" --json)
 sources=$(echo "$result" | jq -r '.sources | join(",")')
-if [[ "$sources" == "main-repo,crusher-plugin" ]]; then
-  pass "crusher task routes to crusher-plugin"
+if [[ "$sources" == "main-repo,priest-crusher-plugin" ]]; then
+  pass "priest-crusher task routes to priest-crusher-plugin"
 else
-  fail "crusher task should route to crusher-plugin, got: $sources"
+  fail "priest-crusher task should route to priest-crusher-plugin, got: $sources"
 fi
 
 # Test 2: Route a task about bugs to issues source
@@ -81,7 +81,7 @@ fi
 
 # Test 6: Case insensitivity
 result_upper=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "CRUSHER WORKFLOW" --json)
-result_lower=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "crusher workflow" --json)
+result_lower=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "priest-crusher workflow" --json)
 if [[ "$(echo "$result_upper" | jq .sources)" == "$(echo "$result_lower" | jq .sources)" ]]; then
   pass "routing is case-insensitive"
 else
@@ -89,7 +89,7 @@ else
 fi
 
 # Test 7: Reason field is populated
-result=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "Fix crusher bug" --json)
+result=$("$BIN/priest-route-sources" --manifest "$MANIFEST" "Fix priest-crusher bug" --json)
 reason=$(echo "$result" | jq -r '.reason')
 if [[ -n "$reason" && "$reason" != "null" ]]; then
   pass "reason field is populated"
@@ -193,7 +193,7 @@ rm -f "$NOPROF" "$BUNDLE"
 #
 # The default was `$HERE/../.claude/sources-manifest.json` — the manifest priest
 # ships — so routing a clone with none of its own answered with PRIEST's sources:
-# `main-repo`, `crusher-plugin`, priest's own team channels. lurker would then go
+# `main-repo`, `priest-crusher-plugin`, priest's own team channels. priest-lurker would then go
 # and read them. A routing answer naming sources the caller does not have is not
 # a fallback; it is a wrong answer wearing priest's identity.
 OTHER="$(mktemp -d)"
@@ -205,7 +205,7 @@ else
   fail "a clone with no manifest was routed anyway: $out"
 fi
 case "$out" in
-  *main-repo*|*crusher-plugin*)
+  *main-repo*|*priest-crusher-plugin*)
     fail "the refusal leaked priest's own source vocabulary: $out" ;;
   *"$OTHER"*)
     pass "…and the message names the manifest it looked for, in the caller's clone" ;;

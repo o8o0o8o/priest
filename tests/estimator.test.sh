@@ -72,8 +72,8 @@ run() {
   [ "$a"  = "-" ] && aj=null  || aj="$a"
   [ "$em" = "-" ] && emj=null || emj="$em"
   [ "$am" = "-" ] && amj=null || amj="$am"
-  mkdir -p "$c/.priest/crusher/$br"
-  cat > "$c/.priest/crusher/$br/STATE.json" <<EOF
+  mkdir -p "$c/.priest/priest-crusher/$br"
+  cat > "$c/.priest/priest-crusher/$br/STATE.json" <<EOF
 {"branch":"$br","phase":"done","title":"t","effort":{"tier":"$tier"},
  "estimate":{"tokens_output":$ej,"duration_min":$emj},
  "actuals":{"tokens_output":null,"tokens_breakdown":{"output":$aj},"duration_min":$amj},
@@ -203,7 +203,7 @@ hasnt "Infinity" "$OUTC" "and not spelled out either"
 # =========================================================================
 # D — one run seen twice is collapsed; one branch's several attempts are not
 #
-# crusher keeps earlier attempts as prev-run-<date>/STATE.json, and each carried
+# priest-crusher keeps earlier attempts as prev-run-<date>/STATE.json, and each carried
 # its own estimate — so (repo, branch) is the WRONG dedupe key: it would throw four
 # of the five live `cdc-per-channel-resubscribe-liveness` attempts away. What must
 # not double-count is one run whose state file exists in two places (the main clone
@@ -211,9 +211,9 @@ hasnt "Infinity" "$OUTC" "and not spelled out either"
 # =========================================================================
 D="$(newclone D)"
 run "$D" fix/e1 standard 100000 200000
-mkdir -p "$D/.priest/crusher/fix/e1/prev-run-2026-01-01"
+mkdir -p "$D/.priest/priest-crusher/fix/e1/prev-run-2026-01-01"
 # IDENTICAL figures — the same run seen twice. Must collapse.
-cp "$D/.priest/crusher/fix/e1/STATE.json" "$D/.priest/crusher/fix/e1/prev-run-2026-01-01/STATE.json"
+cp "$D/.priest/priest-crusher/fix/e1/STATE.json" "$D/.priest/priest-crusher/fix/e1/prev-run-2026-01-01/STATE.json"
 OUTD="$("$REPO/bin/priest-estimator" --repo "$D" 2>&1)"
 JD="$("$REPO/bin/priest-estimator" --repo "$D" --json 2>&1)"
 has "1 duplicate state-file copy of one run collapsed" "$OUTD" "two copies of one run collapse to one, and the collapse is reported"
@@ -227,8 +227,8 @@ fi
 # with DIFFERENT figures are two predictions and must both count.
 E="$(newclone E)"
 run "$E" fix/f1 standard 100000 200000
-mkdir -p "$E/.priest/crusher/fix/f1/prev-run-2026-01-01"
-cat > "$E/.priest/crusher/fix/f1/prev-run-2026-01-01/STATE.json" <<'EOF'
+mkdir -p "$E/.priest/priest-crusher/fix/f1/prev-run-2026-01-01"
+cat > "$E/.priest/priest-crusher/fix/f1/prev-run-2026-01-01/STATE.json" <<'EOF'
 {"branch":"fix/f1","phase":"done","title":"t","effort":{"tier":"standard"},
  "estimate":{"tokens_output":150000,"duration_min":null},
  "actuals":{"tokens_output":null,"tokens_breakdown":{"output":300000},"duration_min":null},
@@ -312,8 +312,8 @@ fi
 # =========================================================================
 H="$(newclone H)"
 run "$H" fix/h1 standard - -
-mkdir -p "$H/.priest/crusher/fix/h1/prev-run-2026-01-01"
-cat > "$H/.priest/crusher/fix/h1/prev-run-2026-01-01/STATE.json" <<'EOF'
+mkdir -p "$H/.priest/priest-crusher/fix/h1/prev-run-2026-01-01"
+cat > "$H/.priest/priest-crusher/fix/h1/prev-run-2026-01-01/STATE.json" <<'EOF'
 {"branch":"fix/h1","phase":"execute","title":"t","effort":{"tier":"standard"},
  "estimate":{"tokens_output":null,"duration_min":null},
  "actuals":{"tokens_output":null,"tokens_breakdown":{"output":null},"duration_min":null},

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# priest-route-sources — decide which sources lurker should query for a task
+# priest-route-sources — decide which sources priest-lurker should query for a task
 #
 # Given a task description and sources manifest, return:
 # - sources: which source IDs are relevant
 # - profile: which profile to use (determines authentication scope)
 # - reason: why these sources were chosen
 #
-# Used by priest to decide what context to gather before invoking lurker.
+# Used by priest to decide what context to gather before invoking priest-lurker.
 # Routing is deterministic — same task + manifest = same sources, always.
 #
 # Usage:
@@ -40,9 +40,9 @@ priest_trap_errors "$@"
 # THE CLONE BEING ROUTED, NOT PRIEST'S OWN CHECKOUT. This fell back to
 # `$HERE/../.claude/sources-manifest.json` — the manifest priest ships — so
 # routing any other clone that had none of its own answered with PRIEST'S source
-# vocabulary: `main-repo`, `crusher-plugin`, priest's own team channels. A
+# vocabulary: `main-repo`, `priest-crusher-plugin`, priest's own team channels. A
 # routing answer naming sources the caller does not have is not a fallback, it is
-# a wrong answer wearing priest's identity, and lurker would then go and read
+# a wrong answer wearing priest's identity, and priest-lurker would then go and read
 # them. The registry declares the default as a RELATIVE path for that reason —
 # the convention `repo_store` and `dispatch_store` already use, meaning
 # "relative to the clone", resolved here.
@@ -216,7 +216,7 @@ if [ "$JSON" = true ]; then
   echo "$result_json"
 elif [ "$QUIET" = true ]; then
   # ONE line, and it carries all three facts the four-line reading carried —
-  # sources, profile, reason. The `summoning lurker` event forwards these bytes
+  # sources, profile, reason. The `summoning priest-lurker` event forwards these bytes
   # rather than retyping them, which is §2i: a routing a dispatcher narrates is a
   # different claim from a routing it read. Separated by em dashes because the
   # reason text can itself contain a semicolon ("No pattern matched; using

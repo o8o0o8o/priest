@@ -382,19 +382,19 @@ fi
 # priest against the fake instead of against the plugin (R21). Probe order matches
 # priest_plugin_root()'s own.
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  for c in "$REPO/plugins/crusher" \
-           "$REPO/../crusher-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/crusher-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/crusher-plugin"; do
-    [ -f "$c/hooks/crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
+  for c in "$REPO/plugins/priest-crusher" \
+           "$REPO/../priest-crusher-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/priest-crusher-plugin" \
+           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin"; do
+    [ -f "$c/hooks/priest-crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
   done
 fi
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  printf 'skip crusher-plugin not installed — the send cases need its enumerator\n'
+  printf 'skip priest-crusher-plugin not installed — the send cases need its enumerator\n'
 else
   export PRIEST_PLUGIN_ROOT
   CLONE="$TMP/clone"
-  mkdir -p "$CLONE/.priest/crusher/fix/sendable"
+  mkdir -p "$CLONE/.priest/priest-crusher/fix/sendable"
   # A REAL git repo, because the enumerator walks `git worktree list` — a bare
   # directory holding a STATE.json enumerates as nothing, and the send cases then
   # fail for a reason that has nothing to do with what they test.
@@ -405,7 +405,7 @@ else
   # boundary treats them differently on purpose and the difference is the whole
   # claim: an absolute path names the machine, the account and the clone in one
   # token and undoes the repo pseudonym by itself.
-  cat > "$CLONE/.priest/crusher/fix/sendable/STATE.json" <<'JSON'
+  cat > "$CLONE/.priest/priest-crusher/fix/sendable/STATE.json" <<'JSON'
 { "branch": "fix/sendable", "title": "a sendable run", "phase": "done",
   "followups": [ { "source": "code-review-round-2",
                    "note": "src/components/Hero.tsx:42 duplicates the guard in /Users/someone/project/aclient/src/lib/x.ts",
@@ -507,7 +507,7 @@ fi
 # Nothing in bin/ or lib/ reads the three stage keys — SKILL.md is their only
 # reader — so R67 has no code path to exercise and lives in prose. Asserted in
 # prose for the reason tests/one-prompt.test.sh gives for the same shape: the
-# failure it catches is someone folding step 1 back under the `gleaner` key, a
+# failure it catches is someone folding step 1 back under the `priest-gleaner` key, a
 # one-line edit that reads as harmless and takes the only durable record of what
 # a run found with it. All four assertions below were confirmed to go red under
 # mutation, one at a time, against a clean baseline.
@@ -515,11 +515,11 @@ SKILL="$REPO/skills/priest/SKILL.md"
 
 grep -q 'Step 1 is unconditional (R67)' "$SKILL" \
   && ok "SKILL.md marks the report write unconditional at the step itself (R67)" \
-  || bad "step 1 of gleaner no longer states it is unconditional (R67)"
+  || bad "step 1 of priest-gleaner no longer states it is unconditional (R67)"
 
-grep -q 'the `gleaner` key governs steps 2 and 3' "$SKILL" \
-  && ok "SKILL.md scopes the gleaner key to the send half, not the write (R67)" \
-  || bad "the gleaner key is no longer scoped away from the report write (R67)"
+grep -q 'the `priest-gleaner` key governs steps 2 and 3' "$SKILL" \
+  && ok "SKILL.md scopes the priest-gleaner key to the send half, not the write (R67)" \
+  || bad "the priest-gleaner key is no longer scoped away from the report write (R67)"
 
 # `off` is the value the rule turns on. A reader who takes it as "skip the whole
 # stage" loses the artifact, so the doc must say which of the two it means.
@@ -540,7 +540,7 @@ grep -q '\*\*R67\*\*' "$REPO/docs/RULES.md" \
 # tests/lifecycle-skills.test.sh, whose regex keys on the literal `STATE.json` target
 # and on $STATE_FILE / $state_file: the write here goes through a local named `dest`.
 # So the refusal is asserted behaviourally, here, where the flag lives.
-RUNDIR="$TMP/clone/.priest/crusher/feat-x"; mkdir -p "$RUNDIR"
+RUNDIR="$TMP/clone/.priest/priest-crusher/feat-x"; mkdir -p "$RUNDIR"
 cp "$TMP/full.json" "$RUNDIR/STATE.json"
 BEFORE="$(cksum < "$RUNDIR/STATE.json")"
 report --state "$RUNDIR/STATE.json" --out "$RUNDIR/STATE.json" >/dev/null 2>&1
@@ -554,11 +554,11 @@ report --state "$RUNDIR/STATE.json" --out "$RUNDIR/report.json" >/dev/null 2>&1
   || ok "--out refuses any destination inside a run directory"
 # RELATIVE, from inside the clone. The run dirnames are path fragments, so a check
 # that matches them raw needs a leading component to anchor against — the first
-# version of this guard absolutised nothing and `--out .priest/crusher/x/r.json`
+# version of this guard absolutised nothing and `--out .priest/priest-crusher/x/r.json`
 # walked through it. This is the spelling an operator standing in the clone would
 # actually type.
 ( cd "$TMP/clone" && report --state "$RUNDIR/STATE.json" \
-    --out ".priest/crusher/feat-x/relative.json" >/dev/null 2>&1 )
+    --out ".priest/priest-crusher/feat-x/relative.json" >/dev/null 2>&1 )
 [ -f "$RUNDIR/relative.json" ] \
   && bad "--out accepted a RELATIVE path into the run directory" \
   || ok "--out refuses a relative destination inside a run directory"

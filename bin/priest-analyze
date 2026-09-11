@@ -107,7 +107,7 @@ CAPS_JSON="$(
 # into a row, so the two strings are equal by construction rather than by the user
 # happening to type the path the same way. `--git-common-dir` resolves to the main
 # clone's .git from inside any of its worktrees, which is the whole point: every
-# crusher run lives in its own worktree, and --show-toplevel would make each run
+# priest-crusher run lives in its own worktree, and --show-toplevel would make each run
 # look like a different repository.
 #
 # Run identity is (repo, branch) and never branch alone — the schema's `repo` field

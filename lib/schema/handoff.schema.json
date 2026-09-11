@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/o8o0o8o/priest/lib/schema/handoff.schema.json",
   "title": "priest handoff.jsonl row",
-  "description": "One row per stage transition in the priest pipeline. Carries artifacts, metrics, and readability attestation between lurker → ripper → crusher → done. Schema pinned and versioned: drift mid-corpus breaks validation.",
+  "description": "One row per stage transition in the priest pipeline. Carries artifacts, metrics, and readability attestation between priest-lurker → priest-ripper → priest-crusher → done. Schema pinned and versioned: drift mid-corpus breaks validation.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -47,7 +47,7 @@
     "stage_to": {
       "type": "string",
       "enum": ["ripper", "crusher", "done"],
-      "description": "Target stage. Valid transitions: lurker→ripper, ripper→crusher, crusher→done."
+      "description": "Target stage. Valid transitions: priest-lurker→priest-ripper, priest-ripper→priest-crusher, priest-crusher→done."
     },
     "artifact_type": {
       "type": "string",
@@ -104,14 +104,14 @@
       "description": "Stage-specific annotations. Shape varies by artifact_type. DIAGNOSTICS, ALL OF THEM, AND THE LABEL IS LOAD-BEARING. Most of what is counted here \u2014 task_count, commits_count, diff_lines_*, iterations.fix_loops, iterations.review_rounds, gates_passed, test_results, ac_results \u2014 is on USE-CASES.md \u00a72.1's disqualified list, because each one moves in the flattering direction when autonomy rises. They are recorded so a stage transition can be DEBUGGED and so an absence can be told from a zero (R9/R11); no reading here is a quality measure, and no command may derive one from these fields. The four survivor signals are USE-CASES.md \u00a72.2 and none of them is read off this row.",
       "oneOf": [
         {
-          "description": "Metadata for lurker → ripper (context-bundle)",
+          "description": "Metadata for priest-lurker → priest-ripper (context-bundle)",
           "additionalProperties": false,
           "required": ["sources_checked", "findings_count", "gaps_count", "sensitivity"],
           "properties": {
             "sources_checked": {
               "type": "integer",
               "minimum": 0,
-              "description": "How many sources did lurker attempt?"
+              "description": "How many sources did priest-lurker attempt?"
             },
             "sources_reached": {
               "type": ["integer", "null"],
@@ -136,7 +136,7 @@
             "findings_inferred": {
               "type": ["integer", "null"],
               "minimum": 0,
-              "description": "Findings inferred by lurker."
+              "description": "Findings inferred by priest-lurker."
             },
             "gaps_count": {
               "type": "integer",
@@ -151,7 +151,7 @@
           }
         },
         {
-          "description": "Metadata for ripper → crusher (decomposition)",
+          "description": "Metadata for priest-ripper → priest-crusher (decomposition)",
           "additionalProperties": false,
           "required": ["task_count", "task_tiers", "coverage_claim"],
           "properties": {
@@ -192,7 +192,7 @@
           }
         },
         {
-          "description": "Metadata for crusher → done (diff / state)",
+          "description": "Metadata for priest-crusher → done (diff / state)",
           "additionalProperties": false,
           "required": ["phase", "terminal_state"],
           "properties": {

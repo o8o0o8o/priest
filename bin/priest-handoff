@@ -32,7 +32,7 @@
 #   priest-handoff --validate [<file>]   check every row in the corpus
 #   priest-handoff --path                print where rows are written
 #
-#   Transitions: lurker→ripper, ripper→crusher, crusher→done.
+#   Transitions: priest-lurker→priest-ripper, priest-ripper→priest-crusher, priest-crusher→done.
 #
 # Exit 0 = ok, 2 = invalid row or artifact, 1 = could not check.
 
@@ -228,7 +228,7 @@ case "$ARTIFACT_TYPE" in
       context_bundle_ref: .context_bundle
     }' "$ARTIFACT" 2>/dev/null)" ;;
   state)
-    # crusher→done. `phase` must be "done" for a terminal handoff, so a run that
+    # priest-crusher→done. `phase` must be "done" for a terminal handoff, so a run that
     # has not reached it is refused rather than recorded as finished.
     ph="$(jq -r '.phase // empty' "$ARTIFACT" 2>/dev/null)"
     if [ "$ph" != "done" ]; then

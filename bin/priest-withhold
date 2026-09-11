@@ -10,7 +10,7 @@
 #  1. It edited a run's STATE.json from outside the run, which priest's
 #     invariants name as never permitted — the mechanism for changing a run is
 #     resuming it with a directive, and nothing else.
-#  2. NOTHING READS THE FIELD. Not the crusher plugin (`withhold` appears in its
+#  2. NOTHING READS THE FIELD. Not the priest-crusher plugin (`withhold` appears in its
 #     tree only as an English verb; there is no `state.withhold` in its schema),
 #     not priest, not priest-sustain. So the promise in the old header — "the run
 #     does not auto-resume after timeout; it stays paused until explicitly

@@ -71,19 +71,37 @@ ledger_path() {
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
-CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-handoff priest-harvest priest-inquest priest-label priest-leakage priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-reversal priest-rework priest-route-sources priest-run-state priest-send priest-shadow priest-sound priest-sustain priest-tokens priest-update priest-void-floor priest-withhold)
-# SKILLS are the user-typed entry points. `priest` is the dispatcher; `lurker`,
-# `ripper` and `gleaner` are the three optional pipeline stages (docs/PIPELINE.md);
-# `settings` views and edits the settings through priest-config and priest-policy. Linking a skill
-# does NOT make it ambient — a skill runs only when a human types its name, which
-# is exactly the distinction the note below draws and the reason all five may be
-# installed without breaking "priest never runs except when a human runs it".
-# Where the /priest skill goes so it is available in every project, not just this
-# one. A skill runs ONLY when the user types /priest — installing it does not make
-# priest ambient, which is the distinction tests/no-silent-invocation.test.sh
-# enforces: skills are user-invoked, hooks fire on their own. We install the former
-# and never the latter.
-SKILLS=(priest lurker ripper gleaner settings)
+CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-handoff priest-harvest priest-inquest priest-intervene priest-label priest-leakage priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-reversal priest-rework priest-route-sources priest-run-state priest-send priest-shadow priest-sound priest-sustain priest-tokens priest-update priest-void-floor priest-withhold)
+# SKILLS are the user-typed entry points. `priest` is the front door; `priest-lurker`,
+# `priest-ripper` and `priest-gleaner` are the three pipeline stages, each default-on and
+# each still callable alone (docs/PIPELINE.md); `priest-settings` views and edits the
+# settings through priest-config and priest-policy.
+#
+# EVERY SKILL IS PREFIXED, AND THE FRONT DOOR IS NOT `priest-priest`. The prefix exists
+# so these names do not collide in a flat ~/.claude/skills shared with every other tool
+# a person has installed — `settings` in particular was squatting a global name. `priest`
+# keeps its bare name because it IS priest.
+#
+# A SKILL IS STILL NOT A TRIGGER. Linking one does not make it ambient: a skill runs only
+# when a human types its name. The one thing that runs unprompted is registered separately
+# below, is bounded to notifying, and is refusable with --no-trigger — see the header and
+# tests/no-silent-invocation.test.sh, which asserts the bound rather than an absence.
+SKILLS=(priest priest-lurker priest-ripper priest-gleaner priest-settings)
+
+# NAMES THESE SKILLS USED TO HAVE, kept so an UPDATE cleans up after itself.
+#
+# Without this, updating across the rename leaves four dangling symlinks in a
+# shared ~/.claude/skills: `lurker` -> .../skills/lurker, a path that no longer
+# exists. Nothing errors — a broken skill link is simply a skill that does not
+# load — so the user would keep a `/settings` that silently does nothing and
+# would have no reason to connect it to a priest update.
+#
+# ONLY REMOVED WHEN IT IS OURS. The same ownership check the live links get: a
+# link is deleted only if it points into THIS checkout's skills/ directory, so a
+# `settings` skill somebody else installed under that very common name is left
+# exactly alone. That is the case this list is most likely to meet, since
+# squatting a generic name is the reason the prefix exists.
+RETIRED_SKILLS=(lurker ripper gleaner settings)
 SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
@@ -92,9 +110,21 @@ REMOTE_URL="${PRIEST_REPO_URL:-git@github.com:o8o0o8o/priest.git}"
 MANAGED="${PRIEST_SRC_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/src}"
 FROM_REMOTE=0
 
+# The SessionStart notice. priest is the main program now, so this is registered
+# by default — but it is one line in one file and `--no-trigger` skips it, because
+# writing into somebody's global settings is the most invasive thing this script
+# does and it should be refusable without reading the source to find out how.
+#
+# THE FILE IS MERGED, NEVER REPLACED. It carries permissions, enabled plugins and
+# other people's hooks, and an installer that rewrote it would take those with it.
+SETTINGS_FILE="${PRIEST_SETTINGS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
+TRIGGER_SRC="$SELF/hooks/priest-notify.sh"
+WITH_TRIGGER=1
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --from-remote) FROM_REMOTE=1 ;;
+    --no-trigger)  WITH_TRIGGER=0 ;;
     --repo-url)  shift; REMOTE_URL="${1:-}"; [ -n "$REMOTE_URL" ] || { echo "install: --repo-url needs a URL" >&2; exit 1; } ;;
     --prefix)    shift; BIN_DIR="${1:-}"; [ -n "$BIN_DIR" ] || { echo "install: --prefix needs a dir" >&2; exit 1; } ;;
     --check)     MODE="check" ;;
@@ -104,6 +134,116 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# --- the trigger's three operations, in one place --------------------------
+#
+# OURS IS IDENTIFIED BY THE COMMAND PATH, not by position in the array. A hook
+# list is shared with every other tool the user has installed, so "the priest
+# entry" has to be findable by what it runs; removing by index would delete
+# somebody else's hook the first time the order differed.
+#
+# Every one of these is a no-op without jq. Hand-editing JSON with sed is how an
+# installer corrupts the file it was asked to add one line to, and a missing
+# notice is a far smaller failure than a settings.json that no longer parses.
+# Returns 1 for BOTH "not registered" and "cannot tell", which is safe for the
+# install and check paths and NOT safe for uninstall — a machine without jq would
+# have been told nothing while the registration stayed behind. So uninstall asks
+# the separate question below instead of inferring from this one.
+trigger_installed() {
+  [ -f "$SETTINGS_FILE" ] || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+  jq -e --arg c "$TRIGGER_SRC" \
+     '[.hooks.SessionStart[]?.hooks[]?.command] | index($c) != null' \
+     "$SETTINGS_FILE" >/dev/null 2>&1
+}
+
+# trigger_unremovable — true when there is something to remove and we cannot.
+# A grep, deliberately: it needs no jq, which is the whole case it exists for.
+trigger_unremovable() {
+  command -v jq >/dev/null 2>&1 && return 1
+  [ -f "$SETTINGS_FILE" ] || return 1
+  grep -qF "$TRIGGER_SRC" "$SETTINGS_FILE" 2>/dev/null
+}
+
+trigger_write() { # <jq filter>
+  local filter="$1" tmp
+  command -v jq >/dev/null 2>&1 || { warn "jq is not installed — the SessionStart notice was not changed"; return 1; }
+  mkdir -p "$(dirname "$SETTINGS_FILE")" || return 1
+  [ -f "$SETTINGS_FILE" ] || printf '{}\n' > "$SETTINGS_FILE"
+  # A PARSE CHECK BEFORE A WRITE. If the file is already broken, adding to it
+  # would either fail silently or replace a file the user still wants to repair.
+  jq -e . "$SETTINGS_FILE" >/dev/null 2>&1 || {
+    warn "$SETTINGS_FILE is not valid JSON — left alone, and the notice was not registered"
+    return 1
+  }
+  tmp="$(mktemp "${SETTINGS_FILE}.priest.XXXXXX")" || return 1
+  # WRITTEN TO A TEMP AND MOVED, so an interrupted install cannot leave a
+  # half-written settings.json — the one file whose corruption breaks every
+  # session, including the ones that never heard of priest.
+  if jq --arg c "$TRIGGER_SRC" "$filter" "$SETTINGS_FILE" > "$tmp" 2>/dev/null \
+     && jq -e . "$tmp" >/dev/null 2>&1; then
+    mv "$tmp" "$SETTINGS_FILE"
+    return 0
+  fi
+  rm -f "$tmp"
+  warn "could not update $SETTINGS_FILE — left exactly as it was"
+  return 1
+}
+
+# trigger_foreign — a priest notice registered from a DIFFERENT checkout.
+#
+# The dual-install path README documents makes this ordinary rather than exotic:
+# `--from-remote` installs from ~/.claude/priest/src and a plain `./install.sh`
+# installs from whatever checkout you are standing in. Doing both would register
+# two hooks that run the same `priest-pending --quiet` over the same machine, so
+# every session would open with the notice printed twice — and a notice you see
+# twice is one you start skipping, which is the failure the whole trigger exists
+# to avoid.
+#
+# Matched by BASENAME, not by path, because the point is "another priest, not
+# another tool": a hook of somebody else's that happens to live under a
+# differently-named file is none of our business and is left alone.
+trigger_foreign() {
+  [ -f "$SETTINGS_FILE" ] || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+  jq -e --arg c "$TRIGGER_SRC" \
+     '[.hooks.SessionStart[]?.hooks[]?.command
+       | select(endswith("/hooks/priest-notify.sh") and . != $c)] | length > 0' \
+     "$SETTINGS_FILE" >/dev/null 2>&1
+}
+
+trigger_add() {
+  trigger_installed && { ok "SessionStart notice already registered"; return 0; }
+  # A notice from another checkout is REPLACED rather than joined. Installing is
+  # a claim of ownership over the notice; two of them is never what anybody meant.
+  if trigger_foreign; then
+    warn "a SessionStart notice from another priest checkout was registered — replacing it"
+    trigger_write '
+      .hooks.SessionStart = [
+        .hooks.SessionStart[]
+        | .hooks = [ .hooks[]? | select((.command // "") | endswith("/hooks/priest-notify.sh") | not) ]
+        | select((.hooks | length) > 0)
+      ]
+    ' || return 1
+  fi
+  trigger_write '
+    .hooks //= {} | .hooks.SessionStart //= []
+    | .hooks.SessionStart += [{hooks: [{type: "command", command: $c}]}]
+  ' && ok "SessionStart notice → $TRIGGER_SRC"
+}
+
+trigger_remove() {
+  trigger_installed || return 1
+  trigger_write '
+    .hooks.SessionStart = [
+      .hooks.SessionStart[]
+      | .hooks = [ .hooks[]? | select(.command != $c) ]
+      | select((.hooks | length) > 0)
+    ]
+    | if (.hooks.SessionStart | length) == 0 then del(.hooks.SessionStart) else . end
+    | if (.hooks | length) == 0 then del(.hooks) else . end
+  '
+}
 
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  ok    %s\n' "$*"; }
@@ -167,6 +307,24 @@ if [ "$MODE" = "uninstall" ]; then
       warn "$SKILL_DIR/$sk exists but is not ours — left alone"
     fi
   done
+  for sk in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
+    if [ -L "$SKILL_DIR/$sk" ] && case "$(readlink "$SKILL_DIR/$sk")" in "$SELF/skills/"*) true ;; *) false ;; esac; then
+      rm -f "$SKILL_DIR/$sk"; ok "removed the retired /$sk skill"; n=$((n+1))
+    fi
+  done
+  if trigger_installed; then
+    if trigger_remove; then ok "removed the SessionStart notice"; n=$((n+1))
+    else warn "the SessionStart notice is registered but could not be removed — $SETTINGS_FILE"
+    fi
+  elif trigger_unremovable; then
+    # The one case trigger_installed cannot distinguish. Saying nothing here would
+    # leave a hook behind after an uninstall that reported success, which is the
+    # failure this whole section is supposed to make impossible.
+    warn "jq is not installed, so the SessionStart notice could NOT be removed."
+    warn "  It is still registered in $SETTINGS_FILE."
+    warn "  Install jq and re-run --uninstall, or delete the entry naming:"
+    warn "  $TRIGGER_SRC"
+  fi
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched, and so is the"
   say "decisions ledger — it is machine-wide, not per checkout:"
@@ -192,6 +350,20 @@ if [ "$MODE" = "check" ]; then
     elif [ -e "$SKILL_DIR/$sk" ]; then warn "$SKILL_DIR/$sk present but not ours"
     else say "  ---   /$sk skill not installed"; fi
   done
+  if trigger_installed; then
+    ok "SessionStart notice registered in $SETTINGS_FILE"
+    say "  ---   and currently $(priest-config get trigger 2>/dev/null || echo '?') (priest-config get trigger)"
+  elif trigger_unremovable; then
+    # trigger_installed answers 1 for BOTH "absent" and "cannot tell", and --check
+    # is the one mode whose entire job is to report accurately — so reporting the
+    # ambiguity as a clean "not registered" would be the single most misleading
+    # line this script can print. Uninstall already distinguishes these; check
+    # had been left inferring from the weaker question.
+    warn "cannot tell: jq is not installed, but $SETTINGS_FILE names the notice"
+    warn "  install jq and re-run --check to get a real answer"
+  else
+    say "  ---   SessionStart notice not registered"
+  fi
   say ""
   if command -v priest-shadow >/dev/null 2>&1; then
     ok "priest-shadow resolves on PATH: $(command -v priest-shadow)"
@@ -215,13 +387,13 @@ for c in bash jq git shasum; do
 done
 [ "$missing" -eq 0 ] || { say ""; err "install aborted — install the missing tools first"; exit 1; }
 
-# 2. the workflow. priest is a caller; without crusher it has nothing to read.
-#    It is NOT a sibling clone: it ships in this repo at plugins/crusher, which
+# 2. the workflow. priest is a caller; without priest-crusher it has nothing to read.
+#    It is NOT a sibling clone: it ships in this repo at plugins/priest-crusher, which
 #    is the first place priest_plugin_root probes. So a miss here is a partial
 #    checkout or a plugin_root pin aimed elsewhere, never something to go and
 #    fetch — and the advice below says that instead of sending anyone cloning.
 say ""
-say "crusher-plugin"
+say "priest-crusher-plugin"
 if plugin="$( . "$SELF/lib/priest-lib.sh"; priest_plugin_root 2>/dev/null )" && [ -n "$plugin" ]; then
   ok "found at $plugin"
 else
@@ -230,7 +402,7 @@ else
   # eight commands hard-die on this, so the install completed and first use did
   # not. Name the one command that fixes it instead of the variable to export.
   warn "not found — every priest command needs it, and will fail until it resolves"
-  warn "it ships in this repo at plugins/crusher, so this means the checkout is"
+  warn "it ships in this repo at plugins/priest-crusher, so this means the checkout is"
   warn "incomplete, or plugin_root is pinned elsewhere. Check the pin first:"
   warn "  priest-config show | grep plugin_root"
 fi
@@ -267,7 +439,30 @@ for sk in "${SKILLS[@]}"; do
   ln -s "$SELF/skills/$sk" "$SKILL_DIR/$sk" || { err "failed to link /$sk"; exit 1; }
   ok "/$sk available"
 done
+# Retired names, swept on INSTALL as well as uninstall — an update is an install,
+# and it is the path across which the orphans appear.
+for sk in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
+  if [ -L "$SKILL_DIR/$sk" ] && case "$(readlink "$SKILL_DIR/$sk")" in "$SELF/skills/"*) true ;; *) false ;; esac; then
+    rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (now /priest-$sk)"
+  fi
+done
 say "        (restart Claude Code, or start a new session, to pick them up)"
+
+# 4b. the trigger — the one thing priest installs that runs without being typed
+say ""
+say "SessionStart notice"
+if [ "$WITH_TRIGGER" -eq 1 ]; then
+  if [ -x "$TRIGGER_SRC" ]; then
+    trigger_add || true
+    say "        it surfaces runs blocked on you, and may do nothing else —"
+    say "        no decision, no send, no write to a run. Silence it with"
+    say "        \`priest-config set trigger off\`; remove it with --uninstall."
+  else
+    warn "hooks/priest-notify.sh is missing or not executable — nothing registered"
+  fi
+else
+  say "  ---   skipped (--no-trigger)"
+fi
 
 # 5. PATH
 say ""

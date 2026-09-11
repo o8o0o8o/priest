@@ -1,4 +1,4 @@
-# classify.jq — pure surface classifier for one crusher run.
+# classify.jq — pure surface classifier for one priest-crusher run.
 #
 # Input : the parsed STATE.json object.
 # Args  : $cap       — the fix/review loop cap for this run's effort tier, resolved
@@ -28,7 +28,7 @@
 #      that returns `answer` by default.
 #   2. STRUCTURED STATE ONLY. No branch reads PLAN.md, TRACE.md, or transcript
 #      prose. Where a signal exists only as prose (the loop-rule clause in the
-#      TRACE `crusher:surfaced` summary), this file does not guess at it — the
+#      TRACE `priest-crusher:surfaced` summary), this file does not guess at it — the
 #      run lands in `unclassified` and escalates.
 #
 # `outcome` is the CLASS DEFAULT, not a final decision. The per-run caps in
@@ -823,7 +823,7 @@ def classify:
   # `release-failure`/`park` became `flakiness`/`answer`, and `docs-ask`/`policy`
   # became `flakiness`/`answer` too — priest auto-answering "retry once" at a run
   # standing on a failed release. **Mid-loop flakiness is NOT structurally
-  # detectable** — the clause exists only in the TRACE `crusher:surfaced` prose,
+  # detectable** — the clause exists only in the TRACE `priest-crusher:surfaced` prose,
   # which rule 2 forbids reading. Such a run correctly falls through to
   # `unclassified` and escalates.
   elif ($phase == "handover" and .quality.flaky == true) then

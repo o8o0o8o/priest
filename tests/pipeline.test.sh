@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pipeline.test.sh — the stage contract: lurker's bundle and ripper's split.
+# pipeline.test.sh — the stage contract: priest-lurker's bundle and priest-ripper's split.
 #
 # WHAT THIS SUITE SPENDS ITS ASSERTIONS ON. Both validators exist to catch things
 # a producer cannot be trusted to catch in itself, so every check here is
@@ -42,7 +42,7 @@ expect() { if [ "$2" = "$3" ]; then printf 'ok   %s (%s)\n' "$1" "$3"; pass=$((p
 rc() { "$@" > "$W/out" 2>&1; printf '%s' "$?"; }
 saw() { grep -c "$1" "$W/out" | head -1; }
 
-# --- lurker bundles -----------------------------------------------------------
+# --- priest-lurker bundles -----------------------------------------------------------
 mkb() { cat > "$W/b.json"; }
 good_bundle() {
   mkb <<'J'
@@ -55,7 +55,7 @@ good_bundle() {
  "gaps":["no access to the incident channel"]}
 J
 }
-echo "== lurker: the bundle validator =="
+echo "== priest-lurker: the bundle validator =="
 good_bundle
 expect "a well-formed bundle validates"            "0" "$(rc "$CTX" --validate "$W/b.json")"
 expect "  ...and names the sources it did NOT read" "1" "$(saw 'not evidence')"
@@ -93,7 +93,7 @@ expect "  ...and the mismatch still wins the exit code"              "3" "$mm"
 expect "there is no default profile"               "0" "$(PRIEST_PROFILE_DIR="$W/none" rc "$CTX" --profiles)"
 expect "  ...and it says so rather than inventing one" "1" "$(saw 'no default')"
 
-# --- ripper decompositions ----------------------------------------------------
+# --- priest-ripper decompositions ----------------------------------------------------
 mkd() { cat > "$W/d.json"; }
 good_dec() {
   mkd <<'J'
@@ -110,7 +110,7 @@ good_dec() {
 J
 }
 echo
-echo "== ripper: the split validator =="
+echo "== priest-ripper: the split validator =="
 good_dec
 expect "a well-formed split passes"                "0" "$(rc "$DEC" --check "$W/d.json")"
 expect "  ...and says explicitly it is NOT an approval" "1" "$(saw 'NOT AN APPROVAL')"

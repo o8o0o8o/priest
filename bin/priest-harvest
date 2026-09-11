@@ -328,7 +328,7 @@ seen_xpin_key() { case "	$SEEN_XPIN_KEY	" in *"	$1	"*) return 0 ;; *) return 1 ;
 # the old name exactly at the older pin and the new name by unique basename at the
 # newer one, so the same finding legitimately carries two different `anchor.path`
 # values. Verified against this repo's own history: 8ca2c8d renamed
-# adapters/crusher/classify.jq to lib/classify.jq, and the two pins resolve to the
+# adapters/priest-crusher/classify.jq to lib/classify.jq, and the two pins resolve to the
 # two names.
 #
 # THERE IS NO KEY THAT DECIDES THIS, and that is why nothing is suppressed here.
@@ -896,7 +896,7 @@ if [ "$FROM_FINDINGS" -eq 1 ]; then
   [ -n "$repo" ] || die "not a git repository: $repo_in"
 
   # The log's location is PLUGIN-SPECIFIC and therefore the declaring file's, not
-  # this command's. Hardcoding `.priest/crusher/findings.jsonl` here is the design
+  # this command's. Hardcoding `.priest/priest-crusher/findings.jsonl` here is the design
   # smell CLAUDE.md names: plugin knowledge belongs in lib/, and nowhere in bin/.
   FLOG_REL="$(jq -r '.path // empty' "$ROOT/lib/findings-log.json" 2>/dev/null || true)"
   [ -n "$FLOG_REL" ] || die "lib/findings-log.json declares no findings-log path"

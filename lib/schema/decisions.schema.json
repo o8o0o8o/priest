@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/o8o0o8o/priest/lib/schema/decisions.schema.json",
   "title": "priest decisions.jsonl row",
-  "description": "One row per decision priest made or would have made. Pinned and versioned on purpose: this log is both the calibration corpus (DESIGN §5) and the ONLY source of human-surface data for the deferred outer loop, because crusher's outcomes.jsonl records none and Rule 0 forbids adding it. An outer loop reading a log whose shape drifted mid-corpus finds patterns that are artifacts of the schema change.",
+  "description": "One row per decision priest made or would have made. Pinned and versioned on purpose: this log is both the calibration corpus (DESIGN §5) and the ONLY source of human-surface data for the deferred outer loop, because priest-crusher's outcomes.jsonl records none and Rule 0 forbids adding it. An outer loop reading a log whose shape drifted mid-corpus finds patterns that are artifacts of the schema change.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,7 +26,7 @@
         2,
         3
       ],
-      "description": "Row schema version. 1 carried plugin_version/plugin_commit; 2 drops them, because the workflow ships with priest and has no separate version or revision to attribute to. 3 drops `confidence` \u2014 it was written on 19 of 92 rows and read by nothing in bin/ or lib/, ever. Bump on any breaking shape change and never reshape rows in place."
+      "description": "Row schema version. 1 carried plugin_version/plugin_commit; 2 drops them, because the workflow ships with priest and has no separate version or revision to attribute to. 3 drops `confidence` — it was written on 19 of 92 rows and read by nothing in bin/ or lib/, ever. Bump on any breaking shape change and never reshape rows in place."
     },
     "at": {
       "type": "string",
@@ -34,7 +34,7 @@
     },
     "run": {
       "type": "string",
-      "description": "The run's branch \u2014 the stable run identity."
+      "description": "The run's branch — the stable run identity."
     },
     "repo": {
       "type": "string",
@@ -77,9 +77,10 @@
         "docs-ask",
         "release-ask",
         "unparseable",
-        "unclassified"
+        "unclassified",
+        "intervention"
       ],
-      "description": "The surface class. Routing is deterministic on this, never on a confidence score. `terminal` and `live-turn` carry outcome \"none\" and are never written to the log \u2014 they are not decisions; they are listed here only so the enum is complete."
+      "description": "The surface class. Routing is deterministic on this, never on a confidence score. `terminal` and `live-turn` carry outcome \"none\" and are never written to the log — they are not decisions; they are listed here only so the enum is complete. `intervention` is the THIRD MODE (VISION V1, priced by R55) and is the one value that is not a stop the workflow opened: it records priest acting on a run IN FLIGHT. It carries its own surface rather than the run's current one so that no existing class's published rate moves when an intervention is logged — an intervention folded into `live-turn` or `plan-approval` would change a denominator R49 spent a rule defining. The state the run was actually in is recorded in `evidence.classified_surface`."
     },
     "outcome": {
       "type": "string",
@@ -89,16 +90,17 @@
         "park",
         "policy",
         "judge",
-        "none"
+        "none",
+        "intervene"
       ],
-      "description": "What priest did, or would have done. In shadow mode this is the class default; the per-run caps in DESIGN §3 are applied by the caller, which is the only layer that can see priest's own history."
+      "description": "What priest did, or would have done. In shadow mode this is the class default; the per-run caps in DESIGN §3 are applied by the caller, which is the only layer that can see priest's own history. `intervene` is the third mode's outcome. It means priest issued a DIRECTIVE to a run that had not stopped and was not waiting — never a write to that run's files or state, which L3 still forbids and which V1 explicitly did not move. It is logged because it is decided in a human's place and is therefore labellable: the human's answer to `would you have interrupted here` is the label."
     },
     "reason": {
       "type": "string"
     },
     "evidence": {
       "type": "object",
-      "description": "The state values the classification rested on. Free-shaped per surface \u2014 this is what an escalation payload and a later audit are both built from."
+      "description": "The state values the classification rested on. Free-shaped per surface — this is what an escalation payload and a later audit are both built from."
     },
     "route": {
       "type": [
@@ -113,7 +115,7 @@
         "string",
         "null"
       ],
-      "description": "WHICH MODEL JUDGED, when a judge ran. Set on surface=plan-approval; null everywhere else, and null on a plan-approval row whose judge model was not recorded. L7 \u2014 'never judge a plan in the context that produced it: subagent, DIFFERENT MODEL' \u2014 was prose only: SKILL.md instructs the caller to pass `model:` on the Agent call, the instruction is executed by the very model it exists to exclude, and no field on this row could be checked for compliance. A judge row with a null here is a row whose independence is unaudited, which is a different claim from a row that violated L7 and is reported as such rather than assumed clean. This does not make L7 enforceable \u2014 nothing inside a row can prove the spawn honoured it \u2014 but it makes non-compliance FINDABLE, which is the difference between an unmeasured invariant and an unmeasurable one."
+      "description": "WHICH MODEL JUDGED, when a judge ran. Set on surface=plan-approval; null everywhere else, and null on a plan-approval row whose judge model was not recorded. L7 — 'never judge a plan in the context that produced it: subagent, DIFFERENT MODEL' — was prose only: SKILL.md instructs the caller to pass `model:` on the Agent call, the instruction is executed by the very model it exists to exclude, and no field on this row could be checked for compliance. A judge row with a null here is a row whose independence is unaudited, which is a different claim from a row that violated L7 and is reported as such rather than assumed clean. This does not make L7 enforceable — nothing inside a row can prove the spawn honoured it — but it makes non-compliance FINDABLE, which is the difference between an unmeasured invariant and an unmeasurable one."
     },
     "confidence": {
       "type": [
@@ -122,7 +124,7 @@
       ],
       "minimum": 0,
       "maximum": 1,
-      "description": "LEGACY \u2014 schema 1 and 2 only. Nothing writes it from schema 3 on, and nothing ever READ it: lib/classify.jq does not mention the word and no command in bin/ branches on it. It was specified as a one-way downgrade of answer\u2192escalate, the downgrade was never implemented, and what was left is a stored model self-report standing next to the design principle that warns against exactly that. The RULE survives and is carried by content instead: SKILL.md \u00a72e escalates on the judge's `unsure`, and on an `approve` that names a reservation. A verdict is checkable; a number is a self-report DESIGN \u00a791 says may not be thresholded, and the 0.9\u2192roughly-0.75 deflation this description used to quote as its reason was a dataset-specific figure that CLAUDE.md had already struck for being quoted as a constant. Kept in properties and OUT of required so the rows already on disk still validate \u2014 the same treatment plugin_version got at schema 2, and for the same reason: rows are never reshaped in place."
+      "description": "LEGACY — schema 1 and 2 only. Nothing writes it from schema 3 on, and nothing ever READ it: lib/classify.jq does not mention the word and no command in bin/ branches on it. It was specified as a one-way downgrade of answer→escalate, the downgrade was never implemented, and what was left is a stored model self-report standing next to the design principle that warns against exactly that. The RULE survives and is carried by content instead: SKILL.md §2e escalates on the judge's `unsure`, and on an `approve` that names a reservation. A verdict is checkable; a number is a self-report DESIGN §91 says may not be thresholded, and the 0.9→roughly-0.75 deflation this description used to quote as its reason was a dataset-specific figure that CLAUDE.md had already struck for being quoted as a constant. Kept in properties and OUT of required so the rows already on disk still validate — the same treatment plugin_version got at schema 2, and for the same reason: rows are never reshaped in place."
     },
     "cause": {
       "type": [
@@ -135,8 +137,8 @@
         "unproven",
         null
       ],
-      "description": "WHY this escalated, which is a different question from which surface asked. `constitutional` \u2014 a human must decide, always (GOALS L1/L2); never reducible. `blind` \u2014 priest could not READ the signal; reducible by a better read, and never by granting priest more autonomy over it, because the two look identical to the person interrupted and have opposite fixes. `unproven` \u2014 priest could have answered and has not earned the right yet; reducible by measured agreement. `null` on every row that did not escalate: cause answers \"why did this escalate\", so a resumed, parked or answered row escalated nothing. Stamped by the classifier at the moment the escalation is raised (R34) \u2014 a cause assigned later is the escalation explaining itself after seeing the outcome. Optional and absent on rows written before it existed, per this schema's own rule never to reshape rows in place.",
-      "$comment": "additionalProperties is false, so a writer emitting this key before it was listed here would have invalidated every new row silently. Nothing executes this file \u2014 there is no validator installed and no script reads it \u2014 which is exactly why the omission would not have surfaced."
+      "description": "WHY this escalated, which is a different question from which surface asked. `constitutional` — a human must decide, always (GOALS L1/L2); never reducible. `blind` — priest could not READ the signal; reducible by a better read, and never by granting priest more autonomy over it, because the two look identical to the person interrupted and have opposite fixes. `unproven` — priest could have answered and has not earned the right yet; reducible by measured agreement. `null` on every row that did not escalate: cause answers \"why did this escalate\", so a resumed, parked or answered row escalated nothing. Stamped by the classifier at the moment the escalation is raised (R34) — a cause assigned later is the escalation explaining itself after seeing the outcome. Optional and absent on rows written before it existed, per this schema's own rule never to reshape rows in place.",
+      "$comment": "additionalProperties is false, so a writer emitting this key before it was listed here would have invalidated every new row silently. Nothing executes this file — there is no validator installed and no script reads it — which is exactly why the omission would not have surfaced."
     },
     "verdict": {
       "type": [
@@ -149,14 +151,14 @@
         "descope",
         null
       ],
-      "description": "WHAT priest decided, where `outcome` is only HOW it routed. Required on `judge` AND on `escalate`, and refused at the boundary by bin/priest-decide when absent on either. The escalate half is DESIGN §5's \"before escalating, log what priest would have decided\", specified since the beginning and unimplemented until R33: without it `outcome: \"escalate\"` is all a label has to agree with, so every escalation agrees with itself and the agreement rate measures nothing. Without this, a plan-approval row can say `judge` \u2014 'this class gets judged' \u2014 but never what the judge said, so there is nothing for the human's label to agree or disagree WITH. That is the deadlock this field breaks: ROADMAP §113 gates Step 4 on measured plan-approval agreement, while bin/priest-label held every `judge` row out as unscorable, so Step 1 could not produce the number Step 4 requires. Agreement on a judged row is `verdict` vs `human`, which is why the two share a vocabulary. Optional rather than required, and absent on rows written before it existed: the schema's own rule is to never reshape rows in place, and an absent verdict already means the same as a null one \u2014 unscorable."
+      "description": "WHAT priest decided, where `outcome` is only HOW it routed. Required on `judge` AND on `escalate`, and refused at the boundary by bin/priest-decide when absent on either. The escalate half is DESIGN §5's \"before escalating, log what priest would have decided\", specified since the beginning and unimplemented until R33: without it `outcome: \"escalate\"` is all a label has to agree with, so every escalation agrees with itself and the agreement rate measures nothing. Without this, a plan-approval row can say `judge` — 'this class gets judged' — but never what the judge said, so there is nothing for the human's label to agree or disagree WITH. That is the deadlock this field breaks: ROADMAP §113 gates Step 4 on measured plan-approval agreement, while bin/priest-label held every `judge` row out as unscorable, so Step 1 could not produce the number Step 4 requires. Agreement on a judged row is `verdict` vs `human`, which is why the two share a vocabulary. Optional rather than required, and absent on rows written before it existed: the schema's own rule is to never reshape rows in place, and an absent verdict already means the same as a null one — unscorable."
     },
     "snapshot": {
       "type": [
         "string",
         "null"
       ],
-      "description": "Path, relative to the priest repo, of the decision's INPUTS as they stood at decision time \u2014 for plan-approval, PLAN.md. `state_sig` is a hash: it detects that state changed, it cannot reconstruct the question. Without this the only honest label is a real-time one, which means blocking at the gate; with it the label can be collected later and BLIND, which is what makes non-blocking async labelling defensible instead of hindsight (R28)."
+      "description": "Path, relative to the priest repo, of the decision's INPUTS as they stood at decision time — for plan-approval, PLAN.md. `state_sig` is a hash: it detects that state changed, it cannot reconstruct the question. Without this the only honest label is a real-time one, which means blocking at the gate; with it the label can be collected later and BLIND, which is what makes non-blocking async labelling defensible instead of hindsight (R28)."
     },
     "human": {
       "type": [
@@ -172,7 +174,7 @@
         "descope",
         null
       ],
-      "description": "The label. What the human actually did at this surface, recorded after the fact by bin/priest-label. null while unlabelled. Agreement is computed over labelled rows only \u2014 coverage grows from measured agreement, never from a model's self-report."
+      "description": "The label. What the human actually did at this surface, recorded after the fact by bin/priest-label. null while unlabelled. Agreement is computed over labelled rows only — coverage grows from measured agreement, never from a model's self-report."
     },
     "human_reason": {
       "type": [
@@ -182,11 +184,11 @@
     },
     "plugin_version": {
       "type": "string",
-      "description": "LEGACY, schema 1 only. Retired in schema 2: the workflow ships with priest, so there was no separate version to record. Declared solely so the rows already written stay valid \u2014 never write it in a new row."
+      "description": "LEGACY, schema 1 only. Retired in schema 2: the workflow ships with priest, so there was no separate version to record. Declared solely so the rows already written stay valid — never write it in a new row."
     },
     "plugin_commit": {
       "type": "string",
-      "description": "LEGACY, schema 1 only. Retired in schema 2, same reason. Declared solely so existing rows stay valid \u2014 never write it in a new row."
+      "description": "LEGACY, schema 1 only. Retired in schema 2, same reason. Declared solely so existing rows stay valid — never write it in a new row."
     },
     "priest_version": {
       "type": [

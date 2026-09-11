@@ -97,7 +97,7 @@ while [ $# -gt 0 ]; do
 done
 [ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
 
-# lib/progress.jq owns every crusher-shaped fact below this line: the phase ladder
+# lib/progress.jq owns every priest-crusher-shaped fact below this line: the phase ladder
 # and its order, the gate paths, the run-clock field names. Nothing in THIS file
 # knows any of them, and that separation is still worth keeping now that the
 # adapter layer is gone — it is what makes the driver testable against a module

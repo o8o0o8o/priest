@@ -135,9 +135,9 @@ done
   && bad "apply_suggestions accepts 'always' — L5's explicit yes is pre-grantable" \
   || ok "apply_suggestions has no standing yes"
 
-# `ripper` may be set to run every time, but that must not imply approving splits.
+# `priest-ripper` may be set to run every time, but that must not imply approving splits.
 "$CONFIG" set ripper on >/dev/null 2>&1 \
-  && ok "ripper can be set to run every time" || bad "ripper on was refused"
+  && ok "priest-ripper can be set to run every time" || bad "priest-ripper on was refused"
 grep -q 'OUTPUT is always a human gate' "$CONFIG" \
   && ok "and the registry says its output is still a human gate regardless" \
   || bad "nothing records that ripper=on does not approve the split"

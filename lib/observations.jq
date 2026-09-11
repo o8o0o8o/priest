@@ -1,4 +1,4 @@
-# observations.jq — crusher's abnormality detectors, defined once.
+# observations.jq — priest-crusher's abnormality detectors, defined once.
 #
 # WHY THIS IS A FILE AND NOT INLINE. Two commands need the same answer and they
 # need it to be the SAME answer: `priest-analyze` renders these findings for a
@@ -12,7 +12,7 @@
 #
 # WHY THIS IS A SEPARATE MODULE AND NOT INLINE IN bin/. Every clause below reads plugin-shaped state —
 # `gates.code_review.rounds`, `gates.gate_b.passes`, `estimate.tokens_output`.
-# That is crusher knowledge, and CLAUDE.md names putting it in `lib/` or `bin/`
+# That is priest-crusher knowledge, and CLAUDE.md names putting it in `lib/` or `bin/`
 # as the design smell to watch for. Another adapter answers the same question
 # with its own clauses, or answers `observations_evaluable == false` and reports
 # nothing.
@@ -195,7 +195,7 @@ def observations_ided: [
   # against a mode nobody knows it resolved; that is unmeasured, not compliant.
   # `.settings.resolved.release_mode`, NOT `.settings.release_mode`. The run's
   # Phase-1 snapshot is `{ source, resolved: {…}, at }` — the plugin's own state
-  # skeleton, skills/crusher/SKILL.md — and every sibling read in lib/classify.jq
+  # skeleton, skills/priest-crusher/SKILL.md — and every sibling read in lib/classify.jq
   # goes through `.resolved`. This one was a level too shallow, so the detector
   # could not fire on any real run: the shape it read is one no phase ever writes.
   # It was invisible because the fixture in tests/self-recording.test.sh used the

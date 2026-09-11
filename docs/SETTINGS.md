@@ -16,7 +16,7 @@ priest-config unset <k>     # drop it, falling back to the next level
 priest-config path          # which file `set` writes to
 ```
 
-`/settings` walks the same commands — and `priest-policy` for the three gate
+`/priest-settings` walks the same commands — and `priest-policy` for the three gate
 keys — with pickers, and writes nothing itself.
 
 Everything above also accepts `--repo <dir>` to scope a value to one clone.
@@ -56,16 +56,16 @@ refuses to write into it rather than destroying what you meant to type.
 
 | Key | Allowed | Default | Controls |
 |---|---|---|---|
-| `plugin_root` | _free-form_ | _(unset)_ | Path to the installed crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
+| `plugin_root` | _free-form_ | _(unset)_ | Path to the installed priest-crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
 | `log` | _free-form_ | `(claude)/priest/decisions.jsonl` | The decisions ledger. One per **machine**, not per checkout — see below. |
 | `retro_log` | _free-form_ | `(claude)/priest/retro.jsonl` | The 2i retrospective store. Machine-wide, same reason. |
 | `final_review_log` | _free-form_ | `(claude)/priest/final-review.jsonl` | The G7 final-review verdict store. Machine-wide, same reason. |
 | `corpus` | _free-form_ | `(claude)/priest/corpus` | The frozen run corpus the readings are computed over. |
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
-| `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the lurker bundle, the ripper decomposition and the gleaner report — and, when `debug` is on, a `debug/` directory of timestamped captures plus links to the run's own `TRACE.md` and `CONTEXT.md`. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
+| `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the priest-lurker bundle, the priest-ripper decomposition and the priest-gleaner report — and, when `debug` is on, a `debug/` directory of timestamped captures plus links to the run's own `TRACE.md` and `CONTEXT.md`. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
 | `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
 | `findings` | off,on | `off` | Whether this clone collects the findings side-log a finished run writes — the reviewer **prose** behind each finding, a separate consent from the outcome counts. **The plugin never reads this key**: its opt-in is the log *file existing*, so this setting **acts** — `priest-config set findings on` creates that file (never truncating one that already holds rows) and `off` withdraws it. `off` on a **non-empty** log is refused with its row count rather than deleted; see [What is not configurable](#what-is-not-configurable--and-which-kind-of-not). The recorded value is what lets `priest-harvest --from-findings` tell an honest opt-out apart from a collection that was asked for and is not happening. |
-| `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where lurker source profiles live. No default profile exists, deliberately. |
+| `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where priest-lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `.claude/sources-manifest.json` | The source-routing manifest, relative to **the clone being routed** — its git root, not priest's own checkout and not the process working directory. It used to default to priest's own manifest, so routing another clone answered with priest's source vocabulary. How to write one: "Configuring source routing" below. |
 | `crash_stale_sec` | _free-form_ | `600` | Two uses, one threshold. Seconds of silence before an auto-continue run reads as crashed rather than in flight (`priest-shadow`); and how far the run clock may lag the state file before `priest-progress` stops believing it and withholds the elapsed bar. Tuning it for one moves the other. Also reads `$PRIEST_STALE_SEC`. |
 | `n_floor` | _free-form_ | `5` | Minimum sample size before priest-estimator reports a rate. |
@@ -76,13 +76,14 @@ refuses to write into it rather than destroying what you meant to type.
 | `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
 | `notify_sound` | off,on | `on` | Whether `/priest` plays a short sound when it stops. Two different sounds, so **finished** and **blocked on you** are told apart without looking. See [The sound, and the Stop hook you may already have](#the-sound-and-the-stop-hook-you-may-already-have). Distinct from `notify_cmd` above, which is a stdin-consuming command for `priest-pending --notify` and carries a different contract. |
+| `trigger` | off,on | `on` | Whether the one `SessionStart` hook — `hooks/priest-notify.sh` — surfaces runs blocked on you. It is the only thing in priest that runs without being typed, and **RULES.md R70** is its bound: it may notify, and may never decide, transmit, or write a run's state. `off` silences the notice while leaving the hook registered, which is the setting for when the notice is right and the moment is wrong; `install.sh --no-trigger` never registers it and `install.sh --uninstall` merges it back out of `settings.json`. This is the key that answers [`GOALS.md`](GOALS.md) §6 open question 6, which `notify_sound` above explicitly does not. |
 | `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
 | `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
 | `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
-| `lurker` | off,ask,on | `on` | Stage 1, read-only context gathering, and the **default first step** of a dispatched run. `ask` puts it in the one prompt; `off` goes straight to the workflow. On by default because the alternative is the workflow gathering the same external context itself, later, with the plan already half-formed around what it had not read yet. |
-| `ripper` | off,ask,on | `on` | Stage 2, decomposition, and the **default second step**. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it, and ripper decides for itself whether the task needs splitting at all. |
-| `gleaner` | `off` \| `ask` \| `on` | `on` | Stage 3, the issue report over a finished run, and the **default closing step**. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
-| `debug` | off,on | `off` | Whether `/priest` persists the context it hands between phases — the pre-flight outputs, the one prompt and its answers, the verbatim handover, the classifier JSON at every yield point, the judge and final-review briefs with their raw answers, every resume directive — as timestamped files under `dispatch_store/<id>/debug/`, plus **links** to the run's own `TRACE.md` and `CONTEXT.md` (paths, never copies). Written only through `priest-dispatch --debug-write`; `priest-dispatch --show` names the directory when it exists. Local only: it sits under the dispatch store, which nothing sends and nothing commits. Off by default because the store is as identified as a lurker bundle. |
+| `priest-lurker` | off,ask,on | `on` | Stage 1, read-only context gathering, and the **default first step** of a dispatched run. `ask` puts it in the one prompt; `off` goes straight to the workflow. On by default because the alternative is the workflow gathering the same external context itself, later, with the plan already half-formed around what it had not read yet. |
+| `priest-ripper` | off,ask,on | `on` | Stage 2, decomposition, and the **default second step**. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it, and priest-ripper decides for itself whether the task needs splitting at all. |
+| `priest-gleaner` | `off` \| `ask` \| `on` | `on` | Stage 3, the issue report over a finished run, and the **default closing step**. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
+| `debug` | off,on | `off` | Whether `/priest` persists the context it hands between phases — the pre-flight outputs, the one prompt and its answers, the verbatim handover, the classifier JSON at every yield point, the judge and final-review briefs with their raw answers, every resume directive — as timestamped files under `dispatch_store/<id>/debug/`, plus **links** to the run's own `TRACE.md` and `CONTEXT.md` (paths, never copies). Written only through `priest-dispatch --debug-write`; `priest-dispatch --show` names the directory when it exists. Local only: it sits under the dispatch store, which nothing sends and nothing commits. Off by default because the store is as identified as a priest-lurker bundle. |
 | `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
 | `apply_suggestions` | never,ask,per-run | `ask` | Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing. |
 | `verbosity` | `quiet` \| `normal` \| `verbose` | `quiet` | What `/priest` prints into the **main thread**. A presentation key — it changes what a human reads, never what priest decides, records or escalates, and no level may suppress a gate. See [What each verbosity level shows](#what-each-verbosity-level-shows). |
@@ -114,7 +115,7 @@ fix was to anchor it to the clone the *run* lives in rather than to whatever
 directory the operator happened to be standing in.
 
 `dispatch_store` is repo-local for the same reason and one more of its own: the
-artifacts beside its record include a lurker context bundle, which is the most
+artifacts beside its record include a priest-lurker context bundle, which is the most
 identified artifact in this repo's orbit — other people's message text, ticket
 titles, names. `.gitignore` already covers it through `.priest/`.
 
@@ -139,7 +140,7 @@ telemetry_project` answered `priest` on a machine where the send used `acme`.
 still echoes the value, because that value came from the operator's own keystroke
 a moment earlier, which is a materially weaker exposure than a value a command
 resolved on its own. It is still an exposure — on a shared screen, `set` is the
-one settings command to run with its output captured. `skills/settings/SKILL.md`
+one settings command to run with its output captured. `skills/priest-settings/SKILL.md`
 carries that instruction.
 
 The two renderings differ by audience rather than by
@@ -198,7 +199,7 @@ is shown; that section says *what* the lines are.
 level, including `quiet`:
 
 1. the Phase 0b **one prompt**
-2. the **ripper split gate** — approve the split, choose the order
+2. the **priest-ripper split gate** — approve the split, choose the order
 3. any **escalation**
 4. any **clarifying question** the workflow asks the user
 5. the **Phase 3 report**
@@ -242,7 +243,7 @@ distinction is not *did something happen* but *does it want me*:
 | Phase 0b, the one prompt | `Submarine.aiff` | priest needs an answer before it starts |
 | Any hand-back — an escalation, a park, a cap, a drifted contract | `Submarine.aiff` | priest stopped and needs you |
 
-The finished sound fires **once per dispatch**, not once per child. A task ripper split
+The finished sound fires **once per dispatch**, not once per child. A task priest-ripper split
 three ways plays one `Hero.aiff` at the end, not three.
 
 **If you already have a task-end sound from a Claude Code Stop hook, you will hear both.**
@@ -357,7 +358,7 @@ absence is a design commitment (Non-negotiables #1 and #2), and
 [`VISION.md`](VISION.md) **V9**. The intended shape of a run is one line:
 
 ```
-priest  ->  lurker  ->  ripper  ->  tasks  ->  crusher (per task)  ->  gleaner
+priest  ->  priest-lurker  ->  priest-ripper  ->  tasks  ->  priest-crusher (per task)  ->  priest-gleaner
             context     split      children    the gated workflow    issue report
 ```
 
@@ -368,7 +369,7 @@ they are kept apart rather than pooled into one list:
 | | |
 |---|---|
 | **configurable here** | a key in the table above, or a gate key in `priest-policy` |
-| **configurable, but the plugin owns it** | a key in `crusher`'s own settings — see below. `priest` does not proxy it, and adding a proxy would be a second copy of a vocabulary |
+| **configurable, but the plugin owns it** | a key in `priest-crusher`'s own settings — see below. `priest` does not proxy it, and adding a proxy would be a second copy of a vocabulary |
 | **not configurable** | and split into two kinds, because *deliberately fixed* and *merely hardcoded* need different responses |
 
 ### What you can change here, in one place
@@ -387,12 +388,12 @@ they are kept apart rather than pooled into one list:
 
 ### What the plugin owns, and why it is not mirrored here
 
-`crusher` carries its own settings — roughly fifty keys, read with
+`priest-crusher` carries its own settings — roughly fifty keys, read with
 `hooks/settings.sh get <key>`, written with `set`. Several of them are exactly the
 knobs you reach for when adjusting a run's shape, and none of them is in the table
 above **on purpose**: a proxy key would be a second copy of the plugin's own
 vocabulary, which is the drift this repo is built to avoid, and it would make
-`crusher-plugin` look like it depended on `priest` to be configured.
+`priest-crusher-plugin` look like it depended on `priest` to be configured.
 
 The ones that change the shape of the work:
 
@@ -409,7 +410,7 @@ The ones that change the shape of the work:
 | **visual_assets_enabled**, **telemetry_enabled** | consent-shaped, and the two `phase-1-preamble` surfaces `priest` must let reach the user |
 
 Plus polling and timeout keys for preview deployments and bot reviews, and the
-worktree-retention keys `crusher-gc` reads. `hooks/settings.sh keys` is the full
+worktree-retention keys `priest-crusher-gc` reads. `hooks/settings.sh keys` is the full
 list; it is the plugin's authority and this table is a pointer, not a copy.
 
 **One asymmetry worth knowing before you look for its `priest` equivalent.**
@@ -429,7 +430,7 @@ and `tests/one-prompt.test.sh` assert them by name:**
 
 - The merge gate, a clarify Asked bucket, an unresolved inconclusive AC, and a
   destructive-op confirmation. No key, no prompt, no pre-answer.
-- `ripper`'s split gate. The stage key controls whether ripper *runs*; nothing
+- `priest-ripper`'s split gate. The stage key controls whether priest-ripper *runs*; nothing
   controls whether its output is gated, and `bin/priest-decompose` ships no
   `--approve` flag.
 - `apply_suggestions` has no `always` value. Without an explicit yes, apply
@@ -483,7 +484,7 @@ Five keys control *when* a question reaches you, with one shared vocabulary:
 | `per-run` | asked at its natural point during or after the run |
 | a standing answer (`on`/`off`/`always`/`never`/`background`/…) | never asked |
 
-Those keys are `lurker`, `ripper`, `send`, `apply_suggestions` and `auto_update`.
+Those keys are `priest-lurker`, `priest-ripper`, `send`, `apply_suggestions` and `auto_update`.
 
 `apply_suggestions` deliberately has **no** `always`: without an explicit yes,
 priest applies nothing (GOALS L5), and a standing "always apply" is that yes
@@ -533,11 +534,11 @@ which is the `fold` verdict of the file-necessity audit. It lives beside the
 `sources_manifest` row above because that row is the only other place the
 manifest is named, and a table cell cannot hold a how-to.
 
-When priest invokes lurker for context gathering, priest first routes the task to relevant sources. This prevents unnecessary API calls and keeps context focused.
+When priest invokes priest-lurker for context gathering, priest first routes the task to relevant sources. This prevents unnecessary API calls and keeps context focused.
 
 ### What is a source?
 
-A **source** is any place lurker can gather information:
+A **source** is any place priest-lurker can gather information:
 - `git` — a repository's commit history and files
 - `prior-art` — earlier runs' findings (priest's own corpus)
 - `slack` — Slack workspace messages
@@ -562,9 +563,9 @@ Priest routes tasks to sources using patterns in `.claude/sources-manifest.json`
   "routing": {
     "patterns": [
       {
-        "match": "(?i)(crusher|workflow|plugin)",
-        "sources": ["main-repo", "crusher-plugin"],
-        "reason": "Task involves crusher plugin"
+        "match": "(?i)(priest-crusher|workflow|plugin)",
+        "sources": ["main-repo", "priest-crusher-plugin"],
+        "reason": "Task involves priest-crusher plugin"
       }
     ],
     "fallback": ["main-repo"]
@@ -576,7 +577,7 @@ When you run `/priest <task>`:
 1. Priest calls `bin/priest-route-sources "<task>"`
 2. Routes to first matching pattern (regex search, case-insensitive)
 3. If no match, uses `fallback` sources
-4. Invokes lurker with those sources
+4. Invokes priest-lurker with those sources
 
 Routing is **deterministic** — same task always gets the same sources.
 
@@ -672,7 +673,7 @@ bin/priest-context --profiles
 
 ### Testing your routing
 
-Test the routing without invoking lurker:
+Test the routing without invoking priest-lurker:
 
 ```bash
 # JSON output
@@ -698,10 +699,10 @@ This shows which sources would be queried for that task.
 
 #### External sources unreachable
 - Profile configured, but auth token missing
-- lurker will report `unconfigured` or `denied`
+- priest-lurker will report `unconfigured` or `denied`
 - This is not a routing problem — it's an auth configuration issue
 
-### What lurker does with routing
+### What priest-lurker does with routing
 
 Lurker receives the routed sources from priest but **always fetches fresh data**.
 
