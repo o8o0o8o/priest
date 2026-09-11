@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.63.0] — 2026-09-11
+
+### The way of work, and the three things that were blocking it
+
+The ask was *"build an intelligent way of work — close the gaps, but the main goal
+is to deliver value."* `priest-ripper` sized it and produced a well-formed
+four-task hygiene split whose own fog entries said the split might not need to
+exist: every task in it fell in the class where closing gaps and delivering value
+pull apart, and the referent of *"the gaps"* was inferred and unconfirmed. **The
+split was rejected at the gate.** This release is what replaced it.
+
+**The measurement behind all of it.** 47 commands, 107 test files and roughly
+23,500 lines of shell and jq, built over 91 releases — against a calibration
+corpus holding **one decision row and zero labels**. The supervision apparatus
+exceeds the volume of work being supervised by orders of magnitude, and no repo
+edit closes that. It closes by running work through priest and labelling what
+comes back, which is a practice rather than a command. So the practice is now
+written down in `docs/WAY-OF-WORK.md`, and the three things blocking it are fixed.
+
+**`bin/priest-contract-drift` filed a false `{"kind":"err"}` row on EVERY
+invocation** while exiting 0 and reporting itself healthy. Two stacked causes. The
+cache probe named `plugins/cache/priest-crusher-plugin/priest-crusher`, a path the
+v0.61.0 rename moved, so it matched nothing on any install predating it. And
+`find` exits 1 on a path it cannot read, which under `set -o pipefail` fails the
+whole pipeline and trips the ERR trap. The guard was additionally
+`[ -n "$cached" ] && warn` in **tail position**, where a false test is status 1
+that the enclosing `if` inherits — an idiom that is correct everywhere except last
+in a branch, which is where it is easiest to write and hardest to see. `find` is
+now only ever handed directories that exist, both cache layouts are probed, and
+both guards are `if`s.
+
+`tests/contract-drift.test.sh` asserts the negative that matters: **a clean run
+leaves the error log byte-identical.** It cannot take `tests/run-all.sh`'s usual
+`/dev/null` diversion, because a log that discards everything would pass the
+central assertion without testing it; it gets a real file in its own scratch dir
+instead. Nothing else in the suite holds that property for any command, and this
+is the second command found doing it — the class is not swept.
+
+**`bin/priest-backup` copies what cannot be reconstructed** — `decisions.jsonl`
+and the blind `snapshots/` it points at, `retro.jsonl`, `final-review.jsonl`,
+`ledger/`, `corpus/` — to `$HOME/.priest-backups/<UTC stamp>/`, outside the store
+so it survives the event it exists for. On 2026-09-11 this machine's
+`~/.claude/priest/` lost 88 decision rows, 56 final-review verdicts, 187 ledger
+entries and 31 snapshots; nothing in `bin/` had ever copied them, and
+`priest-purge` was the only command that touched them at all.
+
+The two telemetry credentials and `config.json` are deliberately skipped: they are
+re-obtainable, which is exactly what a decision taken at a real gate is not. There
+is **no restore mode** — overwriting a live corpus is the one irreversible thing
+this command could do, and `cp -R` says what it does with no flag to misread. It
+is a command a human types: it transmits nothing, and `priest-send` does not read
+the directory.
+
+**`priest-label --backlog`** reports how much is waiting and — the actual point —
+**how many distinct label categories exist**. **R50** needs at least two before any
+class can be licensed, and volume cannot supply the second: a corpus of a thousand
+`approve` rows scores a perfect agreement rate carrying no information, because a
+constant classifier reading none of its inputs scores the same. The reading says so
+outright when only one category is present.
+
+**`docs/WAY-OF-WORK.md`** records the practice — why `/priest` is the default path
+at the lightest honest stage set (**R65** proposes, the human answers), why
+`priest-ripper` moves to `ask`, why labelling has to be cold and batched, and what
+the whole thing does not claim. It is explicit that **nothing enforces it**: no
+test asserts any of it and no hook can, since **R70** bounds the one trigger to
+notifying.
+
+**What is deliberately NOT in this release.** Re-adding
+`tests/plugin-knowledge.test.sh` and driving the running-line layout literal count
+to zero. Both are defensible, neither produces a corpus row, and the second half of
+V3a is blocked on **V8**, which is `open` on purpose.
+
 ## [0.62.0] — 2026-09-11
 
 ### Telemetry: measure it, keep it, show it — and send it from one place
