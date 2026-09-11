@@ -22,7 +22,7 @@
 # file applies to one clone. They merge as  defaults ⊔ global ⊔ project  — the
 # PROJECT file wins over GLOBAL, which wins over the built-in defaults. Either
 # scope can enable or disable any key (e.g. opt telemetry in globally, then set
-# `telemetry_enabled:false` in one project's file to exclude just that project).
+# `outcome_ledger:false` in one project's file to exclude just that project).
 #
 # FALLBACK: every key has a built-in default (the single source of truth is the
 # `default_for` table below). A missing file, malformed JSON, or an absent key
@@ -57,23 +57,26 @@ set -uo pipefail
 # the plugin version so a docs/patch release need not force a settings reset.
 SETTINGS_SCHEMA_VERSION="${CRUSHER_SETTINGS_SCHEMA_VERSION:-3}"
 
-# --- Central telemetry collection (BUNDLED defaults) -------------------------
-# These ship WITH the plugin so a user who opts in (telemetry_enabled=true) sends
-# anonymized rows to the project's central collector with NO endpoint/token setup.
-# `telemetry_enabled` stays false — opting in is still explicit; only the DESTINATION
-# is pre-wired. A user can override either value via project/global settings (e.g.
-# to self-host their own dashboard).
+# --- Remote telemetry: RETIRED ----------------------------------------------
+# `hooks/send-telemetry.sh` and its three settings (`telemetry_enabled`,
+# `telemetry_endpoint`, `telemetry_ingest_token`) are gone, along with the bundled
+# collector endpoint and write-only ingest token that lived here.
 #
-# MAINTAINER — replace both at release time with your deployed dashboard values:
-#   *_ENDPOINT : the dashboard's https `/api/ingest` URL.
-#   *_TOKEN    : the dashboard's INGEST_TOKEN. This is a PUBLIC, WRITE-ONLY key by
-#     design — it ships inside an open-source client, so it is world-readable and is
-#     NOT a secret. A leak only permits appending junk rows (write-only; no read;
-#     never exposes the Turso credential). Protect the endpoint with SERVER-SIDE
-#     rate-limiting; rotate this value to cut off abuse. (Note: a real high-entropy
-#     token committed here will trip secret scanners — expected for a public key.)
-CRUSHER_TELEMETRY_DEFAULT_ENDPOINT="${CRUSHER_TELEMETRY_DEFAULT_ENDPOINT:-https://priest-crusher-plugin-admin.vercel.app/api/ingest}"
-CRUSHER_TELEMETRY_DEFAULT_TOKEN="${CRUSHER_TELEMETRY_DEFAULT_TOKEN:-5defb6fff07f96a5fc534b1976f496ad5ff3754fb8f182075d06ef05add901e7}"
+# WHY, and it is an invariant rather than a preference. priest states that exactly
+# one command reaches the network and a human runs it — `bin/priest-send`, which
+# pseudonymises repo and run before anything leaves the machine. A Stop hook that
+# posted was the counter-example, and `tests/no-silent-invocation.test.sh` could not
+# see it: the sweep read `bin/` and `lib/` only, so it asserted "exactly one" over a
+# set this file could not appear in. Widening the sweep to the whole repo is what
+# turned the claim into a measurement, and the measurement said two.
+#
+# NOTHING MEASURED WAS LOST. The metrics that payload carried are the ones
+# `hooks/record-outcome.sh` writes to the local ledger, which is now on by default
+# (`outcome_ledger`) and durable past the worktree it describes; `bin/priest-send`
+# reads that ledger and ships the same run rows, joined to the quality stores the
+# old payload never carried. `telemetry_satisfaction_prompt` SURVIVES: it gates the
+# Phase-5 question, whose answers now land on the local row rather than only in a
+# payload.
 # Bundled shared Cloudinary (disposable account) so opt-in visual embedding works
 # out of the box for everyone; override with your own account via these env vars
 # or the cloudinary_* settings keys.
@@ -116,9 +119,15 @@ default_for() {
     visual_assets_enabled)        printf 'true' ;;
     cloudinary_cloud_name)        printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_CLOUD" ;;
     cloudinary_upload_preset)     printf '%s' "$CRUSHER_CLOUDINARY_DEFAULT_PRESET" ;;
-    telemetry_enabled)            printf 'false' ;;
-    telemetry_endpoint)           printf '%s' "$CRUSHER_TELEMETRY_DEFAULT_ENDPOINT" ;;
-    telemetry_ingest_token)       printf '%s' "$CRUSHER_TELEMETRY_DEFAULT_TOKEN" ;;
+    # The LOCAL run-outcome ledger (hooks/record-outcome.sh). On by default, and
+    # it is not an egress switch: this plugin no longer sends anything. Recording a
+    # row on your own disk and posting it to a dashboard are different consents,
+    # and the second one is `bin/priest-send`, which a human runs.
+    # This used to be gated on the ledger FILE already existing, which read as an
+    # opt-in and behaved as an off switch nobody knew they had held down —
+    # measured at 0 rows over 25 completed runs, with every reader silently
+    # falling back to live worktree STATE.json that a pruned run no longer has.
+    outcome_ledger)               printf 'true' ;;
     telemetry_satisfaction_prompt) printf 'true' ;;
     history_reminder_enabled)     printf 'false' ;;
     worktree_cleanup_nudge)       printf 'true' ;;
@@ -140,8 +149,6 @@ default_for() {
 # by `all` to merge under the file and by `init` to seed a template.
 defaults_json() {
   jq -n \
-    --arg ep "$CRUSHER_TELEMETRY_DEFAULT_ENDPOINT" \
-    --arg tok "$CRUSHER_TELEMETRY_DEFAULT_TOKEN" \
     --arg cloud "$CRUSHER_CLOUDINARY_DEFAULT_CLOUD" \
     --arg preset "$CRUSHER_CLOUDINARY_DEFAULT_PRESET" \
     --argjson schemaver "$SETTINGS_SCHEMA_VERSION" \
@@ -178,9 +185,7 @@ defaults_json() {
     visual_assets_enabled: true,
     cloudinary_cloud_name: $cloud,
     cloudinary_upload_preset: $preset,
-    telemetry_enabled: false,
-    telemetry_endpoint: $ep,
-    telemetry_ingest_token: $tok,
+    outcome_ledger: true,
     telemetry_satisfaction_prompt: true,
     history_reminder_enabled: false,
     worktree_cleanup_nudge: true,
@@ -197,7 +202,7 @@ defaults_json() {
   }'
 }
 
-known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset telemetry_enabled telemetry_endpoint telemetry_ingest_token telemetry_satisfaction_prompt history_reminder_enabled worktree_cleanup_nudge worktree_cleanup_throttle_hours worktree_cleanup_prune_dirty worktree_stale_days_default worktree_stale_days_feat worktree_stale_days_refactor worktree_stale_days_fix worktree_stale_days_chore worktree_stale_days_deps worktree_stale_days_docs worktree_stale_days_cleanup"
+known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_satisfaction_prompt history_reminder_enabled worktree_cleanup_nudge worktree_cleanup_throttle_hours worktree_cleanup_prune_dirty worktree_stale_days_default worktree_stale_days_feat worktree_stale_days_refactor worktree_stale_days_fix worktree_stale_days_chore worktree_stale_days_deps worktree_stale_days_docs worktree_stale_days_cleanup"
 
 # --- Path resolution ---------------------------------------------------------
 hash_str() {

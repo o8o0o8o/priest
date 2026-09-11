@@ -482,6 +482,206 @@ require_adapter() {
 # Those come from the plan-approval DECISION row for this run, because the
 # approval-time scope cannot be recovered from a terminal state: `requirements[]`
 # there is the output ledger. See lib/classify.jq.
+# --- the three per-run lookups, shared by the live and the archived envelope ---
+#
+# FACTORED OUT BECAUSE THERE ARE NOW TWO CALLERS, and the second one is the whole
+# point of the change. All three stores are keyed `(repo, run)` and all three were
+# already correct; what was missing was any run row to join them TO. Envelopes
+# were built only by walking LIVE worktrees, while these stores are durable — so
+# the two sets described disjoint runs and the join measured exactly zero: 3 live
+# envelopes against 56 retro runs and 56 final-review runs, 0 in common. Every
+# `runs[]` row shipped `retro: null` and `final_review_verdict: null` not because
+# the reading was missing but because the run row it belonged to had been deleted
+# along with its worktree.
+#
+# ONE COPY EACH is what stops the live and archived paths from disagreeing about
+# the same run — the same argument `record-outcome.sh` makes for keeping its
+# round-counting expressions byte-identical to the aggregator's.
+
+lookup_logfacts() { # <repo> <branch> -> {requirements, acs} at approval time
+  local repo="$1" branch="$2" out
+  # THE APPROVAL-TIME SCOPE SNAPSHOT, from BOTH plan-gate surfaces. A plan that
+  # tripped an exception clause escalated to a human, who then approved it — the
+  # snapshot was still taken, and that run is the one whose drift matters most.
+  # Matching only `plan-approval` would report "not measurable" for every
+  # escalated plan and look like coverage.
+  out="$(jq -s --arg repo "$repo" --arg run "$branch" '
+      [ .[] | select(.repo == $repo and .run == $run) ] as $rows
+      | ($rows | map(select(.surface | startswith("plan-approval"))) | last) as $ap
+      | { requirements: ($ap.evidence.requirements // null),
+          acs: ($ap.evidence.acs // null) }' "$LOG" 2>/dev/null)"
+  [ -n "$out" ] || out='{"requirements":null,"acs":null}'
+  printf '%s' "$out"
+}
+
+lookup_retro() { # <repo> <branch> -> the 2i row as JSON, or `null`
+  #   `fromjson? // empty`  skips a line that does not parse rather than aborting.
+  #                         The store is append-only, so an interrupted write can
+  #                         leave one torn final line; a reader that died on it
+  #                         would make one bad byte cost every envelope.
+  #   `| last`              the newest row for the run wins. `priest-retro
+  #                         --replace` supersedes by APPENDING, so `first` would
+  #                         ship the retracted reading.
+  #   evidence stripped     `context_gap_evidence` quotes findings out of other
+  #                         people's repositories. The schema ships gap IDS, so
+  #                         the strip happens HERE, at the boundary, rather than
+  #                         by asking the recorder to store less than R42 requires.
+  local repo="$1" branch="$2" retro
+  retro="$(jq -R -c 'fromjson? // empty' "$RETRO_LOG" 2>/dev/null | jq -s -c \
+      --arg repo "$repo" --arg run "$branch" '
+      [ .[] | select(.repo == $repo and .run == $run) ] | last
+      | if . == null then null else del(.context_gap_evidence) end' 2>/dev/null)"
+  [ -n "$retro" ] || retro='null'
+  printf '%s' "$retro"
+}
+
+lookup_final_review() { # <repo> <branch> -> the G7 row as JSON, or `null`
+  # `| last` for the same reason the retro read uses it: --replace supersedes by
+  # appending, so `first` would ship a retracted verdict.
+  local repo="$1" branch="$2" row
+  row="$(jq -R -c 'fromjson? // empty' "$FINAL_REVIEW_LOG" 2>/dev/null | jq -s -c \
+      --arg repo "$repo" --arg run "$branch" '
+      [ .[] | select(.repo == $repo and .run == $run) ] | last // null' 2>/dev/null)"
+  [ -n "$row" ] || row='null'
+  printf '%s' "$row"
+}
+
+# --- the ARCHIVED envelope: one run, rebuilt from the durable outcome ledger ---
+#
+# WHY A SECOND BUILDER RATHER THAN A WIDER ENUMERATOR. The live enumerator walks
+# worktrees, and a worktree is deleted when the run lands — so the only runs it
+# can ever describe are the ones that have not finished being cleaned up. That is
+# the wrong population for every reading this payload exists to support: cost,
+# speed and quality are all properties of FINISHED runs. `record-outcome.sh`
+# already writes one durable row per completed run, clone-wide, surviving the
+# prune; this reads it.
+#
+# THE NULLS HERE ARE STRUCTURAL AND ARE NOT DEFECTS. A ledger row is one line of
+# scalars derived at `done`; it cannot carry the scope-drift ledger, the detector
+# flag count or the assumption list, because those are read out of arrays in the
+# run state that no longer exists. They are null, `source` says why, and a reader
+# excludes them rather than counting them as zero. Fabricating a 0 for any of them
+# would put a run that was never examined into the denominator of the false-quiet
+# rate, which is the one number the detector reading turns on.
+archived_envelope() { # <repo> <ledger_row_json>
+  local repo="$1" row="$2" branch retro fr_row logfacts
+  branch="$(printf '%s' "$row" | jq -r '.branch // ""')"
+  [ -n "$branch" ] || return 0
+
+  logfacts="$(lookup_logfacts "$repo" "$branch")"
+  retro="$(lookup_retro "$repo" "$branch")"
+
+  local fr_verdict fr_note fr_model
+  fr_verdict="$FINAL_REVIEW"; fr_note="$FINAL_REVIEW_NOTE"; fr_model=""
+  if [ -z "$fr_verdict" ]; then
+    fr_row="$(lookup_final_review "$repo" "$branch")"
+    if [ "$fr_row" != "null" ]; then
+      fr_verdict="$(printf '%s' "$fr_row" | jq -r '.verdict // ""')"
+      [ -z "$fr_note" ] && fr_note="$(printf '%s' "$fr_row" | jq -r '.note // ""')"
+      fr_model="$(printf '%s' "$fr_row" | jq -r '.reviewer_model // ""')"
+    fi
+  fi
+
+  printf '%s' "$row" | jq -c \
+    --arg repo "$repo" --arg adapter "$ADAPTER" \
+    --arg pv "$PRIEST_VERSION" --arg os "$OS" --arg cid "$CLIENT_ID" \
+    --argjson log "$logfacts" --argjson retro "$retro" \
+    --arg fr "$fr_verdict" --arg frn "$fr_note" --arg frm "$fr_model" \
+    --arg rv "$RUN_VERDICT" --arg rvr "$RUN_VERDICT_REASON" '
+    def numN: if type == "number" then . else null end;
+    def blank($s): if $s == "" then null else $s end;
+    {
+      repo: $repo,
+      run: (.branch // ""),
+      at: blank(.at // ""),
+      title: .task,
+      adapter: $adapter,
+      source: "archived",
+      terminal_phase: (.terminal_state // "done"),
+      autonomy: .autonomy,
+      tier: blank(.tier // ""),
+      tier_initial: blank(.tier_initial // ""),
+      escalations: (.escalations | numN),
+
+      # A gate SHA match is a live-state reading (it compares the reviewed diff
+      # against the landed one); the ledger records neither sha.
+      code_review_sha_match: null,
+      gate_b_sha_match: null,
+      merge_required: .merge_gate_required,
+      merge_acked: .merge_gate_acked,
+
+      # ── cost and speed ───────────────────────────────────────────────────────
+      # `est_tokens_scale` is load-bearing and not decoration: rows written before
+      # the estimator was recalibrated carry a cache-INCLUSIVE total in the same
+      # field, and the two scales are roughly 100x apart. Pooling them would not
+      # produce a noisy ratio, it would produce a confident wrong one — so a row
+      # that does not say it is on the `output` scale contributes no estimate at
+      # all rather than a converted guess.
+      est_tokens_output: (if (.est_tokens_scale // "") == "output"
+                          then (.est_tokens | numN) else null end),
+      act_tokens_output: (.act_tokens_output | numN),
+      act_tokens_input: (.act_tokens_input | numN),
+      act_tokens_total: (.act_tokens | numN),
+      model: .model,
+      est_duration_min: (.est_duration_min | numN),
+      act_duration_min: (.act_duration_min | numN),
+      diff_loc: (.diff_loc | numN),
+      files_changed: (.files_changed | numN),
+
+      # ── loop effort ──────────────────────────────────────────────────────────
+      fix_iterations: (.fix_iterations | numN),
+      review_iterations: (.review_iterations | numN),
+      code_review_rounds: (.review_rounds | numN),
+      review_rounds_independent: (.review_rounds_independent | numN),
+      # The per-round `reopened` and `self_inflicted` counters live in the state
+      # arrays, not on the ledger row; `review_iterations` above is the graded
+      # count of rounds that reopened and is the nearest durable reading.
+      gate_b_passes: null,
+      reopened_total: null,
+      self_inflicted: null,
+      defects_early: (.defects_early | numN),
+      defects_late: (.defects_late | numN),
+      checks_run: (.checks_run | numN),
+      checks_failed: (.checks_failed | numN),
+
+      # ── scope ────────────────────────────────────────────────────────────────
+      requirements_at_approval: $log.requirements,
+      acs_at_approval: $log.acs,
+      requirements_total: null,
+      requirements_satisfied: null,
+      requirements_dropped: null,
+      acs_total: null,
+      drift_events: null,
+      followups: (.followups | numN),
+      deferred_findings: null,
+      assumptions: null,
+      dispatcher_assumptions: null,
+      flags_raised: null,
+      findings_extracted: null,
+      findings_sources: null,
+
+      # ── quality ──────────────────────────────────────────────────────────────
+      # The Phase-5 answers ride the ledger row itself — they are the only human
+      # quality signal either project collects, and they used to reach a dashboard
+      # only through the retired Stop-hook sender. Null when the prompt was off or
+      # unanswered, which is not the same as a dissatisfied run.
+      satisfaction: .satisfaction,
+      correctness: .correctness,
+
+      # ...and these two are joined from the durable stores.
+      retro: $retro,
+      final_review_verdict: blank($fr),
+      final_review_summary: blank($frn),
+      final_review_reviewer_model: blank($frm),
+      run_verdict: blank($rv),
+      run_verdict_reason: blank($rvr),
+
+      priest_version: $pv,
+      os: $os,
+      client_id: $cid
+    }' 2>/dev/null || true
+}
+
 run_envelope() { # <repo> <state_path>
   local repo="$1" state="$2" at
   at="$(mtime_iso "$state" 2>/dev/null || true)"
@@ -505,18 +705,7 @@ run_envelope() { # <repo> <state_path>
   # An unparseable one degrades to nulls via the fallback below.
   local branch logfacts
   branch="$(jq -r '.branch // ""' "$state" 2>/dev/null)"
-  logfacts="$(jq -s --arg repo "$repo" --arg run "$branch" '
-      '"$PRIEST_KNOWN_JQ"'
-      [ .[] | select(.repo == $repo and .run == $run) ] as $rows
-      | ($rows | map(select(.surface | startswith("plan-approval"))) | last) as $ap
-      # The NEWEST row that actually knows, per field — not simply the newest
-      # row. The poller writes rows for the same run, and one written while the
-      # plugin was unlocatable carries "unknown"; taking it because it came last
-      # would drop a revision an earlier row on this run recorded correctly.
-      | def newest_known(f): [ $rows[] | f | known | select(. != null) ] | last;
-        { requirements: ($ap.evidence.requirements // null),
-          acs: ($ap.evidence.acs // null) }' "$LOG" 2>/dev/null)"
-  [ -n "$logfacts" ] || logfacts='{"requirements":null,"acs":null}'
+  logfacts="$(lookup_logfacts "$repo" "$branch")"
 
   # The 2i retrospective for this run, or null. Three things this lookup has to
   # get right, and each of them was a way to ship something false:
@@ -539,11 +728,7 @@ run_envelope() { # <repo> <state_path>
   # reason a retrospective exists, and a run recorded before this field did is
   # not a broken run.
   local retro
-  retro="$(jq -R -c 'fromjson? // empty' "$RETRO_LOG" 2>/dev/null | jq -s -c \
-      --arg repo "$repo" --arg run "$branch" '
-      [ .[] | select(.repo == $repo and .run == $run) ] | last
-      | if . == null then null else del(.context_gap_evidence) end' 2>/dev/null)"
-  [ -n "$retro" ] || retro='null'
+  retro="$(lookup_retro "$repo" "$branch")"
 
   # The G7 verdict, read from its own store when no flag was passed.
   #
@@ -560,9 +745,7 @@ run_envelope() { # <repo> <state_path>
   local fr_row fr_verdict fr_note fr_model
   fr_verdict="$FINAL_REVIEW"; fr_note="$FINAL_REVIEW_NOTE"; fr_model=""
   if [ -z "$fr_verdict" ]; then
-    fr_row="$(jq -R -c 'fromjson? // empty' "$FINAL_REVIEW_LOG" 2>/dev/null | jq -s -c \
-        --arg repo "$repo" --arg run "$branch" '
-        [ .[] | select(.repo == $repo and .run == $run) ] | last // null' 2>/dev/null)"
+    fr_row="$(lookup_final_review "$repo" "$branch")"
     if [ -n "$fr_row" ] && [ "$fr_row" != "null" ]; then
       fr_verdict="$(printf '%s' "$fr_row" | jq -r '.verdict // ""')"
       # Only inherit the stored note alongside a stored verdict. A note without
@@ -597,6 +780,14 @@ run_envelope() { # <repo> <state_path>
         repo: $repo,
         run: (.branch // ""),
         at: blank($at),
+        # WHICH SOURCE THIS ROW CAME FROM. `live` is derived from a run whose
+        # worktree is still on disk, so every field below is available; `archived`
+        # is rebuilt from the durable outcome ledger after the worktree is gone,
+        # and the fields that need live state are null there. Without this a
+        # reader cannot tell "the detectors found nothing" from "the detectors
+        # could not be consulted", which is the same R9/R11 distinction every
+        # null in this payload is protecting.
+        source: "live",
         title: .title,
         adapter: $adapter,
         terminal_phase: .phase,
@@ -711,6 +902,14 @@ run_envelope() { # <repo> <state_path>
         # move the second, or the cause and its evidence drift apart.
         retro: $retro,
 
+        # The Phase-5 answers, read here from state so a LIVE row and an ARCHIVED
+        # one carry the same fields. They reached a dashboard only through the
+        # retired Stop-hook sender before this; they are the only human quality
+        # signal either project collects, and null means unasked or declined —
+        # never dissatisfied.
+        satisfaction: (.quality.satisfaction // null),
+        correctness: (.quality.correctness // null),
+
         final_review_verdict: blank($fr),
         final_review_summary: blank($frn),
         # Which model produced that verdict, or null. Null means unaudited, never
@@ -750,10 +949,53 @@ collect_runs() {
     if [ -n "$RUN" ] && [ "$(printf '%s' "$runs" | jq 'length')" -eq 0 ]; then
       priest_die "no run '$RUN' in $repo"
     fi
+    local live_branches
+    live_branches="$(printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .branch // empty')"
     printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path' | while read -r state; do
       [ -f "$state" ] || continue
       run_envelope "$repo" "$state"
     done
+
+    # --- then every FINISHED run the worktree walk can no longer see -----------
+    #
+    # THE LIVE WALK IS NOT THE POPULATION. A worktree is removed when its run
+    # lands, so enumerating worktrees describes the runs that have not been
+    # cleaned up yet — and cost, speed and quality are all properties of runs
+    # that HAVE finished. This is why the join measured zero: the durable stores
+    # held 56 runs each and the envelope set held 3, with nothing in common.
+    #
+    # LIVE WINS ON A COLLISION. A run that is both still on disk and already in
+    # the ledger is emitted once, from the live path, because that row can carry
+    # the scope-drift and detector fields the archived one must leave null.
+    # RESOLVED TO THE MAIN WORKING TREE, exactly as the writer resolves it
+    # (`hooks/lib/clone-scope.sh`). The ledger is clone-wide and not per-worktree
+    # — surviving individual run folders is its entire purpose — so looking for it
+    # beside a linked worktree finds nothing, which is the same failed-closed gate
+    # that kept it empty in the first place. `git worktree list` prints the main
+    # tree first; an unresolvable repo falls back to the path as given.
+    #
+    # The LAYOUT comes from priest_outcomes_ledger, never spelled here: a clone
+    # whose runs predate the rename keeps its ledger under the old root, and a
+    # reader naming one layout reports that clone as having completed no runs.
+    local ledger clone_root
+    clone_root="$(priest_git -C "$repo" worktree list --porcelain 2>/dev/null \
+                  | awk '/^worktree /{print substr($0,10); exit}')"
+    [ -n "$clone_root" ] || clone_root="$repo"
+    ledger="$(priest_outcomes_ledger "$clone_root")"
+    if [ -f "$ledger" ]; then
+      jq -R -c 'fromjson? // empty' "$ledger" 2>/dev/null \
+      | jq -s -c --arg run "$RUN" --arg live "$live_branches" '
+          ($live | split("\n") | map(select(. != ""))) as $seen
+          # Newest row per branch: the ledger is append-only and its writer
+          # retries a torn write, so a branch can legitimately appear twice.
+          | group_by(.branch) | map(last)
+          | map(select((.branch // "") != "" and ((.branch | IN($seen[])) | not)))
+          | if $run == "" then . else map(select(.branch == $run)) end
+          | .[]' 2>/dev/null \
+      | while read -r row; do
+          [ -n "$row" ] && archived_envelope "$repo" "$row"
+        done
+    fi
   done
 }
 

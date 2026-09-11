@@ -14,7 +14,7 @@
 # Also covers: created_at immutability, sealing at phase=="done", the fail-open
 # paths (no run / no jq / unwritable dir), the emitted rejection reason, and the
 # Stop-block registration ORDER across all three registration sites (the stamper
-# must run before record-outcome/send-telemetry or the recorded row would carry
+# must run before record-outcome or the recorded row would carry
 # an updated_at predating the final turn).
 #
 # Usage: tests/run-clock.test.sh   Exit 0 = all passed.
@@ -578,11 +578,16 @@ fi
 
 echo ""
 echo "================ Stop-block registration ORDER ================"
-# The stamper must precede record-outcome.sh and send-telemetry.sh on `Stop`.
-# Those two derive and write the run's row during the same turn-end, so a stamper
-# registered after them would leave the row carrying an updated_at that predates
-# the final — and typically longest — turn. Checked at all three registration
-# sites, since they are hand-maintained copies of one list.
+# The stamper must precede record-outcome.sh on `Stop`. It derives and writes the
+# run's row during the same turn-end, so a stamper registered after it would leave
+# the row carrying an updated_at that predates the final — and typically longest —
+# turn. Checked at all three registration sites, since they are hand-maintained
+# copies of one list.
+#
+# send-telemetry.sh was the SECOND consumer here and is retired: it POSTed from a
+# Stop hook, which is the one thing priest's egress invariant forbids, and the
+# repo-wide socket sweep that now proves "exactly one command reaches the network"
+# is what made it visible. Its metrics live on the local row instead.
 
 json_stop_idx(){ # <file> <hook basename> -> index within the Stop block, or -1
   jq -r --arg h "$2" '
@@ -592,12 +597,9 @@ json_stop_idx(){ # <file> <hook basename> -> index within the Stop block, or -1
 for f in hooks/hooks.json settings-fragment.json; do
   i_stamp="$(json_stop_idx "$REPO/$f" stamp-run-clock.sh)"
   i_rec="$(json_stop_idx "$REPO/$f" record-outcome.sh)"
-  i_tel="$(json_stop_idx "$REPO/$f" send-telemetry.sh)"
   expect "$f: stamper is in the Stop block" "$([ "$i_stamp" -ge 0 ] && echo yes || echo no)"  "yes"
   expect "$f: stamper before record-outcome" \
     "$([ "$i_stamp" -ge 0 ] && [ "$i_rec" -gt "$i_stamp" ] && echo yes || echo no)"           "yes"
-  expect "$f: stamper before send-telemetry" \
-    "$([ "$i_stamp" -ge 0 ] && [ "$i_tel" -gt "$i_stamp" ] && echo yes || echo no)"           "yes"
 done
 
 # The `PreToolUse`/Bash registration is HALF the design's rationale and was asserted
@@ -624,18 +626,16 @@ expect "install.sh: stamper is in the PreToolUse block" \
 # position within the Stop block rather than parsed as JSON.
 stop_slice(){ awk '/"Stop"[[:space:]]*:/ {inb=1} inb {print} inb && /^[[:space:]]*\],[[:space:]]*$/ {exit}' "$REPO/install.sh"; }
 line_of(){ stop_slice | grep -n "$1" | head -1 | cut -d: -f1; }
-i_stamp="$(line_of 'stamp-run-clock.sh')"; i_rec="$(line_of 'record-outcome.sh')"; i_tel="$(line_of 'send-telemetry.sh')"
+i_stamp="$(line_of 'stamp-run-clock.sh')"; i_rec="$(line_of 'record-outcome.sh')"
 expect "install.sh: stamper is in the Stop block" "$([ -n "$i_stamp" ] && echo yes || echo no)" "yes"
-expect "install.sh: Stop block also lists the two row writers" \
-  "$([ -n "$i_rec" ] && [ -n "$i_tel" ] && echo yes || echo no)"                              "yes"
+expect "install.sh: Stop block also lists the row writer" \
+  "$([ -n "$i_rec" ] && echo yes || echo no)"                                                 "yes"
 expect "install.sh: stamper before record-outcome" \
   "$([ -n "$i_stamp" ] && [ -n "$i_rec" ] && [ "$i_rec" -gt "$i_stamp" ] && echo yes || echo no)" "yes"
-expect "install.sh: stamper before send-telemetry" \
-  "$([ -n "$i_stamp" ] && [ -n "$i_tel" ] && [ "$i_tel" -gt "$i_stamp" ] && echo yes || echo no)" "yes"
 
 echo ""
-echo "================ the three consumers all use the helper ================"
-for f in record-outcome send-telemetry priest-crusher-stats; do
+echo "================ the two consumers both use the helper ================"
+for f in record-outcome priest-crusher-stats; do
   # Anchor on the SOURCE STATEMENT, not a bare `run-clock` substring — the latter
   # also matches the explanatory comment block above it, so the assertion would
   # still pass if the `.` line were deleted and the comment left behind.
@@ -647,12 +647,12 @@ for f in record-outcome send-telemetry priest-crusher-stats; do
     "$([ "$(grep -c 'clock_state == "rejected"' "$REPO/hooks/$f.sh")" -ge 1 ] && echo yes || echo no)" "yes"
 done
 
-# The two ROW WRITERS must stamp before they read. An event's hooks run in
+# The ROW WRITER must stamp before it reads. An event's hooks run in
 # parallel, so relying on the Stop stamper winning that race would let a reader
 # record a row whose updated_at predates the final turn — permanently, because its
 # write-once sentinel never revisits. priest-crusher-stats.sh is a read-only reporter
 # and must NOT stamp.
-for f in record-outcome send-telemetry; do
+for f in record-outcome; do
   # Presence AND ORDER. A presence-only grep passes even if the rc_stamp call is
   # moved BELOW the read, which reinstates exactly the race R1 was raised for — so
   # compare line numbers rather than just counting the call.

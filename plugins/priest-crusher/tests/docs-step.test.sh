@@ -80,10 +80,13 @@ expect "settings: defaults_json entry"       "$(grep -c 'docs_update_mode: "skip
 expect "settings: known_keys entry"          "$(grep -c 'unattended_external docs_update_mode' "$SETTINGS")"        "1"
 expect "settings: schema stamped 3"          "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3' "$SETTINGS")"        "1"
 
-# --- first-run setup asks FIVE questions, with no stale count phrasing -------
-expect "spec: five policy questions (2 sites)" "$(grep -c 'five policy questions' "$SKILL")" "2"
-expect "spec: question 1 of 5"                 "$(grep -c 'question 1 of 5' "$SKILL")"       "1"
-expect "spec: no stale 'four' count phrasing"  "$(grep -cE 'four (policy )?questions|question 1 of 4|four questions' "$SKILL")" "0"
+# --- first-run setup asks FOUR questions, with no stale count phrasing -------
+# It asked FIVE until the telemetry question was retired with the Stop-hook sender
+# it consented to. The ratchet counts the current number in both directions for the
+# reason it always did: a count stated in prose at two sites drifts at one of them,
+# and the drifted copy is the one nothing holds.
+expect "spec: four policy questions (3 sites)"  "$(grep -cE 'four policy questions|four-question policy setup' "$SKILL")" "3"
+expect "spec: no stale 'five' count phrasing"   "$(grep -cE 'five (policy )?questions|five-question|question 1 of 5|question 1 of 4' "$SKILL")" "0"
 expect "spec: docs bullet in setup"            "$(has "$SKILL" '**Docs update** — after a run')" "yes"
 expect "spec: settings-table row"              "$(grep -c '^| `docs_update_mode` |' "$SKILL")"   "1"
 # Preflight must NAME the docs skill (so it is discoverable) while treating it as

@@ -286,6 +286,13 @@ declare -a NON_INVOKING=(
   # <basename>|<why it mentions settings.sh without running it>
   "docs-step.test.sh|four grep -c reads over the file's own text; zero executions"
   "analyzer-delta.test.sh|two prose comments citing settings.sh line numbers; zero executions"
+  # These two name settings.sh in a comment explaining why they PIN CRUSHER_HOME:
+  # record-outcome.sh reads `outcome_ledger` through settings.sh, so an unpinned
+  # run of either file would resolve the developer's own ~/.claude and pass or
+  # fail on a file that is not in the repo. They set the variable; they never run
+  # the script.
+  "record-outcome.test.sh|one prose comment naming settings.sh as the reason CRUSHER_HOME is pinned; zero executions"
+  "metrics-integration.test.sh|one prose comment naming settings.sh as the reason CRUSHER_HOME is pinned; zero executions"
 )
 
 for f in "$TESTDIR"/*.test.sh; do

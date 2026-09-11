@@ -326,16 +326,31 @@ fi
 # a second command has shipped costs the invariant. /dev/udp joins /dev/tcp for the
 # same reason.
 #
+# THE `[^=[:space:]]` TAIL IS NOT COSMETIC, and it arrived with the wider scope. A
+# command name at the start of a line followed by ` = ` is an ASSIGNMENT in some
+# other language, not an invocation: widening the sweep to plugins/ immediately
+# matched awk's `nc = 0` in analyzer-delta.sh and Python's `nc = collections.
+# Counter(...)` in spec-inventory.sh, neither of which opens anything. Two false
+# positives in a guard whose output is a file LIST is how the list stops being read.
+#
 # `git` is deliberately NOT in this list. Its three call sites are real egress and
 # are held by check 4e below as DECLARED EXCEPTIONS, because they carry priest's own
 # commits and tags rather than anybody's run data — which is the distinction the
 # invariant is actually about.
+#
+# THE SWEEP COVERS hooks/ AND plugins/ TOO, and it did not always. It used to read
+# `bin/*` and `lib/*` — priest's own commands — while the invariant it states is
+# about the REPO, not about one directory of it. Measured while the scope was
+# narrow: TWO files here open a socket, `bin/priest-send` and the plugin's
+# `hooks/send-telemetry.sh`, and the guard asserted "exactly one" while looking at
+# a set the second could not appear in. A count is only a claim about what it
+# counts, and a guard that cannot see the thing it forbids is not a guard.
 egress=""
-for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
+for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 'hooks/*' 'plugins/*' 2>/dev/null); do
   [ -f "$REPO/$f" ] || continue
   case "$f" in *.md) continue ;; esac
   if grep -vE '^[[:space:]]*#' "$REPO/$f" 2>/dev/null \
-     | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*(curl|wget|nc|telnet|ncat|socat|ssh|scp|sftp|rsync|openssl)[[:space:]]|/dev/tcp/|/dev/udp/'; then
+     | grep -qE '(^|[;&|(`]|\$\()[[:space:]]*(curl|wget|nc|telnet|ncat|socat|ssh|scp|sftp|rsync|openssl)[[:space:]]+[^=[:space:]]|/dev/tcp/|/dev/udp/'; then
     egress="$egress $f"
   fi
 done

@@ -250,6 +250,29 @@ priest_state_path() {
   printf '%s/%s/%s/STATE.json\n' "$d" "$PRIEST_RUN_DIRNAME" "$rid"
 }
 
+# priest_outcomes_ledger <clone>
+#   Echoes the clone-wide run-outcome ledger, the first layout that HOLDS one,
+#   else the current layout's path. Creates nothing.
+#
+#   ITERATES THE LIST FOR THE REASON THE LIST EXISTS. The ledger is written by
+#   `hooks/record-outcome.sh` beside the run roots, so it moved with them — and a
+#   reader that spelled one layout would silently read an empty corpus on a clone
+#   whose runs predate the rename, which is indistinguishable from a clone that
+#   has completed no runs. That is the same silent-smaller-population failure
+#   `priest_run_state_files` documents, arriving through the reader instead of
+#   the enumerator.
+#
+#   CLONE-WIDE, NEVER PER-WORKTREE: surviving the per-run worktree it describes is
+#   the ledger's entire purpose, so callers must pass the MAIN working tree.
+priest_outcomes_ledger() {
+  local d="${1:-$PWD}" layout
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    [ -f "$d/$layout/outcomes.jsonl" ] \
+      && { printf '%s/%s/outcomes.jsonl\n' "$d" "$layout"; return 0; }
+  done
+  printf '%s/%s/outcomes.jsonl\n' "$d" "$PRIEST_RUN_DIRNAME"
+}
+
 # priest_run_find_args [tail]
 #   Sets PRIEST_RUN_FIND_ARGS to a `find` clause matching a run path under ANY
 #   layout, each layout's `-archived` sibling included. `tail` is what follows the

@@ -930,16 +930,24 @@ expect "P4: the schema mirrors the totality claim" \
 # -- the repo's "verify prose against code" lesson, where the suite pinned a sentence's
 # wording without ever checking its truth.
 #
-# RE-AIMED because the wiring now exists on purpose. Two derivations read `via`, so
-# "nowhere else" is false and the limitation it implied is RESOLVED rather than restated:
-# independence is now legible from the ledger. Pinning either old sentence would freeze a
-# false claim into the suite -- the exact defect this guard was created to catch, just
-# pointing the other way. What is pinned instead is the boundary that IS still
-# load-bearing (send-telemetry.sh stays out, enforced by the negative control below) and
-# the two properties a reader can be misled by if the prose drifts: review_rounds is
-# untouched, and null is not zero.
-expect "P4: the three-way reach is stated exactly, not as 'nowhere else'" \
-  "$(printf '%s' "$P4" | grep -c 'does NOT read it, and must not' | tr -d ' ')" "1"
+# RE-AIMED TWICE, and the second time is the reason this comment is long. It first
+# pinned "nowhere else", which was false once two derivations read `via`. It then
+# pinned "does NOT read it, and must not" -- the rule keeping the count out of the
+# outbound payload, which was load-bearing because the hosted schema had no column
+# for it. That sender is now RETIRED (egress is one command and a human runs it), so
+# the rule has nothing to constrain and pinning its sentence would freeze a dead
+# constraint into the suite: the exact defect this guard exists to catch, for the
+# third time and from a third direction.
+#
+# What is pinned now is the sentence that states the CURRENT truth -- the constraint
+# was lifted because its cause was removed, not because anyone relaxed it. The
+# boundary that is still load-bearing (the retired sender stays retired) is pinned by
+# the negative control below, and the two properties a reader can be misled by if the
+# prose drifts -- review_rounds untouched, null is not zero -- keep their own checks.
+expect "P4: the lifted constraint is stated as lifted, not as still binding" \
+  "$(printf '%s' "$P4" | grep -c 'The local-only constraint is lifted' | tr -d ' ')" "1"
+expect "P4: and the dead rule is not restated as live" \
+  "$(printf '%s' "$P4" | grep -c 'does NOT read it, and must not' | tr -d ' ')" "0"
 # Matched BOLD-INSENSITIVELY. Gate A flagged the first version of this assertion as keying on
 # the bolded form, which would miss the same claim re-asserted without the `**` markers -- and
 # an unbolded copy legitimately survives inside the "What this replaced" quotation further down,
@@ -990,11 +998,19 @@ expect "P4: names the append-only reason nulls must not be coalesced" \
 # would have been to delete the control or relax it to a range -- a negative control that
 # gets flipped instead of re-aimed silently stops protecting anything. Instead it now
 # guards the boundary that IS still load-bearing: the local independence count was a
-# deliberate LOCAL-ONLY decision, so `send-telemetry.sh` must never read `via`. Adding it
-# to the payload would need a hosted-schema column and a live migration, which is exactly
-# the scope that decision excluded. The positive assertion below is the other half.
-expect "P4: NEGATIVE CONTROL — send-telemetry.sh never reads the via FIELD (local-only)" \
-  "$(grep -hoE '\.via\b|"via"|(^|[[:space:]])via:' "$ROOT/hooks/send-telemetry.sh" 2>/dev/null | wc -l | tr -d ' ')" "0"
+# deliberate decision, and the sender it was written against is gone. The control
+# below used to assert `send-telemetry.sh` never reads `via` — that hook POSTed to a
+# hosted schema with no column for the count, so sending it would have failed ingest
+# for every run until a migration landed. The hook is retired, which turns that
+# assertion into one that greps a file that does not exist and passes for it: a
+# vacuous pass is worse than no assertion, because it reads as coverage.
+#
+# So the control is INVERTED to the claim that still has teeth — the sender stays
+# retired. `bin/priest-send` may carry the count; its payload is not column-bound the
+# way the retired one was, and review INDEPENDENCE is exactly the quality signal the
+# envelope exists to carry.
+expect "P4: NEGATIVE CONTROL — the Stop-hook sender stays retired (egress is one command)" \
+  "$([ -e "$ROOT/hooks/send-telemetry.sh" ] && echo present || echo absent)" "absent"
 # CONTROL for that control: the pattern must actually match a real field read.
 expect "P4: ...and that pattern does match a real field read" \
   "$(printf '      review_via: (.gates.code_review.rounds[0].via),\n' | grep -coE '\.via\b|"via"|(^|[[:space:]])via:' | tr -d ' ')" "1"

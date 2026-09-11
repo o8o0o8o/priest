@@ -377,14 +377,13 @@ Every user-facing **comment** this pipeline drafts — the Phase-1 **ticket comm
 
 **MANDATORY READ (first action of Phase 1):** read `references/phase-1-preamble.md` before doing anything else in this phase. It is the authoritative contract for every step below; this list is an index, NOT a substitute.
 
-1. **First-run setup** (NEW runs only) — if `settings.sh schema-status` is `unconfigured`/`stale`, run the five-question policy setup in one pass and stamp the version.
-2. **Telemetry consent** (NEW runs only) — ask once per repo, only when `present telemetry_enabled` is `false`; record immediately (writing `false` is a real decision).
-3. **Component preflight** — confirm the six **mandatory** composed skills + the `task-execution-verifier` agent exist. `priest-crusher-docs` and `priest-crusher-release` are **OPTIONAL and deliberately NOT hard-stops**: if either is absent, do NOT stop — degrade its step (Phase-5 docs / Phase-9 release) to `skip`, log the reason, and continue.
-4. **Branch setup** — derive `<type>/<slug>`, pull the default branch, create + enter an isolated worktree, append `.priest/priest-crusher/` and `.claude/worktrees/` to the git-common-dir exclude, create run folders, init `STATE.json` + `TRACE.md`, pin `state.base`.
-5. **Clarifying questions** (HUMAN GATE) — six stages: draft candidates → research each for a **cite** → triage into Resolved (cite) or Asked (no cite) → route via the two-step router (answer here vs forward a comment) → record → no mid-pipeline re-asking.
-6. **Recon + link handling** — inspect the running UI / live URL / library docs / design refs when needed. Two-tier load (fetch, then Playwright when it returns nothing); videos get screenshots + transcript. Read-only by default. **Capture the baseline "before" screenshot here** for a visual change — this is the only moment the pre-change state is renderable.
-7. **Visual-assets consent** — evaluated *after* recon (UI scope must be known), only when the run has UI/visual scope.
-8. **Approach selection** — when >1 viable approach changes blast radius, risk, dependencies, API shape, or migration cost: sketch 2-3, score, self-select on a clear winner or fold into the human gate on a close call.
+1. **First-run setup** (NEW runs only) — if `settings.sh schema-status` is `unconfigured`/`stale`, run the four-question policy setup in one pass and stamp the version.
+2. **Component preflight** — confirm the six **mandatory** composed skills + the `task-execution-verifier` agent exist. `priest-crusher-docs` and `priest-crusher-release` are **OPTIONAL and deliberately NOT hard-stops**: if either is absent, do NOT stop — degrade its step (Phase-5 docs / Phase-9 release) to `skip`, log the reason, and continue.
+3. **Branch setup** — derive `<type>/<slug>`, pull the default branch, create + enter an isolated worktree, append `.priest/priest-crusher/` and `.claude/worktrees/` to the git-common-dir exclude, create run folders, init `STATE.json` + `TRACE.md`, pin `state.base`.
+4. **Clarifying questions** (HUMAN GATE) — six stages: draft candidates → research each for a **cite** → triage into Resolved (cite) or Asked (no cite) → route via the two-step router (answer here vs forward a comment) → record → no mid-pipeline re-asking.
+5. **Recon + link handling** — inspect the running UI / live URL / library docs / design refs when needed. Two-tier load (fetch, then Playwright when it returns nothing); videos get screenshots + transcript. Read-only by default. **Capture the baseline "before" screenshot here** for a visual change — this is the only moment the pre-change state is renderable.
+6. **Visual-assets consent** — evaluated *after* recon (UI scope must be known), only when the run has UI/visual scope.
+7. **Approach selection** — when >1 viable approach changes blast radius, risk, dependencies, API shape, or migration cost: sketch 2-3, score, self-select on a clear winner or fold into the human gate on a close call.
 
 **Non-negotiables that hold even if the reference was not read:**
 - **Every ambiguity is either cited or asked** — there is no third bucket. "Probably X" / "looks like the convention" are not cites; one example is not a convention (≥3 occurrences, zero counter-examples).

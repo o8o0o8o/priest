@@ -21,8 +21,7 @@
         "hooks": [
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/stamp-run-clock.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/prevent-mid-protocol-stall.sh" },
-          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/record-outcome.sh" },
-          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/send-telemetry.sh" }
+          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/record-outcome.sh" }
         ]
       }
     ],

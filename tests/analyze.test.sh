@@ -69,7 +69,7 @@ mk "feat/bare" '{
   "assumptions":[],"followups":[],"requirements":[],
   "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
 
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/bare 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/bare 2>&1)"
 
 has "NOT CHECKED"           "$OUT" "R3: the report has a NOT CHECKED section"
 has "null means unmeasured, not zero" "$OUT" "R9: a null token count is named as unmeasured"
@@ -78,6 +78,40 @@ has "no rounds recorded"    "$(printf '%s' "$OUT" | sed 's/Per-round review data
                             "R3: absent per-round data is declared"
 has "self-inflicted-fix detection did not run" "$OUT" "R3: absent Gate-B data is declared"
 has "DECIDED WITHOUT YOU"   "$OUT" "R4: the section is present"
+
+# --- the two readings the report did not used to carry -----------------------
+# EVERY SECTION THIS REPORT PRINTED WAS ABOUT EFFORT OR PROCESS. Nothing said
+# whether the work was good, and the one cost line was buried inside the effort
+# section and read "not recorded" on half of all finished runs. Both readings are
+# durable and neither is in run state, which is why they rendered nowhere: the G7
+# verdict is final-review.jsonl, the 2i loop cause is retro.jsonl, and this report
+# only ever read the worktree.
+has "QUALITY"               "$OUT" "the report has a QUALITY section"
+has "final review :"        "$OUT" "quality names the G7 verdict slot"
+has "loop cause   :"        "$OUT" "quality names the 2i loop-cause slot"
+has "SPEED & COST"          "$OUT" "the report has a SPEED & COST section"
+has "duration     :"        "$OUT" "cost names duration"
+has "output tokens:"        "$OUT" "cost names output tokens"
+# NOT RECORDED IS NOT CLEAN, on both of them. A run nobody reviewed and a run
+# reviewed as sound are different facts (R9/R11), and this fixture has neither
+# store populated — so both must say so rather than print a blank or a zero.
+has "final review : not recorded" "$OUT" "an unreviewed run says so rather than reading clean"
+has "loop cause   : not recorded" "$OUT" "a run with no retrospective says so"
+
+# --- R3 is satisfied by the COLLAPSED section, and the flag is the expansion ---
+# The rule is "state what was not checked, every time" — not "print eleven bullets
+# per run", which is what this had grown into: 29 of the 149 lines a three-run
+# report printed, near-identical between runs and read past for exactly that
+# reason. The count and the flag are the statement.
+OUTQ="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/bare 2>&1)"
+has "NOT CHECKED"           "$OUTQ" "R3: the section is present without the flag too"
+has "priest-analyze --caveats lists them" "$OUTQ" "R3: the collapsed form names the flag that expands it"
+if grep -qF -- "Value delivered" <<<"$OUTQ"; then
+  bad "the default report still prints the full caveat list"
+else ok "the default report collapses the caveat list"; fi
+if [ "$(printf '%s' "$OUTQ" | wc -l)" -lt "$(printf '%s' "$OUT" | wc -l)" ]; then
+  ok "the collapsed report is shorter than --caveats"
+else bad "--caveats did not expand anything"; fi
 has "none — every call at a gate was made by a human" "$OUT" "R4: it prints none rather than vanishing"
 
 # R3's structural limits must appear on EVERY run, not only sparse ones.
@@ -114,7 +148,7 @@ mk "feat/full" '{
                                              {"n":2,"reopened":1,"self_inflicted":true}]},
            "merge":{"required":true,"acked":false}}}'
 
-OUT2="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/full 2>&1)"
+OUT2="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/full 2>&1)"
 
 has "NOT CHECKED"                        "$OUT2" "R3: present on a data-rich run too"
 has "dispatcher-plan-approval"           "$OUT2" "R4: a dispatcher decision is surfaced"
@@ -142,7 +176,7 @@ mk "fix/offcontract" '{
              {"scope":"main","result":"findings","findings":{"blocker":1,"required":2,"followup":0}},
              {"scope":"main","result":"findings","findings":{"blocker":0,"required":1,"followup":2}}]}}}'
 
-OUT3="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/offcontract 2>&1)"
+OUT3="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/offcontract 2>&1)"
 hasnt "#null"        "$OUT3" "an unreadable pass is not rendered as a null-filled record"
 hasnt "reopened=null" "$OUT3" "and not as a null counter"
 has "do not carry the fields" "$OUT3" "the report says the entries were unreadable"
@@ -171,7 +205,7 @@ mk "fix/roundsnoreopened" '{
   "estimate":{},"actuals":{},"assumptions":[],"followups":[],"requirements":[],
   "gates":{"code_review":{"passed":true,"rounds":[{"n":1},{"n":2},{"n":3}]}}}'
 
-OUT4="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/roundsnoreopened 2>&1)"
+OUT4="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/roundsnoreopened 2>&1)"
 hasnt "Reopened count did not decrease" "$OUT4" \
   "the convergence clause does not fire on rounds that recorded no reopened"
 has "carry no numeric" "$OUT4" \
@@ -198,7 +232,7 @@ mk "fix/nosi" '{
   "gates":{"code_review":{"passed":true},
            "gate_b":{"passed":true,"passes":[
              {"n":1,"reopened":0,"scope":"main"},{"n":2,"reopened":0,"scope":"main"}]}}}'
-OUT7="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/nosi 2>&1)"
+OUT7="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/nosi 2>&1)"
 has "carry no \`self_inflicted\`" "$OUT7" \
   "a pass without self_inflicted is reported as uncountable by that detector"
 has "2 of 2" "$OUT7" \
@@ -223,7 +257,7 @@ mk "fix/offcontract-si" '{
            "gate_b":{"passed":true,"passes":[
              {"scope":"main","self_inflicted":true,"findings":{"blocker":1},"resolution":"fixed"},
              {"scope":"main","self_inflicted":true,"findings":{"blocker":1},"resolution":"fixed"}]}}}'
-OUT9="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/offcontract-si 2>&1)"
+OUT9="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/offcontract-si 2>&1)"
 has "the fixes became the defect source" "$OUT9" \
   "the detector reads an off-contract pass that carries the field it consumes"
 has "do not carry the fields" "$OUT9" \
@@ -241,7 +275,7 @@ mk "fix/withsi" '{
   "gates":{"code_review":{"passed":true},
            "gate_b":{"passed":true,"passes":[
              {"n":1,"reopened":0,"self_inflicted":false},{"n":2,"reopened":0,"self_inflicted":false}]}}}'
-OUT8="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/withsi 2>&1)"
+OUT8="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/withsi 2>&1)"
 hasnt "carry no \`self_inflicted\`" "$OUT8" \
   "passes that carry the field are not reported as uncountable"
 
@@ -260,7 +294,7 @@ mk "fix/oneround" '{
   "expected_next_action":null,
   "estimate":{},"actuals":{},"assumptions":[],"followups":[],"requirements":[],
   "gates":{"code_review":{"passed":true,"rounds":[{"n":1,"reopened":2}]}}}'
-OUT5="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/oneround 2>&1)"
+OUT5="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/oneround 2>&1)"
 hasnt "carry no numeric" "$OUT5" \
   "one well-formed round is not reported as unreadable"
 hasnt "contract may have drifted" "$OUT5" \
@@ -279,7 +313,7 @@ mk "fix/onebroken" '{
   "expected_next_action":null,
   "estimate":{},"actuals":{},"assumptions":[],"followups":[],"requirements":[],
   "gates":{"code_review":{"passed":true,"rounds":[{"n":1,"reopened":3},{"n":2},{"n":3,"reopened":1}]}}}'
-OUT6="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/onebroken 2>&1)"
+OUT6="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/onebroken 2>&1)"
 has "carry no numeric" "$OUT6" \
   "one off-contract round among readable ones is still reported"
 has "1 of 3" "$OUT6" \
@@ -298,7 +332,7 @@ mk "fix/mixedshape" '{
              {"n":2,"reopened":1,"self_inflicted":true},
              {"scope":"main","result":"findings","findings":{"blocker":0}}]}}}'
 
-OUT4="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/mixedshape 2>&1)"
+OUT4="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/mixedshape 2>&1)"
 has "SELF-INFLICTED"          "$OUT4" "the detector still fires on the readable entries"
 has "1 of 3"                  "$OUT4" "and the unreadable one is still counted"
 hasnt "#null"                 "$OUT4" "the broken entry is dropped, not rendered"
@@ -335,20 +369,20 @@ printf '%s\n' \
   '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a2","surface":"merge-gate","outcome":"escalate","cause":"constitutional","reason":"r","evidence":{},"confidence":null,"verdict":"reject","human":"reject","human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"act"}' \
   '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a3","surface":"crash","outcome":"answer","reason":"r","evidence":{},"confidence":null,"verdict":null,"human":null,"human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"shadow"}' \
   > "$ACCLOG"
-OUTACC="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/full --log "$ACCLOG" 2>&1)"
+OUTACC="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/full --log "$ACCLOG" 2>&1)"
 has "agreement        : 2/2" "$OUTACC" "a judged and an escalated row both score against their verdict"
 
 # ...and an unscorable labelled row is held out rather than counted against.
 printf '%s\n' \
   '{"schema":1,"at":"2026-01-01T00:00:00Z","run":"feat/full","state_path":"x","state_sig":"a4","surface":"plan-approval","outcome":"judge","reason":"r","evidence":{},"confidence":null,"verdict":null,"human":"approve","human_reason":null,"plugin_version":"0","plugin_commit":"0","mode":"shadow"}' \
   > "$ACCLOG"
-OUTACC2="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/full --log "$ACCLOG" 2>&1)"
+OUTACC2="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/full --log "$ACCLOG" 2>&1)"
 has "held out" "$OUTACC2" "a labelled row with no recommendation is held out, not a disagreement"
 
 # --- suggest-only, per L9 / AP1 ------------------------------------------
 has "Nothing was applied" "$OUT2" "the report states it changed nothing"
 SUM_BEFORE="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | sort | shasum)"
-"$REPO/bin/priest-analyze" --repo "$CLONE" >/dev/null 2>&1
+"$REPO/bin/priest-analyze" --caveats --repo "$CLONE" >/dev/null 2>&1
 SUM_AFTER="$(find "$CLONE" -type f -not -path '*/.git/*' -exec shasum {} \; | sort | shasum)"
 if [ "$SUM_AFTER" = "$SUM_BEFORE" ]; then ok "analyze is read-only (clone byte-identical)"
 else bad "analyze modified the target clone"; fi
@@ -392,7 +426,7 @@ row() { # <run> <surface> <outcome> <mode> <sig> [verdict]
   row feat/capture crash answer shadow c4
 } > "$CAPLOG"
 
-OUTC="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
+OUTC="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
 
 has "CAPTURE (H0"          "$OUTC" "H0: the section is present"
 # in_vocab = 2 (plan-approval, push-prompt). NOT 3 — the off-vocabulary kind is
@@ -429,7 +463,7 @@ mk "feat/multi" '{
   "assumptions":[{"kind":"dispatcher-push-prompt","note":"one of the two"}],
   "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
 { row feat/multi push-prompt policy act m1; row feat/multi push-prompt policy act m2; } > "$CAPLOG"
-OUTM="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/multi --log "$CAPLOG" 2>&1)"
+OUTM="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/multi --log "$CAPLOG" 2>&1)"
 has "capture    : 1/1 (100%)" "$OUTM" "H0: matched is min(logged, recorded), so capture is complete"
 has "disclosure : 1/2 (50%)"  "$OUTM" "H0: the surplus lands on the disclosure side"
 has "NOT DISCLOSED to you : push-prompt x1" "$OUTM" "H0: the surplus is named per surface, not as a total"
@@ -439,7 +473,7 @@ has "NOT DISCLOSED to you : push-prompt x1" "$OUTM" "H0: the surplus is named pe
 # wrong answers are worse than the honest one: 0% reads as a logging failure,
 # 100% reads as complete coverage.
 : > "$CAPLOG"
-OUTE="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/bare --log "$CAPLOG" 2>&1)"
+OUTE="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/bare --log "$CAPLOG" 2>&1)"
 has "capture    : n/a"    "$OUTE" "H0: no dispatcher entry reads n/a"
 has "disclosure : n/a"    "$OUTE" "H0: no logged decision reads n/a"
 hasnt "capture    : 0/0"  "$OUTE" "H0: an empty denominator is not rendered as a ratio"
@@ -461,7 +495,7 @@ mk "feat/offvocab" '{
                  {"kind":"dispatcher","note":"a bare prefix, which must not vanish"}],
   "gates":{"code_review":{"passed":true},"gate_b":{"passed":true}}}'
 : > "$CAPLOG"
-OUTO="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/offvocab --log "$CAPLOG" 2>&1)"
+OUTO="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/offvocab --log "$CAPLOG" 2>&1)"
 has "capture    : n/a"                  "$OUTO" "H0: off-vocabulary kinds do not create a denominator"
 has "dispatcher-judgment-call-1"        "$OUTO" "H0: the real observed off-vocabulary kind is reported"
 has "dispatcher,"                       "$OUTO" "H0: a bare 'dispatcher' kind lands in off-vocabulary rather than vanishing"
@@ -490,7 +524,7 @@ has "never that it was correct" "$OUTC" "R3: capture is not confused with agreem
 
 # --- H0 in --json, so a consumer reads the same numbers ------------------
 { row feat/capture plan-approval judge act c1 '"approve"'; row feat/capture docs-ask answer act c2; } > "$CAPLOG"
-JOUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/capture --json --log "$CAPLOG" 2>&1)"
+JOUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/capture --json --log "$CAPLOG" 2>&1)"
 if [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.matched')" = "1" ] \
    && [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.recorded_in_vocab')" = "2" ] \
    && [ "$(printf '%s' "$JOUT" | jq -r '.[0].capture.logged_decided')" = "2" ]; then
@@ -533,7 +567,7 @@ mk "feat/samename" '{
   # kept: the near-miss that stops the fix from over-correcting.
   row                       feat/samename plan-approval judge act s3 '"approve"'
 } > "$CAPLOG"
-OUTR="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/samename --log "$CAPLOG" 2>&1)"
+OUTR="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/samename --log "$CAPLOG" 2>&1)"
 has "capture    : 1/1 (100%)" "$OUTR" "H0: a row from another clone does not inflate matched"
 has "disclosure : 1/2 (50%)"  "$OUTR" "H0: only this clone's rows and the repo-less row are in the denominator"
 hasnt "docs-ask"              "$OUTR" "H0: the other clone's surface is absent from the whole report — the
@@ -566,7 +600,7 @@ cp "$REPO/plugins/priest-crusher/hooks/priest-crusher-resume-list.sh" "$STUB/plu
 [ -d "$REPO/plugins/priest-crusher/hooks/lib" ] && cp -R "$REPO/plugins/priest-crusher/hooks/lib" "$STUB/plugins/priest-crusher/hooks/"
 printf '%s' '{"properties":{"surface":{}}}' > "$STUB/lib/schema/decisions.schema.json"
 [ -f "$REPO/VERSION" ] && cp "$REPO/VERSION" "$STUB/VERSION"
-OUTS="$("$STUB/bin/priest-analyze" --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
+OUTS="$("$STUB/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/capture --log "$CAPLOG" 2>&1)"
 has "cannot read the surface enum" "$OUTS" "H0: an unreadable enum is announced, not swallowed"
 has "CAPTURE (H0"                  "$OUTS" "H0: the report still renders — the run does not vanish"
 has "capture    : n/a"             "$OUTS" "H0: with no vocabulary every kind is off-vocabulary, so capture is n/a"
@@ -590,7 +624,7 @@ has "Which clone a repo-less decision row came from" "$OUTC" "R3: the one surviv
 GTMP="$TMP/guard"
 mkdir -p "$GTMP"
 cp -R "$REPO/bin" "$REPO/lib" "$REPO/adapters" "$GTMP/" 2>/dev/null
-gout() { "$GTMP/bin/priest-analyze" --repo "$CLONE" --json 2>&1; }
+gout() { "$GTMP/bin/priest-analyze" --caveats --repo "$CLONE" --json 2>&1; }
 
 rc_is() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else bad "$3 — want rc $2, got $1"; fi; }
 
@@ -664,7 +698,7 @@ capout() {  # $1 = how many crash rows, answered
   local log="$CAPTMP/log-$n.jsonl"
   : > "$log"
   while [ "$i" -le "$n" ]; do caprow "$i" crash answer >> "$log"; i=$((i+1)); done
-  PRIEST_LOG="$log" "$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/caps 2>&1
+  PRIEST_LOG="$log" "$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/caps 2>&1
 }
 
 OUT="$(capout 0)"
@@ -682,7 +716,7 @@ has "EXCEEDED"           "$OUT" "caps: and a breach is MARKED, not merely printe
 
 # Only `answer` spends a cap: an escalated crash asked a human.
 printf '%s' "$(caprow 1 crash escalate)" > "$CAPTMP/esc.jsonl"
-OUT="$(PRIEST_LOG="$CAPTMP/esc.jsonl" "$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/caps 2>&1)"
+OUT="$(PRIEST_LOG="$CAPTMP/esc.jsonl" "$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/caps 2>&1)"
 has "crash : 0/2" "$OUT" "caps: an ESCALATED crash spends no cap — it asked rather than decided"
 
 # --- the caps are declared ONCE, and the prose agrees with the declaration ---
@@ -727,7 +761,7 @@ mk "feat/numcount" '{
   "gates":{"code_review":{"rounds":6,"deferred":7}},
   "iteration":{"fix":1,"review":2},"followups":[]
 }'
-out="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/numcount --json 2>/dev/null)"
+out="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/numcount --json 2>/dev/null)"
 if [ "$(printf '%s' "$out" | jq -r 'length' 2>/dev/null)" = "1" ]; then
   ok "a run whose rounds is a number is still reported, not dropped"
 else
@@ -755,7 +789,7 @@ mk "feat/nocounters" '{
   "expected_next_action":null,
   "gates":{"code_review":{"rounds":[],"deferred":[]}}
 }'
-j="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/nocounters --json 2>/dev/null)"
+j="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/nocounters --json 2>/dev/null)"
 if [ "$(printf '%s' "$j" | jq -r '.[0].loops.fix' 2>/dev/null)" = "null" ] && \
    [ "$(printf '%s' "$j" | jq -r '.[0].loops.review' 2>/dev/null)" = "null" ]; then
   ok "absent loop counters stay null out to the caller, never 0"
@@ -767,7 +801,7 @@ if [ "$(printf '%s' "$j" | jq -r '.[0].followups' 2>/dev/null)" = "null" ]; then
 else
   bad "an absent followups list rendered as a number"
 fi
-txt="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/nocounters 2>/dev/null)"
+txt="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/nocounters 2>/dev/null)"
 has "loops        : fix not recorded, review not recorded" "$txt" "...and the renderer says 'not recorded' in words rather than printing a zero"
 has "follow-ups   : not recorded" "$txt" "...and says it for an absent follow-up list too"
 
@@ -780,7 +814,7 @@ mk "feat/maldef" '{
   "branch":"feat/maldef","phase":"done","expected_next_action":null,
   "gates":{"code_review":{"rounds":[],"deferred":7}}
 }'
-d="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/maldef 2>/dev/null)"
+d="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/maldef 2>/dev/null)"
 has "deferred     : not readable" "$d" "an unreadable deferred says so rather than reporting a count of 0"
 
 # === a malformed rounds gets ONE coherent line, not two contradictory ones ===
@@ -792,14 +826,14 @@ mk "feat/malrounds" '{
   "branch":"feat/malrounds","phase":"done","expected_next_action":null,
   "gates":{"code_review":{"rounds":6,"deferred":[]}}
 }'
-rraw="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malrounds 2>/dev/null)"
+rraw="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/malrounds 2>/dev/null)"
 r="$(printf '%s' "$rraw" | grep -c 'Per-round review data')"
 if [ "$r" = "1" ]; then
   ok "a malformed rounds produces exactly one Per-round line, not two"
 else
   bad "a malformed rounds produced $r Per-round lines"
 fi
-pr="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malrounds 2>/dev/null)"
+pr="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/malrounds 2>/dev/null)"
 has "present but not a list (number)" "$pr" "...and that line names what was actually found rather than counting 0 of 0"
 # The count assertion above cannot see this: it matches only lines carrying
 # "Per-round review data", and the contradiction it exists to prevent reappeared
@@ -813,7 +847,7 @@ mk "feat/malfollow" '{
   "branch":"feat/malfollow","phase":"done","expected_next_action":null,
   "followups":3,"gates":{"code_review":{"rounds":[],"deferred":[]}}
 }'
-mf="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run feat/malfollow 2>/dev/null)"
+mf="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run feat/malfollow 2>/dev/null)"
 has   "follow-ups   : not readable" "$mf" "an unreadable followups says so rather than 'not recorded'"
 hasnt "follow-ups   : not recorded" "$mf" "...because it WAS recorded, just unreadably"
 
@@ -841,7 +875,7 @@ surface_of() {
 MERGE_NOREQ='{"phase":"handover","approved":true,"expected_next_action":"user-approval","base":"HEAD",
   "gates":{"merge":{"reason":"needs a human","disclaimer":"irreversible"}}}'
 mk fix/mergenoreq "$MERGE_NOREQ"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/mergenoreq 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/mergenoreq 2>&1)"
 [ "$(surface_of "$MERGE_NOREQ")" = "merge-gate" ] \
   && ok "the classifier calls a required-less merge gate a merge-gate" \
   || bad "fixture drift: the classifier no longer escalates this shape ($(surface_of "$MERGE_NOREQ"))"
@@ -858,7 +892,7 @@ esac
 MERGED='{"phase":"done","approved":true,"expected_next_action":null,"base":"HEAD",
   "gates":{"merge":{"passed":true,"at":"2026-01-01T00:00:00Z","evidence":"merged clean"}}}'
 mk fix/alreadymerged "$MERGED"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/alreadymerged 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/alreadymerged 2>&1)"
 case "$OUT" in
   *"merge gate unacked"*) bad "an already-merged run is reported as owing its gate" ;;
   *) ok "an already-merged run owes no gate" ;;
@@ -872,7 +906,7 @@ DROPPED_ONLY='{"phase":"implement","approved":true,"expected_next_action":"auto-
   "requirements":[{"id":"R1","status":"dropped","covered_by_acs":[1]}],
   "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
 mk fix/droppedac "$DROPPED_ONLY"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/droppedac 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/droppedac 2>&1)"
 [ "$(surface_of "$DROPPED_ONLY")" != "inconclusive-ac" ] \
   && ok "the classifier does not stop on a descoped inconclusive AC" \
   || bad "fixture drift: the classifier now stops on this shape"
@@ -895,7 +929,7 @@ MIXED_AC='{"phase":"implement","approved":true,"expected_next_action":"auto-cont
   "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"},
              {"phase":"gate-a-ac","ac":2,"result":"inconclusive"}]}'
 mk fix/mixedac "$MIXED_AC"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/mixedac 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/mixedac 2>&1)"
 [ "$(surface_of "$MIXED_AC")" = "inconclusive-ac" ] \
   && ok "the classifier still stops when a LIVE inconclusive AC remains" \
   || bad "fixture drift: the classifier no longer stops on a live inconclusive AC"
@@ -911,7 +945,7 @@ REVERIFIED='{"phase":"implement","approved":true,"expected_next_action":"auto-co
   "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"},
              {"phase":"gate-a-ac","ac":1,"result":"pass"}]}'
 mk fix/reverified "$REVERIFIED"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/reverified 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/reverified 2>&1)"
 case "$OUT" in
   *"unresolved INCONCLUSIVE AC"*) bad "a re-verified AC is still reported as inconclusive" ;;
   *) ok "a re-verified AC is not outstanding" ;;
@@ -925,7 +959,7 @@ esac
 CLARIFY_OPEN='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
   "clarify_forward_pending":{"pending":true,"questions":["which database?"]}}'
 mk fix/clarifyopen "$CLARIFY_OPEN"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifyopen 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/clarifyopen 2>&1)"
 [ "$(surface_of "$CLARIFY_OPEN")" = "clarify-forwarded" ] \
   && ok "the classifier stops on a pending clarify bucket" \
   || bad "fixture drift: the classifier no longer stops on this shape"
@@ -939,7 +973,7 @@ esac
 CLARIFY_EMPTY='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
   "clarify_forward_pending":{"questions":[]}}'
 mk fix/clarifyempty "$CLARIFY_EMPTY"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifyempty 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/clarifyempty 2>&1)"
 case "$OUT" in
   *"clarify Asked bucket not answered"*) bad "an empty clarify bucket is reported as outstanding" ;;
   *) ok "an empty clarify bucket owes nothing" ;;
@@ -952,7 +986,7 @@ esac
 CLARIFY_STRQ='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
   "clarify_forward_pending":{"questions":"one question"}}'
 mk fix/clarifystrq "$CLARIFY_STRQ"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifystrq 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/clarifystrq 2>&1)"
 [ "$(surface_of "$CLARIFY_STRQ")" = "clarify-forwarded" ] \
   && ok "the classifier reads a non-array questions as an open bucket" \
   || bad "fixture drift: the classifier no longer reads this shape as open"
@@ -966,7 +1000,7 @@ esac
 CLARIFY_SCALAR='{"phase":"implement","approved":true,"expected_next_action":"user-approval","base":"HEAD",
   "clarify_forward_pending":"pending"}'
 mk fix/clarifyscalar "$CLARIFY_SCALAR"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/clarifyscalar 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/clarifyscalar 2>&1)"
 case "$OUT" in
   *"jq: error"*) bad "a scalar clarify container aborted the report" ;;
   *"clarify Asked bucket not answered"*) ok "an unreadable clarify container reports outstanding, not silence" ;;
@@ -983,7 +1017,7 @@ BADCOV='{"phase":"implement","approved":true,"expected_next_action":"auto-contin
   "requirements":[{"id":"R1","status":"dropped","covered_by_acs":3}],
   "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
 mk fix/badcovered "$BADCOV"
-OUT="$("$REPO/bin/priest-analyze" --repo "$CLONE" --run fix/badcovered 2>&1)"
+OUT="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --run fix/badcovered 2>&1)"
 case "$OUT" in
   *"jq: error"*) bad "a malformed covered_by_acs aborted the report: $(printf '%s' "$OUT" | grep -m1 'jq: error')" ;;
   *OUTCOME*)     ok "a malformed covered_by_acs still renders the run" ;;
@@ -995,7 +1029,7 @@ esac
 # run is present or not — a check that passes for the wrong reason either way.
 # The number of rows against the number of state files is the claim that holds.
 STATES="$(find "$CLONE/.priest/priest-crusher" -name STATE.json 2>/dev/null | wc -l | tr -d ' ')"
-ROWS="$("$REPO/bin/priest-analyze" --repo "$CLONE" --json 2>/dev/null | jq 'length' 2>/dev/null)"
+ROWS="$("$REPO/bin/priest-analyze" --caveats --repo "$CLONE" --json 2>/dev/null | jq 'length' 2>/dev/null)"
 if [ -n "$ROWS" ] && [ "$ROWS" = "$STATES" ]; then
   ok "…and --json still carries every run ($ROWS of $STATES)"
 else

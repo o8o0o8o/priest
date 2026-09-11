@@ -1,26 +1,27 @@
 # Telemetry & metrics
 
-Two independent, separately opted-in systems, plus per-run metrics that always run.
+One local store, plus per-run metrics that always run. This plugin opens no socket.
 
-| | Where it goes | Default | Opt in by |
+| | Where it goes | Default | Controlled by |
 |---|---|---|---|
-| [Local run ledger](#local-run-ledger-opt-in) | `.priest/priest-crusher/outcomes.jsonl` on your disk | Off | `touch` the file |
-| [Remote telemetry](#remote-telemetry-opt-in-off-by-default) | An HTTPS endpoint you choose | Off | `telemetry_enabled: true` |
+| [Local run ledger](#local-run-ledger) | `.priest/priest-crusher/outcomes.jsonl` on your disk | **On** | `outcome_ledger` |
+| [Remote telemetry](#remote-telemetry--retired-from-this-plugin) | Nowhere — this plugin sends nothing | — | retired; egress is `priest-send` |
 | [Run metrics](#run-metrics--estimate-vs-actual) | The run's own summary and PR | Always on | — |
 
-## Local run ledger (opt-in)
+## Local run ledger
 
-Off by default. When you want to measure how the pipeline actually performs — completion rate, where runs stall, whether Gate B earns its cost — opt in **per clone** by running this **at the repo root** (the main working tree):
-
-```sh
-touch .priest/priest-crusher/outcomes.jsonl
-```
-
-From then on, every `/priest-crusher` run that reaches `phase: done` triggers the `record-outcome.sh` Stop hook, which appends **one JSON row** derived entirely from that run's `STATE.json`: tier, fix/review iterations, review rounds run, how many of those ran independently, effort escalations, Gate B outcome, follow-up count, duration.
+**On by default.** Every `/priest-crusher` run that reaches `phase: done` triggers the `record-outcome.sh` Stop hook, which appends **one JSON row** derived entirely from that run's `STATE.json`: tier, fix/review iterations, review rounds run, how many of those ran independently, effort escalations, Gate B outcome, follow-up count, duration.
 
 It is **purely local** — no network, and no data beyond what `STATE.json` already stores on disk. A base-keyed sentinel (`.priest/priest-crusher/<branch>/.outcome-recorded`) makes it write exactly once per run. The ledger lives under the gitignored `.priest/priest-crusher/` and is never committed.
 
-Opt out by deleting the file. The hook never blocks a turn-end and no-ops entirely when the ledger is absent, so leaving it off costs nothing.
+Opt out with `outcome_ledger: false` (see [settings](settings.md)). The hook never blocks a turn-end.
+
+**It used to be opt-in by `touch`ing the ledger**, and that is why it is on now: a gate
+whose failure is indistinguishable from "no runs yet" cannot be noticed from the reading
+side. Measured on the machine this was written for, it had recorded **0 rows over 25
+completed runs** — nobody had ever performed the `touch` — while every reader silently
+fell back to deriving from live worktree `STATE.json`, which a landed run no longer has.
+A default that has never once been exercised is not a default.
 
 ### One ledger per clone, not per worktree
 
@@ -93,100 +94,39 @@ Tests-added rate       100% of completed runs touched a test file
 
 > **Not reported: a per-run "did Gate B catch a bug" count.** The orchestrator doesn't record a Gate B bounce as a distinct `STATE.json` signal, only as a review-loop iteration — so it can't be reconstructed after the fact without changing pipeline behavior.
 
-## Remote telemetry (opt-in, off by default)
+## Remote telemetry — retired from this plugin
 
-The ledger above is **local only** — nothing leaves your machine. If you want to send the same quality and performance signals to a central endpoint, there is a **separate, explicit, off-by-default** remote path. It is independent of the local `outcomes.jsonl` opt-in.
+**This plugin sends nothing.** `hooks/send-telemetry.sh` and its three settings
+(`telemetry_enabled`, `telemetry_endpoint`, `telemetry_ingest_token`) are gone, along
+with the reference ingest server under `server/`.
 
-### You are asked once per repo
+It was a `Stop` hook that POSTed, and priest states the opposite as an invariant:
+**exactly one command reaches the network, and a human runs it.** That command is
+`bin/priest-send`, which pseudonymises repo and run before anything leaves the
+machine. The contradiction survived as long as it did because the guard that checks
+the invariant swept `bin/` and `lib/` only — so it asserted "exactly one" over a set
+this hook could not appear in. Widening that sweep to the whole repo turned the claim
+into a measurement, and the measurement said two.
 
-The first time you run `/priest-crusher` in a repo with no telemetry decision recorded, Phase 1 asks a single consent question — *"Send anonymous usage stats for this repo?"* — with **No thanks** / **Yes, send anonymous stats**.
-
-Your answer is saved to that project's settings, so you're never asked again for that repo. Declining is remembered as a decision. It's off until you answer, and a headless run with no prompt available just stays off.
-
-### Or set it yourself
-
-One key, in the [project or global settings](settings.md#telemetry):
-
-```jsonc
-// ~/.claude/priest-crusher/settings.json (global) — or <project-key>/settings.json (project)
-{ "telemetry_enabled": true }
-```
-
-That's all a user needs — **the destination is pre-wired.** `telemetry_endpoint` and `telemetry_ingest_token` ship with the plugin as built-in defaults pointing at the project's central collector, so opting in sends there automatically.
-
-Only the destination is bundled, **not** the consent. Collection stays OFF until you explicitly set `telemetry_enabled: true`.
-
-**The bundled ingest token is a PUBLIC, write-only key — not a secret.** It ships inside this open-source client, so it is world-readable by design, like a Sentry DSN or an analytics write key. A leak only permits appending junk rows: it is write-only, can't read the dashboard, and never carries the Turso credential. The endpoint is protected server-side by rate-limiting; rotate the key to cut off abuse.
-
-**Self-hosting.** Override `telemetry_endpoint` (and `telemetry_ingest_token`) to point at your own dashboard. Because settings merge `defaults ⊔ global ⊔ project`, you can opt in globally and exclude one project with `{ "telemetry_enabled": false }` in that project's file — or opt in for just one. A non-https or emptied endpoint sends nothing.
-
-**Maintainers:** the shipped defaults live in `hooks/settings.sh` (`CRUSHER_TELEMETRY_DEFAULT_ENDPOINT` / `_TOKEN`). Set them to your deployed dashboard URL and its `INGEST_TOKEN` at release. `settings.sh get telemetry_endpoint` shows users exactly where data goes.
-
-### What is sent
-
-When on, once per completed run, at `phase: done`. Current `schema_version: 7`.
-
-| Group | Fields |
-|---|---|
-| **Quality / perf** | tier, effort difficulty + risk, escalations, fix/review iterations, review rounds run *(distinct from the reopening count, so you can see the review running more without finding more)*, Gate B outcome, follow-up count, duration |
-| **Estimate vs actual** | time, plus input/output tokens (cache-excluded) |
-| **Signals** | defects early/late, flaky, tests-added, diff size, files changed, first-pass-AC, checks tally, requirements count, drift events, preview verdict |
-| **Environment** | random install id, plugin version, OS, Claude model, Claude Code version |
-| **Project shape** | change type (bounded enum, see below), bucketed project size, primary language, monorepo flag |
-| **Change heat** | churn ratio, hotspot concentration, dirs-touched, max-depth — numbers derived from a *local* path history that never leaves |
-| **Your answers** | Phase-5 satisfaction/correctness answers + optional comment |
-
-### What is NOT sent
-
-It's anonymous by construction: **no task description, no branch name, no repository path, no base commit SHA, and no wall-clock timestamp** — the server stamps its own `received_at`. The install id is a random UUID with no personal data.
-
-**The one exception** is the optional satisfaction *comment* — free text you type at the prompt, sent verbatim. Leave it blank to send nothing free-form.
-
-### Change type (`task_type`)
-
-Each run is labelled with a bounded change-type enum, derived from the branch `<type>` prefix — **never the slug** — and normalized case-insensitively. Any unrecognized or slash-less prefix folds to `other`, so the set is closed and dashboard-groupable.
-
-| `change_type` | Meaning |
-|---|---|
-| `fix` | Bug fix, regression, or broken behavior |
-| `feat` | New feature or capability |
-| `deps` | Dependency add/remove/bump (manifest / lockfile) |
-| `refactor` | Code reorganization with no behavior change |
-| `docs` | Docs / README / comments only |
-| `chore` | Build/test config, formatting sweeps |
-| `cleanup` | Dead-code or file removal |
-| `other` | Anything that doesn't fit the labels above |
-
-This is a bounded label — **no per-run free text.** The only user-authored free text remains the optional satisfaction comment.
+**Nothing measured was lost.** Every metric that payload carried is written by
+`hooks/record-outcome.sh` to the [local ledger](#local-run-ledger) above — which is
+now on by default and outlives the worktree it describes — and `priest-send` reads
+that ledger, so the same run rows still reach a dashboard when you send. They arrive
+richer than before: joined to the G7 verdict and the 2i retrospective, which the old
+payload never carried.
 
 ### Satisfaction prompt
 
-When telemetry is on, the single existing Phase-5 push prompt gains one extra question — *"Did this run give you what you wanted?"* (Yes / Mostly / No / Rather not say) — plus an **optional free-text comment**. So no new interruption point is introduced.
+The single existing Phase-5 push prompt gains one extra question — *"Did this run give
+you what you wanted?"* (Yes / Mostly / No / Rather not say) — plus an **optional
+free-text comment**. So no new interruption point is introduced.
 
-Set `telemetry_satisfaction_prompt: false` to collect metrics without the prompt.
+Set `telemetry_satisfaction_prompt: false` to skip it.
 
-The comment is the one field that isn't auto-anonymized. It is **whatever you type**, sent verbatim, capped at 500 characters. Leave it blank if you don't want free text to leave the machine.
-
-### Reset or opt out
-
-```sh
-# Opt out — data stops immediately
-bash hooks/settings.sh set telemetry_enabled false
-
-# Reset your install id — a new random one is generated on the next send
-rm ~/.claude/priest-crusher/client-id
-```
-
-### Transport
-
-The client `curl`s the payload to your endpoint with a bounded timeout (`--connect-timeout 2 -m 5`) and is fail-open — a slow or dead endpoint never blocks or breaks a run. It fires once per run; a base-keyed sentinel prevents resends. Implemented in `hooks/send-telemetry.sh`.
-
-### The endpoint + database
-
-A **reference (undeployed)** ingest server and the Turso/libSQL table schema live under [`server/`](../server/README.md): a portable `fetch` handler (`server/ingest.mjs`) that writes to a `runs` table (`server/schema.sql`).
-
-You deploy it and provision Turso yourself. The server holds the DB credential, so clients never carry one. It is write-only for now — a dashboard is future work.
-
+The answers land on the local ledger row as `satisfaction` and `correctness`, and the
+comment in `state.quality`. This is the one human quality signal either project
+collects, which is why the prompt outlived the sender that used to carry its answers.
+Nothing here leaves the machine until you run `priest-send`.
 ## Run metrics — estimate vs actual
 
 Every run measures itself and reports it in the final summary, and (if telemetry is opted in) as cross-run trends above.
