@@ -6,6 +6,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.66.0] — 2026-09-11
+
+### A trigger that names the skill that is starting, and what it cost to get one
+
+The ask was *"generate icons for the main skills, so we can show them in the main
+thread when the skill is active."* There is no icon field for a skill — the
+shipped CLI's known-frontmatter-key set has none, and an unknown key is silently
+dropped and logged as `tengu_frontmatter_shadow_unknown_key`, so `icon: 📿` would
+have looked like it worked and rendered nothing. What exists instead is
+`systemMessage`, documented in the binary as *"Display a message to the user"*.
+So this release is a hook, not an asset.
+
+**The design that was approved did not work, and finding that out cost one
+experiment rather than one release.** A `PreToolUse` hook matching `Skill` was
+the obvious mechanism and it is silent on the only path that matters: typing
+`/priest <task>` expands the slash command **before the model runs**, so no
+`Skill` tool call is ever made. Measured against a live session with a match-all
+matcher — the same run logged a `Bash` call and no `Skill` call. `UserPromptSubmit`
+fires there and carries the prompt verbatim, so the banner takes **two event
+registrations**, and either one alone is silent on half its job.
+
+**The count moved from one trigger to two; the three refusals did not move.** A
+trigger may notify and may never **decide**, **transmit**, or **write a run's
+state** — the bound **R70** states and `hooks/priest-notify.sh` already carried.
+The banner is *further* bounded than the notice rather than equally: it reads no
+run and shells out to nothing, its whole input being the hook payload on stdin.
+It cannot report on a run because it never looks at one. `L8` is untouched by
+this; what changed is a number the bound never depended on.
+
+`tests/no-silent-invocation.test.sh` moves from *exactly one trigger* to
+**exactly this SET of triggers**, which is the assertion that survives its own
+success: *one* would have had to be deleted the moment a second was wanted, which
+is precisely when a guard is load-bearing. Two files are now excluded from its
+sweep rather than one, and the cost is stated in the file — neither is installed,
+`install.sh` reaching `tests/` at no point, so neither being swept is affordable.
+
+`tests/skill-banner.test.sh` holds the behaviour a sweep cannot reach: both
+routes, silence for anybody else's skill and on junk input, and **exit 0 on every
+path** — a non-zero hook there would deny the tool call or block the prompt it
+was decorating, which is the one failure a cosmetic feature must not be able to
+cause. Its real ratchet is coverage: the glyph table must name **every skill the
+repo ships**, because skills are directories and the table is hand-written, so a
+skill added without a glyph would otherwise ship silently unbannered and the
+person adding it would be the last to notice. Mutation-tested four ways.
+
+**Two defects the review caught before this landed.** `sed` applies its
+expression to every line, so a pasted document whose *fifth* line began
+`/priest-gleaner` announced a run nobody had started — the false positive that
+teaches a reader to ignore the true ones. And six tracked docs still asserted
+*exactly one trigger* in the present tense: **R70** itself, `GOALS.md` **L8**,
+`FLOW.md`'s `ASSERT`, `WAY-OF-WORK.md`, `VISION.md` and `skills/priest/SKILL.md`.
+Shipping R70 claiming *one* against code shipping *two* is the exact defect this
+repo's doc discipline exists to prevent. `CHANGELOG.md` was deliberately left
+alone: it is a record of what was true at each release, not a claim about now.
+
+**What it costs, stated rather than glossed.** The CLI hardcodes a
+`` `${hookName} says: ` `` prefix on any hook message — there is no way to
+suppress it — so the line renders as `UserPromptSubmit says: 📿 priest — driving
+the run`, and the prefix is longer than the payload. Every glyph is a single
+codepoint with emoji presentation and **no `U+FE0F`**: a variation-selector
+sequence renders at an inconsistent width across terminals and corrupts the
+alignment of the line it sits in, which is why the obvious bin and scissors
+glyphs are absent rather than unconsidered. `priest-config set banner off`
+silences it; `install.sh --no-trigger` never registers it.
+
+`install.sh`'s trigger machinery is generalized from one hardcoded `SessionStart`
+source to a table of `event|matcher|source` rows, so registration, `--uninstall`
+and `--check` are one code path rather than three copies. Verified against a
+`settings.json` holding a stranger's hook and a permissions block: install,
+re-install and uninstall leave both intact.
+
 ## [0.65.0] — 2026-09-11
 
 ### The analyzer layer now catches comments a rename left behind
