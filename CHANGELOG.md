@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.65.0] — 2026-09-11
+
 ### The analyzer layer now catches comments a rename left behind
 
 A deep research pass over the empirical comment literature produced exactly one
