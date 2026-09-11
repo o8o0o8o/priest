@@ -14,6 +14,11 @@
 
 set -uo pipefail
 
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
+
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
 SH="$HOOKS/suggest-cleanup.sh"
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }

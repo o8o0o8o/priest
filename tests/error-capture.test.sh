@@ -662,5 +662,43 @@ else
 fi
 
 
+# ==========================================================================
+# THE INSTRUMENT IS NOT A TEST FIXTURE — every test file diverts the log
+# ==========================================================================
+#
+# tests/run-all.sh diverts `error_log` for a whole-suite run, and that was the only
+# diversion: a developer running ONE file directly still wrote its deliberate
+# refusals into the real log. Measured on the development machine before this
+# guard — 798 of 1000 rows carried an argv matching `tmp|test`, and the log is a
+# rotating 1000-row window, so the instrument had evicted almost every real row and
+# was measuring the suite instead of the user.
+#
+# The rule is per-file and the check is a sweep, because the failure is silent in
+# both directions: a new test file writing to the real log breaks nothing and says
+# nothing. A caller-supplied value still wins everywhere — run-all.sh's scratch
+# file, and this file's own per-invocation overrides, both work unchanged.
+echo "== every test file diverts the error log =="
+
+undiverted=""
+for t in "$REPO"/tests/*.test.sh "$REPO"/plugins/crusher/tests/*.test.sh; do
+  [ -f "$t" ] || continue
+  grep -q 'PRIEST_ERROR_LOG' "$t" || undiverted="$undiverted $(basename "$t")"
+done
+if [ -n "$undiverted" ]; then
+  bad "test file(s) write to the real error log:$undiverted"
+else
+  ok "no test file writes to the real error log"
+fi
+
+# The sweep must not be vacuous: if the glob matched nothing it would pass while
+# checking nothing, which is the accounting failure run-all.sh records about its
+# own corpus count.
+swept=0
+for t in "$REPO"/tests/*.test.sh "$REPO"/plugins/crusher/tests/*.test.sh; do
+  [ -f "$t" ] && swept=$((swept+1))
+done
+[ "$swept" -gt 1 ] && ok "the sweep saw $swept test files" \
+  || bad "the sweep matched nothing, so it proves nothing"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

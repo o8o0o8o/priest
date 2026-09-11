@@ -302,6 +302,21 @@ what is caught and most of the extra would be false.
 The log is capped at `$PRIEST_ERR_LOG_MAX` rows (default 1000, newest kept),
 because nothing else prunes it. `error_log=/dev/null` records nothing.
 
+**A cap is not the same as a clean instrument, and the difference was measured.** An
+audit of the real log found **798 of its 1000 rows carrying an argv matching
+`tmp|test`** — the suite's own deliberate refusals, which are assertions passing.
+The cap had done exactly what it says: it had evicted almost every real row to make
+room for fixtures. So the rotation is not the thing that keeps this readable; what
+keeps it readable is that nothing writes fixtures to it. `tests/run-all.sh` diverts
+the log for a whole-suite run, every test file defaults its own to `/dev/null` for a
+file run directly, and `tests/error-capture.test.sh` sweeps for one that does not.
+
+**Nothing READS this log, and that is the design rather than a gap.** No `bin/`
+analysis command opens it. It is a usability signal — which refusals people hit —
+and it reaches a reader through `priest-send --errors`, which a human runs, or
+through a human opening the file. It is **not** a quality measure and nothing may
+derive one from it (`USE-CASES.md` §2.1 disqualifies the whole class).
+
 **Transmission is separate and opt-in.** Rows leave the machine only through
 `priest-send --errors`, which a human runs, and `argv`, `cwd`, `cmd` and `message`
 go through the same absolute-path scrub the issue rows get. An unreadable row —

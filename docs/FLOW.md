@@ -840,9 +840,13 @@ PRESENT, in this order:
         bin/priest-final-review --tally
         bin/priest-void-floor --repo <clone>
         bin/priest-rework --repo <clone>
+        bin/priest-reversal --repo <clone>
      REPORT each with its n beside it. Below their n-thresholds they print
      `not reported` rather than a number (R8) — report a refusal as a refusal.
-     Q4 additionally publishes its readability rate (R39).
+     Q4 additionally publishes its readability rate (R39). Q2 is NEGATIVE
+     EVIDENCE ONLY — report a 0% there as "no evidence of this narrow kind",
+     never as a pass, and keep its three legs apart: they have three
+     denominators and no population all three are defined over.
      DO NOT average them · combine them into a score · read a two-run movement as
      a trend (R12). None of them gates anything.
   7. Plugin-level observations — each naming the failure it prevents (R20) and
@@ -1219,9 +1223,15 @@ reads as dead weight whether or not it is.
 suggests it should be. It is invoked by the adapter, at every plan-approval gate —
 `plugins/crusher/skills/crusher/SKILL.md`. Wired, just not from here.
 
-The readings — `priest-estimator`, `priest-rework`, `priest-void-floor`,
-`priest-prior-art`, `priest-report` — are named in `SKILL.md` Phase 3 and are in
-the flow already.
+The readings — `priest-estimator`, `priest-rework`, `priest-reversal`,
+`priest-void-floor`, `priest-prior-art`, `priest-report` — are named in `SKILL.md`
+Phase 3 and are in the flow already.
+
+`priest-leakage` is **not** in the flow, and that is deliberate rather than an
+omission. It reads the `lurker` bundle a run was handed, which is identified data
+scoped to one profile, and it answers a question about the CORPUS — can a quality
+reading be attributed to the agent's work — rather than about the run in front of
+you. It is typed by a human looking at Q1/Q2/Q3, and nothing invokes it.
 
 ---
 
@@ -1257,9 +1267,11 @@ This doc publishes none of them on purpose. The commands that do:
 | one run, plus the capture reading (H0) | `bin/priest-analyze --repo … --run …` | `RULES.md` **R46** |
 | Step 1's progress and exit criterion | `bin/priest-shadow --stats` | `ROADMAP.md` |
 | Q1 — rework | `bin/priest-rework --repo …` | `USE-CASES.md` §Q1 |
+| Q2 — human reversal, three legs, negative evidence only | `bin/priest-reversal --repo …` | `USE-CASES.md` §6.2 |
 | Q3 — the G7 negative rate | `bin/priest-final-review --tally` | `USE-CASES.md` §6.2 |
 | Q4 — the verification floor, with its readability rate | `bin/priest-void-floor --corpus …` | `USE-CASES.md` §6.2, **R39** |
 | estimate vs actual, per tier and branch type | `bin/priest-estimator` | **R47** |
+| was the fix already in the input the run was handed | `bin/priest-leakage --repo …` | `USE-CASES.md` §2.1, `RESEARCH.md` |
 | what earlier runs already parked about these files | `bin/priest-prior-art` | **R45** |
 | every issue and insight one run recorded, one row per item | `bin/priest-report` | `lib/schema/report.schema.json` |
 | what is blocked on a human right now | `bin/priest-pending` | — |

@@ -71,7 +71,7 @@ ledger_path() {
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
-CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-handoff priest-harvest priest-inquest priest-label priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-rework priest-route-sources priest-run-state priest-send priest-shadow priest-sound priest-sustain priest-tokens priest-update priest-void-floor priest-withhold)
+CMDS=(priest-amend priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-handoff priest-harvest priest-inquest priest-label priest-leakage priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-reversal priest-rework priest-route-sources priest-run-state priest-send priest-shadow priest-sound priest-sustain priest-tokens priest-update priest-void-floor priest-withhold)
 # SKILLS are the user-typed entry points. `priest` is the dispatcher; `lurker`,
 # `ripper` and `gleaner` are the three optional pipeline stages (docs/PIPELINE.md);
 # `settings` views and edits the settings through priest-config and priest-policy. Linking a skill
@@ -314,6 +314,8 @@ say ""
 say "  priest-analyze --repo <clone>  what happened, and what was decided without you"
 say "  priest-estimator --repo <c>    how well each run's own estimate predicted its cost"
 say "  priest-rework --repo <c>       whether a later change rewrote a run's lines (Q1)"
+say "  priest-reversal --repo <c>     whether a person undid it: revert, changes-requested, gate reject (Q2)"
+say "  priest-leakage --repo <c>      whether the fix was already in the input the run was handed"
 say "  priest-prior-art --repo <c> --files <p>   what earlier runs parked about those files"
 say "  priest-retro --state <s> --loop-cause <c> why the loop ran as long as it did (2i)"
 say "  priest-policy show             standing answers for the procedural gates"

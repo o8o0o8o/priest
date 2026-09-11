@@ -20,6 +20,11 @@
 # Usage: tests/phase-tokens.test.sh   Exit 0 = all passed.
 
 set -uo pipefail
+
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PT="$REPO/hooks/phase-tokens.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }

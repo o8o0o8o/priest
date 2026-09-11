@@ -18,6 +18,17 @@ the spend bought anything.
 It is recorded because a per-spawn token accounting had never been written down
 before, not because n=1 supports a trend.
 
+**Nothing here has external corroboration, and that is a measured absence rather
+than an assumption.** A deep research pass put five questions; the one about token
+and cost accounting — input vs output vs `cache_read` vs `cache_creation`,
+attributing tokens to a unit of work, cost-per-outcome vs cost-per-run, wall-clock
+against token count as the efficiency signal — **returned zero surviving claims**.
+So `tokens_breakdown`, `tokens_total`, `cache_creation`, `cache_read`, `cost_tokens*`,
+`cost_wall_clock_seconds` and `duration_min` are **unevaluated**, not confirmed. Read
+this file as unrevised: every reading in it stands on local evidence alone, with the
+n it names, and silence from a research pass is not endorsement
+([`RESEARCH.md`](RESEARCH.md), "What a research pass did not answer").
+
 ---
 
 ## 1. Where the spend went — one HEAVY run, measured

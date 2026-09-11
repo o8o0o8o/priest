@@ -9,6 +9,11 @@
 
 set -uo pipefail
 
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
+
 RC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)/requirements-coverage.sh"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 [ -f "$RC" ] || { echo "FAIL: $RC missing"; exit 1; }

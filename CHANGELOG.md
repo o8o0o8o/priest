@@ -6,6 +6,189 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+A data audit asked one question — *do we collect only data that helps measure or
+improve quality, speed or tokens* — and the answer split three ways. Two of its
+eight findings were **already closed** and are recorded here as corrections rather
+than as work. Four were real gaps and are built. One removed a field. One needs a
+human, not a commit.
+
+### Added
+
+- **`bin/priest-reversal` — Q2, the survivor signal that had no collector.**
+  `USE-CASES.md` §2.2 lists four quality signals and marks Q2 (human reversal) as
+  one of only two that are *fully* independent of `priest`. It was the only one of
+  the four with nothing collecting it, which made the table read as though it were
+  being watched. Three legs — a revert of a landed commit, a `CHANGES_REQUESTED`
+  review, a **labelled** merge-gate rejection — over three denominators, never
+  pooled, because there is no population all three are defined over and **R8**
+  deletes a rate whose denominator cannot be named.
+
+  **Negative evidence only**, and the command prints that above its own numbers.
+  Reverts cover roughly 13% of the defect pool, and the claim that a revert is a
+  reliable defect anchor was **refuted 0-3** in verification — the precision reported
+  for revert-based labelling comes from added message and LLM triage nobody here
+  performs. A reversal found is evidence something was wrong; a reversal *absent* is
+  not evidence anything was right, and a 0% on a quality page reads as a pass unless
+  it is told not to. A revert that was itself reverted is counted apart as a re-land.
+
+  **The PR leg keeps three unmeasurables apart, because they need three different
+  fixes**: `gh` could not read the PR at all (rate limit, permission, host), `gh`
+  answered with something that is not a review list, and no PR was opened. An
+  *empty* review list is none of those — it is a measured zero. And the merge-gate
+  leg excludes a `decisions.jsonl` row carrying no `repo`: run identity is
+  `(repo, run)` and never `run` alone, so an unplaceable row is reported as excluded
+  rather than credited to whichever clone was scanned. **R68**;
+  `tests/reversal.test.sh`.
+
+- **`bin/priest-leakage` — was the fix already in the input.** priest recorded input
+  *plumbing* in detail and nothing about whether the input already contained the
+  answer, so a run handed the fix and a run that found the fix produced the same
+  green. It matters here more than in a benchmark because `lurker` runs by default
+  and its whole job is to enrich the input: **R52** already conceded that a seeded
+  run is a different object *at the plan gate*, and this is the same concession at
+  the **measurement** stage, which R52 never reached.
+
+  **Computed, never declared** — a boolean a run sets about itself is the self-report
+  `USE-CASES.md` §2.1 disqualifies. The reading is a content-addressed overlap
+  between the lines the run added to the default branch and the bundle it was handed,
+  the same move **R48** makes for Q1. Its line floor is a stated limit and not a
+  threshold (**R7**): braces and one-word lines appear in every diff, so counting
+  them would make the rate a function of brace style — and the *unfloored* reading
+  prints beside every run so the floor is visible rather than baked in. A deleted
+  bundle is a missing measurement, never 0% overlap.
+
+  `handoff.jsonl` is machine-global — it names runs in every clone — so the pair
+  list is read once and each pair is attributed to the clone whose enumerator
+  actually holds that run, with `pr_url` read from there rather than from a
+  clone-relative path that no worktree-resident run has. A run in a clone `--repo`
+  did not name is reported out-of-scope, which is not the same as a run that landed
+  nothing; a clone whose default branch cannot be resolved still accounts for its
+  pair rather than disappearing from the total. **R69**; `tests/leakage.test.sh`.
+
+### Changed
+
+- **`decisions.confidence` is gone; schema 3.** The field was specified as the
+  one-way downgrade of `answer`→`escalate` and **the downgrade was never
+  implemented**: `lib/classify.jq` does not mention the word, nothing in `bin/`
+  branches on it, and 19 of 92 rows carried a number nobody consulted. A stored
+  model self-report standing next to the design principle that warns against exactly
+  that is the shape `DESIGN.md` §3 exists to refuse.
+
+  The rule survives and is carried by **content** instead, which is what was actually
+  running the whole time: `SKILL.md` 2e escalates on the judge's `unsure`, and on an
+  `approve` that names a reservation. A verdict is checkable; a number is a
+  self-report `DESIGN.md` §91 says may not be thresholded at all, so there was never
+  a place for it to act. `--confidence` is now **refused by name** rather than left
+  to fall through to *unknown argument*, because a caller still passing it is
+  following an instruction this repo used to give. The schema keeps the property and
+  drops it from `required`, so the 19 rows already on disk still validate — the same
+  treatment `plugin_version` got at schema 2, and for the same reason: rows are never
+  reshaped in place.
+
+- **Every counter on a `handoff.jsonl` row is labelled a diagnostic, in the schema
+  and in the spec.** `task_count`, `commits_count`, `diff_lines_*`,
+  `iterations.*`, `gates_passed`, `test_results`, `ac_results` are all on
+  `USE-CASES.md` §2.1's disqualified list. They are recorded to debug a transition and
+  to tell an absence from a zero, and **no command may derive a quality reading from
+  them** — the four survivor signals are collected by four other commands, none of
+  which reads this file. The field count was never the finding; the missing label was.
+  `docs/HANDOFF.md` also stopped citing a `CLAUDE.md §2.1` that does not exist.
+
+- **`USE-CASES.md` §2.1 now carries measured sizes, not only an argument.** 7.8% of
+  SWE-bench Verified patches counted as resolved fail the repository's own developer
+  tests, and 50% (11/22) of confirmed-incorrect patches passed every developer test;
+  10.7% of 1,136 passing trajectories are lucky passes, ranging 0.5%–23.2% across
+  model backends — so the bias does **not** cancel when two configurations are
+  compared. This vindicates Q4's design and adds no fifth signal. Both sources, their
+  caveats and their domain transfer are in `RESEARCH.md`.
+
+- **The G7 different-model clause is labelled as priest's own precaution.** What the
+  self-preference literature supports is *a model must not judge its own generation*.
+  Extending it to *never the same family* is ours: cross-family and same-family judges
+  have been reported agreeing at κ ≈ 0.89–0.97, and roughly 90% of measured
+  self-preference has been attributed to evaluator uncertainty. The fresh context
+  removes the direct self-preference path; the different model adds independence on
+  top. The judge clause at 2e already said this — the reviewer clause at 2h and
+  `USE-CASES.md`'s Q3 amber did not.
+
+- **The operative cohort is three axes, and §5.5 now says so.** `cohort.domain` is
+  `null` on 58 of 58 rows and rendered *not derivable from state*, so the promotion
+  unit in force is `type × tier × risk-band`. That direction is the safe one — a
+  missing axis makes cells **coarser**, so a promotion rests on a broader sample than
+  the four-axis formula describes — and the cost is specificity, which is now stated
+  rather than left for a reader to infer from a null.
+
+- **`RESEARCH.md` gained the evidence base the above rests on**, including a section
+  on **what a research pass did not answer**: three of five questions returned zero
+  surviving claims, so cost accounting, telemetry hygiene and confidence calibration
+  are *unevaluated* rather than confirmed. `COST.md`'s admission bar now says the
+  same about itself. Silence from a verification pass is not endorsement, and an
+  unanswered question and a settled one look identical once the transcript is gone.
+
+### Fixed
+
+- **`priest_git` word-split on the caller's `IFS`, and failed silently when it did.**
+  `$PRIEST_GIT_ENV` is deliberately unquoted so it splits into the `env -u …` words,
+  which means it split on whatever `IFS` the caller had in force. The triggering shape
+  is one line this codebase writes everywhere — `IFS=$'\t' read -r a b <<< "$(priest_git
+  …)"` — because bash applies the assignment *before* it expands the here-string. The
+  whole prefix stayed one word, the shell looked for a command named
+  `env -u GIT_DIR -u GIT_WORK_TREE …`, and every call site swallowed the 127 through
+  `$(… 2>/dev/null)`. Not an error: an **empty answer**. Observed the moment the
+  landed-commit resolution moved into `lib/` and picked up the guard — three runs
+  sitting on the default branch reported as never-landed, which reads as *nothing to
+  measure* rather than *the lookup failed*. `tests/lib-guards.test.sh` pins it with the
+  here-string shape; a test written against a `while IFS=… read` header passes without
+  the fix, and one was.
+
+- **The error log stopped measuring the test suite.** An audit of the real
+  `errors.jsonl` found **798 of its 1000 rows carrying an argv matching `tmp|test`** —
+  the suite's own deliberate refusals, which are assertions passing. The 1000-row
+  ring buffer had done exactly what it says and evicted almost every real row to make
+  room for fixtures. `tests/run-all.sh` already diverted the log for a whole-suite
+  run; what it could not cover is a developer running **one file directly**. Every
+  test file now defaults its own log to `/dev/null`, a caller-supplied value still
+  wins, and `tests/error-capture.test.sh` sweeps for a file that does not divert —
+  the failure is silent in both directions otherwise. `docs/SETTINGS.md` also records
+  that nothing reads this log and that the cap is not what keeps it readable.
+
+- **The landed-commit resolution lives in `lib/priest-lib.sh` now**, as
+  `priest_default_branch`, `priest_pr_number` and `priest_landed_commits`. Q1 and Q2
+  need the identical answer to *which commits on the default branch are this run*,
+  and both are wrong in the same direction if it is resolved badly: a run that cannot
+  be placed is reported as nothing to measure, which reads exactly like a clean
+  corpus. Moved rather than copied, and converted to `priest_git` on the way —
+  `bin/priest-rework` is on the `GIT_ENV_EXEMPT` list and `lib/` is not, nor should
+  it be.
+
+### Corrected — two audit findings that were already closed
+
+Recorded because the audit is deleted and the next reader should not re-derive them.
+
+- **The error log has had a ring buffer since the feature landed.** The audit
+  reported *no rotation or cap* from a grep that missed `PRIEST_ERR_LOG_MAX`
+  (default 1000, newest kept) — the log sitting at exactly 1000 rows was the cap
+  working, read as unbounded growth. What was real was the fixture pollution, above.
+
+- **The estimate-vs-actual ratio is published, by `bin/priest-estimator`.** The audit
+  reported it *sitting in the corpus with no command that surfaces it*, and the
+  command reproduces the audit's own numbers when pointed at the clones that hold
+  runs: n=10, overall 0.6x, per tier and per branch type, with the excluded runs
+  counted. `--repo` is repeatable and deliberately not a machine-wide scan.
+  Separately, `actuals.tokens_output` is a phantom: priest neither declares nor writes
+  it, every reader already uses `actuals.tokens_breakdown.output`, and
+  `bin/priest-contract-drift` guards the confusion — the warnings that name it are
+  load-bearing and stay.
+
+### Still open — and it needs a human, not a commit
+
+- **`decisions.human` is starved, not dead weight.** 9 of 92 rows carry a human
+  label; measured agreement is 8/9, which is the entire evidence base for widening
+  autonomy and an interval so wide it carries almost no information. 83 rows are
+  waiting with their snapshots on disk and `bin/priest-label --next` is the tool that
+  fills them. No code change can produce this column: the labels are the human's.
+  **It remains the single highest-leverage thing available.**
+
 ## [0.59.0] — 2026-09-10
 
 Two guards that fired on the wrong input, and both were found by running them

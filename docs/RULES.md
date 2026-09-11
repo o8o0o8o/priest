@@ -560,8 +560,10 @@ So R52 takes the shape every other deciding power here takes, which is one-way:
 
 - **R27** only ever tightens the plan gate; nothing turns an escalation into a
   judgeable plan.
-- A confidence number may only downgrade an `answer` to an `escalate`, never the
-  reverse (`DESIGN.md` §101).
+- The judge may only downgrade an `answer` to an `escalate`, never the reverse
+  (`DESIGN.md` §101) — and it downgrades with a **verdict**, not with a number. The
+  `confidence` field that was supposed to carry this was written on 19 of 92 rows and
+  read by nothing; schema 3 drops it.
 - A quoted design contradiction outranks an `approve`; nothing promotes a rejection.
 - The judge's own `approve` may never stand in for a human (`DESIGN.md` §48).
 
@@ -649,6 +651,10 @@ on disk.
 | **R66** | **A `/priest` that carried a task says nothing about runs already blocked on the user.** Not a gate, and not a report either. `bin/priest-preflight` no longer runs `bin/priest-pending`, and no line about a blocked run reaches the transcript. A blocked run is prior state: it cannot change the outcome of the run about to start, so it was already gated on nowhere — what it could still do was put five lines per run, plus a header, in front of the gates of a run they are not about. A report the reader cannot act on *here* is the noise the transcript contract exists to remove, and being short of a question does not exempt it. This extends **R62** to the one class R62 left covered: both now reach a person through `priest-pending` typed by hand, or a bare `/priest`, and through no other door. | `tests/quiet-commands.test.sh`, `tests/pending.test.sh` |
 
 | **R67** | **Every dispatched run leaves its report artifact on disk. Writing it is not a stage, and no setting turns it off.** `bin/priest-report` runs at Phase 3 of every `/priest` run and writes `report.json` to the dispatch store, whatever the `gleaner` key says. What the key still governs is the *second* half — the subagent that wraps the report and offers to send it — because that is the half a person can reasonably not want. The split holds because the artifact costs nothing any invariant protects: `SKILL.md` already calls it **floor output, not an event**, it writes no `decisions.jsonl` row, nothing routes on it, so it grants no authority, and `.priest/` is gitignored, so writing it publishes nothing and needs no consent. What the run *would* otherwise leave is a `dispatch.json` recording that a run happened and nothing recording what it found — and a run whose findings live only in a transcript has, for every later reader, found nothing. `gleaner off` now means *do not wrap and send*, never *do not record*. | `tests/report.test.sh` |
+
+| **R68** | **Q2 is negative evidence only, and its three legs never pool into one rate.** A reversal found is evidence something was wrong; a reversal *absent* is not evidence anything was right. Reverts cover roughly 13% of the defect pool and the claim that a revert is a reliable defect anchor was refuted 0-3 in verification, so the leg's own precision comes from triage nobody here performs. A hand-reimplemented undo writes no `This reverts commit <sha>` trailer at all, which biases the rate DOWNWARD — the direction that flatters. The three legs — revert, `CHANGES_REQUESTED`, labelled merge-gate rejection — are defined over three different populations (landed runs, PRs `gh` could read, labelled rows), and no population all three share exists, so a pooled rate would carry a denominator nobody can name: **R8** deletes that rather than debating it. | `bin/priest-reversal`; `tests/reversal.test.sh` |
+
+| **R69** | **Whether the input already contained the fix is COMPUTED against the artifact, never declared by the run.** A boolean a run sets about itself is the self-report `USE-CASES.md` §2.1 disqualifies, and it is gameable in exactly the direction that matters. So the reading is a content-addressed overlap between the lines the run added and the `lurker` bundle it was handed — the same move **R48** makes for Q1. It **conditions** a quality reading and is never one: a run handed the fix and a run that found the fix produce the same green, and without this nothing tells them apart. **R52** already conceded that a seeded run is a different object at the plan gate; this is the same concession at the measurement stage, which R52 did not reach. Its line floor is a stated limit and never a threshold (**R7**) — the unfloored reading prints beside it so the floor is visible rather than applied invisibly. | `bin/priest-leakage`; `tests/leakage.test.sh` |
 
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 

@@ -20,6 +20,10 @@
 set -uo pipefail
 
 export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"

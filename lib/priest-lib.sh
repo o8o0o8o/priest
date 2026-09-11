@@ -73,7 +73,29 @@ priest_surface_cap() {
 # `xargs -0 $PRIEST_GIT_ENV git …` there. Same list, one definition.
 PRIEST_GIT_ENV="env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_CEILING_DIRECTORIES -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES"
 
+# `local IFS` IS LOAD-BEARING, and its absence was a silent fail-open rather than a
+# style point. `$PRIEST_GIT_ENV` is deliberately unquoted so it splits into the
+# `env -u …` words — which means it splits on whatever IFS the CALLER has in force.
+#
+# The shape that triggers it is one line, and it is a line this codebase writes
+# everywhere:
+#
+#   IFS=$'\t' read -r a b <<< "$(priest_git …)"
+#
+# bash applies the `IFS=` assignment BEFORE it expands the here-string, so the
+# command substitution runs with a tab-only IFS and the whole env prefix stays one
+# word. The shell then looks for a command literally named
+# `env -u GIT_DIR -u GIT_WORK_TREE …` and returns 127 — and because every call site
+# wraps these in `$(… 2>/dev/null)`, the result is not an error. It is an empty
+# answer. (A bare `IFS=$'\t' read` in a `while` HEADER does not leak into the body;
+# that much is bash-correct, and a regression test written against that shape passes
+# without this line. tests/lib-guards.test.sh uses the here-string.)
+#
+# Observed the moment `priest_landed_commits` moved here and picked up the guard:
+# three runs sitting on the default branch reported as never-landed, which reads as
+# "nothing to measure" rather than as "the lookup failed".
 priest_git() {
+  local IFS=$' \t\n'
   $PRIEST_GIT_ENV git "$@"
 }
 
@@ -1762,4 +1784,130 @@ priest_dispatch_id() {
     | cut -c1-40 | sed -e 's/-*$//')"
   [ -n "$slug" ] || slug="dispatch"
   printf '%s-%s' "$slug" "$(date -u +'%Y%m%dT%H%M%SZ')"
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DID A RUN'S WORK LAND, AND AS WHICH COMMITS
+#
+# Shared because two quality signals need the identical answer and a second copy
+# would drift. Q1 (`bin/priest-rework`) asks whether a later commit modified the
+# lines a run added; Q2 (`bin/priest-reversal`) asks whether one of those commits
+# was reverted. Both questions are meaningless until "which commits on the default
+# branch ARE this run" is resolved, and both are wrong in the same direction if it
+# is resolved badly — a run reported as never-landed is reported as nothing to
+# measure, which reads exactly like a clean corpus.
+#
+# These three functions were `bin/priest-rework`'s, and every comment below was
+# earned there against real corpora. They are moved rather than copied for the
+# reason CLAUDE.md gives about two copies of one rule: the copy is the one that
+# drifts, and here it would drift into a fail-open.
+#
+# ONE THING DID CHANGE IN THE MOVE: every `git` call below now goes through
+# `priest_git`. `bin/priest-rework` is on the GIT_ENV_EXEMPT list in
+# tests/no-silent-invocation.test.sh and these calls were bare there; `lib/` is
+# not exempt, and should not be. An inherited GIT_DIR would otherwise redirect
+# the blame, log and rev-list these run on — which is the whole of how a run is
+# placed on the default branch, so a misdirected one does not error, it answers
+# about a different repository. The guard's own note says this file was the one
+# most likely to be converted next; moving the code is what converted it.
+
+# --- the default branch -------------------------------------------------------
+# Resolved, never assumed to be `main`: a clone on `master`, or one whose work lands
+# on a release branch, would otherwise report every run as never-landed — a fail-open
+# that looks exactly like a clean corpus.
+priest_default_branch() { # <repo>
+  local r="$1" d
+  d="$(priest_git -C "$r" symbolic-ref --short -q refs/remotes/origin/HEAD 2>/dev/null)" \
+    && { printf '%s' "${d#origin/}"; return 0; }
+  for c in main master trunk; do
+    priest_git -C "$r" rev-parse --verify -q "$c" >/dev/null 2>&1 && { printf '%s' "$c"; return 0; }
+  done
+  return 1
+}
+# --- how a run's work reaches the default branch ------------------------------
+#
+# THREE PATHS, and building only the first is why the first version of this tool
+# reported "0 measurable" across a repo with 155 landed changes. Checking the data
+# rather than the assumption is the whole lesson (R21, four prior instances):
+#
+#   direct  the branch tip is an ancestor of the default branch and has commits
+#           above the merge-base. The commits themselves landed.
+#   merge   a "Merge pull request #N from org/<branch>" commit exists. The branch
+#           side of that merge is the run's commits — precise, like `direct`.
+#   squash  a commit on the default branch whose subject ends `(#N)` for the PR in
+#           `pr_url`. The branch commits never landed; ONE new commit carries the
+#           work, and blame attributes to that commit.
+#
+# Order is direct, merge, squash — most precise first. `squash` is last because it
+# collapses a run into a single sha, so line-level provenance points at the squash
+# rather than at the run's own commit. That is still correct attribution of the
+# LANDED lines, which is what Q1 asks about, and the path is recorded so a reading
+# can be filtered by how it was resolved.
+#
+# A ref reset to the default branch resolves to no commits under `direct` and looks
+# unmerged — three runs in one clone did exactly that. Without `merge`/`squash` they
+# would have been reported as never-landed, which reads as "nothing to measure"
+# rather than as "the mapping failed".
+priest_pr_number() { # <pr_url>
+  printf '%s' "${1:-}" | sed -n 's|.*/pull/\([0-9][0-9]*\).*|\1|p'
+}
+
+priest_landed_commits() { # <repo> <branch> <default> <pr> -> "<path>\t<sha8> <sha8> ..."
+  local r="$1" br="$2" def="$3" pr="$4" tip commits msha
+
+  tip="$(priest_git -C "$r" rev-parse --verify -q "$br" 2>/dev/null \
+         || priest_git -C "$r" rev-parse --verify -q "origin/$br" 2>/dev/null || printf '')"
+
+  # MERGE first, and the order matters: merging makes the branch tip an ancestor of
+  # the default branch, so `direct` would fire and return only the tip, silently
+  # dropping the run'"'"'s other commits that the merge'"'"'s branch side carries in full.
+  #
+  # "Merge pull request #N from <org>/<branch>". Matched on the branch name after the
+  # org, compared for EQUALITY rather than by regex, so `fix/a` cannot match `fix/ab`
+  # and a branch containing regex metacharacters cannot misfire. No gensub: that is a
+  # GNU-awk extension and macOS ships BWK awk, where it is a hard error.
+  msha="$(priest_git -C "$r" log --merges --format='%H%x09%s' "$def" 2>/dev/null \
+          | awk -F'\t' -v b="$br" '
+              $2 !~ /^Merge pull request #[0-9]+ from / { next }
+              { n = index($2, " from "); if (n == 0) next
+                src = substr($2, n + 6)
+                slash = index(src, "/"); if (slash == 0) next
+                src = substr(src, slash + 1)
+                if (src == b) { print $1; exit } }')"
+  if [ -n "$msha" ]; then
+    commits="$(priest_git -C "$r" rev-list --no-merges "$msha^1..$msha^2" 2>/dev/null | tr '\n' ' ')"
+    case "${commits// /}" in ?*) printf 'merge\t%s' "$commits"; return 0 ;; esac
+  fi
+
+  # DIRECT: the tip is an ancestor of the default branch, so the work landed and the
+  # tip IS the landed commit.
+  #
+  # The first version asked for `merge-base(tip, def)..tip` here, which is empty BY
+  # DEFINITION whenever the tip is an ancestor — merge-base of an ancestor is the
+  # ancestor itself. So the path could never resolve a landed branch, and priest'"'"'s
+  # own `feat/decision-ledger-capture` reported not-landed while sitting on main.
+  #
+  # One commit, per crusher'"'"'s single-commit rule. A run that landed several
+  # fast-forwarded commits is under-counted here rather than guessed at: the fork
+  # point is not recoverable from a linear history, and `--fork-point` reads the
+  # reflog, which is local, expiring, and absent on a fresh clone.
+  if [ -n "$tip" ] && priest_git -C "$r" merge-base --is-ancestor "$tip" "$def" 2>/dev/null; then
+    printf 'direct\t%s ' "$tip"; return 0
+  fi
+
+  # SQUASH: the branch commits never landed; one new commit on the default branch
+  # carries the work, so blame attributes to that commit. Last because it collapses
+  # a run into a single sha.
+  if [ -n "$pr" ]; then
+    # %H, not %h. Every other path yields a full sha and provenance blames full
+    # shas; a 7-character abbreviation here matched nothing, so a squash-merged run
+    # resolved successfully and then reported zero rework — a clean-looking answer
+    # produced by a string-length mismatch.
+    commits="$(priest_git -C "$r" log --no-merges --format='%H%x09%s' "$def" 2>/dev/null \
+               | awk -F'\t' -v pr="$pr" '$2 ~ ("\\(#" pr "\\)$") { print $1; exit }')"
+    case "${commits// /}" in ?*) printf 'squash\t%s ' "$commits"; return 0 ;; esac
+  fi
+
+  printf 'unresolved\t'
+  return 0
 }

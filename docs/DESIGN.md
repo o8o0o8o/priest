@@ -111,7 +111,9 @@ So the primary router is **deterministic on surface class**, reading fields the 
 | Phase-5 push prompt | policy | `landing` |
 | Phase-8 `awaiting-external`, Phase-9 `partial-failure`/`failed` | **park** — by design not auto-resumed | phase objects |
 
-The LLM judge appears in exactly one row that auto-decides (plan approval), and its confidence is used only as a **one-way downgrade**: it may turn an `answer` into an `escalate`, never an `escalate` into an `answer`. That direction is safe under miscalibration; the other is not.
+The LLM judge appears in exactly one row that auto-decides (plan approval), and what it says may only ever **downgrade**: it may turn an `answer` into an `escalate`, never an `escalate` into an `answer`. That direction is safe under miscalibration; the other is not.
+
+**The downgrade is carried by the judge's verdict, not by a confidence number, and that is a correction to what this section used to say.** `decisions.jsonl` carried a `confidence` field for exactly this rule and **nothing ever read it** — `lib/classify.jq` does not mention the word, no command in `bin/` branches on it, and it was populated on 19 of 92 rows. A stored self-report next to an unimplemented rule is the shape §3 above warns about, so the field is gone as of schema 3. What replaces it was already the operative mechanism: an `unsure` escalates, and so does an `approve` that names a reservation (`skills/priest/SKILL.md` 2e). A reservation is **content** — the judge naming something it could not verify — where a number is a self-report §3 says may not be thresholded at all. The rule is unchanged; only the thing that carries it is honest now.
 
 ### The judge also answers a question nothing upstream asks
 
@@ -178,8 +180,11 @@ Before escalating, log what `priest` **would** have decided. The human's answer 
 
 ```json
 {"run":"fix-x","surface":"plan-approval","recommended":"approve",
- "confidence":0.82,"human":"reject","reason":"missed the migration path","at":"..."}
+ "human":"reject","reason":"missed the migration path","at":"..."}
 ```
+
+(This example carried a `confidence: 0.82` until schema 3. It is gone for the reason
+§101 gives — the number was written and never read.)
 
 That yields an empirical agreement rate **per surface class**.
 

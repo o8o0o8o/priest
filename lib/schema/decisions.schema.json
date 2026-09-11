@@ -15,7 +15,6 @@
     "outcome",
     "reason",
     "evidence",
-    "confidence",
     "human",
     "human_reason",
     "mode"
@@ -24,9 +23,10 @@
     "schema": {
       "enum": [
         1,
-        2
+        2,
+        3
       ],
-      "description": "Row schema version. 1 carried plugin_version/plugin_commit; 2 drops them, because the workflow ships with priest and has no separate version or revision to attribute to. Bump on any breaking shape change and never reshape rows in place."
+      "description": "Row schema version. 1 carried plugin_version/plugin_commit; 2 drops them, because the workflow ships with priest and has no separate version or revision to attribute to. 3 drops `confidence` \u2014 it was written on 19 of 92 rows and read by nothing in bin/ or lib/, ever. Bump on any breaking shape change and never reshape rows in place."
     },
     "at": {
       "type": "string",
@@ -122,7 +122,7 @@
       ],
       "minimum": 0,
       "maximum": 1,
-      "description": "Set only for surface=plan-approval, where a judge ran. Usable ONLY as a one-way downgrade of answer\u2192escalate. Never promotes an escalate to an answer, because a stated 0.9 is worth roughly 0.75."
+      "description": "LEGACY \u2014 schema 1 and 2 only. Nothing writes it from schema 3 on, and nothing ever READ it: lib/classify.jq does not mention the word and no command in bin/ branches on it. It was specified as a one-way downgrade of answer\u2192escalate, the downgrade was never implemented, and what was left is a stored model self-report standing next to the design principle that warns against exactly that. The RULE survives and is carried by content instead: SKILL.md \u00a72e escalates on the judge's `unsure`, and on an `approve` that names a reservation. A verdict is checkable; a number is a self-report DESIGN \u00a791 says may not be thresholded, and the 0.9\u2192roughly-0.75 deflation this description used to quote as its reason was a dataset-specific figure that CLAUDE.md had already struck for being quoted as a constant. Kept in properties and OUT of required so the rows already on disk still validate \u2014 the same treatment plugin_version got at schema 2, and for the same reason: rows are never reshaped in place."
     },
     "cause": {
       "type": [

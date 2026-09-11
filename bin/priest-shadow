@@ -356,7 +356,7 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg repo "$repo" \
       --arg sig "$sig" \
       --arg prv "$PRIEST_VERSION" \
-      '{schema:2, at:$at, run:$branch, repo:$repo, state_path:$sp,
+      '{schema:3, at:$at, run:$branch, repo:$repo, state_path:$sp,
         state_sig:$sig,
         surface:"unparseable", outcome:"park",
         # No cause: this row PARKS, and a park escalates nothing. An unreadable
@@ -364,7 +364,7 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
         # answers "why is a human being asked", and nobody is.
         cause:null,
         reason:"State file missing or unparseable — unclassifiable, and explicitly not terminal.",
-        evidence:{}, confidence:null, verdict:null, snapshot:null,
+        evidence:{}, verdict:null, snapshot:null,
         # Explicitly null, never absent. The shadow poller reads runs it did not
         # dispatch, so it cannot know a route — but writing the key keeps "no route"
         # one fact in the corpus rather than two spellings across two writers.
@@ -419,14 +419,14 @@ while IFS=$'\037' read -r state_path branch parse_ok phase title repo; do
       --arg at "$NOW" --arg branch "$branch" --arg sp "$state_path" --arg sig "$sig" \
       --arg title "$title" --arg phase "$phase" --arg repo "$repo" \
       --arg prv "$PRIEST_VERSION" \
-      '{schema:2, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
+      '{schema:3, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
         state_path:$sp, state_sig:$sig,
         surface:.surface, outcome:.outcome, cause:.cause,
         reason:.reason, evidence:.evidence,
         # Shadow mode never runs the judge, so it never has a verdict or a
         # snapshot to record. Both are written by the /priest skill at the gate
         # (SKILL.md 2f), which is the only layer that has them.
-        confidence:null, verdict:null, snapshot:null,
+        verdict:null, snapshot:null,
         # Explicitly null for the same reason as the unparseable row above: the
         # poller did not dispatch this run and cannot know its route, and one
         # spelling of "no route" beats two across two writers.

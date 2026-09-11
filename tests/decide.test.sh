@@ -27,6 +27,10 @@ set -uo pipefail
 # matters because most suites install their own EXIT trap further down and a trap
 # added here would simply be overwritten by it.
 export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 
 
 # Herestrings, not `printf | grep -q` — the pipeline is a SIGPIPE race under
@@ -474,7 +478,7 @@ fi
 # of this check did exactly that and both leaked: the filter reads the whole line,
 # so a live branch carrying an incidental phrase in a trailing comment passed as
 # green. Declare the line instead; it is one row and it records what was decided.
-DECLARED_ROUTE_REFS='bin/priest-decideXSTATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""declares it: the variable init
+DECLARED_ROUTE_REFS='bin/priest-decideXSTATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""declares it: the variable init
 bin/priest-decideX    --route)      ROUTE="${2:?--route needs a value}"; shift 2 ;;reads the FLAG: the arg parser, separated form
 bin/priest-decideX    --route=*)    ROUTE="${1#--route=}"reads the FLAG: the arg parser, attached form
 bin/priest-decideX                  [ -n "$ROUTE" ] || priest_die "--route needs a value"refuses an empty attached value, so both spellings agree
@@ -584,6 +588,66 @@ if [ "$actual_guard" = "$expected_guard" ]; then
 else
   bad "route field: the \$ROUTE guard body changed — re-read it, an arm may branch on the VALUE:
 $actual_guard"
+fi
+
+# --- confidence: the field that was written and never read -----------------
+#
+# `confidence` was specified as a one-way downgrade of answer->escalate and the
+# downgrade was never implemented: lib/classify.jq does not mention the word and
+# nothing in bin/ branches on it. Nineteen of ninety-two rows carried a number
+# nobody consulted. Schema 3 drops it, and the rule it was meant to serve is
+# carried at SKILL.md 2e by the judge VERDICT instead.
+#
+# The flag is refused BY NAME rather than left to fall through to "unknown
+# argument", because a caller still passing it is following an instruction this
+# repo used to give, and the message is the only place that can say where the
+# rule went.
+echo "== confidence is gone =="
+
+run planapproval --dry-run --verdict approve --confidence 0.8
+[ "$rc" -ne 0 ] && ok "--confidence is refused" || bad "--confidence was accepted (rc=$rc)"
+case "$err" in *"--confidence was removed"*) ok "  and the refusal names the flag rather than saying 'unknown argument'" ;;
+               *) bad "  and the refusal names the flag: $err" ;; esac
+case "$err" in *escalate*) ok "  and points at what carries the downgrade now" ;;
+               *) bad "  and points at what carries the downgrade now" ;; esac
+
+run planapproval --dry-run --verdict approve --confidence=0.8
+[ "$rc" -ne 0 ] && ok "--confidence=<v> is refused too — both spellings agree" \
+  || bad "the attached spelling slipped through (rc=$rc)"
+
+run planapproval --dry-run --verdict approve
+[ "$rc" -eq 0 ] && ok "a plan-approval row without it is written normally" || bad "row refused: $err"
+printf '%s' "$out" | jq -e 'has("confidence") | not' >/dev/null 2>&1 \
+  && ok "  and the row carries no confidence key" || bad "  and the row carries no confidence key"
+[ "$(printf '%s' "$out" | jq -r '.schema')" = "3" ] \
+  && ok "  and it is schema 3" || bad "  and it is schema 3"
+
+# The schema keeps the property so the rows already on disk still validate. This
+# is the same treatment plugin_version got at schema 2 — rows are never reshaped
+# in place, so a legacy row must not become invalid by our dropping the writer.
+SCHEMA_FILE="$REPO/lib/schema/decisions.schema.json"
+jq -e '.required | index("confidence") == null' "$SCHEMA_FILE" >/dev/null 2>&1 \
+  && ok "the schema no longer REQUIRES confidence" || bad "confidence is still required"
+jq -e '.properties | has("confidence")' "$SCHEMA_FILE" >/dev/null 2>&1 \
+  && ok "the schema still PERMITS it, so the 19 legacy rows validate" || bad "legacy rows would now be invalid"
+jq -e '.properties.schema.enum | index(3) != null' "$SCHEMA_FILE" >/dev/null 2>&1 \
+  && ok "the schema names version 3" || bad "version 3 is not in the enum"
+
+# Nothing may quietly start reading it again. COMMENTS ARE EXCLUDED and the two
+# refusal lines are named: the word still belongs in prose — DESIGN 101 is what
+# the removal is justified BY — and a sweep that banned the word would push the
+# explanation out of the file that needs it most. What is banned is a line of
+# CODE, which is what "read by nothing" has to keep meaning.
+live_conf="$(cd "$REPO" && grep -n 'confidence' lib/classify.jq bin/priest-decide bin/priest-shadow 2>/dev/null \
+  | awk -F: '{ line = $0; sub(/^[^:]*:[0-9]+:/, "", line); sub(/^[ \t]+/, "", line)
+               if (line ~ /^#/) next
+               if (line ~ /^--confidence\|/) next
+               if (line ~ /^priest_die "--confidence was removed/) next
+               print }')"
+if [ -n "$live_conf" ]; then
+  bad "a live reference to confidence is back in the routing path: $live_conf"
+else
+  ok "no live reference to confidence in the classifier or either writer — only prose"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

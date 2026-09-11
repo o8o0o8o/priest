@@ -68,12 +68,28 @@ disqualifies most of what a run records. Explicitly out:
 Every one of these moves in the flattering direction when autonomy rises. That is
 the definition of a metric you must not optimise against.
 
+**Two of these rows now carry a measured size, not only an argument**, and the numbers
+are sharper than the reasoning they replace. `gates.*.passed` and `test_results`: of
+SWE-bench Verified patches counted as resolved, **7.8% fail the repository's own
+developer tests**, and **50% (11/22) of manually confirmed-incorrect patches passed
+every developer test** — running the full suite does not close it. Terminal state
+`done`: **10.7%** of 1,136 passing trajectories are "lucky passes" — the right outcome
+via regression cycles, blind retries or missing verification — and that rate ranges
+**0.5%–23.2% across model backends**, so the bias does not cancel when two
+configurations are compared against each other. Both sources, their caveats, and the
+domain transfer they need are in [`RESEARCH.md`](RESEARCH.md); both measure benchmark
+agents on GitHub issues rather than this pipeline, so what transfers is the
+measurement-validity argument and not the rates.
+
+This **vindicates Q4's design** — coverage of the lines the run touched, not a green
+suite — and it is not enough to add a fifth signal. Q1–Q4 are unchanged.
+
 ### 2.2 The four signals that survive
 
 | | Signal | Source | Latency | Independent of `priest`? |
 |---|---|---|---|---|
 | **Q1** | **Rework** — a later run modifies lines this run added | git, content-addressed | days–weeks | ✅ fully |
-| **Q2** | **Human reversal** — PR changes-requested, merge-gate rejection, revert | `gh`, git | days | ✅ fully |
+| **Q2** | **Human reversal** — PR changes-requested, merge-gate rejection, revert | `gh`, git, `decisions.jsonl` | days | ✅ fully — **negative evidence only**, see §6.2 |
 | **Q3** | **The G7 verdict** — does the diff deliver the ask | the final review (`SKILL.md` 2h) | immediate | 🟡 same model family, fresh context — **recorded per row**, see below |
 | **Q4** | **Verification floor** — `test-coverage = 2` on touched code | `dimensions[]` | immediate | ✅ — a run property, not an outcome |
 
@@ -114,6 +130,14 @@ Nothing inside a row can prove a spawn honoured `SKILL.md` 2h's different-model
 clause; recording makes a breach **findable**, which is the difference between an
 unmeasured invariant and an unmeasurable one. It is the identical argument, and the
 identical limit, that `judge_model` carries for **L7** at the plan-approval gate.
+
+**And the clause itself is a precaution, not a finding.** The evidence supports *a
+model must not judge its own generation*; the step to *not the same family* is
+priest's own, and cross-family versus same-family judges have been reported agreeing
+at κ ≈ 0.89–0.97. So the amber on this row is about **family**, and it is a weaker
+worry than the row's wording used to imply — what the fresh context already buys is
+the removal of the direct self-preference path. `RESEARCH.md` carries both the source
+and the two corrections.
 
 **A field is only half of a fix, and the other half is a reader.** A recorder
 nobody passes the flag to produces a corpus of nulls that reads exactly like a
@@ -460,6 +484,25 @@ aggregate agreement number is really a statement about fixes.
 right and is populated on 2 of 33 runs. It comes from the diff at analysis time, or
 it is reported `null`.
 
+**So the operative cohort today is three axes, not four, and the formula above has
+to be read that way.** `bin/priest-retro` writes `domain: null` on every row — 58 of
+58 on the development corpus — and renders it as *not derivable from state* rather
+than as *not recorded*, so no reader mistakes an unbuilt axis for a lost value. The
+promotion unit in force is therefore `type × tier × risk-band`.
+
+That direction is the safe one and it is worth saying which way it cuts. A missing
+axis makes cells **coarser**, not finer: runs that a `domain` split would separate
+are pooled, so n per cell is larger and a promotion is licensed by a *broader*
+sample than §5.5's formula describes. The cost is specificity — a cell promoted
+today says nothing about which part of a codebase it was promoted for, and a domain
+where `priest` is consistently wrong is invisible inside a cell where it is
+consistently right. **R40** still applies unchanged: the promotion records the
+sample that justified it, and that sample is a three-axis cell.
+
+The axis stays specified rather than deleted because the derivation is known and
+cheap — `git diff --name-only <base>` at analysis time — and deleting it would make
+the eventual split look like new scope instead of a gap being closed.
+
 `tier` is a **lossy bucketing** of `max(effort.difficulty, effort.risk)`, which the
 plugin derives as `0-2 light, 3-5 standard, 6-8 heavy`. It is kept as the cohort axis
 rather than the finer scale for the reason §10.3 gives: an axis with more values
@@ -492,7 +535,7 @@ and why the answer is not more tiers — is **§10**.
 | # | Metric | Definition | Today |
 |---|---|---|---|
 | **Q1** | **Rework rate** | runs whose added lines a later change modified | **built** — `bin/priest-rework`. **16/45 = 35%**, 95% CI [21.9%, 51.2%], of runs that landed; 17 of 62 not measurable (never landed). Latency observed 0–12.1 days, median 4. Sample named below |
-| **Q2** | **Reversal rate** | changes-requested / merge-gate rejection / revert ÷ landed runs | unmeasured |
+| **Q2** | **Reversal rate** | three legs over three denominators — see below | **built** — `bin/priest-reversal`. No baseline published: read your own, and read it as negative evidence only |
 | **Q3** | **G7 negative rate** | final reviews finding the diff does not deliver the ask | **built** — `bin/priest-final-review --tally`. Baseline **n=0**: no verdict has ever been persisted. Not `0%` — see below |
 | **Q4** | **Void-floor rate** | runs with `test-coverage = 2` ÷ runs | **built** — `bin/priest-void-floor`. **10/45 measurable = 22%**, readability **45/59 = 76%**. Sample named below |
 | **ΔQ** | **The constraint itself** | Q(auto) − Q(hold-out), per cell | requires §3 |
@@ -578,6 +621,37 @@ filter is applied, because deciding which files are mechanical is a judgment; th
 report leads with the file so the pattern stays legible instead. Two of ours are in
 that tail on their own merits — `bin/priest-send` and `skills/priest/SKILL.md`, each
 reworked once.
+
+**Q2 — built, and deliberately published with no baseline.** `bin/priest-reversal`
+is the collector this table waited on: Q2 was one of only two signals §2.2 marks as
+*fully* independent of `priest`, and it was the only one of the four with nothing
+collecting it — a row in a table reads as though it were being watched.
+
+**Read it as negative evidence only.** Reverts cover roughly **13%** of the defect
+pool, and the claim that a revert is a reliable defect anchor was **refuted 0-3** in
+verification ([`RESEARCH.md`](RESEARCH.md), "Reverts are not a defect anchor"); the
+precision reported for revert-based labelling comes from added message and LLM triage
+rather than from the bare fact of a revert. So a reversal found is evidence something
+was wrong, and a reversal **absent is not evidence anything was right**. The command
+prints that above its own numbers, because a 0% on a quality page reads as a pass
+otherwise.
+
+**Three legs, three denominators, never pooled**, because there is no population all
+three are defined over and a rate whose denominator cannot be named is one **R8**
+deletes rather than debates:
+
+| leg | denominator | what it misses |
+|---|---|---|
+| revert | runs whose work landed on the default branch | a revert with no `This reverts commit <sha>` trailer — a hand-reimplemented undo is invisible, and the bias is **downward** |
+| changes-requested | runs whose PR review `gh` could actually read | a review comment that asked for changes without the `CHANGES_REQUESTED` state; and every run `gh` could not reach, which is counted unmeasurable rather than clean |
+| merge-gate rejection | **labelled** merge-gate rows in `decisions.jsonl` | every unlabelled row — unscored, not clean. `bin/priest-label` is what fills it, which makes this leg share Step 1's bottleneck |
+
+**A revert that was itself reverted is counted apart**, as a re-land. Calling that run
+reverted overstates the finding; dropping it hides that the first attempt failed.
+
+No number is published here. Both git corpora are per-clone and `decisions.jsonl` is
+per-dispatcher and gitignored, so a count taken on one machine is not a claim this doc
+can hold (**R8**) — run it against your own clones.
 
 **Q3 — n=0, and this is the honest baseline rather than a shortfall of one.** The
 instrument exists and its corpus is empty: before `bin/priest-final-review` the

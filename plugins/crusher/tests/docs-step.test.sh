@@ -15,6 +15,11 @@
 
 set -uo pipefail
 
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Spec search is union-scoped: the crusher spec is a spine
 # (skills/crusher/SKILL.md) plus skills/crusher/references/*.md. $SKILL below is a

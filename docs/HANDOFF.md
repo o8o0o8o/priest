@@ -89,6 +89,34 @@ Every handoff is one row in `handoff.jsonl`:
 | `cost_tokens_breakdown` | object | `{input, cache_read, output}` if available. |
 | `readability_note` | string / null | Explanation if `readable: false`. |
 
+### Every counter on this row is a diagnostic, and the label is load-bearing
+
+`metadata` carries most of the numbers a reader would reach for first — `task_count`,
+`commits_count`, `diff_lines_*`, `iterations.fix_loops`, `iterations.review_rounds`,
+`gates_passed`, `test_results`, `ac_results`. **Every one of those is on
+[`USE-CASES.md`](USE-CASES.md) §2.1's disqualified list**, for the reason §2.1 gives:
+each moves in the flattering direction when autonomy rises, so a quality claim built
+on them is Goodhart's law with a schema.
+
+They are recorded for two things and no third. **Debugging a transition** — which
+stage produced an artifact the next one could not read, and what it thought it was
+handing over. And **telling an absence from a zero** (**R9**/**R11**): a row that
+records `fix_loops: 0` says the loop ran zero times, where a missing row says nobody
+measured, and those are different facts about the pipeline.
+
+So: **no command may derive a quality reading from this row, and none does.** The four
+survivor signals are §2.2's, they are collected by `bin/priest-rework` (Q1),
+`bin/priest-reversal` (Q2), `bin/priest-final-review --tally` (Q3) and
+`bin/priest-void-floor` (Q4), and not one of them reads `handoff.jsonl`. If that ever
+stops being true, this paragraph is the thing that was violated.
+
+**This is why the field count is not itself the finding.** A row carries ~50 declared
+fields against readers that only validate the chain (`bin/priest-inquest`) and count it
+(`bin/priest-census`). That looked like specification without a consumer; it is a
+diagnostic set, and the honest fix was to say so rather than to trim it to whatever a
+quality reader would have wanted — because a quality reader is exactly what must not
+be written against these fields.
+
 ---
 
 ## 2. Artifact Types & Transitions
@@ -240,7 +268,7 @@ total_wall_clock = SUM(handoff[*].cost_wall_clock_seconds where cost_wall_clock_
 cost_per_stage = GROUP_BY(stage_from).SUM(cost_tokens)
 ```
 
-**Broken-out cost never reaches `priest:send` envelope** — cost is observed history, not a quality signal. CLAUDE.md §2.1 forbids it in actuals.
+**Broken-out cost never reaches `priest:send` envelope** — cost is observed history, not a quality signal. [`USE-CASES.md`](USE-CASES.md) §2.1 disqualifies `actuals.tokens_*` and `duration_min` as quality measures, and [`COST.md`](COST.md) forbids reading cost as worth (**R10**). (This line cited `CLAUDE.md §2.1`, which has no §2.1 — the rule has always lived in `USE-CASES.md`.)
 
 ---
 

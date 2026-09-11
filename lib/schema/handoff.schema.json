@@ -101,7 +101,7 @@
     },
     "metadata": {
       "type": "object",
-      "description": "Stage-specific annotations. Shape varies by artifact_type.",
+      "description": "Stage-specific annotations. Shape varies by artifact_type. DIAGNOSTICS, ALL OF THEM, AND THE LABEL IS LOAD-BEARING. Most of what is counted here \u2014 task_count, commits_count, diff_lines_*, iterations.fix_loops, iterations.review_rounds, gates_passed, test_results, ac_results \u2014 is on USE-CASES.md \u00a72.1's disqualified list, because each one moves in the flattering direction when autonomy rises. They are recorded so a stage transition can be DEBUGGED and so an absence can be told from a zero (R9/R11); no reading here is a quality measure, and no command may derive one from these fields. The four survivor signals are USE-CASES.md \u00a72.2 and none of them is read off this row.",
       "oneOf": [
         {
           "description": "Metadata for lurker → ripper (context-bundle)",

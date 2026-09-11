@@ -1457,7 +1457,7 @@ same ticket, and nothing records which reading the plan was built on.
 [`docs/VISION.md`](../../docs/VISION.md) V4 decides that `priest` *should* hand a
 run what earlier runs recorded; **R52** prices it — **a plan whose input `priest`
 seeded is a plan `priest` may not judge.** It escalates at 2e instead of being
-judged. That is the one-way-tightening shape **R27** and the confidence rule
+judged. That is the one-way-tightening shape **R27** and the judge-downgrade rule
 already use, so it is safe under miscalibration: seeding can only ever *remove*
 priest's authority over the resulting plan, never add to it.
 
@@ -1826,18 +1826,27 @@ Then:
 - `approve` **with no named reservation** → resume with approval, and record it
   (Phase 2f)
 - `approve` **with a named reservation** → **escalate**, carrying the reservation
-  verbatim. This is not the same signal as low confidence, and that is why it is
-  usable: a reservation is *content* — the judge naming something it could not
-  verify — where confidence is a self-report DESIGN §101 says may only downgrade.
+  verbatim. This is not the same signal as a stated low confidence, and that is why
+  it is usable: a reservation is *content* — the judge naming something it could not
+  verify — where a confidence number is a self-report. It is also the only one of the
+  two that survives: the `confidence` field was written and never read, and schema 3
+  drops it, so the reservation is now the whole of the downgrade (DESIGN §101).
   A verdict of "approve, but I could not check X" is a different verdict from a
   clean approve, and collapsing the two throws away the judge's most specific
   output. The one dispatched plan gate on record was exactly this shape: approved,
   with an unverified claim named in the reservation, resumed anyway.
 - `reject` → **escalate to the user** with the judge's reason. Do not resume, and
   do not argue with the judge.
-- `unsure` → **escalate.** Confidence may only ever downgrade an approve into an
+- `unsure` → **escalate.** The judge may only ever downgrade an approve into an
   escalate, never promote a reject into an approve. That direction is safe under
   miscalibration; the other is not.
+
+**These three bullets ARE the one-way downgrade — there is no number behind them.**
+`decisions.jsonl` used to carry a `confidence` field specified for exactly this rule,
+and it was read by nothing, ever. Schema 3 drops it. A verdict and a named reservation
+are content a human can check; a number is a self-report `DESIGN.md` §91 says may not
+be thresholded, so there was never a place for it to act even if something had been
+reading it.
 
 #### Does the plan contradict the design it is being built into?
 
@@ -1958,8 +1967,15 @@ bin/priest-decide --repo <clone> --state <state_path> \
   --surface <the surface you are standing at> \
   --verdict approve --snapshot <worktree>/.priest/crusher/<branch>/PLAN.md \
   [--cause constitutional|blind|unproven] \
-  [--confidence 0.8] [--reason "..."]
+  [--reason "..."]
 ```
+
+**There is no `--confidence`, and passing it is refused by name.** The flag existed,
+the number landed on 19 of 92 rows, and nothing in `bin/` or `lib/` ever read one —
+`lib/classify.jq` does not mention the word. The one-way downgrade it was supposed to
+serve is carried at 2e by the judge's **verdict** instead, which is the mechanism that
+was actually running the whole time. If the judge was not confident, that is an
+`--outcome escalate`, and the reason belongs in `--reason` where a human can read it.
 
 **Pass `--surface`, and pass the surface you believe you are at rather than the
 one you just read off the classifier.** It is an assertion, not an input: the
@@ -2097,6 +2113,17 @@ as returned with `--name review-answer`.
 - **A different model** than this session (`model:` on the Agent call). Two
   reviews have already run on this diff; a third by the same model in the same
   context adds a confident opinion, not an independent one.
+
+  **This clause is stronger than the evidence under it, and the extension is ours.**
+  What the self-preference literature supports is *a model must not judge its own
+  generation* — measured on summarization with 2023-era models, and with the
+  disproportionality the authors themselves call indirect. Extending that to *never
+  the same family* is a precaution priest chose, not a finding: cross-family and
+  same-family judges have been reported agreeing at κ ≈ 0.89–0.97, and roughly 90% of
+  measured self-preference has been attributed to evaluator uncertainty rather than to
+  self-recognition. The fresh context is what removes the direct self-preference path;
+  the different model adds independence on top of it. Same wording as the judge clause
+  in 2e, and for the same reason. See [`RESEARCH.md`](../../docs/RESEARCH.md).
 - **Fresh context. It never sees this conversation** (**R15**) — and specifically
   not `PLAN.md`. The plan is the run's own account of what it meant to do, so
   handing it over invites the reviewer to grade the diff against the plan instead

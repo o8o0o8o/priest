@@ -137,6 +137,14 @@ fi
 # already at 1000. Exactly ONE of the 35 test files diverted the log for itself
 # — the pattern was there, it was simply never applied suite-wide.
 #
+# THIS IS NO LONGER THE ONLY DIVERSION, and it was not enough on its own. A
+# developer running ONE file directly bypasses this block entirely, and a later
+# audit of the real log found 798 of its 1000 rows carrying an argv matching
+# `tmp|test`: the rotating window had evicted almost every real row. Every test
+# file now defaults its own log to /dev/null, and tests/error-capture.test.sh
+# sweeps for one that does not. This block still wins where it is set, because
+# the per-file default only applies when nothing supplied a value.
+#
 # A caller-supplied value wins, so a developer debugging the recorder can still
 # point this wherever they like.
 if [ -z "${PRIEST_ERROR_LOG:-}" ]; then

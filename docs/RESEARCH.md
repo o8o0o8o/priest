@@ -294,3 +294,194 @@ High percent agreement can sit beside a near-zero chance-corrected coefficient w
 - [Zec et al. 2017 — the kappa paradoxes](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5712640/)
 - [Wongpakaran et al. — comparing kappa and AC1](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3643869/)
 - [Zapf et al. 2023 — the dissent](https://pubmed.ncbi.nlm.nih.gov/37234937/)
+
+---
+
+## Test-based validation is a floor, not proof — the numbers `USE-CASES.md` §2.1 cites
+
+A green suite is weaker evidence than it reads as, and two independent measurements
+put a size on it.
+
+**Patches that pass and are wrong.** Of SWE-bench Verified patches counted as
+resolved, **7.8% fail the repository's own developer tests**; extrapolated
+incorrectness among plausible patches is **11.0%**, which inflates reported
+resolution rates by **6.4 absolute points**. Running the *full* developer suite does
+not close the gap: **50% (11/22) of manually confirmed-incorrect patches passed every
+developer test**, and **82.7% of behaviourally divergent patches were invisible to the
+full suite** — only newly generated differential tests exposed them.
+
+**Outcome-only evaluation misranks, and the error does not cancel.** Across 1,136
+passing SWE-bench Verified trajectories, **10.7% are "lucky passes"** — the right
+outcome reached through regression cycles, blind retries or missing verification. The
+rate ranges **0.5%–23.2% across model backends**, a 46× spread, and pass-rate rankings
+disagree with process-quality rankings on **all eight** configurations tested, some
+models moving five rank positions.
+
+→ Shaped `USE-CASES.md` §2.1 twice. It **vindicates Q4's design** — coverage of the
+lines the run touched, not a green suite — and it is why `gates.*.passed`,
+`test_results`, `passes` and `terminal_state` stay diagnostics. It also **kills the
+intuition that outcome-metric bias cancels** when two priest configurations are
+compared against each other: a 46× spread between backends is not a constant offset.
+
+**What it does not license.** It is not strong enough to adopt a process-quality
+score as a fifth survivor signal — Q1–Q4 are unchanged. And the second source is an
+**unreviewed preprint with no third-party replication**; both verifiers in the pass
+that surfaced it had exhausted their search budget before the contradiction round, so
+"no contradiction found" there is *untested*, not established.
+
+**Domain transfer, labelled rather than assumed.** Both measure benchmark agents
+solving GitHub issues, not this pipeline. What transfers is the *measurement-validity*
+argument — a passing test is not a correct patch — not the rates.
+
+- [Wang, Pradel & Liu — ICSE 2026](https://doi.org/10.1145/3744916.3764576) (7.8% / 11.0% / 6.4 points; 50% of confirmed-incorrect patches pass the full developer suite)
+- [AgentLens — Sahoo et al., arXiv:2605.12925v3](https://arxiv.org/abs/2605.12925) (10.7% lucky passes, 0.5–23.2% across backends; preprint)
+
+---
+
+## Solution leakage — the field nothing records
+
+**32.67%** of one leading agent's successful SWE-bench patches had the solution
+supplied directly in the issue report or its comments. Filtering that leakage together
+with weak tests dropped SWE-Agent+GPT-4 from **12.47% to 3.97%**; SWE-bench Verified
+was not immune (**22.4% → 10.0%**).
+
+→ Shaped `bin/priest-leakage`. priest records input *plumbing* — `STATE.json input`,
+the handoff row's `sources_checked` / `sources_reached` / `sources_empty` /
+`artifact_ref`, `decomposition.context_refs` — and nothing recorded whether the ticket
+text, thread or `lurker` bundle **already contained the fix**. Without that, a Q1/Q2/Q3
+outcome cannot be attributed to the agent's work. It matters more here than for a
+benchmark, because `lurker`'s whole job is to enrich the input and it runs by default;
+**R52** already concedes that a seeded run is a different object *at the plan gate*,
+and this is the same concession arriving at the *measurement* stage.
+
+**Computed, never declared.** A boolean the run sets about itself is a self-report and
+gameable in exactly the way §2.1 forbids. The overlap is therefore content-addressed
+against the bundle, the way Q1's line provenance already is.
+
+**Time-sensitivity.** The 32.67% figure is October 2024 and is stale as a statement
+about current agent capability. The measurement-validity point it supports has
+strengthened since; the rate has not been re-measured.
+
+- [Aleithan et al. — SWE-Bench+, arXiv:2410.06992](https://arxiv.org/abs/2410.06992)
+
+---
+
+## Reverts are not a defect anchor — the refutation that shaped Q2
+
+SZZ-style bug-inducing-commit labels are noisy: **"only about half of the commits
+identified as bug-inducing being correct"**. That noise is *why* a revert looks like an
+attractive anchor — a revert is an explicit human act rather than an inferred link.
+
+**The anchor claim did not survive verification.** Reverts cover only **~13%** of the
+defect pool, and the precision reported for revert-based labelling comes from added
+message-based and LLM-assisted triage, not from the bare fact of a revert.
+
+→ Shaped `bin/priest-reversal`: **build Q2, and read it as negative evidence only.** A
+low reversal rate is not evidence of quality — it is the absence of one narrow, noisy
+kind of evidence against it. The command says so where it prints, and the existing
+`n=0` discipline (**R9**/**R11**) is what does the real work.
+
+- [ReDef — Nam, Kim, Ryu & Baik](https://doi.org/10.1145/3808179)
+- [Herbold et al. — arXiv:1911.08938](https://arxiv.org/abs/1911.08938) (SZZ label noise)
+
+---
+
+## Churn carries two-directional instrument error — what Q1 must publish beside itself
+
+Measured over 2,465 Windows Server 2003 binaries: overlapping edits inside one
+check-out are **invisible** to churn, and a long-held checkout **inflates** it. The
+literature's mitigation is cross-checking measures against each other, not repairing
+the instrument.
+
+→ Shaped Q1's reporting rather than its computation: keep the content-addressed
+provenance, **publish the rate beside a second measure, and document what it cannot
+see** — which `bin/priest-rework`'s NOT CHECKED block already does.
+
+**The constructive companion was refuted 0-3.** A proposed churn-normalisation recipe
+(a set of eight ratios) failed verification outright; do not import a ratio formula on
+this evidence. And a 2005 pessimistic-checkout VCS has no direct git analogue — the
+*direction* of the error transfers, the magnitude does not.
+
+- [Nagappan & Ball — ICSE 2005, §5.5](https://doi.org/10.1109/ICSE.2005.1553571)
+
+---
+
+## No single metric captures productivity — why the survivor set is plural
+
+SPACE states it directly: **"Activity metrics alone do not reveal which of these is
+the case, so they should never be used in isolation either to reward or to penalize."**
+
+Separately, the 2025 DORA report (~5,000 respondents) finds AI adoption in a
+*positive* relationship with delivery throughput and product performance and a
+*continued negative* relationship with delivery **stability** — acceleration that
+exposes weaknesses downstream. Note the throughput sign **flipped between 2024 and
+2025**; re-check it annually rather than quoting it as settled.
+
+→ Two things, and the second is the one that binds. It justifies the **plural**
+survivor set over a composite score. And it is the framework-level case for keeping Q1
+and Q2 at all: **a telemetry set that records `duration_min`,
+`cost_wall_clock_seconds` and token counts but no instability signal reads as pure
+improvement by construction.**
+
+**Our step is stronger than the source, and the gap is ours to carry.** SPACE says
+*never in isolation*; it treats activity counts as legitimate waypoints inside a
+combined measure. §2.1's move to **disqualified as a quality measure** rests on the
+autonomy-Goodhart argument in §1 — a measure priest's own decisions move — which SPACE
+does not supply. Both sources also measure **human developers and organizations**, not
+agent runs.
+
+**One unresolved tension, recorded rather than resolved.** SPACE's own criterion is
+metrics from at least three dimensions with at least one *perceptual* measure. Q1–Q4
+all sit in one dimension (outcome quality) and none is perceptual — no operator
+satisfaction or trust rating exists anywhere in the inventory. The claim asserting this
+as a gap was **refuted 0-3** (the quoted abstract does not contain the prescription),
+so it is an observation here, not a finding. Unresolved either way.
+
+- [SPACE — Forsgren, Storey, Maddila, Zimmermann, Houck & Butler, ACM Queue 19(1)](https://doi.org/10.1145/3454122.3454124)
+- [DORA 2025 State of AI-assisted Software Development](https://cloud.google.com/blog/products/ai-machine-learning/announcing-the-2025-dora-report)
+
+---
+
+## What a research pass did not answer — silence is not endorsement
+
+One pass put five questions and verified 25 extracted claims adversarially (three
+votes each; two refutations kill a claim). **11 confirmed, 14 refuted.** The
+confirmed half is in the sections above. This section is the other two thirds of the
+result, recorded because an unanswered question and a settled one look identical
+once the transcript is gone.
+
+**Three of the five produced zero surviving claims.**
+
+- **Token and cost accounting.** Nothing on input vs output vs `cache_read` vs
+  `cache_creation`, on attributing tokens to a unit of work, on cost-per-outcome vs
+  cost-per-run, or on wall-clock against token count as the efficiency signal.
+  `tokens_breakdown`, `tokens_total`, `cache_creation`, `cache_read`, `cost_tokens*`,
+  `cost_wall_clock_seconds` and `duration_min` are **unevaluated**. Treat
+  [`COST.md`](COST.md) as unrevised rather than confirmed; its own admission bar now
+  says so.
+- **Data minimization and telemetry hygiene.** Nothing on retiring unused metrics,
+  the cost of never-read fields, unqueried-telemetry rates, or GDPR/PII for
+  developer-tool telemetry. The whole dead-weight-retirement question stands on local
+  evidence — a field inventory against real corpora — and on nothing external.
+- **Calibration and confidence.** Nothing on verbalized confidence against token
+  probabilities, and nothing on turning logged decisions plus human labels into an
+  agreement rate that can safely widen automation. This is the round that made
+  removing `decisions.confidence` the honest move rather than a preference: the field
+  had no reader, and no external case for keeping one either. The note above under
+  *Confidence is miscalibrated* — that verbalized confidence may be **better**
+  calibrated than conditional probabilities — was neither confirmed nor moved.
+
+**The refutations cluster on the constructive half, and that is the useful finding.**
+Every claim proposing a specific defensible *computation* failed verification — the
+churn-normalisation recipe, reverts as a defect anchor, SPACE's
+three-dimensions-plus-perceptual prescription, DORA's what-vs-why taxonomy — while
+every claim establishing that an existing measure is *invalid* passed. **This kind of
+round tells you what not to trust far more reliably than what to build**, and a
+design that reads it the other way will build the thing the evidence refuted.
+
+**Domain transfer is everywhere and is rarely labelled at the source.** SPACE and
+DORA measure human developers and organizations, not agent runs. The self-preference
+study is text summarization with 2023-era models. The churn study is a 2005
+pessimistic-checkout VCS with no direct git analogue. Every section above that cites
+them says so; any new doc citing them must keep the transfer labelled rather than
+presenting it as a finding about this pipeline.

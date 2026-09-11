@@ -1,0 +1,438 @@
+#!/usr/bin/env bash
+# priest-reversal — did a human undo a run's work (Q2).
+#
+# READ-ONLY. Reports; changes nothing, writes nothing, touches no run. A command a
+# human types, registered nowhere. tests/no-silent-invocation.test.sh holds that.
+#
+# WHY THIS EXISTS. USE-CASES §2.2 lists four surviving quality signals and marks Q2
+# — human reversal — as one of only two that are FULLY independent of priest. It was
+# also the only one of the four with nothing collecting it: Q1 has priest-rework, Q3
+# has priest-final-review --tally, Q4 has priest-void-floor, and Q2 had a row in a
+# table. A signal named in the design and absent from the instruments is worse than
+# an unmeasured one, because the table reads as though it were being watched.
+#
+# READ IT AS NEGATIVE EVIDENCE ONLY, and that is not modesty — it is what the
+# evidence supports. Reverts cover roughly 13% of the defect pool, and the precision
+# reported for revert-based defect labelling comes from added message and LLM triage
+# rather than from the bare fact of a revert (docs/RESEARCH.md, "Reverts are not a
+# defect anchor" — the claim that they ARE one was refuted 0-3). So:
+#
+#   a reversal found   is evidence that something was wrong.
+#   a reversal absent  is NOT evidence that anything was right.
+#
+# The report says so where it prints, because a 0% rate on a quality page is read as
+# a pass unless it is told not to be.
+#
+# THREE LEGS, THREE DENOMINATORS, NEVER POOLED. §2.2 names three ways a human undoes
+# a run, and they are measurable over three different populations:
+#
+#   revert            over runs whose work LANDED on the default branch. Nothing can
+#                     have been reverted there if nothing arrived.
+#   changes-requested over runs that OPENED A PR. A run with no PR was never offered
+#                     for review, which is not the same as a review that passed.
+#   merge-gate reject over runs priest recorded a merge-gate decision for AND a human
+#                     later labelled. An unlabelled row is unscored, never clean.
+#
+# One pooled rate would need one denominator, and there is no population all three
+# are defined over. Pooling them would produce a number whose denominator is a
+# union nobody can name, which R8 forbids on its own.
+#
+# WHAT IT CANNOT SEE, and says so rather than reporting zero:
+#
+#   - A revert with no machine-readable trail. `git revert` writes `This reverts
+#     commit <sha>`; a human who reimplements the old behaviour by hand writes
+#     nothing, and that reversal is invisible here. This is the leg's main blind
+#     spot and it biases the rate DOWNWARD, which is the direction that flatters.
+#   - A PR review without `gh`, without auth, or on a host gh cannot reach. Counted
+#     as unmeasurable with the reason named, never as a PR nobody objected to.
+#   - A run that never landed and never opened a PR. It is outside every denominator
+#     here; priest-rework's NOT-LANDED bucket is the same population.
+#   - Whether the reversal was the run's fault. A revert can undo correct work
+#     because a requirement moved. R10's discipline applies: reported, never scored.
+#
+# Usage:
+#   priest-reversal --repo <clone> [--repo <clone> ...]
+#   priest-reversal --repo <clone> --run <branch>
+#   priest-reversal --repo <clone> --json
+#   priest-reversal --repo <clone> --offline    skip the gh leg, report it unmeasured
+#
+# Exit: 0 always. This is a report, not a gate.
+
+set -uo pipefail
+
+# Symlink-safe self-resolution — see the note in bin/priest-shadow.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+REPOS=(); RUN=""; JSON=0; OFFLINE=0
+
+usage() { sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo)    shift; [ -d "${1:-}" ] || priest_die "--repo is not a directory: ${1:-}"
+               REPOS+=("$(cd "$1" && pwd)") ;;
+    --run)     shift; RUN="${1:-}" ;;
+    --offline) OFFLINE=1 ;;
+    --json)    JSON=1 ;;
+    -h|--help) usage 0 ;;
+    *) priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+priest_require jq
+priest_require git
+[ "${#REPOS[@]}" -gt 0 ] || priest_die "--repo is required (repeatable)"
+
+# The same clone named twice counts every one of its runs twice, and the duplicate
+# is invisible in the output. Same guard, same reason, as bin/priest-rework.
+_seen=""; _uniq=()
+for _r in "${REPOS[@]}"; do
+  case ":$_seen:" in *":$_r:"*) continue ;; esac
+  _seen="$_seen:$_r"; _uniq+=("$_r")
+done
+REPOS=("${_uniq[@]}")
+
+# --- the human label corpus ---------------------------------------------------
+# The merge-gate leg is the only one that does not come from git or GitHub: it comes
+# from decisions.jsonl, where bin/priest-label records what the human actually did.
+# Same resolution as bin/priest-shadow, so the two read one corpus rather than two.
+LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
+
+# gh, once, rather than per PR. Its absence is a MEASUREMENT STATE and is carried
+# through to the report as one — `gh` not installed and `gh` reporting no
+# changes-requested review are opposite findings that print identically if the
+# first one is allowed to fall through to zero.
+GH_STATE="ok"
+if [ "$OFFLINE" -eq 1 ]; then
+  GH_STATE="offline"
+elif ! command -v gh >/dev/null 2>&1; then
+  GH_STATE="no-gh"
+elif ! gh auth status >/dev/null 2>&1; then
+  GH_STATE="no-auth"
+fi
+
+# --- leg 1: was a landed commit reverted --------------------------------------
+#
+# Matched on `This reverts commit <sha>`, which `git revert` writes into the body,
+# searched with --fixed-strings so a sha is never read as a pattern. The subject
+# form (`Revert "<subject>"`) is deliberately NOT matched: subjects repeat across
+# runs in a repo that uses conventional commits, and a subject collision would
+# attribute somebody else's revert to this run — inventing a Q2 finding, which is
+# the failure mode priest-rework's own header calls worse than missing one.
+#
+# A REVERT THAT WAS ITSELF REVERTED IS A RE-LAND, and it is counted apart rather
+# than folded in. The work was undone and then put back; calling that run reverted
+# overstates the finding, and dropping it hides that the first attempt failed.
+reverts_of() { # <repo> <default> <sha> -> revert shas, one per line
+  priest_git -C "$1" log --format='%H' --fixed-strings --grep="This reverts commit $3" "$2" 2>/dev/null
+}
+
+# --- leg 2: did a reviewer request changes ------------------------------------
+#
+# The PR url is passed to gh whole rather than split into owner/repo/number: the
+# url is what state recorded, and reassembling it is a second parser to get wrong.
+# Any non-zero exit is an unmeasurable, never a zero — a rate-limited or
+# permission-denied read looks exactly like a PR nobody objected to otherwise.
+#
+# `.reviews` MUST BE AN ARRAY, and `[.reviews[]? | …] | length` is not the same
+# check. The `?` operator swallows an absent key, so an answer carrying no
+# `reviews` at all reduced to 0 — indistinguishable from a PR nobody reviewed,
+# which is the one substitution this command exists to refuse. We asked gh for
+# exactly that key, so its absence is an answer we cannot read; an EMPTY array is
+# a measured zero and stays one.
+changes_requested() { # <pr_url> -> "<n>" or "" when unmeasurable
+  local out
+  out="$(gh pr view "$1" --json reviews 2>/dev/null)" || return 1
+  printf '%s' "$out" \
+    | jq -r 'if (.reviews | type) != "array" then empty
+             else [ .reviews[] | select(.state == "CHANGES_REQUESTED") ] | length end' 2>/dev/null
+  # `return 0` UNCONDITIONALLY, so the only failure this function reports is gh's
+  # own. Letting jq's status become the return value collapsed the two states back
+  # together from the other side: unreadable output came back as `gh-failed` — a
+  # read that never answered — when gh had answered, badly. The caller decides
+  # `gh-unparseable` from an empty or non-numeric value, which is the one place
+  # that can tell them apart.
+  return 0
+}
+
+# --- one row per run ----------------------------------------------------------
+collect() {
+  local repo runs def
+  for repo in "${REPOS[@]}"; do
+    def="$(priest_default_branch "$repo")" || {
+      printf 'priest-reversal: cannot resolve a default branch in %s — skipping it rather than assuming main.\n' "$repo" >&2
+      continue
+    }
+    runs="$(priest_enumerate_runs "$repo")" || priest_die \
+      "cannot enumerate runs in $repo — the crusher plugin not locatable (set PRIEST_PLUGIN_ROOT)"
+
+    # (branch, pr_url) per run, deduped, preferring a row that carries a pr_url.
+    # One branch legitimately has several state files — crusher keeps earlier
+    # attempts as prev-run-* — and first-wins made measurability depend on
+    # enumeration order. Same shape, same reason, as bin/priest-rework.
+    local pairs
+    pairs="$(printf '%s' "$runs" | jq -r '.[] | select(.parse_ok) | .state_path' 2>/dev/null \
+             | while read -r sp; do [ -f "$sp" ] && jq -r '[(.branch // ""), (.pr_url // "")] | @tsv' "$sp" 2>/dev/null; done \
+             | LC_ALL=C sort -u \
+             | awk -F'\t' '
+                 { if (!($1 in best) || (best[$1] == "" && $2 != "")) best[$1] = $2 }
+                 END { for (b in best) print b "\t" best[b] }' \
+             | LC_ALL=C sort)"
+
+    printf '%s\n' "$pairs" | while IFS=$'\t' read -r br pr_url; do
+      [ -n "${br:-}" ] || continue
+      [ -n "$RUN" ] && [ "$br" != "$RUN" ] && continue
+
+      local pr path commits landed_state reverted relanded revert_rows
+      pr="$(priest_pr_number "${pr_url:-}")"
+
+      IFS=$'\t' read -r path commits <<< "$(priest_landed_commits "$repo" "$br" "$def" "$pr")"
+      commits="$(printf '%s' "${commits:-}" | tr ' ' '\n' | grep . | sort -u | tr '\n' ' ')"
+
+      landed_state="landed"
+      if [ "$path" = "unresolved" ] || [ -z "${commits// /}" ]; then
+        landed_state="not-landed"
+        [ -z "$(priest_git -C "$repo" rev-parse --verify -q "$br" 2>/dev/null \
+                || priest_git -C "$repo" rev-parse --verify -q "origin/$br" 2>/dev/null)" ] \
+          && landed_state="no-branch-ref"
+      fi
+
+      reverted=0; relanded=0; revert_rows=""
+      if [ "$landed_state" = "landed" ]; then
+        for c in $commits; do
+          while read -r rv; do
+            [ -n "${rv:-}" ] || continue
+            # A run's own commit reverting its own earlier commit is the run
+            # correcting itself inside the run. That is self_inflicted, which the
+            # plugin measures at Gate B; counting it here would report an internal
+            # fix as a human reversal. Same exclusion priest-rework makes.
+            case " $commits " in *" $rv "*) continue ;; esac
+            local back
+            back="$(reverts_of "$repo" "$def" "$rv" | head -1)"
+            if [ -n "$back" ]; then relanded=$((relanded + 1)); else reverted=$((reverted + 1)); fi
+            revert_rows="$revert_rows$c\t$rv\t$([ -n "$back" ] && printf 'relanded' || printf 'reverted')\n"
+          done <<< "$(reverts_of "$repo" "$def" "$c")"
+        done
+      fi
+
+      # leg 2
+      local cr cr_state
+      cr=""; cr_state="no-pr"
+      if [ -n "${pr_url:-}" ]; then
+        if [ "$GH_STATE" != "ok" ]; then
+          cr_state="$GH_STATE"
+        else
+          # THE SHAPE MATTERS: the numeric check may only run when the call
+          # SUCCEEDED. Written as a `&&/||` pair with the `case` after it, the case
+          # fired on a failed read too and rewrote `gh-failed` into
+          # `gh-unparseable` — so a rate-limited or permission-denied read printed
+          # "gh answered, but not with a review list", and `gh-failed` became
+          # unreachable. Two unmeasurables that need different fixes, reported as
+          # one, in the command whose whole job is telling them apart.
+          if cr="$(changes_requested "$pr_url")"; then
+            case "${cr:-}" in
+              ''|*[!0-9]*) cr=""; cr_state="gh-unparseable" ;;
+              *)           cr_state="measured" ;;
+            esac
+          else
+            cr=""; cr_state="gh-failed"
+          fi
+        fi
+      fi
+
+      # leg 3 — the human's own label, not priest's verdict. An unlabelled
+      # merge-gate row is unscored: priest recording that it escalated says
+      # nothing about what the human then did.
+      #
+      # RUN IDENTITY IS (repo, run) AND NEVER run ALONE, so a row that carries no
+      # `repo` cannot be attributed. `repo` is not in decisions.schema.json's
+      # required list, so rows written before it existed omit it. Reading those as
+      # "this repo" — `(.repo // $repo) == $repo` — matched EVERY scanned repo, and
+      # the aggregate below sums per row, so one such row counted once per --repo:
+      # it inflated both the numerator and the denominator of a published rate.
+      # They are counted in their own `unattributed` bucket and excluded from the
+      # rate, which is this repo's standing answer for a row it cannot place.
+      local mg
+      mg='{"rows":0,"labelled":0,"rejected":0,"unattributed":0}'
+      if [ -f "$LOG" ]; then
+        mg="$(jq -s -c --arg repo "$repo" --arg run "$br" '
+                [ .[] | select(.run == $run) | select(.surface == "merge-gate") ] as $all
+                | [ $all[] | select(.repo == $repo) ] as $rows
+                | { rows: ($rows | length),
+                    labelled: ([ $rows[] | select(.human != null) ] | length),
+                    rejected: ([ $rows[] | select(.human == "reject") ] | length),
+                    unattributed: ([ $all[] | select(.repo == null) ] | length) }' \
+              "$LOG" 2>/dev/null)" || mg='{"rows":0,"labelled":0,"rejected":0,"unattributed":0}'
+        [ -n "$mg" ] || mg='{"rows":0,"labelled":0,"rejected":0,"unattributed":0}'
+      fi
+
+      # COUNTED HERE, not inside the jq call. `grep -c .` over an empty list prints
+      # 0 AND exits 1, so a `|| echo 0` tail appended a SECOND zero and --argjson
+      # refused the result — which killed the whole row silently, and the rows it
+      # killed were every not-landed run: the report then showed `runs_seen: 0` for a
+      # clone full of runs. The sibling construct in bin/priest-rework never meets
+      # this because its not-landed path returns before the count is taken.
+      local ncommits crjson
+      ncommits="$(printf '%s\n' $commits | grep -c . 2>/dev/null)"
+      case "${ncommits:-}" in ''|*[!0-9]*) ncommits=0 ;; esac
+      case "${cr:-}" in ''|*[!0-9]*) crjson=null ;; *) crjson="$cr" ;; esac
+
+      printf '%b' "${revert_rows:-}" | grep . \
+      | jq -R -s -c --arg repo "$repo" --arg run "$br" --arg def "$def" \
+            --arg landed "$landed_state" --arg mapping "$path" --arg pr "${pr_url:-}" \
+            --arg cr_state "$cr_state" --argjson mg "$mg" \
+            --argjson ncommits "$ncommits" \
+            --argjson reverted "$reverted" --argjson relanded "$relanded" \
+            --argjson cr "$crjson" '
+          { repo: $repo, run: $run, default_branch: $def,
+            landed: $landed, mapping: $mapping, commits: $ncommits,
+            pr_url: (if $pr == "" then null else $pr end),
+            reverted: $reverted, relanded: $relanded,
+            reverts: [ split("\n")[] | select(length > 0) | split("\t")
+                       | { commit: .[0][0:8], by: .[1][0:8], state: .[2] } ],
+            changes_requested: $cr, changes_requested_state: $cr_state,
+            merge_gate: $mg }'
+    done
+  done
+}
+
+ROWS="$(collect | jq -s -c '.')"
+[ -n "$ROWS" ] || ROWS='[]'
+
+AGG="$(printf '%s' "$ROWS" | jq -c '
+  # LEG 1 — reverts, over runs that landed.
+  (map(select(.landed == "landed"))) as $L
+  | ($L | map(select(.reverted > 0))) as $rev
+  | ($L | map(select(.reverted == 0 and .relanded > 0))) as $reland
+
+  # LEG 2 — changes-requested, over runs whose PR review could actually be read.
+  | (map(select(.changes_requested_state == "measured"))) as $P
+  | ($P | map(select(.changes_requested > 0))) as $cr
+
+  # LEG 3 — merge-gate rejection, over LABELLED merge-gate rows. Not over runs:
+  # one run can carry several merge-gate decisions, and the question is how often
+  # a human said no at that surface.
+  | (map(.merge_gate.labelled) | add // 0) as $mg_lab
+  | (map(.merge_gate.rejected) | add // 0) as $mg_rej
+  | (map(.merge_gate.rows) | add // 0) as $mg_rows
+  # unique_by(.run), not add: an unattributable row belongs to no repo, so summing
+  # it per row would reintroduce the double count it was pulled out to avoid.
+  | ([ .[] | select(.merge_gate.unattributed > 0) ] | unique_by(.run)
+     | map(.merge_gate.unattributed) | add // 0) as $mg_unattr
+
+  | { runs_seen: length,
+      revert: { measurable: ($L | length), hits: ($rev | length), relanded: ($reland | length),
+                rate: (if ($L | length) == 0 then null else (($rev | length) / ($L | length)) end) },
+      changes_requested: { measurable: ($P | length), hits: ($cr | length),
+                rate: (if ($P | length) == 0 then null else (($cr | length) / ($P | length)) end) },
+      merge_gate: { rows: $mg_rows, labelled: $mg_lab, rejected: $mg_rej,
+                unattributed: $mg_unattr,
+                rate: (if $mg_lab == 0 then null else ($mg_rej / $mg_lab) end) },
+      # Every run lands in exactly one landed-state bucket and exactly one
+      # gh-state bucket. Grouped rather than hand-listed, so a state nobody
+      # enumerated shows up as its own row instead of vanishing from the report
+      # while a rate still prints — the accounting bug priest-rework records.
+      not_landed: (map(select(.landed != "landed")) | group_by(.landed)
+                   | map({ state: .[0].landed, n: length }) | sort_by(-.n)),
+      review_unmeasured: (map(select(.changes_requested_state != "measured"))
+                   | group_by(.changes_requested_state)
+                   | map({ state: .[0].changes_requested_state, n: length }) | sort_by(-.n)),
+      runs: (($rev + $reland + $cr) | unique_by(.run) | sort_by(.run)) }')"
+
+if [ "$JSON" -eq 1 ]; then
+  printf '%s' "$AGG" | jq --argjson rows "$ROWS" '. + {rows: $rows}'
+  exit 0
+fi
+
+printf '%s' "$AGG" | jq -r '
+  '"$PRIEST_CI_JQ"'
+
+  "HUMAN REVERSAL (Q2) — did a person undo this work",
+  "",
+  "  NEGATIVE EVIDENCE ONLY. A reversal found is evidence something was wrong. A",
+  "  reversal ABSENT is not evidence anything was right: reverts cover roughly 13%",
+  "  of the defect pool, and the claim that a revert is a reliable defect anchor was",
+  "  refuted outright (docs/RESEARCH.md). Read a 0% here as \"no evidence of this",
+  "  narrow kind\", never as a pass.",
+  "",
+  "  Three legs over three different populations, never pooled into one rate —",
+  "  there is no population all three are defined over, and a rate whose",
+  "  denominator cannot be named is one R8 deletes rather than debates.",
+  "",
+  "  \(.runs_seen) run(s) seen",
+  "",
+  "── revert — a later commit on the default branch undid a commit this run landed",
+  (if .revert.rate == null
+   then "     no rate: n=0 — no run landed on a default branch, so nothing could be reverted there"
+   else "     \(.revert.hits)/\(.revert.measurable) run(s) reverted (\((.revert.rate * 100) | floor)%)  95% CI \(cp_ci(.revert.hits; .revert.measurable))" end),
+  (if .revert.relanded > 0
+   then "     \(.revert.relanded) further run(s) were reverted AND the revert was itself reverted — the work came back. Counted apart: calling those reverted overstates it, dropping them hides that the first attempt failed."
+   else empty end),
+  (if (.not_landed | length) > 0
+   then "     outside this denominator (counted, never reported as clean — R9/R11)",
+        (.not_landed[] | "       \(.n) run(s)  \(.state)")
+   else empty end),
+  "",
+  "── changes-requested — a reviewer asked for changes on the run'"'"'s PR",
+  (if .changes_requested.rate == null
+   then "     no rate: n=0 — no run'"'"'s PR review could be read (see below)"
+   else "     \(.changes_requested.hits)/\(.changes_requested.measurable) PR(s) with changes requested (\((.changes_requested.rate * 100) | floor)%)  95% CI \(cp_ci(.changes_requested.hits; .changes_requested.measurable))" end),
+  (if (.review_unmeasured | length) > 0
+   then "     not measured (a review nobody could read is not a review that passed)",
+        (.review_unmeasured[] | "       \(.n) run(s)  \(
+            { "no-pr": "no PR was opened — never offered for review",
+              "no-gh": "gh is not installed",
+              "no-auth": "gh is installed but not authenticated",
+              "offline": "--offline was given",
+              "gh-failed": "gh could not read the PR (rate limit, permissions, host)",
+              "gh-unparseable": "gh answered, but not with a review list"
+            }[.state] // .state)")
+   else empty end),
+  "",
+  "── merge-gate rejection — the human said no at the gate priest may never answer",
+  (if .merge_gate.rate == null
+   then "     no rate: n=0 labelled merge-gate decisions. \(.merge_gate.rows) row(s) recorded, \(.merge_gate.labelled) labelled — an unlabelled row is UNSCORED, not clean. bin/priest-label fills this column."
+   else "     \(.merge_gate.rejected)/\(.merge_gate.labelled) labelled decision(s) rejected (\((.merge_gate.rate * 100) | floor)%)  95% CI \(cp_ci(.merge_gate.rejected; .merge_gate.labelled))  — of \(.merge_gate.rows) recorded" end),
+  (if .merge_gate.unattributed > 0
+   then "     \(.merge_gate.unattributed) row(s) carry no repo and cannot be placed — run identity is (repo, run), never run alone, so they are excluded rather than counted for whichever clone was scanned"
+   else empty end),
+  "",
+  (if (.runs | length) > 0
+   then "  RUNS WITH A REVERSAL",
+        (.runs[] | "    \(.run)\(if .pr_url == null then "" else "  \(.pr_url)" end)",
+                   (.reverts[]? | "        \(.state): \(.commit) undone by \(.by)"),
+                   (if (.changes_requested // 0) > 0 then "        changes requested on its PR: \(.changes_requested) review(s)" else empty end)),
+        ""
+   else empty end),
+  "NOT CHECKED",
+  "  - A revert with no machine-readable trail. `git revert` writes `This reverts",
+  "    commit <sha>`; a human who reimplements the old behaviour by hand writes",
+  "    nothing. That reversal is invisible here, and the bias is DOWNWARD — the",
+  "    direction that flatters, which is why the leg is negative-evidence-only.",
+  "  - Whether the reversal was the run'"'"'s fault. Work is undone because requirements",
+  "    move, because a release was rolled back, because two changes collided. A",
+  "    revert is evidence, not a verdict (R10).",
+  "  - A review comment that asked for changes without the CHANGES_REQUESTED state.",
+  "    Only the review state is read; prose in a comment is not parsed, and a",
+  "    heuristic over comment text is exactly what this tool refuses.",
+  "  - Whether the default branch is where value lands. Resolved from origin/HEAD,",
+  "    never assumed; a repo that ships from elsewhere is measured against the wrong",
+  "    history and nothing here would detect that.",
+  "  - Anything about a run that neither landed nor opened a PR. It is outside every",
+  "    denominator above, and priest-rework'"'"'s not-landed bucket is the same population.",
+  ""
+'
+printf 'Reported only. Nothing was applied, and no repo was written to.\n'
+exit 0

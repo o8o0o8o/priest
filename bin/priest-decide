@@ -19,7 +19,7 @@
 #                 [--cause constitutional|blind|unproven]   REQUIRED on an escalate
 #                                                           the classifier cannot read
 #                 [--snapshot <file>]      the decision's INPUTS, usually PLAN.md
-#                 [--confidence <0..1>] [--reason <text>] [--outcome <route>]
+#                 [--reason <text>] [--outcome <route>]
 #                 [--route <scenario>]
 #                 [--judge-model <id>]     which model judged (L7), on a judge row
 #                 [--mode act|shadow] [--log <path>] [--dry-run]
@@ -61,7 +61,7 @@ priest_trap_errors "$@"
 priest_require jq shasum
 
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
-STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; CONFIDENCE="null"; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""
+STATE=""; TARGET_REPO=""; VERDICT="null"; SNAPSHOT=""; JUDGE_MODEL=""; ROUTE=""; ASSERT_SURFACE=""
 REASON=""; OUTCOME=""; MODE="act"; DRY=0; STALE_SEC="$(priest_setting crash_stale_sec 600 "" PRIEST_STALE_SEC)"
 CAUSE=""
 
@@ -76,7 +76,11 @@ while [ $# -gt 0 ]; do
     --verdict)    VERDICT="${2:?--verdict needs a value}"; shift 2 ;;
     --cause)      CAUSE="${2:?--cause needs a value}"; shift 2 ;;
     --snapshot)   SNAPSHOT="${2:?--snapshot needs a path}"; shift 2 ;;
-    --confidence) CONFIDENCE="${2:?--confidence needs a number}"; shift 2 ;;
+    # --confidence IS GONE, and it is refused by name rather than by falling
+    # through to "unknown argument", because a caller still passing it is
+    # following an instruction this repo used to give.
+    --confidence|--confidence=*)
+      priest_die "--confidence was removed: the number was recorded on 19 of 92 rows and read by nothing, ever. DESIGN 101's one-way downgrade is carried by the judge's VERDICT (unsure, or approve-with-a-reservation -> escalate, SKILL.md 2e), which is content rather than a self-report. Drop the flag; if the judge was not confident, that is an --outcome escalate." ;;
     --judge-model) JUDGE_MODEL="${2:?--judge-model needs a model id}"; shift 2 ;;
     --route)      ROUTE="${2:?--route needs a value}"; shift 2 ;;
     # THE ATTACHED FORM IS ACCEPTED, and that is a privacy fix rather than a
@@ -423,11 +427,11 @@ row="$(printf '%s' "$cls" | jq -c \
   --arg title "$title" --arg phase "$phase" --arg repo "$TARGET_REPO" \
   --arg prv "$(priest_version)" --arg mode "$MODE" \
   --arg verdict "$VERDICT" --arg snap "$SNAP_REL" \
-  --arg conf "$CONFIDENCE" --arg reason "$REASON" --arg outcome "$OUTCOME" \
+  --arg reason "$REASON" --arg outcome "$OUTCOME" \
   --arg judge_model "$JUDGE_MODEL" \
   --arg route "$ROUTE" \
   --arg cause "$eff_cause" \
-  '{schema:2, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
+  '{schema:3, at:$at, run:$branch, repo:$repo, title:$title, phase:$phase,
     state_path:$sp, state_sig:$sig,
     surface:.surface,
     # An explicit --outcome overrides the class default, because the caller is
@@ -439,7 +443,6 @@ row="$(printf '%s' "$cls" | jq -c \
     cause:(if $cause == "" then null else $cause end),
     reason:(if $reason == "" then .reason else $reason end),
     evidence:.evidence,
-    confidence:(if $conf == "null" then null else ($conf | tonumber) end),
     # Which model judged (L7). Recorded rather than asserted: nothing in a row can
     # prove the spawn used a different model, but a null here says plainly that
     # the independence of this judgement is unaudited, where before there was no

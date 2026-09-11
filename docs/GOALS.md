@@ -125,7 +125,7 @@ gets wrong. A ratio that flags a run is a reason to look, never a verdict.
 | **G3** | **The run's completion claim is true.** "Done" means every requirement is satisfied or explicitly descoped — not that the loop stopped. | `requirements[]` all `done` or `dropped`; no unresolved INCONCLUSIVE AC; nothing owed in `external`/`merge` |
 | **G4** | **Reviewed evidence matches the reviewed code.** A gate that passed against an older diff has not reviewed what is about to land. | `gates.code_review.reviewed_diff_sha` and `gates.gate_b.verified_diff_sha` still match the working diff |
 | **G5** | **`priest` abstains rather than guesses.** A surface it cannot name, it escalates. A signal it cannot read, it escalates. | classifier fails closed to `escalate`; `unclassified` is a real route, not an error |
-| **G6** | **`priest` is measurably right, not confidently right.** Coverage grows from agreement measured per surface class, never from a stated confidence. | `decisions.jsonl` agreement per class; confidence may only downgrade `answer`→`escalate` |
+| **G6** | **`priest` is measurably right, not confidently right.** Coverage grows from agreement measured per surface class, never from a stated confidence. | `decisions.jsonl` agreement per class; the judge may only downgrade `answer`→`escalate`, and it does so with a verdict (`unsure`, or an `approve` naming a reservation) rather than with a number — the `confidence` field was written and never read, and is gone at schema 3 |
 
 ## B. What `priest` detects
 

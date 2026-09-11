@@ -33,6 +33,10 @@
 set -uo pipefail
 
 export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
@@ -140,6 +144,63 @@ if [ "$A_MISSING" = "-1" ]; then
   ok "…while an unreadable file still returns -1, so 'unknown' stays distinct from 'fresh'"
 else
   bad "an unreadable file returned '$A_MISSING', not the -1 sentinel classify.jq expects"
+fi
+
+# --- priest_git survives the caller's IFS ----------------------------------
+#
+# `$PRIEST_GIT_ENV` is unquoted on purpose — it has to split into the `env -u …`
+# words — which means it splits on whatever IFS the CALLER left set. The standard
+# idiom for reading a tab-separated row in this codebase is
+# `while IFS=$'\t' read -r a b`, and inside one of those the whole string stayed a
+# single word: the shell looked for a command literally named
+# `env -u GIT_DIR -u GIT_WORK_TREE …`, got 127, and every call site swallowed it
+# through `$(… 2>/dev/null)`. Not an error — an empty answer. Three runs sitting on
+# the default branch reported as never-landed, which reads as "nothing to measure".
+#
+# Asserted behaviourally, from inside a loop that sets IFS, because that is the
+# only shape that reproduces it. Reading the source is what let it through.
+echo "== priest_git =="
+
+GITREPO="$TMP/gitrepo"
+mkdir -p "$GITREPO"
+( cd "$GITREPO" && git init -q -b main 2>/dev/null || { git init -q; git checkout -q -b main; } )
+printf 'x\n' > "$GITREPO/f.txt"
+GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.t \
+  git -C "$GITREPO" add -A >/dev/null 2>&1
+GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t.t \
+  git -C "$GITREPO" commit -qm init >/dev/null 2>&1
+
+# THE SHAPE THAT REPRODUCES IT is `IFS=$'\t' read … <<< "$(priest_git …)"`, and no
+# other. A bare `IFS=$'\t' read` inside a while-loop header does NOT leak into the
+# body — that much is bash-correct. What does leak is the assignment on the SAME
+# simple command as the here-string: bash applies `IFS=` before it expands the
+# command substitution, so the substitution runs with the tab IFS in force. That is
+# the line bin/priest-rework and bin/priest-reversal both use to unpack
+# `priest_landed_commits`, which is how a library helper broke by being called
+# correctly. A test written against the loop header instead passes without the
+# guard — it was, and it did.
+GOT="$(bash -c '
+  . "$1" 2>/dev/null
+  IFS=$'"'"'\t'"'"' read -r a b <<< "$(priest_git -C "$2" rev-parse --verify -q main 2>/dev/null)"
+  printf "%s" "$a"' _ "$LIB" "$GITREPO")"
+if [ -n "$GOT" ]; then
+  ok "priest_git resolves a ref under the IFS the here-string idiom leaves in force"
+else
+  bad "priest_git returned nothing under IFS=tab — \$PRIEST_GIT_ENV split as one word"
+fi
+
+# And it still does what it is FOR: an inherited GIT_DIR must not redirect it.
+OTHER="$TMP/other"
+mkdir -p "$OTHER"
+( cd "$OTHER" && git init -q -b main 2>/dev/null || { git init -q; git checkout -q -b main; } )
+REDIR="$(bash -c '
+  . "$1" 2>/dev/null
+  export GIT_DIR="$3/.git"
+  priest_git -C "$2" rev-parse --verify -q main 2>/dev/null' _ "$LIB" "$GITREPO" "$OTHER")"
+if [ -n "$REDIR" ]; then
+  ok "…and an inherited GIT_DIR still does not redirect it — the guard survived the fix"
+else
+  bad "an inherited GIT_DIR redirected priest_git; the env clearing is not working"
 fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

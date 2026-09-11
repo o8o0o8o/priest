@@ -26,6 +26,10 @@ set -uo pipefail
 # matters because most suites install their own EXIT trap further down and a trap
 # added here would simply be overwritten by it.
 export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
+# The error log is an instrument; one test file run directly must not write to it
+# either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
+# developer debugging the recorder both still work. See the long note in run-all.sh.
+: "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
@@ -141,12 +145,19 @@ check "one row per surface"            "$(wc -l < "$LOG" | tr -d ' ')" "5"
 
 # --- required fields on every row -----------------------------------------
 missing="$(jq -r '
+  # `confidence` is NOT in this list, and its absence is the assertion. Schema 3
+  # drops it: it was written on 19 of 92 rows and read by nothing, and the
+  # one-way downgrade it was specified for is carried by the judge verdict at 2e.
   ["schema","at","run","repo","state_path","state_sig","surface","outcome",
-   "reason","evidence","confidence","human","human_reason","mode"] as $req
+   "reason","evidence","human","human_reason","mode"] as $req
   | . as $row | [ $req[] as $k | select($row | has($k) | not) | $k ] | join(",")' "$LOG" | tr -d '\n')"
 check "every row carries the schema's required fields" "${missing:-none}" "none"
 check "every row is mode=shadow" \
   "$(jq -r 'select(.mode != "shadow") | .run' "$LOG" | wc -l | tr -d ' ')" "0"
+check "no row carries the dropped confidence field (schema 3)" \
+  "$(jq -r 'select(has("confidence")) | .run' "$LOG" | wc -l | tr -d ' ')" "0"
+check "every row is schema 3" \
+  "$(jq -r 'select(.schema != 3) | .run' "$LOG" | wc -l | tr -d ' ')" "0"
 check "no row is pre-labelled" \
   "$(jq -r 'select(.human != null) | .run' "$LOG" | wc -l | tr -d ' ')" "0"
 
