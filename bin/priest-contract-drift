@@ -158,9 +158,36 @@ if [ -z "$LOADED_ROOT" ]; then
   warn "loaded plugin version NOT verified — pass --loaded <path> (or set"
   warn "      \$PRIEST_LOADED_PLUGIN_ROOT) so this can be checked. Checks 1-2 above"
   warn "      describe $PLUGIN, which is not necessarily what this session is running."
-  cached="$(find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin/priest-crusher" \
-             -maxdepth 1 -mindepth 1 -type d -exec basename {} \; 2>/dev/null | sort -V | tr '\n' ' ')"
-  [ -n "$cached" ] && warn "      versions present in the cache: $cached"
+  # BOTH layouts. The v0.61.0 rename moved the cache path, and an install made
+  # before it keeps the old one — the same reason the run root resolves through a
+  # LIST rather than a current-plus-legacy pair.
+  #
+  # FIND IS ONLY EVER HANDED DIRECTORIES THAT EXIST, and that is the fix rather
+  # than a tidy-up. `find` exits 1 for a path it cannot read, `set -o pipefail` is
+  # on, so the whole pipeline inherits that 1 — and the ERR trap files a row for a
+  # command that then exits 0 and reports itself healthy. Observed on every
+  # invocation of a machine whose cache matched neither layout:
+  # {"command":"priest-contract-drift","kind":"err","line":166}. A false err row is
+  # worse than a missing one, because the error log's whole job is to be where a
+  # real failure shows up and this buried the signal under its own noise.
+  #
+  # The two `if`s below are for the second half of the same defect: the guard used
+  # to be `[ -n "$cached" ] && warn …` in TAIL POSITION, where a false test is
+  # status 1 that the enclosing `if` inherits. Correct everywhere except last in a
+  # branch, which is where it is easiest to write and hardest to see.
+  cache_dirs=()
+  for _layout in "priest-crusher-plugin/priest-crusher" "crusher-plugin/crusher"; do
+    _d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/$_layout"
+    if [ -d "$_d" ]; then cache_dirs+=("$_d"); fi
+  done
+  cached=""
+  if [ "${#cache_dirs[@]}" -gt 0 ]; then
+    cached="$(find "${cache_dirs[@]}" -maxdepth 1 -mindepth 1 -type d \
+                -exec basename {} \; 2>/dev/null | sort -V | tr '\n' ' ')"
+  fi
+  if [ -n "$cached" ]; then
+    warn "      versions present in the cache: $cached"
+  fi
 else
   ok "loaded root resolved — the path check below is what verifies it"
 fi

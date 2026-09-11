@@ -197,6 +197,7 @@ summary is a second copy and the copy is the one no test holds.
 
 | Doc | Read it when |
 |---|---|
+| [`WAY-OF-WORK.md`](docs/WAY-OF-WORK.md) | the question is *what should I actually do next* — the practice rather than a command. Why `/priest` is the default path at the lightest honest stage set, why `priest-ripper` is `ask`, why labelling has to be cold and batched to produce the second label category **R50** needs, and what the whole thing does not claim. Nothing in it is enforced, and it says so |
 | [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; it copies two tables out of `lib/classify.jq` and **nothing binds them any more** — `tests/flow-drift.test.sh` is gone, so re-read them against the classifier by hand, in order, because the precedence *is* the logic |
 | [`PIPELINE.md`](docs/PIPELINE.md) | you are adding a component and need to know which contract it owes — workflow, stage, emissary or spike. Also the stage table, the scenario routes, and the open hierarchy question (V8) |
 | [`SETTINGS.md`](docs/SETTINGS.md) | you are adding a setting. The registry in `bin/priest-config` is the **only** place a default may be declared; nothing binds it to the doc or the call sites any longer. Also: what the plugin owns instead, and what is not configurable — split into *deliberate* and *merely unparameterised* |

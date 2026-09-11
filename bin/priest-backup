@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# priest-backup — copy the stores that cannot be reconstructed.
+#
+# WHY THIS EXISTS, and the date it was written on is the argument. On 2026-09-11
+# this machine's `~/.claude/priest/` lost 88 decision rows, 56 final-review
+# verdicts, 187 findings-ledger entries and 31 snapshots. Nothing in `bin/` had
+# ever copied them; `priest-purge` was the only command that touched them at all,
+# and it deletes. A project whose entire argument is that a measurement is worth
+# more than a number had exactly one irreplaceable asset and no way to keep it.
+#
+# WHAT IS AND IS NOT IRREPLACEABLE, because that distinction is the whole scope:
+#
+#   decisions.jsonl    Every row is a claim about what priest concluded BEFORE a
+#                      human answered, with a blind snapshot (R28) taken at the
+#                      moment it was still blind. It cannot be regenerated, and
+#                      manufacturing rows to replace it is the corruption the
+#                      repo forbids everywhere else. This is the file.
+#   snapshots/         The blind views those rows point at. A decision row whose
+#                      snapshot is gone is unlabellable forever, so these are one
+#                      artifact with the ledger rather than two.
+#   retro.jsonl        Why each run's loop ran as long as it did, with the cause a
+#                      human named. Derivable from nothing.
+#   final-review.jsonl The G7 verdicts — Q3's only denominator.
+#   ledger/            Harvested and distilled findings. Re-harvestable in
+#                      principle from runs still on disk; the DISTILLATION is not,
+#                      because it is judgement.
+#   corpus/            The frozen run corpus several published readings cite.
+#
+# Deliberately NOT copied, and each for its own reason rather than by oversight:
+#
+#   telemetry.json     Holds a token. A backup directory is a worse place for a
+#   telemetry-salt     credential than the store is, and both are re-obtainable —
+#                      which is exactly what the files above are not.
+#   config.json        Settings, reconstructable in one `priest-config` session
+#                      and printed by `priest-config show` any time you want them.
+#   src/               A git clone. It has a remote.
+#   version-check      A 24h cache.
+#
+# WHERE IT WRITES, and why not inside the store. The failure this exists for is
+# the store being emptied, so a backup under `~/.claude/priest/backups/` would
+# have been lost in the same event it is meant to survive. The default lives
+# OUTSIDE it and is overridable with --to.
+#
+# IT IS A COMMAND A HUMAN TYPES. No hook, no cron, no launch agent — GOALS L8's
+# replacement bound (R70) permits exactly one trigger and it may only notify.
+# Nothing here transmits: `priest-send` does not read this directory, and a
+# backup is local by construction.
+#
+# Usage:
+#   priest-backup                      copy to $HOME/.priest-backups/<UTC stamp>/
+#   priest-backup --to <dir>           copy somewhere else
+#   priest-backup --dry-run            say what would be copied; write nothing
+#   priest-backup --list               what backups exist, newest first
+#
+# Exit: 0 copied (or --dry-run/--list) · 1 something broke · 2 bad usage.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+STORE="$(priest_store_root)"
+DEST_ROOT="${PRIEST_BACKUP_DIR:-$HOME/.priest-backups}"
+MODE=backup
+
+usage() { sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help)  usage 0 ;;
+    --to)       shift; DEST_ROOT="${1:-}"; [ -n "$DEST_ROOT" ] || priest_die "--to needs a directory" ;;
+    --dry-run)  MODE=dryrun ;;
+    --list)     MODE=list ;;
+    *)          priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+# The set, in one place, so the header above and the code cannot drift apart.
+# Directories and files are handled alike; anything absent is reported as absent
+# rather than skipped silently, because "the file is not there" and "I did not
+# look" are the two states this whole project exists to keep apart.
+ITEMS=(
+  decisions.jsonl
+  snapshots
+  retro.jsonl
+  final-review.jsonl
+  ledger
+  corpus
+  errors.jsonl
+)
+
+if [ "$MODE" = list ]; then
+  if [ ! -d "$DEST_ROOT" ]; then
+    printf 'no backups — %s does not exist\n' "$DEST_ROOT"
+    exit 0
+  fi
+  found=0
+  # Newest first. `sort -r` on a UTC stamp is chronological because the stamp is
+  # fixed-width and zero-padded; that is a property of the name this command
+  # chooses, not an assumption about the filesystem.
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    found=$((found + 1))
+    rows="$(wc -l < "$d/decisions.jsonl" 2>/dev/null | tr -d ' ')"
+    [ -n "$rows" ] || rows=0
+    printf '%s  %s decision row(s)\n' "$(basename "$d")" "$rows"
+  done <<EOF
+$(find "$DEST_ROOT" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -r)
+EOF
+  [ "$found" -eq 0 ] && printf 'no backups under %s\n' "$DEST_ROOT"
+  exit 0
+fi
+
+[ -d "$STORE" ] || priest_die "no store at $STORE — nothing to back up"
+
+STAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
+DEST="$DEST_ROOT/$STAMP"
+
+copied=0; absent=0; bytes=0
+printf 'source:      %s\n' "$STORE"
+printf 'destination: %s%s\n\n' "$DEST" "$([ "$MODE" = dryrun ] && printf ' (dry run — nothing will be written)')"
+
+[ "$MODE" = dryrun ] || mkdir -p "$DEST" || priest_die "cannot create $DEST"
+
+for item in "${ITEMS[@]}"; do
+  src="$STORE/$item"
+  if [ ! -e "$src" ]; then
+    printf '  absent   %s\n' "$item"
+    absent=$((absent + 1))
+    continue
+  fi
+  # du reports in 512-byte blocks on macOS and 1K on GNU with -k; -k pins it.
+  sz="$(du -sk "$src" 2>/dev/null | awk '{print $1}')"
+  [ -n "$sz" ] || sz=0
+  bytes=$((bytes + sz))
+  if [ "$MODE" = dryrun ]; then
+    printf '  would    %-20s %6s KB\n' "$item" "$sz"
+  else
+    if cp -R "$src" "$DEST/"; then
+      printf '  copied   %-20s %6s KB\n' "$item" "$sz"
+    else
+      printf '  FAILED   %s\n' "$item"
+      priest_die "copy failed for $item — backup is incomplete, not partial-ok"
+    fi
+  fi
+  copied=$((copied + 1))
+done
+
+printf '\n%d item(s), %d absent, %s KB total\n' "$copied" "$absent" "$bytes"
+
+if [ "$MODE" = dryrun ]; then
+  printf 'dry run — nothing was written.\n'
+  exit 0
+fi
+
+# The one reading worth printing without being asked: how much of the corpus this
+# backup actually holds. A backup of an empty ledger is a real backup of nothing,
+# and saying so here is cheaper than discovering it at a restore.
+rows="$(wc -l < "$DEST/decisions.jsonl" 2>/dev/null | tr -d ' ')"
+[ -n "$rows" ] || rows=0
+printf 'decision rows preserved: %s\n' "$rows"
+if [ "$rows" -eq 0 ]; then
+  printf 'NOTE: n=0 — the corpus is empty, so this backup preserves no decisions.\n'
+  printf '      That is a fact about the store, not a failure of this command.\n'
+fi
+
+# Restoring is deliberately NOT a mode. It would overwrite a live corpus, which is
+# the one irreversible act this command could perform, and `cp -R` says exactly
+# what it does with no flag to misread.
+printf '\nto restore: cp -R %s/. %s/\n' "$DEST" "$STORE"

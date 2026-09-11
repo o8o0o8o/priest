@@ -6,6 +6,7 @@
 # measures nothing: the human's answer is the label (DESIGN §5).
 #
 #   priest-label --list                      surfaces still needing a label
+#   priest-label --backlog                   how much is waiting, and on what
 #   priest-label --show <state_sig>          the decision's inputs, BLIND
 #   priest-label --next                      --show the oldest unlabelled one
 #   priest-label <state_sig> approve         you approved; priest said what it said
@@ -75,7 +76,7 @@ priest_require jq
 # setting that worked for some commands and silently did nothing for this one.
 LOG="$(priest_setting log "$(priest_store_root)/decisions.jsonl")"
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 [ $# -eq 0 ] && usage 1
 # --help is answered BEFORE the log check. It used to fall through to normal
 # operation and exit 1 on a checkout with no decisions log, which reads as a
@@ -88,6 +89,47 @@ case "$1" in -h|--help) usage 0 ;; esac
 # what made a row written with PRIEST_LOG pointed elsewhere unlabelable.
 REPO="$(dirname "$LOG")"
 REPO_FILTER=""
+
+if [ "$1" = "--backlog" ]; then
+  # THE READING THAT SAYS WHETHER THE PRACTICE IS HAPPENING. `--list` serves a
+  # queue and `--next` serves one row; neither answers "is this being kept up
+  # with", which is the question that decides whether every downstream gate can
+  # ever open. ROADMAP Steps 1-5, A4's promotion gate and V1's licence are all
+  # downstream of labelled rows, and nothing printed a single number for it.
+  #
+  # THE LABEL-CATEGORY COUNT IS THE POINT, not the backlog size. R50's exit
+  # criterion needs at least TWO distinct human label categories, and volume
+  # cannot supply the second: a corpus of a thousand `approve` rows scores a
+  # perfect agreement rate that carries no information, because a constant
+  # classifier reading none of its inputs scores the same. So the categories are
+  # printed last, where a reading lands, and the line says outright when there is
+  # only one.
+  jq -s -r '
+    (map(select(.surface != "terminal"))) as $rows
+    | ($rows | map(select(.human == null and .snapshot != null)))       as $open
+    | ($rows | map(select(.human != null)))                             as $done
+    | ($rows | map(select(.human == null and .snapshot == null)))       as $blind_impossible
+    | ($done | map(.human) | unique)                                    as $cats
+    | "LABELLING BACKLOG\n"
+    + "\n  labellable blind (snapshot present, unlabelled): \($open | length)"
+    + ( $open
+        | group_by(.surface)
+        | sort_by(-length)
+        | map("\n      \(.[0].surface)  \(length)")
+        | join("") )
+    + "\n  labelled:                                       \($done | length)"
+    + "\n  no snapshot — cannot be labelled blind (R28):    \($blind_impossible | length)"
+    + "\n\n  label categories recorded: \(if ($cats|length) == 0 then "none" else ($cats | join(", ")) end)"
+    + ( if ($cats | length) < 2
+        then "\n  R50 needs at least TWO distinct categories before any class can be licensed."
+           + "\n  More rows of the same category do not move this — a disagreement does."
+        else "" end )
+    + ( if ($open | length) > 0
+        then "\n\n  next:  priest-label --next"
+        else "" end )
+  ' "$LOG"
+  exit 0
+fi
 
 if [ "$1" = "--list" ]; then
   # `outcome` is shown here on purpose and withheld by --show. The list is for
