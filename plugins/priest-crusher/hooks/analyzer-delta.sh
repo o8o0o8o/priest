@@ -72,8 +72,227 @@ emit_skip(){
   printf '{"analyzer":"%s","analyzer_source":"%s","status":"skip","base_source":null,' \
     "$(jesc "${ANALYZER_CMD:-}")" "$(jesc "${ANALYZER_SOURCE:-none}")"
   printf '"counts":{"base":0,"current":0,"introduced":0,"resolved":0},'
-  printf '"introduced":[],"resolved":[],"detail":"%s"}\n' "$(jesc "$1")"
+  printf '"introduced":[],"resolved":[],'
+  emit_rename_comments
+  printf '"detail":"%s"}\n' "$(jesc "$1")"
   exit 0
+}
+
+# --- Rename-comment check -----------------------------------------------------
+# A SECOND, independent layer in this helper, and the reason it is here rather than in
+# a helper of its own is the consumer: `phase-3-gates.md` already runs this script
+# before spawning the reviewer and hands its findings over. A separate script would be
+# a second call site to add, a second skip contract to reason about, and a second thing
+# to forget.
+#
+# What it reports: an identifier this diff REMOVED from code, which a comment in a
+# touched file still names, and which no longer appears in that file's code. All three
+# conditions are required, and the third is the one that earns its keep — it separates
+# a RENAME (the comment is now wrong) from a DELETION whose comment is still accurate
+# about code that survived elsewhere in the file.
+#
+# Why this check and not another comment rule: it is the only comment failure with a
+# mechanical detector. Across 1,500 Java systems and 3.3M commits, identifier renames
+# are the change class LEAST likely to carry a comment update — statistically
+# significantly so — and the documented inconsistencies survived 20 days and a full
+# year. Everything else in that literature needs a judgement call; this needs a match.
+#
+# It is deliberately NOT merged into `introduced`. That array's `severity` and `code`
+# are pulled from the analyzer's own output, and the consumer is told "the severity on
+# each entry comes from the tool". This check has no tool behind it, so a finding of
+# its wearing that field set would misreport its own provenance.
+#
+# It never blocks and never changes the analyzer's verdict: every failure path below
+# sets status `skip` with a stated reason, and the exit code is the analyzer's alone.
+RC_STATUS="skip"; RC_DETAIL="not reached"; RC_FINDINGS="[]"; RC_COUNT=0; RC_SCANNED=0; RC_UNKNOWN=0
+RC_TRUNCATED=""   # `set -u` is on; initialised here so no later early-return can unset it
+
+emit_rename_comments(){
+  printf '"rename_comments":{"status":"%s","count":%s,"files_scanned":%s,"files_unknown_syntax":%s,"findings":%s,"detail":"%s"},' \
+    "$(jesc "$RC_STATUS")" "$RC_COUNT" "$RC_SCANNED" "$RC_UNKNOWN" "$RC_FINDINGS" "$(jesc "$RC_DETAIL")"
+}
+
+# The comment syntax is looked up, never guessed (a `#` assumed over a Lisp file would
+# report its code as commentary). An extension we do not know returns empty, the file is
+# counted in `files_unknown_syntax` and skipped — an unscanned file is reported as
+# unscanned rather than silently passing.
+rc_style(){
+  case "$1" in
+    *.sh|*.bash|*.zsh|*.ksh|*.py|*.rb|*.pl|*.pm|*.jq|*.yml|*.yaml|*.tf|*.toml|*.cfg|*.ini) printf 'hash' ;;
+    *.c|*.h|*.cpp|*.hpp|*.cc|*.hh|*.js|*.jsx|*.mjs|*.cjs|*.ts|*.tsx|*.go|*.java|*.rs|*.swift|*.kt|*.kts|*.scala|*.php|*.css|*.scss|*.less|*.dart) printf 'slash' ;;
+    *.sql|*.lua|*.hs|*.elm|*.adb|*.ads) printf 'dash' ;;
+    *.*) printf '' ;;
+    # Extensionless and shebanged is the repo's own `bin/` shape, and a shebang naming a
+    # `#`-commenting interpreter is evidence rather than a guess. Anything else is unknown.
+    *) case "$(head -n 1 "$2" 2>/dev/null)" in
+         '#!'*sh|'#!'*sh\ *|'#!'*python*|'#!'*ruby*|'#!'*perl*) printf 'hash' ;;
+         *) printf '' ;;
+       esac ;;
+  esac
+}
+
+rc_scan(){
+  RC_STATUS="skip"; RC_DETAIL="not run"; RC_FINDINGS="[]"; RC_COUNT=0; RC_SCANNED=0; RC_UNKNOWN=0
+  command -v awk >/dev/null 2>&1 || { RC_DETAIL="awk unavailable"; return 0; }
+
+  rc_tmp="$(mktemp -d 2>/dev/null)" || { RC_DETAIL="cannot create temp dir"; return 0; }
+
+  # Identifiers removed by this diff: present on a `-` line and on no `+` line. The
+  # four-character floor is a noise threshold, not a correctness rule — one-to-three
+  # character names are overwhelmingly loop counters and single-letter locals, whose
+  # appearance in prose ("n of them", "the id") is coincidence rather than a reference.
+  if ! git -C "$repo_root" diff --no-color --no-ext-diff --no-textconv -U0 "$base" \
+       > "$rc_tmp/diff" 2>/dev/null; then
+    rm -rf "$rc_tmp"; RC_DETAIL="could not read the diff against the base"; return 0
+  fi
+  LC_ALL=C awk '
+    function ids(s, seen,   id) {
+      while (match(s, /[A-Za-z_][A-Za-z0-9_]*/)) {
+        id = substr(s, RSTART, RLENGTH)
+        if (length(id) >= 4) seen[id] = 1
+        s = substr(s, RSTART + RLENGTH)
+      }
+    }
+    # The file headers are `--- a/path` and `+++ b/path`, WITH the space, and the space
+    # is load-bearing: a bare /^---/ also swallows a removed source line whose own text
+    # begins `--` (`--base`, `--no-renames` — this repo is full of them), which then
+    # contributes no identifiers and silently weakens the check on exactly the codebase
+    # it ships in.
+    /^--- / || /^\+\+\+ / { next }
+    /^-/ { ids(substr($0, 2), rem); next }
+    /^\+/ { ids(substr($0, 2), add); next }
+    END { for (i in rem) if (!(i in add)) print i }
+  ' "$rc_tmp/diff" > "$rc_tmp/removed" 2>/dev/null || true
+
+  if [ ! -s "$rc_tmp/removed" ]; then
+    rm -rf "$rc_tmp"
+    RC_STATUS="ok"; RC_DETAIL="no identifiers were removed by this diff"
+    return 0
+  fi
+
+  # Bounded, because the inner loop is files x identifiers x comment lines and a large
+  # refactor drives all three at once. The analyzer half has `run_bounded` for the same
+  # reason; this layer cannot use it — the helper is called before that function's
+  # definition has executed — so the bound is on the input instead. A truncated scan is
+  # reported as truncated: a cap that quietly returned fewer findings would be a check
+  # that gets weaker exactly as the diff gets bigger, which is when it is worth most.
+  rc_cap_ids="${CRUSHER_RENAME_MAX_IDS:-500}"
+  rc_cap_files="${CRUSHER_RENAME_MAX_FILES:-200}"
+  case "$rc_cap_ids"   in ''|*[!0-9]*) rc_cap_ids=500 ;;   esac
+  case "$rc_cap_files" in ''|*[!0-9]*) rc_cap_files=200 ;; esac
+  rc_nids="$(wc -l < "$rc_tmp/removed" | tr -d ' ')"
+  RC_TRUNCATED=""
+  if [ "$rc_nids" -gt "$rc_cap_ids" ]; then
+    head -n "$rc_cap_ids" "$rc_tmp/removed" > "$rc_tmp/removed.cap" \
+      && mv "$rc_tmp/removed.cap" "$rc_tmp/removed"
+    RC_TRUNCATED="; truncated at $rc_cap_ids of $rc_nids removed identifiers"
+  fi
+
+  # Touched files that still exist. `--diff-filter=d` drops deletions: a comment in a
+  # file the diff deleted is not a stale comment, it is gone.
+  git -C "$repo_root" diff --name-only --diff-filter=d "$base" > "$rc_tmp/files" 2>/dev/null || true
+
+  : > "$rc_tmp/hits"
+  while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    [ $((RC_SCANNED + RC_UNKNOWN)) -lt "$rc_cap_files" ] || {
+      RC_TRUNCATED="$RC_TRUNCATED; stopped after $rc_cap_files files"; break; }
+    abs="$repo_root/$rel"
+    [ -f "$abs" ] || continue
+    style="$(rc_style "$rel" "$abs")"
+    if [ -z "$style" ]; then RC_UNKNOWN=$((RC_UNKNOWN+1)); continue; fi
+    RC_SCANNED=$((RC_SCANNED+1))
+    # `RC_FILE` and `RC_REMOVED` both travel through ENVIRON rather than `-v`, for the
+    # reason the rename-map awk above spells out at length: `-v` escape-processes its
+    # value, so `a\tb` becomes one TAB and `a\qb` becomes `aqb`. A mangled path here
+    # fails silently in the worst way — `getline` cannot distinguish an unopenable file
+    # from an empty one, so the identifier list would simply read as empty and every
+    # file would report no findings with every status still saying ok.
+    RC_FILE="$rel" RC_REMOVED="$rc_tmp/removed" LC_ALL=C awk -v style="$style" '
+      # Quoted runs are blanked before the comment marker is located, so a `#` or a `//`
+      # inside a string literal does not open a comment. Escape sequences are not
+      # modelled: a backslash-escaped quote inside a string can end the run early. The
+      # cost of that is a fragment of code read as comment text, which can only ever
+      # produce a finding we then discard on the code test below.
+      function blank_quotes(s,   out, i, c, q) {
+        out = ""; q = ""
+        for (i = 1; i <= length(s); i++) {
+          c = substr(s, i, 1)
+          if (q == "") { if (c == "\"" || c == "'"'"'") { q = c; out = out " " } else out = out c }
+          else { if (c == q) q = ""; out = out " " }
+        }
+        return out
+      }
+      {
+        # `p` is reset per line as a guard, and NO TEST HOLDS IT — said plainly because
+        # the mutation was run: deleting the reset leaves the whole suite green. awk
+        # globals persist, the `if (p > 0)` below runs after BOTH branches, and the
+        # in-block branch does not set `p`, so a stale positive would re-slice an in-block
+        # line at the wrong column. That is unreachable today only because every path
+        # setting `inblock` also zeroes `p` on the same line — an accident of control
+        # flow rather than a stated property, which is why the reset is here and why a
+        # fixture cannot pin it. The next edit to the block-open branch is what it is for.
+        line = $0; cmt = ""; code = line; p = 0
+        if (style == "slash" && inblock) {
+          e = index(line, "*/")
+          if (e > 0) { cmt = substr(line, 1, e + 1); code = substr(line, e + 2); inblock = 0 }
+          else { cmt = line; code = "" }
+        } else {
+          s = blank_quotes(line)
+          if (style == "hash")      { p = index(s, "#") }
+          else if (style == "dash") { p = index(s, "--") }
+          else {
+            l2 = index(s, "//"); b2 = index(s, "/*")
+            if (b2 > 0 && (l2 == 0 || b2 < l2)) {
+              e = index(substr(s, b2 + 2), "*/")
+              if (e > 0) { cmt = substr(line, b2, e + 3); code = substr(line, 1, b2 - 1) substr(line, b2 + e + 3) }
+              else { cmt = substr(line, b2); code = substr(line, 1, b2 - 1); inblock = 1 }
+              p = 0
+            } else p = l2
+          }
+          if (p > 0) { cmt = substr(line, p); code = substr(line, 1, p - 1) }
+        }
+        if (cmt != "") { cl[++nc] = NR; ct[nc] = cmt }
+        codeblob = codeblob " " code
+      }
+      END {
+        file = ENVIRON["RC_FILE"]; rem = ENVIRON["RC_REMOVED"]
+        while ((getline id < rem) > 0) {
+          if (id == "") continue
+          b = "(^|[^A-Za-z0-9_])" id "($|[^A-Za-z0-9_])"
+          if (codeblob ~ b) continue          # still live code here: not a stale comment
+          # ONE finding per (file, identifier), at the first comment naming it, and the
+          # `break` is what makes that true. Stated rather than left to be discovered:
+          # if a rename leaves the same identifier in three comments in one file, this
+          # reports the first and is silent about the other two. The pair is the unit the
+          # reviewer acts on — they fix the name, not one line of it — and it is the same
+          # key the round-over-round dedup uses, so the two agree instead of one flooding
+          # what the other suppresses. The cost is that the count is files-times-names,
+          # never occurrences; read it that way.
+          for (i = 1; i <= nc; i++) {
+            if (ct[i] ~ b) { printf "%s\t%s\t%s\n", file, cl[i], id; break }
+          }
+        }
+        close(rem)
+      }
+    ' "$abs" >> "$rc_tmp/hits" 2>/dev/null || true
+  done < "$rc_tmp/files"
+
+  RC_COUNT="$(wc -l < "$rc_tmp/hits" 2>/dev/null | tr -d ' ')"
+  case "$RC_COUNT" in ''|*[!0-9]*) RC_COUNT=0 ;; esac
+  RC_FINDINGS="$(LC_ALL=C awk -F'\t' '
+    function esc(s) { gsub(/[[:cntrl:]]/, " ", s); gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
+    { out = out (out == "" ? "" : ",") \
+        "{\"file\":\"" esc($1) "\",\"line\":" ($2 + 0) ",\"identifier\":\"" esc($3) "\"" \
+        ",\"message\":\"comment still names `" esc($3) "`, which this diff removed from the code\"}" }
+    END { printf "[%s]", out }
+  ' "$rc_tmp/hits" 2>/dev/null)"
+  [ -n "$RC_FINDINGS" ] || RC_FINDINGS="[]"
+
+  RC_STATUS="ok"
+  RC_DETAIL="$RC_COUNT stale comment reference(s) over $RC_SCANNED file(s); $RC_UNKNOWN file(s) skipped for unknown comment syntax${RC_TRUNCATED}"
+  rm -rf "$rc_tmp"
+  return 0
 }
 
 # --- Preconditions (all fail open) --------------------------------------------
@@ -129,6 +348,14 @@ repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 # looking, rather than "one root happens to be canonical because of how git behaves", which
 # they would have to know. No test pins it; that is recorded, not claimed otherwise.
 repo_root="$(canon_dir "$repo_root")" || emit_skip "cannot resolve repo root"
+
+# Run the rename-comment layer HERE, before the analyzer is discovered, so that a repo
+# with no resolvable analyzer still gets it: `emit_skip` prints whatever this left in the
+# RC_* globals, and every analyzer skip reason below is independent of this check.
+# The one coupling that remains is the `perl` precondition above, which fires before
+# repo_root exists and therefore takes this layer down with it for a reason that has
+# nothing to do with it. Named rather than left for a reader to discover.
+rc_scan
 
 # Default the cache beside the run's own state when the caller did not name one.
 if [ -z "$cache" ]; then
@@ -934,5 +1161,6 @@ printf '{"analyzer":"%s","analyzer_source":"%s","analyzer_version":"%s","status"
   "$(jesc "$ANALYZER_CMD")" "$(jesc "$ANALYZER_SOURCE")" "$(jesc "$analyzer_version")" "$base_source"
 printf '"counts":{"base":%s,"current":%s,"introduced":%s,"resolved":%s},' "$nb" "$nc" "$ni" "$nr"
 printf '"introduced":%s,"resolved":%s,' "$intro" "$res"
+emit_rename_comments
 printf '"detail":"%s introduced, %s resolved (base %s, current %s)"}\n' "$ni" "$nr" "$nb" "$nc"
 exit 0

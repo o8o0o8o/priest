@@ -37,7 +37,42 @@ trap 'rm -rf "$TMPROOT"' EXIT
 
 # --- helpers ------------------------------------------------------------------
 jget(){ printf '%s' "$1" | sed -n "s/.*\"$2\":\([0-9][0-9]*\).*/\1/p" | head -1; }
-jstr(){ printf '%s' "$1" | sed -n "s/.*\"$2\":\"\([^\"]*\)\".*/\1/p" | head -1; }
+# `.*` is greedy, so the reader below takes the LAST occurrence of a key. That was
+# unambiguous while every string key appeared once; `rename_comments` is a nested object
+# carrying its own `status` and `detail`, so the bare reader silently began reporting the
+# inner layer's verdict as the outer one — 12 assertions flipped from skip to ok with the
+# analyzer logic untouched.
+#
+# So keep only depth-1 text before matching. A single `s/{[^{}]*}//g` pass is NOT enough
+# and was tried: `rename_comments` contains `findings:[{...}]`, so the inner objects are
+# what that pattern removes, leaving the rename_comments braces — and its `status` — still
+# standing as the last one. Iterating the pass instead would consume the enclosing object
+# too. A depth counter is the thing that actually distinguishes the two levels.
+jtop(){ printf '%s' "$1" | LC_ALL=C awk '{
+  d = 0; out = ""; inq = 0
+  for (i = 1; i <= length($0); i++) {
+    c = substr($0, i, 1)
+    if (inq) {                                   # inside a string: copy verbatim,
+      if (d <= 1) out = out c                    # and let a backslash escape the next
+      if (c == "\\") { i++; if (d <= 1) out = out substr($0, i, 1); continue }
+      if (c == "\"") inq = 0
+      continue
+    }
+    if (c == "\"") { inq = 1; if (d <= 1) out = out c; continue }
+    if (c == "{" || c == "[") { d++; if (d <= 1) out = out c; continue }
+    if (c == "}" || c == "]") { if (d <= 1) out = out c; d--; continue }
+    if (d <= 1) out = out c
+  }
+  print out }'; }
+jstr(){ jtop "$1" | sed -n "s/.*\"$2\":\"\([^\"]*\)\".*/\1/p" | head -1; }
+# The nested layer, read explicitly rather than by position. Scalar keys ONLY: the
+# capture stops at the first `}`, which lands inside `findings` as soon as that array is
+# non-empty — so every key this can read (`status`, `count`, `files_scanned`,
+# `files_unknown_syntax`) is one emitted BEFORE `findings`, and `detail` is deliberately
+# not among them. Said here because the failure is silent: asking for `detail` returns a
+# neighbouring value rather than nothing, which reads as a passing assertion.
+jrc(){ printf '%s' "$1" | sed -n 's/.*"rename_comments":{\([^}]*\)}.*/\1/p' \
+  | sed -n "s/.*\"$2\":\"\{0,1\}\([^,\"]*\)\"\{0,1\}.*/\1/p" | head -1; }
 
 # A positional stub in gcc style. Emits one finding per line matching TRIP.
 mk_stub_gcc(){
@@ -1228,6 +1263,162 @@ expect "base-broken: introduced array is empty" \
   "$(printf '%s' "$out" | grep -c '"introduced":\[\]')" "1"
 expect "base-broken: detail names the unusable base" \
   "$(printf '%s' "$out" | grep -c 'base tree could not be analyzed')" "1"
+
+# === rename-comment layer (AC RC1-RC7) ========================================
+# A second, independent layer in the same helper. Its central claim is RC4, the exact
+# analogue of AC 1's: a comment that was ALREADY stale before this run must introduce
+# nothing. A check that reports pre-existing comment rot on every diff is a noise flood
+# on the change that touched the most code, which is the failure AC 1 exists to prevent
+# arriving through a different door.
+
+# --- case: a rename leaves the comment behind (RC1) ---------------------------
+d="$(newrepo rc_hit)"; cd "$d" || exit 1
+printf '# resolve_target picks the destination\nresolve_target(){ :; }\nresolve_target\n' > a.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '# resolve_target picks the destination\npick_destination(){ :; }\npick_destination\n' > a.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/hit: status"     "$(jrc "$out" status)" "ok"
+expect "rc/hit: count"      "$(jrc "$out" count)"  "1"
+expect "rc/hit: names the identifier" \
+  "$(printf '%s' "$out" | grep -c '"identifier":"resolve_target"')" "1"
+expect "rc/hit: points at the comment line" \
+  "$(printf '%s' "$out" | grep -c '"file":"a.sh","line":1')" "1"
+
+# --- case: the comment was updated too (RC2) ----------------------------------
+d="$(newrepo rc_updated)"; cd "$d" || exit 1
+printf '# resolve_target picks it\nresolve_target(){ :; }\nresolve_target\n' > a.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '# pick_destination picks it\npick_destination(){ :; }\npick_destination\n' > a.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/updated: count" "$(jrc "$out" count)" "0"
+
+# --- case: the identifier is still live code in the same file (RC3) -----------
+# The condition that separates a RENAME from a DELETION. Removing one of two call sites
+# takes the identifier off a `-` line, but the comment is still accurate about the call
+# site that survived — reporting it would be wrong, not merely noisy.
+d="$(newrepo rc_live)"; cd "$d" || exit 1
+printf '# resolve_target is used\nresolve_target(){ :; }\nresolve_target\nresolve_target\n' > a.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '# resolve_target is used\nresolve_target(){ :; }\nresolve_target\n' > a.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/live: count" "$(jrc "$out" count)" "0"
+
+# --- case: PRE-EXISTING stale comment must introduce nothing (RC4) ------------
+# THE central claim of this layer. `legacy_thing` was already absent from the code at
+# base; this diff neither adds nor removes it. A check keyed on "comment names something
+# the file does not define" would fire here on every run forever.
+d="$(newrepo rc_preexisting)"; cd "$d" || exit 1
+printf '# legacy_thing is long gone\nalive(){ :; }\n' > a.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '# legacy_thing is long gone\nalive(){ :; }\necho added\n' > a.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/pre-existing: count" "$(jrc "$out" count)" "0"
+
+# --- case: the layer survives the analyzer being unresolvable (RC5) -----------
+# The whole reason the scan runs before analyzer discovery. A repo with no configured
+# linter still renames identifiers, and this layer needs no tool to say so. If this
+# regresses, the check silently stops existing for every such repo and nothing says so.
+d="$(newrepo rc_noanalyzer)"; cd "$d" || exit 1
+printf '// resolveTarget picks it\nfunction resolveTarget(){}\nresolveTarget()\n' > a.js
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '// resolveTarget picks it\nfunction pickDestination(){}\npickDestination()\n' > a.js
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/no-analyzer: analyzer skipped" "$(jstr "$out" status)"   "skip"
+expect "rc/no-analyzer: layer still ran"  "$(jrc  "$out" status)"   "ok"
+expect "rc/no-analyzer: count"            "$(jrc  "$out" count)"    "1"
+expect "rc/no-analyzer: // comments parsed" \
+  "$(printf '%s' "$out" | grep -c '"identifier":"resolveTarget"')" "1"
+
+# --- case: an unknown comment syntax is counted, never guessed (RC6) ----------
+# Assuming `#` over a file whose `#` is not a comment would read code as commentary and
+# invent findings. An unscanned file is reported as unscanned.
+d="$(newrepo rc_unknown)"; cd "$d" || exit 1
+printf '(resolve_target x)\n' > a.weirdlang
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '(pick_destination x)\n' > a.weirdlang
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/unknown-syntax: nothing invented" "$(jrc "$out" count)"                "0"
+expect "rc/unknown-syntax: file counted"     "$(jrc "$out" files_unknown_syntax)" "1"
+expect "rc/unknown-syntax: none scanned"     "$(jrc "$out" files_scanned)"        "0"
+
+# --- case: a deleted file is not a stale comment (RC7) ------------------------
+d="$(newrepo rc_deleted)"; cd "$d" || exit 1
+printf '# resolve_target picks it\nresolve_target(){ :; }\n' > gone.sh
+printf 'echo keep\n' > keep.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+rm gone.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/deleted-file: count" "$(jrc "$out" count)" "0"
+
+# --- case: a multi-line /* */ block is read as comment text (RC1) -------------
+# What this pins: an identifier named inside a `/* */` block spanning several lines is
+# found, and reported at the line it sits on rather than at the block's opening.
+#
+# What it does NOT pin, stated because the first version of this comment claimed it did:
+# the `p = 0` per-line reset in the source. That reset guards a stale-column re-slice on
+# in-block lines, and the mutation was run — deleting it leaves this fixture and the whole
+# suite green, because every path that sets `inblock` also zeroes `p` on the same line, so
+# the hazard is unreachable by construction. A fixture cannot pin an unreachable branch.
+# The reset stays as a guard against a future edit to the block-open branch; nothing here
+# holds it, and saying otherwise would be the exact false-coverage claim this suite exists
+# to avoid.
+d="$(newrepo rc_block)"; cd "$d" || exit 1
+cat > a.js <<'JS'
+var x = 1; // trailing note sets p high
+/* block start
+   resolveTarget lives here
+   block end */
+function resolveTarget(){}
+JS
+commit_all base
+BASE="$(git rev-parse HEAD)"
+cat > a.js <<'JS'
+var x = 1; // trailing note sets p high
+/* block start
+   resolveTarget lives here
+   block end */
+function pickDestination(){}
+JS
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/block-comment: count" "$(jrc "$out" count)" "1"
+expect "rc/block-comment: line is inside the block" \
+  "$(printf '%s' "$out" | grep -c '"file":"a.js","line":3')" "1"
+
+# --- case: the code test is FILE-LOCAL, and that is pinned (RC3) --------------
+# `shared_helper` survives as code in an untouched file, and the layer still reports the
+# touched file's comment. That is the documented contract — the third condition asks
+# whether the name left THIS file, not the repo — and the entry is a weaker claim than a
+# rename rather than a wrong one. Pinned so the scope cannot widen or narrow silently:
+# both directions are defensible designs and only one of them is written down.
+d="$(newrepo rc_filelocal)"; cd "$d" || exit 1
+printf 'shared_helper(){ :; }\nshared_helper\n' > c.sh
+printf '# shared_helper does the thing\nshared_helper\n' > a.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '# shared_helper does the thing\necho replaced\n' > a.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND=/nonexistent-xyz bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/file-local: reports the touched file" "$(jrc "$out" count)" "1"
+expect "rc/file-local: untouched file not scanned" "$(jrc "$out" files_scanned)" "1"
+
+# --- case: the layer never changes the analyzer's own verdict (RC7) -----------
+# The layer is additive. A repo where the analyzer works must report exactly what it
+# reported before this layer existed, whatever the rename check found.
+d="$(newrepo rc_additive)"; mk_stub_gcc "$d/stub"; cd "$d" || exit 1
+printf '# resolve_target picks it\nresolve_target(){ :; }\necho TRIP one\n' > a.sh
+commit_all base
+BASE="$(git rev-parse HEAD)"
+printf '# resolve_target picks it\npick_destination(){ :; }\necho TRIP one\n' > a.sh
+out="$(CRUSHER_HOME="$TMPROOT/home" CRUSHER_ANALYZER_COMMAND="$d/stub" bash "$AD" --base "$BASE" --cache "$d/.c" 2>/dev/null)"
+expect "rc/additive: analyzer still ok"     "$(jstr "$out" status)"     "ok"
+expect "rc/additive: introduced unchanged"  "$(jget "$out" introduced)" "0"
+expect "rc/additive: layer found the stale comment" "$(jrc "$out" count)" "1"
 
 echo
 echo "analyzer-delta.sh: $PASS passed, $FAIL failed"
