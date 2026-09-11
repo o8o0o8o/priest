@@ -24,7 +24,7 @@ flowchart LR
 
 Each layer overrides the one before it — `defaults ⊔ global ⊔ project`, **project wins**. Both files are optional.
 
-That ordering is what lets you set a policy globally and override it *in either direction* per clone. For example, opt into telemetry globally and exclude one sensitive project with `{ "telemetry_enabled": false }` in that project's file.
+That ordering is what lets you set a policy globally and override it *in either direction* per clone. For example, leave the outcome ledger on globally and exclude one sensitive project with `{ "outcome_ledger": false }` in that project's file.
 
 ### Kept OUTSIDE your repo
 
@@ -188,10 +188,8 @@ Full behavior: [Telemetry & metrics](telemetry.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `telemetry_enabled` | `false` | Opt-in for **remote** anonymous telemetry. |
-| `telemetry_endpoint` | *(bundled)* | HTTPS ingest URL the anonymized row is POSTed to. Must be `https://…` — a non-https or empty value sends nothing. |
-| `telemetry_ingest_token` | *(bundled)* | Bearer token sent as `Authorization: Bearer …`. Clear it to send no auth header. |
-| `telemetry_satisfaction_prompt` | `true` | When telemetry is on, whether Phase 5 asks a satisfaction question at the push prompt. |
+| `outcome_ledger` | `true` | Whether the `record-outcome.sh` Stop hook appends one row per completed run to the clone-wide local ledger. Local only — this plugin opens no socket. |
+| `telemetry_satisfaction_prompt` | `true` | Whether Phase 5 asks a satisfaction question at the push prompt. The answers land on the local ledger row as `satisfaction` / `correctness`. |
 
 The endpoint defaults to the bundled central collector, shipped in `hooks/settings.sh`; override either key to self-host.
 

@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # consent-prompt.test.sh — a consent prompt is not a gate decision.
 #
-# WHAT WENT WRONG. Phase 1 asks two consent questions — telemetry, and whether
-# screenshots may be uploaded to a public image host. Both instructed the model to
-# set `expected_next_action: "user-approval"` before asking, under a heading that
-# began "Critical when invoked through `/priest`". That was wrong twice.
+# WHAT WENT WRONG. Phase 1 used to ask two consent questions — telemetry, and
+# whether screenshots may be uploaded to a public image host. Both instructed the
+# model to set `expected_next_action: "user-approval"` before asking, under a
+# heading that began "Critical when invoked through `/priest`". That was wrong twice.
+#
+# ONE OF THE TWO IS GONE, and the sweep is narrower for it rather than weaker: the
+# telemetry question consented to a `Stop` hook that POSTed, and that hook is retired
+# — egress is `bin/priest-send`, one command, run by a human. The visual-assets check
+# is the remaining consent surface and is the one that matters more anyway, because
+# its setting defaults to PERMISSIVE.
 #
 #   1. AP3. Nothing in the plugin may condition its behaviour on being dispatched.
 #      A human typing `/priest-crusher` with no dispatcher in the loop must get every
@@ -53,7 +59,7 @@ echo "== the instruction is gone from both consent checks =="
 # CORRECT further down, at the plan-approval gate and the clarify forward, and a
 # whole-file sweep would either fail on those or have to whitelist them by line
 # number, which rots on the next edit.
-consent_region() { sed -n '/^\*\*Telemetry consent check/,/^\*\*Component preflight/p' "$PREAMBLE"; }
+consent_region() { sed -n '/^\*\*A consent prompt does not gate the work/,/^\*\*Component preflight/p' "$PREAMBLE"; }
 
 if [ -z "$(consent_region)" ]; then
   bad "could not locate the consent region — the anchors moved, this test is blind"
@@ -85,9 +91,9 @@ else
 fi
 
 echo "== First-run setup asks the same question and is swept too =="
-# It sits ABOVE the region's start anchor and asks telemetry as "question 1 of 5",
+# It sits ABOVE the region's start anchor and asks the policy questions in one pass,
 # so a yield instruction reintroduced there would slip past the sweep above.
-firstrun() { sed -n '/^\*\*First-run setup/,/^\*\*Telemetry consent check/p' "$PREAMBLE"; }
+firstrun() { sed -n '/^\*\*First-run setup/,/^\*\*A consent prompt does not gate the work/p' "$PREAMBLE"; }
 if [ -z "$(firstrun)" ]; then
   bad "could not locate the First-run setup block"
 elif firstrun | grep -q 'set `expected_next_action: "user-approval"`'; then

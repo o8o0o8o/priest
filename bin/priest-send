@@ -626,7 +626,7 @@ archived_envelope() { # <repo> <ledger_row_json>
       est_duration_min: (.est_duration_min | numN),
       act_duration_min: (.act_duration_min | numN),
       diff_loc: (.diff_loc | numN),
-      files_changed: null,
+      files_changed: (.files_changed | numN),
 
       # ── loop effort ──────────────────────────────────────────────────────────
       fix_iterations: (.fix_iterations | numN),
@@ -660,7 +660,15 @@ archived_envelope() { # <repo> <ledger_row_json>
       findings_extracted: null,
       findings_sources: null,
 
-      # ── quality, joined from the durable stores ──────────────────────────────
+      # ── quality ──────────────────────────────────────────────────────────────
+      # The Phase-5 answers ride the ledger row itself — they are the only human
+      # quality signal either project collects, and they used to reach a dashboard
+      # only through the retired Stop-hook sender. Null when the prompt was off or
+      # unanswered, which is not the same as a dissatisfied run.
+      satisfaction: .satisfaction,
+      correctness: .correctness,
+
+      # ...and these two are joined from the durable stores.
       retro: $retro,
       final_review_verdict: blank($fr),
       final_review_summary: blank($frn),
@@ -893,6 +901,14 @@ run_envelope() { # <repo> <state_path>
         # it was recorded. A later re-read of state can move the first and must not
         # move the second, or the cause and its evidence drift apart.
         retro: $retro,
+
+        # The Phase-5 answers, read here from state so a LIVE row and an ARCHIVED
+        # one carry the same fields. They reached a dashboard only through the
+        # retired Stop-hook sender before this; they are the only human quality
+        # signal either project collects, and null means unasked or declined —
+        # never dissatisfied.
+        satisfaction: (.quality.satisfaction // null),
+        correctness: (.quality.correctness // null),
 
         final_review_verdict: blank($fr),
         final_review_summary: blank($frn),

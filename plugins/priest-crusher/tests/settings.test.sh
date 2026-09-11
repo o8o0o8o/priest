@@ -138,19 +138,30 @@ expect "init does not overwrite"  "$(jq -r .has_preview_deployment "$F")" "true"
 DIRTY="$( cd "$REPO" && git status --porcelain )"
 expect "repo tree untouched by settings" "$DIRTY" ""
 
-# --- telemetry keys: defaults ------------------------------------------------
-# telemetry_enabled stays OFF by default (opt-in is still explicit); only the
-# DESTINATION (endpoint + token) is pre-wired to the bundled central collector.
-expect "telemetry_enabled default false"        "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get telemetry_enabled)" "false"
+# --- telemetry keys: RETIRED, and the retirement is asserted -----------------
+# `telemetry_enabled`, `telemetry_endpoint` and `telemetry_ingest_token` went with
+# `hooks/send-telemetry.sh`. That hook POSTed from a `Stop` event, which is the one
+# thing priest's egress invariant forbids — egress is one command and a human runs
+# it — and the repo-wide socket sweep in tests/no-silent-invocation.test.sh is what
+# turned "exactly one" from a claim into a measurement that said two.
+#
+# ASSERTED AS ABSENCE, not merely deleted. `settings.sh` is fail-open by contract:
+# an unknown key resolves to the empty string rather than erroring, so a retired key
+# and a typo are indistinguishable from the reading side. Checking that these three
+# resolve empty is what stops one drifting back in as a default nothing reads.
+for k in telemetry_enabled telemetry_endpoint telemetry_ingest_token; do
+  expect "$k is retired (resolves empty)" "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get "$k")" ""
+  expect "$k is not a known key"          "$(bash "$SH" keys | tr " " "\n" | grep -cx "$k")" "0"
+done
+# The Phase-5 question SURVIVES the sender that used to carry its answers: they now
+# land on the local outcome row (`satisfaction` / `correctness`) instead.
 expect "telemetry_satisfaction_prompt default"   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get telemetry_satisfaction_prompt)" "true"
-# endpoint/token default to the BUNDLED central values (maintainer-overridable via
-# env for a hermetic assert here):
-expect "telemetry_endpoint bundled default"      "$(CRUSHER_TELEMETRY_DEFAULT_ENDPOINT='https://t.example/api/ingest' CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get telemetry_endpoint)" "https://t.example/api/ingest"
-expect "telemetry_ingest_token bundled default"  "$(CRUSHER_TELEMETRY_DEFAULT_TOKEN='tok-default' CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get telemetry_ingest_token)" "tok-default"
-# the SHIPPED endpoint default must be a non-empty https URL (never cleartext/empty)
-expect "shipped endpoint default is https"       "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get telemetry_endpoint | grep -c '^https://')" "1"
-printf '{"telemetry_ingest_token":"tok-xyz"}' > "$T/tok.json"
-expect "telemetry_ingest_token override"         "$(CRUSHER_SETTINGS_FILE="$T/tok.json" bash "$SH" get telemetry_ingest_token)" "tok-xyz"
+# A file value overriding a STRING default. Repointed off `telemetry_ingest_token`
+# when that key was retired: settings.sh returns a file-set value for any key at all,
+# including one it no longer knows, so a retired key as the vehicle would have kept
+# passing while testing nothing about a setting that exists.
+printf '{"analyzer_command":"cmd-xyz"}' > "$T/tok.json"
+expect "string key file override"                "$(CRUSHER_SETTINGS_FILE="$T/tok.json" bash "$SH" get analyzer_command)" "cmd-xyz"
 
 # --- global layer + precedence (defaults ⊔ global ⊔ project; project wins) ---
 G="$T/global.json"; P="$T/project.json"; NG="$T/no-global.json"; NP="$T/no-project.json"
@@ -238,7 +249,8 @@ HG="$T/home-global"
 GFILE="$(CRUSHER_HOME="$HG" bash "$SH" init --global)"
 expect "init --global created a file" "$( [ -f "$GFILE" ] && echo yes || echo no )" "yes"
 expect "init --global path is the global file" "$(basename "$(dirname "$GFILE")")/$(basename "$GFILE")" "priest-crusher/settings.json"
-expect "init --global seeded telemetry_enabled" "$(jq -r .telemetry_enabled "$GFILE")" "false"
+expect "init --global seeds no retired telemetry key" "$(jq -r 'has("telemetry_enabled")' "$GFILE")" "false"
+expect "init --global seeded outcome_ledger"   "$(jq -r .outcome_ledger "$GFILE")" "true"
 
 # --- worktree-retention keys (space control) --------------------------------
 expect "default worktree_cleanup_nudge"        "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_cleanup_nudge)" "true"

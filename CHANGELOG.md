@@ -6,6 +6,95 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Telemetry: measure it, keep it, show it — and send it from one place
+
+An audit of every telemetry store found the same defect four times: a reading was
+*specified*, its writer existed, and nothing had ever exercised it. The counts are
+from this machine and each names the command that reproduces it.
+
+**The local outcome ledger had recorded 0 rows over 25 completed runs.**
+`hooks/record-outcome.sh` no-opped unless `outcomes.jsonl` already existed — an
+opt-in by `touch` that reads as consent and behaved as an off switch nobody knew
+they were holding down. Every reader fell back to deriving from live worktree
+`STATE.json`, which a landed run no longer has. It is now on by default behind a new
+`outcome_ledger` setting, and a ledger path that cannot be created is treated as a
+WRITE FAILURE — sentinel unstamped, retried next turn-end — rather than as an
+opt-out, which is what the old branch silently did.
+
+**Half of all finished runs recorded no cost at all.** Output tokens were present on
+10 of 20 terminal runs, and the `handover-metrics` entry that `phase-5-handover.md`
+calls "an OBLIGATION, not best-effort" on 8 of 20. Restricted to the current state
+layout it was 6 of 12 — a live failure, not a migration artifact. The writer was a
+prose step a model may simply not run, and a run's cost is unrecoverable once the
+transcript window moves on. `record-outcome.sh` now measures tokens itself via
+`token-usage.sh`, exactly as it already derives duration from the hook-stamped run
+clock, and records the model alongside them because a token count is not comparable
+across models. State stays the fallback per field; a null measurement never erases a
+figure the orchestrator did write.
+
+**Quality never joined to cost, and the join rate was exactly zero.** Run envelopes
+were built by walking LIVE worktrees while `retro.jsonl` and `final-review.jsonl` are
+durable, so the two described disjoint runs: 3 envelopes against 56 retro runs and 56
+final-review runs, 0 in common. Every `runs[]` row shipped `retro: null` and
+`final_review_verdict: null` — not because the reading was missing but because the run
+row it belonged to had been deleted with its worktree. `bin/priest-send` gains an
+ARCHIVED envelope built from the durable ledger, and rows carry `source: "live" |
+"archived"` so a reader can tell "the detectors found nothing" from "the detectors
+could not be consulted".
+
+**`priest-analyze` printed 149 lines for three runs and said nothing about quality.**
+29 of them were NOT-CHECKED bullets, near-identical between runs. It gains a `QUALITY`
+section (G7 verdict, 2i loop cause, defects, checks) and a `SPEED & COST` section
+(duration, output tokens, model, diff) — neither derivable from run state, which is
+why both rendered nowhere. The caveat list collapses to a count plus `--caveats`;
+**R3 is still satisfied**, because the rule is "state what was not checked", not
+"print eleven bullets per run". The shape note stays inline unconditionally, since it
+conditions every line under it.
+
+**`hooks/send-telemetry.sh` is retired, and the guard that should have caught it is
+widened.** priest states that exactly one command reaches the network and a human
+runs it. Two did. The guard asserting that invariant swept `bin/` and `lib/` only, so
+it declared "exactly one" over a set the plugin's Stop-hook sender could not appear
+in; widening it repo-wide turned the claim into a measurement, and the measurement
+said two. Widening also needed one real fix — the pattern matched awk's `nc = 0` and
+Python's `nc = collections.Counter(...)` as network calls, so a command name must now
+be followed by a non-`=` token.
+
+Retiring it took its three settings (`telemetry_enabled`, `telemetry_endpoint`,
+`telemetry_ingest_token`), the bundled collector endpoint and write-only ingest token,
+the `server/` reference ingest, and the Phase-1 telemetry consent question — which had
+nothing left to consent to. **Two things were nearly lost silently and are not:** the
+Phase-5 satisfaction question was gated on `telemetry_enabled`, and `settings.sh`
+resolves an unknown key to the empty string, so leaving that gate in place would have
+stopped the question being asked without erroring — ending the only human quality
+signal either project collects. It is gated on `telemetry_satisfaction_prompt` alone
+now and its answers land on the local row as `satisfaction` / `correctness`. And a
+negative control asserting the retired sender never read `via` would have kept passing
+by grepping a deleted file; it is inverted to assert the sender stays retired.
+
+**Stores were reset to zero** — decisions (93 rows, 9 of them human-labelled), retro
+(58), final-review (59), errors (1,000 in three days, 788 of them usage errors), the
+findings ledger (388/187/1) and the snapshots. Settings and credentials were kept.
+Agreement rate restarts at `n=0` and is reported as `n=0`.
+
+**One audit finding was wrong and is withdrawn.** `judge_model` and `route` read 0/93
+and were called dead fields. They are not: both are written, both are documented, and
+`route` has a test sweeping for anyone branching on it. They read 0 because no `judge`
+row has recorded a model yet and no intake surface names a route yet. Fill rate is not
+the same as unread.
+
+**Spec accounting.** The always-loaded spine is a **123,633 B spine**, leaving **353 B
+of headroom** against the 123,986 B cap — 171 B reclaimed by the retired consent
+question and the four-question setup, none of it content a reader needed.
+
+**Guards.** `tests/no-silent-invocation.test.sh` sweeps the whole repo for egress.
+`tests/analyze.test.sh` reaches 164 (the two new sections, and the collapse checked in
+both directions). `plugins/priest-crusher/tests/record-outcome.test.sh` reaches 385,
+including a run whose `actuals` are null that records its tokens anyway, and a null
+measurement that leaves state's figure intact. Two suites were pinned hermetically —
+both read the developer's real `~/.claude` and one scanned real transcripts, billing a
+throwaway fixture 37,615,190 output tokens against an expected 2,000,000.
+
 ### priest is the main program
 
 Three changes that arrive together because each is unsafe without the others.

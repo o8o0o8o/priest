@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The carve cut the always-loaded spine from **397,676 B to 123,804 B (−68.9%)** — roughly 97k tokens down to ~30k on every turn.
+The carve cut the always-loaded spine from **397,676 B to 123,633 B (−68.9%)** — roughly 97k tokens down to ~30k on every turn.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 
@@ -93,7 +93,6 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-priest-crusher repos. |
 | `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
-| `send-telemetry.sh` | Stop | **Opt-in, off by default.** The remote counterpart — POSTs an anonymized row to your HTTPS endpoint. See [Remote telemetry](telemetry.md#remote-telemetry-opt-in-off-by-default). |
 | `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-priest-crusher-gc). |
 | `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/priest-crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
@@ -137,7 +136,7 @@ Findings reach Phase 4 as **advisory context**: severity comes from the tool, an
 
 - The clock **seals** at `phase: done`, so a later ad-hoc command in the worktree cannot inflate an already-recorded run.
 - A negative or over-12h span is **rejected to `null`** rather than reported as a number — a run paused overnight is not a meaningful "how long did this take" figure. That rejection is deliberately distinguishable from "no clock", which still falls back to the old history formula for runs that predate this.
-- Derivation and bounds live once in `hooks/lib/run-clock.sh`, read by all three duration consumers (`record-outcome.sh`, `send-telemetry.sh`, `priest-crusher-stats.sh`).
+- Derivation and bounds live once in `hooks/lib/run-clock.sh`, read by both duration consumers (`record-outcome.sh`, `priest-crusher-stats.sh`).
 - The two row writers stamp the clock themselves immediately before reading it, so the recorded row includes the final turn regardless of hook execution order. An event's hooks run in parallel, so registration order is not a contract.
 
 It never writes `STATE.json`, and fails open and silent (`tests/run-clock.test.sh`).
@@ -196,4 +195,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 35 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 33 other suites. Every measurement helper has a focused test under `tests/`.

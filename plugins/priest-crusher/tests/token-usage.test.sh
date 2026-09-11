@@ -229,7 +229,7 @@ expect "bare --until = not set"  "$(field "$(bash "$TU" --transcript "$TR" --unt
 
 # BYTE-IDENTICAL to the pre-change script when --until is absent. The baseline is
 # pinned from the pre-change binary at Phase-1 pre-flight; this is the guard on
-# the one existing caller (send-telemetry.sh, --since only).
+# the one existing hook caller (record-outcome.sh, --since only).
 # The expected bytes are arithmetic over $TR's two in-window lines (input 100+200,
 # output 10+20, cache_read 1000+2000, cache_creation 50+80), which the individual
 # assertions at the top of this file already establish independently. What this
@@ -238,7 +238,7 @@ expect "bare --until = not set"  "$(field "$(bash "$TU" --transcript "$TR" --unt
 # RE-PINNED, deliberately. This assertion originally pinned the pre-`--until`
 # emission byte-for-byte, to guarantee the one existing caller saw no change. The
 # subagents change then ADDED a `counting_rule` key, which alters those bytes on
-# purpose. The guarantee it was protecting still holds — send-telemetry.sh parses
+# purpose. The guarantee it was protecting still holds — record-outcome.sh parses
 # with `jq empty` and reads named fields, so an added key cannot break it — so the
 # assertion is re-pinned to the new exact shape rather than deleted. Deleting it
 # would remove the only check that catches an UNINTENDED shape change.

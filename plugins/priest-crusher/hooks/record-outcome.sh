@@ -8,9 +8,10 @@
 # .priest/priest-crusher/<branch>/ folder is pruned.
 #
 # ON BY DEFAULT, opt out with `outcome_ledger: false` (hooks/settings.sh). No
-# network, no data leaves the machine — recording a row on your own disk and
-# posting it to a dashboard are different consents, so this is deliberately NOT
-# gated on `telemetry_enabled`.
+# network: this hook writes a local file and nothing else. Egress is `bin/priest-send`,
+# one command, run by a human — which is the whole of the telemetry consent story and
+# why `hooks/send-telemetry.sh`, a Stop hook that POSTed, was retired rather than kept
+# beside this one.
 #
 # IT USED TO BE OPT-IN, gated on the ledger FILE already existing (`touch
 # .priest/priest-crusher/outcomes.jsonl`). That reads as a consent switch and
@@ -601,7 +602,16 @@ row="$(jq -c \
       landing_model: (.settings.resolved.landing_model // null),
       merge_gate_required: (.gates.merge.required // false),
       merge_gate_acked: (.gates.merge.acked // false),
-      test_integrity_fail: ((.checks // []) | map(select((.name // "")=="test-integrity" and (.result // "")=="fail")) | length)
+      test_integrity_fail: ((.checks // []) | map(select((.name // "")=="test-integrity" and (.result // "")=="fail")) | length),
+
+      # ── the Phase-5 answers, which used to exist only in the retired payload ──
+      # `telemetry_satisfaction_prompt` still asks them and `state.quality` still
+      # holds them; until now nothing durable read them back, so retiring the
+      # sender would have silently ended the only human quality signal either
+      # project collects. They are nullable and stay null when the prompt was off
+      # or unanswered — an unanswered run is not a dissatisfied one.
+      satisfaction: (.quality.satisfaction // null),
+      correctness: (.quality.correctness // null)
     }
 ' "$state" 2>/dev/null || true)"
 

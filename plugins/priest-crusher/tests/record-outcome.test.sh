@@ -103,7 +103,7 @@ ledger_off
 expect "opt-out: hook exits 0"                       "$(rec "$T")"                  "0"
 expect "opt-out: no row written"                     "$(rows "$T")"                 "0"
 expect "opt-out: no sentinel"                        "$([ -f "$SD/.outcome-recorded" ] && echo yes || echo no)" "no"
-expect "opt-out: no ledger conjured"                 "$([ -f "$T/.priest/crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
+expect "opt-out: no ledger conjured"                 "$([ -f "$T/.priest/priest-crusher/outcomes.jsonl" ] && echo yes || echo no)" "no"
 ledger_on
 
 # (a)(e) ON BY DEFAULT: no ledger file, no setting → the hook creates the ledger,
@@ -163,7 +163,7 @@ expect "row.est_duration_min null"     "$(printf '%s' "$ROW" | jq -r '.est_durat
 # for duration; this is the same call for tokens.
 TOKT="$(mktemp -d)"
 ( cd "$TOKT" && git init -q && git checkout -q -b feat/tok )
-TSD="$TOKT/.priest/crusher/feat/tok"; mkdir -p "$TSD"
+TSD="$TOKT/.priest/priest-crusher/feat/tok"; mkdir -p "$TSD"
 cat > "$TSD/STATE.json" <<'TOKEOF'
 {"phase":"done","branch":"feat/tok","base":"TOKBASE","description":"a run whose Phase 5 metrics step never ran",
  "effort":{"tier":"light"},"iteration":{"fix":1,"review":1},
@@ -173,19 +173,19 @@ cat > "$TSD/STATE.json" <<'TOKEOF'
  "gates":{"gate_b":{"passed":true}},"followups":[]}
 TOKEOF
 TU_OVERRIDE='{"tokens_total":9000000,"tokens_breakdown":{"input":1200,"output":45678},"model":"claude-opus-5"}'   rec "$TOKT" >/dev/null
-TROW="$(head -1 "$TOKT/.priest/crusher/outcomes.jsonl" 2>/dev/null)"
+TROW="$(head -1 "$TOKT/.priest/priest-crusher/outcomes.jsonl" 2>/dev/null)"
 expect "null actuals: output tokens measured anyway" "$(printf '%s' "$TROW" | jq -r '.act_tokens_output')" "45678"
 expect "null actuals: input tokens measured anyway"  "$(printf '%s' "$TROW" | jq -r '.act_tokens_input')"  "1200"
 expect "null actuals: grand total measured anyway"   "$(printf '%s' "$TROW" | jq -r '.act_tokens')"        "9000000"
 expect "null actuals: the model is recorded"         "$(printf '%s' "$TROW" | jq -r '.model')"             "claude-opus-5"
 # ...and a measurement that comes back null must NOT erase a figure the
 # orchestrator DID record. Null is "not measured", never 0.
-rm -f "$TOKT/.priest/crusher/outcomes.jsonl" "$TSD/.outcome-recorded"
-: > "$TOKT/.priest/crusher/outcomes.jsonl"
+rm -f "$TOKT/.priest/priest-crusher/outcomes.jsonl" "$TSD/.outcome-recorded"
+: > "$TOKT/.priest/priest-crusher/outcomes.jsonl"
 jq '.actuals.tokens_breakdown.output = 777 | .base = "TOKBASE2"' "$TSD/STATE.json" > "$TSD/s.tmp" && mv "$TSD/s.tmp" "$TSD/STATE.json"
 TU_OVERRIDE='{"tokens_total":null,"tokens_breakdown":{"input":null,"output":null},"model":null}'   rec "$TOKT" >/dev/null
 expect "null measurement: state.actuals survives as the fallback" \
-  "$(jq -r '.act_tokens_output' "$TOKT/.priest/crusher/outcomes.jsonl" 2>/dev/null)" "777"
+  "$(jq -r '.act_tokens_output' "$TOKT/.priest/priest-crusher/outcomes.jsonl" 2>/dev/null)" "777"
 rm -rf "$TOKT"
 expect "row.act_duration_min = dur"    "$(printf '%s' "$ROW" | jq -r '.act_duration_min')" "27"
 expect "row.checks_run default 0"      "$(printf '%s' "$ROW" | jq -r '.checks_run')"    "0"
