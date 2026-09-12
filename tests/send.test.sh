@@ -561,12 +561,24 @@ PRIEST_ERROR_LOG="$errdir/errors.jsonl" bash "$REPO/bin/priest-decide" \
   --state /dev/null --route="ACME multi word" --bogus >/dev/null 2>&1
 PRIEST_ERROR_LOG="$errdir/errors.jsonl" bash "$REPO/bin/priest-decide" \
   --state /dev/null --route "ACME separated words" --bogus >/dev/null 2>&1
+# `cwd` is excluded for the reason the short-route probe below spells out: it
+# records WHERE the command ran, not what it was invoked with, so a checkout under
+# a path containing the token fails this with the scrub working. `ACME` is far less
+# likely to collide than `docs` was — but "unlikely to collide" is what the other
+# probe was too, until a branch name proved otherwise. The sibling payload check
+# needs no such exclusion: the send boundary redacts cwd to `<abs-path>` already.
 check "a rejected --route never reaches the error log on disk" \
-  "$(grep -c 'ACME' "$errdir/errors.jsonl" || true)" '0'
+  "$(jq -r 'del(.cwd) | tostring' "$errdir/errors.jsonl" | grep -c 'ACME' || true)" '0'
 errpay="$(PRIEST_ERROR_LOG="$errdir/errors.jsonl" bash "$REPO/bin/priest-send" \
   --log "$LOG" --retro-log "$RETRO" --repo "$CLONE" --errors --dry-run 2>/dev/null)"
+# Same exclusion, and it is needed here too: the send boundary only rewrites cwd
+# to `<abs-path>` when cwd sits UNDER the repo being sent, so a run from elsewhere
+# carries the raw path into the payload. Dropping cwd keeps this assertion about
+# the ROUTE value, which is what it is for. (That cwd reaches the payload unredacted
+# at all is a separate defect, and not this probe's to assert.)
 check "  and nothing of it survives into the sent payload" \
-  "$(printf '%s' "$errpay" | grep -c 'ACME' || true)" '0'
+  "$(printf '%s' "$errpay" | jq -r 'walk(if type == "object" then del(.cwd) else . end) | tostring' \
+     | grep -c 'ACME' || true)" '0'
 # Presence, not a count: the flag appears in argv, message and cmd, and pinning
 # the number would break on any of those changing for an unrelated reason.
 if printf '%s' "$errpay" | grep -q -- '--route'; then
