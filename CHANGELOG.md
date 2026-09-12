@@ -6,6 +6,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The main thread had two authors and only one of them had a contract
+
+The ask was *"main thread is still too noisy — is this an exception or a rule?"*
+The honest answer turned out to be neither of the two available guesses. priest's
+own half was **clean**: measured over the three most recent dispatches it wrote
+1–6 blocks and **zero** off-vocabulary prose lines, which is the Phase-0 collapse
+(`f621106`) holding. Every line the ask was about came from the *workflow's* half,
+which `skills/priest/SKILL.md` explicitly does not govern (*"this section governs
+only your half"*) and which **carried** no transcript rule of its own and still
+has no closed vocabulary — `verbosity` reaches nothing under
+`plugins/priest-crusher/`, so `priest-config set verbosity quiet` could not quiet
+it at any level, and still cannot. What it has now is one turn-boundary rule,
+below.
+
+**What the flood actually is.** Not chattiness, and not the async-spawn narration
+it looks like: of 20 Agent spawns in the corpus, **20 were already synchronous**,
+exactly as the "Agent spawns" rule requires. The defect is a turn whose *entire
+content* is an announcement that work is about to happen — *"Waiting on the Phase
+1 plan critique."*, *"Gate A is in flight."* — with **no tool call in it at all**.
+The Stop hook blocks the yield, re-prompts, the run continues, and the only thing
+that survives is a line in the human's transcript. The existing NON-YIELDING
+CONTRACT forbids *stopping*, and the runs obey it; it never said what you may
+**write** while continuing, so an announcement satisfied it. That corollary is now
+stated, and the anti-stall hook's `reason` names the form when it fires.
+
+**And the part that makes this different from the six previous attempts.** The
+same fix has been written as prose six times (`59d93e4`, `b7a045e`, `2355522`,
+`94fa74c`, `7f0a16b`, `fa6bb25`) at a base rate of 0 for 5, always for one
+mechanical reason: **no test in this repo read a transcript**, so a flooded run
+could not turn the suite red — `tests/transcript.test.sh` was green *during* the
+flood it exists to prevent. `bin/priest-transcript` is the missing reader. It
+reports, per dispatch and split by author, blocks · prose lines · wait lines ·
+**stall turns** (a prose-only turn carrying a wait line — the exact form now
+forbidden), and counts a gate question as prose-only but *not* as a stall, since
+a required question is not a defect.
+
+It grades only priest's half, where the vocabulary is closed and a prose line
+therefore *is* a violation. The workflow's volume is reported and not graded:
+inventing a verdict against a contract that does not exist is how a measurement
+becomes an opinion. It emits **counts only** — never a line of transcript content
+— because the corpus it reads is the most identified thing on the machine, and it
+writes nothing, including no decision row, for the reason `priest-pending` does
+not: the corpus would count how often you looked.
+
+Rates are computed over sessions whose **every** dispatch closed. A dispatch that
+never reached a handover has no closing boundary, so the session's later work is
+still attributed to priest — the confound that made one abandoned dispatch read as
+a 100-block flood in the hand count that started this. Such rows are printed and
+marked, never silently dropped and never silently counted.
+
+- **Added** `bin/priest-transcript`, and `tests/transcript-audit.test.sh` (36
+  assertions over built fixtures, mutation-tested; every fixture is assembled in
+  the test, since a checked-in real transcript would commit identity).
+- **Added** the turn-boundary corollary to the priest-crusher NON-YIELDING
+  CONTRACT, and the matching sentence to `prevent-mid-protocol-stall.sh`'s reason.
+- **Unchanged, and stated because it is the interesting half:** priest's own
+  transcript contract, which the measurement says is already being met.
+
+**Spec accounting.** The always-loaded spine is a **123,966 B spine**, leaving **20 B**
+under the 123,986 B cap. **The cap was not raised.** `enforcement-spine.test.sh`
+caught a first draft that overran it by 2,134 B — five paragraphs of argument in the
+one document every turn loads — and the argument came out rather than the budget
+going up. It was not moved to a new reference either: `bin/priest-transcript`'s own
+header already carries the measurement rationale and this entry carries the
+narrative, so a third copy would have been the thing that drifts. What is left in the
+spine is the rule and the name of the command that checks it.
+
 ## [0.66.0] — 2026-09-11
 
 ### A trigger that names the skill that is starting, and what it cost to get one

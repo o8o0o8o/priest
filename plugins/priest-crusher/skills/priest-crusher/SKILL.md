@@ -31,6 +31,8 @@ There are NO other legitimate stopping points between plan approval and Phase 5 
 - A successful commit advances to push. Continue.
 - Output-formatting cues that LOOK like end-of-turn — "Verdict:", "Summary:", a Markdown horizontal rule, a heading-shaped final line, a turn-final blank line, a checklist that has all items ticked — are **paragraph formatting**. They are not interaction points. Do not stop.
 
+- **A turn you are not allowed to end is also a turn with nothing to announce.** No waiting line, no "in flight", no sentence before a spawn: the turn ends with the tool call. Every Agent spawn here is synchronous (20 of 20), so no wait is real. Held by `priest-transcript`, not by this paragraph: six prose-only attempts scored 0.
+
 **The only sub-skill/sub-agent return that's allowed to end your turn is `priest-crusher-commit` after a successful push and `gh pr create` (Phase 5 final).** There are two further exceptions, and only these two, each a `report-only` return that IS the content of a conditional ask: the `priest-crusher-docs` staleness report in `ask` mode, when non-empty, which the Phase-5 docs prompt shows the user (Phase 5 step 1b); and the `priest-crusher-release` release plan in `ask` mode, when there is something to release, which the Phase-9 release prompt shows the user (Phase 9 step 4). Everything else feeds the next step.
 
 If you find yourself about to write a recap, a "next steps" summary, a "ready for your review" line, or any sentence that addresses the user in the second person mid-pipeline — STOP TYPING and instead make the next tool call. Recaps are for the post-Phase-5 message, not for mid-pipeline.
