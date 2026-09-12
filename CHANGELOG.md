@@ -6,6 +6,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.69.0] — 2026-09-12
+
+### An allowlist of path roots was the anonymizer, and it leaked everything not on it
+
+`priest-send`'s `deabs` redacted absolute paths by listing the roots one lives
+under — `/Users`, `/home`, `/Volumes`, `/srv`, `/opt`, `/root` — and shipped
+everything else verbatim. A payload sent from `/tmp/ACME-probe/wt` carried that
+path into a boundary this project documents as **anonymous by default**.
+
+**The list was not short through neglect.** It grew one leak at a time, and every
+entry was correct when added. That is the tell: an allowlist of roots has no last
+entry. The ones it had not reached yet were `/tmp` and `/var/folders` — where every
+`mktemp -d` on macOS lands, carrying a per-user hash — `/private`, and the CI roots
+`/github/workspace`, `/builds` and `/workspace`, where a clone is named after the
+account that owns it.
+
+So the direction is inverted. **Every absolute path is redacted**, and the exemption
+is a short list of system roots that cannot name a person: `/usr`, `/bin`, `/sbin`,
+`/lib`, `/lib64`, `/etc`, `/dev`, `/proc`, `/sys`. Those are kept deliberately —
+`argv` and `cmd` are diagnostics, and a row that cannot say it ran `/usr/bin/git`
+against `/dev/null` has been protected into uselessness.
+
+Two things did **not** change, both deliberately: a repo-relative path still ships,
+which is the limit `deabs`'s own preamble argues for rather than an oversight; and a
+URL's path is still untouched, because the old pattern could not match one either.
+Whether a GitHub URL should survive the repo pseudonym is a real question and a
+separate one from this leak.
+
+**Nothing re-sends or retracts a payload already delivered with a path in it.**
+
+### The test's control asserted the false premise that caused the leak
+
+`tests/error-capture.test.sh` required `/tmp/x` to **survive** `deabs`, on the stated
+grounds that `/tmp` names nobody. That premise is precisely what the leak cost:
+`/tmp/ACME-probe/wt` names something, and it shipped. The control still asks its
+original question — does anything survive, or is this a blanket delete that leaves
+published rows saying nothing — but now asks it of `/usr/bin/git`, `/dev/null`,
+`/etc/hosts`, `/bin/sh` and a repo-relative path. Eleven new prefix assertions cover
+the roots that were leaking; the suite goes 87 to 98.
+
+Mutation-tested: with `deabs` reverted to the allowlist, the suite fails on all seven
+roots it used to leak.
+
+### Two route probes asserted on where they ran, not on what ran
+
+`tests/send.test.sh` proves a `--route` value never reaches the error log by grepping
+the row for the value. The row carries `cwd`, so the assertions also matched the
+checkout's own path — and failed on any clone under a directory containing the token,
+**with the scrub working perfectly**. A run on a branch named `docs/drop-findings-ledger`
+hit exactly that.
+
+That is the opposite of a false green and just as damaging: a probe nobody can run
+everywhere is one somebody eventually deletes, taking a real guard with it.
+
+Both the short-route probe and its `ACME` sibling now exclude `cwd` alone, so the
+search stays broad over everything the row *reports* and a field added later is
+searched by default. Narrowing to `grep route=docs` was the obvious fix and was
+rejected: it would stop catching a leak that arrives as a bare value rather than an
+`=`-joined one, which is the shape the original sixth leak took.
+
+The `ACME` payload half needed the exclusion too — which was not expected, and is how
+the `deabs` leak above was found.
+
 ## [0.68.0] — 2026-09-12
 
 ### The findings-ledger page is gone, and the docs that cited it now say what is missing
