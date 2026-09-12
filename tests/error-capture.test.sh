@@ -442,7 +442,13 @@ if [ -z "$DEABS" ]; then
   bad "could not extract deabs from bin/priest-send — this section is blind"
 else
   ok "deabs extracted from bin/priest-send ($(printf '%s' "$DEABS" | wc -l | tr -d ' ') lines)"
-  for prefix in /Users/alice/x /home/bob/x /Volumes/Backup/x /root/x /srv/data/x /opt/thing/x; do
+  # /tmp, /var/folders and /private are the roots the old ALLOWLIST missed, and
+  # they are why it is an allowlist no longer: a payload shipped /tmp/ACME-probe/wt
+  # from a real run. The CI roots are here for the same reason — a clone under
+  # /github/workspace or /builds is named after the account that owns it.
+  for prefix in /Users/alice/x /home/bob/x /Volumes/Backup/x /root/x /srv/data/x /opt/thing/x \
+                /tmp/ACME-probe/wt /var/folders/tw/q7l/T/x /private/tmp/claude-501/x \
+                /github/workspace/x /builds/acme/x /workspace/x /mnt/data/x; do
     got="$(jq -rn --arg v "$prefix" "$DEABS"'$v | deabs' 2>/dev/null)"
     if [ "$got" = "<abs-path>" ]; then
       ok "  deabs scrubs $prefix"
@@ -456,11 +462,25 @@ else
   got="$(jq -rn --arg v "/root" "$DEABS"'$v | deabs' 2>/dev/null)"
   [ "$got" = "<abs-path>" ] && ok "  deabs scrubs a bare /root" \
                             || bad "  deabs left a bare /root as [$got]"
-  # The control: a path that names nobody survives, or the filter is just a
-  # delete and the published rows say nothing.
-  got="$(jq -rn --arg v "/tmp/x" "$DEABS"'$v | deabs' 2>/dev/null)"
-  [ "$got" = "/tmp/x" ] && ok "  and leaves /tmp/x alone" \
-                        || bad "  /tmp/x was scrubbed too: [$got]"
+  # THE CONTROL, and its subject changed when the filter inverted. It still asks
+  # the same question — does anything survive, or is this just a delete that leaves
+  # the published rows saying nothing — but it used to ask it of /tmp/x, on the
+  # premise that /tmp names nobody. That premise was false and cost a real leak:
+  # /tmp/ACME-probe/wt is a path that names something, and it shipped. So the
+  # control moved to the roots that genuinely cannot name a person, which are
+  # exactly the ones deabs now exempts, and they are worth keeping for a second
+  # reason: `cmd` and `argv` are diagnostics, and a row that cannot say it ran
+  # /usr/bin/git against /dev/null has been protected into uselessness.
+  for keep in /usr/bin/git /dev/null /etc/hosts /bin/sh; do
+    got="$(jq -rn --arg v "$keep" "$DEABS"'$v | deabs' 2>/dev/null)"
+    [ "$got" = "$keep" ] && ok "  and leaves $keep alone" \
+                         || bad "  $keep was scrubbed too: [$got]"
+  done
+  # A repo-relative path still survives, which is the documented limit rather
+  # than an oversight — see the block above deabs in bin/priest-send.
+  got="$(jq -rn --arg v "docs/LEDGER-PLAN.md" "$DEABS"'$v | deabs' 2>/dev/null)"
+  [ "$got" = "docs/LEDGER-PLAN.md" ] && ok "  and a repo-relative path survives" \
+                                    || bad "  a repo-relative path was scrubbed: [$got]"
 fi
 
 

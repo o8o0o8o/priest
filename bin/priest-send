@@ -376,22 +376,35 @@ anonymize_payload() { # <payload-json> -> anonymized payload on stdout
       # hundred lines away. Cost: nine assertions in tests/error-capture.test.sh,
       # all of them about payload scrubbing, none of them about the typo.
       #
-      # /Users and /home are where a personal path lives on the two platforms
-      # anyone here develops on, and for a while they were the whole list. They
-      # are not the whole list of places an absolute path names a machine or an
-      # account. /Volumes/<name> is a mounted disk, and people name external
-      # drives after themselves or their employer; /srv/<name> and /opt/<name>
-      # are where a deployment puts an application belonging to a client; /root
-      # is the superuser home directory and takes no user segment at all, which
-      # is why it needs its own alternative rather than another word in the first
-      # list.
+      # THIS WAS AN ALLOWLIST OF ROOTS AND IT LEAKED, WHICH IS WHAT ANY ALLOWLIST
+      # OF ROOTS EVENTUALLY DOES. The list ran /Users, /home, /Volumes, /srv, /opt,
+      # /root, and it grew that long one leak at a time — each addition correct,
+      # none of them the last. What it missed was everything else a path lives
+      # under: /tmp and /var/folders (a macOS temp dir, where every mktemp -d run
+      # lands), /private (the same, resolved), and the CI roots -- /github/workspace,
+      # /builds, /workspace -- where a clone is named after the account that owns it.
+      # Found when a test run from /tmp/ACME-probe/wt shipped its own absolute path
+      # into a payload the send boundary calls anonymous.
       #
-      # Over-scrubbing is the safe direction and the pattern is deliberately
-      # unanchored, so /var/root/x scrubs too. A path that survives this is
+      # So the direction is inverted: EVERY absolute path goes, and the exemption
+      # is a short list of system roots that cannot name a person -- /usr, /bin,
+      # /sbin, /lib, /lib64, /etc, /dev, /proc, /sys. Those are worth keeping because
+      # `cmd` and `argv` are diagnostics: /dev/null and /usr/bin/git say what ran,
+      # and redacting them costs a reader the answer while protecting nobody. A root
+      # not on that list is assumed to name somebody, which is the failure direction
+      # this should have had from the start.
+      #
+      # The lookbehind keeps a URL intact -- a path preceded by `:` or `/` is part
+      # of `https://host/path`, not a filesystem path. That is a NO-CHANGE rather
+      # than a decision: the old pattern could not match a URL either, and whether
+      # a GitHub URL should survive the pseudonym is a separate question from this
+      # leak. Repo-relative paths still survive, deliberately, for the reasons the
+      # block above gives.
+      #
+      # Over-scrubbing remains the safe direction. A path that survives this is
       # published; a path scrubbed twice costs a reader one lookup.
       def deabs: if type == "string"
-                 then gsub("/(Users|home|Volumes|srv|opt)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*"; "<abs-path>")
-                    | gsub("/root(/[A-Za-z0-9._-]+)*"; "<abs-path>")
+                 then gsub("(?<![:/A-Za-z0-9._-])/(?!(usr|bin|sbin|lib|lib64|etc|dev|proc|sys)(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*"; "<abs-path>")
                  else . end;
       def scrub_issue:
         scrub
