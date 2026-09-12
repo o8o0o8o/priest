@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# priest-transcript — count what a dispatched run wrote into the main thread.
+#
+# THE GAP THIS CLOSES. skills/priest/SKILL.md carries a transcript contract with a
+# closed event vocabulary, and six attempts to hold it by prose alone failed: the
+# forbidden forms were re-added a day after being forbidden by name. The reason was
+# always the same and it was mechanical rather than a matter of care — NO TEST IN
+# THIS REPO READS A TRANSCRIPT. tests/transcript.test.sh was green (70 passed)
+# during the flood it exists to prevent, because it greps the SKILL for the
+# paragraph rather than reading what a run actually wrote. A green suite was
+# therefore not evidence about behaviour, and neither was anyone's reasoning about
+# it. This command is the missing reader.
+#
+# WHAT IT MEASURES, AND WHY THESE FOUR. Per dispatch, split by author:
+#
+#   blocks       tool calls that put a fenced block on the screen. The repo's own
+#                published idiom ("eight command blocks before the first stage").
+#   prose lines  non-empty lines that are NOT `priest ·` event lines. At quiet,
+#                priest's vocabulary is closed, so for priest's half this is a
+#                straight count of contract violations. The workflow has no
+#                vocabulary, so for its half it is a volume reading, not a verdict.
+#   wait lines   the forbidden form named at skills/priest/SKILL.md "No waiting
+#                line" — prose announcing that something is in flight.
+#   mute turns   assistant turns that made NO tool call and emitted only prose.
+#                This is the one that found the defect: a wait line does not
+#                accompany a spawn, it IS the whole turn. The model ends a turn to
+#                say it is about to do something, the Stop hook blocks the yield
+#                and re-invokes, and the only surviving artifact is the noise line.
+#
+# WHY AUTHOR-SPLIT IS NOT OPTIONAL. A dispatched transcript has two authors in it
+# (skills/priest/SKILL.md, "the main thread is for the human"), and priest's
+# contract governs only its own half. Reporting one total would attribute the
+# workflow's volume to priest and call a compliant dispatch a flood — which is the
+# reading that sent five previous fixes at the wrong file.
+#
+# WHAT IT IS NOT. It is not a quality signal and it is not a gate. A run that
+# needed thirty commands to do thirty things is not worse than one that needed
+# three; USE-CASES.md §2.1 disqualifies volume as a measure of whether work was
+# good, and this is volume. It answers "what reached the human", nothing else.
+#
+# THE CORPUS IS THE CLI'S OWN TRANSCRIPTS, and they are the most identified thing
+# this command can see: task text, repo paths, branch names, and whatever a run
+# pasted into them. So this command emits COUNTS ONLY. It never prints a line of
+# transcript content, never writes a file, and is not reachable from priest-send.
+# --sample is the one exception and it prints matched lines truncated, to the
+# terminal, for a human debugging their own run.
+#
+# Usage:
+#   priest-transcript                    this clone's dispatches, newest first
+#   priest-transcript --repo <clone>     which clone's transcripts to read
+#   priest-transcript --sessions N       cap sessions scanned (default 25)
+#   priest-transcript --json             machine-readable
+#   priest-transcript --sample           also print matched wait lines, truncated
+#   priest-transcript --totals           one aggregate row, no per-session table
+#
+# READ-ONLY. It does not write the decision log: measuring how noisy a run was must
+# not add rows to the calibration corpus, for the same reason priest-pending does
+# not — the corpus would count how often you looked.
+#
+# Exit: 0 whether or not the transcripts are noisy. This is a report, not a gate.
+#       Non-zero only when the report could not be produced: no transcript
+#       directory, or jq missing. An empty corpus is n=0 and says so; it is never
+#       rendered as a zero.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# Sourced UNGUARDED, matching every other command in bin/ that installs the trap:
+# the next line calls into this lib, so swallowing a failed source only converts a
+# clear error into `priest_trap_errors: command not found` followed by a run with
+# no error capture at all — the silent half of the failure being the worse half.
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+REPO="$PWD"; SESSIONS=25; JSON=0; SAMPLE=0; TOTALS=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo)     REPO="${2:-}"; shift 2 ;;
+    --sessions) SESSIONS="${2:-25}"; shift 2 ;;
+    --json)     JSON=1; shift ;;
+    --sample)   SAMPLE=1; shift ;;
+    --totals)   TOTALS=1; shift ;;
+    -h|--help)  sed -n '1,70p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "priest-transcript: unknown argument '$1'" >&2; exit 2 ;;
+  esac
+done
+
+command -v jq >/dev/null 2>&1 || { echo "priest-transcript: jq is required" >&2; exit 2; }
+
+case "$SESSIONS" in (*[!0-9]*|"") echo "priest-transcript: --sessions takes a number" >&2; exit 2 ;; esac
+
+REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" || { echo "priest-transcript: no such clone" >&2; exit 2; }
+
+# The CLI keys its transcript directory on the absolute project path with every
+# separator replaced by a dash. Derived here rather than configured: a setting
+# would be a second copy of a layout this command does not own.
+SLUG="$(printf '%s' "$REPO" | tr '/.' '--')"
+TDIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$SLUG"
+
+[ -d "$TDIR" ] || { echo "priest-transcript: no transcript directory for $REPO" >&2
+                    echo "  looked in: $TDIR" >&2; exit 2; }
+
+# `|| true` on both assignments below, and it is the same bash detail three times
+# over in this file, so it is named once here rather than three times: under
+# `pipefail`, a pipeline whose LAST stage exits early (`head -n1`, `head -n N`)
+# closes the pipe, the upstream stage dies of SIGPIPE, and the pipeline reports
+# that as a failure. Outside a conditional it then trips the ERR trap
+# priest_trap_errors installs and writes a false row into the error log. It is
+# NONDETERMINISTIC — it depends on whether the upstream finished before the pipe
+# closed — which is why a run against a large real corpus recorded nothing and a
+# small fixture recorded one per invocation. The status is genuinely uninteresting
+# here: both assignments are checked on the next line by their own emptiness.
+FILES="$(ls -t "$TDIR"/*.jsonl 2>/dev/null | head -n "$SESSIONS")" || true
+[ -n "$FILES" ] || { echo "priest-transcript: n=0 — no transcripts in $TDIR"; exit 0; }
+
+# The fold. One pass per session. -R reads raw lines and `fromjson? // empty` drops
+# a truncated or partial one rather than failing the whole read — which matters
+# because the CLI appends to these files live and the newest is usually mid-write.
+#
+# The author split is carried in `half`, and its two transitions are lines the
+# contract already defines: the `dispatch` event opens the window, and the
+# `handing over` rule line flips to the workflow's half. Opening on `dispatch`
+# rather than at the start of the file is not a detail — a session that dispatched
+# once and then did unrelated work for an hour otherwise reports that hour as
+# priest's, which is the confound that made an abandoned dispatch look like a
+# 100-block flood and would send a fix at the wrong file.
+# `|| true` is load-bearing, not defensive noise: `read -d ''` returns 1 when it
+# hits EOF without seeing the delimiter, which is EVERY time for a heredoc. Outside
+# a conditional that trips the ERR trap priest_trap_errors installs, and the
+# command recorded a false failure — carrying this entire jq program as the failing
+# `cmd` — into the error log on every single run. Measured before the fix: one row
+# per invocation on a command whose own contract is that it writes nothing.
+read -r -d '' FOLD <<'JQ' || true
+def PRIEST:   "priest[ \t]*·|dispatch[ \t]*·";
+def DISPATCH: "(priest|dispatch)[ \t]*·[ \t]*dispatch\\b";
+def HANDOVER: "handing over";
+def WAIT:     "\\b(waiting|i'?ll wait|holding (until|for)|while (that|the|this) (runs|finishes)|pick up (at|when)|in flight|is running)\\b";
+
+[ inputs
+  | fromjson? // empty
+  | select(((.isSidechain // false) | not) and (.message.role? == "assistant"))
+  | .message.content
+  | select(type == "array")
+  | { texts: [ .[] | select(.type? == "text")     | .text ],
+      tools: [ .[] | select(.type? == "tool_use") | .name ] }
+]
+| reduce .[] as $t (
+    { inwin:false, half:"priest", d:0, ho:false, closed:0, samples:[],
+      priest:   {blocks:0, prose:0, wait:0, mute:0, stall:0, events:0},
+      workflow: {blocks:0, prose:0, wait:0, mute:0, stall:0, events:0} };
+
+    ($t.texts | join("\n")) as $all
+    | (if ($all | test(DISPATCH))
+       then .inwin = true | .half = "priest" | .d += 1 | .ho = false
+       else . end)
+    | if (.inwin | not) then .
+      else
+        (if ($all | test(HANDOVER)) and ($all | test(PRIEST)) then .half = "workflow"
+              | (if .ho then . else .ho = true | .closed += 1 end)
+              else . end)
+        | .half as $h
+        | ([ $all | split("\n")[] | gsub("^[ \t]+|[ \t]+$";"") | select(length > 0) ]) as $lines
+        | ([ $lines[] | select(test(PRIEST)) ] | length)    as $ev
+        | ([ $lines[] | select(test(PRIEST) | not) ])       as $prose
+        | ([ $prose[] | select(test(WAIT;"i")) ])           as $waits
+        | .[$h].events += $ev
+        | .[$h].prose  += ($prose | length)
+        | .[$h].wait   += ($waits | length)
+        | .[$h].blocks += ($t.tools | length)
+        | (if ($t.tools | length) == 0 and ($prose | length) > 0
+           then .[$h].mute += 1 else . end)
+        | (if ($t.tools | length) == 0 and ($waits | length) > 0
+           then .[$h].stall += 1 else . end)
+        | .samples += [ $waits[] | { half: $h, line: .[0:88] } ]
+      end
+  )
+| { dispatches: .d, closed: .closed, handed_over: (.closed == .d), priest: .priest, workflow: .workflow, samples: .samples }
+JQ
+
+TMP="$(mktemp -t priest-transcript.XXXXXX)" || exit 2
+trap 'rm -f "$TMP"' EXIT
+
+# Per-session rows, newest first. A session with no `dispatch` event never opened a
+# window and is SKIPPED rather than reported as a clean zero — it was not a
+# dispatch, and a zero row would sit in the denominator of every per-dispatch rate
+# below and quietly halve them.
+: > "$TMP"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  row="$(jq -n -R "$FOLD" < "$f" 2>/dev/null)" || continue
+  [ -n "$row" ] || continue
+  [ "$(printf '%s' "$row" | jq -r '.dispatches // 0')" != "0" ] || continue
+  # -R AND fromjson?, both load-bearing and easy to half-apply: without -R, `inputs`
+  # yields values jq has ALREADY parsed, `fromjson?` then fails on every one of them,
+  # and the filter silently emits nothing — every date reads "unknown", which is
+  # exactly what a missing timestamp looks like. Shipped that way once. For the
+  # `|| true`, see the SIGPIPE note above.
+  when="$(head -n 60 "$f" | jq -rRn 'inputs | fromjson? // empty | .timestamp // empty' 2>/dev/null | head -n1 | cut -c1-10)" || true
+  sid="$(basename "$f" .jsonl)"
+  printf '%s\n' "$row" | jq -c --arg sid "${sid:0:8}" --arg when "${when:-unknown}" \
+    '. + {session:$sid, date:$when}' >> "$TMP"
+done <<< "$FILES"
+
+if [ ! -s "$TMP" ]; then
+  echo "priest-transcript: n=0 — no dispatched runs in the $(printf '%s' "$FILES" | grep -c .) most recent sessions"
+  exit 0
+fi
+
+if [ "$JSON" = "1" ]; then
+  jq -s '{ sessions: map(del(.samples)),
+           totals: ( map(select(.handed_over)) | reduce .[] as $r ({dispatches:0,
+                       priest:{blocks:0,prose:0,wait:0,mute:0,stall:0,events:0},
+                       workflow:{blocks:0,prose:0,wait:0,mute:0,stall:0,events:0}};
+                       .dispatches += $r.dispatches
+                       | .priest   |= with_entries(.value += $r.priest[.key])
+                       | .workflow |= with_entries(.value += $r.workflow[.key]) )) }' "$TMP"
+  exit 0
+fi
+
+# Rates are computed over sessions whose EVERY dispatch closed. A dispatch that
+# never reached a handover has no closing boundary, so everything the session did
+# afterwards — unrelated work, a second task, an hour of reading — is still
+# attributed to priest's half. Such a row is printed (marked `*`) because hiding it
+# would hide a real abandoned dispatch, but it is kept OUT of every per-dispatch
+# rate: a contaminated numerator is worse than a missing one, and this exact
+# confound made an abandoned dispatch read as a 100-block flood in a hand count.
+#
+# `closed == dispatches` rather than "a handover was seen somewhere". The counters
+# are per session, not per dispatch, so one contaminated window taints the whole
+# row however many of its siblings closed — a session with three dispatches and one
+# abandoned tail is as unusable as a session with one abandoned dispatch, and
+# `.ho` as a single session-wide flag reported it as clean. Measured: `3ae1088a`
+# carries three dispatches and was admitted to the rates on one handover.
+TOT="$(jq -s 'map(select(.handed_over)) | reduce .[] as $r ({d:0,
+        p:{blocks:0,prose:0,wait:0,mute:0,stall:0,events:0},
+        w:{blocks:0,prose:0,wait:0,mute:0,stall:0,events:0}};
+        .d += $r.dispatches
+        | .p |= with_entries(.value += $r.priest[.key])
+        | .w |= with_entries(.value += $r.workflow[.key]))' "$TMP")"
+D="$(printf '%s' "$TOT" | jq -r '.d')"
+
+if [ "$TOTALS" != "1" ]; then
+  printf '%-12s %-10s %4s  %s\n' "date" "session" "disp" "priest blk/prose/wait/mute   workflow blk/prose/wait/mute"
+  jq -r '[.date, .session, (if .handed_over then (.dispatches|tostring) else (.dispatches|tostring)+"*" end),
+          "\(.priest.blocks)/\(.priest.prose)/\(.priest.wait)/\(.priest.mute)",
+          "\(.workflow.blocks)/\(.workflow.prose)/\(.workflow.wait)/\(.workflow.mute)"] | @tsv' "$TMP" \
+  | while IFS=$'\t' read -r dt s n p w; do
+      printf '%-12s %-10s %4s  %-28s %s\n' "$dt" "$s" "$n" "$p" "$w"
+    done
+  open=$(jq -s 'map(select(.handed_over|not)) | length' "$TMP")
+  [ "$open" = "0" ] || echo "  * dispatch never reached a handover — window still open, so its priest counts include" \
+                            $'\n    whatever the session did next. Printed, but excluded from the rates below.'
+  echo
+fi
+
+# Per-dispatch rates, printed by the command rather than narrated by a caller —
+# skills/priest/SKILL.md, "A line that carries a count is printed by a command,
+# never typed by you." Rendered with the interval attached, per this repo's rule
+# that a rate without its denominator is not a reading.
+printf '%s\n' "$TOT" | jq -r --arg d "$D" '
+  def r($n): if ($d|tonumber) == 0 then "n=0" else (($n / ($d|tonumber)) * 10 | round / 10 | tostring) end;
+  "over \($d) dispatch\(if ($d|tonumber) == 1 then "" else "es" end):",
+  "",
+  "                  blocks   prose   wait   mute  stall      per dispatch",
+  "  priest    \(.p.blocks|tostring|(" "*(7-length))+.)\(.p.prose|tostring|(" "*(8-length))+.)\(.p.wait|tostring|(" "*(7-length))+.)\(.p.mute|tostring|(" "*(7-length))+.)\(.p.stall|tostring|(" "*(7-length))+.)      \(r(.p.blocks)) blk · \(r(.p.prose)) prose",
+  "  workflow  \(.w.blocks|tostring|(" "*(7-length))+.)\(.w.prose|tostring|(" "*(8-length))+.)\(.w.wait|tostring|(" "*(7-length))+.)\(.w.mute|tostring|(" "*(7-length))+.)\(.w.stall|tostring|(" "*(7-length))+.)      \(r(.w.blocks)) blk · \(r(.w.prose)) prose"
+'
+
+# The two verdicts this command is willing to state, and nothing else. priest's
+# half has a closed vocabulary, so a prose line there IS a violation and can be
+# named one. The workflow has no vocabulary, so its volume is reported and not
+# graded — calling it a violation would be this command inventing a contract that
+# does not exist, which is how a measurement becomes an opinion.
+printf '%s\n' "$TOT" | jq -r '
+  "",
+  (if .p.prose == 0 then "  priest half:   clean — 0 off-vocabulary lines against its closed vocabulary"
+   else "  priest half:   \(.p.prose) off-vocabulary line\(if .p.prose == 1 then "" else "s" end) — skills/priest/SKILL.md \"The vocabulary is closed\"" end),
+  (if .w.stall == 0 then "  workflow half: 0 stall turns"
+   else "  workflow half: \(.w.stall) stall turn\(if .w.stall == 1 then "" else "s" end) of \(.w.mute) prose-only — a turn whose whole content is an" end),
+  (if .w.stall == 0 then empty
+   else "                 announcement that it is about to act. Not every prose-only turn is one:" end),
+  (if .w.stall == 0 then empty
+   else "                 a gate question is legitimately prose-only, which is why these are split." end)'
+
+if [ "$SAMPLE" = "1" ]; then
+  echo
+  echo "  wait lines (truncated to 88 chars, newest session first):"
+  jq -r '.samples[] | "    [\(.half)] \(.line)"' "$TMP" | head -n 40
+fi
+
+exit 0

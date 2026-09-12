@@ -6,6 +6,122 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.67.0] — 2026-09-12
+
+### Six of eleven published leak counts were wrong, and the command that checked them was worse
+
+`CLAUDE.md` predicted this in as many words — *"None of the three is checked, so each
+is only as good as the last person to count."* Counted on 2026-09-12: of the eleven
+published copies of the three plugin-knowledge figures, **six were wrong**.
+`CONTRACT.md` said seventeen where its own command returned sixteen, and carried two
+figures derived from it down with it (fourteen→thirteen, twelve→eleven).
+`CLAUDE.md`'s two cross-references were each a revision behind the docs they cite.
+`VISION.md` still said fifteen for a set `README.md` had already recorded moving down
+to fourteen. No figure was wrong when written; each rotted when the code moved under it.
+
+**README's three figures were right**, which is worth stating because the first pass
+of this audit reported them stale on the strength of a sloppier grep that did not
+exclude comment lines. The published command is the authority; an approximation of it
+is not.
+
+**The commands themselves were the worse defect.** Every one was built as
+`grep -v '^#' "$f" | grep -q <pat> && echo "$f"`. `grep -q` exits on its first match,
+the upstream `grep -v` dies of SIGPIPE, and under `set -o pipefail` the pipeline
+reports failure — so the `&&` never fires and a **matching file goes uncounted**. It
+is a race, so it under-counts by a varying amount: measured over eight consecutive
+runs in a `pipefail` shell, the old form returned `13 12 12 12 13 12 12 12` while
+returning 14 every time interactively. A figure published beside a command that
+answers differently depending on who runs it is worse than one that is merely stale,
+because the disagreement reads as a real decrement. Rewritten to `grep -c`, which
+reads its input to the end: `14 14 14 14 14 14 14 14`.
+
+**And they are checked now.** `tests/leak-counts.test.sh` pins all eleven published
+copies to the four live commands — repeats are compared against the **command**, never
+against the owning doc's prose, so a stale owner cannot certify a stale copy. It
+declares no file list, so a legitimate new command that names the plugin never needs
+an edit here; it fails only when a doc and the tree disagree. That is narrower than
+the `plugin-knowledge.test.sh` ratchet whose deletion opened this gap — *which* files
+leak stays a review question — but *whether a published figure is true* is arithmetic,
+and arithmetic should not be left to the last person who counted.
+
+- **Fixed** six stale figures in `docs/CONTRACT.md`, `CLAUDE.md`, `docs/VISION.md`.
+- **Fixed** the published re-count commands in `README.md` and `docs/CONTRACT.md`.
+- **Added** `tests/leak-counts.test.sh` (15 assertions, mutation-tested, with a
+  vacuity guard that refuses to certify the docs against a zero count).
+- **Fixed** the four docs that said these counts were unchecked, which the test
+  itself made false. The correction keeps a distinction the sloppy version would
+  have lost: the **numbers** are now held, the **set** is not. The test compares
+  figures, never membership, so a new command naming the plugin still raises the
+  count with nobody declaring the file — which is exactly what V3a is about, and
+  the half no arithmetic check can honestly take over.
+
+### The main thread had two authors and only one of them had a contract
+
+The ask was *"main thread is still too noisy — is this an exception or a rule?"*
+The honest answer turned out to be neither of the two available guesses. priest's
+own half was **clean**: measured over the three most recent dispatches it wrote
+1–6 blocks and **zero** off-vocabulary prose lines, which is the Phase-0 collapse
+(`f621106`) holding. Every line the ask was about came from the *workflow's* half,
+which `skills/priest/SKILL.md` explicitly does not govern (*"this section governs
+only your half"*) and which **carried** no transcript rule of its own and still
+has no closed vocabulary — `verbosity` reaches nothing under
+`plugins/priest-crusher/`, so `priest-config set verbosity quiet` could not quiet
+it at any level, and still cannot. What it has now is one turn-boundary rule,
+below.
+
+**What the flood actually is.** Not chattiness, and not the async-spawn narration
+it looks like: of 20 Agent spawns in the corpus, **20 were already synchronous**,
+exactly as the "Agent spawns" rule requires. The defect is a turn whose *entire
+content* is an announcement that work is about to happen — *"Waiting on the Phase
+1 plan critique."*, *"Gate A is in flight."* — with **no tool call in it at all**.
+The Stop hook blocks the yield, re-prompts, the run continues, and the only thing
+that survives is a line in the human's transcript. The existing NON-YIELDING
+CONTRACT forbids *stopping*, and the runs obey it; it never said what you may
+**write** while continuing, so an announcement satisfied it. That corollary is now
+stated, and the anti-stall hook's `reason` names the form when it fires.
+
+**And the part that makes this different from the six previous attempts.** The
+same fix has been written as prose six times (`59d93e4`, `b7a045e`, `2355522`,
+`94fa74c`, `7f0a16b`, `fa6bb25`) at a base rate of 0 for 5, always for one
+mechanical reason: **no test in this repo read a transcript**, so a flooded run
+could not turn the suite red — `tests/transcript.test.sh` was green *during* the
+flood it exists to prevent. `bin/priest-transcript` is the missing reader. It
+reports, per dispatch and split by author, blocks · prose lines · wait lines ·
+**stall turns** (a prose-only turn carrying a wait line — the exact form now
+forbidden), and counts a gate question as prose-only but *not* as a stall, since
+a required question is not a defect.
+
+It grades only priest's half, where the vocabulary is closed and a prose line
+therefore *is* a violation. The workflow's volume is reported and not graded:
+inventing a verdict against a contract that does not exist is how a measurement
+becomes an opinion. It emits **counts only** — never a line of transcript content
+— because the corpus it reads is the most identified thing on the machine, and it
+writes nothing, including no decision row, for the reason `priest-pending` does
+not: the corpus would count how often you looked.
+
+Rates are computed over sessions whose **every** dispatch closed. A dispatch that
+never reached a handover has no closing boundary, so the session's later work is
+still attributed to priest — the confound that made one abandoned dispatch read as
+a 100-block flood in the hand count that started this. Such rows are printed and
+marked, never silently dropped and never silently counted.
+
+- **Added** `bin/priest-transcript`, and `tests/transcript-audit.test.sh` (36
+  assertions over built fixtures, mutation-tested; every fixture is assembled in
+  the test, since a checked-in real transcript would commit identity).
+- **Added** the turn-boundary corollary to the priest-crusher NON-YIELDING
+  CONTRACT, and the matching sentence to `prevent-mid-protocol-stall.sh`'s reason.
+- **Unchanged, and stated because it is the interesting half:** priest's own
+  transcript contract, which the measurement says is already being met.
+
+**Spec accounting.** The always-loaded spine is a **123,966 B spine**, leaving **20 B**
+under the 123,986 B cap. **The cap was not raised.** `enforcement-spine.test.sh`
+caught a first draft that overran it by 2,134 B — five paragraphs of argument in the
+one document every turn loads — and the argument came out rather than the budget
+going up. It was not moved to a new reference either: `bin/priest-transcript`'s own
+header already carries the measurement rationale and this entry carries the
+narrative, so a third copy would have been the thing that drifts. What is left in the
+spine is the rule and the name of the command that checks it.
+
 ## [0.66.0] — 2026-09-11
 
 ### A trigger that names the skill that is starting, and what it cost to get one

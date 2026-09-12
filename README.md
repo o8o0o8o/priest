@@ -20,16 +20,26 @@ All three default to `on`. `priest-config set lurker off` removes a step; all th
 
 It drives **one** workflow, `priest-crusher`, and names it openly. Plugin-shaped logic lives in six `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in **fourteen** commands, and nothing holds that set — the ratchet that did was deleted, so it can grow quietly. It was fifteen before this change and went *down* for the same reason the state-path figure did, below.
 
-**The state-path leak went down rather than up in the rename, and the mechanism is worth more than the number.** Giving the run root an ordered *list* of layouts, instead of a current-plus-legacy pair, removed the last hand-rolled two-clause `-path A -o -path B` from `bin/priest-inquest` — so the set that spells the layout at all is **nine**, and the set that spells it on a NON-COMMENT line, which is the only figure that measures the leak, is **two** (`bin/priest-pending`, `bin/priest-plan-summary`). The other seven name it in prose. Since no test holds any of these, each is published with the command that reproduces it, so the next reader re-counts instead of trusting:
+**The state-path leak went down rather than up in the rename, and the mechanism is worth more than the number.** Giving the run root an ordered *list* of layouts, instead of a current-plus-legacy pair, removed the last hand-rolled two-clause `-path A -o -path B` from `bin/priest-inquest` — so the set that spells the layout at all is **nine**, and the set that spells it on a NON-COMMENT line, which is the only figure that measures the leak, is **two** (`bin/priest-pending`, `bin/priest-plan-summary`). The other seven name it in prose. Each is published with the command that reproduces it, and `tests/leak-counts.test.sh` now pins every published copy to that command — so a figure that drifts fails the suite instead of waiting for a reader to notice. **What is still held by nobody is the SET**: the test compares numbers, never membership, so a new command that names the plugin raises the count without anyone declaring the file. That is the half V3a is about, and the half a test cannot honestly take over:
 
 ```bash
 # by name, over bin/ — fourteen
-for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -q priest-crusher && echo "$f"; done | wc -l
+for f in bin/*; do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -c priest-crusher)" -gt 0 ] && echo "$f"; done | wc -l
 # the layout, anywhere in bin/ — nine
 grep -rl -e '\.priest/priest-crusher' -e '\.crusher' bin/ | wc -l
 # the layout, on a line that RUNS — two. This is the one V3a is about.
-for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -qE '\.priest/priest-crusher|\.crusher' && echo "$f"; done | wc -l
+for f in bin/*; do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -cE '\.priest/priest-crusher|\.crusher')" -gt 0 ] && echo "$f"; done | wc -l
 ```
+
+**`grep -c`, not `grep -q`, and that is not a style preference.** `grep -q` exits on
+its first match; the upstream `grep -v` then dies of SIGPIPE, and under `set -o
+pipefail` the pipeline reports failure, so the `&&` never fires and a **matching file
+goes uncounted**. It is a race, so it under-counts by a varying amount — the earlier
+form returned 14, 13 and 12 on three consecutive runs inside a `pipefail` shell while
+returning 14 every time interactively. A figure published beside a command that
+answers differently depending on who runs it is worse than one that is merely stale,
+because the disagreement looks like a real decrement. `tests/leak-counts.test.sh`
+now pins every published copy of these figures to these commands.
 
 The previous wording published **nine** for the middle figure while its own command returned ten, and named `bin/priest-leakage` as outside the set when the command counted it. Both are true now, and the third figure is new — it exists because "nine files mention a path" and "two files depend on it" are different facts and only the second is a design smell. See [`docs/VISION.md`](docs/VISION.md) V3a.
 
@@ -187,6 +197,7 @@ each entry, and drops entries that stop matching:
 | `bin/priest-shadow` | Step 1. Enumerate → classify → log → do nothing. |
 | `bin/priest-intervene` | **The third mode** (VISION V1, priced by R55). Acts on a run that has *not* stopped. It is a **directive the run applies to itself** — it opens no write under a run root, and `tests/intervene.test.sh` proves that by checksumming the run directory rather than by reading the source. The licence is per surface class from measured agreement, asked of `priest-shadow --licence` rather than recomputed. `--force` needs `--reason` and records `licensed: false`, so an unlicensed intervention stays countable. The merge gate, a clarify Asked bucket and an unresolved INCONCLUSIVE AC are refused **before** the licence is read and **even under `--force`** — they are not refused for want of evidence, so evidence is the wrong currency. Logs under its own `intervention` surface, so no existing class's published rate moves. |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
+| `bin/priest-transcript` | What a dispatched run wrote into the main thread — blocks, prose lines, wait lines and stall turns, per dispatch and split by author. Counts only; it never prints transcript content. The only check here that reads what a run actually wrote. |
 | `bin/priest-preflight` | The three Phase 0a checks as **one** command and one line — a newer release, the standing answer about it, contract drift. Exit 3 when something needs the human. `--verbatim <file>` keeps every check's full reading for the debug store, so the reading is filed rather than discarded. Exists because four correct commands with four correct `--quiet` flags still got composed into `bash` blocks: a flag governs a call site, and what was missing was a call site for the *question*. It ran a fourth, `priest-pending`, until **R66** dropped it — a blocked run is prior state, and its reading landed in front of the gates of a run it was not about. |
 | `bin/priest-progress` | Where each run currently stands — ladder position, loop counters, and an uncapped elapsed-vs-estimate bar that is withheld rather than zeroed when the run clock cannot be believed. Writes nothing. `watch -n 10 priest-progress --repo <clone> --line` gives a live board: the output is ordered by the enumerator and byte-identical while nothing changes, so the screen only moves when a run does. |
 | `bin/priest-decide` | Record a decision **at** the gate, before the run is resumed — with the verdict and a snapshot of the inputs. |

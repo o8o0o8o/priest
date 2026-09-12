@@ -155,11 +155,13 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 Nothing pins that set any more: it can grow without anyone declaring the file,
 because the ratchet that declared it and counted it was deleted. Three counts are
 still *printed*, over three different denominators — the nine above, the wider
-by-name set over `bin/` in `README.md` (thirteen), and the widest across `bin/`,
-`lib/` and the plugin's hooks in `CONTRACT.md` (seventeen). `docs/VISION.md` V3a
-lists which doc publishes which. None of the three is checked, so each is only as
-good as the last person to count; each is published next to the command that
-re-counts it.
+by-name set over `bin/` in `README.md` (fourteen), and the widest across `bin/`,
+`lib/` and the plugin's hooks in `CONTRACT.md` (sixteen). `docs/VISION.md` V3a
+lists which doc publishes which. All three numbers are now checked —
+`tests/leak-counts.test.sh` pins every published copy to the command that re-counts
+it, after six of eleven copies were found stale — but the **set** is not: the test
+compares figures, never membership, so the count can still rise without anyone
+declaring the file. Each is still published next to its re-count command.
 
 **A scenario is not a second plugin.** V3's routes — code-review-only, docs,
 refactor — all drive *this* workflow, so they change only *how it is invoked*

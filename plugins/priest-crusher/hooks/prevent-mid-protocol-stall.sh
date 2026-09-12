@@ -496,7 +496,8 @@ jq -n --arg p "$phase" --arg e "$expected" --arg x "$aw_note" '{
   reason: ("priest-crusher is mid-pipeline (phase=\($p), expected_next_action=\($e)). " +
            "Per the NON-YIELDING CONTRACT in the priest-crusher skill, sub-skill and verifier reports are INPUT to the next step, not an end-of-turn. " +
            "Parse the most recent report and make the next tool call now (apply a fix, advance the phase, set a gate, or spawn the next verifier). " +
-           "Do NOT compose a closing message. The only legitimate stops are Phase 1 plan approval, Phase 5 push prompt, or a Loop-rule surface — none of which apply here. " +
+           "Do NOT compose a closing message, and do NOT announce what you are about to do: a turn whose only content is \"waiting on X\" or \"X is in flight\" makes no tool call, reaches the human as noise, and lands you back here. Every Agent spawn in this pipeline is synchronous, so there is no wait to report. " +
+           "The only legitimate stops are Phase 1 plan approval, Phase 5 push prompt, or a Loop-rule surface — none of which apply here. " +
            "If you believe this block is wrong, the bug is in the skill, not the hook: STATE.json should have been updated to expected_next_action=\"user-approval\" before yielding." + $x)
 }'
 exit 0
