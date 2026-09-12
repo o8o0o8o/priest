@@ -587,8 +587,17 @@ rm -rf "$errdir"
 shortdir="$(mktemp -d)"
 PRIEST_ERROR_LOG="$shortdir/errors.jsonl" bash "$REPO/bin/priest-decide" \
   --state /dev/null --route=docs --bogus >/dev/null 2>&1
+# `cwd` is excluded because it records WHERE the command ran, not WHAT it was
+# invoked with — and `docs` is a plausible path component, so a checkout under a
+# path containing it failed this probe with the scrub working perfectly. That is
+# a false green's opposite and just as bad: a probe nobody can run everywhere is
+# one someone deletes. Everything the row REPORTS is still searched whole, so a
+# bare `docs` in `message`, `argv` or `cmd` is caught exactly as before, and a
+# field added later is searched by default. Widen this deletion only for another
+# field that records the environment rather than the invocation.
 check "a short route does not reach the error log" \
-  "$(grep -c 'docs' "$shortdir/errors.jsonl" 2>/dev/null || true)" '0'
+  "$(jq -r 'del(.cwd) | tostring' "$shortdir/errors.jsonl" 2>/dev/null \
+     | grep -c 'docs' || true)" '0'
 shortpay="$(PRIEST_ERROR_LOG="$shortdir/errors.jsonl" bash "$REPO/bin/priest-send" \
   --log "$LOG" --retro-log "$RETRO" --repo "$CLONE" --errors --dry-run 2>/dev/null)"
 check "  nor the sent payload" \
