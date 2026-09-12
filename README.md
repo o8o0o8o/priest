@@ -24,12 +24,22 @@ It drives **one** workflow, `priest-crusher`, and names it openly. Plugin-shaped
 
 ```bash
 # by name, over bin/ — fourteen
-for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -q priest-crusher && echo "$f"; done | wc -l
+for f in bin/*; do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -c priest-crusher)" -gt 0 ] && echo "$f"; done | wc -l
 # the layout, anywhere in bin/ — nine
 grep -rl -e '\.priest/priest-crusher' -e '\.crusher' bin/ | wc -l
 # the layout, on a line that RUNS — two. This is the one V3a is about.
-for f in bin/*; do grep -v '^[[:space:]]*#' "$f" | grep -qE '\.priest/priest-crusher|\.crusher' && echo "$f"; done | wc -l
+for f in bin/*; do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -cE '\.priest/priest-crusher|\.crusher')" -gt 0 ] && echo "$f"; done | wc -l
 ```
+
+**`grep -c`, not `grep -q`, and that is not a style preference.** `grep -q` exits on
+its first match; the upstream `grep -v` then dies of SIGPIPE, and under `set -o
+pipefail` the pipeline reports failure, so the `&&` never fires and a **matching file
+goes uncounted**. It is a race, so it under-counts by a varying amount — the earlier
+form returned 14, 13 and 12 on three consecutive runs inside a `pipefail` shell while
+returning 14 every time interactively. A figure published beside a command that
+answers differently depending on who runs it is worse than one that is merely stale,
+because the disagreement looks like a real decrement. `tests/leak-counts.test.sh`
+now pins every published copy of these figures to these commands.
 
 The previous wording published **nine** for the middle figure while its own command returned ten, and named `bin/priest-leakage` as outside the set when the command counted it. Both are true now, and the third figure is new — it exists because "nine files mention a path" and "two files depend on it" are different facts and only the second is a design smell. See [`docs/VISION.md`](docs/VISION.md) V3a.
 

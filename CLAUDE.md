@@ -155,8 +155,8 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 Nothing pins that set any more: it can grow without anyone declaring the file,
 because the ratchet that declared it and counted it was deleted. Three counts are
 still *printed*, over three different denominators — the nine above, the wider
-by-name set over `bin/` in `README.md` (thirteen), and the widest across `bin/`,
-`lib/` and the plugin's hooks in `CONTRACT.md` (seventeen). `docs/VISION.md` V3a
+by-name set over `bin/` in `README.md` (fourteen), and the widest across `bin/`,
+`lib/` and the plugin's hooks in `CONTRACT.md` (sixteen). `docs/VISION.md` V3a
 lists which doc publishes which. None of the three is checked, so each is only as
 good as the last person to count; each is published next to the command that
 re-counts it.

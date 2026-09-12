@@ -6,6 +6,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Six of eleven published leak counts were wrong, and the command that checked them was worse
+
+`CLAUDE.md` predicted this in as many words — *"None of the three is checked, so each
+is only as good as the last person to count."* Counted on 2026-09-12: of the eleven
+published copies of the three plugin-knowledge figures, **six were wrong**.
+`CONTRACT.md` said seventeen where its own command returned sixteen, and carried two
+figures derived from it down with it (fourteen→thirteen, twelve→eleven).
+`CLAUDE.md`'s two cross-references were each a revision behind the docs they cite.
+`VISION.md` still said fifteen for a set `README.md` had already recorded moving down
+to fourteen. No figure was wrong when written; each rotted when the code moved under it.
+
+**README's three figures were right**, which is worth stating because the first pass
+of this audit reported them stale on the strength of a sloppier grep that did not
+exclude comment lines. The published command is the authority; an approximation of it
+is not.
+
+**The commands themselves were the worse defect.** Every one was built as
+`grep -v '^#' "$f" | grep -q <pat> && echo "$f"`. `grep -q` exits on its first match,
+the upstream `grep -v` dies of SIGPIPE, and under `set -o pipefail` the pipeline
+reports failure — so the `&&` never fires and a **matching file goes uncounted**. It
+is a race, so it under-counts by a varying amount: measured over eight consecutive
+runs in a `pipefail` shell, the old form returned `13 12 12 12 13 12 12 12` while
+returning 14 every time interactively. A figure published beside a command that
+answers differently depending on who runs it is worse than one that is merely stale,
+because the disagreement reads as a real decrement. Rewritten to `grep -c`, which
+reads its input to the end: `14 14 14 14 14 14 14 14`.
+
+**And they are checked now.** `tests/leak-counts.test.sh` pins all eleven published
+copies to the four live commands — repeats are compared against the **command**, never
+against the owning doc's prose, so a stale owner cannot certify a stale copy. It
+declares no file list, so a legitimate new command that names the plugin never needs
+an edit here; it fails only when a doc and the tree disagree. That is narrower than
+the `plugin-knowledge.test.sh` ratchet whose deletion opened this gap — *which* files
+leak stays a review question — but *whether a published figure is true* is arithmetic,
+and arithmetic should not be left to the last person who counted.
+
+- **Fixed** six stale figures in `docs/CONTRACT.md`, `CLAUDE.md`, `docs/VISION.md`.
+- **Fixed** the published re-count commands in `README.md` and `docs/CONTRACT.md`.
+- **Added** `tests/leak-counts.test.sh` (15 assertions, mutation-tested, with a
+  vacuity guard that refuses to certify the docs against a zero count).
+
 ### The main thread had two authors and only one of them had a contract
 
 The ask was *"main thread is still too noisy — is this an exception or a rule?"*
