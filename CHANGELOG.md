@@ -6,6 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.68.0] — 2026-09-12
+
+### The findings-ledger page is gone, and the docs that cited it now say what is missing
+
+`docs/findings-ledger.html` is deleted at the user's request — 2080 lines carrying the
+reasoning behind the findings ledger's shape. Four places pointed at it and all four are
+rewritten: the read-on-demand row in `CLAUDE.md`, the ledger row in `README.md`, and the
+companion clauses opening `LEDGER-SPEC.md` and `LEDGER-PLAN.md`.
+
+**`LEDGER-PLAN.md` says the absence out loud rather than dropping the sentence.** It used
+to promise that **why** each step exists was in the deleted page. It now states that the
+why is no longer written down anywhere in this repo and survives only in git history
+(`git show 6a7c3b9:docs/findings-ledger.html`). Quietly deleting the clause would have
+left a reader assuming the reasoning was somewhere; naming the gap is the same discipline
+`BLIND-SPOTS.md` applies to a detector's silence.
+
+**The dispatcher escalated rather than deciding this.** `priest` would have approved the
+plan — the change is correct and minimal — but the page was the only written record of a
+design two other docs cite as authoritative, and nothing downstream would have raised it
+again. The user was offered delete-as-asked, distil-the-reasoning-first, or keep, and
+chose the first.
+
+**`tests/no-silent-invocation.test.sh` keeps its `.html` filter and only past-tenses the
+comment.** That filter exists because this very page once tripped the guard by discussing
+a `UserPromptSubmit` hook it merely described. There are now zero tracked `.html` files,
+so the branch is untested — but the comment's own instruction is to widen the list rather
+than reword the doc, and re-learning the rule from a second failure is the waste it
+prevents. No assertion moved.
+
+Left untouched on purpose: `bin/priest-backup`, `docs/WAY-OF-WORK.md`, `lib/consume-at.json`
+and `README.md`'s command table name the *ledger*, not the file.
+
+### Found on the way, not fixed
+
+`tests/send.test.sh`'s short-route probe asserts `grep -c 'docs' == 0` over an error log
+that records absolute paths, so it fails on any checkout whose path contains `docs` — the
+run hit it on a branch named `docs/drop-findings-ledger` and was relocated rather than
+patched. The scrub under test is correct; the probe is over-broad. The fix is to grep
+`route=docs`, as the sibling assertion two lines below already does.
+
 ## [0.67.0] — 2026-09-12
 
 ### Six of eleven published leak counts were wrong, and the command that checked them was worse
