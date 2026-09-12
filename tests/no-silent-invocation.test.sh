@@ -94,12 +94,15 @@ tracked() {
 # §1 shows the resume loop as pseudocode; RESEARCH cites the hooks literature).
 # Scoping this to code is what keeps the guard from punishing its own rationale.
 #
-# `.html` joined `.md` here after a real failure, and the reason is worth keeping:
-# docs/findings-ledger.html discusses the plugin's own `UserPromptSubmit` hook as a
-# delivery option — describing a mechanism priest may READ ABOUT but never register.
+# `.html` joined `.md` here after a real failure, and the reason is worth keeping
+# even though the page that caused it has since been deleted: a tracked HTML doc
+# discussed the plugin's own `UserPromptSubmit` hook as a delivery option —
+# describing a mechanism priest may READ ABOUT but never register.
 # The filter had been written extension-first (`\.md$`) rather than intent-first, so
 # a documentation page in HTML tripped a guard whose own comment says prose cannot
-# register a hook. Nothing was weakened: assertion 1 above catches real registration
+# register a hook. The filter stays: the next HTML doc must be excluded for the same
+# reason, and re-learning it from a second failure is the waste this comment prevents.
+# Nothing was weakened: assertion 1 above catches real registration
 # by FILENAME (hooks.json, settings-fragment.json, .claude-plugin/), which no prose
 # file can satisfy. If a third prose format ever appears, widen this list rather than
 # rewording the doc — a guard that punishes its own rationale is one someone deletes.

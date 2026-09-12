@@ -1,9 +1,9 @@
 # LEDGER-PLAN — the build ladder
 
-High-level steps only. **Why** each one exists is in
-[`findings-ledger.html`](findings-ledger.html); **how** to build it is in
-[`LEDGER-SPEC.md`](LEDGER-SPEC.md). This file is the order and the exit criteria,
-nothing else.
+High-level steps only. **How** to build it is in [`LEDGER-SPEC.md`](LEDGER-SPEC.md).
+This file is the order and the exit criteria, nothing else. **Why** each step exists
+is no longer written down anywhere in the repo — the page that carried it was deleted,
+and the reasoning survives only in git history.
 
 **This plan is now on [`VISION.md`](VISION.md)'s critical path, which it was not
 before.** V4 — `priest` carries forward what earlier runs recorded — reads through

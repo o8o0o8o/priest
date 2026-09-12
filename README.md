@@ -173,7 +173,7 @@ each entry, and drops entries that stop matching:
 | [`docs/BLIND-SPOTS.md`](docs/BLIND-SPOTS.md) | Fields the classifier routes on that some runs write unreadably — each with its readability rate, its n, and the reproducing command. |
 | [`docs/RETROSPECTIVE.md`](docs/RETROSPECTIVE.md) | The evidence base the rules cite. |
 | [`docs/COST.md`](docs/COST.md) | Where a run's time and tokens went. A reading, not a rule — and explicitly not a quality signal. |
-| [`docs/LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`docs/LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) · [`docs/findings-ledger.html`](docs/findings-ledger.html) | The findings ledger — the order, the implementation detail, and the evidence. Steps 0–2 built. |
+| [`docs/LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`docs/LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) | The findings ledger — the order and the implementation detail. Steps 0–2 built. |
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | The `handoff.jsonl` row shape. Specified and produced — `bin/priest-handoff --record` writes one row per stage transition. The corpus starts empty. |
 
 ## Code

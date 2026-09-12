@@ -1,7 +1,6 @@
 # LEDGER-SPEC — implementation detail
 
-Companion to [`LEDGER-PLAN.md`](LEDGER-PLAN.md) (the order) and
-[`findings-ledger.html`](findings-ledger.html) (the reasoning and the evidence). This file
+Companion to [`LEDGER-PLAN.md`](LEDGER-PLAN.md) (the order). This file
 is what a person needs to build it: paths, formats, algorithms, CLIs, failure policy, tests.
 
 Where a rule here has evidence behind it, the evidence is named in one clause and not
