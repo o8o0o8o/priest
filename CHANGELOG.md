@@ -46,6 +46,12 @@ and arithmetic should not be left to the last person who counted.
 - **Fixed** the published re-count commands in `README.md` and `docs/CONTRACT.md`.
 - **Added** `tests/leak-counts.test.sh` (15 assertions, mutation-tested, with a
   vacuity guard that refuses to certify the docs against a zero count).
+- **Fixed** the four docs that said these counts were unchecked, which the test
+  itself made false. The correction keeps a distinction the sloppy version would
+  have lost: the **numbers** are now held, the **set** is not. The test compares
+  figures, never membership, so a new command naming the plugin still raises the
+  count with nobody declaring the file — which is exactly what V3a is about, and
+  the half no arithmetic check can honestly take over.
 
 ### The main thread had two authors and only one of them had a contract
 

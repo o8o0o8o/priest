@@ -63,8 +63,9 @@ finishes where it started.
 
 **Resolved in two places is not the same as named in two, and this paragraph used
 to claim the stronger thing.** Sixteen files under `bin/`, `lib/` and
-`plugins/priest-crusher/hooks/` spell `.priest/priest-crusher` on a non-comment line — nothing
-holds that figure, so it is published with the command that re-counts it:
+`plugins/priest-crusher/hooks/` spell `.priest/priest-crusher` on a non-comment line. It is
+published with the command that re-counts it, and `tests/leak-counts.test.sh` pins
+the two figures derived from it here as well as this one:
 `for f in $(find bin lib plugins/priest-crusher/hooks -type f); do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -c '\.priest/priest-crusher')" -gt 0 ] && echo "$f"; done` (`grep -c`, not `grep -q`: under `pipefail` an early-exiting `grep -q` makes the pipeline fail on SIGPIPE and silently drops matching files — see `README.md`). Three of
 them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-lib.sh`, and
 `rrs_run_root` in `hooks/lib/resolve-run-state.sh`, which holds the fallback used
