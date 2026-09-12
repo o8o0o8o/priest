@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.67.0] — 2026-09-12
+
 ### Six of eleven published leak counts were wrong, and the command that checked them was worse
 
 `CLAUDE.md` predicted this in as many words — *"None of the three is checked, so each
