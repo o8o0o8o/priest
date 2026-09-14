@@ -311,7 +311,7 @@ derivation.
 Record the answer rather than recomputing it:
 
 ```
-bin/priest-dispatch --record <id> --repo <clone> --stage priest-ripper=ok:<path> --order t1,t3,t2
+bin/priest-dispatch --stage-done <id> --repo <clone> --stage ripper=ok:<path> --order t1,t3,t2 --to crusher
 ```
 
 The order must be a permutation of `tasks[]` — `priest-dispatch` refuses one that

@@ -41,6 +41,11 @@
 #                                 [--stages lurker=on|off,ripper=…,gleaner=… --stages-basis human|default [--stages-reason T]]
 #                                 [--order t1,t3,t2]
 #                                 [--debug-link trace=<path>] [--debug-link context=<path>]
+#   priest-dispatch --stage-start <stage> [--detail T]  the summoning line; writes nothing
+#   priest-dispatch --stage-done <id> --stage <name>=<status>[:<path>]
+#                                 [--to ripper|crusher|done] [--to-artifact <path>]
+#                                 [--next bundle|decomposition|report] [--run B]
+#                                 --record, plus the transition row and the event line
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
 #                                                      only when the `debug` setting is on
 #   priest-dispatch --validate <file>                  partial schema check, exit 2 if bad
@@ -106,9 +111,12 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""; CHILD=""; QUIET=0
 ROUTE=""; STAGES_PLAN=""; STAGES_BASIS=""; STAGES_REASON=""
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
+# --stage-done is --record with the event line attached: EVENT says to emit it,
+# TO names the transition to close, NEXT the artifact the following stage writes.
+EVENT=0; TO=""; NEXT=""; DETAIL=""; TO_ARTIFACT=""
 
 set_mode() {
-  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --debug-write or --validate"
+  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --stage-start, --stage-done, --debug-write or --validate"
   MODE="$1"; ARG="${2:-}"
 }
 
@@ -120,6 +128,22 @@ while [ $# -gt 0 ]; do
     --show)     shift; [ -n "${1:-}" ] || priest_die "--show needs a dispatch id"; set_mode show "$1" ;;
     --path)     shift; [ -n "${1:-}" ] || priest_die "--path needs a dispatch id"; set_mode path "$1" ;;
     --record)   shift; [ -n "${1:-}" ] || priest_die "--record needs a dispatch id"; set_mode record "$1" ;;
+    # --stage-done IS --record, plus the transition and the event line. It is not
+    # a second writer: every refusal --record makes, it makes here too, because it
+    # takes the same path through the same validator. What it adds is the two
+    # things that always followed a stage record anyway — priest-handoff, and the
+    # line a human reads — so one block says what three used to.
+    --stage-done) shift; [ -n "${1:-}" ] || priest_die "--stage-done needs a dispatch id"
+                  set_mode record "$1"; EVENT=1; QUIET=1 ;;
+    --stage-start) shift; [ -n "${1:-}" ] || priest_die "--stage-start needs a stage name"
+                  set_mode stage-start "$1" ;;
+    --to)       shift; [ -n "${1:-}" ] || priest_die "--to needs the stage being handed to"; TO="$1" ;;
+    # The crusher→done row carries the run's STATE.json, which is not the artifact
+    # priest-gleaner produced — so the transition's artifact is separable from the
+    # stage's, and only there.
+    --to-artifact) shift; [ -n "${1:-}" ] || priest_die "--to-artifact needs a path"; TO_ARTIFACT="$1" ;;
+    --next)     shift; [ -n "${1:-}" ] || priest_die "--next needs an artifact name"; NEXT="$1" ;;
+    --detail)   shift; [ -n "${1:-}" ] || priest_die "--detail needs text"; DETAIL="$1" ;;
     --validate) shift; [ -n "${1:-}" ] || priest_die "--validate needs a file"; set_mode validate "$1" ;;
     --repo)     shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"; REPO="$1" ;;
     --phase)    shift; [ -n "${1:-}" ] || priest_die "--phase needs a value"; PHASE="$1" ;;
@@ -166,6 +190,62 @@ artifact_file() {
     *) return 1 ;;
   esac
 }
+
+# --- --stage-done's refusals, made BEFORE anything is written -----------------
+# All of them were once made after the record was replaced, which is the worst
+# place to refuse: the store is updated, the event line has already claimed the
+# stage finished, and the error prints underneath it. A reader sees a stage that
+# both succeeded and failed. So the arguments are judged here, where the only
+# cost of being wrong is an exit code.
+if [ "$EVENT" -eq 1 ]; then
+  [ "${#STAGES[@]}" -eq 1 ] \
+    || priest_die "--stage-done emits one event, so it takes exactly one --stage (got ${#STAGES[@]}). Two stages finishing at once is two records and two lines"
+  ev_spec="${STAGES[0]}"
+  ev_name="${ev_spec%%=*}"; ev_rest="${ev_spec#*=}"
+  ev_status="${ev_rest%%:*}"
+  ev_path=""
+  case "$ev_rest" in *:*) ev_path="${ev_rest#*:}" ;; esac
+  # The three transitions HANDOFF.md declares, keyed by destination because the
+  # destination is what the caller knows here and the source is then fixed.
+  # Naming both would let a caller record `lurker → done`, which is not a seam
+  # that exists.
+  ev_from=""
+  case "$TO" in
+    "")      ;;
+    ripper)  ev_from="lurker" ;;
+    crusher) ev_from="ripper" ;;
+    done)    ev_from="crusher" ;;
+    *) priest_die "--to must be one of: ripper, crusher, done (the three transitions in docs/HANDOFF.md), got: $TO" ;;
+  esac
+  ho_artifact="$TO_ARTIFACT"
+  [ -n "$ho_artifact" ] || ho_artifact="$ev_path"
+  [ -z "$TO" ] || [ -n "$ho_artifact" ] \
+    || priest_die "--to $TO needs an artifact: the stage carries none, so pass --to-artifact <path> (the crusher→done row carries the run's STATE.json, not the report)"
+  [ -z "$NEXT" ] || artifact_file "$NEXT" >/dev/null \
+    || priest_die "--next must be one of: bundle, decomposition, report (got: $NEXT)"
+fi
+
+# --- stage-start --------------------------------------------------------------
+# Writes nothing and reads no record: a stage that is about to be spawned has
+# produced nothing yet, so there is no state to update and inventing one would
+# put a row in the store for an event that may never complete. It exists to make
+# the summoning line come off a command instead of a model's keyboard, which is
+# the whole point — the detail it carries is another command's output, passed in
+# through $(…) so the routing a human reads is the routing that was computed.
+if [ "$MODE" = "stage-start" ]; then
+  case "$ARG" in
+    lurker|ripper|gleaner) ;;
+    *) priest_die "unknown stage '$ARG' — one of: lurker, ripper, gleaner" ;;
+  esac
+  full="$(priest_stage_fullname "$ARG")"
+  line="$(priest_glyph "$ARG") priest · summoning $full"
+  [ -z "$DETAIL" ] || line="$line — $DETAIL"
+  # The promise of silence is part of the event rather than a flourish: a stage in
+  # a subagent emits nothing for minutes, and this is what makes that silence
+  # expected instead of unexplained. SKILL.md, "A stage's silence is expected".
+  printf '%s. No further line will appear until the outcome.\n' "$line"
+  exit 0
+fi
 
 # --- validate -----------------------------------------------------------------
 if [ "$MODE" = "validate" ]; then
@@ -835,4 +915,33 @@ fi
 
 priest_replace_file "$TMP" "$REC" || priest_die "cannot update $REC"
 [ "$QUIET" -eq 1 ] || printf 'recorded: %s\n' "$REC"
+
+# --- the event line, when this was --stage-done -------------------------------
+# Everything above is --record unchanged. What follows is the part that used to
+# be two more blocks in the transcript: the transition row, and the line a human
+# reads. Order matters — the corpus row is written before the line claims the
+# stage is done, so a failure here never leaves a transcript asserting a handover
+# the corpus has no row for.
+[ "$EVENT" -eq 1 ] || exit 0
+
+if [ -n "$TO" ]; then
+  ho_args=(--record --from "$ev_from" --to "$TO" --artifact "$ho_artifact")
+  [ -z "$RUN" ] || ho_args+=(--run "$RUN")
+  if ! ho_out="$("$HERE/priest-handoff" "${ho_args[@]}" 2>&1)"; then
+    printf '%s\n' "$ho_out" >&2
+    priest_die "the stage was recorded but its transition was not — handoff refused the row above"
+  fi
+fi
+
+ev_line="$(priest_glyph "$ev_name") priest · $ev_name $ev_status"
+[ -z "$ev_path" ] || ev_line="$ev_line — $(basename "$ev_path")"
+ev_sum="$(priest_artifact_summary "$ev_path")"
+[ -z "$ev_sum" ] || ev_line="$ev_line ($ev_sum)"
+printf '%s\n' "$ev_line"
+
+# The following stage's artifact path, printed here because asking for it was its
+# own block and the answer is a pure function of the id.
+if [ -n "$NEXT" ]; then
+  printf '  next: %s\n' "$DIR/$(artifact_file "$NEXT")"
+fi
 exit 0

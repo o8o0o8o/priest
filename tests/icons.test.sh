@@ -56,8 +56,8 @@ check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got 
 
 # The four, and their codepoints, named here so a change to the set is a change
 # to this line rather than a silent drift in a regex.
-GLYPHS='◇ ○ △ ▶'
-COMPONENTS='priest priest-lurker priest-ripper priest-crusher'
+GLYPHS='◇ ○ △ □ ▶'
+COMPONENTS='priest priest-lurker priest-ripper priest-gleaner priest-crusher'
 
 # --- 0. self-checks ----------------------------------------------------------
 # A sweep whose extraction has stopped matching compares empty against empty and
@@ -72,7 +72,7 @@ check "self-check: the glyph list is non-empty" \
 # The empty-string trap, asserted rather than remembered: a zero-length needle
 # must not be treated as present.
 probe_empty=0
-printf '%s\n' "" | grep -q '^[◇○△▶]' && probe_empty=1
+printf '%s\n' "" | grep -q '^[◇○△□▶]' && probe_empty=1
 check "self-check: a blank line does not match the glyph anchor" "$probe_empty" "0"
 [ "$fail" -eq 0 ] || { printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1; }
 
@@ -82,33 +82,52 @@ check "self-check: a blank line does not match the glyph anchor" "$probe_empty" 
 # transcript-contract section is counted by tests/transcript.test.sh against its
 # own event vocabulary, so declaring components in a table there read as five
 # extra events and broke a check that was right.
-DECL_ROWS="$(grep -cE '^- `[◇○△▶]` \*\*(priest|priest-lurker|priest-ripper|priest-crusher)\*\*' "$SKILL")"
-check "each of the four components has a declaration row" "$DECL_ROWS" "4"
+DECL_ROWS="$(grep -cE '^- `[◇○△□▶]` \*\*(priest|priest-lurker|priest-ripper|priest-gleaner|priest-crusher)\*\*' "$SKILL")"
+check "each of the five components has a declaration row" "$DECL_ROWS" "5"
 for c in $COMPONENTS; do
-  n="$(grep -cE "^- \`[◇○△▶]\` \*\*$c\*\*" "$SKILL")"
+  n="$(grep -cE "^- \`[◇○△□▶]\` \*\*$c\*\*" "$SKILL")"
   check "$c is declared exactly once" "$n" "1"
 done
 # No component may carry two glyphs, and no glyph may be shared between two
 # components — both directions, because either one makes the mark ambiguous.
 # THE COMPLEMENT, and it is the half the first version missed. Every check above
-# is anchored to the four literal component names, so all four can be present and
-# correct while a FIFTH line declares something else entirely — Gate B planted
+# is anchored to the literal component names, so all of them can be present and
+# correct while one MORE line declares something else entirely — Gate B planted
 # `- `◆` **priest-gleaner**` and the suite still reported 24/0, because `◆` is not in
 # $GLYPHS and `priest-gleaner` is not in the name alternation, so nothing looked at it.
-# The plan's own prose commits to the stronger reading ("four glyphs and they do
-# not grow"), so the test has to hold that rather than the weaker one. Counted on
-# the declaration SHAPE, name-agnostic and glyph-agnostic.
+# Counted on the declaration SHAPE, name-agnostic and glyph-agnostic.
+#
+# IT IS FIVE NOW, AND THE FIFTH IS THE ONE GATE B PLANTED. That is not the
+# ratchet being loosened to admit the mutation it caught: priest-gleaner emits
+# event lines like the other four and had no glyph, so its line had no shape a
+# reader could find it by, and the hole existed because the set was written down
+# in exactly one place — this list. It is now `priest_glyph` in lib/priest-lib.sh,
+# and the check below binds the list to that function BY CONTENT rather than by
+# count, which is the check that would have caught `◆ priest-gleaner` on its own.
 DECL_ANY="$(grep -cE '^- `[^`]+` \*\*[A-Za-z][A-Za-z-]*\*\*' "$SKILL")"
-check "the declaration block declares FOUR components and no fifth" "$DECL_ANY" "4"
+check "the declaration block declares FIVE components and no sixth" "$DECL_ANY" "5"
 
-UNIQ_GLYPHS="$(grep -oE '^- `[◇○△▶]` \*\*(priest|priest-lurker|priest-ripper|priest-crusher)\*\*' "$SKILL" \
-  | grep -oE '[◇○△▶]' | sort -u | wc -l | tr -d ' ')"
-check "the four declaration lines use four DISTINCT glyphs" "$UNIQ_GLYPHS" "4"
+# The doc list is a READING of the glyph table, so every row must carry the glyph
+# the function actually returns. A row whose glyph drifts from lib/ — or a row for
+# a component the function does not know, which is what a planted line is — fails
+# here without anyone updating a number.
+# shellcheck source=../lib/priest-lib.sh
+. "$REPO/lib/priest-lib.sh"
+while IFS= read -r row; do
+  rc="${row##*\*\*}"; rc="${row#*\*\*}"; rc="${rc%%\*\**}"
+  rg="${row#*\`}"; rg="${rg%%\`*}"
+  want="$(priest_glyph "$rc")"
+  check "doc row for $rc carries the glyph lib/priest-lib.sh returns" "$rg" "$want"
+done < <(grep -E '^- `[^`]+` \*\*[A-Za-z][A-Za-z-]*\*\*' "$SKILL")
+
+UNIQ_GLYPHS="$(grep -oE '^- `[◇○△□▶]` \*\*(priest|priest-lurker|priest-ripper|priest-gleaner|priest-crusher)\*\*' "$SKILL" \
+  | grep -oE '[◇○△□▶]' | sort -u | wc -l | tr -d ' ')"
+check "the five declaration lines use five DISTINCT glyphs" "$UNIQ_GLYPHS" "5"
 # AND the declaration must not be a table inside this section, because that is
 # what broke tests/transcript.test.sh's event count. Asserted, not remembered.
 check "the declaration adds no table row to the transcript contract" \
   "$(awk '/^## The transcript contract/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' "$SKILL" \
-     | grep -cE '^\| (priest|priest-lurker|priest-ripper|priest-crusher) \|' || true)" "0"
+     | grep -cE '^\| (priest|priest-lurker|priest-ripper|priest-gleaner|priest-crusher) \|' || true)" "0"
 
 # --- 2. the characters -------------------------------------------------------
 # Geometric Shapes, single codepoint, no variation selector. Asserted on the
@@ -151,7 +170,7 @@ check "no variation selector U+FE0F anywhere in the document" "$VS16" "0"
 # because the character before it is `-`, `>` or `|` and none of those is
 # whitespace. Gate B planted all three and the check stayed 0. So the anchor now
 # skips any run of markdown openers and the whitespace around them.
-NAKED="$(grep -nE '^[[:space:]]*([-*>|][[:space:]]*)*[◇○△▶]' "$SKILL" | grep -vc 'priest ·' || true)"
+NAKED="$(grep -nE '^[[:space:]]*([-*>|][[:space:]]*)*[◇○△□▶]' "$SKILL" | grep -vc 'priest ·' || true)"
 check "no line opens with a declared glyph and lacks the prefix" "$NAKED" "0"
 # And the discriminator: the sweep must be capable of firing. Proven against a
 # synthetic line rather than asserted, so a regex that matched nothing could not
@@ -171,7 +190,7 @@ TMPF="$(mktemp)"
   printf -- '- ◇ after a list marker\n'
   printf '> ◇ after a blockquote marker\n'
 } > "$TMPF"
-FIRES="$(grep -nE '^[[:space:]]*([-*>|][[:space:]]*)*[◇○△▶]' "$TMPF" | grep -vc 'priest ·' || true)"
+FIRES="$(grep -nE '^[[:space:]]*([-*>|][[:space:]]*)*[◇○△□▶]' "$TMPF" | grep -vc 'priest ·' || true)"
 check "self-check: the negative sweep fires on every planted line-opening shape" "$FIRES" "3"
 rm -f "$TMPF"
 

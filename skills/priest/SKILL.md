@@ -124,6 +124,22 @@ contract, or swallow the error. Swallowing it is worse, so the event exists. It
 is for a failure the protocol has already decided is non-fatal, and never a
 substitute for an escalation.
 
+**Most event lines are PRINTED BY A COMMAND, and those you must not retype.**
+`priest-dispatch --stage-start` prints the `summoning` line; `--stage-done`
+prints the stage outcome. Run them and let their output stand. Copying what they
+printed into a line of your own puts two copies of one fact on the screen, and
+the copy is the one no command computed.
+
+This is the "forward the command's bytes, never type a count" rule with the
+forwarding step removed. That step was where a wrong count or a tidied task title
+could enter — the only thing standing there was this paragraph, and a paragraph
+is what has failed at this six times before. A count the command prints cannot
+drift from the artifact it was read out of.
+
+What you still write yourself: `dispatch`, `handing over`, the workflow rule,
+`stopped at <surface>`, and `note`. Those carry no derived count — they carry an
+id, a child number, a classifier verdict, or another command's error verbatim.
+
 **Every event line is prefixed `priest ·`**, and nothing else you write is. The
 prefix is not decoration: a dispatched transcript has two authors in it, and it
 is what lets a reader tell a gate *you* are standing at from a question the run
@@ -139,8 +155,15 @@ else:
 
 - `◇` **priest** — its own events: `◇ priest · dispatch during-run-…`
 - `○` **priest-lurker** — `○ priest · summoning priest-lurker`
-- `△` **priest-ripper** — `△ priest · priest-ripper ok`
+- `△` **priest-ripper** — `△ priest · ripper ok`
+- `□` **priest-gleaner** — `□ priest · gleaner ok`
 - `▶` **priest-crusher** — `▶ priest · handing over`
+
+**The table that decides them is `priest_glyph` in `lib/priest-lib.sh`, and this
+list is a reading of it.** It was five components and four glyphs until that
+function existed: priest-gleaner had none, so its event line had no shape a
+reader could find it by, and nothing noticed because the only place the set was
+written down was the list you are reading.
 
 **A list rather than a table, and the reason is mechanical.** `tests/transcript.test.sh`
 counts every table row inside this section and holds the total against its own
@@ -1168,17 +1191,21 @@ The routing is deterministic and policy-driven, living in
 `.claude/sources-manifest.json`.
 
 ```bash
-bin/priest-route-sources "<task>" --quiet
+bin/priest-dispatch --stage-start lurker \
+  --detail "$(bin/priest-route-sources "<task>" --quiet)"
 ```
 
-This returns which sources are relevant (`main-repo`, `feedback-issues`, etc.),
-why (`pattern_matched`), and which profile they belong to (`primary_profile`).
-Routing happens in order — first pattern to match wins.
+`priest-route-sources` returns which sources are relevant (`main-repo`,
+`feedback-issues`, etc.), why (`pattern_matched`), and which profile they belong
+to (`primary_profile`). Routing happens in order — first pattern to match wins.
 
-`--quiet` prints those three facts on **one** line, and that line is what the
-`summoning priest-lurker` event forwards — §2i again: a routing you retype is a
-different claim from the routing the command computed. Without it the reading is
-four lines, and none of the extra three is addressed to anyone.
+`--quiet` prints those three facts on **one** line, and `--stage-start` wraps
+that line into the `summoning priest-lurker` event — so the routing a human reads
+is the routing the command computed, with nothing retyped between the two. That
+is §2i enforced by construction rather than by a rule: it reaches the transcript
+through `$(…)` and never through your keyboard.
+
+**It prints the event. Do not also write one.**
 
 **Step 2: Invoke priest-lurker with the routed sources.**
 
@@ -1197,27 +1224,27 @@ four lines, and none of the extra three is addressed to anyone.
    which fails `--validate` is an `invalid` bundle, not a disagreement to settle.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
-4. Record the outcome and the transition — **one block, both commands**:
+4. Record the outcome, close the transition and emit the event — **one command**:
 
    ```bash
-   bin/priest-dispatch --record <id> --repo <clone> --stage priest-lurker=ok:<bundle>
-   bin/priest-handoff --record --from lurker --to ripper --artifact <bundle> --run <branch>
+   bin/priest-dispatch --stage-done <id> --repo <clone> \
+     --stage lurker=ok:<bundle> --to ripper --next decomposition --run <branch>
    ```
 
-   The status is `priest-lurker=ok:<bundle>` — or
-   `priest-lurker=invalid:<bundle>`, `priest-lurker=skipped`, `priest-lurker=failed`. An `invalid`
-   bundle recorded as such is a state an attach can see; a missing entry is
-   indistinguishable from a stage that never ran.
+   The status is `lurker=ok:<bundle>` — or `lurker=invalid:<bundle>`,
+   `lurker=skipped`, `lurker=failed`. An `invalid` bundle recorded as such is a
+   state an attach can see; a missing entry is indistinguishable from a stage
+   that never ran. Pass `--to ripper` even when the bundle is `invalid` — a
+   transition that handed on an unreadable artifact is exactly the event the
+   corpus exists to capture, and it records `readable: false` rather than
+   refusing.
 
-   They are one block because they always run together with the same known
-   outcome, and because two blocks cost the human two screens to say one thing.
-   The first says *this stage produced this file*; the second says *the file crossed into
-   the next stage, and it parsed on arrival*. The command derives the counts and
-   the profile from the bundle itself and attests `readable` by parsing it, so
-   there is nothing here to fill in by hand. Run it even when the bundle is
-   `invalid` — a transition that handed on an unreadable artifact is exactly the
-   event the corpus exists to capture, and it records `readable: false` rather
-   than refusing.
+   **It prints the `lurker ok` event line. Do not retype it.** The counts in it
+   are read out of the bundle by the command, which is the whole reason this is
+   one command and not three — see *The transcript contract* above.
+
+   `--next decomposition` prints the path priest-ripper writes to, so asking for
+   it is not a second block.
 
 **Step 3: Use the context.**
 
@@ -1241,12 +1268,18 @@ built for.
 
 ### priest-ripper — sizing the task, and splitting it if it needs it
 
-**Emit `summoning priest-ripper` before the spawn, and the recorded outcome after step
-6.** The split itself is not an event: it goes to the human as the gate at step
-4, which is floor output and shown at every verbosity level.
+**Emit `summoning priest-ripper` before the spawn** —
+
+```bash
+bin/priest-dispatch --stage-start ripper --detail "handed the task verbatim plus the validated bundle"
+```
+
+— **and the recorded outcome after step 5**, which step 5's own command prints.
+The split itself is not an event: it goes to the human as the gate at step 3,
+which is floor output and shown at every verbosity level.
 
 At `normal`, the outcome line expands into the size verdict and the reason it
-rests on — and **not** into the task table. The gate at step 4 already prints
+rests on — and **not** into the task table. The gate at step 3 already prints
 that verbatim at every level, so expanding it here would put two copies of the
 split in front of the human, and the gate's copy is the one they answer.
 
@@ -1255,23 +1288,31 @@ big, so its first job is to decide whether this one needs splitting at all.
 
 1. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
    `skill:priest-ripper` with the task verbatim, and the bundle if there is one,
-   writing to `bin/priest-dispatch --path <id> --repo <clone> --artifact decomposition`. The
-   split it produces is an artifact, not an answer — the gate at step 4 is yours
+   writing to the decomposition path — which `--next decomposition` already
+   printed when priest-lurker finished, so there is nothing to ask for here. With
+   priest-lurker off, `bin/priest-dispatch --path <id> --repo <clone> --artifact
+   decomposition` is where it comes from. The
+   split it produces is an artifact, not an answer — the gate at step 3 is yours
    and comes after the file is on disk, so nothing about the subagent boundary
    moves that decision. Before
    the dispatch store existed, a decomposition had no prescribed location at all
    — the skill said "your output is a JSON file" and `--check` took whatever you
    handed it, so an interrupted session lost the split entirely.
-2. `bin/priest-decompose --check <decomposition> [--bundle <bundle>]`.
+2. `bin/priest-decompose --gate <decomposition> [--bundle <bundle>]`.
    Exit 0 means **well-formed, not approved**. It prints the **size verdict**
    first: `already-standard-size` (a pass-through — one task, the ask restated
    with criteria) or `split-needed`, each with the reason it rests on. The
    validator refuses a verdict that contradicts `tasks[]`; whether the reading is
    *right* is the gate's question.
-3. `bin/priest-decompose --order <decomposition>` for the dependency-derived
-   order, printed in **waves**. Everything in one wave may run in parallel;
-   nothing in it may be reordered ahead of an earlier wave.
-4. **Present the split to the user and wait.** This gate has no exception rule,
+
+   Then, in the same block, the dependency-derived order in **waves**.
+   Everything in one wave may run in parallel; nothing in it may be reordered
+   ahead of an earlier wave. `--gate` is `--check` and `--order` in one
+   invocation because the gate needs both to be answerable, and two commands put
+   two blocks on the screen to compose one question. Neither reading is relaxed
+   by running them together; `--check` and `--order` still exist and still mean
+   what they meant.
+3. **Present the split to the user and wait.** This gate has no exception rule,
    no confidence threshold and no timeout path. It is not a surface class, it is
    not classified, and it never reaches `classify.jq` — priest does not decide it
    at all. A bad split fails green downstream: each child passes its own
@@ -1285,7 +1326,7 @@ big, so its first job is to decide whether this one needs splitting at all.
    that a small one is exempt from — a wrong size reading is exactly as
    unrecoverable downstream as a wrong split, and for the same reason: nothing
    after this point is still holding the original ask.
-5. **Ask with `AskUserQuestion`. Approval always; the order only when there is an
+4. **Ask with `AskUserQuestion`. Approval always; the order only when there is an
    order to choose.** Approving the split is the first question; **which order to
    run the children in** is the second, and it is the user's — but a
    **pass-through has one task in one wave and therefore exactly one
@@ -1307,12 +1348,14 @@ big, so its first job is to decide whether this one needs splitting at all.
    someone else, which one they want to see land before trusting the rest, which
    they would drop if the first two go badly. Offer the derived order as the
    default and let them reorder within what the dependencies allow.
-6. Record the outcome, the order and the transition — **one block, both commands**:
+5. Record the outcome, the order and the transition — **one command**:
 
    ```bash
-   bin/priest-dispatch --record <id> --repo <clone> --stage priest-ripper=ok:<decomposition> --order t1,t3,t2
-   bin/priest-handoff --record --from ripper --to crusher --artifact <decomposition> --run <branch>
+   bin/priest-dispatch --stage-done <id> --repo <clone> \
+     --stage ripper=ok:<decomposition> --order t1,t3,t2 --to crusher --run <branch>
    ```
+
+   **It prints the `ripper ok` event line. Do not retype it.**
 
    The order must be a permutation of `tasks[]` — an unknown id, an omitted task
    or a repeat is refused — and it must also **respect `depends_on`**: an order
@@ -1327,7 +1370,7 @@ big, so its first job is to decide whether this one needs splitting at all.
    derives the task count, the tier split, the coverage claim and the bundle
    this was decomposed from, so the corpus can answer *what crossed this seam*
    without re-reading the artifact.
-7. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
+6. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
    order**. Children that the recorded order places adjacently and that share no
    unmet dependency may still run in parallel; a child whose dependency has not
    landed does not start, whatever the order says. The dependency graph is a
@@ -1360,8 +1403,14 @@ of every agreement rate priest publishes (**R49**).
 
 ### priest-gleaner — if the issues a finished run recorded are wanted
 
-**Emit `summoning priest-gleaner` before the spawn, and the recorded outcome after step
-3.** The report itself is floor output, not an event.
+**Emit `summoning priest-gleaner` before the spawn** —
+
+```bash
+bin/priest-dispatch --stage-start gleaner --detail "over the finished run <branch>"
+```
+
+— **and the recorded outcome after step 3**, which step 3's own command prints.
+The report itself is floor output, not an event.
 
 At `normal`, the outcome line expands into the report's per-category counts, read
 out of the validated report.
@@ -1384,12 +1433,17 @@ nothing about what any of them said.
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
    `skill:priest-gleaner` to wrap and send it, if the user wants it sent.
-3. Record the outcome and close the run's transition — **one block, both commands**:
+3. Record the outcome and close the run's transition — **one command**:
 
    ```bash
-   bin/priest-dispatch --record <id> --repo <clone> --stage priest-gleaner=ok:<report>
-   bin/priest-handoff --record --from crusher --to done --artifact <STATE.json> --run <branch>
+   bin/priest-dispatch --stage-done <id> --repo <clone> \
+     --stage gleaner=ok:<report> --to done --to-artifact <STATE.json> --run <branch>
    ```
+
+   **It prints the `gleaner ok` event line. Do not retype it.**
+
+   `--to-artifact` is needed here and nowhere else: the crusher→done row carries
+   the run's own `STATE.json`, which is not the artifact this stage produced.
 
    This is the third and last transition, and the only one whose artifact belongs
    to the plugin — so it is **read**, never written to, exactly as everywhere else.

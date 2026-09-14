@@ -287,7 +287,7 @@ ASK    on a SPLIT, two questions: approve the split, AND choose the run ORDER. T
        max(D,R) recorded? There is no split to approve and a one-task graph has
        exactly one legal ordering, so asking for it would be asking the human to
        ratify a derivation.
-RUN    bin/priest-dispatch --record <id> --stage priest-ripper=ok:<dec> --order t1,t3,t2
+RUN    bin/priest-dispatch --stage-done <id> --stage ripper=ok:<dec> --order t1,t3,t2 --to crusher
                                     → the order must be a PERMUTATION of tasks[];
                                       unknown / omitted / repeated ids are refused.
                                       RECORDED, never recomputed — a resume that
