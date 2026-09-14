@@ -78,8 +78,14 @@
 # reordered ahead of an earlier wave. It is a DEFAULT, not the order: the graph
 # fixes only what cannot start before what, and the human at the gate chooses
 # among everything it leaves free. That choice is recorded with
-# `priest-dispatch --record <id> --stage ripper=ok:<path> --order t1,t3,t2`,
-# never recomputed here — a derivation would overwrite the answer on resume.
+# `priest-dispatch --stage-done <id> --stage ripper=ok:<path> --order t1,t3,t2
+# --to crusher`, never recomputed here — a derivation would overwrite the answer
+# on resume.
+#
+# --gate <file> is --check and --order in one invocation, which is how the split
+# gate is actually reached: the verdict, the task table and the waves are all
+# needed to answer it, and asking for them as two commands put two blocks on the
+# human's screen to compose one question.
 #
 # Exit 0 = the split is well-formed (NOT approved), 2 = malformed, 1 = cannot check.
 
@@ -111,12 +117,15 @@ priest_trap_errors "$@"
 # tests/pipeline.test.sh while it was testing an unrelated rule. Widening it to a
 # guessed 2,62 then cut the --order paragraph off mid-sentence, caught by the next
 # gate. A line count is the wrong thing to pin: it encodes where the prose happened
-# to end on the day it was written. tests/schema-enforcement.test.sh now asserts
-# --help ends on the Exit line, so a third edit above breaks a test rather than the
-# output. It duly did: adding the `design` check entry (V6) pushed the Exit line
-# out again, tests/schema-enforcement.test.sh failed, and the range moved 71 -> 84.
-# The comment predicting this is worth more than the number it is attached to.
-usage() { sed -n '2,84p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+# to end on the day it was written. tests/schema-enforcement.test.sh asserts --help
+# ends on the Exit line, so an edit above breaks a test rather than the output — it
+# duly did, twice: the `design` check entry (V6) moved the range 71 -> 84, and the
+# --gate paragraph pushed the Exit line out again.
+#
+# So the number is GONE rather than moved a third time. The window now ends where
+# the header ends, which is what every edit so far was trying to restore by hand.
+# This is bin/priest-dispatch's idiom, and it cannot drift.
+usage() { sed -n '2,/^# Exit /p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 DEC=""; BUNDLE=""; MODE="check"
 usage_die() { printf 'priest-decompose: %s\n' "$1" >&2; usage 1; }
@@ -130,6 +139,11 @@ while [ $# -gt 0 ]; do
     # not it exists.
     --check)  shift; [ -n "${1:-}" ] || usage_die "--check needs a decomposition file"; DEC="$1" ;;
     --order)  shift; [ -n "${1:-}" ] || usage_die "--order needs a decomposition file"; DEC="$1"; MODE="order" ;;
+    # --gate is --check and --order in one invocation, because they are never
+    # wanted apart: the split gate needs the verdict, the task table AND the waves
+    # to be answerable, and asking for them separately put two blocks on the
+    # human's screen to compose one question. It adds no check and relaxes none.
+    --gate)   shift; [ -n "${1:-}" ] || usage_die "--gate needs a decomposition file"; DEC="$1"; MODE="gate" ;;
     --bundle) shift; [ -n "${1:-}" ] || usage_die "--bundle needs a bundle path"; BUNDLE="$1" ;;
     -h|--help) usage 0 ;;
     *) printf 'priest-decompose: unknown argument %s\n' "$1" >&2; exit 1 ;;
@@ -181,7 +195,7 @@ if [ "$MODE" = "order" ]; then
   printf '\nEverything in one wave may run in parallel and nothing in it may be\n'
   printf 'reordered ahead of an earlier wave. Every ordering the graph leaves free is\n'
   printf 'the HUMAN'"'"'s to choose at the gate; record the answer with\n'
-  printf '  priest-dispatch --record <id> --stage ripper=ok:%s --order <ids>\n' "$DEC"
+  printf '  priest-dispatch --stage-done <id> --stage ripper=ok:%s --order <ids> --to crusher\n' "$DEC"
   exit 0
 fi
 
@@ -954,9 +968,18 @@ if [ "$fail" -eq 0 ]; then
     jq -r '.coverage.unaddressed[]? | "  uncovered  \(.)"' "$DEC"
     printf '\n'
   fi
-  printf 'Run --order on this file for the dependency-derived execution order. It is a\n'
-  printf 'DEFAULT: the graph fixes only what cannot start before what, and every\n'
-  printf 'ordering it leaves free is the human at the gate to choose.\n\n'
+  if [ "$MODE" = "gate" ]; then
+    # The waves themselves rather than an instruction to go and get them. Run
+    # through the same --order path, so there is one derivation and the gate
+    # cannot drift from what a caller typing --order would see.
+    printf '\n'
+    "$0" --order "$DEC" || exit $?
+    printf '\n'
+  else
+    printf 'Run --order on this file for the dependency-derived execution order. It is a\n'
+    printf 'DEFAULT: the graph fixes only what cannot start before what, and every\n'
+    printf 'ordering it leaves free is the human at the gate to choose.\n\n'
+  fi
   printf 'Every check above is structural. Whether this split is the RIGHT split is a\n'
   printf 'judgement about the original ask, and docs/PIPELINE.md makes that a human\n'
   printf 'gate with no exception rule. There is no --approve flag, on purpose.\n'

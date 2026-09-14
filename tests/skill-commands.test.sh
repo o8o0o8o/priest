@@ -342,6 +342,15 @@ while IFS="$(printf '\t')" read -r file span; do
     seen=$((seen+1))
     seg="${rest%%priest-dispatch*}"
     case "$seg" in
+      # --stage-start is exempt, and the exemption is the rule stated exactly
+      # rather than a hole in it: this sweep exists because a store resolved from
+      # the working directory lands a RECORD in a clone nobody named. --stage-start
+      # writes nothing and reads no record — it resolves no store at all, prints one
+      # line and exits — so there is no record to misplace. Adding --repo there
+      # would be a flag the command ignores, which teaches a reader that --repo is
+      # decoration; that is the failure this check exists to prevent, arriving from
+      # the other side. Any mode that touches the store is still swept.
+      *--stage-start*) ;;
       *--repo*) ;;
       *) bad "$(basename "$(dirname "$file")")/SKILL.md: \`$(printf '%s' "$span" | cut -c1-70)\` has no --repo"; norepo=$((norepo+1)) ;;
     esac
