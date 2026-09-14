@@ -1197,14 +1197,21 @@ four lines, and none of the extra three is addressed to anyone.
    which fails `--validate` is an `invalid` bundle, not a disagreement to settle.
 3. `bin/priest-context --validate <bundle> --require-profile <name>`.
    Exit 3 is a profile mismatch — re-gather, never override.
-4. Record the outcome, including a bad one:
-   `bin/priest-dispatch --record <id> --repo <clone> --stage priest-lurker=ok:<bundle>` — or
+4. Record the outcome and the transition — **one block, both commands**:
+
+   ```bash
+   bin/priest-dispatch --record <id> --repo <clone> --stage priest-lurker=ok:<bundle>
+   bin/priest-handoff --record --from lurker --to ripper --artifact <bundle> --run <branch>
+   ```
+
+   The status is `priest-lurker=ok:<bundle>` — or
    `priest-lurker=invalid:<bundle>`, `priest-lurker=skipped`, `priest-lurker=failed`. An `invalid`
    bundle recorded as such is a state an attach can see; a missing entry is
    indistinguishable from a stage that never ran.
-5. Record the **transition**, which is a different record from the stage outcome:
-   `bin/priest-handoff --record --from lurker --to ripper --artifact <bundle> --run <branch>`.
-   Step 4 says *this stage produced this file*; this says *the file crossed into
+
+   They are one block because they always run together with the same known
+   outcome, and because two blocks cost the human two screens to say one thing.
+   The first says *this stage produced this file*; the second says *the file crossed into
    the next stage, and it parsed on arrival*. The command derives the counts and
    the profile from the bundle itself and attests `readable` by parsing it, so
    there is nothing here to fill in by hand. Run it even when the bundle is
@@ -1300,8 +1307,13 @@ big, so its first job is to decide whether this one needs splitting at all.
    someone else, which one they want to see land before trusting the rest, which
    they would drop if the first two go badly. Offer the derived order as the
    default and let them reorder within what the dependencies allow.
-6. Record both, together:
-   `bin/priest-dispatch --record <id> --repo <clone> --stage priest-ripper=ok:<decomposition> --order t1,t3,t2`.
+6. Record the outcome, the order and the transition — **one block, both commands**:
+
+   ```bash
+   bin/priest-dispatch --record <id> --repo <clone> --stage priest-ripper=ok:<decomposition> --order t1,t3,t2
+   bin/priest-handoff --record --from ripper --to crusher --artifact <decomposition> --run <branch>
+   ```
+
    The order must be a permutation of `tasks[]` — an unknown id, an omitted task
    or a repeat is refused — and it must also **respect `depends_on`**: an order
    placing a child before one it depends on is refused too, naming the edge, so
@@ -1311,12 +1323,11 @@ big, so its first job is to decide whether this one needs splitting at all.
    The order is stored rather than recomputed because it is an
    **answer**: a resume that re-derived it would replace the user's choice with
    the default they chose instead of. `priest-dispatch --show <id>` reads it back.
-7. Record the transition, as after `priest-lurker`:
-   `bin/priest-handoff --record --from ripper --to crusher --artifact <decomposition> --run <branch>`.
-   It derives the task count, the tier split, the coverage claim and the bundle
+   The transition record, as after `priest-lurker`,
+   derives the task count, the tier split, the coverage claim and the bundle
    this was decomposed from, so the corpus can answer *what crossed this seam*
    without re-reading the artifact.
-8. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
+7. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
    order**. Children that the recorded order places adjacently and that share no
    unmet dependency may still run in parallel; a child whose dependency has not
    landed does not start, whatever the order says. The dependency graph is a
@@ -1373,9 +1384,13 @@ nothing about what any of them said.
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
    `skill:priest-gleaner` to wrap and send it, if the user wants it sent.
-3. `bin/priest-dispatch --record <id> --repo <clone> --stage priest-gleaner=ok:<report>`.
-4. Close the transition record for the run itself:
-   `bin/priest-handoff --record --from crusher --to done --artifact <STATE.json> --run <branch>`.
+3. Record the outcome and close the run's transition — **one block, both commands**:
+
+   ```bash
+   bin/priest-dispatch --record <id> --repo <clone> --stage priest-gleaner=ok:<report>
+   bin/priest-handoff --record --from crusher --to done --artifact <STATE.json> --run <branch>
+   ```
+
    This is the third and last transition, and the only one whose artifact belongs
    to the plugin — so it is **read**, never written to, exactly as everywhere else.
    The command refuses a state that is not at `phase: "done"` rather than

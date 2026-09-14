@@ -281,11 +281,21 @@ printf '%s\n' "$TOT" | jq -r --arg d "$D" '
 # named one. The workflow has no vocabulary, so its volume is reported and not
 # graded — calling it a violation would be this command inventing a contract that
 # does not exist, which is how a measurement becomes an opinion.
-printf '%s\n' "$TOT" | jq -r '
+printf '%s\n' "$TOT" | jq -r --arg d "$D" '
   "",
-  (if .p.prose == 0 then "  priest half:   clean — 0 off-vocabulary lines against its closed vocabulary"
-   else "  priest half:   \(.p.prose) off-vocabulary line\(if .p.prose == 1 then "" else "s" end) — skills/priest/SKILL.md \"The vocabulary is closed\"" end),
-  (if .w.stall == 0 then "  workflow half: 0 stall turns"
+  # n=0 is reported as n=0, never as a clean bill. Every dispatch in view can be
+  # open — the common case when the reading is taken mid-run — and the aggregate
+  # below then holds no dispatch at all. Printing "clean" over that denominator
+  # states the one verdict the corpus cannot support, and it is the verdict a
+  # reader most wants to be true.
+  (if ($d|tonumber) == 0 then
+     "  n=0 — no dispatch in view reached a handover, so neither half is graded here"
+   else
+    (if .p.prose == 0 then "  priest half:   clean — 0 off-vocabulary lines against its closed vocabulary"
+     else "  priest half:   \(.p.prose) off-vocabulary line\(if .p.prose == 1 then "" else "s" end) — skills/priest/SKILL.md \"The vocabulary is closed\"" end)
+   end),
+  (if ($d|tonumber) == 0 then empty
+   elif .w.stall == 0 then "  workflow half: 0 stall turns"
    else "  workflow half: \(.w.stall) stall turn\(if .w.stall == 1 then "" else "s" end) of \(.w.mute) prose-only — a turn whose whole content is an" end),
   (if .w.stall == 0 then empty
    else "                 announcement that it is about to act. Not every prose-only turn is one:" end),
