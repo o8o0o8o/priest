@@ -421,9 +421,32 @@ bucket in state).
 |---|---|
 | **AP1** | Out of band. Never inside `/priest`, never with a run in flight. |
 | **AP2** | Must pass the plugin's own `eval/verifier-eval.js` before landing. A prompt/hook change that regresses the verifier is not an improvement. |
-| **AP3** | The plugin must still work when a human invokes `/priest-crusher` **directly**, with no `/priest` in the loop. The two are distributed together, so calling an installed `priest-*` command is allowed; requiring a *dispatched* run is not, and no behaviour may come to depend on a dispatcher reading a field. |
+| **AP3** | The plugin must still work when a human invokes `/priest-crusher` **directly**, with no `/priest` in the loop. The two are distributed together, so calling an installed `priest-*` command is allowed. A skill is allowed on exactly that reasoning: **Yes — an installed priest-owned skill satisfies AP3**. What such an invocation owes when the skill cannot be reached is a **separate and still-open question** — *not* settled here, and [`PIPELINE.md`](PIPELINE.md)'s *"Invoking a priest-owned skill"* records it as open, with the evidence for why the obvious answer is wrong. **Do not read this permission as licence to write the call carelessly**: the reachability gap is real, it is just not yet stated as a rule. Requiring a *dispatched* run is still not allowed, and no behaviour may come to depend on a dispatcher reading a field. |
 | **AP4** | One suggestion, one change, one approval. No batching an approved fix with an unapproved one. |
 | **AP5** | Prune, don't only append. Accumulated prompt patches become scar tissue that degrades the thing they were meant to improve — the plugin's `SKILL.md` is already 100k+. A change that only adds text needs a reason why nothing can come out. |
+
+**Why AP3 answers the skill question at all.** The permission's reason is
+*installed-ness* — "the two are
+distributed together" — not what kind of artifact a command is. One installer
+registers both: `install.sh` links `bin/priest-*` into `BIN_DIR` and `skills/*`
+into `SKILL_DIR`, in adjacent loops of the same run. So the reasoning that
+permits the command permits the skill, and refusing the skill would be drawing a
+line the stated reason does not draw.
+
+**The permission is not the whole answer, and the rest is deliberately left
+open.** A priest-owned skill and a `priest-*` command are not registered with
+equal reliability — [`PIPELINE.md`](PIPELINE.md) enumerates the routes, and this
+row does not repeat them, because a second copy of a list is the copy that
+drifts. One of them bears on the *permission* rather than on the obligation and
+so belongs here: `plugins/priest-crusher/install.sh` is a standalone installer
+that links the plugin's own skills and **none** of priest's. It strands commands
+and skills **equally**, which is why it cannot argue for a "no" — it is the same
+hazard AP3 already accepted when it permitted the command.
+
+**What a caller owes an unreachable skill is not settled, and this row does not
+pretend otherwise.** `PIPELINE.md` records it as open, with the evidence for why
+the obvious rule is wrong. **Read this row as permission, never as licence to
+write the call carelessly.**
 
 ### What this is not
 

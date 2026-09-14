@@ -216,12 +216,33 @@ ships with it, so there is no build in which the command is absent. A guard
 against a state that cannot occur is dead code that reads like a safety net.
 
 **What the withdrawal does not license.** The rule it was serving survives, one
-step narrower, and is the version now written in `CLAUDE.md` and `GOALS.md`
-**AP3**: the plugin may depend on a `priest-*` command being *installed*, and may
-never depend on a run being *dispatched*. `/priest-crusher` typed directly by a human,
-with no `/priest` in the loop, must work end to end — and a run's state stays the
-plugin's, read by `priest` through a pointer. Those are the properties the old
-statement was actually protecting; only the packaging claim is gone.
+step narrower, and is written in `CLAUDE.md` and `GOALS.md` **AP3** — read it
+there. This paragraph used to restate its content, and the restatement went stale
+the first time AP3 moved, which is the argument against a second copy rather than
+a hypothetical about one. What is worth saying *here* is only what V3b's
+withdrawal is and is not: the packaging claim is gone, and the properties the old
+statement was protecting are not. `/priest-crusher` typed directly by a human,
+with no `/priest` in the loop, must work end to end, and a run's state stays the
+plugin's, read by `priest` through a pointer.
+
+**One caveat this section should carry, because it is about packaging and this is
+the packaging statement.** The withdrawal rests on "there is no build in which the
+command is absent". That is true of the root `install.sh`, and
+`plugins/priest-crusher/install.sh` is a checked-in standalone installer that
+links the plugin's own skills and **none** of priest's — so a build where the
+plugin is present and priest's commands are not is reachable.
+
+**That falsifies the premise this withdrawal was argued on, and nothing here
+replaces it.** The paragraph above retires V3b because the state *cannot occur*,
+which is what makes a guard against it dead code. The state can occur.
+
+This does not re-open V3b — that is a decision with its own evidence and its own
+gate, and re-deciding it as a side effect of settling AP3 would be exactly the
+move this file's discipline exists to prevent. What is recorded is narrower and
+checkable: **the stated premise is false**, `ROADMAP.md`'s "nothing to build"
+rests on the same one, and both want revisiting by someone looking at V3b
+deliberately. Do not read the withdrawal's survival here as re-argued; read it as
+standing on a reason that no longer holds.
 
 ---
 
@@ -372,6 +393,32 @@ something, rather than an argument that a graph is more general. `docs/PIPELINE.
 records the question; nothing routes on it, and nothing should until it is
 answered.
 
+**A candidate arrived and *did not meet that bar*, because the bar was never
+engaged.** The workflow's own no-args resume
+path reaches a run picker that is becoming a **priest-owned skill**: a call from
+the workflow to something of priest's.
+
+It is not a case of the hierarchy blocking anything. The components this question
+is about are the ones with a contract shape — workflow, stage, emissary, spike —
+and a run picker has none: it produces no artifact for a successor and writes no
+decision row. It does ask the human which run to resume; what it does not do is
+decide in their place. It can also run *inside* a dispatched pipeline, resuming
+one child of a split, so "it runs before a pipeline exists" is not a reason to
+reach for. "No component
+calls another" is therefore **silent** on the call, not prohibitive. What permits
+it is `GOALS.md` **AP3**, which is a different rule — read the permission there.
+What a caller owes an unreachable skill is a third question, recorded as open in
+`PIPELINE.md`.
+
+It also spends none of the three costs listed above — no plan `priest` later
+judges is seeded, no decision row is written so no published denominator moves,
+and it leaves a resume something to re-enter rather than nothing — which is what
+constraint 3 asks. It is not *the* resumability mechanism; `bin/priest-attach` is
+a locator, and a resume is a human entering the worktree and starting the run.
+
+Recorded so nobody later reads that silence as a prohibition, or files this
+against the bar. Neither the bar nor this statement's status moves.
+
 ---
 
 ## V9 — the flow is a default, and the knobs are declared
@@ -468,7 +515,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
 | V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now nine: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now fourteen — `priest-reversal` and `priest-leakage` are both in it and neither is in the state-path set: `README.md`, whose own line already recorded the move down from fifteen. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now sixteen: `CONTRACT.md`. `tests/leak-counts.test.sh` now checks all three against the commands that produce them — it was written after six of the eleven published copies were found stale — but it compares numbers only, so *which* files leak is still held by review alone, and that is what this item is about |
-| V3b the wrong-way dependency — **withdrawn** | premise retired: `priest-crusher` ships inside `priest`. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
+| V3b the wrong-way dependency — **withdrawn** | still withdrawn, but **on a premise its own section now records as false** — `plugins/priest-crusher/install.sh` makes "no build in which the command is absent" reachable. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 priest-lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/priest-lurker/SKILL.md` |
 | V6 priest-ripper as architect | `skills/priest-ripper/SKILL.md`, `skills/priest-ripper/references/architect.md`, `lib/schema/decomposition.schema.json`, `bin/priest-decompose`, `tests/priest-ripper.test.sh` |

@@ -44,6 +44,53 @@ special case:
 | 3 | **Declare provenance** — every claim carries where it came from | A stage reads things priest cannot re-read. An unattributed claim cannot be checked, and cannot be withdrawn when its source turns out to be wrong |
 | 4 | **Declare sensitivity** — what in the artifact is identified | Determines what may be committed, what may be sent, and what must stay on the machine |
 
+## Invoking a priest-owned skill — what a caller owes is **open**
+
+`GOALS.md` **AP3** permits the plugin to invoke an installed priest-owned skill.
+What that invocation must do when the skill **cannot be reached** is not settled,
+and this section records the question rather than answering it.
+
+**A skill can be unreachable in five ways**, each verified against a file rather
+than supposed: the skill loop runs after the command loop and exits on a missing
+source or on a `~/.claude/skills/<name>` it does not own; `SKILL_DIR` and
+`BIN_DIR` resolve from different variables; a freshly linked skill is not live
+until the session restarts; `RETIRED_SKILLS` exists because priest-owned skills
+have been renamed, so a clone that has not re-run the installer holds one under a
+name nobody invokes; and `plugins/priest-crusher/install.sh` is a standalone
+installer that links the plugin's own skills and **none** of priest's. **So a
+caller owes *something*.** The workflow's own
+engine lookup is the nearest precedent — *"if the engine cannot be located or
+errors, fall back to the original current-branch behavior … the picker is a
+convenience, never a hard dependency"* — and it covers the **engine**, not an
+invoked skill.
+
+**Why the rule is not written here.** The obvious one — *fail open, degrade the
+step, do not stop the run* — is wrong for two of the three **stages**, and
+finding that out took four adversarial passes. Note the denominator: priest owns
+five skills (`priest`, `priest-lurker`, `priest-ripper`, `priest-gleaner`,
+`priest-settings`), only three of which are classified below, and a run picker
+would be a sixth. **Nothing here classifies the other three**, and a reader must
+not infer that an unlisted skill is a convenience by omission.
+
+- **`priest-ripper` carries a control.** Its output is always a human gate, with
+  no exception rule. Failing open degrades to the no-split path, so the gate
+  disappears.
+- **`priest-lurker` carries one too, less obviously.** Handing over its bundle
+  makes a run *seeded*, and under **R52** a seeded run's plan gate is one `priest`
+  may not judge — it escalates. Failing open yields an unseeded run, so `priest`
+  judges a gate that was the human's.
+- **`priest-gleaner` genuinely is a convenience.** It runs after the work; there
+  is no run left to stop.
+
+Note the asymmetry that makes this more than a wording problem: a human who sets
+`lurker off` has *chosen* an unseeded run. A stale symlink has not.
+
+**What would settle it:** a per-skill classification of what depends on each
+skill's output, and a rule with an arm for each answer. That is analysis of every
+component's role, not a sentence — which is why an attempt to state it as one
+kept producing a rule that was right about the skill in front of it and wrong
+about the next.
+
 ## The three stages, as data
 
 Each stage had its own `adapters/<name>/ADAPTER.md` until the adapter layer was
@@ -425,6 +472,32 @@ components invoking each other.
 
 **What would settle it:** a named case where the hierarchy actually blocks
 something. Not an argument that a graph is more general; it is.
+
+**One call this question does not govern, recorded so nobody has to re-derive
+it.** The workflow's own no-args resume path reaches a run picker. Where that
+picker is a **priest-owned skill**, the workflow invokes something of priest's.
+
+**That is not an instance of the hierarchy blocking anything, and it must not be
+counted as one.** The components this section governs are the ones with a
+contract shape — workflow, stage, emissary, spike — and a run picker is none of
+them: it produces no artifact for a successor and writes no decision row. (It
+does ask the human which run to resume — what it does not do is decide anything
+in their place. And it can run *inside* a dispatched pipeline, resuming one child
+of a split, so "it runs before a pipeline exists" is not among the reasons.) So
+"no component invokes another" is **silent** on this call rather than forbidding
+it. What permits it is `GOALS.md` **AP3**, which is a different rule from this
+one — read the permission there, not here. What a caller owes an unreachable
+skill is a third question again, and this file records it as open above.
+
+It is written down here for one reason: so a later reader does not mistake that
+silence for a prohibition, and does not file this against the bar above. It also
+spends none of the three costs the hierarchy exists to protect — it seeds no plan
+`priest` later judges (1); it decides nothing in a human's place, so no
+`decisions.jsonl` row and no published denominator moves (2); and it leaves a
+resume something to re-enter rather than nothing (3) — which is all constraint 3
+asks. It is not *the* resumability mechanism: `bin/priest-attach` is a locator,
+and a resume is a human entering the worktree and starting the workflow.
+**V8 is untouched by it**, and the bar above is unchanged.
 
 **Ripper's output is always a human gate, with no exception rule.** The plan gate
 earned its exception clauses (`R27`) from six measured runs. Ripper has none, and
