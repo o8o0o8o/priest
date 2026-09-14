@@ -6,6 +6,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.70.0] — 2026-09-14
+
+### The event line is printed by a command now, not typed by the model that ran one
+
+The transcript contract closes the vocabulary of lines priest may write and then
+tells it to "forward the command's bytes, never type a count". Those two rules only
+ever met in the model's hands: priest read a command's output and re-typed the event
+underneath it. That retyping was the one place a wrong count or a tidied task title
+could enter, and the only thing standing there was a paragraph — the shape that has
+failed at this six times in this repo, base rate 0/5.
+
+So the commands print their own events. `priest-dispatch --stage-start` prints the
+`summoning` line; `--stage-done` records the stage, closes the transition, prints the
+outcome with the artifact's own counts, and names the next artifact's path. The count
+is now verbatim by construction: there is nothing to forward, because nothing was
+read back out and retyped.
+
+It also collapses the main thread. A stage used to cost three blocks and a typed line
+— `--record`, `priest-handoff --record`, then the event — where it now costs one
+block whose output *is* the event. `priest-decompose --gate` does the same for the
+split gate, which needed `--check` and `--order` as two commands to ask one question.
+
+**What did not change, deliberately:** `--stage-done` is `--record` with the
+transition and the line attached, taking the same path through the same validator, so
+every refusal `--record` made it still makes. The split gate is still floor output
+with no `--approve` flag, and `--gate` adds no check and relaxes none.
+
+### `--stage priest-lurker=…` was an instruction that gets refused
+
+`skills/priest/SKILL.md` spelled the three stages `priest-lurker`, `priest-ripper`
+and `priest-gleaner` in `--stage` arguments. `priest-dispatch` accepts only the bare
+`lurker|ripper|gleaner` and exits non-zero with `unknown stage 'priest-lurker'`.
+
+Four call sites carried it — `skills/priest/SKILL.md` twice,
+`skills/priest-ripper/SKILL.md`, and `docs/FLOW.md`. It never surfaced as a failure
+because the model silently corrected it on the way to the shell, which is the worst
+way for an instruction to be wrong: it works until it doesn't, and nothing records
+that a correction happened. `tests/event-lines.test.sh` now sweeps for the spelling.
+
+### priest-gleaner had no glyph, and the reason was that the set lived in one list
+
+The transcript contract declared four glyphs for five components. `priest-gleaner`
+was the one without, so its event line had no shape a reader could find it by.
+
+The hole was structural rather than an oversight: the only place the set was written
+down was a hand-written bullet list in a skill, and a hand-written list forgets a
+member. It is now `priest_glyph` in `lib/priest-lib.sh`, and the doc list is a
+reading of it. `tests/icons.test.sh` binds the two BY CONTENT — every declared row
+must carry the glyph the function returns — which is the check that would have caught
+the `◆ priest-gleaner` line Gate B once planted and the suite missed.
+
+`□` is priest-gleaner's, chosen on the same constraint as the other four: one
+codepoint in Geometric Shapes, no variation selector, one column beside a run's own
+output.
+
+### priest-transcript stated a verdict over an empty denominator
+
+`priest-transcript` excludes dispatches that never reached a handover from its rates,
+then printed `priest half: clean — 0 off-vocabulary lines` from the aggregate that
+exclusion leaves behind. A reading taken mid-run has every dispatch still open, which
+is exactly when someone asks — so the false clean bill was the default answer rather
+than an edge case, and it reported a session as clean while its transcript was being
+called noisy.
+
+Its rate helper one line above already rendered `n=0` correctly. The verdict block
+now does too, and grades neither half when there is nothing to grade.
+
+### `priest-decompose --help` stopped pinning a line number
+
+The help window was a fixed `sed -n '2,84p'` range, and the comment above it had
+already recorded moving the number once (71 → 84) when a new paragraph pushed the
+`Exit` line out. This release pushed it out again. The number is gone rather than
+moved a third time: the window ends at the `Exit` line, which is what every edit so
+far was trying to restore by hand.
+
 ## [0.69.0] — 2026-09-12
 
 ### An allowlist of path roots was the anonymizer, and it leaked everything not on it
