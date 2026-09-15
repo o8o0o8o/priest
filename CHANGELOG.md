@@ -44,6 +44,26 @@ sentences is not decidable by anything short of reading. The row is the checkabl
 its presence is evidence someone looked, never evidence the body is consistent — its
 absence is evidence nobody did.
 
+### The plain-language rule now covers the PR body
+
+`user-facing-voice` says what a human-facing string has to read like: plain words,
+short sentences, no term that only exists inside this plugin, and nothing dropped
+to make it shorter. It listed the surfaces it binds — prompts, gates, the plan
+presentation — and the PR body was not among them.
+
+The only rule pointing at the PR body was `comment-voice`, which picks a tone from
+a `VOICE.md` and resolves to nothing when there isn't one. So the longest thing a
+person reads from a run had no clarity floor at all. A body full of plugin
+vocabulary is as unusable as a prompt full of it.
+
+Five of the rules now bind a PR body's free prose — its title, lede, `## Assumptions`
+bullets and `## Run notes`. The rest are about prompts and don't apply. Tone can
+still resolve to nothing; readability can't.
+
+One of the five is new. Rule 4 capped sentence length; nothing capped the text. So
+rule 12 says it once and stops — cut restatement and the sentence that explains the
+one before it. Rule 9 outranks it: cut words, never a constraint the reader needs.
+
 ## [0.70.0] — 2026-09-14
 
 ### The event line is printed by a command now, not typed by the model that ran one
