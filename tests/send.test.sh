@@ -82,7 +82,14 @@ if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
            "$REPO/../priest-crusher-plugin" \
            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/priest-crusher-plugin" \
            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin"; do
-    [ -f "$c/hooks/priest-crusher-resume-list.sh" ] && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
+    # Select with THE SAME FUNCTION priest_plugin_root validates a pin with,
+    # rather than a copy of it. This probe sets PRIEST_PLUGIN_ROOT, which is a
+    # pin, and a pin the code rejects is worse than no pin: the run fails to
+    # resolve instead of skipping cleanly. Keying the two on different rules is
+    # how that happens — and an inlined copy of the rule is the same hazard one
+    # step later, since it goes stale the next time the marker moves.
+    ( . "$REPO/lib/priest-lib.sh"; priest_is_plugin_root "$c" ) \
+      && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
   done
 fi
 if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then

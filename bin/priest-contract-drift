@@ -129,9 +129,18 @@ loaded_covers_checks=1
 if [ -n "$LOADED_ROOT" ]; then
   # Accept either the plugin root or any path inside it (e.g. the skill's own
   # base dir), so a caller can pass what it already has without massaging it.
+  #
+  # The marker is priest_is_plugin_root's — the manifest AND its `.name`. It
+  # used to accept `.claude-plugin/plugin.json` on existence alone, OR the
+  # enumerator script. Both halves were wrong in the same direction: every
+  # installed plugin carries a manifest, so an existence test stops at whatever
+  # plugin the walk-up reaches first and reports ITS version as the loaded one —
+  # which is precisely the mis-report `--loaded` exists to catch. The enumerator
+  # half is dropped rather than reordered, since that file is moving out of the
+  # plugin.
   probe="$LOADED_ROOT"
   while [ -n "$probe" ] && [ "$probe" != "/" ]; do
-    if [ -f "$probe/.claude-plugin/plugin.json" ] || [ -f "$probe/hooks/priest-crusher-resume-list.sh" ]; then
+    if priest_is_plugin_root "$probe"; then
       break
     fi
     probe="$(dirname "$probe")"

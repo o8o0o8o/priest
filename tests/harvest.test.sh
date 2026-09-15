@@ -1506,7 +1506,9 @@ rm -rf "$NL_DIR"
 # for. Outside the clone, only the enumerator can deliver it, which is also that
 # half's real purpose: reaching worktrees that do not live under the clone root.
 STUB="$WORK/stub-plugin"
-mkdir -p "$STUB/hooks"
+mkdir -p "$STUB/hooks" "$STUB/.claude-plugin"
+# The marker priest_plugin_root keys on: the plugin's own manifest, naming it.
+printf '{"name":"priest-crusher","version":"0.0.0"}\n' > "$STUB/.claude-plugin/plugin.json"
 NLSTATE="$WORK/outside-clone/.priest/priest-crusher/feat/enum
 newline"
 mkdir -p "$NLSTATE"
@@ -1540,7 +1542,8 @@ rm -rf "$NLSTATE" "$STUB"
 # stderr, so the complaint is the assertion. Verified by mutation: emitting the NUL
 # on the failure branch fails this and nothing else.
 STUB2="$WORK/stub-plugin-baddecode"
-mkdir -p "$STUB2/hooks"
+mkdir -p "$STUB2/hooks" "$STUB2/.claude-plugin"
+printf '{"name":"priest-crusher","version":"0.0.0"}\n' > "$STUB2/.claude-plugin/plugin.json"
 GOODSTATE="$WORK/outside-clone-2/.priest/priest-crusher/feat/good"
 mkdir -p "$GOODSTATE"
 printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x","source":"s","note":"src/alpha.ts:2 good record survives a sibling decode failure"}],"gates":{"code_review":{"deferred":[]}},"history":[]}\n' \

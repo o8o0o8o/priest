@@ -463,8 +463,10 @@ because this is the document that owns the interface.
 
 **Rows 1 and 2 are not read from anywhere — they are prose here, as they were prose
 before.** Collapsing the adapter layer neither created that problem nor fixed it; it
-removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the hook
-script named in row 2, nine commands still spell the row-2 path out as a literal (down from sixteen, now that `priest_state_path` exists),
+removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the plugin's own
+manifest, `.claude-plugin/plugin.json`, and requiring its `.name` to be `priest-crusher` — it used to look for the hook script named in
+row 2, which is a file priest is in the middle of taking over, so the probe was keyed to something on its way out. Nine commands still
+spell the row-2 path out as a literal (down from sixteen, now that `priest_state_path` exists),
 and nothing holds that set any more — the ratchet that did was deleted, so it can
 grow without anyone declaring it.
 

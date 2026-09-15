@@ -10,11 +10,12 @@
 # What is asserted here, in six groups:
 #   0. THE STUB RESOLVES. Every figure assertion below depends on intercepting
 #      the hook, and the interception is easy to get wrong in a way that is
-#      invisible: `priest_plugin_root` validates a pin by testing for ONE marker
-#      file, `hooks/priest-crusher-resume-list.sh`. A stub carrying only the usage hook
-#      does not resolve at all. So the first thing this file does is prove the
-#      stub took effect; without that, groups 1-3 could pass against whatever
-#      plugin happens to be installed, or fail for a reason that is not the code.
+#      invisible: `priest_plugin_root` validates a pin against ONE marker —
+#      `.claude-plugin/plugin.json` naming `priest-crusher`. A stub carrying only
+#      the usage hook does not resolve at all. So the first thing this file does
+#      is prove the stub took effect; without that, groups 1-3 could pass against
+#      whatever plugin happens to be installed, or fail for a reason that is not
+#      the code.
 #   1. the window START is the run's earliest recorded timestamp, asserted by
 #      reading back the argv the stub was handed;
 #   2. the window END closes at the last recorded timestamp for a FINISHED run
@@ -60,11 +61,12 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 check(){ if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1 — want '$3', got '$2'"; fi; }
 
 # --- the stub plugin ---------------------------------------------------------
-# TWO files, and the marker is not optional: priest_plugin_root tests for
-# hooks/priest-crusher-resume-list.sh and returns failure on a pin without it. The
-# enumerator is stubbed too, so the runs this file reports are the fixture's and
-# not the machine's.
-STUB="$TMP/stub"; mkdir -p "$STUB/hooks"
+# THREE files, and the marker is not optional: priest_plugin_root tests for
+# `.claude-plugin/plugin.json` naming priest-crusher and returns failure on a pin
+# without it. The enumerator is stubbed too, so the runs this file reports are
+# the fixture's and not the machine's.
+STUB="$TMP/stub"; mkdir -p "$STUB/hooks" "$STUB/.claude-plugin"
+printf '{"name":"priest-crusher","version":"0.0.0"}\n' > "$STUB/.claude-plugin/plugin.json"
 ARGV_LOG="$TMP/argv.log"
 mk_usage_hook() {   # $1 = the JSON body to emit (or the literal NOTJSON / FAIL)
   cat > "$STUB/hooks/token-usage.sh" <<HOOK

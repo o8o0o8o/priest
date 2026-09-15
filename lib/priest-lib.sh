@@ -1227,17 +1227,44 @@ priest_setting() {
 # at home. A test whose result depends on where the clone sits is not testing
 # what it says. (That probe is now gone — see the loop — so the hazard is
 # historical, but the reason it was a hazard is not.)
+# Is $1 the priest-crusher plugin? The marker is the plugin's OWN manifest,
+# `.claude-plugin/plugin.json`, carrying `"name": "priest-crusher"`.
+#
+# It used to be `hooks/priest-crusher-resume-list.sh`, and that was a file priest
+# is in the middle of taking over — identifying the plugin by a script that is
+# moving out of it would have left the probe keyed to an absence.
+#
+# THE NAME IS CHECKED, NOT JUST THE MANIFEST'S EXISTENCE, and that is the whole
+# of why this is a function rather than a `[ -f ]`. The probe globs
+# `~/.claude/plugins/{marketplaces,cache}/*/*/*/`, where EVERY installed plugin
+# carries a `plugin.json` — so an existence test would resolve whichever
+# unrelated plugin the glob reached first and report it as priest-crusher.
+#
+# A malformed or name-less manifest is a SKIP, never a failure: `jq -r` prints
+# nothing and exits non-zero on unparseable input, `// empty` covers a valid
+# manifest with no name, and stderr is discarded — so the candidate simply does
+# not match and the caller carries on to the next one. A probe that aborted
+# mid-glob on one broken plugin would make an unrelated install fatal to every
+# priest command.
+priest_is_plugin_root() {
+  local d="${1:-}" name
+  [ -n "$d" ] || return 1
+  [ -f "$d/.claude-plugin/plugin.json" ] || return 1
+  name="$(jq -r '.name // empty' "$d/.claude-plugin/plugin.json" 2>/dev/null || printf '')"
+  [ "$name" = "priest-crusher" ]
+}
+
 priest_plugin_root() {
   local c pin
   # The pin may now come from config.json as well as the environment, so an
   # install can record where the plugin is once instead of every shell needing
   # the export. The PIN SEMANTICS are unchanged and deliberately so: whichever
-  # level supplied it, a value that does not carry the enumerator fails rather
+  # level supplied it, a value that does not carry the marker fails rather
   # than falling through to a probe. A configured pin that silently resolved to
   # a different checkout would be the same defect as an exported one.
   pin="$(priest_setting plugin_root "")"
   if [ -n "$pin" ]; then
-    if [ -f "$pin/hooks/priest-crusher-resume-list.sh" ]; then
+    if priest_is_plugin_root "$pin"; then
       ( cd "$pin" && pwd )
       return 0
     fi
@@ -1254,14 +1281,16 @@ priest_plugin_root() {
   # A comment claiming the path "never existed" was written before that was
   # checked — it existed, with six versions in it.
   #
-  # Globbing on the ENUMERATOR rather than on a name is what makes this survive
-  # the next rename: the candidate is whatever carries the one read-only file
-  # priest depends on, whatever its directory is called.
+  # Matching on the plugin's OWN MANIFEST rather than on a directory name is
+  # what makes this survive the next rename: the candidate is whatever declares
+  # itself priest-crusher, whatever its directory is called. It used to match on
+  # the enumerator for the same reason, and that file is now moving out of the
+  # plugin — see priest_is_plugin_root.
   #
   # NOTE, so nobody debugs this twice: a marketplace copy of the DEPRECATED
-  # plugin will not match, because its enumerator is still under the old
-  # filename. That is a consequence of the rename, not a bug in the probe —
-  # priest reads priest-crusher now, and an old install is reached by pinning
+  # plugin will not match, because its manifest names the old plugin. That is a
+  # consequence of the rename, not a bug in the probe — priest reads
+  # priest-crusher now, and an old install is reached by pinning
   # PRIEST_PLUGIN_ROOT at it, which bypasses this loop entirely.
   for c in \
     "$(priest_repo_root)/plugins/priest-crusher" \
@@ -1269,7 +1298,8 @@ priest_plugin_root() {
     "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/
   do
     [ -n "$c" ] || continue
-    [ -f "$c/hooks/priest-crusher-resume-list.sh" ] || continue
+    c="${c%/}"
+    priest_is_plugin_root "$c" || continue
     ( cd "$c" && pwd )
     return 0
   done
@@ -1288,12 +1318,18 @@ priest_plugin_root() {
     [ -n "$c" ] || continue
     ( cd "$c" && pwd )
     return 0
-  done < <(priest_plugin_nested_candidates 'hooks/priest-crusher-resume-list.sh')
+  done < <(priest_plugin_nested_candidates)
   return 1
 }
 
-# Nested plugin installs carrying $1, newest version first, marketplaces before
+# Nested priest-crusher installs, newest version first, marketplaces before
 # cache. One path per line, no trailing slash.
+#
+# It used to take a MARKER FILE as an argument and file-test it. The marker is
+# now the plugin's own manifest and its `.name`, which is not a file test — so
+# the check moved into priest_is_plugin_root and the parameter went with it.
+# Filtering here rather than in the caller is what keeps the promise below that
+# only real candidates reach the sort.
 #
 # Filtering on the marker BEFORE sorting rather than after is what keeps this
 # honest. A depth-3 glob over ~/.claude/plugins matches ~80 directories on a real
@@ -1311,13 +1347,12 @@ priest_plugin_root() {
 #     the two trees together by version would let a stale cache copy outrank an
 #     installed one, which is a different policy than the one already in force.
 priest_plugin_nested_candidates() {
-  local marker="${1:?priest_plugin_nested_candidates: marker file required}"
   local pdir tree d
   pdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"
   for tree in marketplaces cache; do
     for d in "$pdir/$tree"/*/*/*/; do
       d="${d%/}"
-      [ -f "$d/$marker" ] || continue
+      priest_is_plugin_root "$d" || continue
       printf '%s\t%s\n' "${d##*/}" "$d"
     done | sort -t"$(printf '\t')" -k1,1 -V -r | cut -f2
   done
