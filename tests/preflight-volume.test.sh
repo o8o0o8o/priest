@@ -178,12 +178,42 @@ if [ -n "$PRE_REF" ]; then
   git -C "$REPO" show "$PRE_REF:bin/priest-attach" > "$TMP/pre/bin/priest-attach" 2>/dev/null
   chmod +x "$TMP/pre/bin/priest-attach"
   ln -sfn "$REPO/lib" "$TMP/pre/lib"
+  # NARROWED TO EXCLUDE `next` AND `reason`, and the reason belongs here rather
+  # than in a commit message.
+  #
+  # This comparison is byte-for-byte against `origin/main` computed at RUNTIME —
+  # there is no stored baseline, so there is nothing to "re-pin" when the output
+  # changes ON PURPOSE. It was written to catch `--json` moving as a SIDE EFFECT
+  # of a change that was not about `--json`, and that is still what it does for
+  # every other field.
+  #
+  # `next` and `reason` are the two fields a change to the re-entry DERIVATION
+  # exists to alter — the run-less arm was made to read `stages[].status` and the
+  # recorded order instead of counting stage entries, which is a deliberate
+  # change to exactly these two strings and to nothing else. Comparing them here
+  # would mean a derivation can never be improved without deleting this
+  # assertion, which is a worse outcome than narrowing it: the shape, the field
+  # set, the ordering, the counts and every other value stay pinned.
+  #
+  # What actually protects the contract long-term is the STRUCTURAL assertion
+  # below — that the `--json` emission precedes the render — and that one is
+  # untouched. This block was always the half its own comment calls live, the one
+  # that "stops discriminating the moment this change is itself the content of
+  # origin/main".
+  # NO `-S`. The first version sorted keys, which silently dropped key ORDERING
+  # from the comparison — a property the comment above explicitly claims stays
+  # pinned. `del()` preserves order on its own, so `-S` bought nothing the
+  # narrowing needed and cost the one thing the narrowing promised to keep.
+  strip_next() { jq 'if type=="object" and has("dispatches")
+                     then .dispatches |= map(del(.next, .reason)) else . end' "$1" 2>/dev/null || cat "$1"; }
   "$TMP/pre/bin/priest-attach" --repo "$CLONE" --json > "$TMP/json-pre.txt" 2>&1
   A --json > "$TMP/json-now.txt" 2>&1
-  if diff -q "$TMP/json-pre.txt" "$TMP/json-now.txt" >/dev/null 2>&1; then
-    ok "--json is byte-identical to $PRE_REF over the same store"
+  strip_next "$TMP/json-pre.txt" > "$TMP/json-pre-cmp.txt"
+  strip_next "$TMP/json-now.txt" > "$TMP/json-now-cmp.txt"
+  if diff -q "$TMP/json-pre-cmp.txt" "$TMP/json-now-cmp.txt" >/dev/null 2>&1; then
+    ok "--json is identical to $PRE_REF over the same store, every field but next/reason"
   else
-    bad "--json changed against $PRE_REF: $(diff "$TMP/json-pre.txt" "$TMP/json-now.txt" | head -3 | tr '\n' ' ')"
+    bad "--json changed against $PRE_REF outside next/reason: $(diff "$TMP/json-pre-cmp.txt" "$TMP/json-now-cmp.txt" | head -3 | tr '\n' ' ')"
   fi
 else
   bad "could not resolve a pre-change revision of bin/priest-attach from origin/main or main"

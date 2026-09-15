@@ -711,9 +711,45 @@ knowingly.
   replay a decision the `logged` line shows priest already recorded — a second
   row for one gate is a fabricated second decision, and it lands in the corpus
   every published agreement rate is computed over.
-- **`attach: YES` with no run** → the dispatch never reached handover. Re-enter
-  **Phase 0c/1** with the task **verbatim from the record**, and keep the stage
-  artifacts already listed rather than re-running those stages.
+- **`attach: YES` with no run** → the dispatch never reached handover, and the
+  reading now names **which position** it resumes at rather than "a stage".
+  Six answers, read from `stages[].status` — a stage *entry* is not an
+  artifact, and only `ok` means one exists:
+  - a stage recorded **`invalid`** or **`failed`** → it is named for re-run. Its
+    artifact did not survive validation, so keeping it would hand the next phase
+    a file it cannot use.
+  - a stage recorded **`skipped`** → named too, and for the opposite reason: do
+    **not** re-run it. A skipped stage is a choice the user made, and a resume
+    that re-ran it would overwrite that choice the way a recomputed order would.
+  - **`ripper` = `ok` with no recorded order** → stand at the **split gate**.
+    The decomposition is validated and nobody has approved it.
+  - **a recorded order, whatever `ripper`'s status** → hand over the **first
+    child of that order**, re-read from `stages.ripper.order` and never
+    recomputed. The condition is the order's presence and **not** `ripper = ok`:
+    an order exists only because a human answered the split gate, and a guard
+    that dropped it when the stage entry was later recorded `invalid` would
+    discard that answer in silence — which is the defect this whole reading
+    exists to remove, surviving in one configuration.
+  - **a recorded order beside a `ripper` that is not `ok`** → the child is still
+    named, **and the contradiction is stated**: *"(note: ripper is recorded
+    `invalid` — the order and the stage disagree)"*. Two things are on disk that
+    cannot both be right, and a resume reports that rather than picking one.
+  - a stage recorded **`ok`** → its artifact is kept, and the step **names which
+    stages produced one**. This was the arm's whole sentence once, and a bare
+    *"the artifacts below are already produced"* standing beside *"re-run
+    ripper"* is one sentence contradicting the other; *"keep lurker"* beside
+    *"re-run ripper"* is two facts about two stages.
+
+  **Where more than one of these is true at once, the reading reports every one
+  and ranks none** — an `invalid` lurker beside an approved split names the stage
+  to re-run *and* the next child. There is no precedence rule, deliberately: one
+  does not exist anywhere in this repo, and a resume is a place to state what is
+  on disk rather than to decide which part of it matters more. The reading also
+  counts **unresolved** separately from **reported**: an answered gate and a
+  validated artifact are facts worth stating, not positions in trouble, so a
+  healthy record is never described as having something outstanding. And the
+  number it states counts **positions, not categories** — two broken stages
+  beside an unanswered gate is three, not "a broken stage and a gate".
 - **`attach: YES` with children** → a split, part-way through. The reading names
   which child is next **in the order the human chose at the gate**, and that
   order is the answer to act on: it is re-read, never re-derived, because a
@@ -730,6 +766,19 @@ knowingly.
   **or** a turn still in flight, and those two are not distinguishable from state
   alone. So it is not a licence to declare the split complete — read the children
   with `priest-progress` first, and go to Phase 3 on what that shows.
+
+  **And on both of those readings — a run that is not paused, and a split whose
+  children are all finished — check whether `gleaner` is outstanding before
+  calling the dispatch done.** `priest-gleaner` is a once-per-dispatch **Phase 3**
+  step, so it is owed *after* the run or the last child, which is exactly where
+  both readings used to stop, one of them with `next: null`. The reading now
+  names it, in both arms, and names it **conditionally**, because the hedge above
+  is the same hedge: `expected_next_action: null` cannot tell *finished* from *a
+  turn still in flight*, and that refusal is older than this reading and survives
+  it. So the sentence is *"…and if it has finished, gleaner has not run"* — never
+  a claim that it did finish — and *"if **they** have finished"* in the split
+  arm, where the subject is the children. Only `ok` and `skipped` settle it; an
+  `invalid` or `failed` report is outstanding like any other broken artifact.
 - **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
   identical to no dispatch at all and means something quite different.
 

@@ -306,7 +306,21 @@ read_one() {
                               next: "read those children yourself before calling the split done: priest-progress"}
                       else {resumable: false,
                             reason: "every child in the recorded order is finished or mid-turn — none is paused and none is unstarted",
-                            next: null} end) end)
+                            # THE SPLIT ARM OWES THE SAME GLEANER READING as the
+                            # single-run arm, and for the same reason: gleaner is
+                            # a once-per-DISPATCH Phase-3 step, so a split whose
+                            # children are all done still owes its issue report.
+                            # This branch returned `next: null` — nothing left to
+                            # do — which was the one place a whole outstanding
+                            # stage could vanish. The conditional is the one the
+                            # single-run arm uses, with its subject in the plural
+                            # because here it is the CHILDREN whose finishing is
+                            # unknown; the
+                            # refusal it protects is the same one, that "finished
+                            # or mid-turn" is not a claim that they finished.
+                            next: (($r.stages.gleaner.status // null) as $gl
+                                   | if $gl == "ok" or $gl == "skipped" then null
+                                     else "read those children with priest-progress — and if they have finished, gleaner has \(if $gl == null then "not run" else "recorded \($gl), so its report is missing" end)" end)} end) end)
               # One pruned worktree is a fact about that child, not about the
               # dispatch, so it is reported beside the verdict rather than
               # blocking the other children.
@@ -314,11 +328,105 @@ read_one() {
                        then {unreadable_children: $unreadable} else {} end)
          elif .run == null
            # No branch exists, so the dispatch never reached handover. It resumes
-           # at a STAGE, and the artifacts already beside it are what it keeps.
-           then {resumable: true,
-                 reason: "no run was created — this resumes before handover",
-                 next: (if (.stages | length) > 0
-                        then "re-enter Phase 0c: the stage artifacts below are already produced, then Phase 1 handover"
+           # at a STAGE — and WHICH stage is read from `status`, never from the
+           # mere presence of a stages entry.
+           #
+           # `(.stages | length) > 0` was the whole test here, so every recorded
+           # stage read as "the artifacts below are already produced" whatever
+           # its status: a bundle that FAILED validation and a bundle that was
+           # never gathered both reported an artifact a later phase would then
+           # look for. Four statuses exist — ok, invalid, skipped, failed, the
+           # closed set in lib/schema/dispatch.schema.json — and exactly one of
+           # them means an artifact is there.
+           #
+           # WHERE MORE THAN ONE POSITION IS UNRESOLVED AT ONCE, EVERY ONE IS
+           # REPORTED AND NONE IS RANKED. A precedence rule over positions x statuses does
+           # not exist anywhere in this repo, and inventing one here would put
+           # the resume semantics of priest in a jq branch — decided by whoever
+           # was editing the derivation, blessed by the test written beside it.
+           # Reporting both is the same discipline the order already gets: state
+           # what is on disk, let the human at the resume choose. A `next` that
+           # names one thing is a claim; a `next` that names two is a reading.
+           then ([ "lurker", "ripper", "gleaner" ]
+                 | map(select(. as $s | (($r.stages[$s].status // null)
+                                         | . != null and . != "ok" and . != "skipped")))) as $broken
+              | ([ "lurker", "ripper", "gleaner" ]
+                 | map(select(. as $s | (($r.stages[$s].status // null) == "skipped")))) as $skipped
+              | ([ "lurker", "ripper", "gleaner" ]
+                 | map(select(. as $s | (($r.stages[$s].status // null) == "ok")))) as $ok_stages
+              | (($r.stages.ripper.status // null) == "ok") as $ripper_ok
+              | ($r.stages.ripper.order // null) as $ord
+              # EVERY STEP IS INDEPENDENT. Each of the three tests below stands on
+              # its own condition and contributes its own sentence; none is an
+              # `elif` of another. That is not style — an `elif` ladder is how a
+              # precedence rule gets written without anyone deciding one, and two
+              # of them were: the split step used to be guarded on
+              # `ripper.status == "ok"`, so a BROKEN ripper beside a recorded
+              # order did not lose a race, it never entered one — the order was
+              # dropped in silence, which is the very defect this arm exists to
+              # remove. And the skipped naming sat below the artifact fallback, so
+              # it could only fire when NO stage was `ok`, which is exactly the
+              # configuration in which nothing was at stake. A reading that is
+              # unreachable where it matters is not a reading.
+              #
+              # So: the order is read whenever an order is RECORDED, whatever
+              # ripper says about itself, and when the two disagree the
+              # disagreement is stated rather than resolved.
+              | ([ (if ($broken | length) > 0
+                      then "re-run \($broken | join(", ")) — recorded \($broken | map($r.stages[.].status) | join(", ")), so no usable artifact"
+                    else empty end),
+                   (if ($ord | length) > 0
+                      then "hand over child \($ord[0]) — first in the order recorded at the split gate"
+                           + (if $ripper_ok then "" else " (note: ripper is recorded \($r.stages.ripper.status // "absent") — the order and the stage disagree)" end)
+                    elif $ripper_ok
+                      then "stand at the split gate: the decomposition is validated and no human has approved it yet"
+                    else empty end),
+                   (if ($skipped | length) > 0
+                      then "\($skipped | join(", ")) was skipped, so do not re-run it"
+                    else empty end),
+                   # THE ARTIFACT STATEMENT IS A STEP TOO, and it names WHICH
+                   # stages produced. It was the fallback, which meant a healthy
+                   # stage beside a broken or skipped one lost its artifact
+                   # entirely — the same unreachability, one clause over. Naming
+                   # the stages is what makes it composable: "keep lurker" beside
+                   # "re-run ripper" is two facts about two stages, where a bare
+                   # "the artifacts below are already produced" beside "re-run
+                   # ripper" would be one sentence contradicting the other.
+                   (if ($ok_stages | length) > 0
+                      then "keep the artifacts already produced by \($ok_stages | join(", "))"
+                    else empty end) ] | map(select(. != null))) as $steps
+              # THIS COUNTS UNRESOLVED POSITIONS, and it is neither of the two
+              # nearby numbers it was mistaken for. `$broken` is already a list of
+              # stage names, so its length IS a count of positions; an unanswered
+              # gate is one more. The two can never double-count, because the gate
+              # clause is guarded on $ripper_ok and a broken ripper makes that
+              # false.
+              #
+              # Both mistakes are worth keeping, because the wording survived each
+              # one. It first counted `$steps` — SENTENCES — though a stage
+              # recorded `ok` and a gate already answered are settled facts worth
+              # stating, not positions in trouble, so a record with nothing wrong
+              # claimed two were unresolved. It then counted KINDS, one flag for
+              # "some stage is broken" and one for "the gate", so it could not
+              # exceed 2 however many were owed and said "both" over three. A
+              # count is only a reading if it counts the thing it names.
+              | (($broken | length)
+                 + (if ($ord | length) == 0 and $ripper_ok then 1 else 0 end)) as $unresolved
+              | {resumable: true,
+                 reason: (if $unresolved > 1
+                            then "no run was created, and \($unresolved) positions are unresolved at once — every one is reported, none is ranked"
+                          else "no run was created — this resumes before handover" end),
+                 # THE ONLY FALLBACK LEFT IS THE GENUINELY EMPTY RECORD — no
+                 # stage recorded at all. Everything that used to live down here
+                 # as an `elif` is a step above, because the ladder was where
+                 # readings went to become unreachable.
+                 #
+                 # `then Phase 1 handover` is restored: the old sentence named
+                 # where Phase 0c LEADS, and naming the position to re-enter
+                 # without naming what follows it left the two branches of this
+                 # one arm disagreeing about whether the next phase is stated.
+                 next: (if ($steps | length) > 0
+                          then "re-enter Phase 0c: " + ($steps | join("; also: ")) + " — then Phase 1 handover"
                         else "re-enter Phase 0c/1 with the task verbatim" end)}
          elif .state == null
            then {resumable: false,
@@ -331,9 +439,27 @@ read_one() {
            # `expected_next_action: null` is how priest-sustain reads "not
            # paused" — either finished, or a turn still in flight. Those two are
            # not distinguishable from state alone, and are not guessed apart.
-           then {resumable: false,
+           #
+           # THE REFUSAL ABOVE IS UNCHANGED, AND THE GLEANER STEP IS PHRASED SO
+           # IT DOES NOT BREAK IT. Naming gleaner here needed care: gleaner runs
+           # at Phase 3, AFTER the run, so "gleaner has not produced its report"
+           # is only actionable if the run finished — and this arm is the one
+           # place that refuses to claim it did. So the reason keeps saying the
+           # two states are indistinguishable, and the next is conditional. A
+           # `next` that said "run gleaner" flatly would be the arm asserting
+           # the very thing its own comment declines to assert.
+           then (($r.stages.gleaner.status // null)) as $gl
+              | {resumable: false,
                  reason: "the run is not paused (expected_next_action is null) — finished, or a turn is still in flight",
-                 next: "check with: priest-progress"}
+                 # `ok` IS THE ONLY STATUS THAT MEANS A REPORT EXISTS, here as in
+                 # the run-less arm. This read `null or "failed"` and so treated
+                 # `invalid` as a produced report — the two arms of one derivation
+                 # disagreeing about one word, which is the defect this file has
+                 # comments about elsewhere. `skipped` is not named: a gleaner the
+                 # user turned off is a choice, not an omission.
+                 next: (if $gl == "ok" or $gl == "skipped"
+                          then "check with: priest-progress"
+                        else "check with: priest-progress — and if it has finished, gleaner has \(if $gl == null then "not run" else "recorded \($gl), so its report is missing" end)" end)}
          else {resumable: true,
                reason: "the run is paused at \(.state.expected_next_action)",
                next: "re-enter Phase 2 at that surface. Locate it with: priest-sustain \(.run)"}

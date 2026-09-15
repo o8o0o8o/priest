@@ -687,6 +687,63 @@ escalation reaches a human through that reading or through no part of this proto
 An enumeration here would be a second copy of a table `classify.jq` owns, and the
 copy is the one that goes stale.
 
+**And the reading is now as fine as the pipeline it reads, which it was not.** It
+derived the pre-handover step from `(.stages | length) > 0` — the *presence* of a
+stage entry — so four distinct positions collapsed into one sentence: a bundle
+that failed validation, a stage the user turned off, a validated split waiting at
+its gate, and an approved split with a recorded order all reported that the
+artifacts below were already produced. Two consequences, and the second is the
+worse one: a later phase was sent looking for a file that validation had rejected,
+and the order recorded at the split gate was extracted into the reading and then
+never consulted — the same substitution of a default for a human answer that the
+split arm carries a comment about. It now reads `status`, where only `ok` means an
+artifact exists, and reads `stages.ripper.order` **wherever one is recorded** —
+never only where `ripper` is `ok`. That distinction is the whole of the second
+consequence: an order exists because a human answered the split gate, so a guard
+keyed to the stage would drop the human's answer whenever the entry was later
+recorded `invalid`. Where the two disagree the reading says so — the child is
+named, and the note *"the order and the stage disagree"* is printed beside it,
+because both facts are on disk and a resume states what is on disk.
+
+**And the surviving artifacts are a step like any other, naming which stages
+produced one.** That sentence used to be the arm's *only* one, and as a fallback
+it reached the reader only when nothing else did — so a healthy stage beside a
+broken one lost its artifact entirely. Naming the stages is what makes it
+composable: *"keep lurker"* beside *"re-run ripper"* is two facts about two
+stages, where a bare *"the artifacts below are already produced"* beside *"re-run
+ripper"* is one sentence contradicting the other.
+
+**And it now names an outstanding `gleaner` report, which both of its terminal
+readings used to drop.** `priest-gleaner` is a once-per-dispatch **Phase 3** step,
+owed *after* the run or after the last child — precisely where the single-run arm
+said "check with `priest-progress`" and the split arm returned `next: null`,
+"nothing left to do". Naming it needed one piece of care worth recording: the arm
+that reads a finished run is the one place that **refuses** to distinguish
+*finished* from *a turn still in flight*, and that refusal is older than this
+reading. So the sentence is conditional — *"and if it has finished, gleaner has
+not run"*, and *"if **they** have finished"* in the split arm, where the subject
+is the children — and the `reason` still declines to say the run finished. A rule
+that had to assert the opposite of a neighbouring invariant to be stated would be
+the wrong rule. Only `ok` and `skipped` settle it; `invalid` and `failed` are
+outstanding, the same reading the pre-handover arm gives every other stage.
+
+**Where more than one position is unresolved at once it reports every one and
+ranks none**, and that is a decision rather than an omission. A precedence rule
+over pipeline positions × stage statuses exists nowhere in this repo; inventing one
+inside the derivation would settle priest's resume semantics by whoever was editing
+it, and bless the choice with the test written beside it. A resume states what is on
+disk. Which of them matters more is the reader's call, and they are the one who can
+make it.
+
+**The number it states is a count of positions, never of categories**, and the
+distinction is worth the sentence because the derivation failed it twice in
+different disguises. A first version counted the *sentences* it was about to print,
+so a record with nothing wrong claimed things were outstanding; a second counted
+*kinds* — one for "some stage is broken", one for "the gate is unanswered" — so a
+broken `lurker` beside a failed `gleaner` and an unanswered gate reported two when
+three were owed, and said "both" about three. A count is only a reading if it counts
+the thing it names.
+
 So the guarantee is not free, and **nothing pays for it.** R62 once did: the clause
 that retracted the offer kept the reading, and reported its non-empty result as one
 line. That clause is gone. A task-carrying invocation does not read the dispatch

@@ -196,9 +196,277 @@ check "recording a stage stamps updated_at" \
 J="$(A "$ID" --json)"
 check "attach: a dispatch with no run is resumable" \
   "$(printf '%s' "$J" | jq -r '.dispatches[0].resumable')" "true"
+# THIS ASSERTION USED TO ACCEPT "Phase 0c" AND THAT WAS THE DEFECT, not the
+# expectation. The fixture above records `lurker=invalid`, and the reading said
+# "the stage artifacts below are already produced" — it counted stage ENTRIES,
+# so a bundle that failed validation reported an artifact a later phase would go
+# looking for. The `next` now names the stage to re-run, which is what a reader
+# of a dispatch with a broken artifact actually needs.
 case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
-  *"Phase 0c"*) ok "attach: it routes a run-less dispatch back to the stage phase" ;;
-  *) bad "attach: wrong next step for a run-less dispatch: $(printf '%s' "$J" | jq -r '.dispatches[0].next')" ;;
+  *"re-run lurker"*) ok "attach: an invalid stage is named for re-run, not reported as produced" ;;
+  *) bad "attach: wrong next step for a run-less dispatch with an invalid stage: $(printf '%s' "$J" | jq -r '.dispatches[0].next')" ;;
+esac
+case "$(printf '%s' "$J" | jq -r '.dispatches[0].next')" in
+  *"already produced"*) bad "attach: an invalid stage still reads as an artifact already produced" ;;
+  *) ok "attach: an invalid stage does not read as an artifact already produced" ;;
+esac
+
+# --- 4b. every pipeline position is separately expressible ---------------------
+# The defect these cover: the run-less arm derived `next` from
+# `(.stages | length) > 0` and read `status` nowhere, so FOUR distinct positions
+# collapsed into one sentence — an invalid bundle, a skipped stage, a validated
+# split awaiting its gate, and an approved split with a recorded order all said
+# "the stage artifacts below are already produced". The order was extracted into
+# the JSON and then never consulted on this arm, which is the same
+# recompute-over-the-human-answer defect the split arm has a comment about.
+#
+# WHERE MORE THAN ONE POSITION IS UNRESOLVED AT ONCE, EVERY ONE IS REPORTED AND
+# NONE IS RANKED. That is a recorded human decision at this run's plan gate, not a
+# default: a precedence rule over positions x statuses exists nowhere in this
+# repo, and inventing one in a jq branch would settle the resume semantics of
+# priest by whoever happened to be editing the derivation.
+mkstage() {  # mkstage <task-text> -> dispatch id, in its own store
+  D --open "$1" 2>/dev/null | tail -1 | sed 's|.*/||'
+}
+SDEC="$TMP/split-dec.json"
+cat > "$SDEC" <<'JSON'
+{"tasks":[{"id":"t1","title":"one","tier":"standard","difficulty":3,"risk":3,"acceptance":["a"],"depends_on":[]},
+          {"id":"t2","title":"two","tier":"standard","difficulty":3,"risk":3,"acceptance":["b"],"depends_on":[]}]}
+JSON
+nxt() { A "$1" --json | jq -r '.dispatches[0].next // ""'; }
+rsn() { A "$1" --json | jq -r '.dispatches[0].reason // ""'; }
+
+# A SKIPPED stage is told apart from an absent one, and is not read as produced.
+SKIP_ID="$(mkstage 'a stage the user turned off')"
+D --record "$SKIP_ID" --stage "lurker=skipped" >/dev/null 2>&1
+ABSENT_ID="$(mkstage 'no stages at all')"
+case "$(nxt "$SKIP_ID")" in
+  *"already produced"*) bad "attach: a SKIPPED stage reads as an artifact already produced" ;;
+  *"was skipped"*)      ok "attach: a skipped stage is named so a resume does not re-run it" ;;
+  *) bad "attach: a skipped stage is not named: $(nxt "$SKIP_ID")" ;;
+esac
+check "attach: skipped and absent do not collapse to the same next" \
+  "$([ "$(nxt "$SKIP_ID")" != "$(nxt "$ABSENT_ID")" ] && echo yes)" "yes"
+
+# A validated split with NO recorded order stands at the gate.
+GATE_ID="$(mkstage 'a split awaiting its gate')"
+D --record "$GATE_ID" --stage "ripper=ok:$SDEC" >/dev/null 2>&1
+case "$(nxt "$GATE_ID")" in
+  *"stand at the split gate"*) ok "attach: a validated split with no order stands at the gate" ;;
+  *) bad "attach: a validated split does not name the gate: $(nxt "$GATE_ID")" ;;
+esac
+
+# A recorded order names the FIRST CHILD OF THAT ORDER, re-read never recomputed.
+# `t2,t1` is deliberately NOT the dependency-derived order, so an implementation
+# that recomputed would answer t1 and fail here.
+ORD_ID="$(mkstage 'a split whose order the human chose')"
+D --record "$ORD_ID" --stage "ripper=ok:$SDEC" --order t2,t1 >/dev/null 2>&1
+case "$(nxt "$ORD_ID")" in
+  *"child t2"*) ok "attach: the recorded order is read, not recomputed (t2 leads, not t1)" ;;
+  *) bad "attach: the recorded order was not read: $(nxt "$ORD_ID")" ;;
+esac
+case "$(nxt "$ORD_ID")" in
+  *"stand at the split gate"*) bad "attach: still standing at the gate though the order is recorded" ;;
+  *) ok "attach: a recorded order moves past the gate" ;;
+esac
+
+# BOTH FACTS REPORTED, ONLY ONE OF THEM UNRESOLVED — an invalid lurker beside an
+# ok ripper WITH an order. A precedence rule would have to discard one of the two;
+# this reports both. But the gate here has been ANSWERED, so exactly one position
+# is outstanding and the unranked wording must NOT fire. The fixture was labelled
+# "two positions unresolved" for two rounds, and that mislabelling is what made
+# the round-3 AC artifact assert the opposite of what belongs here.
+BOTH_ID="$(mkstage 'one unresolved position beside an answered gate')"
+BB="$(D --path "$BOTH_ID" --artifact bundle)"; printf '{}\n' > "$BB"
+D --record "$BOTH_ID" --stage "lurker=invalid:$BB" >/dev/null 2>&1
+D --record "$BOTH_ID" --stage "ripper=ok:$SDEC" --order t2,t1 >/dev/null 2>&1
+case "$(nxt "$BOTH_ID")" in
+  *"re-run lurker"*) ok "attach: the broken stage is reported when a second position is also unresolved" ;;
+  *) bad "attach: the broken stage was dropped: $(nxt "$BOTH_ID")" ;;
+esac
+case "$(nxt "$BOTH_ID")" in
+  *"child t2"*) ok "attach: the recorded order survives beside a broken stage" ;;
+  *) bad "attach: the recorded order was discarded: $(nxt "$BOTH_ID")" ;;
+esac
+# UNRESOLVED IS NOT THE SAME COUNT AS REPORTED, and this assertion was on the
+# wrong fixture until it was. Above, the split gate HAS been answered — an order
+# is recorded — so exactly one position is unresolved (the broken lurker) even
+# though two things are reported. The unranked wording belongs on a record where
+# two positions are genuinely outstanding: a broken stage AND a gate nobody has
+# stood at.
+case "$(rsn "$BOTH_ID")" in
+  *"resumes before handover"*) ok "attach: an answered gate is not counted as an unresolved position" ;;
+  *) bad "attach: a settled fact is counted as unresolved: $(rsn "$BOTH_ID")" ;;
+esac
+TWO_ID="$(mkstage 'two positions genuinely unresolved')"
+TB="$(D --path "$TWO_ID" --artifact bundle)"; printf '{}\n' > "$TB"
+D --record "$TWO_ID" --stage "lurker=invalid:$TB" >/dev/null 2>&1
+D --record "$TWO_ID" --stage "ripper=ok:$SDEC" >/dev/null 2>&1
+case "$(rsn "$TWO_ID")" in
+  *"none is ranked"*) ok "attach: two genuinely unresolved positions are declared unranked" ;;
+  *) bad "attach: the unranked reading is not declared: $(rsn "$TWO_ID")" ;;
+esac
+case "$(rsn "$TWO_ID")" in
+  *"2 positions"*) ok "attach: two unresolved positions are counted as two" ;;
+  *) bad "attach: the count of two unresolved positions is wrong: $(rsn "$TWO_ID")" ;;
+esac
+case "$(nxt "$TWO_ID")" in
+  *"re-run lurker"*) ok "attach: the broken stage is reported beside an unanswered gate" ;;
+  *) bad "attach: the broken stage was dropped: $(nxt "$TWO_ID")" ;;
+esac
+case "$(nxt "$TWO_ID")" in
+  *"stand at the split gate"*) ok "attach: the unanswered gate is reported beside a broken stage" ;;
+  *) bad "attach: the gate was dropped: $(nxt "$TWO_ID")" ;;
+esac
+
+# THE COUNT IS OF POSITIONS, NEVER OF CATEGORIES. Gate A round 3's finding: the
+# count summed two FLAGS — "some stage is broken" as one, "the gate is unanswered"
+# as one — so it could never exceed 2 however many positions were outstanding, and
+# rendered "both" over three. Two fixtures, because each catches a different half:
+# THREE_ID has an unanswered gate and would read 2 under the category count;
+# TWOBROKE_ID has an ANSWERED gate, so its whole count comes from stages and it
+# would read 1 — below the threshold, dropping the unranked reading entirely.
+THREE_ID="$(mkstage 'three positions genuinely unresolved')"
+T3B="$(D --path "$THREE_ID" --artifact bundle)"; printf '{}\n' > "$T3B"
+D --record "$THREE_ID" --stage "lurker=invalid:$T3B" >/dev/null 2>&1
+D --record "$THREE_ID" --stage "gleaner=failed" >/dev/null 2>&1
+D --record "$THREE_ID" --stage "ripper=ok:$SDEC" >/dev/null 2>&1
+case "$(rsn "$THREE_ID")" in
+  *"3 positions"*) ok "attach: three unresolved positions are counted as three, not as two categories" ;;
+  *) bad "attach: the count is of categories, not positions: $(rsn "$THREE_ID")" ;;
+esac
+case "$(rsn "$THREE_ID")" in
+  *both*) bad "attach: 'both' is said over three positions: $(rsn "$THREE_ID")" ;;
+  *) ok "attach: the unranked wording does not assume exactly two" ;;
+esac
+for s in lurker gleaner "split gate"; do
+  case "$(nxt "$THREE_ID")" in
+    *"$s"*) ok "attach: $s is named among three outstanding positions" ;;
+    *) bad "attach: $s is missing from a three-position reading: $(nxt "$THREE_ID")" ;;
+  esac
+done
+
+TWOBROKE_ID="$(mkstage 'two broken stages past an answered gate')"
+T2B="$(D --path "$TWOBROKE_ID" --artifact bundle)"; printf '{}\n' > "$T2B"
+D --record "$TWOBROKE_ID" --stage "lurker=invalid:$T2B" >/dev/null 2>&1
+D --record "$TWOBROKE_ID" --stage "gleaner=failed" >/dev/null 2>&1
+D --record "$TWOBROKE_ID" --stage "ripper=ok:$SDEC" --order t2,t1 >/dev/null 2>&1
+case "$(rsn "$TWOBROKE_ID")" in
+  *"2 positions"*) ok "attach: two broken stages count two even with the gate answered" ;;
+  *) bad "attach: broken stages are counted as one category: $(rsn "$TWOBROKE_ID")" ;;
+esac
+case "$(nxt "$TWOBROKE_ID")" in
+  *"child t2"*) ok "attach: the recorded order survives two broken stages" ;;
+  *) bad "attach: the order was dropped: $(nxt "$TWOBROKE_ID")" ;;
+esac
+
+# THE TWO CASES GATE A FOUND UNREACHABLE. Both were `elif` rungs that could only
+# fire in the configuration where nothing was at stake, so both passed their
+# original criterion and failed in use. They are asserted here because a fix
+# without a test is the same unreachability one layer up.
+#
+# (a) A RECORDED ORDER IS READ EVEN WHEN RIPPER IS BROKEN. The split step used to
+# be guarded on `ripper.status == "ok"`, so a `ripper=invalid` beside a recorded
+# order did not lose a race — it never entered one, and the order vanished in
+# silence. That is the exact defect this arm exists to remove, surviving for one
+# configuration.
+BADORD_ID="$(mkstage 'an order recorded beside a broken ripper')"
+D --record "$BADORD_ID" --stage "ripper=ok:$SDEC" --order t2,t1 >/dev/null 2>&1
+D --record "$BADORD_ID" --stage "ripper=invalid:$SDEC" >/dev/null 2>&1
+case "$(nxt "$BADORD_ID")" in
+  *"child t2"*) ok "attach: a recorded order is read even when ripper is recorded invalid" ;;
+  *) bad "attach: the order was dropped because ripper was not ok: $(nxt "$BADORD_ID")" ;;
+esac
+case "$(nxt "$BADORD_ID")" in
+  *disagree*) ok "attach: a broken ripper beside a recorded order is stated as a disagreement" ;;
+  *) bad "attach: the contradiction was resolved silently: $(nxt "$BADORD_ID")" ;;
+esac
+
+# (b) A SKIPPED STAGE IS NAMED EVEN WHEN ANOTHER STAGE IS OK — the configuration
+# `priest-config set ripper off` produces on every run. The naming used to sit
+# below the artifact fallback, so it fired only when NO stage was `ok`.
+SKIPOK_ID="$(mkstage 'a skipped stage beside a healthy one')"
+SB="$(D --path "$SKIPOK_ID" --artifact bundle)"; printf '{}\n' > "$SB"
+D --record "$SKIPOK_ID" --stage "lurker=ok:$SB" >/dev/null 2>&1
+D --record "$SKIPOK_ID" --stage "ripper=skipped" >/dev/null 2>&1
+case "$(nxt "$SKIPOK_ID")" in
+  *"ripper was skipped"*) ok "attach: a skipped stage is named even when another stage produced an artifact" ;;
+  *) bad "attach: the skipped stage is invisible beside a healthy one: $(nxt "$SKIPOK_ID")" ;;
+esac
+case "$(nxt "$SKIPOK_ID")" in
+  *"produced by lurker"*) ok "attach: the healthy stage keeps its artifact beside a skipped one" ;;
+  *) bad "attach: the healthy artifact was lost: $(nxt "$SKIPOK_ID")" ;;
+esac
+
+# --- 4c. gleaner, and the refusal the arm must NOT lose -----------------------
+# gleaner runs at Phase 3, AFTER the run, so a dispatch whose run is no longer
+# paused may still owe its issue report. The arm that reads this is the one place
+# that REFUSES to distinguish finished from mid-turn — so the gleaner step is
+# conditional, and the refusal has to survive verbatim. Both halves are asserted,
+# because a `next` naming gleaner and a `reason` that had quietly started
+# claiming the run finished would satisfy a one-sided check.
+GL_WT="$TMP/gl-wt"; GL_RUN="fix/finished-no-gleaner"
+mkdir -p "$GL_WT/.priest/priest-crusher/$GL_RUN"
+cat > "$GL_WT/.priest/priest-crusher/$GL_RUN/STATE.json" <<'JSON'
+{"phase":"done","expected_next_action":null,"title":"a finished run"}
+JSON
+GL_ID="$(mkstage 'a run with no gleaner report')"
+D --record "$GL_ID" --run "$GL_RUN" --worktree "$GL_WT" >/dev/null 2>&1
+case "$(nxt "$GL_ID")" in
+  *gleaner*) ok "attach: a run with no gleaner report names gleaner as what is left" ;;
+  *) bad "attach: gleaner is never named: $(nxt "$GL_ID")" ;;
+esac
+case "$(rsn "$GL_ID")" in
+  *"finished, or a turn is still in flight"*)
+    ok "attach: naming gleaner did not cost the refusal to distinguish finished from mid-turn" ;;
+  *) bad "attach: the arm stopped refusing to guess finished from mid-turn: $(rsn "$GL_ID")" ;;
+esac
+# And a dispatch whose gleaner IS recorded does not get told to run it.
+GL2_ID="$(mkstage 'a run whose gleaner ran')"
+GL_REP="$(D --path "$GL2_ID" --artifact report)"; printf '{}\n' > "$GL_REP"
+D --record "$GL2_ID" --run "$GL_RUN" --worktree "$GL_WT" >/dev/null 2>&1
+D --record "$GL2_ID" --stage "gleaner=ok:$GL_REP" >/dev/null 2>&1
+case "$(nxt "$GL2_ID")" in
+  *gleaner*) bad "attach: gleaner is named though its report is recorded: $(nxt "$GL2_ID")" ;;
+  *) ok "attach: a recorded gleaner report is not asked for again" ;;
+esac
+# `ok` IS THE ONLY STATUS THAT MEANS A REPORT EXISTS, in this arm as in the
+# run-less one. This read `null or "failed"`, so `invalid` — the exact status the
+# whole change exists to stop reading as an artifact — was treated as a produced
+# report, and the two arms of one derivation disagreed about one word.
+GL3_ID="$(mkstage 'a gleaner report that failed validation')"
+GL3_REP="$(D --path "$GL3_ID" --artifact report)"; printf '{}\n' > "$GL3_REP"
+D --record "$GL3_ID" --run "$GL_RUN" --worktree "$GL_WT" >/dev/null 2>&1
+D --record "$GL3_ID" --stage "gleaner=invalid:$GL3_REP" >/dev/null 2>&1
+case "$(nxt "$GL3_ID")" in
+  *gleaner*) ok "attach: an INVALID gleaner report is not read as a produced one" ;;
+  *) bad "attach: gleaner=invalid reads as a produced report: $(nxt "$GL3_ID")" ;;
+esac
+
+# THE SPLIT ARM OWES THE SAME READING, and this covers it. gleaner is a
+# once-per-DISPATCH Phase-3 step, so a split whose children are all finished
+# still owes its issue report — and that arm returned `next: null`, "nothing left
+# to do", which is the one place a whole outstanding stage could vanish. Gate A
+# found the branch correct and asserted by nothing, which is how it would have
+# regressed silently.
+SPLITGL_ID="$(mkstage 'a split whose children are done and gleaner is not')"
+for c in c1 c2; do
+  cwt="$TMP/sg-$c"; crun="fix/child-$c"
+  mkdir -p "$cwt/.priest/priest-crusher/$crun"
+  cat > "$cwt/.priest/priest-crusher/$crun/STATE.json" <<'JSON'
+{"phase":"done","expected_next_action":null,"title":"a finished child"}
+JSON
+done
+D --record "$SPLITGL_ID" --stage "ripper=ok:$SDEC" --order t1,t2 >/dev/null 2>&1
+D --record "$SPLITGL_ID" --child t1 --run "fix/child-c1" --worktree "$TMP/sg-c1" >/dev/null 2>&1
+D --record "$SPLITGL_ID" --child t2 --run "fix/child-c2" --worktree "$TMP/sg-c2" >/dev/null 2>&1
+case "$(nxt "$SPLITGL_ID")" in
+  *gleaner*) ok "attach: a split with every child finished still names the outstanding gleaner report" ;;
+  *) bad "attach: the split arm loses gleaner when the children are done: $(nxt "$SPLITGL_ID")" ;;
+esac
+case "$(rsn "$SPLITGL_ID")" in
+  *"finished or mid-turn"*) ok "attach: the split arm keeps its refusal to claim the children finished" ;;
+  *) bad "attach: the split arm stopped refusing to guess finished from mid-turn: $(rsn "$SPLITGL_ID")" ;;
 esac
 
 # --- 5. attach with a paused run ----------------------------------------------
