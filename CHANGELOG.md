@@ -64,6 +64,33 @@ One of the five is new. Rule 4 capped sentence length; nothing capped the text. 
 rule 12 says it once and stops — cut restatement and the sentence that explains the
 one before it. Rule 9 outranks it: cut words, never a constraint the reader needs.
 
+### PR bodies say why the change matters, and who says so
+
+A new `## Why this matters`, always present, two labelled lines.
+
+**Stated** quotes the reason a human gave, verbatim, with its source named — a
+ticket, a thread, or the ask itself. When nobody gave one it says so and quotes the
+ask instead, because an absent section and a forgotten one read identically.
+
+**Derived** is the run's own reading of what the change is worth. It is labelled
+that way because the danger was never that a reason is inferred — it is that a
+reader can't tell an inference from a stakeholder's words. The same reason the
+dispatch record carries a `basis`.
+
+Three bounds keep the derived line printable next to the stated one. It may not
+restate the stated line; two authorities agreeing is worth nothing when one copied
+the other. It may not assert an outcome the run did not measure — a measured figure
+may be quoted with its population, an inferred one is not printed at all. And it
+never argues for merging: the section says what the change is for, not why it
+deserves to land. That last one is why `## Estimate vs actual` was cut from this
+body, and a money figure makes it worse rather than better.
+
+No reliability claim is made for either line, because there is nothing to claim it
+from. Nothing labels a value statement right or wrong, so there is no base rate.
+The quoted line can earn one the way everything else here does — ship it, let the
+merge gate correct it, measure agreement. The derived line cannot, and saying so is
+the point of printing them apart.
+
 ## [0.70.0] — 2026-09-14
 
 ### The event line is printed by a command now, not typed by the model that ran one
