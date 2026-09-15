@@ -17,7 +17,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SKILLS_DIR="$CLAUDE_DIR/skills"
 AGENTS_DIR="$CLAUDE_DIR/agents"
 
-SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats priest-crusher-gc priest-crusher-resume)
+SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats priest-crusher-gc)
 AGENTS=(task-execution-verifier.md)
 
 MODE="link"

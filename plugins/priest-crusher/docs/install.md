@@ -23,7 +23,7 @@ The `priest-crusher-plugin` half of that second command is the *marketplace* nam
 `.claude-plugin/marketplace.json`, not a repository — which is why it survives the
 move and why the command is unchanged.
 
-That copies the plugin into your plugin cache and **auto-wires everything** — the thirteen skills, the `task-execution-verifier` agent, and all eleven hook commands (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
+That copies the plugin into your plugin cache and **auto-wires everything** — the twelve skills, the `task-execution-verifier` agent, and all eleven hook commands (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
 
 Plugin skills are namespaced under the plugin name, so you invoke the orchestrator as:
 
@@ -59,7 +59,7 @@ cd priest/plugins/priest-crusher
 ./install.sh
 ```
 
-It symlinks the thirteen skills into `~/.claude/skills/` and the verifier agent into `~/.claude/agents/`, then prints a settings snippet with absolute paths for the hooks.
+It symlinks the twelve skills into `~/.claude/skills/` and the verifier agent into `~/.claude/agents/`, then prints a settings snippet with absolute paths for the hooks.
 
 **Merge that snippet into `~/.claude/settings.json` yourself.** Preserve your existing keys, and append to the `hooks.PreToolUse` / `hooks.Stop` arrays if they already exist. The skills load without the merge, but the gate-enforcement and anti-stall hooks won't fire.
 

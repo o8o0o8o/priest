@@ -72,10 +72,12 @@ ledger_path() {
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
 CMDS=(priest-amend priest-backup priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-handoff priest-harvest priest-inquest priest-intervene priest-label priest-leakage priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-reversal priest-rework priest-route-sources priest-run-list priest-run-state priest-send priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-void-floor priest-withhold)
-# SKILLS are the user-typed entry points. `priest` is the front door; `priest-lurker`,
-# `priest-ripper` and `priest-gleaner` are the three pipeline stages, each default-on and
-# each still callable alone (docs/PIPELINE.md); `priest-settings` views and edits the
-# settings through priest-config and priest-policy.
+# SKILLS are the user-typed entry points. `priest` is the front door; `priest-resume`
+# picks up a run that stopped, either through its dispatch record or through the picker
+# over every run in the clone; `priest-lurker`, `priest-ripper` and `priest-gleaner` are
+# the three pipeline stages, each default-on and each still callable alone
+# (docs/PIPELINE.md); `priest-settings` views and edits the settings through
+# priest-config and priest-policy.
 #
 # EVERY SKILL IS PREFIXED, AND THE FRONT DOOR IS NOT `priest-priest`. The prefix exists
 # so these names do not collide in a flat ~/.claude/skills shared with every other tool
@@ -86,7 +88,7 @@ CMDS=(priest-amend priest-backup priest-analyze priest-attach priest-census prie
 # when a human types its name. The one thing that runs unprompted is registered separately
 # below, is bounded to notifying, and is refusable with --no-trigger — see the header and
 # tests/no-silent-invocation.test.sh, which asserts the bound rather than an absence.
-SKILLS=(priest priest-lurker priest-ripper priest-gleaner priest-settings)
+SKILLS=(priest priest-resume priest-lurker priest-ripper priest-gleaner priest-settings)
 
 # NAMES THESE SKILLS USED TO HAVE, kept so an UPDATE cleans up after itself.
 #

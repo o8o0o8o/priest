@@ -172,6 +172,68 @@ for d in "$REPO"/skills/*/; do
   sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n' | grep -qxF "$b" || missing_skills="$missing_skills $b"
 done
 check "every skill is in SKILLS" "${missing_skills:-none}" "none"
+
+# AND THE OTHER DIRECTION, which is the one that was missing. The skill check above
+# fails when a skill exists and is unregistered; it cannot fail when a name is
+# REGISTERED AND GONE. That is the shape the bug actually took: a skill moved out of
+# the plugin, its directory deleted, and both installers still listing it — a `--copy`
+# install then dies on `cp: no such file or directory`, and the default symlink mode
+# quietly creates a dangling link, which is worse because it installs. The same gap
+# over CMDS and the plugin's AGENTS array is real and is a follow-up: those arrays are
+# untouched by this change, so guarding them here would make the diff argue twice.
+root_skills="$(sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n')"
+check "the SKILLS array was readable" "$([ -n "$root_skills" ] && echo yes)" "yes"
+
+dangling_skills=""
+for b in $root_skills; do
+  [ -d "$REPO/skills/$b" ] || dangling_skills="$dangling_skills $b"
+done
+check "every SKILLS entry has a directory" "${dangling_skills:-none}" "none"
+
+# The plugin ships its OWN installer with its own SKILLS array, and nothing here
+# looked at it until a skill left the plugin and the array kept the name. Both
+# directions, since the plugin's list has the same two failure modes.
+PLUGIN="$REPO/plugins/priest-crusher"
+# A haystack on disk rather than through a pipe — under `set -o pipefail` a grep that
+# FINDS its match can close the pipe and take the pipeline down with 141, which reads
+# here as "not registered". tests/resume.test.sh documents the same hazard at its own
+# helper. THE TWO LOOPS ABOVE STILL HAVE THE PIPE FORM: they are untouched by this
+# change, and the hazard is flaky-RED rather than flaky-green, so they are a follow-up
+# rather than a silent exception to what this comment claims.
+TMP_LIST="$TMP/registration-list.txt"
+plugin_skills="$(sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$PLUGIN/install.sh" | tr ' ' '\n')"
+check "the plugin's SKILLS array was readable" "$([ -n "$plugin_skills" ] && echo yes)" "yes"
+
+plugin_dangling=""
+for b in $plugin_skills; do
+  [ -d "$PLUGIN/skills/$b" ] || plugin_dangling="$plugin_dangling $b"
+done
+check "every plugin SKILLS entry has a directory" "${plugin_dangling:-none}" "none"
+
+plugin_missing=""
+printf '%s\n' "$plugin_skills" > "$TMP_LIST"
+for d in "$PLUGIN"/skills/*/; do
+  b="$(basename "$d")"
+  grep -qxF "$b" "$TMP_LIST" || plugin_missing="$plugin_missing $b"
+done
+check "every plugin skill is in its SKILLS" "${plugin_missing:-none}" "none"
+
+# THE PUBLISHED FIGURE, PINNED TO WHAT IT COUNTS. plugins/priest-crusher/docs/install.md
+# tells a fresh installer how many skills it is getting — twice, on the two pages they
+# read first — and both figures were CORRECT until a skill moved out of the plugin. A
+# count published beside nothing that re-counts it is how that happens, so it is held
+# against the directories rather than against a literal.
+NUMBER_WORDS="zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+n_plugin_skills="$(find "$PLUGIN/skills" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+skill_word="$(printf '%s\n' $NUMBER_WORDS | sed -n "$((n_plugin_skills + 1))p")"
+INSTALL_DOC="$PLUGIN/docs/install.md"
+# `grep -c` OVERRIDES `-o` — both figures came back as LINE counts, so one line
+# publishing "the twelve skills and the thirteen skills" satisfied both checks with a
+# stale number in plain sight. Piping through `wc -l` is what makes them occurrences.
+n_right="$(grep -oF "the $skill_word skills" "$INSTALL_DOC" | wc -l | tr -d ' ')"
+n_any="$(grep -oE "the ($(printf '%s\n' $NUMBER_WORDS | paste -sd'|' -)|[0-9]+) skills" "$INSTALL_DOC" | wc -l | tr -d ' ')"
+check "install.md publishes the skill count twice" "$n_right" "2"
+check "  and no other figure is published beside it" "$n_any" "$n_right"
 check "the priest-gleaner skill is linked" "$(readlink "$PRIEST_SKILL_DIR/priest-gleaner")" "$REPO/skills/priest-gleaner"
 check "the settings skill is linked" "$(readlink "$PRIEST_SKILL_DIR/priest-settings")" "$REPO/skills/priest-settings"
 

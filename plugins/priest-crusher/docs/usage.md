@@ -4,7 +4,7 @@
 - [What Phase 1 does](#what-phase-1-does)
 - [What runs after approval](#what-runs-after-approval)
 - [Resume an interrupted run](#resume-an-interrupted-run)
-- [The run picker (`/priest-crusher-resume`)](#the-run-picker-priest-crusher-resume)
+- [The run picker (`/priest-resume`)](#the-run-picker-priest-resume)
 - [Running multiple runs in parallel](#running-multiple-runs-in-parallel)
 - [Surfacing protocol](#surfacing-protocol)
 - [Read-before-review contract](#read-before-review-contract)
@@ -89,14 +89,14 @@ With no argument, it reads `.priest/priest-crusher/<current-branch>/STATE.json` 
 
 Resume re-enters the recorded phase **from the top**. Phases are designed to be re-entrant: re-running self-verify, a gate, or the review loop on the current working tree is idempotent, because it recomputes from disk state rather than double-applying. The component preflight re-runs on every resume, in case a skill or the verifier agent was uninstalled between sessions.
 
-## The run picker (`/priest-crusher-resume`)
+## The run picker (`/priest-resume`)
 
 Each run lives in its own git worktree keyed to a branch, with `STATE.json` **inside that worktree**. Two consequences:
 
 - `claude --resume` resumes a *conversation session*, not a run — so it can drop you somewhere with no run in sight.
 - Bare `/priest-crusher` only knows about the run on the branch you happen to be on.
 
-When several runs are in flight across worktrees, neither lands you where you meant to go. **`/priest-crusher-resume`** is the picker that fixes this. It enumerates every run on the clone — scanning each `git worktree list` path for a `STATE.json`, never listing a bare worktree with no state — prints a table, and lets you choose:
+When several runs are in flight across worktrees, neither lands you where you meant to go. **`/priest-resume`** is the picker that fixes this — it is **priest's** skill, one branch of it, because finding the runs on a clone is priest's question rather than this workflow's. It enumerates every run on the clone — scanning each `git worktree list` path for a `STATE.json`, never listing a bare worktree with no state — prints a table, and lets you choose:
 
 ```
   priest-crusher runs — my-app  (4 found)
@@ -177,7 +177,7 @@ Clause 5 has two qualifiers worth knowing. It fires **only while findings remain
 
 Park-and-advance is your grant to give. The pipeline never self-grants it, and no unfixed blocker or required finding passes a gate on this test alone.
 
-When the rule fires you get a status with **why it stopped** + **current state** + **suggested next move**. Resume with `/priest-crusher`, or `/priest-crusher-resume` to pick from all runs.
+When the rule fires you get a status with **why it stopped** + **current state** + **suggested next move**. Resume with `/priest-crusher`, or `/priest-resume` to pick from all runs.
 
 ## Read-before-review contract
 

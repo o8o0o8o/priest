@@ -97,7 +97,7 @@ See [the commit gate in detail](components.md#the-commit-gate-in-detail).
 
 **Meaning:** working as documented — `claude --resume` resumes a *conversation session*, not a run, and each run lives in its own worktree.
 
-**Fix:** use `/priest-crusher-resume`, the picker that lists every run across your worktrees. See [the run picker](usage.md#the-run-picker-priest-crusher-resume).
+**Fix:** use `/priest-resume`, the picker that lists every run across your worktrees. See [the run picker](usage.md#the-run-picker-priest-resume).
 
 ---
 

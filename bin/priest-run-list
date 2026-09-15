@@ -10,7 +10,7 @@
 #
 # It answers: "which priest-crusher runs exist on this clone, and what state is each
 # in?" so a run can be resumed without knowing which worktree or branch it lives in.
-# Read by the priest-crusher-resume skill and by the core priest-crusher skill's
+# Read by priest's priest-resume skill and by the core priest-crusher skill's
 # no-args resume path, both of which now call it as an installed command.
 #
 # WHY IT EXISTS: an priest-crusher run lives in its own git worktree keyed to a branch
@@ -296,7 +296,7 @@ if [ "$MODE" = "resume-mode" ]; then
   # The current worktree's OWN resumable run wins: if you're sitting in a run,
   # the workflow should continue IT, not pop a picker. Only when the current
   # location has no resumable run do we consider others. This precedence is also
-  # what makes the picker hand-off terminate: priest-crusher-resume enters the chosen
+  # what makes the picker hand-off terminate: priest-resume enters the chosen
   # worktree then re-invokes the workflow, which now sees curr>0 -> direct and
   # resumes, instead of re-computing picker (others still exist) and looping.
   curr=$(printf '%s'  "$RUNS" | jq '[.[] | select(.resumable and .is_current)] | length')

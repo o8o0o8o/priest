@@ -91,7 +91,7 @@ done
 # The run ENUMERATOR is the third consumer, and it was missing from this list while
 # it hardcoded the literal at three sites — so a clone holding runs under the legacy
 # root enumerated as EMPTY, and every consumer of priest_enumerate_runs (priest-analyze,
-# priest-report --repo, priest-crusher-resume) reported zero runs. It sits in hooks/ rather
+# priest-report --repo, the run picker) reported zero runs. It sits in hooks/ rather
 # than hooks/lib/, so it gets its own assertion rather than joining the loop above.
 # Overridable so the assertions below can be pointed at an OLDER copy of the
 # enumerator and shown to fail — the difference between a test that would have

@@ -642,11 +642,19 @@ own live `expected_next_action` read through the recorded worktree pointer, the
 decision rows already logged for it, the stage artifacts already produced, and
 whether it is attachable.
 
-**A bare `/priest` — no task — is the resume, and resuming is all it does.** Put
-the resumable dispatches in front of the human, let them pick one, and re-enter
-at the phase the reading names. Open **no** dispatch: there is no task to open one
-for. When the store offers nothing, `priest-attach` says so — *Nothing to attach
-to* — and the answer is to ask for a task, not to invent one.
+**A bare `/priest` — no task — is the resume, and resuming is all it does.** Invoke
+the **`priest-resume`** skill, which puts the resumable dispatches in front of the
+human, lets them pick one, and re-enters at the position the reading names — and
+whose other branch finds crusher runs no dispatch record knows about. Open **no**
+dispatch: there is no task to open one for. When the store offers nothing,
+`priest-attach` says so — *Nothing to attach to* — and that is **not** the end of the
+road. The skill reads the dispatch store and the clone's runs **together**, not one
+instead of the other, because a crusher run in another worktree is invisible to a
+dispatch record and would otherwise hide behind any one open dispatch. Only when both
+come back empty is the answer to ask for a task, rather than to invent one.
+
+**Naming a skill here changes who does the work, not what R62 permits** — it is
+reached only on the bare branch, and it reads the store rather than writing to it.
 
 **This is the case the attach reading was built for.** A session lost at a gate
 could see that a run was blocked, was told not to start a second one on top of it,

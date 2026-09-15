@@ -67,10 +67,10 @@ invoked skill.
 **Why the rule is not written here.** The obvious one — *fail open, degrade the
 step, do not stop the run* — is wrong for two of the three **stages**, and
 finding that out took four adversarial passes. Note the denominator: priest owns
-five skills (`priest`, `priest-lurker`, `priest-ripper`, `priest-gleaner`,
-`priest-settings`), only three of which are classified below, and a run picker
-would be a sixth. **Nothing here classifies the other three**, and a reader must
-not infer that an unlisted skill is a convenience by omission.
+six skills (`priest`, `priest-resume`, `priest-lurker`, `priest-ripper`,
+`priest-gleaner`, `priest-settings`), only three of which are classified below.
+**Nothing here classifies the other three** — the run picker among them — and a reader
+must not infer that an unlisted skill is a convenience by omission.
 
 - **`priest-ripper` carries a control.** Its output is always a human gate, with
   no exception rule. Failing open degrades to the no-split path, so the gate

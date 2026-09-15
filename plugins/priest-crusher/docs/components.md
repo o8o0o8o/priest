@@ -1,6 +1,6 @@
 # Components
 
-Everything the plugin ships, and what each piece is responsible for.
+Everything the plugin ships, and what each piece is responsible for — plus one row it does **not** ship, `priest-resume`, which is priest's and is listed here because this is where a reader looks for it.
 
 - [Skills](#skills)
 - [The spec's two halves](#the-specs-two-halves)
@@ -29,9 +29,9 @@ The `priest-crusher-` prefix keeps them distinct from your existing `/plan`, `/v
 |---|---|
 | **`priest-crusher-stats`** | Read-only maintainer tool. Reports local run-outcome telemetry — completion rate, where runs stall, per-tier fix/review effort, Gate B coverage. See [Telemetry](telemetry.md). |
 | **`priest-crusher-gc`** | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.priest/priest-crusher/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-priest-crusher-gc). |
-| **`priest-crusher-resume`** | Run picker. Lists every run across your worktrees in a clean table and continues the one you choose. Fixes the `claude --resume` gap — that resumes a *conversation*, not a *run*. Backed by priest's read-only `priest-run-list` command. See [the run picker](usage.md#the-run-picker-priest-crusher-resume). |
+| **`priest-resume`** *(priest's skill, not this plugin's)* | Run picker. Lists every run across your worktrees in a clean table and continues the one you choose. Fixes the `claude --resume` gap — that resumes a *conversation*, not a *run*. One branch of priest's resume skill; backed by its read-only `priest-run-list` command. See [the run picker](usage.md#the-run-picker-priest-resume). |
 
-Invoke each as `/priest-crusher:priest-crusher-<name>` (marketplace) or `/priest-crusher-<name>` (`install.sh` fallback).
+Invoke each as `/priest-crusher:priest-crusher-<name>` (marketplace) or `/priest-crusher-<name>` (`install.sh` fallback) — **except `priest-resume`**, which is priest's skill rather than this plugin's and is `/priest-resume` under either install.
 
 ## The spec's two halves
 
@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The always-loaded spine has gone from **397,676 B to 123,977 B (−68.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
+The always-loaded spine has gone from **397,676 B to 123,929 B (−68.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 

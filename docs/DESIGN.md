@@ -90,7 +90,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 |---|---|---|
 | `answer` | Resume with the decision; log it; append to `assumptions[]`. | none now; visible at the merge gate |
 | `escalate` | A human is blocked-on **now**. Notify, keep warm, expect minutes-to-hours. | pages someone |
-| `park` | Stop this run. It waits in the `priest-crusher-resume` list. | none |
+| `park` | Stop this run. It waits in the `priest-resume` list. | none |
 
 There is a fourth outcome, and it is deliberately not in `decide()`'s signature:
 `intervene`. It is not reachable from a stop, because it is what happens when

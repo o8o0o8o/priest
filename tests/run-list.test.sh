@@ -33,9 +33,14 @@ set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SH="$REPO/bin/priest-run-list"
-# The two skills are still the PLUGIN's — the enumerator moved, its callers did not.
+# The CORE skill is still the PLUGIN's — the enumerator moved, and so did the picker.
+# The picker's new address is below; this one has not moved.
 PLUGIN="$REPO/plugins/priest-crusher"
-SKILL="$PLUGIN/skills/priest-crusher-resume/SKILL.md"
+# THE PICKER IS PRIEST'S SKILL NOW, one branch of skills/priest-resume. It was the
+# plugin's own priest-crusher-resume; finding the runs on a clone is priest's
+# question, so the skill followed the enumerator it drives. The assertions below are
+# unchanged in substance — they pin the same contract at its new address.
+SKILL="$REPO/skills/priest-resume/SKILL.md"
 CORE="$PLUGIN/skills/priest-crusher/SKILL.md"
 
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
@@ -252,7 +257,7 @@ contains "picker SKILL: orphan state relocation" "$(cat "$SKILL")" "cp -R"
 contains "picker SKILL: relocation is mandatory" "$(cat "$SKILL")" "Relocate the run's state"
 contains "picker SKILL: option predicate" "$(cat "$SKILL")" "resumable == true and (.is_current | not)"
 
-contains "core SKILL: references picker" "$(cat "$CORE")" "priest-crusher-resume"
+contains "core SKILL: references the picker" "$(cat "$CORE")" "priest-resume"
 contains "core SKILL: delegates to resume-mode" "$(cat "$CORE")" "resume-mode"
 contains "core SKILL: preserved-behavior sentinel" "$(cat "$CORE")" "single current-branch run"
 

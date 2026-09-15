@@ -119,6 +119,7 @@ esac
 # business.
 case "$skill" in
   priest)                         glyph='📿'; note='driving the run' ;;
+  priest-resume)                  glyph='🧭'; note='finding where work stopped' ;;
   priest-lurker)                  glyph='🔍'; note='reading, changing nothing' ;;
   priest-ripper)                  glyph='🔪'; note='splitting the work' ;;
   priest-gleaner)                 glyph='🌾'; note='gathering what the run left' ;;
@@ -132,7 +133,6 @@ case "$skill" in
   priest-crusher-implement)       glyph='🚧'; note='implementing' ;;
   priest-crusher-plan)            glyph='📋'; note='planning' ;;
   priest-crusher-release)         glyph='🚀'; note='releasing' ;;
-  priest-crusher-resume)          glyph='⏩'; note='resuming a run' ;;
   priest-crusher-security-review) glyph='🔒'; note='security review' ;;
   priest-crusher-stats)           glyph='📊'; note='stats' ;;
   priest-crusher-verify)          glyph='✅'; note='verifying' ;;

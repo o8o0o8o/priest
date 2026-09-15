@@ -24,6 +24,7 @@ layer was collapsed in favour of naming the plugin openly:
 
 ```
 skills/priest/SKILL.md        the /priest protocol
+skills/priest-resume/SKILL.md        resume a stopped run — a dispatch, or the picker
 skills/priest-lurker/SKILL.md        stage 1 — read-only context gathering
 skills/priest-ripper/SKILL.md        stage 2 — decomposition, always a human gate
 skills/priest-gleaner/SKILL.md       stage 3 — the issue report over a finished run
