@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The PR body gets rules about what two sentences may say to each other
+
+A PR came out of a run satisfying every structural rule this skeleton has — a diagram,
+a coverage line, the sections present and well-formed — and told its reviewer four
+incompatible stories anyway: a rendering-only bug that also moved money, a total both
+unaffected and corrected, a data layer both untouched and repointed, and a change both
+extensively verified and never once run. Ten findings, and not one of them was a missing
+section.
+
+Every rule the skeleton had asks whether a section is *present and well-formed*, and
+each of those sections was. Nothing asked whether two sections agree, because a body
+assembled section by section is consistent nowhere: each section is written against its
+own source and nothing reads two of them together.
+
+So five claim rules join the three layout rules, governing what the body may assert
+rather than what it may look like. A claim that something is unaffected names what it
+does not cover in the same sentence — an unbounded negative is the sentence a reviewer
+stops checking after. Old behaviour and new behaviour are never asserted in the same
+voice. A conditional the change introduces states its trigger, and writes down the edge
+it does not decide. Every figure carries the population it counts, and the second figure
+over the same noun reconciles with the first where it appears — the rate-carries-its-
+interval rule applied to counts, since a bare count is a rate with the denominator
+hidden. And a limit sits with the claim it limits, never in a later section that quietly
+withdraws it: a confident `Verification` section followed by a `Known gaps` retraction
+misleads by ordering alone.
+
+A sweep before `gh pr create` reads the assembled body once as a whole — the only pass
+in the phase that does — and writes a `handover-consistency` row on every path, three
+values: `clean`, `reconciled`, and `unreconciled` for a disagreement the run cannot
+settle, which is carried into the body as a stated open question rather than smoothed
+into `clean`.
+
+**Nothing mechanical holds any of it, and the step says so.** A Mermaid parse error is
+decidable, which is why it earned a hook; a contradiction between two individually true
+sentences is not decidable by anything short of reading. The row is the checkable half:
+its presence is evidence someone looked, never evidence the body is consistent — its
+absence is evidence nobody did.
+
 ## [0.70.0] — 2026-09-14
 
 ### The event line is printed by a command now, not typed by the model that ran one
