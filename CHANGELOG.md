@@ -329,7 +329,7 @@ marked, never silently dropped and never silently counted.
 - **Unchanged, and stated because it is the interesting half:** priest's own
   transcript contract, which the measurement says is already being met.
 
-**Spec accounting.** The always-loaded spine is a **123,966 B spine**, leaving **20 B**
+**Spec accounting.** The always-loaded spine is a **123,977 B spine**, leaving **9 B**
 under the 123,986 B cap. **The cap was not raised.** `enforcement-spine.test.sh`
 caught a first draft that overran it by 2,134 B — five paragraphs of argument in the
 one document every turn loads — and the argument came out rather than the budget

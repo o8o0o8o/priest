@@ -122,13 +122,13 @@ Two Gate-B flags are granted by this same ritual and carry the identical trust m
 
 ### Resume (no-args) dispatch
 
-On `/priest-crusher` with no arguments, decide which run to continue by consulting the bundled enumeration engine `hooks/priest-crusher-resume-list.sh` (locate it with the standard three-probe pattern; `CLAUDE_PLUGIN_ROOT` is empty in the Bash-tool env). Run `bash "$engine" --resume-mode`, which prints one of three words computed from the full set of runs across every worktree + the current toplevel. The current worktree's own run takes precedence — if you are sitting in a resumable run, `/priest-crusher` continues *that*, never a picker:
+On `/priest-crusher` with no arguments, decide which run to continue by running the installed priest command **`priest-run-list --resume-mode`** (it was a bundled hook found by a three-probe pattern; enumerating a clone's runs is priest's question, and the two ship together so it is always there). It prints one of three words computed from the full set of runs across every worktree + the current toplevel. The current worktree's own run takes precedence — if you are sitting in a resumable run, `/priest-crusher` continues *that*, never a picker:
 
 - **`direct`** — the current worktree's own run is resumable. Resume the **single current-branch run** exactly as before: read `.priest/priest-crusher/<branch>/STATE.json` for the current branch and continue from its `phase`. This preserves the original, zero-friction behavior (no picker, no extra prompt) and holds even when other resumable runs exist elsewhere — which is also what makes the picker hand-off terminate rather than loop.
 - **`picker`** — the current worktree has **no** resumable run of its own, but resumable runs exist in other worktrees. Do NOT guess. Invoke the **`priest-crusher-resume`** skill (the run picker), which lists every run, lets the user choose, positions the session into the chosen worktree, and hands back here — where `--resume-mode` now returns `direct` and resumes it. (Invoke whichever name is registered this session — `priest-crusher:priest-crusher-resume` under a marketplace install, or `priest-crusher-resume` under the symlink fallback.)
 - **`none`** — no resumable run anywhere. Keep the original message: tell the user to provide a description (`/priest-crusher <description>`).
 
-Fail-open: if the engine cannot be located or errors, fall back to the original current-branch behavior (resume `.priest/priest-crusher/<branch>/STATE.json` if present, else ask for a description) — the picker is a convenience, never a hard dependency.
+Fail-open: if `priest-run-list` is not on `PATH` or errors, fall back to the original current-branch behavior (resume `.priest/priest-crusher/<branch>/STATE.json` if present, else ask for a description) — the picker is a convenience, never a hard dependency.
 
 ## State file
 

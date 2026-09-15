@@ -704,7 +704,7 @@ _ro_lock_is_stale() {
   #
   # `stat` is GNU-FIRST (`-c %Y`), then BSD (`-f %m`), and the order is load-bearing
   # — this repo already measured and documented the trap at
-  # hooks/priest-crusher-resume-list.sh:167-175: on GNU/Linux `stat -f %m` selects
+  # priest's bin/priest-run-list: on GNU/Linux `stat -f %m` selects
   # *filesystem* mode, where `%m` is not a valid directive yet the statfs SUCCEEDS
   # (exit 0) printing garbage. A BSD-first order therefore never falls through on
   # Linux, the numeric guard below rejects the garbage, and this function returns

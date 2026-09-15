@@ -10,7 +10,7 @@ license: MIT
 
 This skill is that picker: it enumerates every run on the clone, shows a clean table (state · title · effort · last activity), lets you choose one with an arrow-key prompt, positions the session into that run's worktree, and hands off to the normal `/priest-crusher` resume — which continues the run from wherever it left off.
 
-It runs the bundled `hooks/priest-crusher-resume-list.sh` engine. **The engine is read-only** — it only reads STATE.json files; it never writes state, never touches git history, never removes anything.
+It runs the installed `priest-run-list` command. **The engine is read-only** — it only reads STATE.json files; it never writes state, never touches git history, never removes anything.
 
 ## What it shows
 
@@ -26,31 +26,15 @@ Done and current runs appear for context but are **not** offered as resume targe
 
 ## What to do when invoked
 
-1. **Locate the engine** `hooks/priest-crusher-resume-list.sh`. `CLAUDE_PLUGIN_ROOT` is exported only to hooks, not into the Bash-tool environment, so probe across both install layouts (the same three-probe pattern the orchestrator uses for `settings.sh`):
+1. **Locate the engine** — it is the installed priest command **`priest-run-list`**, not a bundled hook.
 
    ```bash
-   s=""
-   [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && [ -f "$CLAUDE_PLUGIN_ROOT/hooks/priest-crusher-resume-list.sh" ] \
-     && s="$CLAUDE_PLUGIN_ROOT/hooks/priest-crusher-resume-list.sh"
-   if [ -z "$s" ]; then
-     cache="$HOME/.claude/plugins/cache/priest-crusher-plugin/priest-crusher"
-     if [ -d "$cache" ]; then
-       d="$(ls -1 "$cache" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' \
-            | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
-       [ -n "$d" ] && [ -f "$cache/$d/hooks/priest-crusher-resume-list.sh" ] && s="$cache/$d/hooks/priest-crusher-resume-list.sh"
-     fi
-   fi
-   if [ -z "$s" ]; then
-     sk="$HOME/.claude/skills/priest-crusher-resume"
-     if [ -L "$sk" ]; then
-       tgt="$(readlink "$sk")"; case "$tgt" in /*) ;; *) tgt="$(dirname "$sk")/$tgt" ;; esac
-       root="$(cd "$(dirname "$tgt")/.." 2>/dev/null && pwd)"
-       [ -n "$root" ] && [ -f "$root/hooks/priest-crusher-resume-list.sh" ] && s="$root/hooks/priest-crusher-resume-list.sh"
-     fi
-   fi
+   s="$(command -v priest-run-list 2>/dev/null || true)"
    ```
 
-   If `$s` is still empty, tell the user the engine could not be located (the plugin may not be fully installed) and stop.
+   **This used to be a fifteen-line three-probe block**, because the engine lived at `hooks/priest-crusher-resume-list.sh` inside the plugin and `CLAUDE_PLUGIN_ROOT` is not exported into the Bash-tool environment — so the skill had to guess at the marketplace cache layout, then at the symlink install, to find its own plugin's file. The engine is priest's now: enumerating the runs on a clone is priest's question, not the workflow's. A command on `PATH` needs no probe, and the three layouts it had to know about are three fewer things that can drift.
+
+   If `priest-run-list` cannot be found, tell the user the enumerator could not be located (priest may not be fully installed) and stop.
 
 2. **Show the list.** Run `bash "$s"` (read-only) and present its table verbatim — it is already formatted (state glyph, title, effort, relative age, current/orphan markers). Also capture the machine view: `runs="$(bash "$s" --json)"`.
 

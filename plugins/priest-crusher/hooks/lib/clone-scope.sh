@@ -44,7 +44,7 @@
 # of adding yet another copy:
 #
 #   Worktree ENUMERATION (`git worktree list --porcelain`):
-#     - hooks/priest-crusher-resume-list.sh   (paths + branches; the most developed —
+#     - priest's bin/priest-run-list        (paths + branches; the most developed —
 #                                         cs_worktree_paths is modelled on it)
 #     - hooks/priest-crusher-gc.sh
 #     - hooks/suggest-cleanup.sh

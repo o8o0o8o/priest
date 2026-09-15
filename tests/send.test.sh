@@ -505,11 +505,16 @@ check "final_review_summary is carried" "$(printf '%s' "$fr" | jq -c .final_revi
 # got a payload with no runs, no error, and a dashboard that silently stopped
 # gaining rows. priest-send is explicitly NOT fail-open (see its header) — a
 # person typed it, so a failure has to surface.
-out="$(PRIEST_PLUGIN_ROOT="$TMP/nonexistent" send --repo "$CLONE" --run feat/full --dry-run 2>&1)"; rc=$?
-check "an unlocatable plugin fails the send" "$rc" "1"
+# THE TRIGGER MOVED, THE PROPERTY DID NOT. This used to make enumeration fail by
+# pointing PRIEST_PLUGIN_ROOT at nothing, because the enumerator was a plugin hook
+# priest had to resolve the plugin to reach. It is priest's own bin/priest-run-list
+# now and the plugin is not consulted, so an unlocatable plugin is correctly no
+# longer a failure here — PRIEST_RUN_LIST is what makes the real one reachable.
+out="$(PRIEST_RUN_LIST="$TMP/nonexistent" send --repo "$CLONE" --run feat/full --dry-run 2>&1)"; rc=$?
+check "an unlocatable enumerator fails the send" "$rc" "1"
 case "$out" in
   *"cannot enumerate runs"*) ok "the failure names enumeration as the cause" ;;
-  *) bad "unlocatable-plugin failure unclear: $out" ;;
+  *) bad "unlocatable-enumerator failure unclear: $out" ;;
 esac
 case "$out" in
   *'"runs": []'*|*'"runs":[]'*) bad "emitted a runs-less payload instead of failing" ;;

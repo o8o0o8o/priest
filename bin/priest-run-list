@@ -1,20 +1,27 @@
 #!/usr/bin/env bash
-# priest-crusher-resume-list.sh — read-only enumerator of priest-crusher runs across worktrees.
+# priest-run-list — read-only enumerator of priest-crusher runs across worktrees.
 #
-# NOT a hook. A standalone tool (wrapped by the priest-crusher-resume skill, and read by
-# the core priest-crusher skill's no-args resume path) that answers: "which priest-crusher
-# runs exist on this clone, and what state is each in?" so a run can be resumed
-# without knowing which worktree/branch it lives in.
+# A PRIEST COMMAND, and it used to be the plugin's own resume-list hook. It moved
+# because priest owns task and session: enumerating the runs on a clone is priest's
+# question, not the workflow's, and leaving it inside the plugin meant priest had to
+# shell into the plugin to answer it. Nothing in lib/ or bin/ executes a plugin script
+# any more, and tests/no-silent-invocation.test.sh asserts that set is EMPTY — a
+# stronger claim than the "exactly one" it made before.
+#
+# It answers: "which priest-crusher runs exist on this clone, and what state is each
+# in?" so a run can be resumed without knowing which worktree or branch it lives in.
+# Read by the priest-crusher-resume skill and by the core priest-crusher skill's
+# no-args resume path, both of which now call it as an installed command.
 #
 # WHY IT EXISTS: an priest-crusher run lives in its own git worktree keyed to a branch
 # (.priest/priest-crusher/<branch>/STATE.json inside that worktree). `claude --resume` resumes
-# a conversation, not a run, and bare `/priest-crusher` only sees the current branch's
+# a conversation, not a run, and a bare no-args invocation of the workflow only sees the current branch's
 # state — so runs in other worktrees are invisible. This engine makes them visible.
 #
 # ENUMERATION: a run is marked by a STATE.json file — NEVER by a bare worktree.
 # We scan every `git worktree list` path (incl. the main tree) for
 # <run-root>/**/STATE.json, de-duplicated by absolute path, where <run-root> is
-# resolved per worktree by priest_crusher_run_root — so a clone still holding runs under
+# resolved per worktree by priest_run_root — so a clone still holding runs under
 # the legacy `.crusher/` is enumerated, not silently reported as empty. A worktree
 # with no STATE.json is never surfaced as a run.
 #
@@ -24,10 +31,10 @@
 # resumable:false) rather than a crash. Fail-open: exit 0 always.
 #
 # MODES:
-#   priest-crusher-resume-list.sh                human table (default)
-#   priest-crusher-resume-list.sh --json         JSON array of run objects
-#   priest-crusher-resume-list.sh --resume-mode  one of: none | direct | picker
-#                                           (the bare-/priest-crusher no-args decision)
+#   priest-run-list                human table (default)
+#   priest-run-list --json         JSON array of run objects
+#   priest-run-list --resume-mode  one of: none | direct | picker
+#                                  (the workflow's no-args resume decision)
 #   -h | --help                             this header
 #
 # Each --json run object carries the FULL key set (explicit null when unknown):
@@ -53,29 +60,62 @@ for a in "$@"; do
     --json)        MODE="json" ;;
     --resume-mode) MODE="resume-mode" ;;
     -h|--help)     grep -E '^#( |$)' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "priest-crusher-resume-list: unknown arg '$a' (use --json | --resume-mode)" >&2 ;;
+    *) echo "priest-run-list: unknown arg '$a' (use --json | --resume-mode)" >&2 ;;
   esac
 done
 
 # Diagnostics go to stderr so the --json / --resume-mode stdout sentinel stays
 # clean (a caller capturing $(... --json) must not receive a prose line too).
-command -v jq  >/dev/null 2>&1 || { echo "priest-crusher-resume-list: jq is not installed (a hard prerequisite of this plugin)." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
-command -v git >/dev/null 2>&1 || { echo "priest-crusher-resume-list: not a git environment." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
-git rev-parse --git-common-dir >/dev/null 2>&1 || { echo "priest-crusher-resume-list: not in a git repo." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
+command -v jq  >/dev/null 2>&1 || { echo "priest-run-list: jq is not installed (a hard prerequisite of priest)." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
+command -v git >/dev/null 2>&1 || { echo "priest-run-list: not a git environment." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
+git rev-parse --git-common-dir >/dev/null 2>&1 || { echo "priest-run-list: not in a git repo." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
 
-# The run root is named in ONE place — lib/run-root.sh — because a clone that
-# still holds runs under the legacy `.crusher/` must keep resolving to them.
-# shellcheck source=/dev/null
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/run-root.sh" 2>/dev/null || true
-# GUARDED, unlike the sibling `|| true` sourcing in hooks/lib/. Those are helper
-# libraries whose callers fail later and visibly; this file's failure mode is a
-# clean empty result. An undefined priest_crusher_run_root would resolve every root to
-# "", `[ -d "" ]` is false, every worktree is skipped, and the script prints `[]`
-# — REPRODUCING the exact bug this resolver was adopted to fix, with no
+# The run root is named in ONE place, and as a priest command that place is
+# PRIEST'S OWN — `priest_run_root` in lib/priest-lib.sh, whose PRIEST_RUN_LAYOUTS
+# carries the same three layouts in the same order the plugin's resolver did:
+# `.priest/priest-crusher`, `.priest/crusher`, `.crusher`, newest first, first
+# that exists winning. A clone still holding runs under the legacy `.crusher/`
+# keeps resolving to them.
+#
+# This used to source `hooks/lib/run-root.sh` from the plugin, and that was the
+# last reason priest had to reach into the plugin at all. Nothing was duplicated
+# to remove it: priest already had its own resolver, so the move is from one
+# existing definition to another rather than a fork of either.
+#
+# SYMLINK-SAFE SELF-RESOLUTION, and it is not optional here: install.sh puts every
+# command on PATH with `ln -s`, so ${BASH_SOURCE[0]} is the LINK. Resolved from the
+# link, `../lib/priest-lib.sh` points beside the link — `~/.local/lib/` — which does
+# not exist, the source fails silently, priest_run_root is undefined, and the guard
+# below prints `[]` on every invocation. A real install would have reported "no runs"
+# forever, with the suite green because the suite runs from the checkout where the
+# naive path happens to work. `readlink -f` is not portable (older macOS ships one
+# without -f), so the chain is walked by hand. Same inline pattern as bin/priest-shadow.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh" 2>/dev/null || true
+# GUARDED, and for the reason the plugin's version gave: this file's failure mode
+# is a clean EMPTY result, not a visible error. An undefined resolver would give
+# every root "", `[ -d "" ]` is false, every worktree is skipped, and the script
+# prints `[]` — reproducing the exact bug the resolver was adopted to fix, with no
 # diagnostic. So a missing resolver is a hard prerequisite, handled the same way
 # jq and git are above. An inline fallback is deliberately NOT the answer: it
-# would re-spell the literal this change exists to remove.
-command -v priest_crusher_run_root >/dev/null 2>&1 || { echo "priest-crusher-resume-list: hooks/lib/run-root.sh did not load, so the run root cannot be resolved (a hard prerequisite of this plugin)." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
+# would re-spell the literal this whole arrangement exists to keep in one place.
+command -v priest_run_root >/dev/null 2>&1 || { echo "priest-run-list: lib/priest-lib.sh did not load, so the run root cannot be resolved (a hard prerequisite of priest)." >&2; [ "$MODE" = json ] && echo "[]"; [ "$MODE" = resume-mode ] && echo "none"; exit 0; }
+
+# The error trap every bin/ command that sources the lib installs, asserted by
+# tests/error-capture.test.sh. It RECORDS and does not exit, so this file's
+# fail-open contract — `exit 0` always — is unaffected; what it buys is that a
+# command which breaks stops looking like a command that never breaks.
+priest_trap_errors "$@"
 
 now="${CRUSHER_NOW:-$(date +%s 2>/dev/null || echo 0)}"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
 cur_top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
@@ -123,7 +163,7 @@ seen=" "
 # resolution would read one of them at the other's path.
 declare -a STATE_ROOTS=()
 for p in ${wt_paths[@]+"${wt_paths[@]}"}; do
-  proot="$(priest_crusher_run_root "$p")"
+  proot="$(priest_run_root "$p")"
   [ -d "$proot" ] || continue
   # `pwd -P` the root too, so it is comparable with the `pwd -P`-resolved $af
   # below. Without this a symlinked worktree path yields a root that is not a
@@ -137,7 +177,7 @@ for p in ${wt_paths[@]+"${wt_paths[@]}"}; do
     STATE_FILES+=("$af")
     # The root this file was ACTUALLY found under, carried forward rather than
     # re-derived later. Re-resolving per owner in the assembly loop looked
-    # equivalent and is not: priest_crusher_run_root re-stats the filesystem, so a
+    # equivalent and is not: priest_run_root re-stats the filesystem, so a
     # `.priest/priest-crusher` created for this worktree by a concurrent run BETWEEN the
     # two passes flips the answer, the strip then fails to match, and `bfp`
     # becomes the whole absolute path — the exact pre-fix symptom, reached by a
@@ -195,14 +235,14 @@ for f in ${STATE_FILES[@]+"${STATE_FILES[@]}"}; do
   # branch from path: strip the root this file was FOUND under, then "/STATE.json".
   #
   # Read from the parallel STATE_ROOTS array rather than re-resolving here. The
-  # re-resolution this replaces looked equivalent and was not: priest_crusher_run_root
+  # re-resolution this replaces looked equivalent and was not: priest_run_root
   # re-stats the filesystem, so a `.priest/priest-crusher` created by a concurrent run
   # between the collection pass and this one flips its answer, the strip fails to
   # match, and `bfp` becomes the entire absolute path — reproducing the pre-fix
   # symptom via a race. The recorded root cannot drift because it is the one
   # `find` actually walked.
   #
-  # priest_crusher_run_root returns a FULL path (<dir>/<root>), so the strip takes
+  # priest_run_root returns a FULL path (<dir>/<root>), so the strip takes
   # "$froot"/ — a bare-dirname strip would leave the worktree path in the branch.
   froot="${STATE_ROOTS[$_fi]:-}"
   _fi=$((_fi+1))
@@ -254,10 +294,10 @@ fi
 
 if [ "$MODE" = "resume-mode" ]; then
   # The current worktree's OWN resumable run wins: if you're sitting in a run,
-  # `/priest-crusher` should continue IT, not pop a picker. Only when the current
+  # the workflow should continue IT, not pop a picker. Only when the current
   # location has no resumable run do we consider others. This precedence is also
   # what makes the picker hand-off terminate: priest-crusher-resume enters the chosen
-  # worktree then re-invokes `/priest-crusher`, which now sees curr>0 -> direct and
+  # worktree then re-invokes the workflow, which now sees curr>0 -> direct and
   # resumes, instead of re-computing picker (others still exist) and looping.
   curr=$(printf '%s'  "$RUNS" | jq '[.[] | select(.resumable and .is_current)] | length')
   other=$(printf '%s' "$RUNS" | jq '[.[] | select(.resumable and (.is_current|not))] | length')
@@ -277,7 +317,7 @@ echo "$line"
 if [ "${total:-0}" -eq 0 ]; then
   echo "   No priest-crusher runs found on this clone."
   echo "$line"
-  echo "   Start one with:  /priest-crusher <description>"
+  echo "   Start one with:  /priest-crusher [description]"
   echo
   exit 0
 fi

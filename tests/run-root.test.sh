@@ -99,10 +99,15 @@ done
 #   git show <pre-fix-sha>:plugins/priest-crusher/hooks/priest-crusher-resume-list.sh > /tmp/old.sh
 #   CRUSHER_ENUM_UNDER_TEST=/tmp/old.sh bash tests/run-root.test.sh
 # Unset in normal runs, so the suite always tests the real file.
-ENUM="${CRUSHER_ENUM_UNDER_TEST:-$REPO/plugins/priest-crusher/hooks/priest-crusher-resume-list.sh}"
-grep -q 'priest_crusher_run_root' "$ENUM" \
-  && ok "hooks/priest-crusher-resume-list.sh resolves through priest_crusher_run_root" \
-  || bad "hooks/priest-crusher-resume-list.sh stopped asking the resolver"
+# THE ENUMERATOR IS A PRIEST COMMAND NOW, and it asks PRIEST'S resolver. It was
+# plugins/priest-crusher/hooks/priest-crusher-resume-list.sh asking the plugin's
+# priest_crusher_run_root; both moved in the same commit. Nothing was duplicated to
+# do it — lib/priest-lib.sh already defined priest_run_root over the same three
+# layouts in the same order, so this is one existing definition replacing another.
+ENUM="${CRUSHER_ENUM_UNDER_TEST:-$REPO/bin/priest-run-list}"
+grep -q 'priest_run_root' "$ENUM" \
+  && ok "bin/priest-run-list resolves through priest_run_root" \
+  || bad "bin/priest-run-list stopped asking the resolver"
 
 echo "== the enumerator spells no run-root literal in code =="
 # The criterion exempts comments and prose; a resolution or strip expression is not

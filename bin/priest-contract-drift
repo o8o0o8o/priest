@@ -242,7 +242,14 @@ if [ -n "$LOADED_ROOT" ]; then
 fi
 
 # 3 — the enumerator's contract
-RL="$PLUGIN/hooks/priest-crusher-resume-list.sh"
+#
+# THE ENUMERATOR IS PRIEST'S OWN COMMAND NOW, and this check follows it rather than
+# being deleted. It was kept deliberately when the plugin-root probe was re-keyed —
+# it asks whether the enumerator still emits the fields priest reads, which is a
+# CONTRACT question and not a root probe, and nothing else asks it. The file then
+# moved out of the plugin in the same sequence of changes, so a check still pointing
+# at `$PLUGIN/hooks/` would have reported a drift that was not one, on every run.
+RL="$HERE/priest-run-list"
 if [ -f "$RL" ]; then
   if bash "$RL" --json >/dev/null 2>&1; then
     missing=""
@@ -256,7 +263,7 @@ if [ -f "$RL" ]; then
     bad "enumerator --json failed"
   fi
 else
-  bad "enumerator not found at hooks/priest-crusher-resume-list.sh"
+  bad "enumerator not found at bin/priest-run-list"
 fi
 
 # 4 — tier caps (the fallback table in priest-lib.sh must match the authority)

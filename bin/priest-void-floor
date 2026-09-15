@@ -161,7 +161,7 @@ for repo in ${REPOS[@]+"${REPOS[@]}"}; do
   # NO `select(.parse_ok)` HERE, and that omission is the fix rather than an
   # oversight. The enumerator emits a degraded row for an unparseable or truncated
   # STATE.json — `parse_ok: false` with a real `state_path`
-  # (`priest-crusher-resume-list.sh`: "degraded: unparseable/truncated STATE.json — full
+  # (`bin/priest-run-list`: "degraded: unparseable/truncated STATE.json — full
   # key set, explicit nulls"). Filtering on that flag dropped the file before it
   # reached this command's own population count, so it was never counted as
   # `unparseable` and never appeared anywhere — the exact vanishing this reading was

@@ -65,28 +65,43 @@ export PRIEST_ERROR_LOG="$TMP/errors.jsonl"
 # at. Resolving it explicitly rather than letting the probe find it keeps the
 # success cases from depending on what else is installed on the machine.
 PLUGIN="$REPO/plugins/priest-crusher"
-[ -f "$PLUGIN/hooks/priest-crusher-resume-list.sh" ] || { echo "SKIP: vendored plugin not present"; exit 77; }
+# THE GUARD IS ON PRIEST'S OWN ENUMERATOR NOW, and the change is not cosmetic. It
+# tested for the plugin's resume-list hook, which this commit moved to
+# bin/priest-run-list — so the moment the hook was gone this whole suite took the
+# `exit 77` and went SILENTLY DARK: seventeen assertions stopped running and
+# `tests/run-all.sh` stayed green, because a skip is not a failure. A guard that
+# turns into a skip is worse than one that turns into an error, and that is why
+# this one names what the suite actually exercises.
+[ -x "$REPO/bin/priest-run-list" ] || { echo "SKIP: bin/priest-run-list not present"; exit 77; }
 
-# run <plugin-root> <cmd> <args...> — leaves the result in RC, OUT and ERR.
+# run <run-list-path> <cmd> <args...> — leaves the result in RC, OUT and ERR.
+#
+# THE SEAM MOVED FROM THE PLUGIN TO THE ENUMERATOR, and the property these blocks
+# protect did not. Enumeration used to resolve the plugin and shell into its
+# resume-list hook, so pointing $PRIEST_PLUGIN_ROOT at /nonexistent was how you
+# made the lookup fail. The enumerator is now priest's own `bin/priest-run-list`
+# and the plugin is not consulted at all — so an unlocatable plugin is no longer a
+# failure here, correctly, and $PRIEST_RUN_LIST is what makes the real failure
+# reachable.
 run() {
-  local root="$1"; shift
+  local rl="$1"; shift
   OUT="$TMP/out"; ERR="$TMP/err"
-  PRIEST_PLUGIN_ROOT="$root" "$@" >"$OUT" 2>"$ERR"
+  PRIEST_RUN_LIST="$rl" "$@" >"$OUT" 2>"$ERR"
   RC=$?
   return 0
 }
 
-# --- 1. an unlocatable plugin is loud in priest-progress (AC 1) -------------
+# --- 1. an unlocatable enumerator is loud in priest-progress (AC 1) ---------
 run /nonexistent "$PROGRESS" --repo "$REPO"
 if [ "$RC" -ne 0 ]; then
-  ok "progress: unlocatable plugin exits non-zero (got $RC)"
+  ok "progress: unlocatable enumerator exits non-zero (got $RC)"
 else
-  bad "progress: unlocatable plugin exited 0 — a failed lookup read as an answer"
+  bad "progress: unlocatable enumerator exited 0 — a failed lookup read as an answer"
 fi
-if grep -qi 'plugin' "$ERR"; then
-  ok "progress: names the unlocatable plugin on stderr"
+if grep -qi 'enumerator\|priest-run-list' "$ERR"; then
+  ok "progress: names the unlocatable enumerator on stderr"
 else
-  bad "progress: stderr does not name the plugin: [$(cat "$ERR")]"
+  bad "progress: stderr does not name the enumerator: [$(cat "$ERR")]"
 fi
 if grep -q 'no runs found' "$OUT"; then
   bad "progress: still printed 'no runs found' — indistinguishable from an empty clone"
@@ -94,17 +109,30 @@ else
   ok "progress: does not claim 'no runs found' when it could not look"
 fi
 
-# --- 2. an unlocatable plugin is loud in priest-pending (AC 2) --------------
+# --- 2. an unlocatable enumerator is loud in priest-pending (AC 2) ----------
 run /nonexistent "$PENDING" --repo "$REPO"
 if [ "$RC" -ne 0 ]; then
-  ok "pending: unlocatable plugin exits non-zero (got $RC)"
+  ok "pending: unlocatable enumerator exits non-zero (got $RC)"
 else
-  bad "pending: unlocatable plugin exited 0 — /priest would open a run on this"
+  bad "pending: unlocatable enumerator exited 0 — /priest would open a run on this"
 fi
 if [ -s "$ERR" ]; then
   ok "pending: prints a diagnostic on stderr"
 else
   bad "pending: stderr was EMPTY — the poller's diagnostic was swallowed"
+fi
+
+# --- 2b. and an unlocatable PLUGIN is no longer a failure here --------------
+# The other half of the same change, asserted rather than left implicit: priest can
+# now answer "which runs are on this clone" on a clone where the plugin cannot be
+# found at all. This is the property the move bought, and without an assertion it
+# would be indistinguishable from an accident.
+OUT="$TMP/out"; ERR="$TMP/err"
+PRIEST_PLUGIN_ROOT=/nonexistent "$PROGRESS" --repo "$REPO" >"$OUT" 2>"$ERR"; RC=$?
+if [ "$RC" -eq 0 ]; then
+  ok "progress: an unlocatable PLUGIN no longer breaks enumeration"
+else
+  bad "progress: an unlocatable plugin still breaks enumeration (rc=$RC): [$(cat "$ERR")]"
 fi
 if grep -q 'nothing is blocked on you' "$OUT"; then
   bad "pending: still claimed 'nothing is blocked on you' without reading anything"

@@ -20,7 +20,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 
 ## Step 1 — Shadow mode (read-only) — **BUILT**
 
-**Built:** a poller over `.priest/priest-crusher/<branch>/STATE.json` across a target clone (shells out to `priest-crusher-plugin/hooks/priest-crusher-resume-list.sh` — read-only, enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
+**Built:** a poller over `.priest/priest-crusher/<branch>/STATE.json` across a target clone (shells out to priest's own read-only `bin/priest-run-list`, which enumerates every worktree). For every run sitting at a `user-approval` / `user-push-prompt` / `auto-continue` state, it classifies the surface, computes what `priest` *would* answer, and appends to `decisions.jsonl`. Then does nothing.
 
 ```
 lib/classify.jq   the classifier — pure, fails closed to escalate
@@ -270,7 +270,7 @@ advertised. Collapsing moved no logic and deleted the claim.
 
 What remains is the actual leak: core resolves the plugin root by a priest-crusher-named
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
-in nine `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead. `CONTRACT.md` §6 rows 1 and 2 are still prose.
+in ten `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by one again now that `bin/priest-run-list` — the run enumerator, moved in from the plugin — spells the layout it enumerates. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
 Exit: the nine literals go down, counted by hand. There is no longer a number to
 watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this step

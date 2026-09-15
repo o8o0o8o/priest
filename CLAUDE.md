@@ -147,7 +147,7 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 - **`lib/priest-lib.sh` knows the plugin by name.** It resolves the plugin root by
   looking for a priest-crusher-named hook script, and the run enumerator executes that
   script.
-- **The state path is still a literal in nine `bin/` commands** rather than read from
+- **The state path is still a literal in ten `bin/` commands** rather than read from
   a module. It was ten until `bin/priest-attach` stopped naming the layout in its
   comments — the one entry the ratchet's own declaration said would go when those
   comments did.
@@ -155,7 +155,7 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 Nothing pins that set any more: it can grow without anyone declaring the file,
 because the ratchet that declared it and counted it was deleted. Three counts are
 still *printed*, over three different denominators — the nine above, the wider
-by-name set over `bin/` in `README.md` (fourteen), and the widest across `bin/`,
+by-name set over `bin/` in `README.md` (fifteen), and the widest across `bin/`,
 `lib/` and the plugin's hooks in `CONTRACT.md` (sixteen). `docs/VISION.md` V3a
 lists which doc publishes which. All three numbers are now checked —
 `tests/leak-counts.test.sh` pins every published copy to the command that re-counts

@@ -4,9 +4,13 @@
 # Everything here is read-only with respect to priest-crusher runs: nothing in this
 # file writes inside a run directory.
 #
-# It touches exactly two plugin files, both named in docs/CONTRACT.md §1:
-#   - hooks/priest-crusher-resume-list.sh   executed (documented read-only, exit 0 always)
-#   - hooks/lib/loop-budget.sh         SOURCED, in a subshell, for lb_cap_for_tier
+# It touches exactly ONE plugin file, and executes NONE:
+#   - hooks/lib/loop-budget.sh   SOURCED, in a subshell, for lb_cap_for_tier
+#
+# It was two, and the other was executed: the plugin's run-list hook, which
+# priest_enumerate_runs shelled into. That enumerator is priest's own
+# bin/priest-run-list now, so this file executes no plugin script at all —
+# tests/no-silent-invocation.test.sh asserts that set is EMPTY.
 #
 # Sourcing runs the file's top level, so it is only acceptable because that lib is
 # pure function definitions. It is preferred over hardcoding the tier caps because
@@ -1453,11 +1457,40 @@ priest_schema_unknown_keys() {
   return 1
 }
 
+# THE ENUMERATOR IS PRIEST'S OWN COMMAND, and this function no longer resolves the
+# plugin to reach it. It used to execute the plugin's resume-list hook, which meant
+# priest could not answer "which runs are on this clone" — its own question —
+# without first locating the workflow. `bin/priest-run-list` is that script, moved.
+#
+# The old invocation is DESCRIBED here rather than quoted, and must stay that way:
+# `tests/no-silent-invocation.test.sh` greps lib/ and bin/ for the SHAPE of a
+# plugin-script execution and cannot tell a live call from one inside a comment. A
+# comment quoting the literal keeps that sweep matching, so it reports an execution
+# that no longer exists — a comment able to falsify the test that guards it.
+#
+# Two consequences worth stating, because each was a real cost:
+#   - priest no longer executes ANY plugin script. `tests/no-silent-invocation.test.sh`
+#     asserts that set is EMPTY, where it used to assert "exactly one".
+#   - the `priest_plugin_root` call is gone from this path, so enumerating runs no
+#     longer fails on a clone where the plugin cannot be located at all.
 priest_enumerate_runs() {
-  local repo="${1:?priest_enumerate_runs needs a target repo path}" plugin
-  plugin="$(priest_plugin_root)" || priest_die "cannot locate the priest-crusher plugin at plugins/priest-crusher (set PRIEST_PLUGIN_ROOT)"
+  local repo="${1:?priest_enumerate_runs needs a target repo path}" self
+  # $PRIEST_RUN_LIST is a TEST SEAM, and it exists because the failure this
+  # function must not have — reporting "no runs" when it could not look — became
+  # untestable the moment the lookup stopped going through $PRIEST_PLUGIN_ROOT.
+  # tests/enumerate-runs.test.sh had exercised it by pointing the plugin root at
+  # /nonexistent; with the enumerator resolved from this file's own directory
+  # there was no way to make it absent without copying the tree.
+  self="${PRIEST_RUN_LIST:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../bin" 2>/dev/null && pwd)/priest-run-list}"
+  # A MISSING ENUMERATOR IS A FAILED LOOKUP, NOT AN EMPTY ANSWER, and it dies here
+  # for the same reason the plugin lookup it replaced did. Returning `[]` would be
+  # indistinguishable from "this clone has no runs" — the caller prints "no runs
+  # found" and the user believes it. That is the exact confusion
+  # tests/enumerate-runs.test.sh exists to catch, and it caught this: the first
+  # draft of this move returned `[]` here and two assertions went red.
+  [ -x "$self" ] || priest_die "cannot locate the run enumerator at bin/priest-run-list"
   [ -d "$repo" ] || { printf '[]'; return 0; }
-  ( cd "$repo" && bash "$plugin/hooks/priest-crusher-resume-list.sh" --json 2>/dev/null ) || printf '[]'
+  ( cd "$repo" && bash "$self" --json 2>/dev/null ) || printf '[]'
 }
 
 # Enumerate runs across SEVERAL target clones, annotating each row with the clone
@@ -1514,7 +1547,7 @@ priest_enumerate_runs_targets() {
 #
 # This is the only truthful "is the run moving right now" signal, and it is
 # deliberately NOT the enumerator's last_activity_ts. That field is
-# `(($lastat | fromdateiso8601?) // $mtime)` (priest-crusher-resume-list.sh:130) — it
+# `(($lastat | fromdateiso8601?) // $mtime)` (`bin/priest-run-list`) — it
 # PREFERS a timestamp the run wrote about itself and falls back to mtime only when
 # that is unparseable. A run whose history entries are stamped at midnight reports
 # "10h ago" for a file written seconds ago, which is exactly the case observed on

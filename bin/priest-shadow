@@ -10,8 +10,11 @@
 #     ./decisions.jsonl in the priest repo)
 #   - it never writes inside .priest/priest-crusher/<branch>/, never invokes `claude`,
 #     never runs git write commands, never resumes a run
-#   - the one plugin script it executes is hooks/priest-crusher-resume-list.sh, which
-#     is documented read-only and exits 0 always (CONTRACT §1)
+#   - it executes NO plugin script at all. It used to run one — the plugin's
+#     resume-list hook — and that enumerator is now priest's own bin/priest-run-list,
+#     documented read-only and exiting 0 always. tests/no-silent-invocation.test.sh
+#     asserts the set of plugin scripts priest executes is EMPTY, which is what makes
+#     this bullet checkable rather than a promise
 #
 # Step 1 cannot affect a run even when its decisions are wrong. That is the whole
 # point of the step, and it is why the exit criterion is about the log's contents

@@ -1518,11 +1518,11 @@ printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x"
 # enumerator uses (`--json`, objects carrying parse_ok and state_path).
 { printf '#!/usr/bin/env bash\n'
   printf 'jq -nc --arg p "%s" \x27[{parse_ok:true,state_path:$p}]\x27\n' "$NLSTATE/STATE.json"
-} > "$STUB/hooks/priest-crusher-resume-list.sh"
-chmod +x "$STUB/hooks/priest-crusher-resume-list.sh"
+} > "$STUB/priest-run-list"
+chmod +x "$STUB/priest-run-list"
 
 RLENUM="$WORK/.ledger-enum"; mkdir -p "$RLENUM"
-ENUMJ="$(PRIEST_PLUGIN_ROOT="$STUB" PRIEST_LEDGER="$RLENUM" \
+ENUMJ="$(PRIEST_RUN_LIST="$STUB/priest-run-list" PRIEST_LEDGER="$RLENUM" \
   bash "$HARVEST" --from-runs --repo "$RCLONE" --json 2>/dev/null)"
 case "$(jq -Rr 'fromjson? | .verbatim' "$RLENUM/raw.jsonl" 2>/dev/null | grep -c 'enumerator-half newline' || true)" in
   0) bad "the enumerator half survives a newline in a reported path" \
@@ -1552,8 +1552,8 @@ printf '{"phase":"done","branch":"feat/alpha","base":"%s","followups":[{"at":"x"
 # emitted line is not decodable.
 { printf '#!/usr/bin/env bash\n'
   printf 'printf %%s \x27[{"parse_ok":true,"state_path":"%s"}]\x27\n' "$GOODSTATE/STATE.json"
-} > "$STUB2/hooks/priest-crusher-resume-list.sh"
-chmod +x "$STUB2/hooks/priest-crusher-resume-list.sh"
+} > "$STUB2/priest-run-list"
+chmod +x "$STUB2/priest-run-list"
 
 # THE DECODE CANNOT BE MADE TO FAIL THROUGH THE STUB, and that is worth stating:
 # jq base64-ENCODES whatever path it is handed, so the emitted line is always valid
@@ -1564,7 +1564,7 @@ BADBIN="$WORK/badbin"; mkdir -p "$BADBIN"
 { printf '#!/usr/bin/env bash\n'; printf 'exit 1\n'; } > "$BADBIN/base64"
 chmod +x "$BADBIN/base64"
 RLBD="$WORK/.ledger-baddecode"; mkdir -p "$RLBD"
-BD_ERR="$(PATH="$BADBIN:$PATH" PRIEST_PLUGIN_ROOT="$STUB2" PRIEST_LEDGER="$RLBD" \
+BD_ERR="$(PATH="$BADBIN:$PATH" PRIEST_RUN_LIST="$STUB2/priest-run-list" PRIEST_LEDGER="$RLBD" \
   bash "$HARVEST" --from-runs --repo "$RCLONE" --json 2>&1 >/dev/null)"
 case "$BD_ERR" in
   *"could not decode an enumerated run path"*)

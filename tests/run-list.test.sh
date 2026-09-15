@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Focused test for hooks/priest-crusher-resume-list.sh — the resume-run enumerator.
+# Focused test for bin/priest-run-list — the resume-run enumerator.
+#
+# It lived at plugins/priest-crusher/tests/priest-crusher-resume-list.test.sh, beside the
+# hook it tested. Both moved together: enumerating the runs on a clone is priest's
+# question rather than the workflow's, and the suite follows its subject.
 #
 # Asserts (hermetic temp git repos + worktrees; CRUSHER_NOW for stable ages):
 #   * bash -n clean.
@@ -27,11 +31,12 @@ set -uo pipefail
 # developer debugging the recorder both still work. See the long note in run-all.sh.
 : "${PRIEST_ERROR_LOG:=/dev/null}"; export PRIEST_ERROR_LOG
 
-HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../hooks" && pwd)"
-ROOTDIR="$(cd "$HOOKS/.." && pwd)"
-SH="$HOOKS/priest-crusher-resume-list.sh"
-SKILL="$ROOTDIR/skills/priest-crusher-resume/SKILL.md"
-CORE="$ROOTDIR/skills/priest-crusher/SKILL.md"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SH="$REPO/bin/priest-run-list"
+# The two skills are still the PLUGIN's — the enumerator moved, its callers did not.
+PLUGIN="$REPO/plugins/priest-crusher"
+SKILL="$PLUGIN/skills/priest-crusher-resume/SKILL.md"
+CORE="$PLUGIN/skills/priest-crusher/SKILL.md"
 
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
@@ -42,7 +47,7 @@ ok(){ if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf '  PASS  %-52s (%s)\n' "
   else FAIL=$((FAIL+1)); printf '  FAIL  %-52s got=[%s] want=[%s]\n' "$1" "$2" "$3"; fi; }
 contains(){ case "$2" in *"$3"*) ok "$1" yes yes ;; *) ok "$1" "[$2]" "contains:$3" ;; esac; }
 
-echo "============ priest-crusher-resume-list.sh ============"
+echo "============ priest-run-list ============"
 bash -n "$SH"; ok "bash -n clean" "$?" "0"
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -238,7 +243,7 @@ ok "garbage-stat: engine exit 0" "$(cd "$R8" && PATH="$BIN:$PATH" bash "$SH" --j
 # SKILL contracts
 # ============================================================================
 ok "picker SKILL.md exists" "$([ -f "$SKILL" ] && echo yes || echo no)" "yes"
-contains "picker SKILL: three-probe" "$(cat "$SKILL")" "CLAUDE_PLUGIN_ROOT"
+contains "picker SKILL: calls the installed command" "$(cat "$SKILL")" "priest-run-list"
 contains "picker SKILL: EnterWorktree" "$(cat "$SKILL")" "EnterWorktree"
 contains "picker SKILL: AskUserQuestion" "$(cat "$SKILL")" "AskUserQuestion"
 contains "picker SKILL: is_current handling" "$(cat "$SKILL")" "is_current"
@@ -251,6 +256,24 @@ contains "core SKILL: references picker" "$(cat "$CORE")" "priest-crusher-resume
 contains "core SKILL: delegates to resume-mode" "$(cat "$CORE")" "resume-mode"
 contains "core SKILL: preserved-behavior sentinel" "$(cat "$CORE")" "single current-branch run"
 
+# REACHED THROUGH A SYMLINK, which is the ONLY way a real install reaches it:
+# install.sh puts every command on PATH with `ln -s`. Nothing above catches this,
+# because every assertion here runs the file from the checkout, where resolving
+# lib/ relative to $BASH_SOURCE happens to land in the right place. Through a link
+# it does not: $BASH_SOURCE is the LINK, `../lib` is beside the link, the source
+# fails silently, the run-root resolver is undefined and the guard prints `[]` —
+# so a real install would have reported "no runs" forever with the suite green.
+# Found by the security review asking why this file did not use the repo's own
+# symlink-safe self-resolution when every other command does.
+LINKDIR="$(mktemp -d)"
+ln -s "$SH" "$LINKDIR/priest-run-list"
+ok "symlinked: resolves its own lib rather than looking beside the link" \
+   "$(bash "$LINKDIR/priest-run-list" --json 2>/dev/null | jq 'length' 2>/dev/null)" \
+   "$(bash "$SH" --json 2>/dev/null | jq 'length' 2>/dev/null)"
+ok "symlinked: no did-not-load diagnostic on stderr" \
+   "$(bash "$LINKDIR/priest-run-list" --resume-mode 2>&1 >/dev/null | grep -c 'did not load')" "0"
+rm -rf "$LINKDIR"
+
 echo "--------------------------------------------------"
-echo "priest-crusher-resume-list.sh: $PASS passed, $FAIL failed"
+echo "priest-run-list: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

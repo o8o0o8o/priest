@@ -320,8 +320,46 @@ fi
 # the plugin was renamed, `plugins/priest-crusher ` in a perfectly ordinary ls-files call
 # matched the old pattern and the guard failed on a test fixture — a false
 # positive that reads exactly like a real one, which is the worst kind.
-hits="$(grep_code '(^|[^-])claude[[:space:]]+(-p|--print)|(^|[[:space:]])/priest-crusher([[:space:]]|$)|priest-crusher:priest-crusher')"
-if [ -z "$hits" ]; then ok "nothing invokes claude -p or /priest-crusher"
+# A PRINTED INSTRUCTION IS NOT AN INVOCATION, and the sweep says so. It skips
+# comment lines already; it did not skip `echo`/`printf`, so a command that tells a
+# human how to start a run tripped it — the same false-positive class the paragraph
+# above describes, arriving from a new direction.
+#
+# BUT A PRINTED STRING CAN STILL BE EXECUTED, and the skip must not cover that. An
+# `echo … | bash`, or a `printf … > f && sh f`, begins with a print and ends in an
+# interpreter; skipping the whole line because of how it starts would be a hole
+# rather than a fix. So the skip applies only to a print that does NOT hand its
+# output to something that runs it. Everything else — `$(...)`, `eval`, a bare call —
+# is not a print line at all and was never in scope for the skip.
+grep_code_exec() { # <pattern> -> files whose non-comment, non-PRINT lines match
+  local pat="$1" f out=""
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    if grep -vE '^[[:space:]]*#' "$f" 2>/dev/null \
+       | grep -vE '^[[:space:]]*(echo|printf)[[:space:]][^|>]*$' \
+       | grep -E "$pat" >/dev/null; then out="$out $f"; fi
+  done < <(tracked_code)
+  printf '%s' "${out# }"
+}
+
+# The skip is exact enough to be worth asserting, since it is the one place this
+# file deliberately looks away.
+_pipe_probe="$(mktemp)"
+printf 'echo "/priest-crusher now"\n'          > "$_pipe_probe"
+grep -vE '^[[:space:]]*(echo|printf)[[:space:]][^|>]*$' "$_pipe_probe" | grep -q . \
+  && bad "the print skip does not skip a plain printed instruction" \
+  || ok "a plain printed instruction is skipped"
+printf 'echo "/priest-crusher now" | bash\n'   > "$_pipe_probe"
+grep -vE '^[[:space:]]*(echo|printf)[[:space:]][^|>]*$' "$_pipe_probe" | grep -q . \
+  && ok "a printed string piped into an interpreter is NOT skipped" \
+  || bad "the print skip swallowed a pipe into an interpreter — a hole"
+printf 'printf "%%s" "$c" > /tmp/x\n'           > "$_pipe_probe"
+grep -vE '^[[:space:]]*(echo|printf)[[:space:]][^|>]*$' "$_pipe_probe" | grep -q . \
+  && ok "a printed string redirected to a file is NOT skipped" \
+  || bad "the print skip swallowed a redirect — a hole"
+rm -f "$_pipe_probe"
+hits="$(grep_code_exec '(^|[^-])claude[[:space:]]+(-p|--print)|(^|[[:space:]])/priest-crusher([[:space:]]|$)|priest-crusher:priest-crusher')"
+if [ -z "$hits" ]; then ok "nothing invokes claude -p or the workflow as a slash command"
 else bad "run invocation in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 
 # --- 4b. the version check must not become a trigger ----------------------
@@ -622,10 +660,22 @@ n_def="$(grep -c '^priest_git()' "$REPO/lib/priest-lib.sh")"
 [ "$n_def" = "1" ] && ok "priest_git is declared exactly once" \
                    || bad "priest_git is declared $n_def times — a second copy will drift"
 
-# --- 5. the one plugin script it may execute ------------------------------
+# --- 5. the plugin scripts it may execute: NONE ---------------------------
+#
+# THE EXPECTED SET IS EMPTY, and that is a stronger claim than the one this block
+# used to make. It asserted exactly one — the plugin's read-only run enumerator,
+# the only plugin script priest ever shelled into. That script is now priest's own
+# `bin/priest-run-list`, so priest executes no plugin script at all.
+#
+# Still an EXACT-set comparison rather than a "no bad ones" check, for the reason
+# it always was: a new execution site is caught by the set changing, and `none` is
+# a value the set can hold. Note the sweep cannot tell a live call from one inside
+# a comment — quoting the old invocation in a comment while removing the call kept
+# this passing on the commit that made it false, which is why lib/priest-lib.sh
+# now describes that line instead of quoting it.
 execs="$(grep -rhoE 'bash "\$[a-zA-Z_]+/hooks/[a-z-]+\.sh"' "$REPO/lib" "$REPO/bin" 2>/dev/null | sort -u)"
-expected='bash "$plugin/hooks/priest-crusher-resume-list.sh"'
-if [ "$execs" = "$expected" ]; then ok "executes exactly one plugin script, the read-only enumerator"
+expected=''
+if [ "$execs" = "$expected" ]; then ok "executes no plugin script at all — the enumerator is priest's own command"
 else bad "plugin scripts executed changed: ${execs:-none}"; fi
 
 # --- 6. every command in bin/ is covered by this sweep --------------------
@@ -679,29 +729,33 @@ done
 if [ -z "$hits" ]; then ok "installer wires no vendored plugin hooks"
 else bad "vendored hook path referenced by priest's own code:$hits"; fi
 
-# TWO vendored paths may be reached, both read-only, both named explicitly so a
-# third has to argue with a test rather than slip in:
+# ONE vendored path may be reached, read-only, named explicitly so a second has to
+# argue with a test rather than slip in:
 #
-#   hooks/priest-crusher-resume-list.sh   the run enumerator — executed, scans and prints
-#   hooks/lib/loop-budget.sh         the tier-cap table — SOURCED for a constant,
-#                                    so the numbers cannot drift from the authority
-#                                    that enforces them (priest_tier_cap)
+#   hooks/lib/loop-budget.sh    the tier-cap table — SOURCED for a constant, so the
+#                               numbers cannot drift from the authority that enforces
+#                               them (priest_tier_cap)
 #
-# Neither is a registration: nothing here puts either on a Claude Code event. The
-# distinction this check defends is executing a hook's CODE (fine, it is just a
-# script) versus wiring a hook to an EVENT (never).
+# IT WAS TWO, and the second was the run enumerator, which priest EXECUTED. That
+# script is priest's own bin/priest-run-list now, so the exclusion came out with it
+# — and taking it out is the point rather than tidying up: an exclusion left behind
+# for a path nothing reaches is a hole, not a comment. Re-adding an execution of the
+# old hook would have been waved through by its own carve-out.
+#
+# This is not a registration: nothing here puts the remaining path on a Claude Code
+# event. The distinction this check defends is executing or sourcing a hook's CODE
+# (fine, it is just a script) versus wiring a hook to an EVENT (never).
 hits=""
 for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 2>/dev/null); do
   [ -f "$REPO/$f" ] || continue
   while IFS= read -r h; do
     case "$h" in
-      *priest-crusher-resume-list.sh*) ;;
       */hooks/lib) ;;   # loop-budget.sh, sourced for lb_cap_for_tier
       *) hits="$hits $f:$h" ;;
     esac
   done < <(grep -oE '\$plugin/hooks/[A-Za-z0-9._-]+' "$REPO/$f" 2>/dev/null)
 done
-if [ -z "$hits" ]; then ok "only the two named read-only plugin paths are reached"
+if [ -z "$hits" ]; then ok "only the one named read-only plugin path is reached"
 else bad "another plugin hook is executed:$hits"; fi
 
 # --- 7. the CI workflow runs the SUITE, never priest -------------------------

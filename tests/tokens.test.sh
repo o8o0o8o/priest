@@ -89,10 +89,17 @@ mk_enumerator() {   # $@ = branch:worktree pairs
       printf '{"branch":"%s","worktree":"%s"}' "${p%%:*}" "${p#*:}"
     done
     printf ']\nJSON\n'
-  } > "$STUB/hooks/priest-crusher-resume-list.sh"
-  chmod +x "$STUB/hooks/priest-crusher-resume-list.sh"
+  } > "$STUB/priest-run-list"
+  chmod +x "$STUB/priest-run-list"
 }
 export PRIEST_PLUGIN_ROOT="$STUB"
+# THE ENUMERATOR IS INTERCEPTED BY ITS OWN SEAM NOW, not by the plugin root. It was
+# a plugin hook, so pointing PRIEST_PLUGIN_ROOT at the stub was enough to make
+# priest_enumerate_runs read the fixture's runs instead of the machine's. The
+# enumerator is priest's own bin/priest-run-list and the plugin is not consulted, so
+# PRIEST_RUN_LIST is what redirects it. The plugin root stays set because the stub
+# also carries the usage hook, which IS still resolved that way.
+export PRIEST_RUN_LIST="$STUB/priest-run-list"
 
 # A fixture run: a worktree with a STATE.json whose history timestamps are known.
 mk_run() {  # $1=worktree $2=branch $3=phase $4..=history timestamps

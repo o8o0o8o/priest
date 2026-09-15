@@ -895,11 +895,16 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$CRUSHER_HOME"; _spec_concat_cleanup' E
 JSON
 ) >/dev/null 2>&1
 
-rl="$(cd "$tmp" && bash "$ROOT/hooks/priest-crusher-resume-list.sh" --json 2>/dev/null || echo '[]')"
+# THE ENUMERATOR IS A PRIEST COMMAND NOW, not a bundled hook. $ROOT is the plugin
+# root, so this reaches up out of the plugin to priest's bin/. That direction is the
+# point of the move: the plugin does not own the answer to "which runs are on this
+# clone", and its own suite asking priest for it is the honest shape.
+RUNLIST="$ROOT/../../bin/priest-run-list"
+rl="$(cd "$tmp" && bash "$RUNLIST" --json 2>/dev/null || echo '[]')"
 expect "hook: release-phase run is resumable" \
   "$(printf '%s' "$rl" | jq -r '[.[]|select(.phase=="release")]|first|.resumable // "missing"' 2>/dev/null)" "true"
 expect "hook: resume-mode sees it as direct" \
-  "$(cd "$tmp" && bash "$ROOT/hooks/priest-crusher-resume-list.sh" --resume-mode 2>/dev/null)" "direct"
+  "$(cd "$tmp" && bash "$RUNLIST" --resume-mode 2>/dev/null)" "direct"
 # The Stop hook must treat phase=release exactly like every other mid-pipeline
 # phase: block on auto-continue, allow on a user gate. This is what gives Phase 9's
 # non-yielding contract mechanical backing, and it is the assertion that proves the

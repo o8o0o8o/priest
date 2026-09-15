@@ -113,7 +113,9 @@ It is **opt-in** — `hooks/record-outcome.sh` is a silent no-op unless the file
 
 ### Enumerating runs
 
-Do not hand-roll a worktree scan. `priest-crusher-plugin/hooks/priest-crusher-resume-list.sh` already enumerates every run on the clone (all worktrees plus the main tree) and is **read-only** — it never writes state, touches git history, or removes anything (`exit 0` always, fail-open). Shell out to it with `--json`.
+Do not hand-roll a worktree scan. **`bin/priest-run-list`** already enumerates every run on the clone (all worktrees plus the main tree) and is **read-only** — it never writes state, touches git history, or removes anything (`exit 0` always, fail-open). Run it with `--json`.
+
+It is **priest's own command**, and it used to be the plugin's own read-only hook. Enumerating the runs on a clone is priest's question rather than the workflow's, and while that script lived in the plugin, priest had to resolve the plugin root and shell into it to answer its own question. Nothing in `lib/` or `bin/` executes a plugin script any more — `tests/no-silent-invocation.test.sh` asserts that set is **empty**, where it used to assert exactly one.
 
 Each `--json` object carries, with explicit `null` when unknown:
 
@@ -124,7 +126,7 @@ resumable effort last_activity last_activity_ts pr_url state_path parse_ok
 
 Sorted most-recent-first by `last_activity_ts`. `resumable = phase != "done" && parse_ok`.
 
-> ⚠️ **`last_activity_ts` is not file freshness.** It is `(($lastat | fromdateiso8601?) // $mtime)` (`priest-crusher-resume-list.sh:130`) — it *prefers* a timestamp the run wrote about itself and falls back to mtime only when that is unparseable. A run whose history entries are stamped at midnight reports `last_activity: "10h ago"` for a `STATE.json` written seconds earlier; this was observed on the first live poll. For "is this run moving right now", `stat` the state file. **Narrated activity is not observed activity** — the third field in this contract whose name promises more than it measures.
+> ⚠️ **`last_activity_ts` is not file freshness.** It is `(($lastat | fromdateiso8601?) // $mtime)` (`bin/priest-run-list`) — it *prefers* a timestamp the run wrote about itself and falls back to mtime only when that is unparseable. A run whose history entries are stamped at midnight reports `last_activity: "10h ago"` for a `STATE.json` written seconds earlier; this was observed on the first live poll. For "is this run moving right now", `stat` the state file. **Narrated activity is not observed activity** — the third field in this contract whose name promises more than it measures.
 
 **It does not emit `expected_next_action`.** So enumeration is two hops: take `state_path` from the enumerator, then read the interrupt vector out of that `STATE.json` directly. Do not ask for the field to be added — that is a Rule-0 violation (a plugin change existing only for the dispatcher), and the second read is free.
 
@@ -456,7 +458,7 @@ because this is the document that owns the interface.
 | # | What `priest` needs | This plugin's answer |
 |---|---|---|
 | 1 | **Invoke** — how to start the workflow | invoke the `priest-crusher` skill with the task description. **A V3 route changes this row and none of the other four** — it is a named invocation with the tail steps (docs, push, release) toggled, so it touches how the workflow starts and nothing about where its state lives, how a yield is detected, how a stop is classified, or what a gate means. Specified in `PIPELINE.md` → *The route shape*; unbuilt |
-| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.priest/priest-crusher/<branch>/STATE.json`; enumerate with the plugin's own read-only `hooks/priest-crusher-resume-list.sh --json` |
+| 2 | **Locate state** — where a run's machine-readable state lives | `<worktree>/.priest/priest-crusher/<branch>/STATE.json`; enumerate with priest's own read-only `bin/priest-run-list --json` |
 | 3 | **Detect a yield** — how to tell it stopped, and why | `expected_next_action` ∈ `auto-continue` \| `user-approval` \| `user-push-prompt` \| `awaiting-agent` \| `null`. See §1 for what separates `awaiting-agent` from `auto-continue` |
 | 4 | **Classify** — map a stop to a surface class and a route | `lib/classify.jq` |
 | 5 | **Record** — where a decision made in a human's place is surfaced back | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |

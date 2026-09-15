@@ -930,7 +930,7 @@ expect "protocol: refused attempt leaves no orphan"      "$(pget H)" "cleaned-up
 # where %m is not a valid directive yet the statfs SUCCEEDS printing garbage, so a
 # BSD-first order never falls through on Linux and staleness silently becomes
 # unmeasurable — turning the orphaned-lock self-healing into dead code on every Linux
-# host, invisibly to macOS reviewers. hooks/priest-crusher-resume-list.sh already
+# host, invisibly to macOS reviewers. priest's own bin/priest-run-list already
 # documents this. Assert the GNU-first order in the shipped source.
 expect "stat order: GNU-first (-c %Y before -f %m)" \
   "$(grep -c 'stat -c %Y "\$1" 2>/dev/null || stat -f %m' "$REC")" "1"

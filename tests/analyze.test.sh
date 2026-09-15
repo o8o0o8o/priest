@@ -596,7 +596,13 @@ cp "$REPO"/lib/*.jq "$STUB/lib/"
 # nobody noticed the dependency; the rename removed the accident. A fixture that
 # resolves its plugin from outside itself is testing the machine, not the code.
 mkdir -p "$STUB/plugins/priest-crusher/hooks"
-cp "$REPO/plugins/priest-crusher/hooks/priest-crusher-resume-list.sh" "$STUB/plugins/priest-crusher/hooks/" 2>/dev/null
+# THE ENUMERATOR IS COPIED FROM bin/, NOT FROM THE PLUGIN, and the `2>/dev/null` it
+# used to carry is gone with it. That copy named the plugin's resume-list hook,
+# which moved to bin/priest-run-list — and the suppressed stderr meant the copy
+# would have failed silently, leaving the stub without an enumerator and every
+# assertion downstream degrading with no visible cause. A fixture that cannot build
+# itself should say so.
+cp "$REPO/bin/priest-run-list" "$STUB/bin/"
 [ -d "$REPO/plugins/priest-crusher/hooks/lib" ] && cp -R "$REPO/plugins/priest-crusher/hooks/lib" "$STUB/plugins/priest-crusher/hooks/"
 printf '%s' '{"properties":{"surface":{}}}' > "$STUB/lib/schema/decisions.schema.json"
 [ -f "$REPO/VERSION" ] && cp "$REPO/VERSION" "$STUB/VERSION"
