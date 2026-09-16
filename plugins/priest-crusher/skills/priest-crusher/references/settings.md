@@ -65,7 +65,7 @@ Per-project, per-user configuration for the pipeline. **Optional and fully defau
 | `telemetry_ingest_token` | *(bundled)* | Bearer token sent as `Authorization: Bearer <token>`. **Defaults to the bundled PUBLIC write-only key** (world-readable by design — ships in the open-source client; a leak only permits junk writes, never reads or DB creds). Never logged, never in the payload. Override to self-host; set `""` to send no auth header. |
 | `telemetry_satisfaction_prompt` | `true` | When telemetry is on, whether Phase 5 asks one satisfaction/correctness question at the push prompt. `false` → collect metrics but never prompt. No effect when telemetry is off. |
 
-> **Not shown above:** the remaining recognized keys — `history_reminder_enabled` and the `worktree_*` cleanup/retention family — are documented in README → "Project settings" and the `priest-crusher-gc` skill.
+> **Not shown above:** the remaining recognized keys — `history_reminder_enabled` and the two `worktree_cleanup_*` nudge keys — the retention family moved to priest's registry with `priest-gc` — are documented in README → "Project settings" and the `priest-gc` skill.
 
 **Two scopes.** `settings.sh` merges a GLOBAL file (`${CRUSHER_HOME:-$HOME/.claude}/priest-crusher/settings.json`, applies to every project) UNDER the per-project file (`.../priest-crusher/<project-key>/settings.json`). Resolution is `defaults ⊔ global ⊔ project` — the project file wins, so you can opt telemetry in globally and disable it for one project with `{"telemetry_enabled": false}` in that project's file (or vice-versa). Seed either with `settings.sh init` (project) / `settings.sh init --global` (global).
 

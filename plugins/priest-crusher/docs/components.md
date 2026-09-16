@@ -28,7 +28,7 @@ The `priest-crusher-` prefix keeps them distinct from your existing `/plan`, `/v
 | Skill | What it does |
 |---|---|
 | **`priest-crusher-stats`** | Read-only maintainer tool. Reports local run-outcome telemetry — completion rate, where runs stall, per-tier fix/review effort, Gate B coverage. See [Telemetry](telemetry.md). |
-| **`priest-crusher-gc`** | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.priest/priest-crusher/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-priest-crusher-gc). |
+| **`priest-gc`** *(priest's skill, not this plugin's)* | Disk and worktree cleanup. Reports each worktree's size, age, and merge status, then safely reclaims the merged/stale ones on confirmation — branch refs preserved, matching `.priest/priest-crusher/<branch>/` pruned. See [Worktree space control](optional-features.md#worktree-space-control-priest-gc). |
 | **`priest-resume`** *(priest's skill, not this plugin's)* | Run picker. Lists every run across your worktrees in a clean table and continues the one you choose. Fixes the `claude --resume` gap — that resumes a *conversation*, not a *run*. One branch of priest's resume skill; backed by its read-only `priest-run-list` command. See [the run picker](usage.md#the-run-picker-priest-resume). |
 
 Invoke each as `/priest-crusher:priest-crusher-<name>` (marketplace) or `/priest-crusher-<name>` (`install.sh` fallback) — **except `priest-resume`**, which is priest's skill rather than this plugin's and is `/priest-resume` under either install.
@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The always-loaded spine has gone from **397,676 B to 123,929 B (−68.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
+The always-loaded spine has gone from **397,676 B to 123,913 B (−68.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 
@@ -93,7 +93,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-priest-crusher repos. |
 | `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
-| `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-priest-crusher-gc). |
+| `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-priest-gc). |
 | `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/priest-crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
 Every non-blocking hook fails open and silent on every error path.
@@ -195,4 +195,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 32 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 31 other suites. Every measurement helper has a focused test under `tests/`.

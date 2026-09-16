@@ -255,28 +255,15 @@ expect "init --global seeded outcome_ledger"   "$(jq -r .outcome_ledger "$GFILE"
 # --- worktree-retention keys (space control) --------------------------------
 expect "default worktree_cleanup_nudge"        "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_cleanup_nudge)" "true"
 expect "default worktree_cleanup_throttle_hours" "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_cleanup_throttle_hours)" "24"
-expect "default worktree_cleanup_prune_dirty"  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_cleanup_prune_dirty)" "false"
-expect "default worktree_stale_days_default"   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_default)" "14"
-expect "default worktree_stale_days_feat"      "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_feat)" "30"
-expect "default worktree_stale_days_refactor"  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_refactor)" "30"
-expect "default worktree_stale_days_fix"       "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_fix)" "14"
-expect "default worktree_stale_days_chore"     "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_chore)" "7"
-expect "default worktree_stale_days_deps"      "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_deps)" "7"
-expect "default worktree_stale_days_docs"      "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_docs)" "7"
-expect "default worktree_stale_days_cleanup"   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_stale_days_cleanup)" "7"
 # surfaced in merged view + keys + init template
 WALL="$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" all)"
 expect "all: worktree_cleanup_nudge present"   "$(printf '%s' "$WALL" | jq -r 'has("worktree_cleanup_nudge")')" "true"
-expect "all: worktree_stale_days_feat present" "$(printf '%s' "$WALL" | jq -r 'has("worktree_stale_days_feat")')" "true"
-expect "keys lists >=11 worktree_ keys"        "$( [ "$(bash "$SH" keys | grep -c '^worktree_')" -ge 11 ] && echo ok || echo no )" "ok"
-HW="$T/home-wt"; WFILE="$(CRUSHER_HOME="$HW" bash "$SH" init)"
-expect "init seeds worktree_stale_days_feat"   "$(jq -r '.worktree_stale_days_feat' "$WFILE")" "30"
+# The retention keys moved to priest with priest-gc; two worktree_ keys remain here
+# (nudge, throttle) and their defaults are asserted above. The nine that left are
+# asserted in priest's tests/config.test.sh against bin/priest-config, which is their
+# registry now.
+expect "keys still lists the nudge keys"       "$( [ "$(bash "$SH" keys | grep -c '^worktree_')" -ge 2 ] && echo ok || echo no )" "ok"
 # user override + present
-PW="$T/pw.json"; printf '{}' > "$PW"
-CRUSHER_SETTINGS_FILE="$PW" bash "$SH" set worktree_stale_days_feat 45 >/dev/null
-expect "override worktree_stale_days_feat->45" "$(CRUSHER_SETTINGS_FILE="$PW" bash "$SH" get worktree_stale_days_feat)" "45"
-expect "present worktree_stale_days_feat"      "$(CRUSHER_SETTINGS_FILE="$PW" bash "$SH" present worktree_stale_days_feat)" "true"
-expect "present unset worktree key -> false"   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" present worktree_stale_days_feat)" "false"
 
 # --- external_actions_* defaults + override --------------------------------
 expect "default external_actions_mode"            "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get external_actions_mode)" "ask"

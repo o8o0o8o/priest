@@ -84,10 +84,10 @@ for arg in "$@"; do
   case "$arg" in
     --dry-run) dry_run=1 ;;
     --undo)    undo=1 ;;
-    # Content-addressed, verbatim the convention in hooks/priest-crusher-gc.sh. A
+    # Content-addressed, verbatim the convention in bin/priest-gc. A
     # hardcoded line range would silently rot the moment the header changes
     # length; this cannot. (It also sweeps up the body's full-line comments —
-    # the same behaviour priest-crusher-gc.sh has, and preferable to diverging.)
+    # the same behaviour bin/priest-gc has, and preferable to diverging.)
     -h|--help) grep -E '^#( |$)' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) ;;   # unknown flags ignored — fail-open, never abort a run over an argument
   esac

@@ -781,7 +781,7 @@ The contract for any consumer (the `/priest-crusher-code-review` skill, the `/re
 
 ### Pruning
 
-Per-branch folders are never auto-pruned by a run. Recommended user practice: reclaim with **`/priest-crusher-gc`** (the `priest-crusher-gc` skill), which removes reclaimable worktrees and prunes their matching `.priest/priest-crusher/<branch>/` in the same pass; or, for a `.priest/priest-crusher/<branch>/` folder with no worktree, `rm -rf .priest/priest-crusher/<branch>/` by hand. `/priest-crusher` itself never deletes another branch's folder. Stale folders are harmless beyond disk space.
+Per-branch folders are never auto-pruned by a run. Recommended user practice: reclaim with **`/priest-gc`** (the `priest-gc` skill), which removes reclaimable worktrees and prunes their matching `.priest/priest-crusher/<branch>/` in the same pass; or, for a `.priest/priest-crusher/<branch>/` folder with no worktree, `rm -rf .priest/priest-crusher/<branch>/` by hand. `/priest-crusher` itself never deletes another branch's folder. Stale folders are harmless beyond disk space.
 
 ## Surfacing protocol (when loop rule triggers)
 

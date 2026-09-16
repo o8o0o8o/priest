@@ -46,7 +46,7 @@
 #   Worktree ENUMERATION (`git worktree list --porcelain`):
 #     - priest's bin/priest-run-list        (paths + branches; the most developed —
 #                                         cs_worktree_paths is modelled on it)
-#     - hooks/priest-crusher-gc.sh
+#     - bin/priest-gc
 #     - hooks/suggest-cleanup.sh
 #
 #   Same-repo LINKED-WORKTREE RETARGET (git-common-dir comparison):

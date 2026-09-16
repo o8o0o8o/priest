@@ -178,9 +178,13 @@ check "every skill is in SKILLS" "${missing_skills:-none}" "none"
 # REGISTERED AND GONE. That is the shape the bug actually took: a skill moved out of
 # the plugin, its directory deleted, and both installers still listing it — a `--copy`
 # install then dies on `cp: no such file or directory`, and the default symlink mode
-# quietly creates a dangling link, which is worse because it installs. The same gap
-# over CMDS and the plugin's AGENTS array is real and is a follow-up: those arrays are
-# untouched by this change, so guarding them here would make the diff argue twice.
+# quietly creates a dangling link, which is worse because it installs.
+#
+# CMDS IS GUARDED HERE TOO, and the reason it was not before is the reason it is now:
+# t5 parked it on the grounds that `CMDS` was untouched by that change, which was true
+# then. This child adds `bin/priest-gc` to it, so the premise is gone and the guard
+# belongs with the array it protects. The plugin's `AGENTS` array stays parked — that
+# one really is untouched here, and guarding it would make this diff argue twice.
 root_skills="$(sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n')"
 check "the SKILLS array was readable" "$([ -n "$root_skills" ] && echo yes)" "yes"
 
@@ -189,6 +193,15 @@ for b in $root_skills; do
   [ -d "$REPO/skills/$b" ] || dangling_skills="$dangling_skills $b"
 done
 check "every SKILLS entry has a directory" "${dangling_skills:-none}" "none"
+
+root_cmds="$(sed -n 's/^CMDS=(\(.*\))$/\1/p' "$REPO/install.sh" | tr ' ' '\n')"
+check "the CMDS array was readable" "$([ -n "$root_cmds" ] && echo yes)" "yes"
+
+dangling_cmds=""
+for b in $root_cmds; do
+  [ -f "$REPO/bin/$b" ] || dangling_cmds="$dangling_cmds $b"
+done
+check "every CMDS entry has a file" "${dangling_cmds:-none}" "none"
 
 # The plugin ships its OWN installer with its own SKILLS array, and nothing here
 # looked at it until a skill left the plugin and the array kept the name. Both

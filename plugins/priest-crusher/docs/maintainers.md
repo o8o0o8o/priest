@@ -17,7 +17,7 @@ the releases it had while it was published separately, and are not re-keyed.
 
 Per-branch folders under `.priest/priest-crusher/` never auto-prune during a run.
 
-Reclaim them — and the far larger worktree checkouts — with **`/priest-crusher-gc`**, which removes reclaimable worktrees and prunes their matching `.priest/priest-crusher/<branch>/` in one pass. See [Worktree space control](optional-features.md#worktree-space-control-priest-crusher-gc).
+Reclaim them — and the far larger worktree checkouts — with **`/priest-gc`** *(priest's skill, not this plugin's)*, which removes reclaimable worktrees and prunes their matching `.priest/priest-crusher/<branch>/` in one pass. See [Worktree space control](optional-features.md#worktree-space-control-priest-gc).
 
 For a `.priest/priest-crusher/<branch>/` folder that has no worktree, remove it by hand:
 

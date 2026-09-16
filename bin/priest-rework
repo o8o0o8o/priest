@@ -41,7 +41,7 @@
 #     PARALLEL branches off one merge-base, none merged and none an ancestor of
 #     another. By §2.2's own separator that is not rework, and a detector that
 #     reported it as rework would be measuring file overlap wearing Q1's name.
-#   - A run whose branch ref is gone. `priest-crusher-gc` preserves refs, but a manually
+#   - A run whose branch ref is gone. `priest-gc` preserves refs, but a manually
 #     deleted branch is unrecoverable and is counted as unmeasurable, not as clean.
 #   - A pure insertion. Adding lines beside someone else's does not modify them, so a
 #     hunk with no old lines is skipped rather than attributed to its neighbour.

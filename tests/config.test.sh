@@ -358,5 +358,35 @@ is "a good configured plugin_root resolves" "$REPO/plugins/priest-crusher" "$GOT
 
 printf '{}\n' > "$PRIEST_CONFIG"
 
+
+# --- the worktree-retention keys (moved in with priest-gc) -------------------
+# THESE DEFAULTS ARE NOT UNIFORM AND THAT IS THE POINT. The acceptance criterion for
+# the move said "defaults matching today's behaviour (14, and false)" — and today's
+# behaviour was never 14 across the board. Implementing the parenthetical would have
+# dropped `feat` and `refactor` from 30 days to 14 and raised four short-lived types
+# from 7 to 14, making a worktree-DELETING command more aggressive on six branch types
+# as a side effect of a move meant to change nothing.
+#
+# So every one is asserted individually, against the values read out of the plugin's
+# settings.sh at the base commit. A single assertion that "the keys exist" would have
+# passed on the wrong numbers.
+for pair in worktree_cleanup_prune_dirty:false \
+            worktree_stale_days_default:14 \
+            worktree_stale_days_feat:30 \
+            worktree_stale_days_refactor:30 \
+            worktree_stale_days_fix:14 \
+            worktree_stale_days_chore:7 \
+            worktree_stale_days_deps:7 \
+            worktree_stale_days_docs:7 \
+            worktree_stale_days_cleanup:7; do
+  k="${pair%%:*}"; want="${pair#*:}"
+  is "retention default $k" "$want" "$(PRIEST_CONFIG=/dev/null "$CONFIG" get "$k" 2>/dev/null)"
+done
+
+# The one key with a closed vocabulary rejects a value outside it. The eight day-counts
+# are declared `*` because a day count has no enumerable set.
+is "prune_dirty rejects a non-boolean" "rejected" \
+  "$(PRIEST_CONFIG="$TMP/reject.conf" "$CONFIG" set worktree_cleanup_prune_dirty maybe >/dev/null 2>&1 && echo accepted || echo rejected)"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

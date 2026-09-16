@@ -1,0 +1,442 @@
+#!/usr/bin/env bash
+# priest-gc — on-demand disk reporter + safe pruner for priest-crusher worktrees.
+#
+# The priest-crusher pipeline creates one git worktree per run under
+# .claude/worktrees/<type>-<slug> and never removes it, so worktrees (each with a
+# full node_modules) accumulate. This engine reports what they cost and, on
+# explicit request, removes the reclaimable ones SAFELY.
+#
+# MODES:
+#   priest-gc                 report only (READ-ONLY; default)
+#   priest-gc --prune         DRY-RUN prune plan (deletes NOTHING without --yes)
+#   priest-gc --prune --yes   actually remove reclaimable worktrees
+#   --all                           widen "reclaimable" to ALL clean worktrees
+#                                   (any merge status / age), still never dirty
+#                                   unless worktree_cleanup_prune_dirty=true
+#   --dry-run                       force report/plan even with --yes
+#
+# SAFETY (defense in depth — this is the destructive surface):
+#   * Deletes ONLY with `--prune --yes`. `--prune` alone prints the plan.
+#   * NEVER removes the current worktree (matched by toplevel) or the main tree.
+#   * Preserves the branch ref (committed work stays recoverable via the branch).
+#   * Prunes the matching .priest/priest-crusher/<branch>/ (in the removed worktree it goes
+#     with the dir; a copy in the main tree is removed too) + empty parent dirs.
+#   * Dirty worktrees are KEPT unless worktree_cleanup_prune_dirty=true; then the
+#     dirty tree is WIP-committed to its branch BEFORE removal — tracked and
+#     untracked-non-ignored work alike, EXCEPT anything under priest's own run
+#     stores (.priest/, .crusher/). Those are moved aside, not committed: run state
+#     is not the user's work, and committing it onto their branch is forbidden.
+#     If the commit fails (e.g. a pre-commit hook), the worktree is KEPT, never
+#     force-removed. If the removal is refused for ANY reason — locked worktree,
+#     submodules, anything git objects to — the moved-aside stores are put back.
+#     So no uncommitted work outside those stores is silently destroyed, and no
+#     store content is destroyed for a worktree that ends up kept.
+#   * A worktree dirty ONLY because of a run store takes no WIP commit at all: the
+#     store is moved aside and the now-clean worktree is reclaimed normally.
+#   * KEPT is also reported for a LOCKED worktree (a lock is a human saying keep
+#     this, and it outranks --all) and for tracked changes under a run store.
+#   * CAVEAT — gitignored files go with the worktree. Removal deletes the whole
+#     directory, so gitignored content living inside it (node_modules — the point
+#     — but also a local .env or other ignored scratch) is removed and NOT
+#     captured by the WIP commit (`git add -A` never stages ignored paths). The
+#     report (run `/priest-gc` first) lists exactly which worktrees will go.
+#   * Never uses --force / --no-verify.
+#
+# Classification uses local git ancestry AND (best-effort, read-only) `gh` to
+# catch squash-merged PRs. `du` sizing and `gh` run here — NOT in the SessionStart
+# nudge, which stays cheap.
+#
+# Report mode is read-only and fails open, EXCEPT for three refusals that all exit 2 and
+# all have the same reason: without them the retention thresholds would be GUESSED rather
+# than read, and this command deletes worktrees. It refuses when lib/priest-lib.sh cannot
+# be loaded, when priest-config cannot be located, and when priest-config is there and
+# cannot answer (it needs jq). Test seams: CRUSHER_NOW for the clock, and
+# settings via PRIEST_CONFIG. The CRUSHER_SETTINGS_FILE / CRUSHER_HOME seams named here
+# before the move reached the plugin's settings.sh, which this engine no longer calls.
+
+set -uo pipefail
+
+PRUNE=0 YES=0 ALL=0 DRYRUN=0
+for a in "$@"; do
+  case "$a" in
+    --prune)   PRUNE=1 ;;
+    --yes|-y)  YES=1 ;;
+    --all)     ALL=1 ;;
+    --dry-run) DRYRUN=1 ;;
+    -h|--help) grep -E '^#( |$)' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "priest-gc: unknown arg '$a' (use --prune [--yes] [--all] [--dry-run])" >&2 ;;
+  esac
+done
+# --yes only bites together with --prune; --dry-run forces plan-only.
+ACT=0; { [ "$PRUNE" = 1 ] && [ "$YES" = 1 ] && [ "$DRYRUN" = 0 ]; } && ACT=1
+
+# --- priest's settings, not the plugin's -------------------------------------
+# The retention keys now live in bin/priest-config's registry, which is the single
+# place a default may be declared. This file used to shell into the plugin's
+# hooks/settings.sh for them; enumerating and reclaiming a clone's worktrees is
+# priest's question, so the keys followed the capability.
+#
+# SYMLINK-SAFE, and that is not decoration. install.sh puts this command on PATH
+# with `ln -s`, so ${BASH_SOURCE[0]} is the LINK. Resolving the library relative to
+# it without walking the chain works from the checkout — where every suite runs —
+# and fails on every real install. A sibling child of this split shipped exactly
+# that bug in bin/priest-run-list; a security pass caught it and no test did.
+# `readlink -f` is not portable, so the chain is walked by hand.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh" 2>/dev/null || true
+# GUARDED, like every other tolerant source in bin/. Without it bash's own
+# unknown-function diagnostic reaches the user, and the command then reports "not in a
+# repo" while standing in one — priest_git is undefined, so the lookup that decides
+# produces nothing. A wrong answer in a confident voice, from a command that deletes
+# worktrees.
+#
+# The wording above avoids quoting the literal phrase bash prints, deliberately:
+# tests/install.test.sh greps every command's --help output for that phrase to catch
+# exactly this failure, and this header IS the --help text. A comment describing the
+# bug tripped the check that looks for the bug.
+if ! command -v priest_git >/dev/null 2>&1; then
+  echo "priest-gc: cannot load lib/priest-lib.sh next to this command — check the install." >&2
+  exit 2
+fi
+
+# GUARDED, because this command's failure mode is destructive rather than empty.
+# An undefined resolver would make every `setting` call fall through to its inline
+# default — which for prune_dirty is `false` and safe, but for the staleness
+# thresholds would silently become whatever the caller passed. A gc that cannot read
+# its own retention policy must not guess at it.
+# THROUGH bin/priest-config, WHICH IS THE REGISTRY'S OWN READER — and not through
+# `priest_setting`, which is a different resolver with a different default source.
+#
+# This was wrong for one round and the way it was wrong is worth keeping: `priest_setting
+# <key> <fallback>` takes its default from ARGUMENT 2 and has no path to
+# PRIEST_CONFIG_KEYS at all. Called with one argument it returns the empty string for
+# every key in that registry, and the `case ''` guard below then substituted a hardcoded
+# 14 — so `feat` and `refactor` silently went 30 -> 14 on a clone with no user config,
+# which is every clone. A worktree-DELETING command made more aggressive by a move meant
+# to change nothing, with the registry and its tests both asserting that 30 was preserved.
+#
+# `priest-config get` is what reads PRIEST_CONFIG_KEYS: user value if set, declared
+# default otherwise. It is resolved by path rather than by name so this works from a
+# checkout as well as from an install.
+CONFIG_CMD="$HERE/../bin/priest-config"
+if [ ! -x "$CONFIG_CMD" ]; then
+  CONFIG_CMD="$(command -v priest-config 2>/dev/null || true)"
+fi
+if [ -z "$CONFIG_CMD" ] || [ ! -x "$CONFIG_CMD" ]; then
+  echo "priest-gc: cannot locate priest-config — refusing to run, since the retention" >&2
+  echo "           thresholds would be guessed rather than read. Check the install."   >&2
+  exit 2
+fi
+setting() { "$CONFIG_CMD" get "$1" 2>/dev/null; }
+
+# LOCATED IS NOT THE SAME AS WORKING. priest-config requires jq; without it, every `get`
+# exits non-zero and prints nothing, and the thresholds below would silently become the
+# last-resort literal — feat and refactor dropping 30 -> 14 on a command that removes
+# worktrees. Probe a key the registry certainly declares, and refuse if it cannot answer.
+if [ -z "$(setting worktree_stale_days_default)" ]; then
+  echo "priest-gc: priest-config cannot read the retention settings — refusing to run." >&2
+  echo "           (it needs jq; without the thresholds this command would guess at what" >&2
+  echo "            is safe to delete.) Try: priest-config get worktree_stale_days_default" >&2
+  exit 2
+fi
+
+# THE PRIEST STORE ROOTS, from lib's own declaration of where a run's state may live.
+# Each entry of PRIEST_RUN_LAYOUTS is a path; its FIRST SEGMENT is the directory to keep
+# out of a WIP commit and out of the way of a removal. Deriving them means this file
+# carries no second copy of the layout list — and no layout literal, which is what the
+# leak counters measure.
+STORE_ROOTS=(); STORE_EXCLUDES=()
+for _layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+  _root="${_layout%%/*}"
+  case " ${STORE_ROOTS[*]:-} " in *" $_root "*) continue ;; esac
+  STORE_ROOTS+=("$_root"); STORE_EXCLUDES+=(":(exclude)$_root")
+done
+
+# The branch types that have a key of their own, read out of the registry so this file
+# holds no second copy of the list.
+# FIRST COLUMN ONLY. `keys` prints a KEY/ALLOWED/DEFAULT/CONTROLS table, so anything
+# that does not take field 1 sweeps the descriptions in with the names.
+REGISTERED_TYPES="$("$CONFIG_CMD" keys 2>/dev/null \
+  | awk '$1 ~ /^worktree_stale_days_/ && $1 != "worktree_stale_days_default" {
+           sub(/^worktree_stale_days_/, "", $1); print $1 }' \
+  | tr '\n' ' ')"
+
+# Every priest command that sources the lib installs the error recorder. It was a
+# plugin hook until this commit and so was outside the convention; it is a bin/
+# command now, and a command that fails without recording makes the error log read
+# as though it never breaks.
+priest_trap_errors "$@"
+
+command -v git >/dev/null 2>&1 || { echo "priest-gc: not a git environment"; exit 0; }
+COMMON="$(priest_git rev-parse --git-common-dir 2>/dev/null)" || { echo "priest-gc: not in a git repo"; exit 0; }
+COMMON="$(cd "$COMMON" 2>/dev/null && pwd -P)" || exit 0
+MAIN_ROOT="$(dirname "$COMMON")"
+
+now="${CRUSHER_NOW:-$(date +%s 2>/dev/null || echo 0)}"; case "$now" in ''|*[!0-9]*) now=0 ;; esac
+prune_dirty="$(setting worktree_cleanup_prune_dirty)"
+
+def_ref=""
+for c in origin/main origin/master main master; do
+  priest_git rev-parse --verify --quiet "$c" >/dev/null 2>&1 && { def_ref="$c"; break; }
+done
+cur_top="$(priest_git rev-parse --show-toplevel 2>/dev/null || true)"
+[ -n "$cur_top" ] && cur_top="$(cd "$cur_top" 2>/dev/null && pwd -P || true)"
+have_gh=0; command -v gh >/dev/null 2>&1 && $PRIEST_GIT_ENV gh auth status >/dev/null 2>&1 && have_gh=1
+
+hr() { awk -v k="$1" 'BEGIN{if(k>=1048576)printf "%.1fG",k/1048576;else if(k>=1024)printf "%.0fM",k/1024;else printf "%dK",k}'; }
+
+# gh_merged <branch> -> 0 if a merged PR exists for that head branch
+gh_merged() {
+  [ "$have_gh" = 1 ] || return 1
+  local n; n="$($PRIEST_GIT_ENV gh pr list --state merged --head "$1" --json number -q 'length' 2>/dev/null)"
+  case "$n" in ''|0|*[!0-9]*) return 1 ;; *) return 0 ;; esac
+}
+
+# --- enumerate + classify ----------------------------------------------------
+# Rows: path \t branch \t status \t reason \t size_k \t age_days
+rows=""; total_k=0; reclaim_k=0; reclaim_n=0; kept_n=0
+wt_path="" wt_branch="" wt_head=""
+DET="__DETACHED__"
+classify() {
+  [ -n "$wt_path" ] || return 0
+  case "$wt_path" in */.claude/worktrees/*) ;; *) return 0 ;; esac
+  local br="${wt_branch#refs/heads/}"
+  [ -n "$br" ] && [ "$br" != "$DET" ] || return 0
+  local top; top="$(cd "$wt_path" 2>/dev/null && pwd -P || true)"
+  local size_k; size_k="$(du -sk "$wt_path" 2>/dev/null | awk '{print $1}')"; case "$size_k" in ''|*[!0-9]*) size_k=0 ;; esac
+  total_k=$((total_k + size_k))
+  local ct age_days=-1
+  ct="$(priest_git -C "$wt_path" log -1 --format=%ct 2>/dev/null)"; case "$ct" in ''|*[!0-9]*) ct=0 ;; esac
+  [ "$now" -gt 0 ] && [ "$ct" -gt 0 ] && age_days=$(( (now - ct) / 86400 ))
+  local dirty=0
+  { priest_git -C "$wt_path" diff --quiet 2>/dev/null && priest_git -C "$wt_path" diff --cached --quiet 2>/dev/null \
+      && [ -z "$(priest_git -C "$wt_path" ls-files --others --exclude-standard 2>/dev/null | head -1)" ]; } || dirty=1
+  local merged=0
+  if [ -n "$def_ref" ] && priest_git merge-base --is-ancestor "$wt_head" "$def_ref" 2>/dev/null; then merged=1
+  elif gh_merged "$br"; then merged=1; fi
+  local type="${br%%/*}" thr thr_key status reason
+  # ONLY ASK FOR A KEY THAT EXISTS. `priest-config get` exits 1 on an unregistered key,
+  # and priest-config's own priest_die records every one (set -E is off here, so this
+  # command's ERR trap cannot reach inside a function — the rows come from the callee) — so a read-only report over worktrees whose
+  # branch types have no key of their own (hotfix/, wip/, perf/) wrote a die row per
+  # worktree into the error log priest-send ships. The classification was always right;
+  # the instrument was not.
+  thr=""; thr_key="worktree_stale_days_default"
+  case " $REGISTERED_TYPES " in
+    *" $type "*) thr_key="worktree_stale_days_${type}"; thr="$(setting "$thr_key")" ;;
+  esac
+  [ -n "$thr" ] || thr="$(setting worktree_stale_days_default)"
+  # A CORRUPT VALUE IS REPORTED, NOT SILENTLY REPLACED. These keys are declared `*` in
+  # the registry because a day count has no enumerable set, so `priest-config set
+  # worktree_stale_days_feat thirty` is accepted — and substituting a number here would
+  # drop feat from 30 to whatever this line says, on a command that deletes worktrees.
+  # That is round-1's failure in miniature. Say it on stderr and fall back to the
+  # declared default, which is a real registered value rather than a literal.
+  case "$thr" in
+    ''|*[!0-9]*)
+      [ -n "$thr" ] && echo "priest-gc: $thr_key is '$thr', which is not a number of days — using worktree_stale_days_default" >&2
+      thr="$(setting worktree_stale_days_default)"
+      # And if the DEFAULT is corrupt too there is no registered value left to fall back
+      # on, so say that rather than substituting silently.
+      case "$thr" in
+        ''|*[!0-9]*)
+          [ -n "$thr" ] && echo "priest-gc: worktree_stale_days_default is '$thr' too — using 14" >&2
+          thr=14 ;;
+      esac
+      ;;
+  esac
+
+  if [ "${wt_locked:-0}" = 1 ]; then
+    # A LOCK IS A HUMAN SAYING KEEP THIS, so it outranks every other reading including
+    # --all. It also happens to be one of the two things that would make the removal
+    # fail — and a worktree the engine will not remove must never be classified
+    # reclaimable, because the prune loop clears store content on the strength of that
+    # classification.
+    status="keep"; reason="locked"
+  elif [ -n "$top" ] && [ "$top" = "$cur_top" ]; then
+    status="keep"; reason="current worktree"
+  elif [ "$dirty" = 1 ]; then
+    if { [ "$merged" = 1 ] || [ "$ALL" = 1 ] || { [ "$age_days" -ge 0 ] && [ "$age_days" -gt "$thr" ]; }; } && [ "$prune_dirty" = "true" ]; then
+      status="reclaim"; reason="dirty (WIP-commit then remove)"
+    else
+      status="keep"; reason="dirty — uncommitted work"
+    fi
+  elif [ "$merged" = 1 ]; then
+    status="reclaim"; reason="merged"
+  elif [ "$ALL" = 1 ]; then
+    status="reclaim"; reason="--all (clean, unmerged)"
+  elif [ "$age_days" -ge 0 ] && [ "$age_days" -gt "$thr" ]; then
+    status="reclaim"; reason="stale ${age_days}d > ${thr}d (${type})"
+  else
+    status="keep"; reason="unmerged, recent (${age_days}d <= ${thr}d)"
+  fi
+
+  if [ "$status" = "reclaim" ]; then reclaim_n=$((reclaim_n + 1)); reclaim_k=$((reclaim_k + size_k)); else kept_n=$((kept_n + 1)); fi
+  rows="${rows}${wt_path}	${br}	${status}	${reason}	${size_k}	${age_days}
+"
+}
+while IFS= read -r line; do
+  case "$line" in
+    "worktree "*) classify; wt_path="${line#worktree }"; wt_branch=""; wt_head=""; wt_locked=0 ;;
+    "HEAD "*)     wt_head="${line#HEAD }" ;;
+    "branch "*)   wt_branch="${line#branch }" ;;
+    "detached")   wt_branch="$DET" ;;
+    # THE LOCK FLAG WAS BEING DROPPED ON THE FLOOR, and it is one of exactly two reasons
+    # `git worktree remove` refuses a tree. Reading it here is what lets the prune loop
+    # know it cannot succeed BEFORE it deletes anything.
+    "locked"|"locked "*) wt_locked=1 ;;
+  esac
+done <<EOF
+$(priest_git worktree list --porcelain 2>/dev/null)
+EOF
+classify
+
+# --- report ------------------------------------------------------------------
+echo "priest worktree disk report — $(basename "$MAIN_ROOT")"
+[ "$have_gh" = 1 ] || echo "(note: gh unavailable/unauthenticated — merge status is local-ancestry only; squash-merged PRs may show as unmerged)"
+if [ -z "$rows" ]; then
+  echo "  no priest-crusher worktrees under .claude/worktrees/ — nothing to do."
+  exit 0
+fi
+printf '  %-9s %7s %6s  %-32s %s\n' "STATUS" "SIZE" "AGE" "BRANCH" "REASON"
+printf '%s' "$rows" | while IFS=$'\t' read -r p br st rs sz ag; do
+  [ -n "$p" ] || continue
+  agh=$([ "$ag" -ge 0 ] 2>/dev/null && echo "${ag}d" || echo "-")
+  printf '  %-9s %7s %6s  %-32s %s\n' "$st" "$(hr "$sz")" "$agh" "$br" "$rs"
+done
+echo "  ---"
+echo "  total: $(hr "$total_k") across $((reclaim_n + kept_n)) worktree(s) · reclaimable now: $(hr "$reclaim_k") in $reclaim_n · keeping $kept_n"
+
+if [ "$PRUNE" = 0 ]; then
+  [ "$reclaim_n" -gt 0 ] && echo "  run \`/priest-gc --prune\` to preview removal, then \`--prune --yes\` to reclaim."
+  exit 0
+fi
+
+# --- prune plan / action -----------------------------------------------------
+if [ "$ACT" = 0 ]; then
+  echo ""; echo "DRY-RUN — would remove $reclaim_n worktree(s), reclaiming $(hr "$reclaim_k"). Nothing deleted. Re-run with --prune --yes to proceed."
+fi
+[ "$reclaim_n" -gt 0 ] || { echo "Nothing reclaimable."; exit 0; }
+
+removed=0 freed_k=0
+printf '%s' "$rows" | { removed=0; freed_k=0
+while IFS=$'\t' read -r p br st rs sz ag; do
+  [ "$st" = "reclaim" ] || continue
+  if [ "$ACT" = 0 ]; then echo "  would remove: $br ($(hr "$sz"))"; continue; fi
+  # THE STORES GO FIRST, and with `git clean` rather than `rm -rf`. Three things have to
+  # be true at once and the earlier attempts each got one of them wrong:
+  #
+  #   * run state must not reach the WIP commit — it is the identity CLAUDE.md forbids
+  #     committing, and the plugin's per-clone exclude covers `.priest/priest-crusher/`
+  #     alone, never `.priest/` and never a legacy `.crusher/`;
+  #   * it must not be left sitting untracked either, because `git worktree remove`
+  #     correctly refuses a tree with untracked files — so unstaging it after `add -A`
+  #     wrote the commit and then reclaimed nothing;
+  #   * and TRACKED files under those paths are the repository's, not run state. An
+  #     unconditional `rm -rf` deleted them and left the tree dirty, which refused the
+  #     removal it was added to enable — on the clean path, where no WIP commit runs at
+  #     all.
+  #
+  # `git clean -fd` removes untracked-not-ignored content under exactly these roots and
+  # leaves tracked files alone, which is the distinction the other two forms could not
+  # make. Running it BEFORE the dirty test is what lets a worktree whose only dirt was a
+  # store be reclaimed normally rather than stalling forever on an empty WIP commit.
+  # A tracked modification under a store root survives `git clean` by design and then
+  # refuses the removal, so it is worth saying plainly rather than discovering late.
+  if ! priest_git -C "$p" diff --quiet -- "${STORE_ROOTS[@]}" 2>/dev/null; then
+    echo "  KEPT (tracked changes under a priest store — resolve them first): $br"; continue
+  fi
+
+  # REVERSIBLE, NOT PREDICTED. Three rounds tried to establish removability before
+  # deleting, and each enumeration missed a cause — locked, then tracked-under-a-store,
+  # then SUBMODULES, which `git worktree remove` also refuses. A fourth would do it again.
+  #
+  # So the store roots are MOVED ASIDE rather than deleted: if the removal is refused for
+  # any reason at all, they go back. The engine cannot destroy store content for a
+  # worktree it does not remove, which is the invariant, held by structure instead of by
+  # a list of predicates that has been wrong three times.
+  # ONLY THE UNTRACKED CONTENT MOVES. Tracked files under a store root are the
+  # repository's, they do not block a removal, and moving them made the tree dirty and
+  # refused it — which the tracked-file fixture caught immediately. `ls-files --others
+  # --exclude-standard` is exactly the set `git worktree remove` objects to.
+  _stash="$(mktemp -d 2>/dev/null)" || _stash=""
+  if [ -n "$_stash" ]; then
+    priest_git -C "$p" ls-files --others --exclude-standard -z -- "${STORE_ROOTS[@]}" 2>/dev/null \
+      | while IFS= read -r -d '' _f; do
+          mkdir -p "$_stash/$(dirname "$_f")" 2>/dev/null || true
+          mv "$p/$_f" "$_stash/$_f" 2>/dev/null || true
+        done
+    # Drop the directories the moved files left behind, so nothing untracked remains.
+    priest_git -C "$p" clean -fdq -- "${STORE_ROOTS[@]}" 2>/dev/null || true
+  fi
+
+  # ONE RESTORE, CALLED FROM EVERY EXIT. Writing it into a branch is what produced the
+  # blocker: the removal-refused path had it and the WIP-commit-failed path did not, so
+  # that path kept the worktree and left its run state in a temp dir nobody names.
+  # `$_stash` is consumed here and nowhere else.
+  restore_stash() {
+    [ -n "${_stash:-}" ] || return 0
+    ( cd "$_stash" && find . ! -type d -print0 2>/dev/null ) \
+      | while IFS= read -r -d '' _f; do
+          mkdir -p "$p/$(dirname "${_f#./}")" 2>/dev/null || true
+          mv "$_stash/${_f#./}" "$p/${_f#./}" 2>/dev/null || true
+        done
+    rm -rf "$_stash" 2>/dev/null || true
+    _stash=""
+  }
+  drop_stash() { [ -n "${_stash:-}" ] && rm -rf "$_stash" 2>/dev/null; _stash=""; return 0; }
+
+  # dirty + prune_dirty: WIP-commit (tracked + untracked) BEFORE removal; keep on failure.
+  # Re-read after the clean: a worktree dirty only because of a store is now clean.
+  if [ "$rs" = "dirty (WIP-commit then remove)" ] \
+     && ! { priest_git -C "$p" diff --quiet 2>/dev/null \
+            && priest_git -C "$p" diff --cached --quiet 2>/dev/null \
+            && [ -z "$(priest_git -C "$p" ls-files --others --exclude-standard 2>/dev/null | head -1)" ]; }; then
+    if priest_git -C "$p" add -A -- . "${STORE_EXCLUDES[@]}" 2>/dev/null \
+       && priest_git -C "$p" commit -q -m "wip: priest-gc preserve uncommitted work before cleanup" >/dev/null 2>&1; then
+      echo "  wip-committed: $br @ $(priest_git -C "$p" rev-parse --short HEAD 2>/dev/null)"
+    else
+      restore_stash
+      echo "  KEPT (WIP commit failed — not removing dirty worktree): $br"; continue
+    fi
+  fi
+  if ! priest_git worktree remove "$p" 2>/dev/null; then
+    # Refused — for whatever reason. Put the stores back exactly where they were.
+    restore_stash
+    echo "  FAILED to remove: $br (left in place)"; continue
+  fi
+  # Removed: the stash held content from a directory that no longer exists.
+  drop_stash
+
+  # Prune the matching run directory in the MAIN tree, plus the empty parents it leaves.
+  #
+  # RE-CHECKED HERE, not trusted from the producer: classify() refuses to emit a row with
+  # an empty branch, so this cannot fire today — but the next line builds an `rm -rf`
+  # target out of it, and a deletion path should not depend on a guard 120 lines away
+  # staying correct.
+  [ -n "$br" ] || continue
+  at="$(priest_run_root "$MAIN_ROOT")/$br"
+  if [ -d "$at" ]; then
+    rm -rf "$at" 2>/dev/null || true
+    d="$(dirname "$at")"
+    while [ "$d" != "$(priest_run_root "$MAIN_ROOT")" ] && [ "$d" != "$MAIN_ROOT" ] && [ -d "$d" ]; do
+      rmdir "$d" 2>/dev/null || break; d="$(dirname "$d")"
+    done
+  fi
+  echo "  removed: $br ($(hr "$sz")) — branch ref preserved"
+  removed=$((removed + 1)); freed_k=$((freed_k + sz))
+
+done
+[ "$ACT" = 1 ] && echo "  ---" && echo "  removed $removed worktree(s), reclaimed $(hr "$freed_k"). Branch refs preserved (re-add with: git worktree add <path> <branch>)."
+}
+exit 0

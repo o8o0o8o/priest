@@ -75,7 +75,22 @@ priest_surface_cap() {
 # so `xargs -0 priest_git …` fails with "command not found" — caught by
 # tests/rework.test.sh the first time this conversion ran. Use
 # `xargs -0 $PRIEST_GIT_ENV git …` there. Same list, one definition.
-PRIEST_GIT_ENV="env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_CEILING_DIRECTORIES -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES"
+#
+# GIT_INDEX_FILE AND THE GIT_CONFIG_* TRIPLET ARE HERE FOR A REASON THAT DID NOT EXIST
+# UNTIL bin/priest-gc. Every other caller of this wrapper is read-only — rev-parse, log,
+# blame, merge-base, worktree list — and for those an inherited index is harmless. gc's
+# WIP commit is the first index-MUTATING call routed through it, and it runs to preserve
+# a user's uncommitted work moments before that worktree is deleted. git exports
+# GIT_INDEX_FILE to every hook it runs, and this repo's own plugin runs in hook context,
+# so the value is not exotic. Inherited, `add -A` stages into the foreign index and the
+# commit is built from it: a sparse or partial index produces a commit that does not
+# contain the work, reported as preserved, and the tree is then removed.
+#
+# GIT_CONFIG_COUNT is what activates the KEY_n/VALUE_n pairs, so clearing it disables the
+# whole mechanism without needing to enumerate an unbounded set of indexed names; the
+# file-level overrides are cleared beside it. Reachable settings include core.hooksPath
+# and aliases.
+PRIEST_GIT_ENV="env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_CEILING_DIRECTORIES -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_INDEX_FILE -u GIT_CONFIG_COUNT -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_SYSTEM -u GIT_CONFIG_NOSYSTEM"
 
 # `local IFS` IS LOAD-BEARING, and its absence was a silent fail-open rather than a
 # style point. `$PRIEST_GIT_ENV` is deliberately unquoted so it splits into the
@@ -613,7 +628,7 @@ priest_run_repo_root() {
 
   # Not a clone at all. Prefer the stripped form for the non-git fixture case,
   # so the operator log lands beside the run rather than inside the run's own
-  # history folder — a different file per run, in a directory `/priest-crusher-gc`
+  # history folder — a different file per run, in a directory `/priest-gc`
   # reclaims.
   d="$stripped"
 

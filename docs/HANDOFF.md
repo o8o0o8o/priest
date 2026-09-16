@@ -30,8 +30,8 @@ row must contain — the readers, `lib/schema/handoff.schema.json` and the write
 all written from it, and `tests/handoff.test.sh` holds them to it.
 
 Note on naming: `census`, `sustain`, `inquest` and `purge` are `bin/priest-*`
-commands, not skills. `skills/` holds six — `priest`, `priest-resume`, `priest-lurker`, `priest-ripper`,
-`priest-gleaner` and `settings`.
+commands, not skills. `skills/` holds seven — `priest`, `priest-resume`, `priest-gc`, `priest-lurker`,
+`priest-ripper`, `priest-gleaner` and `priest-settings`.
 
 ---
 

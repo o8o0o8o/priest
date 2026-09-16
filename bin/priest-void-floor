@@ -146,7 +146,7 @@ STATES="$(mktemp)"; trap 'rm -f "$STATES"' EXIT
 # fewer than the population observed.
 if [ -n "$CORPUS" ]; then
   # A frozen snapshot is a flat directory of state files with no clone around
-  # them, which is the only way to read a run whose worktree priest-crusher-gc has
+  # them, which is the only way to read a run whose worktree priest-gc has
   # already reclaimed. The snapshot has LOST the clone each file came from, so
   # every file in it shares one label — see the NOT CHECKED note on what that
   # cannot separate.

@@ -32,7 +32,7 @@ obsolete TODOs *with the fix already written* got 9 merged of 18 PRs, so **~50% 
 the ceiling** even done well.
 
 **Why storage is dedicated rather than harvested.** The corpus lives inside the worktrees
-`priest-crusher-gc` reclaims — merged-and-clean always, 7 days for chore/docs, 14 for fix, 30 for
+`priest-gc` reclaims — merged-and-clean always, 7 days for chore/docs, 14 for fix, 30 for
 feat. One run's branch ref is already gone. But the plugin already solved this for a
 different record: `hooks/record-outcome.sh` is a `Stop` hook writing a **clone-wide**
 append-only ledger resolved through `hooks/lib/clone-scope.sh` to the *main* working tree,
@@ -101,7 +101,7 @@ truncate it on a rebuild.
 
 **And "rebuilt from their sources" is weaker than it sounds, which matters because the one
 thing this file calls irreplaceable is not the only thing a rebuild loses.** Live run state
-is not frozen: `priest-crusher-gc` reclaims merged worktrees, so a run harvested today may be gone
+is not frozen: `priest-gc` reclaims merged worktrees, so a run harvested today may be gone
 tomorrow and its findings unrebuildable from anything. Distillation is also lost — `claim`
 and `kind` are a judgement, `distil_hops` is pinned at 1 so re-deriving is forbidden, and a
 rebuild drops them. So a rebuild recovers the rows it can still see, not the store.

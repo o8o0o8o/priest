@@ -10,7 +10,7 @@ Most features here are off by default or conditional. Visual PR proof is enabled
 | [Visual PR proof](#visual-pr-proof-opt-in) | `visual_assets_enabled` | Phase 5, on UI-scoped runs |
 | [Preview verification](#preview-verification-opt-in--auto-learn) | `has_preview_deployment`, or auto-learned | Phase 7, after the PR |
 | [External change application](#external-change-application-phase-8) | Declared in the plan | Phase 8 |
-| [Worktree space control](#worktree-space-control-priest-crusher-gc) | On by default (nudge only) | On demand |
+| [Worktree space control](#worktree-space-control-priest-gc) | On by default (nudge only) | On demand |
 
 Configuration keys for all of these live in [Settings](settings.md).
 
@@ -169,7 +169,7 @@ Partial multi-action failures stop and surface with per-action rollback steps. R
 
 **Backward-compatible.** A code-only task declares no external actions, Phase 8 is a no-op, and the run completes exactly as before.
 
-## Worktree space control (`/priest-crusher-gc`)
+## Worktree space control (`/priest-gc`)
 
 Each `/priest-crusher` run creates a git worktree under `.claude/worktrees/<type>-<slug>` and **keeps it**, so its branch and `.priest/priest-crusher/<branch>/` history stay available. Because every worktree carries a full working tree — often a multi-GB `node_modules` — they accumulate. A busy repo can reach tens of GB.
 
@@ -179,17 +179,17 @@ Two pieces keep that in check, and **nothing deletes without you asking**.
 
 `hooks/suggest-cleanup.sh`, on by default. Cheap and local-only — no `du`, no network — and throttled once per `worktree_cleanup_throttle_hours`, **per clone**.
 
-When at least one worktree looks reclaimable — **merged**, or **clean and stale** past its per-type threshold — it prints a one-line suggestion to run `/priest-crusher-gc`. It never deletes and never blocks. Silence it with `worktree_cleanup_nudge: false`.
+When at least one worktree looks reclaimable — **merged**, or **clean and stale** past its per-type threshold — it prints a one-line suggestion to run `/priest-gc`. It never deletes and never blocks. Silence it with `worktree_cleanup_nudge: false`.
 
-### `/priest-crusher-gc`
+### `/priest-gc`
 
 The on-demand tool:
 
 ```sh
-/priest-crusher-gc                 # report only, read-only
-/priest-crusher-gc --prune         # preview the removal plan
-/priest-crusher-gc --prune --yes   # perform it, after you confirm
-/priest-crusher-gc --all           # widen to every clean worktree, regardless of merge/age
+/priest-gc                 # report only, read-only
+/priest-gc --prune         # preview the removal plan
+/priest-gc --prune --yes   # perform it, after you confirm
+/priest-gc --all           # widen to every clean worktree, regardless of merge/age
 ```
 
 The report lists each worktree's size (`du`), age, type, and merge status — using local ancestry **and** `gh`, so squash-merged PRs are detected.
@@ -203,14 +203,18 @@ Dirty worktrees are kept unless `worktree_cleanup_prune_dirty: true`, in which c
 Retention is **per branch type**, so short-lived `chore`/`deps`/`docs`/`cleanup` work is reclaimed sooner than `feat`/`refactor`. Every threshold ships as a default and is overridable:
 
 ```sh
-bash hooks/settings.sh set worktree_stale_days_feat 45
+priest-config set worktree_stale_days_feat 45
 ```
 
-See [Settings → Worktree retention](settings.md#worktree-retention) for the full list.
+**These keys are priest's, not this plugin's.** They moved to `priest-config`'s registry
+with the `priest-gc` command that reads them. `bash hooks/settings.sh set
+worktree_stale_days_feat 45` is **no longer the way** — the plugin's `set` still accepts
+the write and nothing reads it back, which is worse than a rejection. `priest-config
+keys` lists them.
 
 ### Pruning history without the worktree
 
-Per-branch folders under `.priest/priest-crusher/` never auto-prune during a run. `/priest-crusher-gc` removes reclaimable worktrees and prunes their matching `.priest/priest-crusher/<branch>/` in one pass.
+Per-branch folders under `.priest/priest-crusher/` never auto-prune during a run. `/priest-gc` removes reclaimable worktrees and prunes their matching `.priest/priest-crusher/<branch>/` in one pass.
 
 For a `.priest/priest-crusher/<branch>/` folder that has no worktree, remove it by hand:
 

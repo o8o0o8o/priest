@@ -120,6 +120,7 @@ esac
 case "$skill" in
   priest)                         glyph='📿'; note='driving the run' ;;
   priest-resume)                  glyph='🧭'; note='finding where work stopped' ;;
+  priest-gc)                      glyph='🧹'; note='reclaiming worktrees' ;;
   priest-lurker)                  glyph='🔍'; note='reading, changing nothing' ;;
   priest-ripper)                  glyph='🔪'; note='splitting the work' ;;
   priest-gleaner)                 glyph='🌾'; note='gathering what the run left' ;;
@@ -129,7 +130,6 @@ case "$skill" in
   priest-crusher-commit)          glyph='📌'; note='committing' ;;
   priest-crusher-docs)            glyph='📖'; note='docs' ;;
   priest-crusher-fix)             glyph='🔩'; note='fixing' ;;
-  priest-crusher-gc)              glyph='🚮'; note='collecting garbage' ;;
   priest-crusher-implement)       glyph='🚧'; note='implementing' ;;
   priest-crusher-plan)            glyph='📋'; note='planning' ;;
   priest-crusher-release)         glyph='🚀'; note='releasing' ;;

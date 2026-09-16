@@ -2,7 +2,7 @@
 # suggest-cleanup.sh — SessionStart hook. Best-effort, NON-DESTRUCTIVE nudge when
 # this clone has priest-crusher worktrees that look reclaimable (merged, or clean and
 # stale past their per-type retention threshold). It NEVER deletes anything — it
-# only suggests running `/priest-crusher-gc`, which does the sizing and the (confirmed)
+# only suggests running `/priest-gc`, which does the sizing and the (confirmed)
 # removal.
 #
 # Design contract: a SessionStart hook must NEVER
@@ -31,17 +31,77 @@ PLAIN=0
 case "${1:-}" in --plain) PLAIN=1 ;; esac
 [ "${CRUSHER_OUTPUT:-}" = "plain" ] && PLAIN=1
 
-# --- locate settings.sh (fail-open to built-in defaults if absent) -----------
+# --- locate the two settings sources (fail-open to built-ins if both absent) -
 ROOT="${CLAUDE_PLUGIN_ROOT:-}"
 if [ -z "$ROOT" ]; then
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd)" || ROOT=""
 fi
 SETTINGS="$ROOT/hooks/settings.sh"
 
-# setting <key> <builtin-default> — prefer settings.sh; fall back to the default.
+# The keys priest owns, read out of its registry rather than listed here. Empty when
+# priest-config is absent OR cannot run — the probe below is what turns the second case
+# into silence, since an empty list alone would let the built-in defaults answer.
+PRIEST_OWNED_KEYS=""
+if command -v priest-config >/dev/null 2>&1; then
+  PRIEST_OWNED_KEYS="$(priest-config keys 2>/dev/null \
+    | awk '$1 ~ /^worktree_/ { print $1 }' | tr '\n' ' ')"
+fi
+
+# STAY SILENT RATHER THAN ADVISE FROM A THRESHOLD NOBODY COULD READ. The retention keys
+# moved to priest's registry, and priest-config needs jq — so on a jq-less host this list
+# is empty, the plugin no longer declares the nine, and every staleness reading would fall
+# to a built-in 14. feat and refactor would read 30 -> 14, and this hook would advise
+# reclaiming work that is not stale while `priest-gc` itself refuses to run for the same
+# reason. A notice nobody can act on is worse than no notice.
+#
+# Silence, never refusal: this is a SessionStart hook and exits 0 on every path.
+# GATED ON NOTHING BUT THE PROBE ITSELF. Two earlier versions of this guard keyed on
+# `$PRIEST_OWNED_KEYS` being populated, on the belief that `keys` answers without jq —
+# and `bin/priest-config` runs `priest_require jq` at FILE SCOPE, before it dispatches a
+# subcommand, so EVERY subcommand fails on a jq-less host. The variable is therefore
+# empty exactly when the guard is needed, which made the guard unreachable on its own
+# target host while the comment above it asserted the opposite.
+#
+# So: if priest-config is there and cannot answer for a key the registry certainly
+# declares, say nothing. Silence, never refusal — this is a SessionStart hook and exits 0
+# on every path by contract.
+if command -v priest-config >/dev/null 2>&1 \
+   && [ -z "$(priest-config get worktree_stale_days_default 2>/dev/null)" ]; then
+  emit_silent
+fi
+
+# setting <key> <builtin-default> — PRIEST'S CONFIG FIRST, then settings.sh, then the
+# built-in. The order matters and is not a preference:
+#
+# The worktree-retention keys moved to `bin/priest-config`'s registry with `priest-gc`,
+# because reclaiming a clone's worktrees is priest's question. This hook reads three of
+# them. Left reading `settings.sh` alone it would get EMPTY for every one — the plugin
+# no longer declares them — and fall through to the built-ins, which silently drops
+# `feat` and `refactor` from 30 days to 14 and makes the nudge recommend removing work
+# that is not stale yet. A fail-open default is the right shape and the wrong answer
+# when the key simply moved.
+#
+# Calling an installed `priest-*` command is sanctioned here: priest and this plugin
+# ship together, so the command is always present (CLAUDE.md, "priest-crusher ships as
+# part of priest"). What it may NOT do is require a dispatched run, and this does not —
+# it is a settings read.
 setting() {
   local key="$1" def="$2" v=""
-  if [ -n "$SETTINGS" ] && [ -f "$SETTINGS" ]; then
+  # ONLY THE KEYS THAT MOVED GO TO PRIEST. `worktree_cleanup_nudge` and
+  # `worktree_cleanup_throttle_hours` deliberately stayed plugin-owned, and
+  # `priest-config get` DIES on a key it does not have — its own error trap then writes
+  # a row per call, so asking it for both wrote two rows into errors.jsonl on every
+  # session start, in every clone, whether or not this hook said anything. The
+  # behaviour was right and the instrument priest-send ships was the casualty.
+  # REGISTERED, not merely prefix-shaped. `worktree_stale_days_${type}` is built from a
+  # branch name, so `hotfix/x` asks for a key that matches the pattern and does not
+  # exist — and `priest-config get` DIES on that, writing a row per session start into
+  # the instrument priest-send ships. Membership is read from the registry once.
+  case " $PRIEST_OWNED_KEYS " in
+    *" $key "*)
+      command -v priest-config >/dev/null 2>&1 && v="$(priest-config get "$key" 2>/dev/null)" ;;
+  esac
+  if [ -z "$v" ] && [ -n "$SETTINGS" ] && [ -f "$SETTINGS" ]; then
     v="$(bash "$SETTINGS" get "$key" 2>/dev/null)"
   fi
   [ -n "$v" ] && printf '%s' "$v" || printf '%s' "$def"
@@ -136,13 +196,13 @@ fi
 parts=""
 [ "$merged_n" -gt 0 ] && parts="$merged_n merged"
 [ "$stale_n" -gt 0 ] && parts="${parts:+$parts, }$stale_n stale"
-msg="priest-crusher: $reclaimable worktree(s) look reclaimable (${parts}) — run /priest-crusher-gc to review sizes and reclaim disk (nothing is deleted without your confirmation). Silence this with worktree_cleanup_nudge=false."
+msg="priest-crusher: $reclaimable worktree(s) look reclaimable (${parts}) — run /priest-gc to review sizes and reclaim disk (nothing is deleted without your confirmation). Silence this with worktree_cleanup_nudge=false."
 
 if [ "$PLAIN" = "1" ]; then
   printf '%s\n' "$msg"
   exit 0
 fi
-ctx="This clone has $reclaimable priest-crusher worktree(s) that look reclaimable ($parts). Suggest the user run /priest-crusher-gc to see per-worktree disk sizes and safely reclaim them (branch refs preserved). Do not delete anything without the user asking."
+ctx="This clone has $reclaimable priest-crusher worktree(s) that look reclaimable ($parts). Suggest the user run /priest-gc to see per-worktree disk sizes and safely reclaim them (branch refs preserved). Do not delete anything without the user asking."
 if command -v jq >/dev/null 2>&1; then
   jq -cn --arg m "$msg" --arg c "$ctx" \
     '{systemMessage:$m, hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$c}}' 2>/dev/null \

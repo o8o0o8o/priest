@@ -135,7 +135,7 @@ It then relocates the session into it via the `EnterWorktree` tool.
 
 This is unconditional — it does not matter what branch you are on or what the shared checkout is doing. Your original checkout is left untouched and free for other work. A second `/priest-crusher` started elsewhere gets its own worktree too, and git forbids two worktrees on one branch (names are disambiguated before creation), so they can never collide.
 
-The worktree is kept on disk after the run. Reclaim it with [`/priest-crusher-gc`](optional-features.md#worktree-space-control-priest-crusher-gc).
+The worktree is kept on disk after the run. Reclaim it with [`/priest-gc`](optional-features.md#worktree-space-control-priest-gc).
 
 ### Based on the default branch, not your current HEAD
 

@@ -48,7 +48,7 @@ Read the two rules that set the order before the steps:
 
 Done. `~/.claude/priest/corpus/` holds 60 verbatim `STATE.json` copies and an index
 (seq, repo, branch, phase, branch-tip epoch, source path, sha256), outside every
-repository so no `priest-crusher-gc` run can reach it.
+repository so no `priest-gc` run can reach it.
 
 Two findings from doing it: one run's branch ref is already gone, and the corpus is 12
 repos rather than 13 — a path-stripping rule that handled `.priest/priest-crusher/` and not

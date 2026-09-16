@@ -288,7 +288,7 @@ printf 'corpus: %d run states — %d accepted, %d refused, %d could-not-check\n'
                       || bad "every real run state was accepted — this validator detects nothing, which is the defect it exists to catch"
 
 # The reference run named by the acceptance criterion, when it is still on disk.
-# Named rather than assumed: priest-crusher-gc reclaims worktrees, and a pruned reference
+# Named rather than assumed: priest-gc reclaims worktrees, and a pruned reference
 # is a criterion that can no longer be verified — which is a different thing from
 # one that fails, and is reported as such rather than quietly skipped.
 REF="$CLONE/.claude/worktrees/feat-progress-elapsed-tokens/.priest/priest-crusher/feat/progress-elapsed-tokens/STATE.json"

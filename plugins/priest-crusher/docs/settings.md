@@ -197,22 +197,20 @@ The bundled ingest token is a **PUBLIC, write-only key — not a secret.** It is
 
 ## Worktree retention
 
-Full behavior: [Optional features → Worktree space control](optional-features.md#worktree-space-control-priest-crusher-gc).
+Full behavior: [Optional features → Worktree space control](optional-features.md#worktree-space-control-priest-gc).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `worktree_cleanup_nudge` | `true` | Whether the SessionStart hook nudges you when reclaimable worktrees accumulate. Non-destructive. |
 | `worktree_cleanup_throttle_hours` | `24` | Minimum hours between cleanup nudges, **per clone**. |
-| `worktree_cleanup_prune_dirty` | `false` | Whether `/priest-crusher-gc --prune --yes` may reclaim a **dirty** worktree, by WIP-committing its uncommitted work first. Off by default: dirty worktrees are kept. |
 
-**Stale thresholds** — days a *clean, unmerged* worktree must be untouched (by last-commit date) before it counts as reclaimable. Retention is per branch type, so short-lived work is reclaimed sooner:
-
-| Key | Default | Applies to |
-|---|---|---|
-| `worktree_stale_days_feat` / `_refactor` | `30` | `feat/`, `refactor/` — longer-lived work |
-| `worktree_stale_days_fix` | `14` | `fix/` |
-| `worktree_stale_days_chore` / `_deps` / `_docs` / `_cleanup` | `7` | Short-lived `chore/`, `deps/`, `docs/`, `cleanup/` |
-| `worktree_stale_days_default` | `14` | Fallback for any type without its own key |
+**Stale thresholds — moved to priest.** The per-type retention keys
+(`worktree_stale_days_*`) and `worktree_cleanup_prune_dirty` are **no longer plugin
+settings**. They moved to `priest-config`'s registry along with the `priest-gc` command
+that reads them: reclaiming a clone's worktrees is a question about the clone rather than
+about any one run, so the keys followed the capability. Read or change them with
+`priest-config get|set <key>`, and `priest-config keys` lists them. The behaviour they
+control is unchanged — per branch type, so short-lived work is reclaimed sooner.
 
 ## Misc
 

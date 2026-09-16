@@ -409,9 +409,20 @@ The ones that change the shape of the work:
 | **external_actions_mode** | how the run handles actions outside the repo |
 | **visual_assets_enabled**, **telemetry_enabled** | consent-shaped, and the two `phase-1-preamble` surfaces `priest` must let reach the user |
 
-Plus polling and timeout keys for preview deployments and bot reviews, and the
-worktree-retention keys `priest-crusher-gc` reads. `hooks/settings.sh keys` is the full
-list; it is the plugin's authority and this table is a pointer, not a copy.
+Plus polling and timeout keys for preview deployments and bot reviews.
+`hooks/settings.sh keys` is the full list; it is the plugin's authority and this table
+is a pointer, not a copy.
+
+**The worktree-retention keys used to be the example here, and they are not any more —
+because the capability moved, not because the rule bent.** `worktree_stale_days_*` and
+`worktree_cleanup_prune_dirty` are declared in `bin/priest-config`'s registry now, and
+that is their **home** rather than a proxy of the plugin's: `priest-gc` is priest's
+command, reclaiming a clone's worktrees is a question about the clone rather than about
+any one run, and there is nothing left in the plugin for a proxy to point at. The rule
+above is unchanged and still decides every key that stays. **A proxy is a second copy of
+someone else's vocabulary; this is the vocabulary moving house.** The test of which one
+you are looking at is simple — after the move, is there anything on the other side? Here
+there is not.
 
 **One asymmetry worth knowing before you look for its `priest` equivalent.**
 `review_in_subagent` lets the *plugin* choose between a subagent and the main

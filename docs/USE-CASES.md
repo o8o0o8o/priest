@@ -567,7 +567,7 @@ awk -F'\t' 'NR>1{print $2}' ~/.claude/priest/corpus/meta/index-20260821T053555Z.
 ```
 
 The consequence is worth stating rather than discovering: the freeze was taken
-because `priest-crusher-gc` reclaims the worktrees the originals live in, and it
+because `priest-gc` reclaims the worktrees the originals live in, and it
 rescues **Q4 but not Q1**. Every reclaimed worktree removes a run from Q1's
 denominator permanently, and the rate over the survivors is not the rate over the
 corpus — pruning is not random with respect to outcome. A Q1 reading over a
