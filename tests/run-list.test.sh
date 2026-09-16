@@ -249,11 +249,29 @@ ok "garbage-stat: engine exit 0" "$(cd "$R8" && PATH="$BIN:$PATH" bash "$SH" --j
 # ============================================================================
 ok "picker SKILL.md exists" "$([ -f "$SKILL" ] && echo yes || echo no)" "yes"
 contains "picker SKILL: calls the installed command" "$(cat "$SKILL")" "priest-run-list"
-contains "picker SKILL: EnterWorktree" "$(cat "$SKILL")" "EnterWorktree"
+# Same shape: `EnterWorktree` is named twice, once as the step and once in prose.
+contains "picker SKILL: EnterWorktree" "$(cat "$SKILL")" '`EnterWorktree` into it, then hand off'
 contains "picker SKILL: AskUserQuestion" "$(cat "$SKILL")" "AskUserQuestion"
 contains "picker SKILL: is_current handling" "$(cat "$SKILL")" "is_current"
-contains "picker SKILL: orphan/worktree add" "$(cat "$SKILL")" "worktree add"
-contains "picker SKILL: orphan state relocation" "$(cat "$SKILL")" "cp -R"
+# THE COMMAND, not the phrase. `worktree add` also appears in step 2's prose explaining
+# why the ordering is safe, so a grep for the phrase survives deleting step 1 entirely —
+# and a recovery that skips step 1 `mv`s a run's whole state into a plain directory git
+# does not track, which no prune or gc will ever account for.
+contains "picker SKILL: orphan/worktree add" "$(cat "$SKILL")" \
+         'git worktree add ".claude/worktrees/<type>-<slug>" "<branch>"'
+# `mv`, not `cp -R`: the recovery relocates rather than copies, because a surviving
+# original reads as a second resumable run in the checkout it was rescued from. Pinned to
+# the command, not to the prose — this assertion used to read `cp -R` and, once the skill
+# started saying "`mv`, not `cp -R`", it matched that sentence and held nothing.
+contains "picker SKILL: orphan state relocation" "$(cat "$SKILL")" 'mv "<dirname of state_path>" "$dest"'
+# THE CONTROL, not just the backstop. The skill ranks the pre-check above the in-block
+# `case` — the `case` cannot defend step 1, which interpolates the same string first — and
+# the pre-check was held by nothing: deleting the whole paragraph left every suite green.
+contains "picker SKILL: the branch pre-check" "$(cat "$SKILL")" \
+         '`^[A-Za-z0-9._/-]+$` and stop, saying why. This comes first'
+# AND THE CONSENT GATE on the only on-disk write in this skill, which is now a `mv` and so
+# has no undo.
+contains "picker SKILL: relocation asks first" "$(cat "$SKILL")" 'change anything on disk, so **ask'
 contains "picker SKILL: relocation is mandatory" "$(cat "$SKILL")" "Relocate the run's state"
 contains "picker SKILL: option predicate" "$(cat "$SKILL")" "resumable == true and (.is_current | not)"
 

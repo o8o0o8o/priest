@@ -318,32 +318,155 @@ The state survived — in the main tree, or wherever the run last wrote — and 
 was pruned. This is the one place this skill can change anything on disk, so **ask
 first**, then:
 
-1. Recreate the worktree from the surviving branch:
+1. **Check the branch name before you use it anywhere.** It is the orphan's own
+   `.branch` string and nothing has validated it; reject anything that is not
+   `^[A-Za-z0-9._/-]+$` and stop, saying why. This comes first because **step 1 already
+   interpolates it** — a name that is both a valid ref and a command substitution runs
+   there, not only at step 2 — and because a value pasted into a script cannot be checked
+   by that same script.
+
+   Recreate the worktree from the surviving branch:
    `git worktree add ".claude/worktrees/<type>-<slug>" "<branch>"`, deriving the directory
    from the branch with `/` replaced by `-`. **If the branch ref is gone too, the run
    cannot be recovered** — say so and stop.
 2. **Relocate the run's state into it. This step is not optional, and step 1 must have
    succeeded first.** That ordering is the only thing keeping `<branch>` inside the run
-   root: it goes into `mkdir -p` and `cp -R` below with its slashes intact, and what makes
+   root: it goes into `mkdir -p` and `mv` below with its slashes intact, and what makes
    that safe is that `git worktree add` already refused anything `git check-ref-format`
    rejects — no `..`, no component starting with `.`. Run step 2 against a branch step 1
    did not accept and the write lands outside the tree. `priest_dispatch_dir` states the
-   same rule for a dispatch id one directory over; here it is an ordering rather than a
-   check, so it is written down rather than left to be inferred.
+   same rule for a dispatch id one directory over. **And the ordering is now a check**: the
+   block refuses unless `<newwt>` is checked out on `$br`, because `git worktree add`
+   failing — a gone ref, a locked one, a path already taken — used to leave the rest of the
+   block running happily, and `mkdir -p` would materialise the destination as a plain
+   untracked directory that nothing enumerates or prunes. **Asking whether a `.git` is
+   there is not the same question** and was the first version of this line: the directory
+   name is the branch with `/` replaced by `-`, which is lossy — `fix/lost` and `fix-lost`
+   derive the same slug — so an occupied path fails step 1 while the occupant's `.git`
+   passes the check, and the run lands inside a worktree on somebody else's branch. The
+   positive question answers all three cases at once, because a gone ref creates nothing
+   and an occupied path is normally on a different branch. Where it is not — a real worktree
+   already at the slug and already on `$br` — both guards pass and the relocation proceeds
+   into a worktree that genuinely holds this run's branch, which is the right place for it;
+   the destination refusal below is what stops that case clobbering anything.
 
-   `.priest/priest-crusher/` is gitignored and per-worktree, so the new worktree comes up
-   with an *empty* one while the orphan's `STATE.json` still sits at the `state_path` the
+   **And it is asked of the path, not of whatever encloses it.** `git -C <dir>` walks up:
+   run against a plain leftover directory at the slug — the worktree's directory surviving
+   while its `.git` is lost, which is one of the ordinary ways a run becomes an orphan — it
+   answers for the main checkout, and if `$br` happens to be checked out there while this
+   skill is waiting for its "ask first", the branch matches and step 1's failure goes
+   unnoticed. So the first line requires that `<newwt>` have a `.git` of its own — a plain
+   directory has none, and asking `git` about the path instead would have answered for the
+   checkout above it. (`rev-parse --show-toplevel` was tried here and is wrong twice over:
+   it resolves symlinks, so a correct worktree under a `/var` path is refused, and it
+   reports the enclosing root rather than the path asked about.) The `case` rejects an
+   empty branch for the same reason: `bin/priest-run-list`
+   emits `""` verbatim when a state file carries one, and with `$br` empty the pattern
+   matched nothing and an absent `git` made both sides of the comparison equal. When the step below was a `cp -R` that was merely
+   untidy; as a `mv` it is the run's only state, gone.
+
+   **And the ordering bounds the path, not the parse.** `git check-ref-format` rejects
+   every traversal form (`..`, a leading `.`, a `.lock` suffix, control characters), which
+   is what keeps the write inside the run root. It *accepts* `$`, `(`, `)`, `;`, `&`, `|`
+   and `'`. `<branch>` does not come from git here: it is the `.branch` string out of the
+   orphan's own `STATE.json`, unvalidated, pasted into a line a shell then evaluates — so a
+   name that is both a valid ref and a command substitution satisfies step 1 and runs.
+
+   **That is what step 1's check is for, and it is why the `case` below is not enough on
+   its own.** The first version of this put the `case` in the block and nothing else, and the driven test
+   showed the payload firing anyway — `case "fix/$(…)" in` expands the substitution to
+   build the word it is about to match. A value pasted into a script cannot be validated by
+   that same script. The `br='…'` binding is what makes the `case` reach it at all: single
+   quotes expand nothing, so the check runs before the characters mean anything. The one
+   character that binding cannot survive is `'` itself, and that is the pre-check's to
+   catch — which is why the pre-check is the control and the block is the backstop.
+
+   The run store is gitignored and per-worktree, so the new worktree comes up with an
+   *empty* one while the orphan's `STATE.json` still sits at the `state_path` the
    enumerator reported:
 
    ```bash
-   mkdir -p "<newwt>/.priest/priest-crusher/$(dirname "<branch>")"
-   cp -R "<dirname of state_path>" "<newwt>/.priest/priest-crusher/<branch>"
+   br='<branch>'
+   case "$br" in ""|*[!A-Za-z0-9._/-]*) echo "unsafe branch name; stopping" >&2; exit 1;; esac
+   [ -e "<newwt>/.git" ] || { echo "<newwt> is not a worktree; stopping" >&2; exit 1; }
+   [ "$(git -C "<newwt>" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$br" ] || { echo "step 1 did not put <newwt> on $br; stopping" >&2; exit 1; }
+   dest="<newwt>/.priest/priest-crusher/$br"
+   [ -e "$dest" ] && { echo "a run already sits at the destination; stopping" >&2; exit 1; }
+   mkdir -p "$(dirname "$dest")"
+   mv "<dirname of state_path>" "$dest"
    ```
 
-   A bare branch with no slash makes that `dirname` a harmless `.`. Then **check
-   `<newwt>/.priest/priest-crusher/<branch>/STATE.json` exists.** Skip this and the resume
-   finds nothing and reports a clean empty result — indistinguishable from a run that never
-   existed.
+   **`mv`, not `cp -R` — the original must not survive.** A copy leaves the orphan's
+   directory where it was, and the recovery has just recreated the worktree above it: the
+   leftover's `worktree_present` flips to `true`, so the enumerator stops calling it an
+   orphan and starts offering it as a second resumable row, which resumes the run in the
+   checkout it was rescued from. The two then diverge at the next state write. It is also
+   what makes the paragraph below true rather than aspirational — the act is told apart
+   from the one the invariant forbids by whether the original is still there, and after a
+   copy it is. Keeping a backup is the tempting alternative and it is the failure: an
+   orphan that is still findable is an orphan that will be found.
+
+   **The literal, not `priest_run_root` — because a skill cannot call it.** The resolver is
+   a shell function in `lib/priest-lib.sh`; every `bin/` command that uses it sources that
+   file first, and a skill has no sourcing step and is symlinked out of the repo, so the
+   library is not even at a knowable relative path. Written as `$(priest_run_root …)` this
+   block expands to nothing, `dest` becomes `/<branch>`, and the `mv` below aims at the
+   filesystem root. A skill calls `bin/priest-*` executables or spells the path; it does not
+   reach into `lib/`.
+
+   **And on this path the literal is what the resolver would have returned anyway.** Step 1
+   recreates the worktree *empty* and the store is gitignored, so no older layout can be
+   present and `priest_run_root` would fall through to the head of its list — which is this
+   literal. Nothing is lost by spelling it; a legacy layout is a property of the *orphan's*
+   old location, which is the source side, and that path comes from the enumerator.
+
+   `dirname "$dest"` is the run root when `<branch>` is bare and the root plus one directory
+   when it has a slash — either way it is the parent that must exist before the move, which
+   is the whole reason it is computed rather than written out. Then **check
+   `$dest/STATE.json` exists**: skip it and the resume finds nothing and reports a clean
+   empty result, indistinguishable from a run that never existed.
+
+   **This relocation and the invariant.** `CLAUDE.md` says a run's state is never written
+   from outside the run, and this moves a run's whole directory — so it is worth being
+   exact about why that is not a breach and what does hold it.
+
+   *`lib/priest-lib.sh` says nothing migrates a run, and that is not in tension with this.*
+   Its subject is stated in its own first clause — **a run in flight finishes where it
+   started**. That premise is exactly what an orphan lacks: where it started no longer
+   exists, which is what makes it an orphan. Moving a live run's directory out from under
+   it is the write L3 forbids; giving a run back the worktree it lost is not the same act,
+   and the two are told apart by whether the original is still there. Neither sentence
+   needs weakening for both to hold.
+
+   *It is a relocation, not an edit.* The invariant's subject is **writing** state: the
+   mechanism it protects is that a change to a run is made by resuming the run with a
+   directive, so that `gates.code_review.reviewed_diff_sha`, the single-commit rule and
+   Gate B's diff boundary all keep meaning. Moving a directory changes no byte of any of
+   them. The run that re-enters reads exactly what it wrote.
+
+   *The run cannot do it itself, and that is a fact rather than a preference.* The workflow
+   reads its `STATE.json` from the worktree it is standing in. An orphan's worktree is
+   gone; step 1 recreates it empty. So the workflow would have to run in order to relocate
+   the state it needs in order to run.
+
+   *What holds it is a static sweep, and only in part.*
+   `tests/lifecycle-skills.test.sh` sees a `cp`/`mv` of a run directory now, not only a
+   write whose target is a `STATE.json` — **including the spelling used above**, where the
+   destination is computed one line earlier: its extraction collects the variables assigned
+   from a run path and follows them, because a guard a one-line hoist walks past guards
+   nothing. So a **command** that did this is caught in the shapes that sweep knows — one
+   level of hoist, one line, and the spellings its own alternation carries —
+   the three run layouts, the two resolvers, the two constants that hold them, and
+   `$run_dir`/`$RUN_DIR` — and the `cp` in that arm must be recursive, because a
+   single-file copy out of a run is a read.
+   That sweep reads `bin/` and
+   `lib/`. **It does not read this file.** What holds the block instead is
+   `tests/resume.test.sh`, which lifts these eight lines out of this file, refuses to run
+   them unless they are exactly this block in this order, and then runs them against four
+   real fixtures — a recoverable orphan, a worktree never created, a slug collision and a
+   plain directory — so the commands are held, and the *prose* around them is still held by
+   review. Saying which is which is the point: a floor claimed to be a ceiling is worse
+   than no floor.
 3. `EnterWorktree` into it, then hand off as above.
 
 ---

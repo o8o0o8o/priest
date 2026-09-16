@@ -216,10 +216,277 @@ test_extraction_finds_state_writes() {
     'mv "$STATE_FILE.tmp" "$STATE_FILE" || die' \
     'jq . x > "$STATE_FILE"' \
     'cp new .priest/priest-crusher/fix/x/STATE.json' \
-    'jq . x > "$SOME_OTHER_NAME/STATE.json"' > "$sample"
+    'jq . x > "$SOME_OTHER_NAME/STATE.json"' \
+    'cp -R "$src" "$newwt/.priest/priest-crusher/$br"' \
+    'mv "$(priest_run_root "$old")/$br" "$new/$br"' \
+    'cp -R .crusher/fix/x "$elsewhere"' > "$sample"
   n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
   rm -f "$sample"
+  [ "$n" -eq 8 ]
+}
+
+# THE WIDENING, ASSERTED ON ITS OWN. The three lines above are the shape the orphan
+# recovery uses — a run's whole directory relocated, with no STATE.json ever named as a
+# target. They are checked separately from the count so a regression in the new form
+# cannot hide behind the five the old pattern already caught.
+test_extraction_finds_directory_relocations() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    'cp -R "$src" "$newwt/.priest/priest-crusher/$br"' \
+    'mv "$(priest_run_root "$old")/$br" "$new/$br"' \
+    'cp -R .crusher/fix/x "$elsewhere"' \
+    'dest="$(priest_run_root "$newwt")/$br"' \
+    'cp -R "$src_dir" "$dest"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # 3 direct + the hoisted cp. The ASSIGNMENT is not counted and should not be: it names
+  # a path, it does not write anything. The guard flags the write.
+  [ "$n" -eq 4 ]
+}
+
+# CLAUDE.md's paragraph is checked against the PATTERN, not against itself. The forms the
+# extraction matches are read out of `state_writes_in`'s own alternation; every one must be
+# named in the paragraph that claims to describe it. A form added to the guard without a
+# word in the doc fails here, which is the drift the paragraph is about.
+test_claude_md_names_every_swept_form() {
+  local body missing=""
+  body="$(sed -n '/The sweep is narrower than the invariant/,/floor, not the guarantee/p' \
+          "$REPO_ROOT/CLAUDE.md")"
+  [ -n "$body" ] || return 1
+  # READ OUT OF THE GUARD, not retyped beside it. The first version of this listed the
+  # tokens by hand while its own comment claimed they came from the alternation — and a
+  # form added to the pattern with no word in the doc stayed green, which is the coupling
+  # the comment promised and the code did not have.
+  #
+  # The alternation lives in `state_writes_in`; the literal tokens are lifted from this
+  # file's own source so the list cannot drift from the thing it describes.
+  # THE DECLARATIONS THEMSELVES, split and unescaped — not a grep that enumerates the
+  # tokens, which is the same fixed list wearing an extraction's clothes and is how the
+  # first two versions of this stayed green while an undocumented form sat in the guard.
+  # THE RULE, STATED EXACTLY, because two earlier versions of this comment claimed more
+  # than the code did. What is read: a SINGLE-QUOTED assignment at two-space indent inside
+  # `state_writes_in`, under any variable name. That covers both halves of the pattern —
+  # the version that read only `alt` left the STATE.json tokens typed in here, under a
+  # comment claiming they had been extracted — and a fourth form declared that way needs no
+  # edit here.
+  #
+  # What is NOT read, and is therefore the way to defeat this check: a token appended in a
+  # double-quoted continuation (`alt="$alt|NEW"`), or written inline in the big `grep`
+  # rather than declared. Both are undocumented forms this test would call green. The
+  # convention that keeps it honest is the one line above: every form is declared here.
+  local toks
+  toks="$(sed -n "/^state_writes_in()/,/^}/p" "${BASH_SOURCE[0]}" \
+          | grep -E "^  [A-Za-z_][A-Za-z0-9_]*='" \
+          | sed -e "s/^  [A-Za-z_][A-Za-z0-9_]*='//" -e "s/'$//" \
+          | tr '|' '\n' \
+          | tr -d '\\' | sed -e 's/^\$//' \
+          | grep -v '^$' | sort -u)"
+  [ -n "$toks" ] || { echo "could not read the swept forms out of state_writes_in" >&2; return 1; }
+  local tok
+  for tok in $toks; do
+    printf '%s' "$body" | grep -qF "$tok" || missing="$missing $tok"
+  done
+  # And the two limits it must still name.
+  printf '%s' "$body" | grep -qF 'priest_replace_file' || missing="$missing priest_replace_file"
+  printf '%s' "$body" | grep -qiE 'never a skill|does not read a skill' || missing="$missing skill-limit"
+  [ -z "$missing" ] || { echo "CLAUDE.md's sweep paragraph does not name:$missing" >&2; return 1; }
+}
+
+# THE HOISTED SPELLING ON ITS OWN. A `cp` whose target was computed one line earlier
+# names nothing a per-line regex recognises — and that is the spelling the orphan recovery
+# actually ships, so a guard blind to it guards nothing. Checked apart from the count so a
+# regression here cannot hide behind the direct forms.
+# A DECLARED ASSIGNMENT IS STILL AN ASSIGNMENT. `local dest=…` appears ~143 times in the
+# swept tree, so if pass one only sees a bare `name=` the dominant idiom is the one that
+# walks past the guard. The keyword forms are checked because the fix for them was written
+# with nothing holding it, and the mutation reverting it passed.
+test_extraction_sees_declared_assignments() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    '  local dest="$(priest_run_root "$newwt")/$br"' \
+    '  cp -R "$src" "$dest"' \
+    '  export edst=".crusher/$br"' \
+    '  mv "$old" "$edst"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # Two writes: the cp and the mv. The declarations that named the paths are not writes.
+  [ "$n" -eq 2 ]
+}
+
+# AND A NAME THAT PREFIXES ANOTHER MUST NOT WIDEN THE GUARD. With `run` collected, an
+# unanchored fold matched inside `$runner_log` and reported an innocent line as a write —
+# and a guard that cries wolf gets switched off, which this file says at its own head.
+test_extraction_does_not_prefix_match() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    '  run=".crusher/x"' \
+    '  cp -R "$runner_log" /tmp/out' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  [ "$n" -eq 0 ]
+}
+
+# A GUARD THAT CANNOT ANSWER MUST NOT ANSWER "CLEAN". The pattern grows with the swept
+# file's own assignments, so a file can enlarge it until grep gives up — and the caller
+# reads empty output as no writes, which would let a file silence the guard it defeated.
+# `grep` is shadowed here rather than a 93 KB pattern built, because the contract under
+# test is what happens on a non-zero exit, not which input produces one.
+test_sweep_reports_a_scan_it_could_not_do() {
+  local sample out
+  sample="$(mktemp)"
+  printf '%s\n' 'cp -R "$src" ".priest/priest-crusher/$br"' > "$sample"
+  out="$( grep() { return 2; }; state_writes_in "$sample" )"
+  rm -f "$sample"
+  case "$out" in *"could not scan"*) return 0 ;; *) return 1 ;; esac
+}
+
+# THE REPO'S OWN SPELLING FOR A RUN DIRECTORY. `$run_dir` and `$RUN_DIR` appear NOWHERE in
+# the swept tree. The two constants are how it names a run directory when it names one at
+# all — two call sites in `bin/` over the comment-stripped text this guard reads, neither
+# near a relocating command, so this adds no hit today and is not claimed to. It is here
+# because the first list was drawn from the shapes the orphan recovery happens to use, and
+# a guard keyed to one caller's habits is a guard over a population of zero.
+test_extraction_sees_the_run_dir_constants() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    'cp -R "$src" "$wt/$PRIEST_RUN_DIRNAME/$br"' \
+    'dest="$wt/${PRIEST_RUN_LAYOUTS[0]}/$br"' \
+    'mv "$old" "$dest"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # Two: the cp naming the constant directly, and the mv through the hoisted name.
+  [ "$n" -eq 2 ]
+}
+
+# THE OTHER RESOLVER, AND THE BUSIER ONE. Over the comment-stripped tree this guard reads,
+# `priest_state_path` has ten `bin/` call sites across eight commands to `priest_run_root`'s
+# three across two (its substring matches five, but one of those is a `command -v` presence
+# check and one is `priest_run_root_of`, a different function) — so a relocation written through the resolver this tree actually
+# reaches for would have walked past a guard keyed only to the one the recovery uses.
+# (No command takes a `dirname` of it today; the earlier version of this comment said five
+# did, which was invented rather than counted.)
+test_extraction_sees_the_state_path_resolver() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    'mv "$(dirname "$(priest_state_path "." "$r")")" "$elsewhere"' \
+    'st="$(priest_state_path "." "$r")"' \
+    'cp -R "$(dirname "$st")" "$elsewhere"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # Two: the inline mv, and the cp through the hoisted name.
+  [ "$n" -eq 2 ]
+}
+
+# THE OTHER TWO WAYS A RUN PATH GETS BOUND. `for _layout in "${PRIEST_RUN_LAYOUTS[@]}"` is
+# how `bin/priest-gc` itself reaches a layout, and `printf -v` is the third; a guard that
+# read only `name=` was blind to the idiom the swept tree already uses.
+test_extraction_follows_for_and_printf_bindings() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    '  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do' \
+    '    mv "$layout" "$elsewhere"' \
+    '  done' \
+    '  printf -v pdest "%s/x" ".priest/priest-crusher"' \
+    '  cp -R "$src" "$pdest"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # Two writes: the mv through the `for` name, the cp through the `printf -v` name.
+  [ "$n" -eq 2 ]
+}
+
+# AND A READ-ONLY COPY OF ONE FILE IS NOT A RELOCATION. `cp "$plan_file" ~/copy.md` names a
+# run path and moves nothing — and `bin/priest-plan-summary` already binds exactly such a
+# name, so flagging it would have put a false alarm one line away in a live command. The
+# third arm is about DIRECTORY relocations, and a directory copy carries -R, -r or -a.
+test_extraction_ignores_a_plain_file_copy() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    '  plan_file=".priest/priest-crusher/PLAN.md"' \
+    '  cp "$plan_file" "$HOME/plan-copy.md"' \
+    '  cp -R "$plan_file" "$HOME/whole-run"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # One: the recursive copy. The single-file copy is a read, and reads are not writes.
+  [ "$n" -eq 1 ]
+}
+
+# AND RECURSIVE MEANS RECURSIVE, however it is spelled. The first version of this arm
+# matched only a first option word ENDING in R, r or a — so `cp -Rp`, `cp -Rv` and
+# `cp --recursive` all walked past a guard whose own comment said it required a recursive
+# copy. A rule stated as a property of the command has to hold for the command's spellings.
+test_extraction_reads_every_recursive_cp_spelling() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    '  cp -Rp "$src" ".priest/priest-crusher/$br"' \
+    '  cp -pR "$src" ".priest/priest-crusher/$br"' \
+    '  cp -p -R "$src" ".priest/priest-crusher/$br"' \
+    '  cp -f --recursive "$src" ".priest/priest-crusher/$br"' \
+    '  cp --archive "$src" ".priest/priest-crusher/$br"' \
+    '  cp "$src" ".priest/priest-crusher/one-file"' \
+    '  cp --preserve=all "$src" ".priest/priest-crusher/one-file"' \
+    '  cp --no-clobber "$src" ".priest/priest-crusher/one-file"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # Five recursive spellings caught — including the flag in a LATER word, which the first
+  # version of this arm missed. The last three are single-file reads: a bare `cp`, and two
+  # long options that merely begin with `-` and contain an `a` or an `r`, which the first
+  # version reported as relocations.
   [ "$n" -eq 5 ]
+}
+
+test_extraction_follows_hoisted_run_paths() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    'dest="$(priest_run_root "$newwt")/$branch"' \
+    'mkdir -p "$(dirname "$dest")"' \
+    'cp -R "$src_dir" "$dest"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  # One: the cp. The assignment that named the path is not a write.
+  [ "$n" -eq 1 ]
+}
+
+# BOTH SPELLINGS OF THE HOIST, because the recovery changed which one it uses. It asked
+# the resolver until code review found that `priest_run_root` is a lib/ shell function a
+# skill cannot call; it hoists the literal now. Pass one collects a variable assigned from
+# EITHER, and this is the half that would have gone unchecked.
+test_extraction_follows_a_hoisted_literal() {
+  local sample n
+  sample="$(mktemp)"
+  printf '%s\n' \
+    'dest="$newwt/.priest/priest-crusher/$branch"' \
+    'mkdir -p "$(dirname "$dest")"' \
+    'cp -R "$src_dir" "$dest"' > "$sample"
+  n="$(state_writes_in "$sample" | wc -l | tr -d ' ')"
+  rm -f "$sample"
+  [ "$n" -eq 1 ]
+}
+
+# AND THE SWEEP REALLY READS THE TWO COMMANDS THE CRITERION NAMES. The glob covers all of
+# bin/, which is right — but a future narrowing would silently drop them, and these two are
+# the ones that move runs around: one enumerates them, the other deletes their worktrees.
+test_sweep_covers_the_run_movers() {
+  # THE GLOB THE SWEEP ITSELF USES, read out of this file and expanded — not a glob this
+  # function writes. The first version globbed bin/ on its own and asserted the two names
+  # were in the result, which proves those files exist and says nothing about what the
+  # sweep reads; narrowing the sweep's loop left it passing.
+  local pat expanded missing=""
+  pat="$(grep -m1 -oE 'for f in "\$BIN_DIR"/[^ ]+' "${BASH_SOURCE[0]}" | sed 's|.*/||')"
+  [ -n "$pat" ] || return 1
+  expanded="$(eval "printf '%s\n' \"\$BIN_DIR\"/$pat" 2>/dev/null)"
+  for c in priest-run-list priest-gc; do
+    printf '%s\n' "$expanded" | grep -qx "$BIN_DIR/$c" || missing="$missing $c"
+  done
+  [ -z "$missing" ]
 }
 
 # A comment mentioning STATE.json must NOT count. Without this the guard fires on
@@ -245,9 +512,71 @@ state_writes_in() {
   # STATE.json. The variable form alone was the first version of this guard, and
   # it is evadable by renaming one variable — which is precisely the class of
   # near-miss this repo asks every drift test to hold out.
-  sed 's/#.*//' "$1" \
-    | grep -nE '(cp|mv|tee)[[:space:]][^|&]*("\$(STATE_FILE|state_file)"|[^[:space:]"]*STATE\.json)|>[[:space:]]*("\$(STATE_FILE|state_file)"|"?[^[:space:]"]*STATE\.json)' \
-    || true
+  # A THIRD FORM, and it is the one the orphan recovery uses: a DIRECTORY-level
+  # relocation. `cp -R <run dir> <elsewhere>` moves a run's whole state with no STATE.json
+  # ever appearing as a target, so neither of the two forms above can see it. Matched by
+  # the run layouts and by the resolver that names one, because a command that relocates a
+  # run will spell it one of those two ways or it is not naming a run at all.
+  local stripped runvars alt svar sfile v
+  stripped="$(sed 's/#.*//' "$1")"
+
+  # DECLARED FIRST so pass one can use them. A second copy of this list lived in the pass
+  # one grep and went stale the moment the constants were added here — which is the
+  # list-in-two-places defect this file has now produced three times.
+  # EVERY FORM THIS GUARD KNOWS IS DECLARED ON ONE OF THESE THREE LINES, in the same
+  # `name='…'` shape, because the doc-coupling test below reads them out of this source.
+  # The STATE.json half used to be spelled inside the pattern and retyped in that test —
+  # so a token added to it was undocumented and unnoticed, which is precisely the drift
+  # the coupling exists to catch.
+  svar='STATE_FILE|state_file'
+  sfile='STATE\.json'
+  alt='\.priest/priest-crusher|\.priest/crusher|\.crusher|priest_run_root|priest_state_path|PRIEST_RUN_DIRNAME|PRIEST_RUN_LAYOUTS|\$run_dir|\$RUN_DIR'
+
+  # PASS ONE: the names that hold a run path. `dest="$(priest_run_root "$w")/$br"` is the
+  # same write as a `cp` naming the layout directly, one line apart — and a guard that only
+  # reads the `cp` line is walked past by that refactor. Names are collected, not values: a
+  # static sweep cannot evaluate, and does not need to.
+  #
+  # THREE BINDING FORMS, because a run path does not only arrive by `name=`. `local dest=…`
+  # is the same assignment as `dest=…` and `local x=` appears ~143 times in the swept tree;
+  # `for _layout in "${PRIEST_RUN_LAYOUTS[@]}"` is how `bin/priest-gc` itself reaches a
+  # layout; `printf -v` is the third. A guard keyed to one of the three is a guard over the
+  # idioms this tree does not use.
+  collect_runvars() {  # collect_runvars <pattern>
+    { printf '%s\n' "$stripped" \
+        | grep -oE "^[[:space:]]*((local|export|declare|typeset|readonly)[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\+?=.*($1)" \
+        | sed -E 's/^[[:space:]]*((local|export|declare|typeset|readonly)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)\+?=.*/\3/'
+      printf '%s\n' "$stripped" \
+        | grep -oE "^[[:space:]]*for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]].*($1)" \
+        | sed -E 's/^[[:space:]]*for[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]+in.*/\1/'
+      printf '%s\n' "$stripped" \
+        | grep -oE "^[[:space:]]*printf[[:space:]]+-v[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]].*($1)" \
+        | sed -E 's/.*-v[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]].*/\1/'
+    } | sort -u
+  }
+  # ONE LEVEL, AND THAT IS A CHOICE THE TREE MADE. Following bindings to a fixpoint was
+  # tried and reverted: it reached generic names — `TMP`, `DEST`, `ENTRIES` — through chains
+  # that touch a run path somewhere, and then atomic `mv "$TMP.n" "$TMP"` lines across
+  # `bin/` read as relocations, none of them a write to a run's state. No count is given
+  # here: it depends on how the chase is scoped, and the figure first written was never
+  # measured on this collector. A guard that cries wolf gets switched off, which this file says at its
+  # own head, so the second level stays a stated limit rather than a false alarm.
+  runvars="$(collect_runvars "$alt")"
+  # ANCHORED AT THE END. Unanchored, a collected `run` matched inside `$runner_log` and
+  # reported an innocent line as a write.
+  for v in $runvars; do alt="$alt|\\\$$v([^A-Za-z0-9_]|\$)|\\\$\\{$v[^A-Za-z0-9_]"; done
+
+  # `|| true` made every grep failure read as a clean file. The pattern grows with the
+  # swept file's own assignments, so a file could enlarge it until grep gave up — and be
+  # reported clean by the guard it had just defeated. A guard that cannot answer says so.
+  local out rc
+  out="$(printf '%s\n' "$stripped" \
+    | grep -nE "(cp|mv|tee)[[:space:]][^|&]*(\"\\\$($svar)\"|[^[:space:]\"]*$sfile)|>[[:space:]]*(\"\\\$($svar)\"|\"?[^[:space:]\"]*$sfile)|(cp[[:space:]]+(-[A-Za-z]+[[:space:]]+)*(-[A-Za-z]*[Rra][A-Za-z]*|--recursive|--archive)|mv|rsync)[[:space:]][^|&]*($alt)")"
+  rc=$?
+  # 0 hits, 1 clean, anything else grep could not answer — which is not clean.
+  [ "$rc" -le 1 ] || { echo "0:state_writes_in could not scan $1 (grep exit $rc)"; return 0; }
+  [ -n "$out" ] && printf '%s\n' "$out"
+  return 0
 }
 
 test_no_bin_writes_state() {
@@ -891,6 +1220,19 @@ echo ""
 echo "Invariant guards — STATE.json is never written from outside a run:"
 run_test "extraction self-check: the pattern finds known-bad writes" test_extraction_finds_state_writes
 run_test "extraction self-check: a comment mentioning STATE.json is not a write" test_extraction_ignores_comments
+run_test "extraction self-check: a run DIRECTORY relocation is a write too" test_extraction_finds_directory_relocations
+run_test "extraction self-check: a hoisted run path is followed" test_extraction_follows_hoisted_run_paths
+run_test "extraction self-check: a hoisted literal is followed too" test_extraction_follows_a_hoisted_literal
+run_test "extraction self-check: the run-dir constants are seen" test_extraction_sees_the_run_dir_constants
+run_test "extraction self-check: the state-path resolver is seen" test_extraction_sees_the_state_path_resolver
+run_test "extraction self-check: for/printf -v bindings are followed" test_extraction_follows_for_and_printf_bindings
+run_test "extraction self-check: a plain file copy is not a relocation" test_extraction_ignores_a_plain_file_copy
+run_test "extraction self-check: every recursive cp spelling is read" test_extraction_reads_every_recursive_cp_spelling
+run_test "the sweep says so when it could not scan a file" test_sweep_reports_a_scan_it_could_not_do
+run_test "extraction self-check: local/export assignments are seen" test_extraction_sees_declared_assignments
+run_test "extraction self-check: a prefixing name does not widen it" test_extraction_does_not_prefix_match
+run_test "CLAUDE.md names every form the sweep matches" test_claude_md_names_every_swept_form
+run_test "the sweep reads the two commands that move runs around" test_sweep_covers_the_run_movers
 run_test "no bin writes a run's STATE.json" test_no_bin_writes_state
 run_test "priest-amend leaves STATE.json byte-identical" test_amend_does_not_write_state
 run_test "priest-amend names the fields that changed" test_amend_names_changed_fields

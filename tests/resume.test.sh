@@ -39,6 +39,11 @@ export PRIEST_CONFIG=/dev/null
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
+# `is <label> <got> <want>` — the COMPARING form, added because this file's `ok` takes a
+# label only while tests/gc.test.sh's takes three arguments and compares. Five assertions
+# here were written in that other spelling and passed unconditionally; a suite that
+# silently accepts a call it cannot honour is worse than one that errors.
+is()  { if [ "$2" = "$3" ]; then ok "$1 ($2)"; else bad "$1 — got [$2], want [$3]"; fi; }
 # NOT `printf … | grep -qF`. `-q` exits on the first match, the upstream printf takes
 # SIGPIPE, and `set -o pipefail` turns a FOUND match into a failed pipeline — the
 # hazard tests/no-silent-invocation.test.sh documents at its own grep_code helper,
@@ -343,10 +348,307 @@ has "the worktree-gone section routes a whole dispatch to Branch B" "$SK" \
     'that is not a Branch A record at all: it routes to **Branch B**'
 has "  and reads a lost child through .children, not .worktree"     "$SK" \
     '`.children.<id>.state.worktree`, and `.unreadable_children` is the list'
+# ---- the orphan recovery, DRIVEN (AC4) --------------------------------------
+# The recovery is the one thing this skill does that writes to disk, and until now it was
+# held by greps over its own prose. These two build a real orphan and run the steps.
+ORPH="$TMP/orphan"; mkdir -p "$ORPH"
+( cd "$ORPH" && git init -q -b main . \
+  && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base ) 2>/dev/null
+# A run that lived in a worktree which is then pruned, leaving its state behind in the
+# main tree — exactly the shape priest-run-list reports as an orphan.
+mkdir -p "$ORPH/.claude/worktrees"
+( cd "$ORPH" && git worktree add -q .claude/worktrees/fix-lost -b fix/lost ) 2>/dev/null
+mkdir -p "$ORPH/.priest/priest-crusher/fix/lost"
+cat > "$ORPH/.priest/priest-crusher/fix/lost/STATE.json" <<'JSON'
+{"phase":"execute","title":"an orphaned run","branch":"fix/lost",
+ "expected_next_action":"auto-continue","effort":{"tier":"standard"}}
+JSON
+rm -rf "$ORPH/.claude/worktrees/fix-lost"
+( cd "$ORPH" && git worktree prune ) 2>/dev/null
+
+# Step 1 of the recovery: recreate the worktree from the surviving branch.
+( cd "$ORPH" && git worktree add -q .claude/worktrees/fix-lost fix/lost ) 2>/dev/null
+has "step 1 is a worktree add in the skill, not prose about one" "$SK" \
+    'git worktree add ".claude/worktrees/<type>-<slug>" "<branch>"'
+# EXACTLY ONE DESTRUCTIVE COMMAND IN THE FILE, at any indent. The gate pins the recovery
+# block and says nothing about the rest of the document, so a second fenced block appended
+# anywhere ships to a reader unread and a model following this skill runs what it finds.
+# Counting `bash` fences was the wrong instrument and a false claim besides: this file ships
+# five, four of them at column 0, which is the spelling an appended block would use. And
+# the first version of THIS counted only a line's first word, so `cd "$x" && rm -rf .` kept
+# the count at one — command position is what matters, not line position.
+is "the skill issues exactly one destructive command" \
+   "$(grep -cE '(^|[;&|(]|&&|\|\|)[[:space:]]*(rm|rmdir|mv|cp)[[:space:]]' "$SKILL")" "1"
+is "step 1 actually recreated a worktree, not just a directory" \
+   "$( [ -e "$ORPH/.claude/worktrees/fix-lost/.git" ] && echo worktree || echo plain-dir )" "worktree"
+is "the orphan's branch ref survives its worktree" \
+   "$( ( cd "$ORPH" && git rev-parse --verify --quiet fix/lost >/dev/null ) && echo yes || echo no)" "yes"
+
+# Step 2, RUN FROM THE SKILL'S OWN BLOCK rather than hand-rolled. The first version of
+# this fixture wrote its own `mkdir -p` + `cp -R` with a hardcoded destination and never
+# read $SKILL — so deleting the recovery command from the skill left every assertion
+# green. It asserted that `cp -R` works, which nobody doubted.
+#
+# The eight lines are lifted verbatim, the angle-bracket placeholders bound to this
+# fixture, and executed. If the skill stops telling a reader to relocate the state, this
+# stops relocating it and the assertions below fail.
+NEWWT="$ORPH/.claude/worktrees/fix-lost"
+# EXACTLY ONE BLOCK IN THE FILE. The extraction stops at the first match, so a duplicate
+# above the real one is a hijack: the gate below validates the copy and the shipped step is
+# unheld. Round 4 proved it by planting a byte-identical fence and then deleting the branch
+# guard from the real block — every assertion stayed green.
+is "the recovery block occurs exactly once in the skill" \
+   "$(grep -c "^   br='<branch>'$" "$SKILL")" "1"
+# AND NOTHING SITS ABOVE IT INSIDE THE FENCE. Uniqueness says nothing about what precedes
+# the anchor, and the extraction starts AT the anchor — so a line planted between the
+# fence and `br=` ships to a reader and is invisible to every assertion here.
+is "  and the fence opens immediately above it" \
+   "$(grep -B1 "^   br='<branch>'$" "$SKILL" | head -1)" '   ```bash'
+# AND THE GUARD IS PINNED AGAINST THE FILE, not only against whatever the awk extracted.
+has "the branch-name guard is in the skill itself" "$SK" \
+    'case "$br" in ""|*[!A-Za-z0-9._/-]*)'
+
+RECIPE_RAW="$(awk "/^   br='<branch>'/{f=1} f&&/^   \`\`\`/{exit} f{print; if (++n >= 10) exit}" "$SKILL" \
+              | sed -e 's/^   //')"
+bind_recipe() {  # bind_recipe <branch>
+  printf '%s\n' "$RECIPE_RAW" \
+    | sed -e "s|<newwt>|$NEWWT|g" \
+          -e "s|<branch>|$1|g" \
+          -e "s|<dirname of state_path>|$ORPH/.priest/priest-crusher/fix/lost|g"
+}
+RECIPE="$(bind_recipe 'fix/lost')"
+is "the recovery's commands are extractable from the skill" \
+   "$(printf '%s' "$RECIPE" | grep -c '^mv ')" "1"
+
+# AND THE EXTRACTION IS GATED BEFORE IT RUNS, not described beside the thing that runs it.
+# The security station put one line inside the skill's fenced block, watched it execute
+# under the old `eval`, and watched every assertion here stay green — stderr was discarded
+# and the only checks were reports, not gates. This repo has no CI and the suite is run by
+# a human, so a docs-only edit was code execution as whoever typed `bash tests/run-all.sh`.
+# AND THE PATHS ARE PINNED, NOT CLASSED. Excluding every expansion character still left
+# both path regions free to be any path — `mv "docs"` in the skill passed all six patterns
+# and moved the repository's docs/ into $TMP, which the EXIT trap deleted. The three
+# assertions that noticed all run AFTER the move, which is the "detection after execution"
+# this file condemns forty lines below. `cp -R` made that edit recoverable; the `mv` did
+# not, so the move and this pin arrived together.
+#
+# BOTH COMMAND SUBSTITUTIONS ARE EXCLUDED, not only `$(…)`. The first version of these
+# classes barred `$` and let the backtick through — and a backtick expands inside the same
+# double quotes the patterns require, so a payload in the `mv` source line ran with the
+# suite reporting 106 passed, 0 failed.
+#
+# LINE i MATCHES PATTERN i, BOTH ENDS ANCHORED, IN ORDER — not "the block contains these
+# five shapes somewhere", which is what the first version asked and which is three
+# questions short. A `…esac; touch X` appended to the guard line passed it with the suite
+# fully green; so did a block with the guard moved below the `cp`.
+BACKTICK='`'
+# The two lines that carry a path are pinned to the paths this fixture binds, not to a
+# character class. The class closed injection and left the `mv` SOURCE free to be any
+# path at all — and `mv` deletes.
+NEWWT_RX="${NEWWT//./\\.}"; ORPH_RX="${ORPH//./\\.}"
+RECIPE_SHAPE=(
+  "^br='[^']*'\$"
+  '^case "\$br" in ""\|\*\[!A-Za-z0-9\._/-\]\*\) echo "unsafe branch name; stopping" >&2; exit 1;; esac$'
+  "^\\[ -e \"$NEWWT_RX/\\.git\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 1; \\}\$"
+  "^\\[ \"\\\$\\(git -C \"$NEWWT_RX\" rev-parse --abbrev-ref HEAD 2>/dev/null\\)\" = \"\\\$br\" \\] \\|\\| \\{ echo \"[^\"]*\" >&2; exit 1; \\}\$"
+  "^dest=\"$NEWWT_RX/\\.priest/priest-crusher/\\\$br\"\$"
+  '^\[ -e "\$dest" \] && \{ echo "a run already sits at the destination; stopping" >&2; exit 1; \}$'
+  '^mkdir -p "\$\(dirname "\$dest"\)"$'
+  "^mv \"$ORPH_RX/\\.priest/priest-crusher/fix/lost\" \"\\\$dest\"\$"
+)
+# Echoes why it is not the block, and nothing when it is. A bare yes/no left a legitimate
+# edit reading as `got [no], want [yes]` with no way to tell a stale pin from a breach.
+recipe_shape_error() {
+  local i=0 line
+  while IFS= read -r line; do
+    [ -n "${RECIPE_SHAPE[$i]:-}" ] || { printf 'line %d: the block has only %d lines' "$((i+1))" "${#RECIPE_SHAPE[@]}"; return 0; }
+    grep -qE "${RECIPE_SHAPE[$i]}" <<< "$line" || { printf 'line %d does not match the block' "$((i+1))"; return 0; }
+    i=$((i+1))
+  done <<< "$1"
+  [ "$i" -eq "${#RECIPE_SHAPE[@]}" ] || printf 'only %d of %d lines' "$i" "${#RECIPE_SHAPE[@]}"
+}
+RECIPE_WHY="$(recipe_shape_error "$RECIPE")"
+is "the extracted recipe is exactly the block, line for line" "$RECIPE_WHY" ""
+# EVERY COMMAND THE BLOCK INVOKES MUST EXIST WHERE A SKILL RUNS. This fixture used to
+# define `priest_run_root` itself one line above the eval — which is exactly the
+# environment a skill does NOT have, since the resolver is a function in lib/priest-lib.sh
+# and no skill sources it. The recipe expanded to nothing and the assertions below passed
+# on a stub. Supplying the environment is how a fixture hides a broken recipe; checking it
+# is how it catches one. The check asks a clean shell, so a function defined here cannot
+# answer for it. What it does NOT claim to be is complete: it reads a command at the start
+# of a line and one after `$(`, which is every position these eight lines use and not
+# every position shell has.
+UNRESOLVED=""
+for c in $( { printf '%s\n' "$RECIPE" | grep -oE '^[[:space:]]*[a-zA-Z_][a-zA-Z0-9_-]*[[:space:]]'
+              printf '%s\n' "$RECIPE" | grep -oE '\$\([[:space:]]*[a-zA-Z_][a-zA-Z0-9_-]*' ; } \
+            | sed -E 's/^\$\(//; s/^[[:space:]]*//; s/[[:space:]]*$//' | sort -u ); do
+  # A CLEAN SHELL, not this one. `command -v` run here resolves a function defined in
+  # this script — so re-adding the stub that hid the blocker would turn this green, and
+  # the check would certify the same illusion it was written to break.
+  env -i bash --noprofile --norc -c 'command -v "$1" >/dev/null 2>&1' _ "$c" \
+    || UNRESOLVED="$UNRESOLVED $c"
+done
+is "every command in the recovery block resolves where a skill runs" "$UNRESOLVED" ""
+# THE GATE'S OWN SELF-CHECK. A payload does not have to be a new line: a backtick inside
+# either double-quoted path is a command substitution in a position the block legitimately
+# has, and it got through an earlier set of patterns with the suite reporting 106 passed,
+# 0 failed. Now that both paths are pinned rather than classed, this proves the stronger
+# property — that NOTHING may be prepended to either path — and the backtick is the
+# payload it is checked with.
+for _line in 'dest="' 'mv "'; do
+  is "  anything prepended to the ${_line%%[=\" ]*} path is rejected" \
+     "$( [ -n "$(recipe_shape_error "$(printf '%s\n' "$RECIPE" \
+          | sed "s|^$_line|$_line${BACKTICK}id${BACKTICK}|")")" ] \
+        && echo rejected || echo accepted )" \
+     "rejected"
+done
+
+# A CHILD SHELL, and only on a recipe that is exactly the block. `eval` ran it in this
+# script's own shell with $REPO, $TMP and $PRIEST_CONFIG in scope.
+[ -z "$RECIPE_WHY" ] && ( cd "$TMP" && bash -c "$RECIPE" ) 2>/dev/null
+DEST="$NEWWT/.priest/priest-crusher/fix/lost"
+is "the recovered worktree carries a readable STATE.json" \
+   "$(jq -r '.phase' "$DEST/STATE.json" 2>/dev/null)" "execute"
+is "  and it is the state for the now-current branch" \
+   "$(jq -r '.branch' "$DEST/STATE.json" 2>/dev/null)" "fix/lost"
+# AND THE ORIGINAL IS GONE, which is the half a copy does not deliver. The leftover's
+# worktree_present flips true the moment step 1 recreates the worktree above it, so it
+# stops reading as an orphan and starts reading as a second resumable run in the checkout
+# it was rescued from — and both CLAUDE.md and the skill tell this act apart from the one
+# the invariant forbids by exactly this: whether the original is still there.
+is "  and the orphan's original directory is gone" \
+   "$( [ -e "$ORPH/.priest/priest-crusher/fix/lost" ] && echo present || echo gone )" "gone"
+
+# AND THE CONVENTION ITSELF IS CHECKED, because it is the one this child broke most. Every
+# line in this file that runs the extracted block must carry `[ -z "$RECIPE_WHY" ] &&` — the
+# canonical block being intact. Three fixtures shipped without it in one round and the fix
+# for them missed a fourth, each time letting a line planted inside the fence execute on a
+# plain `bash tests/run-all.sh`. A convention nobody checks is how that happened twice.
+# Two gate spellings are equivalent and both are accepted: `$RECIPE_WHY`, which asks whether
+# the SKILL's block is intact, and a direct `recipe_shape_error` on the recipe about to run.
+# A line planted inside the fence reaches every binding, so either one refuses it.
+UNGATED_RUNS="$(grep -n 'bash -c "\$[A-Z_]*RECIPE"' "${BASH_SOURCE[0]}" \
+                | grep -cv -e '\[ -z "\$RECIPE_WHY" \] &&' -e '\[ -z "\$(recipe_shape_error' || true)"
+is "every execution of the extracted block is gated" "$UNGATED_RUNS" "0"
+
+# THE BRANCH-NAME GUARD, DRIVEN WITH A HOSTILE NAME. The security station showed that
+# `git check-ref-format` rejects every traversal form and ACCEPTS `$ ( ) ; & |` — so the
+# ordering that keeps the write inside the run root says nothing about what the line
+# evaluates, and `<branch>` is an unvalidated `.branch` string out of the orphan's own
+# STATE.json. A name that is both a valid ref and a substitution satisfies step 1.
+EVIL_MARK="$TMP/evil-marker"
+# GATED TOO, and that is not belt-and-braces. This call ran ungated, so a payload planted
+# BEFORE the guard line executed here even while the gated call above refused it — and the
+# assertion below still printed `refused`, which is detection after execution.
+EVIL_RECIPE="$(bind_recipe "fix/\$(touch $EVIL_MARK)")"
+[ -z "$(recipe_shape_error "$EVIL_RECIPE")" ] && ( cd "$TMP" && bash -c "$EVIL_RECIPE" ) >/dev/null 2>&1
+is "a branch name carrying a command substitution is refused" \
+   "$( [ -e "$EVIL_MARK" ] && echo ran || echo refused )" "refused"
+
+# STEP 1 FAILING IS A REFUSAL, NOT A CARRY-ON. `mkdir -p` will happily materialise the
+# destination as a plain untracked directory, and the `mv` then moves the orphan's only
+# STATE.json into something no enumerator lists and no prune accounts for. Under `cp -R`
+# the main copy survived that; as a `mv` it is the run, gone. Driven here because Gate B
+# ran the shipped lines against a worktree that was never created and watched it happen.
+# COMPOSITE, not guard-isolating: it stays green if either guard alone is removed, because
+# a path that does not exist fails both. `PLAIN` isolates the `.git` test and `COLL` the
+# branch test — those two are the ones a mutation map should read.
+NOWT="$TMP/never-created"
+NOWT_RECIPE="$(printf '%s\n' "$RECIPE_RAW" \
+  | sed -e "s|<newwt>|$NOWT|g" -e "s|<branch>|fix/lost|g" \
+        -e "s|<dirname of state_path>|$ORPH/.priest/priest-crusher/fix/lost|g")"
+[ -z "$RECIPE_WHY" ] && ( cd "$TMP" && bash -c "$NOWT_RECIPE" ) >/dev/null 2>&1
+is "with step 1 not done, the block refuses and leaves the run where it is" \
+   "$( [ -e "$NOWT/.priest/priest-crusher/fix/lost/STATE.json" ] && echo moved || echo refused )" \
+   "refused"
+
+# AND THE ONE PAYLOAD THE BACKSTOP CANNOT STOP, driven rather than asserted in prose. A
+# single quote closes `br='…'` and the substitution runs before the `case` sees anything;
+# the `case` then inspects the harmless remainder and passes. This test exists to keep that
+# limit visible: if it ever starts reporting `stopped`, the block gained a defence and the
+# skill's ranking of pre-check over backstop needs revisiting.
+QUOTE_MARK="$TMP/quote-marker"
+# GATED ON THE CANONICAL BLOCK, like every other execution here — and that does not blunt
+# it. $RECIPE_WHY asks whether the SKILL's block is intact, not whether this hostile binding
+# of it is; so an untampered skill still runs this payload and still demonstrates the limit,
+# while a tampered one runs nothing. Exempting this call was the hole: it was the fixture
+# that still fired a planted line after the other three were gated.
+QUOTE_RECIPE="$(bind_recipe "fix/'\$(touch $QUOTE_MARK)'x")"
+[ -z "$RECIPE_WHY" ] && ( cd "$TMP" && bash -c "$QUOTE_RECIPE" ) >/dev/null 2>&1
+is "  an apostrophe defeats the in-block backstop — the pre-check is the control" \
+   "$( [ -e "$QUOTE_MARK" ] && echo "ran, as documented" || echo stopped )" \
+   "ran, as documented"
+
+# AND THE SLUG COLLISION, which is the case the first version of the check let through.
+# `fix/lost` and `fix-lost` derive the same directory, so `git worktree add` exits 128 on
+# an occupied path while the occupant's `.git` is right there — the old proxy passed, and
+# the run landed inside a worktree on somebody else's branch with the original gone.
+COLL="$TMP/collide"; mkdir -p "$COLL"
+( cd "$COLL" && git init -q -b main . \
+  && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base \
+  && git branch fix-lost && git branch fix/lost \
+  && mkdir -p .claude/worktrees \
+  && git worktree add -q .claude/worktrees/fix-lost fix-lost ) 2>/dev/null
+mkdir -p "$COLL/.priest/priest-crusher/fix/lost"
+printf '{"phase":"execute","branch":"fix/lost"}\n' > "$COLL/.priest/priest-crusher/fix/lost/STATE.json"
+is "  the collider really is a worktree on the other branch" \
+   "$(git -C "$COLL/.claude/worktrees/fix-lost" rev-parse --abbrev-ref HEAD 2>/dev/null)" "fix-lost"
+COLL_RECIPE="$(printf '%s\n' "$RECIPE_RAW" \
+  | sed -e "s|<newwt>|$COLL/.claude/worktrees/fix-lost|g" -e "s|<branch>|fix/lost|g" \
+        -e "s|<dirname of state_path>|$COLL/.priest/priest-crusher/fix/lost|g")"
+[ -z "$RECIPE_WHY" ] && ( cd "$TMP" && bash -c "$COLL_RECIPE" ) >/dev/null 2>&1
+is "  and the block refuses rather than moving the run into it" \
+   "$( [ -e "$COLL/.priest/priest-crusher/fix/lost/STATE.json" ] && echo "left in place" || echo moved )" \
+   "left in place"
+
+# AND A PLAIN DIRECTORY AT THE SLUG, which is how `git -C` walking up to the enclosing
+# checkout gets to answer for a worktree that does not exist. Built inside a real clone
+# whose HEAD is on the branch being recovered, so the branch comparison alone would say yes.
+PLAIN="$TMP/plain"; mkdir -p "$PLAIN"
+( cd "$PLAIN" && git init -q -b fix/lost . \
+  && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base \
+  && mkdir -p .claude/worktrees/fix-lost ) 2>/dev/null
+mkdir -p "$PLAIN/.priest/priest-crusher/fix/lost"
+printf '{"phase":"execute","branch":"fix/lost"}\n' > "$PLAIN/.priest/priest-crusher/fix/lost/STATE.json"
+is "  the enclosing checkout really is on the branch being recovered" \
+   "$(git -C "$PLAIN/.claude/worktrees/fix-lost" rev-parse --abbrev-ref HEAD 2>/dev/null)" "fix/lost"
+PLAIN_RECIPE="$(printf '%s\n' "$RECIPE_RAW" \
+  | sed -e "s|<newwt>|$PLAIN/.claude/worktrees/fix-lost|g" -e "s|<branch>|fix/lost|g" \
+        -e "s|<dirname of state_path>|$PLAIN/.priest/priest-crusher/fix/lost|g")"
+[ -z "$RECIPE_WHY" ] && ( cd "$TMP" && bash -c "$PLAIN_RECIPE" ) >/dev/null 2>&1
+is "  and a plain directory is refused, not treated as the worktree" \
+   "$( [ -e "$PLAIN/.priest/priest-crusher/fix/lost/STATE.json" ] && echo "left in place" || echo moved )" \
+   "left in place"
+
+# THE REFUSAL. With the branch ref gone too there is nothing to recreate from, and the
+# skill must say so rather than produce an empty worktree that reads as a run with no
+# state — which is indistinguishable from a run that never existed.
+GONE="$TMP/gone"; mkdir -p "$GONE"
+( cd "$GONE" && git init -q -b main . \
+  && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base ) 2>/dev/null
+is "with the branch ref gone, worktree add refuses" \
+   "$( ( cd "$GONE" && git worktree add -q .claude/worktrees/x fix/never-existed ) 2>/dev/null && echo added || echo refused)" \
+   "refused"
+has "  and the skill states that as the stopping condition" "$SK" \
+    '**If the branch ref is gone too, the run'
+
+# ---- AC1: the reconciliation is asserted, not commented ---------------------
+# The criterion requires the chosen reconciliation be held by a test. These pin the three
+# claims the skill makes at the recovery step, each anchored to a phrase unique to its own
+# sentence.
+has "the skill says a relocation is not an edit"     "$SK" 'It is a relocation, not an edit.'
+has "  and why the run cannot do it itself"          "$SK" 'the state it needs in order to run.'
+has "  and that the sweep does not read this file"   "$SK" '**It does not read this file.**'
+# AND IT SPELLS THE PATH RATHER THAN CALLING lib/. The resolver is a shell function a
+# skill cannot reach; the literal is what it would have returned into a freshly created
+# worktree anyway. Pinned so the swap back is caught rather than re-argued.
+has "the recovery spells the path, not a lib/ function" "$SK" 'dest="<newwt>/.priest/priest-crusher/$br"'
+has "  and says why the resolver is not available here" "$SK" 'a skill cannot call it'
+
 has "the orphan recovery relocates the run dir"   "$SK" 'This step is not optional'
 # AND THE ORDERING THAT KEEPS THE WRITE INSIDE THE RUN ROOT. The security station found
 # the only path-traversal control here is that step 1 runs first — `<branch>` goes into
-# `mkdir -p` and `cp -R` with its slashes intact, and what bounds it is `git worktree
+# `mkdir -p` and `mv` with its slashes intact, and what bounds it is `git worktree
 # add` having already refused anything `git check-ref-format` rejects. That was true and
 # unwritten, which is a control nobody can follow.
 has "  and says step 1 must have succeeded first"  "$SK" 'succeeded first.** That ordering is the only thing keeping'

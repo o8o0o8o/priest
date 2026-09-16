@@ -240,6 +240,22 @@ priest_store_root() {
 #
 # NOTHING MIGRATES A RUN. A run in flight finishes where it started — moving its
 # directory from outside is the write L3 forbids, wearing a tidy-up's clothes.
+#
+# The premise is the first clause, and an ORPHAN lacks it: its worktree is gone, so
+# "where it started" no longer exists. Giving a run back the worktree it lost is a
+# different act from moving a live one out from under itself, and the two are told apart
+# by whether the original is still there. skills/priest-resume/SKILL.md carries the
+# recovery and states the same distinction at the step; tests/lifecycle-skills.test.sh
+# sweeps bin/ and lib/ for a relocation in either case, so a COMMAND that did it is caught
+# regardless of which case it thought it was in — in the shapes that sweep knows. It reads
+# a path hoisted one level — through an assignment, a `for … in` header or `printf -v` —
+# and requires a recursive `cp`. A second level of hoisting, a second assignment sharing
+# one `local`, a path arriving through `while read`, or a plain single-file `cp` out of a
+# run all walk past it. One level is deliberate: chasing bindings to a fixpoint reached
+# generic names and reported atomic `mv "$TMP.n" "$TMP"` lines across bin/ as relocations.
+# The price is real and stated in CLAUDE.md: priest-gc's own stash-aside is the one
+# relocation in this tree the guard cannot see — and it is `while read`, not depth, that
+# hides it, so chasing bindings further would not have found it either.
 PRIEST_RUN_LAYOUTS=(".priest/priest-crusher" ".priest/crusher" ".crusher")
 # Where a NEW run's state goes: the head of the list, never a separate constant
 # that could disagree with it.
