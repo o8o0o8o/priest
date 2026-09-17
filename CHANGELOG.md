@@ -44,6 +44,53 @@ sentences is not decidable by anything short of reading. The row is the checkabl
 its presence is evidence someone looked, never evidence the body is consistent — its
 absence is evidence nobody did.
 
+### The plain-language rule now covers the PR body
+
+`user-facing-voice` says what a human-facing string has to read like: plain words,
+short sentences, no term that only exists inside this plugin, and nothing dropped
+to make it shorter. It listed the surfaces it binds — prompts, gates, the plan
+presentation — and the PR body was not among them.
+
+The only rule pointing at the PR body was `comment-voice`, which picks a tone from
+a `VOICE.md` and resolves to nothing when there isn't one. So the longest thing a
+person reads from a run had no clarity floor at all. A body full of plugin
+vocabulary is as unusable as a prompt full of it.
+
+Five of the rules now bind a PR body's free prose — its title, lede, `## Assumptions`
+bullets and `## Run notes`. The rest are about prompts and don't apply. Tone can
+still resolve to nothing; readability can't.
+
+One of the five is new. Rule 4 capped sentence length; nothing capped the text. So
+rule 12 says it once and stops — cut restatement and the sentence that explains the
+one before it. Rule 9 outranks it: cut words, never a constraint the reader needs.
+
+### PR bodies say why the change matters, and who says so
+
+A new `## Why this matters`, always present, two labelled lines.
+
+**Stated** quotes the reason a human gave, verbatim, with its source named — a
+ticket, a thread, or the ask itself. When nobody gave one it says so and quotes the
+ask instead, because an absent section and a forgotten one read identically.
+
+**Derived** is the run's own reading of what the change is worth. It is labelled
+that way because the danger was never that a reason is inferred — it is that a
+reader can't tell an inference from a stakeholder's words. The same reason the
+dispatch record carries a `basis`.
+
+Three bounds keep the derived line printable next to the stated one. It may not
+restate the stated line; two authorities agreeing is worth nothing when one copied
+the other. It may not assert an outcome the run did not measure — a measured figure
+may be quoted with its population, an inferred one is not printed at all. And it
+never argues for merging: the section says what the change is for, not why it
+deserves to land. That last one is why `## Estimate vs actual` was cut from this
+body, and a money figure makes it worse rather than better.
+
+No reliability claim is made for either line, because there is nothing to claim it
+from. Nothing labels a value statement right or wrong, so there is no base rate.
+The quoted line can earn one the way everything else here does — ship it, let the
+merge gate correct it, measure agreement. The derived line cannot, and saying so is
+the point of printing them apart.
+
 ## [0.70.0] — 2026-09-14
 
 ### The event line is printed by a command now, not typed by the model that ran one

@@ -442,6 +442,22 @@ This is the **only phase that commits**. By the time you reach it, the working t
    - The current status (`declared` / `awaiting-external`) and how it gets applied (auto in Phase 8, or via this runbook + `/priest-crusher` resume).
    On `applied-verified`, Phase 8 REPLACES this section with a "✅ External changes applied and verified" confirmation (see Phase 8 step 5). This section is structural — never voice-shaped, never dropped while unapplied.>
 
+   ## Why this matters
+   <ALWAYS present, never omitted. Two labelled lines, in this order, and neither is ever dropped. They answer the same question from two different authorities, and the labels are the whole point: a reviewer must never have to work out whether a reason came from a person or from the run.
+
+   **Stated** — the reason a human gave, quoted verbatim, with its source named: `SUPPORT-4471`, a Slack thread, the ticket the issue line links, or the ask itself. Never reworded, never summarised, never folded into the derived line. When nobody gave one: `**Stated** — none given. The ask was: "<verbatim, ≤120 chars>"`. That third form is why the section is mandatory — an absent section and a forgotten one read identically, and "nobody said why" is something a reviewer acts on.
+
+   **Derived** — this run's own reading of what the change is worth, labelled as such because it is an opinion the run formed, not something anybody asked for. One or two sentences. **Every clause names the evidence it rests on, in the same sentence**: `1,194 of 4,207 live orders showed a total with no lines to explain it (measured 2026-09-14)`. A clause that names no evidence is cut, not softened. When nothing measured supports a claim: `**Derived** — nothing to add beyond the ask.`
+
+   **Three bounds on the derived line, and they are what make it safe to print beside the stated one.**
+   - **It may not restate the stated line.** Two authorities agreeing is worth nothing when one copied the other. Where the run's reading matches what the human said, the derived line says so in those words and adds only what the human did not have: the measurement.
+   - **It may not assert an outcome the run did not measure** — revenue recovered, customers retained, hours saved, risk avoided. A figure the run measured may be quoted with its population, per the figure rule above. A figure the run inferred is not printed at all, at any confidence.
+   - **It never argues for merging.** The section says what the change is for; it does not say why it deserves to land. A run recommending its own merge is the failure that cut `## Estimate vs actual` and `## Quality signals` out of this body, and a money figure makes it worse rather than better.
+
+   **Not a second lede, and the overlap is worth naming because both answer a question shaped like "why".** The lede says what the change does. This section says who wanted it and what the run measured about its worth. Neither repeats the other's sentence, and the standing ban on a bulleted summary beside the lede is unaffected — two labelled lines are not a summary.
+
+   Both lines are free prose, so both are bound by `user-facing-voice` — plain words, said once, no constraint dropped for brevity.>
+
    ## Assumptions
    <ALWAYS when `state.assumptions[]` is non-empty; omit the heading entirely when it is empty. One bullet per entry, **one level, never nested**.
 
@@ -582,6 +598,8 @@ This is the **only phase that commits**. By the time you reach it, the working t
    ```
 
    Write the PR's **free-prose** parts — the title, the **lede**, each `## Assumptions` bullet, and `## Run notes` — in the resolved **Comment voice** (see the `## Comment voice` section). The machine-structured parts (every `##` heading, the task-breakdown / AC tables, the AC checklist, the Mermaid diagram, the evidence-coverage line under `## Change diagram`, the `## Visual changes` before/after table, every sampled emitted line quoted under `## New surfaces`, the badge line, the issue line, and every `<details>`/`<summary>` wrapper) stay verbatim and structural — voice does not touch them. The sampled output is the strictest of these: a voice-reworded log line is not the log line, and the section's whole claim is that a reader is seeing what the logs will actually say. **The lede's 300-character cap is a hard constraint that outranks voice**, on the same terms as the PR title's 70-char cap.
+
+   **Those same free-prose parts are bound by the `user-facing-voice` plain-language rule** (`references/phase-1-preamble.md`): plain words, sentences under 25 words, no term that exists only inside this plugin, said once and then stopped — and no constraint dropped to make something shorter. Voice decides how the prose sounds and can resolve to nothing; this rule decides whether a person can read it, and it never resolves to nothing. **The test is the same one the rule gives for a prompt:** show the body to someone who has not seen the run — if they ask what a word means, it fails.
 
    **No AI-attribution markers.** Do NOT add a `Co-Authored-By: Claude` trailer, a `🤖 Generated with [Claude Code]` line, or any other AI-attribution marker to the PR body or title. This is a hard constraint that outranks any `VOICE.md`. It is **this plugin's own rule**, not a borrowed one: `hooks/block-ai-attribution.sh` blocks a `gh pr create|edit` whose command text carries a marker, and the hook's own scope note records what it cannot see — a marker delivered via `--body-file` or an editor never reaches it, so this instruction is the only thing covering that path. Never defer this rule to a machine-global instruction file; a clone whose PR bodies stay clean only because of one developer's `~/.claude/CLAUDE.md` does not stay clean on anyone else's machine.
 
