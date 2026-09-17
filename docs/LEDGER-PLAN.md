@@ -528,7 +528,8 @@ confirmed against evidence. A table never revisited has become folklore.
 ## Not on this ladder
 
 - **Anything that decides.** No finding routes, approves or blocks. The ledger is advisory
-  by construction, because priest ships no hook and prose carries no compliance guarantee.
+  by construction: no trigger priest ships may decide, and prose carries no compliance
+  guarantee.
 - **Cross-user sharing.** Path-keyed knowledge does not travel; the store ships empty.
 - **Self-modification.** Changing behaviour from outcomes is roadmap `A4` and gated on
   evidence this system does not yet have.

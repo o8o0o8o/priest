@@ -130,8 +130,6 @@ default_for() {
     outcome_ledger)               printf 'true' ;;
     telemetry_satisfaction_prompt) printf 'true' ;;
     history_reminder_enabled)     printf 'false' ;;
-    worktree_cleanup_nudge)       printf 'true' ;;
-    worktree_cleanup_throttle_hours) printf '24' ;;
     *)                            printf '' ;;   # unknown key -> empty (fail-open)
   esac
 }
@@ -179,12 +177,10 @@ defaults_json() {
     outcome_ledger: true,
     telemetry_satisfaction_prompt: true,
     history_reminder_enabled: false,
-    worktree_cleanup_nudge: true,
-    worktree_cleanup_throttle_hours: 24
   }'
 }
 
-known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_satisfaction_prompt history_reminder_enabled worktree_cleanup_nudge worktree_cleanup_throttle_hours"
+known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_satisfaction_prompt history_reminder_enabled"
 
 # --- Path resolution ---------------------------------------------------------
 hash_str() {

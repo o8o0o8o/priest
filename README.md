@@ -89,7 +89,7 @@ failure — and every error path its author wrote — to `~/.claude/priest/error
 No configuration, no socket: `priest-send --errors` is the only way a row leaves the
 machine, and a human runs that.
 
-**One thing runs without being typed, and it may only speak.** priest registers a single SessionStart hook (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no telemetry, no write to a run. `install.sh --no-trigger` skips it, `priest-config set trigger off` silences it, `--uninstall` removes it. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
+**Three things run without being typed, and they may only speak.** priest registers a `SessionStart` notice (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no telemetry, no write to a run. The other two are a banner naming the skill that is starting and a nudge when worktrees look reclaimable. `install.sh --no-trigger` skips all three, each has its own off switch (`trigger`, `banner`, `worktree_cleanup_nudge`), and `--uninstall` removes them. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 **Updates.** `priest-check-version` prints one line when a newer release exists and
 nothing otherwise; `priest-update` applies it. **There is still no background

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # skill-banner.test.sh — the second trigger, and what it prints.
 #
-# `tests/no-silent-invocation.test.sh` holds the BOUND — exactly two triggers,
-# neither of which may decide, transmit, or write a run's state. That is a static
+# `tests/no-silent-invocation.test.sh` holds the BOUND — exactly the set of triggers
+# `install.sh` registers, none of which may decide, transmit, or write a run's state. That is a static
 # sweep over the source. This file holds the BEHAVIOUR, which a sweep cannot
 # reach:
 #

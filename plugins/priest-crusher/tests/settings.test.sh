@@ -252,17 +252,15 @@ expect "init --global path is the global file" "$(basename "$(dirname "$GFILE")"
 expect "init --global seeds no retired telemetry key" "$(jq -r 'has("telemetry_enabled")' "$GFILE")" "false"
 expect "init --global seeded outcome_ledger"   "$(jq -r .outcome_ledger "$GFILE")" "true"
 
-# --- worktree-retention keys (space control) --------------------------------
-expect "default worktree_cleanup_nudge"        "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_cleanup_nudge)" "true"
-expect "default worktree_cleanup_throttle_hours" "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get worktree_cleanup_throttle_hours)" "24"
-# surfaced in merged view + keys + init template
+# --- worktree-retention keys: NONE of them are the plugin's any more ----------
+# Nine left with `priest-gc` in t7; the last two — the nudge master switch and its
+# throttle — left with the nudge itself, which is priest's third trigger now. Their
+# defaults are asserted against `bin/priest-config` in priest's tests/config.test.sh,
+# which is their registry. Asserting an ABSENCE here is what stops a key being declared
+# in two registries and resolving differently depending on which reader answers first.
 WALL="$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" all)"
-expect "all: worktree_cleanup_nudge present"   "$(printf '%s' "$WALL" | jq -r 'has("worktree_cleanup_nudge")')" "true"
-# The retention keys moved to priest with priest-gc; two worktree_ keys remain here
-# (nudge, throttle) and their defaults are asserted above. The nine that left are
-# asserted in priest's tests/config.test.sh against bin/priest-config, which is their
-# registry now.
-expect "keys still lists the nudge keys"       "$( [ "$(bash "$SH" keys | grep -c '^worktree_')" -ge 2 ] && echo ok || echo no )" "ok"
+expect "no worktree_ key is the plugin's any more" "$(bash "$SH" keys | grep -c '^worktree_')" "0"
+expect "all: the nudge switch is gone from the merged view" "$(printf '%s' "$WALL" | jq -r 'has("worktree_cleanup_nudge")')" "false"
 # user override + present
 
 # --- external_actions_* defaults + override --------------------------------

@@ -9,9 +9,9 @@
 #
 # TWO DELIBERATE DIFFERENCES FROM CRUSHER, both forced by priest's own rules:
 #
-#   1. NOT a SessionStart hook. priest-crusher checks from one; priest ships exactly one
-#      hook and it is the blocked-run notice, which looks for no releases at
-#      all (GOALS L8, enforced by tests/no-silent-invocation.test.sh). A tool whose
+#   1. NOT a SessionStart hook. priest-crusher checks from one; priest ships only the
+#      hooks in install.sh's TRIGGERS table, and not one of them looks for a release
+#      (GOALS L8, enforced by tests/no-silent-invocation.test.sh). A tool whose
 #      whole claim is "runs only when you invoke it" cannot install a trigger to
 #      tell you it needs updating. So the check runs when priest runs — /priest
 #      Phase 0 — and on demand here.

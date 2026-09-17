@@ -271,20 +271,38 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   names defeats it in public. Keep `priest` and `priest-crusher-plugin`: they are this
   project, not someone else's.
 
-- **`priest` ships exactly two triggers, and they may only speak.** This invariant was
+- **`priest` ships exactly three triggers, and they may only speak.** This invariant was
   *inverted*, not deleted. It used to read *"priest must never run except when a human
   runs it"* and forbid every hook. priest is the main program now, and a main program
   that only speaks when spoken to cannot tell you a run went to sleep waiting on you —
   the gap `GOALS.md` §6 open question 6 named and could not close.
 
-  What ships is two hooks, each registered into `settings.json` by an atomic,
-  parse-checked **merge**. `--no-trigger` skips both, `--uninstall` merges both back
-  out, and each has its own off switch:
+  **The number is not the invariant; the SET is.** It has been one, then two, then
+  three, and each move was a deliberate amendment landed in the same commit as the
+  trigger it admitted — which `tests/no-silent-invocation.test.sh` enforces by asserting
+  *this exact set* rather than a count. A count would have had to be deleted the moment a
+  second trigger was wanted, which is precisely when the guard is load-bearing.
+
+  What ships is three hooks, each registered into `settings.json` by an atomic,
+  parse-checked **merge**. `--no-trigger` skips all of them, `--uninstall` merges them
+  all back out, and each has its own off switch:
 
   - `hooks/priest-notify.sh`, a `SessionStart` hook that runs `priest-pending --quiet`
     and prints nothing when nothing is blocked. Silenced by `priest-config set trigger off`.
   - `hooks/priest-skill-banner.sh`, which prints one line naming the skill that is
     starting. Silenced by `priest-config set banner off`.
+  - `hooks/priest-gc-nudge.sh`, a `SessionStart` hook that says when this clone has
+    worktrees that look reclaimable and suggests `/priest-gc`. Silenced by
+    `priest-config set worktree_cleanup_nudge false`.
+
+  **The nudge was the plugin's, and moving it was the point rather than a tidy-up.** The
+  nine `worktree_stale_days_*` keys became priest's when `priest-gc` did, so the plugin's
+  hook was reading two settings sources in a fixed order, guarding a `priest-config` fork
+  twice, and carrying three comment blocks explaining which half answered what. That is
+  a seam in the wrong place, and it disappears once the hook lives where the settings
+  live. It is also the cheapest of the three: local git only, no `du`, no network, and
+  its only write is a throttle stamp beside the git common dir — which is not a run and
+  holds nothing a run reads.
 
   **The banner takes TWO event registrations and that is not an oversight.** A skill
   starts by two routes and only one of them is a tool call: typing `/priest <task>`
@@ -338,12 +356,25 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   was wanted. Mutation-tested against all three refusals.
 
   That is a static sweep, and a sweep cannot tell a notifier that works from one that
-  never speaks. `tests/trigger.test.sh` holds the behaviour: silent when off and when
-  there is nothing to say, **the notice passed through verbatim when there is**, and
-  exit 0 when `priest-pending` fails or priest is not installed at all. It exists
-  because the silent paths were all verifiable by hand on this machine and the speaking
-  one was not — nothing was blocked — and shipping a notifier nobody had seen notify is
-  the failure that would have been discovered by a user.
+  never speaks. `tests/trigger.test.sh` holds the behaviour of **two** of the three:
+  silent when off and when there is nothing to say, **the notice passed through verbatim
+  when there is**, and exit 0 when `priest-pending` fails or priest is not installed at
+  all. It exists because the silent paths were all verifiable by hand on this machine and
+  the speaking one was not — nothing was blocked — and shipping a notifier nobody had
+  seen notify is the failure that would have been discovered by a user.
+
+  The same file holds the nudge, and there the fixture is a **real clone with real
+  worktrees** rather than stubs: the notice reaches runs through the plugin enumerator,
+  so a synthetic clone answers "nothing is blocked" whatever it holds and the fixture
+  would test the enumerator — the nudge reads `git worktree list` directly, so a real
+  clone exercises the real classification. Only `priest-config` is stubbed, because the
+  thresholds are the thing being varied. It is checked for the master switch, the
+  per-type threshold against the default, that dirty work is never counted, the
+  per-clone throttle, that its only write is its own stamp, and that **a config which
+  answers the switch but not the thresholds produces silence rather than advice from a
+  built-in**. That last one had to be written twice: the first version stubbed a config
+  that failed every call, so the silence came from the master switch and the probe it
+  was meant to hold could be deleted with the test still green.
 
   `tests/skill-banner.test.sh` holds the banner's behaviour on the same principle: it
   speaks on both routes, is silent for anybody else's skill and on junk input, exits 0

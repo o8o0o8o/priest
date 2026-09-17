@@ -970,11 +970,12 @@ the workflow's contract has drifted
 Each is checked by a test rather than by this file. They hold at every step above.
 
 ```
-ASSERT priest ships exactly two triggers, and they may only NOTIFY.
-       hooks/priest-notify.sh, a SessionStart notice. It writes no decision row and
-       calls nothing that does, it never transmits, and it never writes a run's
-       state. No second hook, no cron, no launch agent, no shell-profile edit, no
-       plugin manifest.                         — tests/no-silent-invocation.test.sh
+ASSERT priest ships exactly the triggers install.sh registers, and they may only
+       NOTIFY. Today that is hooks/priest-notify.sh (a SessionStart notice),
+       hooks/priest-skill-banner.sh and hooks/priest-gc-nudge.sh. None writes a
+       decision row or calls anything that does, none transmits, and none writes a
+       run's state. No cron, no launch agent, no shell-profile edit, no plugin
+       manifest.                                — tests/no-silent-invocation.test.sh
 ASSERT no command transmits RUN DATA except priest-send.
        Three commands reach the network with git and are named exceptions: priest-release
        (pushes priest's own commits and tags), priest-check-version (git ls-remote --tags)

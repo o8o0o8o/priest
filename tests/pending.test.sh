@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # pending.test.sh — the notify path, and the three ways it could quietly stop working.
 #
-# `escalate` means a human is blocked NOW. priest ships no hook, no cron and no
-# launch agent, so nothing can page anyone on its own — the most this command can
-# do is answer "what is blocked on me?" the moment someone asks. That makes three
+# `escalate` means a human is blocked NOW. priest ships no cron and no launch agent, and
+# a trigger may only notify, so nothing pages anyone: the most this command can do is
+# answer "what is blocked on me?" — when someone asks, or when `hooks/priest-notify.sh`
+# asks it for them at the start of a session they came back to anyway. That makes three
 # things load-bearing, none of which is obvious from reading the output:
 #
 #   1. It must report a blocked run even when that run has ALREADY been logged.

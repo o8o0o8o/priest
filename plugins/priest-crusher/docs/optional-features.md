@@ -177,9 +177,9 @@ Two pieces keep that in check, and **nothing deletes without you asking**.
 
 ### The SessionStart nudge
 
-`hooks/suggest-cleanup.sh`, on by default. Cheap and local-only — no `du`, no network — and throttled once per `worktree_cleanup_throttle_hours`, **per clone**.
+priest's `hooks/priest-gc-nudge.sh`, on by default. Cheap and local-only — no `du`, no network — and throttled once per `worktree_cleanup_throttle_hours`, **per clone**. It is priest's trigger rather than the plugin's, because the retention thresholds it reads are priest's; silence it with `priest-config set worktree_cleanup_nudge false`.
 
-When at least one worktree looks reclaimable — **merged**, or **clean and stale** past its per-type threshold — it prints a one-line suggestion to run `/priest-gc`. It never deletes and never blocks. Silence it with `worktree_cleanup_nudge: false`.
+When at least one worktree looks reclaimable — **merged**, or **clean and stale** past its per-type threshold — it prints a one-line suggestion to run `/priest-gc`. It never deletes and never blocks. Silence it with `priest-config set worktree_cleanup_nudge false`.
 
 ### `/priest-gc`
 

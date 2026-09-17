@@ -949,7 +949,7 @@ expect "LBS over budget releases the turn-end"           "$([ -z "$LBSOUT" ] && 
 expect "LBS  ...and warns naming the budget"             "$(grep -qF 'loop budget' "$T/lbs.err" && echo y || echo n)" "y"
 # stderr alone is NOT delivery: on an ALLOW a Stop hook has no guaranteed model-facing
 # channel (only a block is fed back), so the notice also goes out as a systemMessage -
-# the field suggest-cleanup.sh already uses. Carries no
+# the field priest's gc nudge already uses. Carries no
 # `decision`, so the stop is still allowed.
 expect "LBS  ...and surfaces via systemMessage too"      "$(printf '%s' "$LBSOUT" | jq -r '.systemMessage // ""' 2>/dev/null | grep -qF 'loop budget' && echo y || echo n)" "y"
 expect "LBS  ...without turning the release into a block" "$([ -z "$LBSOUT" ] && echo allow || printf '%s' "$LBSOUT" | jq -r '.decision // "allow"' 2>/dev/null)" "allow"

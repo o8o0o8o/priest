@@ -110,36 +110,65 @@ tracked_code() {
   tracked | grep -vE '\.(md|html)$'
 }
 
-# --- 1. exactly ONE trigger, and it is the declared one --------------------
+# --- 1. exactly THIS SET of triggers, and it is the one install.sh registers ---
 #
 # THIS CHECK WAS INVERTED, NOT DELETED, AND THE DIFFERENCE MATTERS. It used to
 # assert that priest ships no hook at all. priest is the main program now, so it
-# ships exactly one — and "exactly one, and it is this one" is a stronger
-# assertion than "none", because "none" stops being checkable the moment the
-# first one lands and the temptation is to drop the file.
+# ships a bounded set — and "exactly this set" is a stronger assertion than "none",
+# because "none" stops being checkable the moment the first one lands and the
+# temptation is to drop the file. The count is not written down here at all: the
+# set is read out of install.sh below, so a number in this comment could go stale
+# while the assertion stayed correct.
 #
 # The old rationale survives intact and is the reason for the bound in checks 2a
 # and 2b below: the argument was never that hooks are bad, it was that a thing
 # nobody chose at the moment it acted is indistinguishable from a dependency. A
 # trigger that can only ever NOTIFY is one a person can ignore; a trigger that can
 # decide, send or write is the thing that was actually forbidden.
-# THE COUNT MOVED FROM ONE TO TWO, DELIBERATELY, and the shape of the assertion
-# is what carries the invariant rather than the number. "Exactly this set" stays
-# checkable at any size; "exactly one" would have had to be deleted the moment a
-# second trigger was wanted, which is precisely when a guard is load-bearing.
+# THE COUNT HAS MOVED TWICE — one to two, two to three — DELIBERATELY, and the
+# shape of the assertion is what carries the invariant rather than the number.
+# "Exactly this set" stays checkable at any size; "exactly one" would have had to
+# be deleted the moment a second trigger was wanted, which is precisely when a
+# guard is load-bearing.
 #
 # The second trigger is the skill banner. It earns its place by doing strictly
 # less than the notice: it reads no run, shells out to nothing, and its whole
-# input is the hook payload on stdin. Both are held to the same bound in 2a.
-TRIGGER_REL="hooks/priest-notify.sh"
-BANNER_REL="hooks/priest-skill-banner.sh"
-TRIGGERS_REL="$TRIGGER_REL
-$BANNER_REL"
+# input is the hook payload on stdin.
+#
+# The third is the worktree-cleanup nudge, which was the PLUGIN's until the
+# settings it reads became priest's. It is the cheapest of the three — local git
+# only, no network, no `du` — and its only write is a throttle stamp beside the
+# git common dir, which is not a run and holds nothing a run reads. All three are
+# held to the same bound in 2a.
+#
+# THIS GUARD READS `git ls-files`, so a trigger that is not yet tracked is
+# invisible to it. That is not a hole to plug here — an untracked file ships to
+# nobody — but it does mean the amendment and the file must be staged together,
+# which is what `git add -N` at development time makes visible.
+# READ OUT OF install.sh RATHER THAN RESTATED HERE, for the reason the CMDS loop in
+# tests/install.test.sh already gives: a hand-written copy of a set is what lets a suite
+# pass while the thing it claims to cover has grown. install.sh's TRIGGERS table is the
+# one place a trigger is declared, so admitting one to the set and admitting it to this
+# guard is a single edit. Restated here, the two could disagree — a hook registered by
+# the installer and absent from this list would be swept by nothing.
+TRIGGERS_REL="$(awk '
+  /^[A-Z_]+_SRC="\$SELF\// { n=index($0,"="); k=substr($0,1,n-1); split($0,a,"\""); v=a[2]; sub(/^\$SELF\//,"",v); src[k]=v; next }
+  /^TRIGGERS=\(/ { intab=1; next }
+  intab && /^\)/  { intab=0; next }
+  intab { line=$0; gsub(/^[[:space:]]*"/,"",line); gsub(/"[[:space:]]*$/,"",line);
+          split(line,f,"|"); v=f[3]; sub(/^\$/,"",v); if (src[v] != "") print src[v] }
+' "$REPO/install.sh" | sort -u)"
+[ -n "$TRIGGERS_REL" ] || bad "could not read the trigger set out of install.sh"
 found="$(tracked | grep -E '(^|/)hooks/' | sort || true)"
-if [ "$found" = "$TRIGGERS_REL" ]; then ok "ships exactly two triggers, and they are $TRIGGER_REL + $BANNER_REL"
-else bad "the set of shipped triggers is not {$TRIGGER_REL, $BANNER_REL}: ${found:-none}"; fi
+if [ "$found" = "$TRIGGERS_REL" ]; then
+  ok "ships exactly the triggers install.sh registers: $(printf '%s' "$TRIGGERS_REL" | tr '\n' ' ')"
+else
+  bad "the set of shipped triggers is not the set install.sh registers.
+  installer: ${TRIGGERS_REL:-none}
+  shipped:   ${found:-none}"
+fi
 
-for t in "$TRIGGER_REL" "$BANNER_REL"; do
+for t in $TRIGGERS_REL; do
   if [ -x "$REPO/$t" ]; then ok "$t is executable"
   else bad "$t is not executable — it would be registered and never run"; fi
 done
@@ -164,7 +193,11 @@ else bad "plugin manifest present: $found"; fi
 #   send   — egress stays a command a human runs. That is the entire telemetry
 #            consent story, and a hook that sent would end it silently.
 #   write  — L3 did not move. The user lifted L8; L3 was not in the question.
-for t in "$TRIGGER_REL" "$BANNER_REL"; do
+# ITERATED FROM $TRIGGERS_REL, not from a hand-written pair. This loop and the one
+# below listed the triggers again, so the set grew to three and the bound stayed at two
+# — the third trigger was exempt from the only thing that makes a trigger admissible.
+# One list means a fourth cannot be admitted without being bound.
+for t in $TRIGGERS_REL; do
   forbidden_in_trigger=""
   for c in priest-decide priest-label priest-send priest-amend priest-withhold priest-op \
            priest-intervene priest-harvest priest-retro priest-final-review; do
@@ -188,15 +221,42 @@ done
 # `>/dev/null 2>&1` is how this file stays silent, which is the property being
 # protected rather than one being waived. What is left after the exclusion is a
 # redirect that lands somewhere a reader could later mistake for evidence.
-for t in "$TRIGGER_REL" "$BANNER_REL"; do
+# THE ONE CARVE-OUT, NAMED RATHER THAN HIDDEN. The gc nudge writes a throttle stamp
+# beside the git common dir. That is a real write to a real path, so the honest thing is
+# an exception with a reason rather than a pattern loose enough to let it through by
+# accident: the stamp is not a run, holds nothing any run reads, and exists so the notice
+# speaks at most once per clone per window. Everything else in every trigger must still
+# be a read.
+#
+# EXCLUDING THE LINE WAS THE TRAP, AND IT SURVIVED THE FIRST FIX. The original filter
+# dropped any line containing `>/dev/null`; keying the new exception to the stamp variable
+# kept the same shape, so `printf x > "$COMMON/f" 2>/dev/null` — a real write on a line
+# that also silences stderr — was still dropped whole and never examined. A mutation
+# proved it while the comment here claimed otherwise. Both permitted redirects are now
+# STRIPPED from the line rather than used to discard it, so what remains is exactly the
+# redirects nobody sanctioned.
+for t in $TRIGGERS_REL; do
   if grep -vE '^[[:space:]]*#' "$REPO/$t" 2>/dev/null \
-     | grep -E '>{1,2}[[:space:]]*(/dev/null|&[0-9])' -v \
+     | sed -E 's#>{1,2}[[:space:]]*(/dev/null|&[0-9])##g' \
+     | sed -E 's#>{1,2}[[:space:]]*"?\$STAMP"?##g' \
      | grep -E '>{1,2}[[:space:]]*[^&[:space:]]|\btee\b|\bmkdir\b|\brm\b|\bmv\b|\bcp\b' >/dev/null; then
-    bad "$t writes something — it may only notify"
+    bad "$t writes something other than its own throttle stamp — it may only notify"
   else
-    ok "$t opens no write to any real path"
+    ok "$t opens no write but its declared throttle stamp"
   fi
 done
+
+# AND THE CARVE-OUT IS BOUNDED TO ONE FILE. This one name is written down rather than
+# derived, because it is the exception and not the set: deriving it from install.sh would
+# mean a new trigger declaring a stamp joined the carve-out by being registered.
+NUDGE_REL="hooks/priest-gc-nudge.sh"
+# Only the nudge declares a $STAMP; if another
+# trigger ever names one, that is a second write to justify and this says so.
+stamp_decls="$(for t in $TRIGGERS_REL; do
+    grep -lE '^[[:space:]]*STAMP=' "$REPO/$t" 2>/dev/null
+  done | sed "s|^$REPO/||" | sort || true)"
+if [ "$stamp_decls" = "$NUDGE_REL" ]; then ok "only the nudge declares a throttle stamp"
+else bad "the stamp carve-out covers more than the nudge: ${stamp_decls:-none}"; fi
 
 # --- 2b. no OTHER Claude Code event registration --------------------------
 # Registering for any of these is how a tool becomes ambient in a way nobody
@@ -232,11 +292,18 @@ done
 #   bin/priest-config describes the `trigger` key in the settings registry, which
 #                    is data rather than prose and so is not comment-stripped.
 #                    It names the event; it cannot register one.
+#   hooks/priest-gc-nudge.sh names it in its OUTPUT payload — the SessionStart JSON
+#                    contract is `hookSpecificOutput.hookEventName`, so a hook that
+#                    answers in JSON must name the event it is answering for. That is
+#                    the hook saying which event it was called on, not asking to be
+#                    called: a registration is a line in settings.json, and this file
+#                    cannot write one.
 #
 # hooks/priest-notify.sh is absent from this list on purpose: it names the event
-# only in its header comment, and comments are stripped before matching.
+# only in its header comment, and comments are stripped before matching. It prints
+# plain text, so it never needs the JSON contract.
 hits="$(grep_code 'SessionStart')"
-expected="bin/priest-config install.sh"
+expected="bin/priest-config hooks/priest-gc-nudge.sh install.sh"
 if [ "$hits" = "$expected" ]; then ok "SessionStart appears only where it is registered and described"
 else bad "SessionStart registration in an unexpected place: ${hits:-none} (want: $expected)"; fi
 
@@ -268,7 +335,12 @@ done
 
 # `Stop` needs a word-boundary match — "Stop hook" appears in prose describing the
 # PLUGIN's hook, which is a thing priest reads about, not a thing priest registers.
-hits="$(grep_code '"Stop"|hookEventName|matcher.*Stop')"
+# `hookEventName` ALONE OVER-MATCHES, and the first hook to emit it proved so. It is
+# the field name in the SessionStart *output* contract — any hook that returns JSON to
+# the CLI writes `hookEventName: "SessionStart"` — so grepping for it bare reported the
+# gc nudge as registering a Stop hook, which it does not and cannot. The check is about
+# REGISTRATION; bind the field to the event it would have to name.
+hits="$(grep_code '"Stop"|hookEventName[^A-Za-z]*[:=][^,}]*Stop|matcher.*Stop')"
 if [ -z "$hits" ]; then ok "no Stop-hook registration (prose references are fine)"
 else bad "Stop-hook registration in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
 

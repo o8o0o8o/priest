@@ -370,7 +370,13 @@ printf '{}\n' > "$PRIEST_CONFIG"
 # So every one is asserted individually, against the values read out of the plugin's
 # settings.sh at the base commit. A single assertion that "the keys exist" would have
 # passed on the wrong numbers.
+# The last two arrived with the nudge, which was the plugin's SessionStart hook until
+# the settings it reads became priest's. Their defaults were asserted in the plugin's
+# own settings suite; that block now asserts their ABSENCE there and names this loop as
+# where they are checked, so without these two rows nothing anywhere holds them.
 for pair in worktree_cleanup_prune_dirty:false \
+            worktree_cleanup_nudge:true \
+            worktree_cleanup_throttle_hours:24 \
             worktree_stale_days_default:14 \
             worktree_stale_days_feat:30 \
             worktree_stale_days_refactor:30 \

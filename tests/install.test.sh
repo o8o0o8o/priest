@@ -43,6 +43,32 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"
 export PRIEST_SKILL_DIR="$TMP/skills"
+
+# THE TRIGGER TARGET, ISOLATED. install.sh writes hook registrations into
+# PRIEST_SETTINGS_FILE, else $CLAUDE_CONFIG_DIR/settings.json, else ~/.claude/settings.json.
+# This suite set none of them, so every run merged priest's triggers into the real file of
+# whoever ran it — invisibly, because nothing here read it back. It is pointed at a temp
+# file now, which is also what makes the registration assertions below possible at all.
+export PRIEST_SETTINGS_FILE="$TMP/settings.json"
+# A foreign hook and an unrelated key, so the merge can be shown to preserve what it
+# found rather than rewrite the file. The foreign hook sits under an event priest never
+# registers: `tests/no-silent-invocation.test.sh` sweeps tracked code for the event names
+# priest may register, and naming SessionStart here made this file look like a second
+# registration site. The within-event case is covered anyway — notify and the nudge are
+# both SessionStart and both asserted present below, which a clobbering merge could not
+# manage. The key is a name no hook event uses, because EVERY real event name is swept —
+# which is the guard doing its job. What the fixture actually claims is that the merge
+# preserves sibling entries under `hooks`, and an arbitrary key demonstrates exactly that.
+cat > "$PRIEST_SETTINGS_FILE" <<'JSON'
+{
+  "permissions": {"allow": ["Bash(ls:*)"]},
+  "hooks": {
+    "ZZSomeOtherEvent": [
+      {"hooks": [{"type": "command", "command": "/somebody/elses/hook.sh"}]}
+    ]
+  }
+}
+JSON
 # Read out of install.sh rather than restated here. A literal subset is what let
 # this suite pass while four INSTALLED commands were broken: the symlink loop
 # below iterated eleven names, and priest-context, priest-decompose, priest-report
@@ -51,6 +77,41 @@ export PRIEST_SKILL_DIR="$TMP/skills"
 # anything if it covers everything the installer actually links.
 read -r -a CMDS <<< "$(sed -n 's/^CMDS=(\(.*\))$/\1/p' "$REPO/install.sh")"
 [ "${#CMDS[@]}" -gt 0 ] || { echo "FAIL could not read CMDS out of install.sh"; exit 1; }
+
+# The trigger set is read out of install.sh for the same reason, and it had the same
+# defect: the two assertions that matter most — "--no-trigger registers no priest hook"
+# and "uninstall removes every priest trigger" — matched a hand-written regex of three
+# basenames, so a fourth trigger added to install.sh's table alone would have been
+# registered and BOTH would have passed vacuously for it.
+TRIGGER_RE="$(awk '
+  /^[A-Z_]+_SRC="\$SELF\// { n=index($0,"="); k=substr($0,1,n-1); split($0,a,"\""); v=a[2]; sub(/^.*\//,"",v); src[k]=v; next }
+  /^TRIGGERS=\(/ { intab=1; next }
+  intab && /^\)/  { intab=0; next }
+  intab { line=$0; gsub(/^[[:space:]]*"/,"",line); gsub(/"[[:space:]]*$/,"",line);
+          split(line,f,"|"); v=f[3]; sub(/^\$/,"",v); if (src[v] != "") print src[v] }
+' "$REPO/install.sh" | sort -u | sed 's/\./\\./g' | paste -sd'|' - )"
+[ -n "$TRIGGER_RE" ] || { echo "FAIL could not read the trigger set out of install.sh"; exit 1; }
+# A row whose source is an inline path rather than a *_SRC variable is skipped by the
+# awk above, and an emptiness check cannot see a PARTIAL derivation — which would make
+# every assertion below vacuous for exactly the trigger that was dropped.
+#
+# COMPARING SOURCES TO ROWS CANNOT SAY THIS, and the first version of this guard did:
+# the sources are DEDUPLICATED and derived from the rows, so `srcs <= rows` holds by
+# construction and dropping a row only lowers the left side. The banner alone makes the
+# two differ legitimately, being two rows and one source. So the question is asked of the
+# rows instead — how many did the awk RESOLVE — which a dropped row answers directly.
+TRIGGER_ROWS="$(awk '/^TRIGGERS=\(/{t=1;next} t&&/^\)/{t=0} t&&/^[[:space:]]*"/{n++} END{print n+0}' "$REPO/install.sh")"
+TRIGGER_RESOLVED="$(awk '
+  /^[A-Z_]+_SRC="\$SELF\// { eq=index($0,"="); src[substr($0,1,eq-1)]=1; next }
+  /^TRIGGERS=\(/ { intab=1; next }
+  intab && /^\)/  { intab=0; next }
+  intab && /^[[:space:]]*"/ { line=$0; gsub(/^[[:space:]]*"/,"",line); gsub(/"[[:space:]]*$/,"",line);
+          split(line,f,"|"); v=f[3]; sub(/^\$/,"",v); if (src[v]) resolved++ }
+  END { print resolved+0 }
+' "$REPO/install.sh")"
+[ "$TRIGGER_RESOLVED" -eq "$TRIGGER_ROWS" ] && [ "$TRIGGER_ROWS" -gt 0 ] \
+  || { echo "FAIL the trigger derivation dropped a row: resolved $TRIGGER_RESOLVED of $TRIGGER_ROWS"; exit 1; }
+TRIGGER_SRCS="$(printf '%s' "$TRIGGER_RE" | tr '|' '\n' | grep -c .)"
 
 # --- install ---------------------------------------------------------------
 out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?
@@ -256,6 +317,126 @@ bash "$REPO/install.sh" --prefix "$BIN" --check >/dev/null 2>&1
 after="$(find "$BIN" -type l -exec readlink {} \; | sort | shasum)"
 check "--check is read-only" "$after" "$before"
 
+# --- the triggers (AC1) ----------------------------------------------------
+# priest ships three, and the nudge is the one that moved here from the plugin. The
+# assertions are about the MERGE, not the count: it must add priest's entries, leave a
+# foreign hook and an unrelated key alone, and take its own entries back out again.
+reg_cmds() { jq -r '[.. | objects | select(has("command")) | .command] | .[]' "$PRIEST_SETTINGS_FILE" 2>/dev/null; }
+
+check "settings.json still parses after the merge" \
+      "$(jq -e . "$PRIEST_SETTINGS_FILE" >/dev/null 2>&1 && echo yes || echo no)" "yes"
+# The banner is TWO entries because a skill starts by two routes and only one is a tool
+# call — UserPromptSubmit for the typed path, PreToolUse for the ones a run invokes.
+check "priest-notify.sh is registered once"     "$(reg_cmds | grep -c 'priest-notify.sh' | tr -d ' ')"      "1"
+check "priest-skill-banner.sh is registered twice" "$(reg_cmds | grep -c 'priest-skill-banner.sh' | tr -d ' ')" "2"
+check "priest-gc-nudge.sh is registered once"   "$(reg_cmds | grep -c 'priest-gc-nudge.sh' | tr -d ' ')"    "1"
+check "the foreign hook survived the merge" \
+      "$(reg_cmds | grep -c '/somebody/elses/hook.sh' | tr -d ' ')" "1"
+check "an unrelated key survived the merge" \
+      "$(jq -r '.permissions.allow[0]' "$PRIEST_SETTINGS_FILE" 2>/dev/null)" "Bash(ls:*)"
+
+# --no-trigger: the same install, registering nothing.
+NT="$TMP/settings-no-trigger.json"
+printf '{}\n' > "$NT"
+PRIEST_SETTINGS_FILE="$NT" bash "$REPO/install.sh" --prefix "$TMP/bin-nt" --no-trigger >/dev/null 2>&1
+nt_rc=$?
+# THE ABSENCE HAS TO MEAN "SKIPPED", NOT "NEVER RAN". $NT starts as {}, so the hook count
+# is 0 before the installer is invoked at all — an install that aborted on its first line
+# satisfied this assertion exactly as well as one that deliberately skipped registration.
+# Pin the exit status and one thing the install does regardless, so the zero below is
+# evidence.
+check "--no-trigger install exits 0" "$nt_rc" "0"
+check "--no-trigger still linked the commands" \
+      "$([ -L "$TMP/bin-nt/priest-config" ] && echo yes || echo no)" "yes"
+check "--no-trigger registers no priest hook" \
+      "$(jq -r --arg re "$TRIGGER_RE" '[.. | objects | select(has("command")) | .command] | map(select(test($re))) | length' "$NT" 2>/dev/null)" "0"
+
+# --check names each trigger's OWN off switch. The mapping used to be derived from the
+# source path with a catch-all, so a trigger added to the table alone was reported
+# against `trigger` — printing "currently off" for a nudge that is on and about to
+# speak, and pointing the reader at a key that cannot silence it.
+CHK="$(bash "$REPO/install.sh" --prefix "$BIN" --check 2>&1)"
+check "--check offers the nudge its own off switch" \
+      "$(printf '%s' "$CHK" | grep -c 'priest-config get worktree_cleanup_nudge')" "1"
+check "--check offers the notice its own off switch" \
+      "$(printf '%s' "$CHK" | grep -c 'priest-config get trigger')" "1"
+check "--check names the nudge at all" \
+      "$(printf '%s' "$CHK" | grep -c 'worktree-cleanup nudge')" "1"
+
+# --- a checkout whose path contains a space -------------------------------
+# The two sweeps that ask "is anything registered we cannot remove" iterated
+# `$(trigger_sources)` UNQUOTED, so every hook path split on whitespace. The
+# consumer greps settings.json for what it was handed, and `grep -F /Users` matches
+# any absolute path in the file — so both --uninstall and --check named fragments
+# instead of files, and counted one per fragment. BOTH ARE ONLY VISIBLE WITHOUT jq:
+# trigger_unremovable returns 1 on its first line while jq exists, so it never reads
+# the path it was handed. Every assertion here that is meant to hold the splitting
+# therefore runs under NO_JQ below; a jq-ful run reads 0 whatever the sweep does.
+SPACED="$TMP/a dir with spaces/priest"
+mkdir -p "$SPACED"
+cp "$REPO/install.sh" "$SPACED/"
+# tests/ comes along because install.sh verifies itself by running the classifier
+# suite out of the checkout it was run from — an install that skipped that step would
+# not be the install being tested.
+cp -R "$REPO/bin" "$REPO/lib" "$REPO/hooks" "$REPO/skills" "$REPO/tests" "$REPO/docs" "$SPACED/"
+SP_SETTINGS="$TMP/spaced-settings.json"
+sp_out="$(PRIEST_SETTINGS_FILE="$SP_SETTINGS" PRIEST_SKILL_DIR="$TMP/skills-sp" \
+          bash "$SPACED/install.sh" --prefix "$TMP/bin-sp" 2>&1)"; sp_rc=$?
+check "installs from a path containing a space" "$sp_rc" "0"
+# One registration per TABLE ROW, not per hook file — the banner is registered on two
+# events, so a count of hook files would be wrong here for the same reason the sweeps
+# ask per source rather than per row.
+SP_WANT="$(awk '/^TRIGGERS=\(/{t=1;next} t&&/^\)/{t=0} t&&/^[[:space:]]*"/{n++} END{print n+0}' "$REPO/install.sh")"
+check "  and registers every trigger from it" \
+      "$(jq -r --arg re "$TRIGGER_RE" '[.. | objects | select(has("command")) | .command] | map(select(test($re))) | length' "$SP_SETTINGS" 2>/dev/null)" "$SP_WANT"
+sp_chk="$(PRIEST_SETTINGS_FILE="$SP_SETTINGS" bash "$SPACED/install.sh" --prefix "$TMP/bin-sp" --check 2>&1)"
+check "  and --check does not claim it cannot tell" \
+      "$(printf '%s' "$sp_chk" | grep -c 'cannot tell')" "0"
+# WITHOUT jq, which is the only path where the splitting is visible: every other
+# consumer of trigger_sources short-circuits while jq is present. A jq-less
+# --uninstall cannot remove anything, so it must say so and name the file — and a
+# split path makes it name a fragment. NO_JQ is a PATH with a `jq` that is not there.
+NO_JQ="$TMP/nojq"; mkdir -p "$NO_JQ"
+for c in bash sed awk grep cat mkdir rm cp mv ln chmod find sort uniq tr head basename dirname readlink git date printf; do
+  p="$(command -v "$c" 2>/dev/null)" && ln -sf "$p" "$NO_JQ/$c"
+done
+# --check HAS ITS OWN SWEEP, and it had no assertion that could fail: the two checks
+# above run with jq present, where trigger_unremovable short-circuits, so they read 0
+# whether the sweep splits or not — mutating --check's loop back to the round-2 bug
+# left the suite green. Its damage is a FALSE POSITIVE, and this is the fixture that
+# shows one: a settings file holding no priest hook at all, and one foreign hook under
+# the same spaced parent. Split, the first fragment is that shared prefix, `grep -F`
+# matches the foreigner, and --check tells a user with nothing stuck that it cannot
+# tell — on the one mode whose entire job is to report accurately.
+FOREIGN_SP="$TMP/foreign-sp.json"
+cat > "$FOREIGN_SP" <<JSON
+{
+  "hooks": {
+    "ZZSomeOtherEvent": [
+      {"hooks": [{"type": "command", "command": "$TMP/a dir with spaces/not-ours.sh"}]}
+    ]
+  }
+}
+JSON
+sp_chk_nojq="$(PRIEST_SETTINGS_FILE="$FOREIGN_SP" PATH="$NO_JQ" \
+               bash "$SPACED/install.sh" --prefix "$TMP/bin-sp" --check 2>&1)"
+check "  a jq-less --check does not read a foreign hook as one of ours" \
+      "$(printf '%s' "$sp_chk_nojq" | grep -c 'cannot tell')" "0"
+
+sp_nojq="$(PRIEST_SETTINGS_FILE="$SP_SETTINGS" PRIEST_SKILL_DIR="$TMP/skills-sp" PATH="$NO_JQ" \
+           bash "$SPACED/install.sh" --prefix "$TMP/bin-sp" --uninstall 2>&1)"
+check "  a jq-less uninstall names the whole spaced path, not a fragment" \
+      "$(printf '%s' "$sp_nojq" | grep -c "$SPACED/hooks/priest-notify.sh")" "1"
+check "  and reports it once per source rather than once per fragment" \
+      "$(printf '%s' "$sp_nojq" | grep -c 'could NOT be removed')" "$TRIGGER_SRCS"
+
+sp_un="$(PRIEST_SETTINGS_FILE="$SP_SETTINGS" PRIEST_SKILL_DIR="$TMP/skills-sp" \
+         bash "$SPACED/install.sh" --prefix "$TMP/bin-sp" --uninstall 2>&1)"
+check "  and --uninstall removes every trigger from it" \
+      "$(jq -r --arg re "$TRIGGER_RE" '[.. | objects | select(has("command")) | .command] | map(select(test($re))) | length' "$SP_SETTINGS" 2>/dev/null)" "0"
+check "  and --uninstall names no truncated path" \
+      "$(printf '%s' "$sp_un" | grep -c 'could NOT be removed')" "0"
+
 # --- uninstall ------------------------------------------------------------
 # A foreign file must survive it, same as install refuses to clobber one.
 printf '#!/bin/sh\necho keep me\n' > "$BIN/priest-label.bak"
@@ -265,6 +446,12 @@ check "uninstall removes the skill" "$([ -e "$PRIEST_SKILL_DIR/priest" ] && echo
 check "uninstall leaves foreign files" "$(cat "$BIN/priest-label.bak")" "#!/bin/sh
 echo keep me"
 check "uninstall leaves the checkout intact" "$([ -f "$REPO/bin/priest-shadow" ] && echo yes)" "yes"
+check "uninstall removes every priest trigger" \
+      "$(jq -r --arg re "$TRIGGER_RE" '[.. | objects | select(has("command")) | .command] | map(select(test($re))) | length' "$PRIEST_SETTINGS_FILE" 2>/dev/null)" "0"
+check "uninstall leaves the foreign hook" \
+      "$(reg_cmds | grep -c '/somebody/elses/hook.sh' | tr -d ' ')" "1"
+check "uninstall leaves an unrelated key" \
+      "$(jq -r '.permissions.allow[0]' "$PRIEST_SETTINGS_FILE" 2>/dev/null)" "Bash(ls:*)"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

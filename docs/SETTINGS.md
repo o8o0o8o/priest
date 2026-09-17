@@ -76,7 +76,7 @@ refuses to write into it rather than destroying what you meant to type.
 | `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
 | `notify_sound` | off,on | `on` | Whether `/priest` plays a short sound when it stops. Two different sounds, so **finished** and **blocked on you** are told apart without looking. See [The sound, and the Stop hook you may already have](#the-sound-and-the-stop-hook-you-may-already-have). Distinct from `notify_cmd` above, which is a stdin-consuming command for `priest-pending --notify` and carries a different contract. |
-| `trigger` | off,on | `on` | Whether the one `SessionStart` hook — `hooks/priest-notify.sh` — surfaces runs blocked on you. It is the only thing in priest that runs without being typed, and **RULES.md R70** is its bound: it may notify, and may never decide, transmit, or write a run's state. `off` silences the notice while leaving the hook registered, which is the setting for when the notice is right and the moment is wrong; `install.sh --no-trigger` never registers it and `install.sh --uninstall` merges it back out of `settings.json`. This is the key that answers [`GOALS.md`](GOALS.md) §6 open question 6, which `notify_sound` above explicitly does not. |
+| `trigger` | off,on | `on` | Whether the `SessionStart` notice — `hooks/priest-notify.sh` — surfaces runs blocked on you. It is one of three things in priest that run without being typed (the others are the skill banner and the worktree-cleanup nudge), and **RULES.md R70** is its bound: it may notify, and may never decide, transmit, or write a run's state. `off` silences the notice while leaving the hook registered, which is the setting for when the notice is right and the moment is wrong; `install.sh --no-trigger` never registers it and `install.sh --uninstall` merges it back out of `settings.json`. This is the key that answers [`GOALS.md`](GOALS.md) §6 open question 6, which `notify_sound` above explicitly does not. |
 | `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
 | `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
 | `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
@@ -254,9 +254,10 @@ tellable apart from whatever your Stop hook already plays. If you would rather h
 sound and not two, turn one of them off — `notify_sound off` here, or the hook on your
 side.
 
-**It is output, not a trigger.** priest ships no hook, no cron and no launch agent (GOALS
-L8, held by `tests/no-silent-invocation.test.sh`), and a sound emitted by a running
-protocol does not change that. It also means the sound cannot reach you about a run that
+**It is output, not a trigger.** priest ships the bounded set of hooks in `install.sh`'s
+TRIGGERS table and no cron and no launch agent (GOALS L8, held by
+`tests/no-silent-invocation.test.sh`), and a sound emitted by a running protocol is not
+one of them. It also means the sound cannot reach you about a run that
 is *already* blocked and unattended, which is exactly the open question at `GOALS.md` §6 —
 so this setting narrows that weakness and does not close it.
 
@@ -513,10 +514,10 @@ differently: an update exists, apply it.
 | `ask` | put it in the Phase 0b prompt with everything else |
 | `never` | do nothing; `priest-update` by hand is still there |
 
-**It does not change when priest looks, and it cannot.** priest ships no hook, no
-cron entry and no launch agent (`CLAUDE.md`, enforced by
-`tests/no-silent-invocation.test.sh`), so the only moment an update can be found
-is `/priest` Phase 0 — a moment a human created by typing the command. `background`
+**It does not change when priest looks, and it cannot.** priest ships no cron entry and
+no launch agent, and not one of the hooks it does ship looks for a release (`CLAUDE.md`,
+enforced by `tests/no-silent-invocation.test.sh`), so the only moment an update can be
+found is `/priest` Phase 0 — a moment a human created by typing the command. `background`
 therefore means *the next time you run me*, and never *on its own*. There is still
 no background check; what is now in the background is the **answer**, not the look.
 

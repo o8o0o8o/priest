@@ -3,8 +3,9 @@
 #
 # WHY THIS IS OUTPUT AND NOT A TRIGGER.
 #
-# priest ships exactly one hook — the blocked-run notice — and no cron, no launch agent
-# and no shell-profile edit; this is not that hook
+# priest ships a bounded SET of hooks — install.sh's TRIGGERS table, each of which may
+# only notify — and no cron, no launch agent and no shell-profile edit; this is not one
+# of them
 # (GOALS L8, held by tests/no-silent-invocation.test.sh), and this command does
 # not change that. It runs only when the /priest protocol reaches one of its own
 # stopping points, inside a run a human started by typing the command. Nothing

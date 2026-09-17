@@ -64,8 +64,8 @@ measured **19% slower** — wrong sign, and more observations cannot fix a valid
 **Why the store ships empty.** Cross-project defect prediction succeeds in **21 of 622**
 project pairs — 3.4%. Ship the process and pitfall tiers as content; ship the path tier empty.
 
-**Binding invariants.** priest never makes the plugin depend on it; priest ships no hook and
-runs only when a human runs it; prior art reaches a run via the plugin's Phase 1 or a human,
+**Binding invariants.** priest never makes the plugin depend on it; every trigger priest
+ships may only notify, so nothing acts except when a human runs it; prior art reaches a run via the plugin's Phase 1 or a human,
 never priest's handover; never edit a run's files from outside the run; never commit another
 project's identity; route on class, never a confidence score.
 

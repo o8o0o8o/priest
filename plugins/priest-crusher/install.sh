@@ -157,13 +157,6 @@ Paths below are absolute and point at this clone ($REPO_ROOT).
         ]
       }
     ],
-    "SessionStart": [
-      {
-        "hooks": [
-          { "type": "command", "command": "$REPO_ROOT/hooks/suggest-cleanup.sh" }
-        ]
-      }
-    ],
     "UserPromptSubmit": [
       {
         "matcher": "",

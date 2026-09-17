@@ -23,7 +23,7 @@ The `priest-crusher-plugin` half of that second command is the *marketplace* nam
 `.claude-plugin/marketplace.json`, not a repository — which is why it survives the
 move and why the command is unchanged.
 
-That copies the plugin into your plugin cache and **auto-wires everything** — the eleven skills, the `task-execution-verifier` agent, and all eleven hook commands (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
+That copies the plugin into your plugin cache and **auto-wires everything** — the eleven skills, the `task-execution-verifier` agent, and all ten hook commands (`hooks/hooks.json`). No `settings.json` editing, no symlinks, no `install.sh`.
 
 Plugin skills are namespaced under the plugin name, so you invoke the orchestrator as:
 

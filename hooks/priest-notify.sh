@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# priest-notify.sh — the one trigger priest installs, and the whole of what it
-# may do.
+# priest-notify.sh — the first of the triggers priest installs, and the whole of
+# what any of them may do. The set is install.sh's TRIGGERS table and the count is
+# not written here: hooks/priest-gc-nudge.sh cites this header for the argument in
+# full, so a number stated here would be the one a reader trusts and the one that
+# goes stale.
 #
 # WHAT CHANGED, AND WHAT DID NOT. priest used to ship no hook at all, and the
 # invariant said so: "priest must never run except when a human runs it." That

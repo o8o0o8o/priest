@@ -199,10 +199,23 @@ The bundled ingest token is a **PUBLIC, write-only key — not a secret.** It is
 
 Full behavior: [Optional features → Worktree space control](optional-features.md#worktree-space-control-priest-gc).
 
-| Key | Default | Meaning |
-|---|---|---|
-| `worktree_cleanup_nudge` | `true` | Whether the SessionStart hook nudges you when reclaimable worktrees accumulate. Non-destructive. |
-| `worktree_cleanup_throttle_hours` | `24` | Minimum hours between cleanup nudges, **per clone**. |
+**The nudge and its throttle — moved to priest too.** `worktree_cleanup_nudge` and
+`worktree_cleanup_throttle_hours` were the last two worktree keys the plugin declared, and
+they left with the hook that reads them: the nudge is priest's third trigger now
+(`hooks/priest-gc-nudge.sh`). They are not listed here, and setting them here is worse
+than a no-op: the plugin's `set` is fail-open, so the value is accepted and STORED, and
+`settings.sh get` then answers with it while the nudge reads `priest-config` and does
+not — two registries answering the same question differently, which is the exact failure
+the move was made to remove.
+
+**If you had already silenced the nudge here, say so again on priest's side.** A value
+stored under the plugin is not migrated — nothing reads it any more, and priest's default
+is `true` — so a nudge you turned off before the move starts speaking again after it.
+One command puts it back: `priest-config set worktree_cleanup_nudge false`. This is the
+one upgrade cost of the move, and it is stated rather than migrated because migrating it
+would mean priest reading the plugin's settings store, which is the coupling the move
+exists to remove. Use `priest-config set worktree_cleanup_nudge false` to silence
+the nudge and `priest-config get worktree_cleanup_throttle_hours` to read the window.
 
 **Stale thresholds — moved to priest.** The per-type retention keys
 (`worktree_stale_days_*`) and `worktree_cleanup_prune_dirty` are **no longer plugin

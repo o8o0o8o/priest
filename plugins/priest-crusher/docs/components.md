@@ -93,7 +93,6 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-priest-crusher repos. |
 | `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
-| `suggest-cleanup.sh` | SessionStart | Best-effort worktree-cleanup nudge. Cheap and local-only — no `du`, no network. See [Worktree space control](optional-features.md#worktree-space-control-priest-gc). |
 | `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/priest-crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
 Every non-blocking hook fails open and silent on every error path.
@@ -195,4 +194,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 31 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 30 other suites. Every measurement helper has a focused test under `tests/`.

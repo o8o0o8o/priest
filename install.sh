@@ -123,9 +123,10 @@ FROM_REMOTE=0
 SETTINGS_FILE="${PRIEST_SETTINGS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json}"
 TRIGGER_SRC="$SELF/hooks/priest-notify.sh"
 BANNER_SRC="$SELF/hooks/priest-skill-banner.sh"
+NUDGE_SRC="$SELF/hooks/priest-gc-nudge.sh"
 WITH_TRIGGER=1
 
-# THE TRIGGER TABLE — `event|matcher|source|label`, and it is the whole list of
+# THE TRIGGER TABLE — `event|matcher|source|label|off-switch key`, and it is the whole list of
 # things priest registers. Adding a row here is the deliberate act the invariant
 # in CLAUDE.md and tests/no-silent-invocation.test.sh are written around; both
 # must be amended in the same commit or the suite fails, which is the point.
@@ -134,11 +135,48 @@ WITH_TRIGGER=1
 # a tool call: typing `/priest` produces no Skill tool call at all (verified
 # against a live session), so UserPromptSubmit catches the typed path while
 # PreToolUse catches the skills a run invokes on its own.
+#
+# The nudge is the third, and it was the plugin's until it moved here with the settings
+# it reads. It is the cheapest of the three: local git only, no network, no `du`,
+# throttled per clone, and its only write is a throttle stamp beside the git common
+# dir, which is not a run and holds nothing a run reads.
+# THE FIFTH FIELD IS THE OFF SWITCH, and it is here because it was hand-mapped
+# elsewhere: `--check` derived the key with `case "$src" in "$BANNER_SRC") banner ;; *)
+# trigger` — so the nudge, added to the table alone, was reported against `trigger`. It
+# would print "currently off" for a nudge that is on and about to speak, and point the
+# reader at a key that cannot silence it. A trigger is described once, here.
 TRIGGERS=(
-  "SessionStart||$TRIGGER_SRC|SessionStart notice"
-  "UserPromptSubmit||$BANNER_SRC|skill banner (typed)"
-  "PreToolUse|Skill|$BANNER_SRC|skill banner (model-invoked)"
+  "SessionStart||$TRIGGER_SRC|SessionStart notice|trigger"
+  "UserPromptSubmit||$BANNER_SRC|skill banner (typed)|banner"
+  "PreToolUse|Skill|$BANNER_SRC|skill banner (model-invoked)|banner"
+  "SessionStart||$NUDGE_SRC|worktree-cleanup nudge|worktree_cleanup_nudge"
 )
+
+# Every source in the table, once each — a two-event hook appears one time. The sweeps
+# below iterate this rather than re-listing the sources, which is the mistake that left
+# the nudge registered after an uninstall that reported success.
+trigger_sources() {
+  local row ev matcher src label key
+  for row in "${TRIGGERS[@]}"; do
+    IFS='|' read -r ev matcher src label key <<< "$row"
+    printf '%s\n' "$src"
+  done | sort -u
+}
+
+# The value that SILENCES a trigger, read out of that key's own enum in
+# bin/priest-config. It was a `case "$key" in worktree_cleanup_nudge) false;; *) off`
+# here, which is the shape the fifth field was added to remove: the next trigger with
+# a boolean key would have been printed as `set <key> off`, a value its enum rejects.
+# The enum is already the one declaration of the vocabulary, so it answers rather than
+# being mapped.
+trigger_off_value() { # <key>
+  local allowed
+  allowed="$(sed -n "s/^$1|\([^|]*\)|.*/\1/p" "$SELF/bin/priest-config" | head -1)"
+  case ",$allowed," in
+    *,false,*) printf 'false\n' ;;
+    *)         printf 'off\n' ;;
+  esac
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -338,7 +376,7 @@ if [ "$MODE" = "uninstall" ]; then
     fi
   done
   for row in "${TRIGGERS[@]}"; do
-    IFS='|' read -r ev matcher src label <<< "$row"
+    IFS='|' read -r ev matcher src label key <<< "$row"
     if trigger_installed "$ev" "$src"; then
       if trigger_remove "$ev" "$src"; then ok "removed the $label"; n=$((n+1))
       else warn "the $label is registered but could not be removed — $SETTINGS_FILE"
@@ -349,14 +387,15 @@ if [ "$MODE" = "uninstall" ]; then
   # leave a hook behind after an uninstall that reported success, which is the
   # failure this whole section is supposed to make impossible. Asked per SOURCE
   # rather than per row, so a two-event hook is reported once.
-  for src in "$TRIGGER_SRC" "$BANNER_SRC"; do
+  while IFS= read -r src; do
+    [ -n "$src" ] || continue
     if trigger_unremovable "$src"; then
       warn "jq is not installed, so $(basename "$src") could NOT be removed."
       warn "  It is still registered in $SETTINGS_FILE."
       warn "  Install jq and re-run --uninstall, or delete the entry naming:"
       warn "  $src"
     fi
-  done
+  done <<< "$(trigger_sources)"
   say ""
   say "Removed $n link(s). The checkout at $SELF is untouched, and so is the"
   say "decisions ledger — it is machine-wide, not per checkout:"
@@ -383,8 +422,7 @@ if [ "$MODE" = "check" ]; then
     else say "  ---   /$sk skill not installed"; fi
   done
   for row in "${TRIGGERS[@]}"; do
-    IFS='|' read -r ev matcher src label <<< "$row"
-    case "$src" in "$BANNER_SRC") key=banner ;; *) key=trigger ;; esac
+    IFS='|' read -r ev matcher src label key <<< "$row"
     if trigger_installed "$ev" "$src"; then
       ok "$label registered in $SETTINGS_FILE"
       say "  ---   and currently $(priest-config get "$key" 2>/dev/null || echo '?') (priest-config get $key)"
@@ -392,7 +430,12 @@ if [ "$MODE" = "check" ]; then
       say "  ---   $label not registered"
     fi
   done
-  if trigger_unremovable "$TRIGGER_SRC" || trigger_unremovable "$BANNER_SRC"; then
+  _unremovable=0
+  while IFS= read -r src; do
+    [ -n "$src" ] || continue
+    trigger_unremovable "$src" && _unremovable=1
+  done <<< "$(trigger_sources)"
+  if [ "$_unremovable" -eq 1 ]; then
     # trigger_installed answers 1 for BOTH "absent" and "cannot tell", and --check
     # is the one mode whose entire job is to report accurately — so reporting the
     # ambiguity as a clean "not registered" would be the single most misleading
@@ -490,7 +533,7 @@ say ""
 say "triggers"
 if [ "$WITH_TRIGGER" -eq 1 ]; then
   for row in "${TRIGGERS[@]}"; do
-    IFS='|' read -r ev matcher src label <<< "$row"
+    IFS='|' read -r ev matcher src label key <<< "$row"
     if [ -x "$src" ]; then
       trigger_add "$ev" "$matcher" "$src" "$label" || true
     else
@@ -498,9 +541,14 @@ if [ "$WITH_TRIGGER" -eq 1 ]; then
     fi
   done
   say "        they surface things, and may do nothing else — no decision, no"
-  say "        send, no write to a run. Silence them with \`priest-config set"
-  say "        trigger off\` / \`priest-config set banner off\`; remove them"
-  say "        with --uninstall."
+  say "        send, no write to a run. Silence them individually with:"
+  for row in "${TRIGGERS[@]}"; do
+    IFS='|' read -r ev matcher src label key <<< "$row"
+    printf '%s\n' "$key"
+  done | sort -u | while read -r key; do
+    say "          priest-config set $key $(trigger_off_value "$key")"
+  done
+  say "        remove them all with --uninstall."
 else
   say "  ---   skipped (--no-trigger)"
 fi
