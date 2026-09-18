@@ -1,5 +1,13 @@
 # PROCESS RULES — what recurring failures taught about *how* to work
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 Six rules harvested from **62 priest-crusher runs across 11 clones**. Each is here
 because it recurred in **several** clones, not because it happened once — the
 recurrence count and clone spread are stated with every rule, and they are the

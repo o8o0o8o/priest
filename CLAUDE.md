@@ -12,7 +12,7 @@ The split is load-bearing rather than tidy. Everything else in this repo is writ
 
 Four things the vision changes that are worth knowing before you read further, because each contradicts something this file used to state flatly:
 
-- **The goal is ownership** (V1), and the third mode is now **built**: `bin/priest-intervene` acts on a run in flight. It has paid **R55**'s price rather than waived it — a licence per class from measured agreement, read from `priest-shadow --licence`, and an intervention recorded as a scoreable `decisions.jsonl` row under its own `intervention` surface. Of `GOALS.md` §C's nine limits, **L8** was lifted deliberately (priest now ships one bounded trigger) and **L9**'s first half is what the third mode spends. L1–L7 are untouched, and `bin/priest-intervene` refuses the merge gate, a clarify bucket and an unresolved inconclusive AC even under `--force`.
+- **The goal is ownership** (V1), and the third mode is **withdrawn**. It was built as a command that acted on a run in flight, having paid **R55**'s price rather than waived it — a licence per class from measured agreement. The agreement corpus is retired, so the licence has no source, and a mode that could only ever run `--force` is a bypass rather than a mode. Of `GOALS.md` §C's nine limits, **L8** stays lifted (priest ships three bounded triggers); **L9**'s first half is no longer spent, because nothing acts on a run in flight.
 - **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge, it escalates. R45 is still the *enforced* behaviour and `tests/prior-art.test.sh` still holds it.
 - **There will be more than one scenario** (V3) — code-review-only, docs, refactor. Blocked on V3a, below, which is also the honest answer to "why is `priest-crusher` the only one".
 - **`priest-lurker` will post, not only read** (V5), which needs a third contract shape rather than a wider stage. `docs/PIPELINE.md` specifies it as an **emissary** (**R54**). Nothing posts externally today (V7).
@@ -76,9 +76,10 @@ unbuilt: the **emissary** (**R54**), for a component that writes to a system it
 read, and the **spike** (**R64**), for work whose output is knowledge rather than
 a change — which is explicitly *not* a stage and may reuse none of the
 single-commit rule, `gates.merge` or Phase 5 handover. Nothing is either yet. Giving a stage gates would manufacture yield points that exist only so
-priest has somewhere to stand — and **no stage writes a `decisions.jsonl` row**,
-because a stage decides nothing in a human's place and rows that were never
-decisions inflate every agreement rate priest publishes.
+priest has somewhere to stand — and **no stage records a decision**, because a
+stage decides nothing in a human's place. That used to be enforced against a
+`decisions.jsonl` row; priest records no decisions anywhere now, so it holds
+trivially and is kept as a design rule rather than a guard.
 
 **All three stages default to `on`, and the pipeline is what a dispatched run
 does.** `/priest <task>` runs `priest-lurker` → `priest-ripper` → the human split gate →
@@ -112,7 +113,8 @@ Two things running by default costs, both paid rather than waived:
   on by default, escalation there is the common case. That is the right way round
   — priest gives up authority over the plan in exchange for the run having read the
   context — and **R45 is untouched**, because its subject is the findings corpus
-  and `tests/prior-art.test.sh` still holds `priest-prior-art` out of the handover.
+  and the findings corpus it protected is retired, so nothing can be routed into a
+  plan priest will later judge.
 
 **Ripper's output is always a human gate, with no
 exception rule** — a bad split fails *green*, since each child then verifies
@@ -136,8 +138,9 @@ does the whole job. Deference, never amputation.
 **A context bundle is the most identified artifact in this repo's orbit** — other
 people's message text, ticket titles, names. It is gitignored, scoped to one
 profile (`--require-profile` exits 3 on a mismatch, distinct from 2 for
-malformed), and **never reaches `priest-send`**: the envelope carries the user's
-own runs, and no consent covers third-party messages. `tests/pipeline.test.sh`
+malformed), and **never leaves the machine** — there is no sender at all now, so
+the rule is enforced by the absence of any egress path rather than by a boundary
+inside one. `tests/pipeline.test.sh`
 holds that rather than this paragraph.
 
 Plugin knowledge belongs in the six `lib/*.jq` modules, and nowhere else in
@@ -148,16 +151,16 @@ present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 - **`lib/priest-lib.sh` knows the plugin by name.** It resolves the plugin root by
   looking for a priest-crusher-named hook script, and the run enumerator executes that
   script.
-- **The state path is still a literal in eleven `bin/` commands** rather than read from
+- **The state path is still a literal in six `bin/` commands** rather than read from
   a module. It was ten until `bin/priest-attach` stopped naming the layout in its
   comments — the one entry the ratchet's own declaration said would go when those
   comments did.
 
 Nothing pins that set any more: it can grow without anyone declaring the file,
 because the ratchet that declared it and counted it was deleted. Three counts are
-still *printed*, over three different denominators — the eleven above, the wider
-by-name set over `bin/` in `README.md` (sixteen), and the widest across `bin/`,
-`lib/` and the plugin's hooks in `CONTRACT.md` (fifteen). `docs/VISION.md` V3a
+still *printed*, over three different denominators — the six above, the wider
+by-name set over `bin/` in `README.md` (nine), and the widest across `bin/`,
+`lib/` and the plugin's hooks in `CONTRACT.md` (fourteen). `docs/VISION.md` V3a
 lists which doc publishes which. All three numbers are now checked —
 `tests/leak-counts.test.sh` pins every published copy to the command that re-counts
 it, after six of eleven copies were found stale — but the **set** is not: the test
@@ -187,7 +190,7 @@ why.
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `priest-crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
 3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
-4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — the quality constraint, and **the one doc whose definitions the code cites by section number**. §2.1 what is forbidden as a quality measure (`actuals.tokens_*` among them), §2.2 the four signals that survive and Q1's rework separator, §3 the control group, §5.5 the cohort as `type × domain × tier × risk-band`. `bin/priest-estimator`, `bin/priest-rework` and their tests quote these sections in their own output — change a definition here and you have changed what those commands claim.
+4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — **§10 only: task size**, and R56–R61, which `bin/priest-decompose` enforces. Its other nine sections specified the quality measurement priest no longer takes and are marked retired in place. What survived them is in [`docs/METRICS.md`](docs/METRICS.md) — time to handover, extra time after it, and tokens per step — and in [`docs/COST.md`](docs/COST.md), which carries the rule that cost is never a quality judgement.
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
 6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
 
@@ -204,10 +207,9 @@ summary is a second copy and the copy is the one no test holds.
 | [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; it copies two tables out of `lib/classify.jq` and **nothing binds them any more** — `tests/flow-drift.test.sh` is gone, so re-read them against the classifier by hand, in order, because the precedence *is* the logic |
 | [`PIPELINE.md`](docs/PIPELINE.md) | you are adding a component and need to know which contract it owes — workflow, stage, emissary or spike. Also the stage table, the scenario routes, and the open hierarchy question (V8) |
 | [`SETTINGS.md`](docs/SETTINGS.md) | you are adding a setting. The registry in `bin/priest-config` is the **only** place a default may be declared; nothing binds it to the doc or the call sites any longer. Also: what the plugin owns instead, and what is not configurable — split into *deliberate* and *merely unparameterised* |
-| [`LEDGER-PLAN.md`](docs/LEDGER-PLAN.md) · [`LEDGER-SPEC.md`](docs/LEDGER-SPEC.md) | the findings ledger. PLAN for what is next, SPEC only when building it. Its last two steps are blocked on **inputs, not effort** — run `bin/priest-ledger --health` for the numbers; manufacturing rows to clear either would corrupt the one corpus that measures it |
 | [`RESEARCH.md`](docs/RESEARCH.md) | you want the prior art, each finding named with the doc it shaped |
-| [`HANDOFF.md`](docs/HANDOFF.md) | the `handoff.jsonl` row shape. **Specified and produced** — `bin/priest-handoff --record` is the writer, called at each of the three transitions. The corpus starts empty, so an absence is still `n=0` and not a zero |
-| [`COST.md`](docs/COST.md) | the question is *what to spend less on*. Never when the question is *whether the work was good* — its own first section forbids that, and `USE-CASES.md` §2.1 disqualifies `actuals.tokens_*` as a quality measure |
+| [`METRICS.md`](docs/METRICS.md) | you need the numbers priest actually records: time to handover, extra time after it, tokens per step. Also why a row is a MARK and not a span, why tokens are derived at read time rather than written, and what the five retired stores measured that nothing measures now |
+| [`COST.md`](docs/COST.md) | the question is *what to spend less on*. Never when the question is *whether the work was good* — its own first section forbids that, and it is now the only place that rule lives |
 | [`RETROSPECTIVE.md`](docs/RETROSPECTIVE.md) | a rule's justification matters. It is the evidence base the rules cite |
 | [`BLIND-SPOTS.md`](docs/BLIND-SPOTS.md) | a detector's silence needs to be told apart from a clean run. **Not** a harvest file: it records a field the classifier routes on that some runs write unreadably, each entry with its readability rate and the command that reproduces it (**R39**) |
 
@@ -228,7 +230,7 @@ its ten ranked actions all landed. Neither file exists now, and neither should.
 
 **The authorities are four, and a rendering of the flow is never one of them.** The
 phases are `DESIGN.md`, the routes are `lib/classify.jq`, the rules are `RULES.md`,
-the baselines are `USE-CASES.md`. A standalone workflow diagram was tried and
+the task-size rules are `USE-CASES.md` §10. A standalone workflow diagram was tried and
 removed once already: it restated all four, which put a second copy of every
 published rate somewhere no test could hold it. `FLOW.md` is the second attempt and
 exists only under the constraints that killed the first — adding a number or a
@@ -249,7 +251,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 
   **Enforced by `tests/lifecycle-skills.test.sh`, and it had to be.** `bin/priest-amend` used to `cp` an operator's file over a run's `STATE.json` behind a yes/no prompt, and `bin/priest-withhold` used to write `.withhold` into it — a field nothing in the plugin or priest ever read, so the write bought a claim rather than a pause. A confirmation prompt is not a mechanism for doing forbidden things; it only moves the blame. `priest-amend` now validates the amended file, names the fields it would change, and emits the directive for the run to apply to itself; `priest-withhold` records the hold and says plainly that priest cannot pause a run it does not control. The guard is a static sweep over `bin/` keyed to a literal `STATE.json` target as well as to the variable names, because a sweep keyed to one variable name is evadable by renaming it.
 
-  **The sweep is narrower than the invariant, and saying so is the point.** It knows three shapes: two variable names — `$STATE_FILE` and `$state_file` — a literal `STATE.json` target, and a `cp`/`mv`/`rsync` that **names a run directory at all** — a run layout (`.priest/priest-crusher`, `.priest/crusher`, `.crusher`), the constants that hold them (`PRIEST_RUN_DIRNAME`, `PRIEST_RUN_LAYOUTS`), either resolver (`priest_run_root`, `priest_state_path` — the second is the busier, at ten call sites across eight `bin/` commands against the first's three across two, counted over the comment-stripped tree this guard reads — the guard's own substring would match five, but two of those are a `command -v` presence check and `priest_run_root_of`, a different function), `$run_dir` or `$RUN_DIR`, on either side of the command, because a relocation is as wrong in its source as in its target. The third form was added when the orphan recovery moved to priest: a relocation carries a run's whole state with no `STATE.json` ever appearing anywhere, so neither of the first two could see it. Its first list named `$run_dir` and `$RUN_DIR`, which appear **nowhere** in `bin/` or `lib/`, and omitted `PRIEST_RUN_DIRNAME` and `PRIEST_RUN_LAYOUTS` — the repo's own spelling for a run directory, which is what a future relocation would most likely be written with. Both are in the alternation now on that ground alone: today, over the comment-stripped tree the sweep actually reads, `bin/priest-gc` names one line (a `for` header no `cp`/`mv`/`rsync` pattern can reach), `bin/priest-report` one, `lib/priest-lib.sh` ten lines where they are declared and used (eleven occurrences — one line carries both), and **no line in `bin/` or `lib/` puts either near a relocating command**. So this widening adds no hit and is not claimed to. **The tree does hold one relocation, and the sweep cannot see it:** `bin/priest-gc` moves a worktree's untracked run-store files aside before removing it, and its `mv` names two variables bound by `while read` — which is not one of the three forms pass one collects, so no depth of chasing would reach it. The store root itself never appears as an operand there, only as an argument to `git ls-files`. That is gc's job, it is reversible on the refusal path, and `tests/gc.test.sh` holds it — but a reader should not take this paragraph's silence for the tree's. The first version of this sentence said "sixteen times, including in `bin/priest-run-list`", counted with a raw grep on a guard that strips comments first — a number that was never measured on the thing it described. **It also follows a hoisted path, one level** — `dest="$(priest_run_root …)/$br"` on one line and `cp -R … "$dest"` on the next is one write in two statements, and a guard that read only the `cp` line was walked past by exactly that refactor while it was being written. Three binding forms are followed, because a run path does not only arrive by `name=`: an assignment (with or without `local`/`export`/…, and with `+=`), a `for name in …` header — which is how `bin/priest-gc` itself reaches a layout — and `printf -v`. **And the `cp` in that arm must be recursive** (`-R`, `-r`, `-a`); `mv` and `rsync` need no flag. A plain `cp` of one file out of a run is a read, and flagging it would have put a false alarm one line from `bin/priest-plan-summary`.
+  **The sweep is narrower than the invariant, and saying so is the point.** It knows three shapes: two variable names — `$STATE_FILE` and `$state_file` — a literal `STATE.json` target, and a `cp`/`mv`/`rsync` that **names a run directory at all** — a run layout (`.priest/priest-crusher`, `.priest/crusher`, `.crusher`), the constants that hold them (`PRIEST_RUN_DIRNAME`, `PRIEST_RUN_LAYOUTS`), either resolver (`priest_run_root`, `priest_state_path` — the second is the busier, at ten call sites across eight `bin/` commands against the first's three across two, counted over the comment-stripped tree this guard reads — the guard's own substring would match five, but two of those are a `command -v` presence check and `priest_run_root_of`, a different function), `$run_dir` or `$RUN_DIR`, on either side of the command, because a relocation is as wrong in its source as in its target. The third form was added when the orphan recovery moved to priest: a relocation carries a run's whole state with no `STATE.json` ever appearing anywhere, so neither of the first two could see it. Its first list named `$run_dir` and `$RUN_DIR`, which appear **nowhere** in `bin/` or `lib/`, and omitted `PRIEST_RUN_DIRNAME` and `PRIEST_RUN_LAYOUTS` — the repo's own spelling for a run directory, which is what a future relocation would most likely be written with. Both are in the alternation now on that ground alone: today, over the comment-stripped tree the sweep actually reads, `bin/priest-gc` names one line (a `for` header no `cp`/`mv`/`rsync` pattern can reach), `lib/priest-lib.sh` ten lines where they are declared and used (eleven occurrences — one line carries both), and **no line in `bin/` or `lib/` puts either near a relocating command**. So this widening adds no hit and is not claimed to. **The tree does hold one relocation, and the sweep cannot see it:** `bin/priest-gc` moves a worktree's untracked run-store files aside before removing it, and its `mv` names two variables bound by `while read` — which is not one of the three forms pass one collects, so no depth of chasing would reach it. The store root itself never appears as an operand there, only as an argument to `git ls-files`. That is gc's job, it is reversible on the refusal path, and `tests/gc.test.sh` holds it — but a reader should not take this paragraph's silence for the tree's. The first version of this sentence said "sixteen times, including in `bin/priest-run-list`", counted with a raw grep on a guard that strips comments first — a number that was never measured on the thing it described. **It also follows a hoisted path, one level** — `dest="$(priest_run_root …)/$br"` on one line and `cp -R … "$dest"` on the next is one write in two statements, and a guard that read only the `cp` line was walked past by exactly that refactor while it was being written. Three binding forms are followed, because a run path does not only arrive by `name=`: an assignment (with or without `local`/`export`/…, and with `+=`), a `for name in …` header — which is how `bin/priest-gc` itself reaches a layout — and `printf -v`. **And the `cp` in that arm must be recursive** (`-R`, `-r`, `-a`); `mv` and `rsync` need no flag. A plain `cp` of one file out of a run is a read, and flagging it would have put a false alarm one line from `bin/priest-plan-summary`.
 
   **One level is a choice the tree made, not an oversight.** Following bindings to a fixpoint was tried and reverted: it reached generic names — `TMP`, `DEST`, `ENTRIES`, `STORE` — through chains that touch a run path somewhere, and then atomic `mv "$TMP.n" "$TMP"` lines across `bin/` read as relocations, none of them a write to a run's state. The count depends on how the chase is scoped and no figure is published here for that reason; the names are the reproducible part. So a *second* level of hoisting, two assignments sharing one `local`, and a path arriving through `while read` all still walk past it; `lib/priest-lib.sh` says the same beside the comment this reconciles.
 
@@ -266,7 +268,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   the clone's name is not the measurement. Repo names, client names, and branch names
   that carry either one are replaced with stable neutral labels (`repo-A`, `repo-B`, …)
   or with the property that actually mattered ("a clone holding one archived run").
-  This is the same rule that keeps `decisions.jsonl` and `snapshots/` out of git —
+  This is the same rule that kept `decisions.jsonl` and `snapshots/` out of git —
   those are gitignored *because* they are identified — and a docs file quoting the same
   names defeats it in public. Keep `priest` and `priest-crusher-plugin`: they are this
   project, not someone else's.

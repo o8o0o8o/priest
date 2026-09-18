@@ -1,0 +1,382 @@
+#!/usr/bin/env bash
+# priest-metrics — how long a run took, where the time went, and what it cost.
+#
+# THIS IS THE WHOLE OF PRIEST'S TELEMETRY. It replaced a corpus of five stores
+# (decisions, retro, final-review, the findings ledger, handoff) that measured
+# agreement, quality and calibration. Those answered "was the work good", which
+# USE-CASES.md §2.1 and COST.md between them say a cost reading may never do.
+# This answers two questions only, and neither ranks a run:
+#
+#   How long did the task take to reach handover, and how long did it go on
+#   afterwards?
+#   How many tokens did that cost?
+#
+# MARKS, NOT SPANS. A run writes one row per INSTANT it passes — `--edge start`,
+# `--edge end`, `--handover`. It never writes a duration. A duration would mean
+# the run had to remember when it started, which is state it can lose across a
+# resume; a mark is append-only and costs one clock read. The reader pairs them.
+#
+# WHAT `extra` MEANS. `--handover` is the Phase 5 mark. Every span that STARTS at
+# or after it is extra time, reported on its own line and never folded into the
+# time-to-handover figure. That split is the point of the store: a run that
+# handed over in 20 minutes and then spent an hour being fixed is not a 20-minute
+# run, and it is not an 80-minute run either. It is both numbers.
+#
+# THE MEASUREMENT MUST NOT CHANGE WHAT IT MEASURES, and that rule shaped this
+# command more than anything else. Reading tokens means rescanning every session
+# transcript on the machine — 2.7s measured here, and it grows with the
+# machine's history, not with the run. Paying it at six stage boundaries would
+# add twenty seconds to every run to report on runs taking minutes, which is the
+# exact trade this command is under instructions not to make. So:
+#
+#   `mark` reads no tokens, spawns nothing, and touches no transcript. It
+#   appends one line. That is its entire cost.
+#   `report` derives tokens from each span's own wall-clock window, one hook
+#   call per span, only when a human asks — outside the run, on time nobody
+#   is waiting on. `--no-tokens` skips even that and reports time alone.
+#
+# NO NUMBER IS INVENTED. A span whose figure cannot be read is WITHHELD with a
+# named reason and never `0` — the same rule priest-progress and priest-tokens
+# already hold. Zero is a measurement; this is its absence. An unpaired mark is
+# reported as unpaired rather than closed at `now`.
+#
+# TOKENS ARE A WINDOW READING, NOT THIS RUN'S TOKENS. The hook counts everything
+# the machine did between two wall-clock instants, so anything else running in
+# that window is counted too. The renderer says so rather than rounding it up to
+# a cleaner claim.
+#
+# Usage:
+#   priest-metrics mark --run <branch> --step <name> --edge start|end
+#   priest-metrics mark --run <branch> --handover
+#   priest-metrics report [--run <branch>] [--no-tokens] [--json]
+#   priest-metrics --path                 where metrics.jsonl lives
+#   priest-metrics --validate [file]      check every row against the schema
+#
+# Exit: 0 on success, including a report with nothing to report (n=0 is an
+# answer). 1 if --run names a run with no marks, or a file is unreadable.
+# 2 on bad usage or an invalid row.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+usage() { sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+case "${1:-}" in -h|--help) usage 0 ;; esac
+
+priest_require jq
+
+SCHEMA="$HERE/../lib/schema/metrics.schema.json"
+METRICS_FILE="$(priest_setting metrics_log "$(priest_store_root)/metrics.jsonl")"
+
+usage_die() { printf 'priest-metrics: %s\n' "$1" >&2; exit 2; }
+
+# ISO-8601 → epoch seconds, on both date dialects. BSD date needs the format
+# spelled out and GNU date refuses -j; trying GNU first and falling back is the
+# only form that works unmodified on a mac and in a linux container.
+to_epoch() {
+  local s="$1" e
+  e="$(date -u -d "$s" +%s 2>/dev/null)" && { printf '%s\n' "$e"; return 0; }
+  e="$(TZ=UTC date -j -f '%Y-%m-%dT%H:%M:%SZ' "$s" +%s 2>/dev/null)" && { printf '%s\n' "$e"; return 0; }
+  return 1
+}
+
+now_iso() { date -u +'%Y-%m-%dT%H:%M:%SZ'; }
+
+# Seconds → a figure a human reads without counting digits. 5410 is not a
+# duration anybody has an intuition for; 1h 30m 10s is.
+human_dur() {
+  local t="$1" h m s out=""
+  h=$((t/3600)); m=$(((t%3600)/60)); s=$((t%60))
+  [ "$h" -gt 0 ] && out="${h}h "
+  { [ "$h" -gt 0 ] || [ "$m" -gt 0 ]; } && out="${out}${m}m "
+  printf '%s%ss' "$out" "$s"
+}
+
+MODE=""; RUN=""; STEP=""; EDGE=""; NO_TOKENS=0; AS_JSON=0; VALIDATE_FILE=""; AT=""
+
+case "${1:-}" in
+  mark|report) MODE="$1"; shift ;;
+  --path)      printf '%s\n' "$METRICS_FILE"; exit 0 ;;
+  --validate)  MODE=validate; shift; case "${1:-}" in -*|"") ;; *) VALIDATE_FILE="$1"; shift ;; esac ;;
+  "")          usage_die "nothing to do — pass mark, report, --path or --validate" ;;
+  *)           usage_die "unknown command: $1" ;;
+esac
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --run)       shift; [ -n "${1:-}" ] || usage_die "--run needs a branch name"; RUN="$1" ;;
+    --step)      shift; [ -n "${1:-}" ] || usage_die "--step needs a name"; STEP="$1" ;;
+    --edge)      shift; [ -n "${1:-}" ] || usage_die "--edge needs start or end"; EDGE="$1" ;;
+    --handover)  EDGE="handover"; STEP="${STEP:-task}" ;;
+    --at)        shift; [ -n "${1:-}" ] || usage_die "--at needs a timestamp"; AT="$1" ;;
+    --no-tokens) NO_TOKENS=1 ;;
+    --json)      AS_JSON=1 ;;
+    -h|--help)   usage 0 ;;
+    *)           usage_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+# --- mark ----------------------------------------------------------------------
+if [ "$MODE" = mark ]; then
+  [ -n "$RUN" ]  || usage_die "--run is required — marks are paired within one run and never across runs"
+  [ -n "$EDGE" ] || usage_die "--edge is required — pass start, end, or --handover"
+  case "$EDGE" in
+    start|end) [ -n "$STEP" ] || usage_die "--step is required for a start or end edge" ;;
+    handover)  ;;
+    *)         usage_die "--edge must be start, end or handover (got: $EDGE)" ;;
+  esac
+
+  AT="${AT:-$(now_iso)}"
+  to_epoch "$AT" >/dev/null || usage_die "--at is not an RFC3339 UTC timestamp: $AT"
+
+  mkdir -p "$(dirname "$METRICS_FILE")" || priest_die "cannot create the store directory for $METRICS_FILE"
+  row="$(jq -cn --arg at "$AT" --arg run "$RUN" --arg step "$STEP" --arg edge "$EDGE" \
+    '{schema:1, at:$at, run_id:$run, step:$step, edge:$edge, note:null}')" \
+    || priest_die "could not build the row"
+  printf '%s\n' "$row" >> "$METRICS_FILE" || priest_die "cannot append to $METRICS_FILE"
+  printf '%s %s %s\n' "$RUN" "$STEP" "$EDGE"
+  exit 0
+fi
+
+# --- validate ------------------------------------------------------------------
+#
+# WHAT THIS ENFORCES: the file parses as JSONL, every field the schema lists as
+# required is present, the enums hold, and `at` parses as a timestamp. It does
+# NOT execute the schema — no JSON-Schema validator is reachable here.
+if [ "$MODE" = validate ]; then
+  file="${VALIDATE_FILE:-$METRICS_FILE}"
+  [ -f "$file" ] || { printf 'priest-metrics: no metrics.jsonl at %s\n' "$file"; exit 0; }
+  required="$(jq -r '.required[]' "$SCHEMA")" || priest_die "cannot read $SCHEMA"
+  n=0; bad=0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n+1))
+    if ! row="$(printf '%s' "$line" | jq -c . 2>/dev/null)"; then
+      printf 'row %s: not valid JSON\n' "$n" >&2; bad=$((bad+1)); continue
+    fi
+    missing=""
+    for k in $required; do
+      printf '%s' "$row" | jq -e --arg k "$k" 'has($k)' >/dev/null 2>&1 || missing="$missing $k"
+    done
+    [ -z "$missing" ] || { printf 'row %s: missing required:%s\n' "$n" "$missing" >&2; bad=$((bad+1)); continue; }
+    printf '%s' "$row" | jq -e '(.schema == 1) and (.edge | IN("start","end","handover")) and (.run_id|length > 0)' \
+      >/dev/null 2>&1 || { printf 'row %s: an enum or the schema version is wrong\n' "$n" >&2; bad=$((bad+1)); continue; }
+    at="$(printf '%s' "$row" | jq -r '.at')"
+    to_epoch "$at" >/dev/null || { printf 'row %s: at is not a parseable timestamp: %s\n' "$n" "$at" >&2; bad=$((bad+1)); }
+  done < "$file"
+  if [ "$bad" -gt 0 ]; then printf '%s of %s rows are invalid\n' "$bad" "$n" >&2; exit 2; fi
+  # n=0 is reported as n=0 and never as a pass rate over nothing.
+  printf 'metrics.jsonl: %s rows, all valid\n' "$n"
+  exit 0
+fi
+
+# --- report --------------------------------------------------------------------
+[ -f "$METRICS_FILE" ] || { printf 'No metrics recorded yet (%s does not exist).\n' "$METRICS_FILE"; exit 0; }
+
+# The hook is reached exactly as priest-tokens reaches it: names out of
+# lib/tokens.jq, root out of priest_plugin_root, joined here. No plugin path is
+# spelled in this file — that is the rule lib/*.jq exists to hold.
+HOOK=""; SINCE_FLAG=""; UNTIL_FLAG=""; FIGURE_PATH=""
+if [ "$NO_TOKENS" -eq 0 ]; then
+  if LIBDIR="$(priest_jq_module tokens tokens_hook_dir tokens_hook_name tokens_since_flag \
+                 tokens_until_flag tokens_figure_path 2>/dev/null)" \
+     && root="$(priest_plugin_root 2>/dev/null)"; then
+    seg="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_hook_dir')"
+    name="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_hook_name')"
+    SINCE_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_since_flag')"
+    UNTIL_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_until_flag')"
+    FIGURE_PATH="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_figure_path | join(".")')"
+    [ -x "$root/$seg/$name" ] && HOOK="$root/$seg/$name"
+  fi
+  # A missing hook is not fatal and not a zero. The time half of the report is
+  # still worth printing, and every token cell says WHY it is empty.
+  [ -n "$HOOK" ] || NO_TOKENS=2
+fi
+
+# One span's token figure, or a named withheld reason. The window is the span's
+# own wall clock, which is why this is a read-time cost and not a run-time one.
+span_tokens() {
+  local from="$1" to="$2" raw n
+  [ "$NO_TOKENS" -eq 0 ] || { printf '%s\n' "null"; return 0; }
+  raw="$(bash "$HOOK" "$SINCE_FLAG" "$from" "$UNTIL_FLAG" "$to" 2>/dev/null)" || { printf 'null\n'; return 0; }
+  n="$(printf '%s' "$raw" | jq -r --arg p "$FIGURE_PATH" '($p|split(".")) as $k | getpath($k) // "null"' 2>/dev/null)"
+  case "$n" in ''|null) printf 'null\n' ;; *) printf '%s\n' "$n" ;; esac
+}
+
+# Pair the marks. jq does the grouping and the ordering; the shell does the
+# hook calls, because the hook is a process and jq cannot spawn one.
+#
+# PAIRING RULE: within a run, rows in `at` order; a `start` opens a span for its
+# step and an `end` closes the most recent still-open span for that same step. A
+# start with no end is reported UNPAIRED, never closed at `now` — closing it
+# would invent the one number this store exists to measure.
+SPANS="$(jq -sc --arg want "$RUN" '
+  map(select(.schema == 1))
+  | map(select($want == "" or .run_id == $want))
+  | group_by(.run_id)
+  | map({
+      run_id: .[0].run_id,
+      rows:   (. | sort_by(.at)),
+    })
+  | map(. + {
+      handover: ((.rows | map(select(.edge == "handover")) | .[0].at) // null),
+      handovers: (.rows | map(select(.edge == "handover")) | length),
+      first_at: (.rows | .[0].at),
+      last_at:  (.rows | .[-1].at)
+    })
+  | map(. + {
+      spans: (
+        reduce .rows[] as $r ({open: {}, out: []};
+          if $r.edge == "start" then
+            .open[$r.step] = (((.open[$r.step]) // []) + [$r.at])
+          elif $r.edge == "end" then
+            (((.open[$r.step]) // []) | length) as $n
+            | if $n > 0
+              then .out += [{step: $r.step, from: (.open[$r.step] | .[-1]), to: $r.at}]
+                 | .open[$r.step] = (.open[$r.step] | .[0:-1])
+              else .out += [{step: $r.step, from: null, to: $r.at}]
+              end
+          else . end
+        )
+        | .out
+      ),
+      unpaired: (
+        reduce .rows[] as $r ({open: {}};
+          if $r.edge == "start" then .open[$r.step] = (((.open[$r.step]) // []) + [$r.at])
+          elif $r.edge == "end" then .open[$r.step] = (((.open[$r.step]) // []) | .[0:-1])
+          else . end
+        ) | .open | to_entries | map(select(.value | length > 0) | {step: .key, from: .value[]})
+      )
+    })
+  | map(del(.rows))
+' "$METRICS_FILE")" || priest_die "cannot read $METRICS_FILE — is every line valid JSON?"
+
+COUNT="$(printf '%s' "$SPANS" | jq 'length')"
+if [ "$COUNT" -eq 0 ]; then
+  if [ -n "$RUN" ]; then printf 'priest-metrics: no marks recorded for run %s\n' "$RUN" >&2; exit 1; fi
+  printf 'No metrics recorded yet (0 rows).\n'; exit 0
+fi
+
+# Walk each run, attach a token figure per span, and emit one enriched object.
+ENRICHED="[]"
+for i in $(seq 0 $((COUNT-1))); do
+  run_obj="$(printf '%s' "$SPANS" | jq -c ".[$i]")"
+  run_id="$(printf '%s' "$run_obj" | jq -r '.run_id')"
+  handover="$(printf '%s' "$run_obj" | jq -r '.handover // ""')"
+  ho_epoch=""; [ -n "$handover" ] && ho_epoch="$(to_epoch "$handover" || true)"
+
+  nspans="$(printf '%s' "$run_obj" | jq '.spans | length')"
+  spans_out="[]"
+  for j in $(seq 0 $((nspans>0?nspans-1:0)) ); do
+    [ "$nspans" -gt 0 ] || break
+    sp="$(printf '%s' "$run_obj" | jq -c ".spans[$j]")"
+    from="$(printf '%s' "$sp" | jq -r '.from // ""')"
+    to="$(printf '%s' "$sp" | jq -r '.to')"
+    if [ -z "$from" ]; then
+      # An `end` with no `start`. Reported, never guessed at.
+      spans_out="$(printf '%s' "$spans_out" | jq -c --argjson s "$sp" '. + [$s + {seconds:null, extra:null, tokens:null, note:"end with no start"}]')"
+      continue
+    fi
+    fe="$(to_epoch "$from" || echo "")"; te="$(to_epoch "$to" || echo "")"
+    secs=null; [ -n "$fe" ] && [ -n "$te" ] && secs=$((te-fe))
+    extra=false
+    if [ -n "$ho_epoch" ] && [ -n "$fe" ] && [ "$fe" -ge "$ho_epoch" ]; then extra=true; fi
+    tok="$(span_tokens "$from" "$to")"
+    spans_out="$(printf '%s' "$spans_out" | jq -c --argjson s "$sp" --argjson sec "$secs" \
+      --argjson ex "$extra" --argjson tk "$tok" '. + [$s + {seconds:$sec, extra:$ex, tokens:$tk, note:null}]')"
+  done
+
+  # The two headline figures. Time-to-handover is measured from the run's FIRST
+  # mark, not from its first span — a run whose first mark is a handover took no
+  # measured time, and that is reported as such rather than as zero work.
+  first_at="$(printf '%s' "$run_obj" | jq -r '.first_at')"
+  last_at="$(printf '%s' "$run_obj" | jq -r '.last_at')"
+  fe="$(to_epoch "$first_at" || echo "")"; le="$(to_epoch "$last_at" || echo "")"
+  to_ho=null; extra_t=null
+  if [ -n "$ho_epoch" ] && [ -n "$fe" ]; then to_ho=$((ho_epoch-fe)); fi
+  if [ -n "$ho_epoch" ] && [ -n "$le" ]; then extra_t=$((le-ho_epoch)); fi
+
+  ENRICHED="$(printf '%s' "$ENRICHED" | jq -c --argjson r "$run_obj" --argjson sp "$spans_out" \
+    --argjson th "$to_ho" --argjson ex "$extra_t" \
+    '. + [$r + {spans:$sp, seconds_to_handover:$th, seconds_extra:$ex}]')"
+done
+
+if [ "$AS_JSON" -eq 1 ]; then printf '%s\n' "$ENRICHED" | jq .; exit 0; fi
+
+# --- render --------------------------------------------------------------------
+fmt_tokens() {
+  case "$1" in
+    null|'') case "$NO_TOKENS" in
+               1) printf '%s' "—(--no-tokens)" ;;
+               2) printf '%s' "—(no hook)" ;;
+               *) printf '%s' "—(unreadable)" ;;
+             esac ;;
+    *) printf "%'d" "$1" 2>/dev/null || printf '%s' "$1" ;;
+  esac
+}
+
+n="$(printf '%s' "$ENRICHED" | jq 'length')"
+for i in $(seq 0 $((n-1))); do
+  r="$(printf '%s' "$ENRICHED" | jq -c ".[$i]")"
+  printf '\n%s\n' "$(printf '%s' "$r" | jq -r '.run_id')"
+  hos="$(printf '%s' "$r" | jq -r '.handovers')"
+  ho="$(printf '%s' "$r" | jq -r '.handover // ""')"
+  if [ -z "$ho" ]; then
+    printf '  handover        : not yet marked — every span below is task time\n'
+  else
+    printf '  handover        : %s\n' "$ho"
+    [ "$hos" -gt 1 ] && printf '  WARNING         : %s handover marks on one run. The first is used; the rest are a defect.\n' "$hos"
+  fi
+
+  th="$(printf '%s' "$r" | jq -r '.seconds_to_handover // "null"')"
+  ex="$(printf '%s' "$r" | jq -r '.seconds_extra // "null"')"
+  case "$th" in null) printf '  to handover     : —(no handover mark)\n' ;;
+                   *) printf '  to handover     : %s\n' "$(human_dur "$th")" ;; esac
+  case "$ex" in null) ;; *) printf '  extra time      : %s%s\n' "$(human_dur "$ex")" \
+                   "$([ "$ex" -eq 0 ] && printf ' (nothing after handover)')" ;; esac
+
+  ns="$(printf '%s' "$r" | jq '.spans | length')"
+  if [ "$ns" -gt 0 ]; then
+    printf '\n  %-22s %10s  %-16s %s\n' "step" "wall" "tokens" "when"
+    for j in $(seq 0 $((ns-1))); do
+      s="$(printf '%s' "$r" | jq -c ".spans[$j]")"
+      step="$(printf '%s' "$s" | jq -r '.step')"
+      sec="$(printf '%s' "$s" | jq -r '.seconds // "null"')"
+      tk="$(printf '%s' "$s" | jq -r '.tokens // "null"')"
+      # NOT `.extra // "null"`. jq's alternative operator treats `false` as
+      # absent, and false is the pre-handover case — the commonest row here.
+      exf="$(printf '%s' "$s" | jq -r 'if .extra == null then "null" else (.extra|tostring) end')"
+      note="$(printf '%s' "$s" | jq -r '.note // ""')"
+      case "$sec" in null) w="—" ;; *) w="$(human_dur "$sec")" ;; esac
+      case "$exf" in true) when="extra" ;; false) when="pre-handover" ;; *) when="—" ;; esac
+      [ -n "$note" ] && when="$when ($note)"
+      printf '  %-22s %10s  %-16s %s\n' "$step" "$w" "$(fmt_tokens "$tk")" "$when"
+    done
+  fi
+
+  nu="$(printf '%s' "$r" | jq '.unpaired | length')"
+  if [ "$nu" -gt 0 ]; then
+    printf '\n  unpaired starts (never closed, never guessed at):\n'
+    printf '%s' "$r" | jq -r '.unpaired[] | "    \(.step) started \(.from)"'
+  fi
+done
+
+# Said once, at the end, because it qualifies every token cell above.
+if [ "$NO_TOKENS" -eq 0 ]; then
+  printf '\nTokens are a WALL-CLOCK WINDOW reading: everything the machine did between a\n'
+  printf 'span'"'"'s start and end is counted, not only this run. Figure: tokens_breakdown.output.\n'
+fi
+exit 0

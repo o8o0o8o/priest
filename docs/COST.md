@@ -1,5 +1,13 @@
 # COST — where a run's time and tokens actually go, and what is worth changing
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 **Read on demand.** Not loaded at session start, and not a rule file: nothing here
 binds behaviour. It is a *reading*, with the same discipline the other readings
 carry — n stated beside every number, no statistic below n=5 (**R8**), and an

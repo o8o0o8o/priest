@@ -1,5 +1,13 @@
 # The pipeline — workflows, stages, and what `priest` may wire together
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 `priest` began as a dispatcher for **one** gated workflow. `priest-lurker` and `priest-ripper`
 are not that shape, and pretending they are is the design smell this document
 exists to prevent.

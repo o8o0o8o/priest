@@ -42,7 +42,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 # store every published rate is computed over.
 export PRIEST_CONFIG=/dev/null
 export PRIEST_ERROR_LOG="$TMP/errors.jsonl"
-export PRIEST_LOG="$TMP/decisions.jsonl"
+export PRIEST_METRICS_LOG="$TMP/metrics.jsonl"
 
 pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
@@ -201,24 +201,48 @@ refuses_clean "an unknown --next"  --stage lurker=ok:"$BUNDLE" --next nope
 refuses_clean "--to with no artifact to carry" --stage gleaner=skipped --to done
 
 echo
-echo "=== 5. --to writes exactly one valid transition row ==="
+echo "=== 5. --to writes the two marks the transition consists of ==="
 
-rm -f "$TMP/handoff.jsonl"
+# THE SHAPE CHANGED, THE OBLIGATION DID NOT. This used to assert one
+# handoff.jsonl row per --stage-done, carrying stage_from and stage_to. The
+# handoff corpus is retired; a transition is now recorded as the two INSTANTS it
+# consists of — the outgoing stage ended, the incoming one began — in
+# metrics.jsonl. What is still being held is that a transition records something
+# and records it exactly once.
+export PRIEST_METRICS_LOG="$TMP/metrics.jsonl"
+rm -f "$TMP/metrics.jsonl"
 ID3="$(new_dispatch "transition")"
 "$BIN/priest-dispatch" --stage-done "$ID3" --repo "$CLONE" \
   --stage lurker=ok:"$BUNDLE" --to ripper --next decomposition --run b9 >/dev/null 2>&1
-if [ -f "$TMP/handoff.jsonl" ]; then
-  n="$(wc -l < "$TMP/handoff.jsonl" | tr -d ' ')"
-  [ "$n" = "1" ] && ok "one transition row per --stage-done" || bad "$n transition rows written"
-  f="$(jq -r '.stage_from' "$TMP/handoff.jsonl")"
-  t="$(jq -r '.stage_to'   "$TMP/handoff.jsonl")"
-  [ "$f" = "lurker" ] && [ "$t" = "ripper" ] \
-    && ok "--to ripper derives the source stage (lurker → ripper)" \
-    || bad "wrong transition recorded: $f → $t"
-  "$BIN/priest-handoff" --validate "$TMP/handoff.jsonl" >/dev/null 2>&1 \
-    && ok "the row it wrote validates" || bad "the row it wrote does not validate"
+if [ -f "$TMP/metrics.jsonl" ]; then
+  n="$(wc -l < "$TMP/metrics.jsonl" | tr -d ' ')"
+  [ "$n" = "2" ] && ok "two marks per --stage-done (one end, one start)" \
+                 || bad "$n marks written, want 2"
+  e="$(jq -r 'select(.edge == "end")   | .step' "$TMP/metrics.jsonl")"
+  b="$(jq -r 'select(.edge == "start") | .step' "$TMP/metrics.jsonl")"
+  [ "$e" = "lurker" ] && [ "$b" = "ripper" ] \
+    && ok "--to ripper closes lurker and opens ripper" \
+    || bad "wrong transition recorded: end=$e start=$b"
+  check_run="$(jq -r '.run_id' "$TMP/metrics.jsonl" | sort -u)"
+  [ "$check_run" = "b9" ] && ok "both marks carry the run" || bad "run_id is '$check_run', want b9"
+  "$BIN/priest-metrics" --validate "$TMP/metrics.jsonl" >/dev/null 2>&1 \
+    && ok "the marks it wrote validate" || bad "the marks it wrote do not validate"
 else
-  bad "no transition row was written"
+  bad "no marks were written"
+fi
+
+# `--to done` is the handover, and closes the outgoing stage without opening one.
+rm -f "$TMP/metrics.jsonl"
+"$BIN/priest-dispatch" --stage-done "$(new_dispatch "handover")" --repo "$CLONE" \
+  --stage gleaner=ok:"$BUNDLE" --to done --run b9 >/dev/null 2>&1
+if [ -f "$TMP/metrics.jsonl" ]; then
+  h="$(jq -r 'select(.edge == "handover") | .edge' "$TMP/metrics.jsonl")"
+  [ "$h" = "handover" ] && ok "--to done writes the handover mark" \
+                        || bad "--to done wrote no handover mark"
+  o="$(jq -r 'select(.edge == "start") | .step' "$TMP/metrics.jsonl" | wc -l | tr -d ' ')"
+  [ "$o" = "0" ] && ok "and opens no further step" || bad "handover opened $o step(s)"
+else
+  bad "no marks were written for the handover"
 fi
 
 # --next is a pure function of the id, so it must name the dispatch's own path.

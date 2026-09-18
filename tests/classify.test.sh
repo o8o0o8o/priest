@@ -1288,21 +1288,12 @@ else
 fi
 
 # --- and the consumer that used to die ------------------------------------
-# BLIND-SPOTS §3: priest-shadow degrades on an empty classification, priest-decide
-# calls priest_die. This is the one that took the operator's command with it.
-DEC_TMP="$(mktemp -d)"
-printf '%s\n' "{$OT,\"gates\":{\"code_review\":{\"rounds\":3}}}" > "$DEC_TMP/STATE.json"
-PRIEST_CONFIG=/dev/null PRIEST_LOG="$DEC_TMP/decisions.jsonl" \
-  "$REPO_ROOT/bin/priest-decide" --state "$DEC_TMP/STATE.json" --repo "$DEC_TMP" \
-  --verdict approve >/dev/null 2>&1
-dec_rc=$?
-if [ "$dec_rc" -eq 0 ] && [ -s "$DEC_TMP/decisions.jsonl" ]; then
-  printf 'ok   priest-decide writes a row on the rounds-as-number state (%s)\n' \
-    "$(jq -rc '{surface,outcome}' "$DEC_TMP/decisions.jsonl")"; pass=$((pass+1))
-else
-  printf 'FAIL priest-decide did not write a row (rc=%s)\n' "$dec_rc"; fail=$((fail+1))
-fi
-rm -rf "$DEC_TMP"
+# This asserted that `bin/priest-decide` survived the rounds-as-number state
+# (BLIND-SPOTS §3) by writing a decisions.jsonl row. Both the command and that
+# corpus are retired, so there is no consumer left to take the operator's command
+# with it, and the assertion is deleted rather than rewritten against a different
+# one: the classifier's own behaviour on this state is already covered above, and
+# a consumer test with no consumer is a test of nothing.
 
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

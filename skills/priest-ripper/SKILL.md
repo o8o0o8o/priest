@@ -364,7 +364,7 @@ reject with the reason "not sure yet" is fog.
 
 `priest-decompose` **refuses** an entry whose `why_unsharp` is absent, empty, or one
 of a pinned list of placeholders (`tbd`, `unclear`, `unknown`, `n/a`, `-`, …) — the
-same discipline that makes `priest-retro` refuse a row with no cause (**R41**) and a
+same discipline that made the retrospective writer refuse a row with no cause (**R41**) and a
 context gap with no quoted finding (**R42**). An entry that names a worry and no
 reason reads at the gate as having looked, without the content of having looked.
 

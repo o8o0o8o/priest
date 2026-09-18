@@ -1,5 +1,13 @@
 # priest — the flow, end to end
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 What happens between a human typing `/priest <task>` and the report at the end:
 every phase, every branch, every artifact written, and every point where the run
 stops and waits for a person — first as **numbered logic steps** with the actual

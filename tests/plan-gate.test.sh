@@ -129,19 +129,26 @@ hasre 'reservation verbatim|carrying the reservation' \
 hasre 'not the same signal as low confidence|is .*content' \
                         "$FLAT" "reservation: distinguished from confidence"
 
-# --- 2f: the decision is logged AT the gate, not polled for afterwards -----
-# The defect this replaced: 2f used to say "run priest-shadow" after resuming.
-# The poller re-reads live state, so the decision priest actually made was never
-# what got logged — on the one dispatched plan gate on record, the APPROVE never
-# entered decisions.jsonl at all.
+# --- 2f: the decision reaches the RUN, since it reaches nothing else -------
+# WHAT THIS USED TO HOLD. 2f wrote the would-be decision to decisions.jsonl at
+# the gate, before the resume — because the poller re-reads live state, so a
+# decision logged afterwards was never the one priest actually made. That corpus
+# is retired, and with it the tool, the verdict field, the approval-time snapshot
+# and the blind-labelling rule (R28) that all hung off it.
+#
+# WHAT REPLACES IT IS STRICTER, not looser, and that is what is asserted now:
+# `assumptions[]` used to be one of two places a decision made in a human's place
+# was visible, and it is now the only one. So 2f must still say that every such
+# decision reaches the run, must still forbid writing the state file directly,
+# and must not quietly grow a replacement ledger.
 BLOCK2F="$(sed -n '/^### 2f\./,/^### 2g\./p' "$SKILL")"
 FLAT2F="$(flatten "$BLOCK2F")"
-hasre 'before you resume|before the run is resumed' \
-                        "$FLAT2F" "2f: logging happens before the resume"
-has 'priest-decide'     "$FLAT2F" "2f: names the tool that writes at the gate"
-hasre 'verdict'         "$FLAT2F" "2f: the verdict is recorded"
-hasre 'snapshot'        "$FLAT2F" "2f: the approval-time inputs are snapshotted"
-has 'R28'               "$FLAT2F" "2f: tied to the blind-labelling rule"
+hasre 'assumptions\[\]'  "$FLAT2F" "2f: names the run's own record as the destination"
+hasre 'directive'       "$FLAT2F" "2f: the decision travels in the resume directive"
+hasre '[Nn]ever write the state file' \
+                        "$FLAT2F" "2f: still forbids writing the state file directly"
+hasre 'records no decisions|no decisions of its own' \
+                        "$FLAT2F" "2f: says plainly that priest records no decisions"
 hasnt 'bin/priest-shadow --repo <clone>' \
                         "$FLAT2F" "2f: the after-the-fact poller instruction is gone"
 
@@ -150,10 +157,10 @@ hasnt 'bin/priest-shadow --repo <clone>' \
 # WHY THIS EXISTS. Both clauses below were violated on one dispatched run, and
 # each failure was invisible at the time:
 #
-#   (a) `priest-decide` was never called, so an escalation carrying a real human
-#       answer — the corpus's most valuable row — was LOST to calibration (R33).
-#       `priest-analyze` read `capture 0/1`. This is the SECOND occurrence; 2f
-#       already documented the first.
+#   (a) the decision was never logged, so an escalation carrying a real human
+#       answer was lost to calibration (R33). BOTH the store and the rule are
+#       retired now, so only (b) is still assertable — kept in the comment
+#       because it is why the ordering below is pinned at all.
 #   (b) the judge was spawned BEFORE the classifier ran, on a plan that then
 #       classified `plan-approval-exception`. The route was identical (escalate),
 #       so nothing looked wrong — but the judge's approve reached the escalation
@@ -164,13 +171,13 @@ hasnt 'bin/priest-shadow --repo <clone>' \
 # Both were prose-only when they broke. Prose the suite does not read is a
 # comment, so these are the assertions that make the ordering checkable.
 has 'classify'          "$FLAT" "2e: the order names classification as step 1"
-has 'priest-decide'     "$FLAT" "2e: the log step is named AT the gate, not only in 2f"
-hasre 'before the judge|before you resume|before the resume' \
-                        "$FLAT" "2e: logging is ordered before the judge and the resume"
-has 'state_sig'         "$FLAT" "2e: the receipt that cannot be produced without logging"
-has 'LOST to calibration' \
-                        "$FLAT" "2e: the measured failure is recorded, not just the rule"
-has 'R33'               "$FLAT" "2e: tied to the unscorable-row rule"
+# The LOG step between classify and judge is gone with the corpus, so what is
+# pinned is the half that survived: classification comes before the judge, and
+# forming an exception's verdict never licenses answering it.
+hasre 'classify.*judge|judge.*plan-approval' \
+                        "$FLAT" "2e: classification is ordered before the judge"
+hasre 'does not license|not license a judge' \
+                        "$FLAT" "2e: an exception verdict does not license judging it"
 
 # The judge brief must carry the classifier's verdict verbatim. This is the
 # ordering as a DATA dependency: an exception plan cannot produce the line, so a

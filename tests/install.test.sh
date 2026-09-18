@@ -234,28 +234,28 @@ esac
 # The original intent — an installed priest must not scatter logs wherever the
 # caller happened to be — is preserved and strengthened: it now resolves to ONE
 # path, from anywhere, through any symlink chain.
-WANT="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/decisions.jsonl"
-e="$("$BIN/priest-shadow" --stats 2>&1)"
+WANT="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/metrics.jsonl"
+e="$("$BIN/priest-config" get metrics_log 2>&1)"
 case "$e" in
-  *"$WANT"*) ok "default log path resolves to the machine-wide store, not the checkout" ;;
-  *) bad "default log path did not resolve to $WANT: $e" ;;
+  *"$WANT"*) ok "default store path resolves to the machine-wide store, not the checkout" ;;
+  *) bad "default store path did not resolve to $WANT: $e" ;;
 esac
 
 # And the same path from the repo itself — the property is that these AGREE.
-e2="$(cd "$REPO" && "$REPO/bin/priest-shadow" --stats 2>&1)"
+e2="$(cd "$REPO" && "$REPO/bin/priest-config" get metrics_log 2>&1)"
 case "$e2" in
   *"$WANT"*) ok "the installed copy and the checkout resolve to the SAME ledger" ;;
-  *) bad "the checkout resolved a different ledger than the installed copy: $e2" ;;
+  *) bad "the checkout resolved a different store than the installed copy: $e2" ;;
 esac
 cd "$REPO"
 
 # --- refuses to clobber a foreign file -----------------------------------
-rm -f "$BIN/priest-label"
-printf '#!/bin/sh\necho not ours\n' > "$BIN/priest-label"; chmod +x "$BIN/priest-label"
+rm -f "$BIN/priest-metrics"
+printf '#!/bin/sh\necho not ours\n' > "$BIN/priest-metrics"; chmod +x "$BIN/priest-metrics"
 bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1
 check "refuses to overwrite a file it does not own" "$?" "1"
-check "and leaves that file intact" "$("$BIN/priest-label")" "not ours"
-rm -f "$BIN/priest-label"
+check "and leaves that file intact" "$("$BIN/priest-metrics")" "not ours"
+rm -f "$BIN/priest-metrics"
 
 # --- idempotent -----------------------------------------------------------
 bash "$REPO/install.sh" --prefix "$BIN" >/dev/null 2>&1

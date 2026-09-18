@@ -1,5 +1,13 @@
 # Design
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 How `priest` decides, and when it hands back to a person.
 
 Read [`CONTRACT.md`](CONTRACT.md) first — this document assumes the field names in it.

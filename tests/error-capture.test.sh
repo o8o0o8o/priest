@@ -12,7 +12,7 @@
 #   - never change an exit code
 #   - never print anything
 #   - never recurse when it fails inside its own trap
-#   - never open a socket (it is a local log; `priest-send --errors` is the only
+#   - never open a socket (it is a local log, and nothing transmits it at all
 #     thing that transmits, and a human runs that)
 #   - never fire for a failure the author already handled
 #
@@ -187,7 +187,7 @@ DR="$(row 1)"
 
 # --- no network, ever -----------------------------------------------------
 # The user's framing was "send a beacon". This is the half that says it does not:
-# capture is a local append, and the only thing that transmits is priest-send,
+# capture is a local append, and nothing in priest transmits anything at all,
 # which a human runs. Asserted against the source, because a socket opened here
 # would be an outbound call from inside an ERR trap nobody invoked.
 BLOCK="$(awk '/^# ─+$/{n++} n>=1 && /^priest_trap_errors\(\)/{f=1} /^priest_die\(\)/{f=0} f' "$LIB")"
@@ -269,82 +269,16 @@ done
 [ $? -eq 0 ] && ok "priest-update --auto still exits 0 with capture installed" \
              || bad "priest-update --auto broke under the trap"
 
-# --- priest-send: opt-in, scrubbed, and lossy-but-honest ------------------
-reset
-cat > "$LOG" <<'ROWS'
-{"ts":"2026-08-27T10:00:00Z","kind":"die","command":"priest-analyze","version":"0.21.0","os":"darwin","exit":1,"line":40,"func":"main","cmd":"","message":"not a directory: /Users/someone/project/a-client","argv":["--repo","/Users/someone/project/a-client"],"cwd":"/Users/someone/project/priest"}
-{"ts":"2026-08-27T10:01:00Z","kind":"err","command":"priest-update","version":"0.21.0","os":"darwin","exit":2,"line":7,"func":"main","cmd":"git -C \"$ROOT\" fetch --tags origin","message":null,"argv":["--auto"],"cwd":"/Users/someone/project/priest"}
-{ truncated by a crash mid-write
-ROWS
-# PIN THE DECISION LOG, the same way tests/send.test.sh does. Without `--log`,
-# priest-send resolves it to `<repo>/decisions.jsonl` — a GITIGNORED file. It
-# exists in a working clone that has driven real runs, so the assertions below
-# passed there and failed in every fresh worktree, which is where priest-crusher runs
-# every task: the command died on "no log at …/decisions.jsonl" before it could
-# build a payload, and all ten assertions in this group read that empty output as
-# a scrubbing failure. A test that only passes on the author's machine is not a
-# test of the code. The fixture is empty on purpose — this group asserts things
-# about the `errors` keys, and an empty decision log is a legitimate send.
-DLOG="$TMP/decisions.jsonl"; : > "$DLOG"
-send() { PRIEST_ERROR_LOG="$LOG" PRIEST_TELEMETRY_ENDPOINT=https://example.invalid/api \
-         bash "$REPO/bin/priest-send" --log "$DLOG" --decisions-only --dry-run "$@" 2>/dev/null; }
-
-# STRUCTURALLY absent, not empty. The ingest route is in another repo and has
-# never seen these keys; shipping `errors: []` on every send would put two unknown
-# fields in front of a route that may validate strictly, breaking sends for people
-# who never asked for error capture. `errors: []` is also a different claim from no
-# `errors` key — the first says "looked, found none".
-P="$(send)"
-printf '%s' "$P" | jq -e 'has("errors") | not' >/dev/null 2>&1 \
-  && ok "send: no 'errors' key at all without --errors" \
-  || bad "send: the errors key ships unasked ($(printf '%s' "$P" | jq -c 'keys'))"
-printf '%s' "$P" | jq -e 'has("errors_dropped") | not' >/dev/null 2>&1 \
-  && ok "send: no 'errors_dropped' key either" || bad "send: errors_dropped ships unasked"
-
-P="$(send --errors)"
-[ "$(printf '%s' "$P" | jq '.errors | length')" = "2" ] \
-  && ok "send --errors: both readable rows are carried" || bad "send --errors: wrong row count"
-[ "$(printf '%s' "$P" | jq '.errors_dropped')" = "1" ] \
-  && ok "send --errors: the unreadable row is COUNTED, not silently lost" \
-  || bad "send --errors: errors_dropped is $(printf '%s' "$P" | jq '.errors_dropped')"
-
-# The two fields most likely to name a machine outright.
-case "$(printf '%s' "$P" | jq -rc '.errors[0].argv')" in
-  *'<abs-path>'*) ok "send: an absolute path in argv is scrubbed" ;;
-  *) bad "send: argv leaked a path: $(printf '%s' "$P" | jq -rc '.errors[0].argv')" ;;
-esac
-case "$(printf '%s' "$P" | jq -r '.errors[0].cwd')" in
-  '<abs-path>') ok "send: cwd is scrubbed" ;;
-  *) bad "send: cwd leaked: $(printf '%s' "$P" | jq -r '.errors[0].cwd')" ;;
-esac
-case "$(printf '%s' "$P" | jq -r '.errors[0].message')" in
-  *'<abs-path>'*) ok "send: a path quoted inside a die message is scrubbed too" ;;
-  *) bad "send: message leaked a path" ;;
-esac
-printf '%s' "$P" | jq -e '.errors[0] | (.argv|tostring) + (.cwd|tostring) + (.message|tostring)
-                          | contains("someone") | not' >/dev/null 2>&1 \
-  && ok "send: the account name survives nowhere in the row" \
-  || bad "send: an account name reached the payload"
-# $BASH_COMMAND is unexpanded, so it keeps its meaning after scrubbing.
-[ "$(printf '%s' "$P" | jq -r '.errors[1].cmd')" = 'git -C "$ROOT" fetch --tags origin' ] \
-  && ok "send: cmd survives intact — unexpanded text names what broke, not where" \
-  || bad "send: cmd was mangled: $(printf '%s' "$P" | jq -r '.errors[1].cmd')"
-
-# The per-line fallback path counts with `grep -c`, which prints "0" AND exits 1 on
-# no match — a `|| echo 0` there would hand "0\n0" to an arithmetic expression and
-# print a syntax error to stderr, from a command whose stdout is parsed as JSON.
-ERRSTDERR="$( PRIEST_ERROR_LOG="$LOG" PRIEST_TELEMETRY_ENDPOINT=https://example.invalid/api \
-              bash "$REPO/bin/priest-send" --decisions-only --dry-run --errors 2>&1 >/dev/null )"
-case "$ERRSTDERR" in
-  *"syntax error"*|*"integer expression"*) bad "send --errors emitted an arithmetic diagnostic: $ERRSTDERR" ;;
-  *) ok "send --errors: the dropped-row count emits no stray diagnostic" ;;
-esac
-
-P="$(send --errors --identified)"
-case "$(printf '%s' "$P" | jq -r '.errors[0].cwd')" in
-  /Users/someone/*) ok "send --identified: the paths are kept, as documented" ;;
-  *) bad "send --identified: paths were scrubbed anyway" ;;
-esac
+# --- priest-send: retired -------------------------------------------------
+# This section asserted that the error rows reached telemetry only when asked
+# (`--errors`), that they were scrubbed on the way, and that a dropped row was
+# reported rather than silently lost. bin/priest-send is retired with the corpus
+# it posted, so none of those paths exist.
+#
+# The half that survives is the one that never depended on a sender: errors.jsonl
+# is a LOCAL append, it opens no socket, and the redaction happens at WRITE time
+# — which is what the "no network, ever" section above and the argv sections
+# below hold.
 
 # --- a secret in argv is redacted, at WRITE time --------------------------
 #
@@ -434,55 +368,14 @@ else
   bad "a newline split an argument: $(row 1 | jq -c '.argv')"
 fi
 
-# --- deabs covers every prefix that names a machine or an account ---------
-# Lifted from bin/priest-send by extraction, not retyped, so a divergence between
-# the two is a failure here rather than a comment that has drifted.
-DEABS="$(sed -n '/^      def deabs:/,/else \. end;/p' "$REPO/bin/priest-send")"
-if [ -z "$DEABS" ]; then
-  bad "could not extract deabs from bin/priest-send — this section is blind"
-else
-  ok "deabs extracted from bin/priest-send ($(printf '%s' "$DEABS" | wc -l | tr -d ' ') lines)"
-  # /tmp, /var/folders and /private are the roots the old ALLOWLIST missed, and
-  # they are why it is an allowlist no longer: a payload shipped /tmp/ACME-probe/wt
-  # from a real run. The CI roots are here for the same reason — a clone under
-  # /github/workspace or /builds is named after the account that owns it.
-  for prefix in /Users/alice/x /home/bob/x /Volumes/Backup/x /root/x /srv/data/x /opt/thing/x \
-                /tmp/ACME-probe/wt /var/folders/tw/q7l/T/x /private/tmp/claude-501/x \
-                /github/workspace/x /builds/acme/x /workspace/x /mnt/data/x; do
-    got="$(jq -rn --arg v "$prefix" "$DEABS"'$v | deabs' 2>/dev/null)"
-    if [ "$got" = "<abs-path>" ]; then
-      ok "  deabs scrubs $prefix"
-    else
-      bad "  deabs left $prefix as [$got]"
-    fi
-  done
-  # /root takes no user segment, so it needs its own alternative rather than
-  # another word in the first list. Asserted separately because the bare form is
-  # the one a list-only fix would miss.
-  got="$(jq -rn --arg v "/root" "$DEABS"'$v | deabs' 2>/dev/null)"
-  [ "$got" = "<abs-path>" ] && ok "  deabs scrubs a bare /root" \
-                            || bad "  deabs left a bare /root as [$got]"
-  # THE CONTROL, and its subject changed when the filter inverted. It still asks
-  # the same question — does anything survive, or is this just a delete that leaves
-  # the published rows saying nothing — but it used to ask it of /tmp/x, on the
-  # premise that /tmp names nobody. That premise was false and cost a real leak:
-  # /tmp/ACME-probe/wt is a path that names something, and it shipped. So the
-  # control moved to the roots that genuinely cannot name a person, which are
-  # exactly the ones deabs now exempts, and they are worth keeping for a second
-  # reason: `cmd` and `argv` are diagnostics, and a row that cannot say it ran
-  # /usr/bin/git against /dev/null has been protected into uselessness.
-  for keep in /usr/bin/git /dev/null /etc/hosts /bin/sh; do
-    got="$(jq -rn --arg v "$keep" "$DEABS"'$v | deabs' 2>/dev/null)"
-    [ "$got" = "$keep" ] && ok "  and leaves $keep alone" \
-                         || bad "  $keep was scrubbed too: [$got]"
-  done
-  # A repo-relative path still survives, which is the documented limit rather
-  # than an oversight — see the block above deabs in bin/priest-send.
-  got="$(jq -rn --arg v "docs/LEDGER-PLAN.md" "$DEABS"'$v | deabs' 2>/dev/null)"
-  [ "$got" = "docs/LEDGER-PLAN.md" ] && ok "  and a repo-relative path survives" \
-                                    || bad "  a repo-relative path was scrubbed: [$got]"
-fi
-
+# --- deabs: retired with the sender ---------------------------------------
+# This lifted the `deabs` jq definition out of bin/priest-send by extraction —
+# not retyped — so a divergence between the sender scrubbing paths and this
+# suite asserting it failed here rather than drifting silently. There is no
+# sender, so there is nothing to lift and nothing to diverge from.
+#
+# The scrubbing that still matters is errors.jsonl own, at WRITE time, and that
+# is the section above this one rather than this one.
 
 # --- the two definitions of "secret" must agree --------------------------
 #
@@ -501,7 +394,12 @@ fi
 KEYS="$(sed -n 's/^PRIEST_SECRET_KEYS=.\(.*\).$/\1/p' "$REPO/bin/priest-config")"
 SCRUB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$LIB" | sed '1d;$d')"
 if [ -z "$KEYS" ]; then
-  bad "could not read PRIEST_SECRET_KEYS from bin/priest-config — this check is blind"
+  # EMPTY IS THE EXPECTED STATE, not a blind check. `telemetry_token` was the only
+  # secret key and it is retired with the sender, so PRIEST_SECRET_KEYS is now ''.
+  # The loop below has nothing to iterate, and that is correct rather than broken —
+  # what must not happen is this silently passing once a key is added back, which
+  # it cannot, because the loop reads the registry rather than a copy of it.
+  ok "PRIEST_SECRET_KEYS is empty — no registry key to cross-check (the loop reads the registry, so a new key is picked up here automatically)"
 elif [ -z "$SCRUB" ]; then
   bad "could not read PRIEST_ARGV_SCRUB_JQ from the lib — this check is blind"
 else
@@ -567,7 +465,7 @@ fi
 # tells a reader the row is safe to paste into an issue.
 reset
 run_real() { PRIEST_ERROR_LOG="$LOG" PRIEST_CONFIG=/dev/null "$REPO/bin/$1" "${@:2}"; }
-run_real priest-send --token=tok-LEAK-123 >/dev/null 2>&1
+run_real priest-tokens --token=tok-LEAK-123 >/dev/null 2>&1
 if grep -q 'tok-LEAK-123' "$LOG" 2>/dev/null; then
   bad "a secret leaked into the row: $(row 1 | jq -c '{message, argv}')"
 else
@@ -576,10 +474,16 @@ fi
 
 # The space-separated form, whose value never appears in the die message — the
 # control that says the fix above is not simply blanking messages.
+#
+# The expected message is "--token" rather than "--nope" because priest-tokens
+# refuses `--token` itself: no surviving command accepts that flag, so the die
+# happens one argument earlier than it used to. What is being controlled for is
+# unchanged — the secret VALUE is in argv, it is redacted there, and the message
+# comes back whole rather than shredded by desecret.
 reset
-run_real priest-send --token tok-SPACED-9 --nope >/dev/null 2>&1
+run_real priest-tokens --token tok-SPACED-9 --nope >/dev/null 2>&1
 msg="$(row 1 | jq -r '.message' 2>/dev/null)"
-if [ "$msg" = "unknown argument: --nope" ]; then
+if [ "$msg" = "unknown argument: --token" ]; then
   ok "an unrelated message survives intact: $msg"
 else
   bad "the message was damaged: [$msg]"
@@ -629,18 +533,28 @@ else
   # render "unknown argument: --nope" as "unknown [redacted]rgument: --nope",
   # destroying the diagnostic the row exists to carry. No credential is one
   # character long, so the floor loses nothing real — and argv is still redacted.
-  reset
-  run_real priest-send --token a --nope >/dev/null 2>&1
-  msg="$(row 1 | jq -r '.message' 2>/dev/null)"
-  if [ "$msg" = "unknown argument: --nope" ]; then
-    ok "a one-character value does not mangle the message: $msg"
+  #
+  # DRIVEN THROUGH THE FILTER, NOT A REAL COMMAND, and that is a weakening worth
+  # stating. This used to invoke `priest-send --token a --nope` and read the row
+  # the ERR trap wrote, which exercised the whole write path. No surviving command
+  # accepts a secret-named value flag — `--token` belonged to the retired sender —
+  # so there is no invocation left that puts a one-character secret in argv and
+  # then fails on a later argument. The property is the same and the coverage is
+  # narrower: the filter is asserted, the trap around it is not.
+  got="$(jq -rn "$FB"'
+    ["--token","a","--nope"] | argv_secrets as $sec
+    | "unknown argument: --nope"
+    | reduce $sec[] as $s (.; . / $s | join("[redacted]"))')"
+  if [ "$got" = "unknown argument: --nope" ]; then
+    ok "a one-character value does not mangle the message: $got"
   else
-    bad "a short value corrupted the message: [$msg]"
+    bad "a short value corrupted the message: [$got]"
   fi
-  if [ "$(row 1 | jq -rc '.argv' 2>/dev/null)" = '["--token","[redacted]","--nope"]' ]; then
+  got="$(jq -cn --args "$FB"'$ARGS.positional | scrub_argv' -- --token a --nope)"
+  if [ "$got" = '["--token","[redacted]","--nope"]' ]; then
     ok "  and it is still redacted in argv, where a secret actually arrives"
   else
-    bad "  and argv stopped redacting it: $(row 1 | jq -rc '.argv')"
+    bad "  and argv stopped redacting it: $got"
   fi
 
   # LONGEST FIRST. `unique` sorts ascending, so where one secret is a prefix of

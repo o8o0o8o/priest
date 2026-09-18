@@ -181,15 +181,9 @@ if [ "$RESOLVE" = "1" ]; then
 
   res_enum verbosity cfg verbosity
   for k in lurker ripper gleaner; do res_enum "$k" cfg "$k"; done
-  for k in send apply_suggestions;  do res_enum "$k" cfg "$k"; done
+  for k in apply_suggestions;       do res_enum "$k" cfg "$k"; done
   for k in push docs_update release; do res_enum "$k" pol "$k"; done
 
-  # Presence, not value: the `send` row needs an endpoint to EXIST, and empty is
-  # a legitimate answer rather than a failed read — so this key does not go
-  # through res_enum, whose contract is that empty means unreadable.
-  endpoint_raw="$(cfg telemetry_endpoint 2>/dev/null || true)"
-  if [ -n "$endpoint_raw" ]; then endpoint_state="set"; else endpoint_state="unset"; fi
-  RES_KEYS+=("telemetry_endpoint"); RES_VALS+=("$endpoint_state")
 
   # The profile count is READ out of the owning command's line, never counted
   # off it. `--profiles --quiet` prints ONE summary line — `2 profile(s): a, b`
@@ -258,9 +252,6 @@ if [ "$RESOLVE" = "1" ]; then
   for k in push docs_update release; do
     row_open "$k" && ask+=("${k%%_*}")
   done
-  # `send` needs an endpoint as well as the key: asking whether to send
-  # telemetry nowhere is a question with one answer.
-  if row_open send && [ "$endpoint_state" = "set" ]; then ask+=("send"); fi
   row_open apply_suggestions && ask+=("suggestions")
 
   # `${a[@]}` on an EMPTY array is an unbound variable under `set -u` in bash
@@ -335,8 +326,8 @@ esac
 # a human's sentence and stay one.
 #
 # ONLY THE ANSWER GOES ON THE LINE, not the nine settings that produced it.
-# `send`, `apply_suggestions`, `push`, `docs_update`, `release` and
-# `telemetry_endpoint` exist here to decide `ask=`, and printing them beside it
+# `apply_suggestions`, `push`, `docs_update` and `release` exist here to decide
+# `ask=`, and printing them beside it
 # would put the inputs and the conclusion in the same reading — a second copy
 # of a judgement the clause already carries, and the longest part of the line.
 # They are in --verbatim, which is where an investigation looks.

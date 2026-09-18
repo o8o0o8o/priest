@@ -1,5 +1,13 @@
 # The retrospective — why the review loop ran so long, and what would have shortened it
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 **DRAFT — for review.** A run ends when the last code-review round comes back
 clean or when the loop budget is capped. Either way the interesting question is
 not *did it pass* but **why did it take that many rounds, and what did nobody

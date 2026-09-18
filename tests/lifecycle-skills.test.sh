@@ -75,7 +75,6 @@ scanned_files() {
     [ -f "$f" ] && printf '%s\n' "$f"
   done
 }
-DECISIONS_SCHEMA="$REPO_ROOT/lib/schema/decisions.schema.json"
 OPERATIONS_SCHEMA="$REPO_ROOT/lib/schema/operations.schema.json"
 
 test_count=0
@@ -589,41 +588,18 @@ test_no_bin_writes_state() {
   [ -z "$hits" ] || { echo "files writing STATE.json:$hits" >&2; return 1; }
 }
 
-# Every `surface` value any bin writes must be in the decisions schema enum.
-# Self-check: the enum must be non-empty and the writer scan must find the one
-# legitimate hardcoded surface (priest-shadow's "unparseable").
-surfaces_written() {
-  # `while read`, not `grep ... $(scanned_files)`. The unquoted form word-splits on
-  # $IFS, so a checkout at a path containing a space fed grep filenames that do
-  # not exist: the extraction came back empty and the enum comparison below then
-  # PASSED, having compared nothing — reporting agreement it never checked, which
-  # is the one thing tests/void-floor.test.sh says a drift test must never do.
-  # The self-check catches the empty extraction, so it failed loudly rather than
-  # silently; it should not have needed to. The other two sweeps already read the
-  # list this way.
-  local f
-  while read -r f; do
-    grep -hoE 'surface: *"[a-z-]+"|"surface" *: *"[a-z-]+"' "$f" 2>/dev/null || true
-  done <<< "$(scanned_files)" \
-    | grep -oE '"[a-z-]+"$' | tr -d '"' | sort -u
-}
-
-test_extraction_finds_enum_and_surfaces() {
-  local n_enum n_surf
-  n_enum="$(jq -r '.properties.surface.enum[]' "$DECISIONS_SCHEMA" | wc -l | tr -d ' ')"
-  n_surf="$(surfaces_written | wc -l | tr -d ' ')"
-  [ "$n_enum" -gt 10 ] && [ "$n_surf" -ge 1 ]
-}
-
-test_written_surfaces_are_in_enum() {
-  local enum s bad=""
-  enum="$(jq -r '.properties.surface.enum[]' "$DECISIONS_SCHEMA")"
-  while read -r s; do
-    [ -n "$s" ] || continue
-    printf '%s\n' "$enum" | grep -qxF "$s" || bad="$bad $s"
-  done <<< "$(surfaces_written)"
-  [ -z "$bad" ] || { echo "surfaces written but not in the enum:$bad" >&2; return 1; }
-}
+# THE SURFACE-ENUM DRIFT CHECK STOOD HERE, and both its sides are gone.
+#
+# It extracted every `surface` value any bin wrote and required each to be in
+# `lib/schema/decisions.schema.json`'s enum — so a command could not invent a
+# surface class that the schema, and therefore every published rate computed over
+# it, did not know about. The schema is retired with the corpus, and no command
+# writes a surface anywhere, so there is neither an enum to compare against nor a
+# written value to compare.
+#
+# The CLASSIFIER still produces surface names, and they are still held — by
+# tests/classify.test.sh, against the routing table itself rather than against a
+# store's enum. That is where the check belongs now that the store is gone.
 
 # What counts as writing a decisions log. Extracted as a function, and widened,
 # because the inline version — `grep -qE '>>[[:space:]]*"?[^"]*decisions\.jsonl'` —
@@ -674,67 +650,46 @@ decisions_writes_in() {
 # the two legitimate writers must be POSITIVELY detected before the absence of
 # anyone else means anything — and the two same-shaped NON-writers must not be, or
 # the widening has simply traded a vacuous guard for a noisy one.
+# PROVED ON A FIXTURE, because there is no longer a writer to prove it on. This
+# used to positively detect priest-decide and priest-shadow — the two sanctioned
+# writers — before their absence elsewhere could mean anything. Both are retired
+# and decisions.jsonl does not exist, so the guard below asserts that NOTHING
+# writes it, which is vacuous unless the pattern can still recognise a write.
 test_decisions_write_pattern_is_live() {
-  local f hits=0 false_hits=""
-  for f in decide shadow; do
-    decisions_writes_in "$REPO_ROOT/bin/priest-$f" && hits=$((hits + 1))
-  done
-  [ "$hits" -eq 2 ] || { echo "the decisions-write pattern matches only $hits of the 2 known writers — the guard below is vacuous" >&2; return 1; }
-  # retro.jsonl and final-review.jsonl are separate stores held in a variable of
-  # the same name. Matching them would be a false positive on the design.
-  for f in retro final-review; do
-    decisions_writes_in "$REPO_ROOT/bin/priest-$f" && false_hits="$false_hits priest-$f"
-  done
-  [ -z "$false_hits" ] || { echo "the decisions-write pattern fires on a different store:$false_hits" >&2; return 1; }
+  local tmp rc
+  tmp="$(mktemp -d)" || return 1
+  printf '%s\n' 'printf "%s\n" "$row" >> "$LOG_FILE"' > "$tmp/writer.sh"
+  printf '%s\n' 'LOG_FILE="$store/decisions.jsonl"' >> "$tmp/writer.sh"
+  decisions_writes_in "$tmp/writer.sh"; rc=$?
+  # A different store held in a same-shaped variable must NOT match, or the
+  # widening has traded a vacuous guard for a noisy one.
+  printf '%s\n' 'printf "%s\n" "$row" >> "$RETRO_LOG"' > "$tmp/other.sh"
+  printf '%s\n' 'RETRO_LOG="$store/retro.jsonl"' >> "$tmp/other.sh"
+  if decisions_writes_in "$tmp/other.sh"; then
+    rm -rf "$tmp"; echo "the decisions-write pattern fires on a different store" >&2; return 1
+  fi
+  rm -rf "$tmp"
+  [ "$rc" -eq 0 ] || { echo "the decisions-write pattern no longer recognises an append — the guard below is vacuous" >&2; return 1; }
 }
 
-# Only priest-decide and priest-shadow may append to a decisions log. An
-# operator action is not a decision made in a human's place: it has no absent
-# human and no counterfactual answer to label against, so it cannot enter the
-# corpus every published agreement rate is computed over.
-test_only_decide_and_shadow_append_decisions() {
+# NOTHING may append to a decisions log, and that is stronger than what stood
+# here. This used to permit priest-decide and priest-shadow, exempt priest-purge
+# (which pruned rows rather than adding them), and carry a long argument for
+# admitting priest-intervene as a third writer under R49.
+#
+# The store is retired. No command records a decision anywhere, so the sanctioned
+# set is EMPTY — and an empty set is still checkable, which is what makes this
+# worth keeping rather than deleting: a command that starts writing a decision
+# ledger again fails here the moment it is added.
+test_nothing_appends_decisions() {
   local f base bad=""
   while read -r f; do
     base="$(basename "$f")"
-    case "$base" in
-      priest-decide|priest-shadow) continue ;;
-      # DECLARED EXCEPTION, named rather than pattern-excluded so a second one has
-      # to argue with this test. priest-purge REMOVES rows (archive, then rewrite
-      # the complement) and appends none, so it adds nothing to the corpus every
-      # agreement rate is computed over. That it never appends is asserted
-      # separately below rather than assumed here.
-      priest-purge) continue ;;
-      # DECLARED WRITER, and it had to argue with this test to get here — which is
-      # the guard working rather than being worked around.
-      #
-      # `priest-intervene` is the third mode (VISION V1). It APPENDS, and R49 is
-      # what permits it: the rule is not "two commands may write" but "only a
-      # decision made in a human's place may enter", and an intervention is
-      # exactly that — a counterfactual a person could have answered differently
-      # (would you have interrupted this run), which is what makes it scoreable
-      # and therefore labellable.
-      #
-      # Two properties keep it from inflating anything, both held by
-      # tests/intervene.test.sh rather than assumed here: it writes under its own
-      # `intervention` surface, so no existing class's published rate moves; and
-      # it writes at most one row per invocation, refusing before writing when
-      # the class is unlicensed or is one of the never-answerable stops.
-      priest-intervene) continue ;;
-    esac
     if decisions_writes_in "$f"; then
       bad="$bad $base"
     fi
   done <<< "$(scanned_files)"
   [ -z "$bad" ] || { echo "files writing decisions.jsonl:$bad" >&2; return 1; }
-}
-
-# The other half of the priest-purge exception. It may rewrite the log; it may not
-# grow it. An `>>` here would be a row entering the corpus from a cleanup command.
-test_purge_never_appends_a_decision() {
-  sed 's/#.*//' "$REPO_ROOT/bin/priest-purge" \
-    | grep -qE '(>>|\|[[:space:]]*tee([[:space:]]+-a)?)[[:space:]]*"?([^[:space:]"]*decisions\.jsonl|\$\{?DECISIONS_FILE\}?)' \
-    && { echo "bin/priest-purge appends to the decisions log — it may only prune it" >&2; return 1; }
-  return 0
 }
 
 # The scan list must actually include lib/, or extending it was cosmetic. Asserted
@@ -1205,7 +1160,6 @@ run_test "priest-withhold exists" test_withhold_exists
 run_test "priest-inquest exists" test_inquest_exists
 run_test "priest-reconcile exists" test_reconcile_exists
 run_test "priest-amend exists" test_amend_exists
-run_test "priest-purge exists" test_purge_exists
 
 echo ""
 echo "Help text:"
@@ -1214,7 +1168,6 @@ run_test "priest-withhold --help" test_withhold_help
 run_test "priest-inquest --help" test_inquest_help
 run_test "priest-reconcile --help" test_reconcile_help
 run_test "priest-amend --help" test_amend_help
-run_test "priest-purge --help" test_purge_help
 
 echo ""
 echo "Invariant guards — STATE.json is never written from outside a run:"
@@ -1242,9 +1195,7 @@ run_test "priest-withhold adds no .withhold field" test_withhold_adds_no_state_f
 
 echo ""
 echo "Invariant guards — decisions.jsonl holds only decisions:"
-run_test "extraction self-check: enum and writers both non-empty" test_extraction_finds_enum_and_surfaces
-run_test "every surface a bin writes is in the schema enum" test_written_surfaces_are_in_enum
-run_test "only the declared writers append decisions" test_only_decide_and_shadow_append_decisions
+run_test "nothing appends decisions — the sanctioned set is empty" test_nothing_appends_decisions
 run_test "the sweeps scan lib/ too, not only bin/" test_scan_covers_lib
 
 echo ""
@@ -1276,11 +1227,8 @@ run_test "priest-send never reads the operator log" test_send_does_not_read_oper
 echo ""
 echo "Corpus operations:"
 run_test "the decisions-write pattern detects the known writers" test_decisions_write_pattern_is_live
-run_test "priest-purge prunes the decisions log but never appends" test_purge_never_appends_a_decision
 run_test "priest-inquest --all" test_inquest_all
 run_test "priest-inquest reports real corruption" test_inquest_reports_real_corruption
-run_test "priest-purge --list" test_purge_list
-run_test "priest-purge --dry-run" test_purge_dryrun
 
 echo ""
 echo "Results: $pass_count passed, $fail_count failed out of $test_count tests"

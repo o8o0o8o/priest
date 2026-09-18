@@ -925,11 +925,33 @@ priest_replace_file "$TMP" "$REC" || priest_die "cannot update $REC"
 [ "$EVENT" -eq 1 ] || exit 0
 
 if [ -n "$TO" ]; then
-  ho_args=(--record --from "$ev_from" --to "$TO" --artifact "$ho_artifact")
-  [ -z "$RUN" ] || ho_args+=(--run "$RUN")
-  if ! ho_out="$("$HERE/priest-handoff" "${ho_args[@]}" 2>&1)"; then
-    printf '%s\n' "$ho_out" >&2
-    priest_die "the stage was recorded but its transition was not — handoff refused the row above"
+  # TWO MARKS, NOT A ROW. This used to write a handoff.jsonl row carrying the
+  # artifact, its readability and a metadata block — the transition as a fact
+  # about the pipeline. What is recorded now is only the two INSTANTS the
+  # transition consists of: the outgoing stage ended, the incoming one began.
+  #
+  # The cost is the reason. A mark is one appended line and one clock read; it
+  # spawns nothing and reads no transcript, so instrumenting every stage
+  # boundary adds nothing measurable to a run. Durations and token figures are
+  # derived by `priest-metrics report`, off the run's clock.
+  #
+  # `done` is the handover, and it closes the outgoing stage without opening
+  # another — every span that starts after it is extra time.
+  # `ID` is set only on the validate and create paths, and this is neither, so
+  # it is read defensively — `set -u` is on and an unset expansion here would
+  # abort the transition over a timing row. With neither name available there is
+  # nothing to key marks to, and a run_id is not invented: the marks are skipped.
+  mk_run="${RUN:-${ID:-}}"
+  mark() { [ -n "$mk_run" ] && "$HERE/priest-metrics" mark --run "$mk_run" "$@" >/dev/null 2>&1; }
+  # A mark that cannot be written must not fail the transition it describes. The
+  # measurement is subordinate to the work: losing a timing row costs a figure,
+  # failing the stage costs the run. This is the one place that trade is made,
+  # and it is made deliberately rather than by an unchecked exit status.
+  mark --step "$ev_from" --edge end || true
+  if [ "$TO" = done ]; then
+    mark --handover || true
+  else
+    mark --step "$TO" --edge start || true
   fi
 fi
 

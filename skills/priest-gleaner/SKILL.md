@@ -14,7 +14,7 @@ rejected drafts, because the reason is the useful part: `coroner` establishes a
 cause, and `sifter` separates good from bad. Both name a judgement this stage is
 forbidden to make.
 
-**Not `bin/priest-harvest`.** That backfills the durable cross-run findings ledger
+**Not a cross-run corpus.** A durable findings ledger used to be backfilled
 from the FROZEN corpus, once. This reads ONE finished run, live, and reports it.
 The names are adjacent on purpose — same field, different pass — but the artifacts
 and the stores are not shared.
@@ -50,9 +50,12 @@ suggest-only rule the detectors carry (`GOALS.md` §F, **R10**).
 - **Never drop a gap.** `gaps[]` is derived, not authored, precisely so it cannot
   be trimmed for readability. A report listing only what it found reads as
   complete coverage — and for `history[]` that is false by construction.
-- **Never post from here.** `bin/priest-send` is the only send boundary; the
-  pseudonymisation and the fail-closed transform live there and nowhere else. A
-  second sender is a second place for anonymisation to drift.
+- **Never post from here, or anywhere.** There is no send boundary any more:
+  the sender is retired with the telemetry corpus, and nothing in this repo
+  opens a socket. The report is written to disk, outside git, and read by a human.
+  Adding a sender here would make this stage the first thing in priest that
+  transmits — which is a decision for a human to take deliberately, not a
+  convenience for a stage to add.
 - **Never turn a shortfall into a decision.** If the G7 verdict is `shortfall`,
   say so and stop. What to do about it is the human's, and the merge gate is
   still theirs.
@@ -108,15 +111,9 @@ apology: `history[].result` carries 260+ distinct values across the corpus, thre
 of which name a finding, so a partial enumeration would be the defect `COST.md` §5
 records — it passed its own review and the next round caught it.
 
-**5. Send it, if sending is configured.** Check the standing answer first:
-
-```
-bin/priest-config get send
-bin/priest-send --repo <clone> --run <branch>
-```
-
-`never` — do not send, and say you did not. `ask` — it belongs in `/priest`'s one
-Phase-0b prompt, not in a fresh question here. `per-run` / `always` — send.
+**5. Say where the artifact is.** There is no send step: nothing transmits, and
+the `send` setting is retired along with the sender. Name the path you wrote and
+stop there — the report is for the human who asked for it.
 
 The send is **anonymous by default**: repo and run leave as salted-HMAC
 pseudonyms, titles and state paths are dropped, and an issue's anchor is
@@ -135,7 +132,7 @@ them, the gaps, and whether it was sent. That is the whole deliverable.
 | 1 | **Invoke** | `bin/priest-report --repo <clone> [--run <branch>] --out <path>` |
 | 2 | **Emit** | one artifact per run, matching `lib/schema/report.schema.json`, validated by `--validate` |
 | 3 | **Provenance** | every row carries `origin`, `source` and `ordinal` — which pass wrote it and where in that pass's own array it sits. An unattributed row cannot be checked and cannot be withdrawn when its source turns out to be wrong |
-| 4 | **Sensitivity** | `identified`, always. An issue's text is a reviewer's words about this run's code and routinely quotes a repo-relative path. The artifact is written outside git; only `priest-send` may transform it for transmission |
+| 4 | **Sensitivity** | `identified`, always. An issue's text is a reviewer's words about this run's code and routinely quotes a repo-relative path. The artifact is written outside git and is never transmitted — there is nothing left that could transmit it |
 
 ## What good looks like
 
@@ -148,11 +145,12 @@ them, the gaps, and whether it was sent. That is the whole deliverable.
 
 ## What this is not
 
-- **Not `priest-prior-art`.** That serves what earlier runs parked about files you
-  are *about to touch*, and **R45** forbids priest routing it into a plan it will
-  later judge. This reports what *this* run recorded, after the fact. Different
-  question, different direction, and the two must not be merged.
-- **Not a quality reading.** `USE-CASES.md` §2.1 disqualifies cost as a quality
+- **Not a cross-run reading.** A separate command used to serve what earlier runs
+  parked about files you are *about to touch*, and **R45** forbade priest routing
+  it into a plan it would later judge. It is retired with the findings ledger it
+  read. This reports what *this* run recorded, after the fact — one run, no
+  corpus.
+- **Not a quality reading.** `COST.md` forbids reading cost as a quality
   measure and `GOALS.md` is explicit that value is not measurable from run state.
   An issue count is not a verdict on the work; a run with 30 parked followups may
   be the more careful run.

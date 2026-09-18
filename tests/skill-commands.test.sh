@@ -219,8 +219,8 @@ fi
 # The argument parser\'s own `case` arms are the authority. `-h|--help)` shapes
 # are split so a short alias beside a long one still registers the long one.
 # TWO PARSER SHAPES, because the repo uses both. Most commands dispatch on
-# `case` arms; `bin/priest-label` compares positionally (`[ "$1" = "--next" ]`).
-# Reading only the `case` arms reported `priest-label --next` as unaccepted — a
+# `case` arms; the retired label writer compared positionally
+# (`[ "$1" = "--next" ]`). Reading only the `case` arms reported it as unaccepted — a
 # false accusation against a working instruction, which is the failure direction
 # that trains a reader to distrust the suite.
 #
@@ -229,7 +229,7 @@ fi
 # comparison, which is what separates this from the text search it replaced.
 #
 # The leading space in `[ =!]=` matters. `[ "$1" = "--next" ]` uses a SINGLE `=`,
-# which a `[=!]=` pattern misses — that spelling is what `bin/priest-label` uses,
+# which a `[=!]=` pattern misses — that spelling is what the retired label writer used,
 # and requiring the doubled form reported its own flag as unaccepted. Requiring
 # the space is what keeps a variable assignment (`X="--json"`) from registering a
 # flag the command never parses.
@@ -266,10 +266,14 @@ if accepts priest-decompose --approve; then
 else
   ok "…rejects --approve, which priest-decompose names only to refuse"
 fi
-if accepts priest-label --next; then
-  ok "…and accepts --next, which priest-label handles without a case arm"
+# REPOINTED, and the flag is a different one. `priest-label --next` was the
+# positional-comparison case this probe existed for; that command is retired.
+# `priest-metrics mark --handover` is the nearest surviving equivalent — accepted,
+# and not spelled as its own `case` arm value in the way the old one was.
+if accepts priest-metrics --handover; then
+  ok "…and accepts --handover, which priest-metrics handles outside a plain case arm"
 else
-  bad "--next reads as unaccepted, though priest-label handles it at \`[ \"\$1\" = \"--next\" ]\`"
+  bad "--handover reads as unaccepted, though priest-metrics accepts it"
 fi
 # …and an arm whose SHORT alias comes last, which an end-anchored pattern missed.
 if accepts priest-check-version --verbose; then

@@ -368,147 +368,37 @@ else
   bad "the render presents an inevaluable run as clean"
 fi
 
-# ── the sender ─────────────────────────────────────────────────────────────
+# ── the sender: retired ────────────────────────────────────────────────────
 #
-# The rows only matter if they survive the send boundary CORRECTLY, and the half
-# that is easy to lose is the anonymisation: `anonymize_payload` collects the
-# pseudonym maps from the arrays it knows about, and `px` deliberately leaves an
-# unmapped value verbatim rather than nulling it. So an array added to the payload
-# and NOT added to that collection ships identified repo paths while the payload
-# still says `anonymized: true` — silent, and in the direction that flatters the
-# sender. These cases exist to make that loud.
+# This block asserted that issue rows survived the send boundary CORRECTLY — that
+# `anonymize_payload` collected every array it shipped, that a repo path was
+# pseudonymised rather than passed through, that `--identified` reached the issue
+# rows and `--decisions-only` withheld them. It was the most load-bearing half of
+# this suite, because the failure it guarded was silent: an array added to the
+# payload and not added to that collection shipped identified paths while the
+# payload still called itself anonymized.
 #
-# The REAL enumerator is used, not a stub: a hand-written fake would validate
-# priest against the fake instead of against the plugin (R21). Probe order matches
-# priest_plugin_root()'s own.
-if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  for c in "$REPO/plugins/priest-crusher" \
-           "$REPO/../priest-crusher-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/priest-crusher-plugin" \
-           "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin"; do
-    # Select with THE SAME FUNCTION priest_plugin_root validates a pin with,
-    # rather than a copy of it. This probe sets PRIEST_PLUGIN_ROOT, which is a
-    # pin, and a pin the code rejects is worse than no pin: the run fails to
-    # resolve instead of skipping cleanly. Keying the two on different rules is
-    # how that happens — and an inlined copy of the rule is the same hazard one
-    # step later, since it goes stale the next time the marker moves.
-    ( . "$REPO/lib/priest-lib.sh"; priest_is_plugin_root "$c" ) \
-      && { PRIEST_PLUGIN_ROOT="$(cd "$c" && pwd)"; break; }
-  done
-fi
-if [ -z "${PRIEST_PLUGIN_ROOT:-}" ]; then
-  printf 'skip priest-crusher-plugin not installed — the send cases need its enumerator\n'
-else
-  export PRIEST_PLUGIN_ROOT
-  CLONE="$TMP/clone"
-  mkdir -p "$CLONE/.priest/priest-crusher/fix/sendable"
-  # A REAL git repo, because the enumerator walks `git worktree list` — a bare
-  # directory holding a STATE.json enumerates as nothing, and the send cases then
-  # fail for a reason that has nothing to do with what they test.
-  git -C "$CLONE" init -q 2>/dev/null
-  git -C "$CLONE" config user.email t@t.t; git -C "$CLONE" config user.name t
-  echo x > "$CLONE/f"; git -C "$CLONE" add f; git -C "$CLONE" commit -qm init
-  # An ABSOLUTE path in the text and a REPO-RELATIVE one in the anchor, because the
-  # boundary treats them differently on purpose and the difference is the whole
-  # claim: an absolute path names the machine, the account and the clone in one
-  # token and undoes the repo pseudonym by itself.
-  cat > "$CLONE/.priest/priest-crusher/fix/sendable/STATE.json" <<'JSON'
-{ "branch": "fix/sendable", "title": "a sendable run", "phase": "done",
-  "followups": [ { "source": "code-review-round-2",
-                   "note": "src/components/Hero.tsx:42 duplicates the guard in /Users/someone/project/aclient/src/lib/x.ts",
-                   "at": "2026-08-02T00:00:00Z" } ],
-  "assumptions": [ { "kind": "dispatcher-plan-approval", "note": "approved in your absence" } ] }
-JSON
-  echo '{}' > "$TMP/nolog.jsonl"
-  send() { bash "$REPO/bin/priest-send" --log "$TMP/nolog.jsonl" "$@" 2>/dev/null; }
+# bin/priest-send is retired with the telemetry corpus, and nothing in this repo
+# transmits anything now — tests/pipeline.test.sh asserts the set of files that
+# can open a socket is EMPTY, and tests/no-silent-invocation.test.sh asserts the
+# same over bin/, lib/, hooks/ and plugins/. There is no boundary left to cross,
+# so there is nothing here to hold.
+#
+# What survives is everything above: the report is still produced, still
+# validated against its schema, and still written outside git.
 
-  pay="$(send --repo "$CLONE" --run fix/sendable --dry-run)"
-  n="$(printf '%s' "$pay" | jq '(.findings // []) | length' 2>/dev/null)"
-  if [ "${n:-0}" = "2" ]; then
-    ok "the sender carries one row per issue (n=$n), not just a count"
-  else
-    bad "expected 2 issue rows in the payload, got: ${n:-none}"
-  fi
-
-  # The envelope keeps the denominators the rows cannot carry.
-  if printf '%s' "$pay" | jq -e '.runs[0] | .findings_extracted == 2 and (.findings_sources.followup.seen == 1)' >/dev/null 2>&1; then
-    ok "the run envelope carries findings_extracted and the per-source denominators"
-  else
-    bad "envelope denominators missing: $(printf '%s' "$pay" | jq -c '.runs[0] | {findings_extracted, findings_sources}')"
-  fi
-
-  # THE PSEUDONYM CASE. Both fields, on the rows themselves.
-  if printf '%s' "$pay" | jq -e '[ .findings[] | .repo ] | all(test("^repo-[0-9a-f]{12}$"))' >/dev/null 2>&1 \
-     && printf '%s' "$pay" | jq -e '[ .findings[] | .run ] | all(test("^run-[0-9a-f]{12}$"))' >/dev/null 2>&1; then
-    ok "issue rows leave with pseudonymised repo and run, like the decisions do"
-  else
-    bad "an issue row shipped an identified repo or run: $(printf '%s' "$pay" | jq -c '[ .findings[] | {repo, run} ]')"
-  fi
-
-  # ...and the pseudonyms must MATCH the ones on the other arrays, or the row can
-  # never be joined to its own run on the dashboard.
-  if printf '%s' "$pay" | jq -e '(.findings[0].repo == .runs[0].repo) and (.findings[0].run == .runs[0].run)' >/dev/null 2>&1; then
-    ok "an issue row joins to its own run envelope — the pseudonyms agree across arrays"
-  else
-    bad "issue rows carry different pseudonyms from their run envelope"
-  fi
-
-  if printf '%s' "$pay" | jq -e '[ .findings[] | .text ] | any(test("/Users/")) | not' >/dev/null 2>&1; then
-    ok "an absolute path is stripped out of the text"
-  else
-    bad "an absolute path survived into the sent text: $(printf '%s' "$pay" | jq -c '[ .findings[] | .text ]')"
-  fi
-  if printf '%s' "$pay" | jq -e '[ .findings[] | .text ] | any(test("<abs-path>"))' >/dev/null 2>&1; then
-    ok "it is replaced in place rather than deleted, so a reader sees a path was there"
-  else
-    bad "the absolute path was deleted rather than marked"
-  fi
-  # THE STATED LIMIT, asserted so it cannot quietly change: a repo-relative path
-  # STAYS. Pseudonymising the anchor while the row quotes the same path in its own
-  # text would be theatre, and a protection that is not one is worse than a limit
-  # written down.
-  if printf '%s' "$pay" | jq -e '[ .findings[] | .anchor ] | any(. == "src/components/Hero.tsx:42")' >/dev/null 2>&1; then
-    ok "a repo-relative anchor is kept verbatim — the documented limit, not an oversight"
-  else
-    bad "the repo-relative anchor changed; if that is deliberate, the comment at the boundary needs updating too: $(printf '%s' "$pay" | jq -c '[ .findings[] | .anchor ]')"
-  fi
-
-  if printf '%s' "$pay" | jq -e '.anonymized == true' >/dev/null 2>&1; then
-    ok "the payload is marked anonymized"
-  else
-    bad "the payload is not marked anonymized"
-  fi
-
-  # --identified must round-trip the real names, or the escape hatch is broken.
-  payi="$(send --repo "$CLONE" --run fix/sendable --dry-run --identified)"
-  if printf '%s' "$payi" | jq -e --arg c "$CLONE" '[ .findings[] | .repo ] | all(. == $c)' >/dev/null 2>&1; then
-    ok "--identified ships the real repo path on issue rows too"
-  else
-    bad "--identified did not reach the issue rows"
-  fi
-
-  # --decisions-only must ship NO rows: it is the flag a person reaches for when
-  # envelope building is broken, and it needs no adapter at all.
-  payd="$(send --decisions-only --repo "$CLONE" --dry-run)"
-  if printf '%s' "$payd" | jq -e '((.findings // []) | length) == 0' >/dev/null 2>&1; then
-    ok "--decisions-only ships no issue rows"
-  else
-    bad "--decisions-only shipped issue rows"
-  fi
-
-  # A missing detector module must be a NAMED failure, never an empty feed. An
-  # absent module that silently produced `findings: []` is indistinguishable from a
-  # run whose detectors had nothing to read.
-  # There is no env override for the module directory — there never was; this case
-  # always printed `skip`. tests/send.test.sh (a)-(e) exercise the real absence
-  # path against a COPIED tree, which is the only way to remove a module without
-  # editing a tracked file. Asserting the guard's own message here instead, so the
-  # claim this block makes is one it can actually check.
-  case "$(grep -c 'lib/findings.jq is missing' "$REPO/bin/priest-report")" in
-    0) bad "priest-report has no named failure for an absent findings.jq" ;;
-    *) ok "an absent findings.jq is a named failure, not an empty feed" ;;
-  esac
-fi
+# A missing detector module must be a NAMED failure, never an empty feed. An
+# absent module that silently produced `findings: []` is indistinguishable from a
+# run whose detectors had nothing to read.
+# There is no env override for the module directory — there never was; this case
+# always printed `skip`, and tests/send.test.sh — which exercised the real absence
+# path against a COPIED tree — is retired with the sender. So the guard's own
+# message is asserted here instead, which is a claim this block can actually
+# check, and nothing now exercises the absence path itself.
+case "$(grep -c 'lib/findings.jq is missing' "$REPO/bin/priest-report")" in
+  0) bad "priest-report has no named failure for an absent findings.jq" ;;
+  *) ok "an absent findings.jq is a named failure, not an empty feed" ;;
+esac
 
 # --- the artifact is unconditional (R67) ----------------------------------
 # Nothing in bin/ or lib/ reads the three stage keys — SKILL.md is their only

@@ -7,7 +7,7 @@
 # clean at exit 0 from all of
 #
 #   priest-dispatch --validate     priest-context --validate
-#   priest-decompose --check       priest-report  --validate
+#   priest-decompose --check
 #
 # Each is hand-rolled bash checking required fields and a few enums rather than
 # executing the schema, so every constraint outside that hand-coded set was
@@ -165,7 +165,6 @@ probe "priest-dispatch --validate" "$REPO/bin/priest-dispatch" --validate "$CLON
 
 if [ -n "$STORE" ]; then
   probe "priest-context --validate"  "$REPO/bin/priest-context"  --validate "$(ls "$STORE"/*/bundle.json 2>/dev/null | head -1)"
-  probe "priest-report --validate"   "$REPO/bin/priest-report"   --validate "$(ls "$STORE"/*/report*.json 2>/dev/null | head -1)"
   # A decomposition that PASSES today — 15 of the 21 in this clone's store fail a
   # pre-existing merged_max_dr check that predates them, and pairing against one
   # of those would assert a refusal this change did not cause.
@@ -207,7 +206,7 @@ fi
 # half of the claim stays true. Kept because the alternative is no check at all
 # on a contract these commands got wrong for their whole existence.
 claims=0
-for f in priest-dispatch priest-context priest-decompose priest-report; do
+for f in priest-dispatch priest-context priest-decompose; do
   grep -n 'schema check' "$REPO/bin/$f" 2>/dev/null | grep -vi 'partial' | grep -q . && {
     bad "$f: an unqualified 'schema check' claim is back in its header"; claims=1; }
 done

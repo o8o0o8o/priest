@@ -182,11 +182,6 @@ if [ "$MODE" = sources ]; then
   else
     printf '  %-14s %-14s %s\n' git unconfigured "pass --repo <clone>"
   fi
-  if [ -x "$HERE/priest-prior-art" ]; then
-    printf '  %-14s %-14s %s\n' prior-art ok "bin/priest-prior-art"
-  else
-    printf '  %-14s %-14s %s\n' prior-art unreachable "bin/priest-prior-art missing"
-  fi
 
   printf '\nexternal (per profile)\n'
   found=0

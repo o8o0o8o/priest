@@ -211,23 +211,39 @@ else
   fi
 fi
 
-echo "== bin/priest-report derives the clone root, not the branch folder =="
+echo "== priest_run_root_of derives the clone root, not the branch folder =="
 # The identity field every store here is keyed on. Getting it wrong is silent:
 # the record is written, just filed under a repo that does not exist.
+#
+# TESTED DIRECTLY, AND THAT IS A CHANGE. This used to go through
+# `bin/priest-report --json` and read `.repo` off the row. priest-report is
+# retired, and it was the ONLY caller of priest_run_root_of in bin/ — so the
+# helper now has no caller at all. It is kept rather than deleted because the
+# derivation is still the right one and the next store-writing command will need
+# it; it is tested here directly because testing it through a command that no
+# longer exists is not an option, and testing the seam beats testing a wrapper.
+. "$REPO/lib/priest-lib.sh"
 for layout in .priest/priest-crusher .crusher; do
   d="$TMP/rep-$(name_for "$layout")"
   make_clone "$d" "$layout"
-  got="$(cd "$REPO" && bash bin/priest-report --state "$d/$layout/fix/demo/STATE.json" --json 2>/dev/null \
-         | jq -r '.repo // .[0].repo // ""' 2>/dev/null)"
+  got="$(priest_run_root_of "$d/$layout/fix/demo/STATE.json" || echo "")"
   check "layout $layout" "$got" "$d"
 done
 
-# A relative --state matched no segment at all before the fix, for a reason of its
-# own: the split looks for a LEADING slash the relative form does not carry.
-d="$TMP/rep-new"
-got="$(cd "$d" && bash "$REPO/bin/priest-report" --state ".priest/priest-crusher/fix/demo/STATE.json" --json 2>/dev/null \
-       | jq -r '.repo // .[0].repo // ""' 2>/dev/null)"
-check "a relative --state" "$got" "$d"
+# THE ORDER IS THE INVARIANT: a clone living under a directory literally named
+# `.crusher` holds two layout segments at once, and `%%` takes the earliest
+# match — so the newest layout has to be tried first or this returns the wrong
+# clone. That is the case the helper's own comment names, asserted here.
+nested="$TMP/.crusher/inner"
+got="$(priest_run_root_of "$nested/.priest/priest-crusher/fix/demo/STATE.json" || echo "")"
+check "a clone under a .crusher-named directory" "$got" "$nested"
+
+# A path carrying no layout segment at all is a failure, not an empty answer.
+if priest_run_root_of "$TMP/no/layout/here/STATE.json" >/dev/null 2>&1; then
+  bad "a path with no layout segment was accepted"
+else
+  ok "a path with no layout segment is refused"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

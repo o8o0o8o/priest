@@ -98,7 +98,11 @@ done
 # a blocked run precisely BECAUSE that run had been seen before — which is the
 # opposite of what this command is for. An empty log means "tell me everything
 # that is blocked now", and --dry-run means nothing is written either way.
-args=( --dry-run --json --log /dev/null )
+# `--json` alone now. `--dry-run --log /dev/null` used to be how this call said
+# "read, do not record" — the poller wrote a decisions.jsonl row per surface and
+# both flags were needed to suppress it. That corpus is retired and the poller
+# cannot write anything, so the flags are gone rather than kept as reassurance.
+args=( --json )
 for t in "${TARGETS[@]}"; do args+=( --repo "$t" ); done
 
 # The poller's call is SPLIT OUT of the jq pipeline, and its stderr is captured
@@ -110,8 +114,8 @@ for t in "${TARGETS[@]}"; do args+=( --repo "$t" ); done
 #     at exit 0 — the most confident possible answer, from a reading that never
 #     happened.
 #   - `2>/dev/null` could not simply be dropped. The poller writes its ROUTINE
-#     summary to stderr on the success path (`priest-shadow (dry run): N run(s)
-#     seen …`), so removing the redirect would print that on every invocation.
+#     summary to stderr on the success path (`priest-shadow: N run(s) seen …`),
+#     so removing the redirect would print that on every invocation.
 #     Capturing it and replaying only on failure keeps a quiet success exactly as
 #     quiet while letting a real diagnostic through.
 shadow_err="$(mktemp)" || priest_die "cannot create a temporary file"

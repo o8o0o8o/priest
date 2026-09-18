@@ -64,8 +64,7 @@ Two things to read out of the `show` output before offering an edit:
 - the **source** column. `from built-in default`, `from config.json`,
   `from .priest.json`, or an environment variable. A setting that "is not
   taking effect" is usually an environment variable shadowing the file.
-- the **NOTE** block, if any. `priest-config show` names ledgers sitting in an
-  old location; that is `priest-migrate-stores`' job, not an edit.
+- the **NOTE** block, if any.
 
 ## Edit
 
@@ -125,10 +124,10 @@ richly, as `(set, N chars — hidden)`.
 
 - It does not edit the priest-crusher plugin's settings. Say where they live
   (`plugins/priest-crusher/hooks/settings.sh`) and stop.
-- It does not migrate stores, send telemetry, or read a run. Those are
-  `priest-migrate-stores`, `priest-send` and `priest-progress`.
-- It does not decide anything in a human's place, so it writes no
-  `decisions.jsonl` row and nothing routes on it.
+- It does not read a run. That is `priest-progress`. It cannot send telemetry or
+  migrate a store, because neither exists any more.
+- It does not decide anything in a human's place, and priest records no decisions
+  at all now, so nothing it writes is routed on.
 
 The reference for every key, its default and its precedence is
 `docs/SETTINGS.md`; `priest-config keys` is the same table from the source of

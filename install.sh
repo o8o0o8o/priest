@@ -3,7 +3,7 @@
 #
 # Installs two things: the /priest skill (the entry point you type) and the
 # commands in bin/. Most are read-only diagnostics; the exceptions are
-# priest-decide, priest-label and priest-policy, which write priest's OWN files
+# priest-policy, which writes priest's OWN files
 # (the decision log, its snapshots, the policy file) and never a run's.
 #
 # DELIBERATELY NOT A CLAUDE CODE PLUGIN. ROADMAP.md: "Do not package it as a
@@ -71,7 +71,7 @@ ledger_path() {
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
-CMDS=(priest-amend priest-backup priest-analyze priest-attach priest-census priest-check-version priest-config priest-context priest-contract-drift priest-decide priest-decompose priest-dispatch priest-distil priest-estimator priest-final-review priest-gc priest-handoff priest-harvest priest-inquest priest-intervene priest-label priest-leakage priest-ledger priest-migrate-stores priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-prior-art priest-progress priest-purge priest-reconcile priest-release priest-report priest-retro priest-reversal priest-rework priest-route-sources priest-run-list priest-run-state priest-send priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-void-floor priest-withhold)
+CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-config priest-context priest-contract-drift priest-decompose priest-dispatch priest-gc priest-inquest priest-metrics priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-progress priest-reconcile priest-release priest-report priest-route-sources priest-run-list priest-run-state priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-withhold)
 # SKILLS are the user-typed entry points. `priest` is the front door; `priest-resume`
 # picks up a run that stopped, either through its dispatch record or through the picker
 # over every run in the clone; `priest-gc` reports what the run worktrees cost and
@@ -116,6 +116,16 @@ SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleane
 # nothing, and they would catch a hand-made link into this checkout under an old name.
 # The cleanup that matters is the plugin's.
 RETIRED_SKILLS=(lurker ripper gleaner settings priest-crusher-resume priest-crusher-gc)
+
+# THE TELEMETRY COMMANDS, retired with the corpus they read. Unlike the skills
+# above, priest DID ship every one of these, so an existing install certainly has
+# a link for each — an update that only refreshed CMDS would leave twenty dead
+# symlinks on PATH, each one still executable and pointing at a file that is no
+# longer in the checkout.
+RETIRED_CMDS=(priest-analyze priest-census priest-decide priest-distil priest-estimator
+  priest-final-review priest-handoff priest-harvest priest-intervene priest-label
+  priest-leakage priest-ledger priest-migrate-stores priest-prior-art priest-purge
+  priest-retro priest-reversal priest-rework priest-send priest-void-floor)
 SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
@@ -537,6 +547,11 @@ for sk in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
     rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (now /priest-${sk#priest-crusher-})"
   fi
 done
+for c in ${RETIRED_CMDS[@]+"${RETIRED_CMDS[@]}"}; do
+  if [ -L "$BIN_DIR/$c" ] && case "$(readlink "$BIN_DIR/$c")" in "$SELF/bin/"*) true ;; *) false ;; esac; then
+    rm -f "$BIN_DIR/$c" && ok "removed the retired $c link"
+  fi
+done
 say "        (restart Claude Code, or start a new session, to pick them up)"
 
 # 4b. the trigger — the one thing priest installs that runs without being typed
@@ -584,7 +599,10 @@ if bash "$SELF/tests/shadow.test.sh" >/dev/null 2>&1; then ok "poller tests pass
 else err "poller tests FAIL — the installed commands are not trustworthy"; exit 1; fi
 
 # The symlink is the thing we just created, so exercise it rather than the source.
-if "$BIN_DIR/priest-shadow" --stats >/dev/null 2>&1; then ok "installed symlink resolves its lib correctly"
+# `--help` rather than the old `--stats`: that flag went with the decision corpus,
+# and what is being proved here is that the link resolves back to its lib/ — which
+# any subcommand that loads the library demonstrates.
+if "$BIN_DIR/priest-shadow" --help >/dev/null 2>&1; then ok "installed symlink resolves its lib correctly"
 else err "the installed symlink cannot find lib/ — resolution is broken"; exit 1; fi
 
 drift_note=""
@@ -606,7 +624,7 @@ say "otherwise. The bin/ commands are read-only diagnostics."
 say ""
 say "  /priest <task>                 drive a plugin workflow end to end (the entry point)"
 say ""
-say "  priest-analyze --repo <clone>  what happened, and what was decided without you"
+say "  priest-metrics report          time to handover, extra time, and tokens per step"
 say "  priest-estimator --repo <c>    how well each run's own estimate predicted its cost"
 say "  priest-rework --repo <c>       whether a later change rewrote a run's lines (Q1)"
 say "  priest-reversal --repo <c>     whether a person undid it: revert, changes-requested, gate reject (Q2)"
@@ -616,7 +634,7 @@ say "  priest-retro --state <s> --loop-cause <c> why the loop ran as long as it 
 say "  priest-policy show             standing answers for the procedural gates"
 say "  priest-shadow --repo <clone>   classify pending surfaces, log, act on nothing"
 say "  priest-pending --repo <clone>  what is blocked on you right now"
-say "  priest-decide --state <s>      record a decision AT the gate, before resuming"
+
 say "  priest-label --next            label one blind, from the inputs priest had"
 say "  priest-shadow --stats          progress toward the Step-1 exit criterion"
 say "  priest-contract-drift          is CONTRACT.md still describing the plugin?"
