@@ -99,11 +99,46 @@ any step by name; `step` is free-shaped on purpose, because a closed list would
 have to be edited before a new step could be measured, and an unmeasured step is
 the failure this store exists to prevent.
 
+## Sending it
+
+`bin/priest-send` posts the reading to a dashboard. It is a **command a human
+runs**, never a hook: a trigger may notify and may never transmit (GOALS **L8**).
+
+```bash
+priest-send --dry-run          # render the payload, post nothing
+priest-send --run <branch>     # one run
+priest-send --identified       # skip the pseudonymiser
+```
+
+**One row per span**, with the run-level figures repeated on each:
+
+```json
+{"run": "run-58bcbfb19b89", "step": "fixup",
+ "span_from": "…T10:30:00Z", "span_to": "…T11:15:00Z",
+ "seconds": 2700, "extra": true, "tokens": 112242,
+ "handover_at": "…T10:05:00Z", "seconds_to_handover": 3900, "seconds_extra": 4200}
+```
+
+The destination keys on `(project, client_id, run, step, span_from)` and upserts,
+so a resend lands on the row it belongs to. `span_from` is in that key because
+the same step can legitimately run twice in one run.
+
+**Pseudonymous by default.** `run` leaves as a salted-HMAC pseudonym
+(`run-<12 hex>`), keyed by a salt that never leaves the machine and is never
+sent. The pseudonym is deterministic, so the natural key survives. `step` is
+priest's own vocabulary and names nothing about the work or the person.
+
+**Fails closed.** A transform that half-applied would ship the identified half of
+a payload the caller believes is anonymous, so every step either succeeds or the
+send is refused. And a send that did not land exits non-zero: a dashboard that
+silently ages is worse than one nobody looks at.
+
 ## What this does not do
 
 - It does not judge a run. [`COST.md`](COST.md) forbids reading cost as quality,
   and that rule outlived the corpus that used to carry the quality half.
-- It does not leave the machine. There is no sender: nothing in `bin/`, `lib/`,
-  `hooks/` or `plugins/` opens a socket, and `tests/no-silent-invocation.test.sh`
-  asserts that set is **empty**.
+- It does not send anything but this. No context bundle, no report, no error log,
+  no task text, no branch name in clear. `tests/pipeline.test.sh` holds that the
+  bundle cannot reach the sender, and that exactly one file in the repo opens a
+  socket.
 - It does not record a decision. Priest no longer records decisions anywhere.

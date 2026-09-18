@@ -156,9 +156,8 @@ grep -q 'no --approve flag, on purpose' "$REPO/bin/priest-decompose" \
 # --- the ask-timing vocabulary is uniform and includes per-run -------------
 # `per-run` is the escape hatch: it restores the pre-consolidation timing for
 # anyone who wants it. Without it, this change would be a one-way door.
-#
-# `send` was the other key checked here and is retired with the sender.
-for k in apply_suggestions; do
+
+for k in send apply_suggestions; do
   case "$("$CONFIG" keys | grep -E "^$k ")" in
     *per-run*) ok "$k offers 'per-run', so the old timing is recoverable" ;;
     *) bad "$k has no 'per-run' — the consolidation is not opt-out-able" ;;

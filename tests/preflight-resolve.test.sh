@@ -152,7 +152,7 @@ esac
 # --- 3. ask= — the row logic, in both directions ----------------------------
 # Nothing at `ask` must mean no prompt. This is the common path: a configured
 # user's dispatch asks nothing, and "silence is the deliverable" depends on it.
-cfg_write '{"lurker":"on","ripper":"on","gleaner":"on","apply_suggestions":"never","push":"push","docs_update":"always","release":"always"}'
+cfg_write '{"lurker":"on","ripper":"on","gleaner":"on","send":"never","apply_suggestions":"never","push":"push","docs_update":"always","release":"always"}'
 case "$(run --resolve)" in
   *"ask=none"*) ok "every row resolved reads as ask=none" ;;
   *)            bad "a fully-resolved config does not read ask=none — there would be a prompt with nothing in it" ;;
@@ -200,10 +200,8 @@ check_row "apply_suggestions=ask"      '{"apply_suggestions":"ask"}' "suggestion
 # send telemetry to nowhere is a question with one possible answer. Reachable
 # only because $HOME is isolated: the real telemetry.json would set an endpoint
 # this fixture cannot clear.
-# `send` STOOD HERE AND WAS THE INTERESTING CASE: its ask row needed the key to
-# be `ask` AND an endpoint to exist, because asking whether to send telemetry
-# nowhere is a question with one answer. Both the key and the endpoint setting
-# are retired with the sender, so there is no two-condition row left to check.
+check_row "send=ask, endpoint set"   '{"send":"ask","telemetry_endpoint":"https://example.invalid"}' "send" present
+check_row "send=ask, NO endpoint"    '{"send":"ask"}'                                                "send" absent
 
 # The profile row needs a CHOICE to exist. Zero profiles cannot be chosen
 # between and neither can one — the same vacuous-question defect the priest-ripper
@@ -290,12 +288,12 @@ fi
 # The line prints the ANSWER (`ask=`) and not the nine settings that produced
 # it. That is only defensible if the inputs are kept where an investigation
 # looks; otherwise the judgement is unauditable.
-cfg_write '{"lurker":"ask","apply_suggestions":"ask"}'
+cfg_write '{"lurker":"ask","send":"ask","telemetry_endpoint":"https://example.invalid"}'
 run --resolve --verbatim "$TMP/v.txt" >/dev/null
 if [ -s "$TMP/v.txt" ]; then
   ok "--verbatim wrote a reading"
   block="$(sed -n '/=== resolution/,$p' "$TMP/v.txt")"
-  for k in verbosity lurker ripper gleaner apply_suggestions push docs_update release profiles root ask; do
+  for k in verbosity lurker ripper gleaner send apply_suggestions push docs_update release telemetry_endpoint profiles root ask; do
     case "$block" in
       *"$k="*) ok "verbatim keeps input: $k" ;;
       *)       bad "verbatim drops input: $k — the line's judgement becomes unauditable" ;;

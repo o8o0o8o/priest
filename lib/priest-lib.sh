@@ -1200,16 +1200,24 @@ priest_setting_resolve() {
     fi
   fi
 
-  # THERE USED TO BE A FIFTH LEVEL HERE that no other key had: the credential
-  # file ~/.claude/priest/telemetry.json, consulted for `telemetry_endpoint`,
-  # `telemetry_token` and `telemetry_project` because `priest-config show`
-  # claiming a value the sender did not use is the failure `show` exists to
-  # prevent. There is no sender now and no telemetry keys to resolve, so the arm
-  # is gone rather than kept pointing at a file nothing reads.
+  # A FIFTH LEVEL THAT NO OTHER KEY HAS: the credential file
+  # ~/.claude/priest/telemetry.json, read by bin/priest-send. It is kept as its
+  # own file rather than folded into config.json — it holds a bearer token, and
+  # merging a credential into the file `priest-config set` writes to would put it
+  # one careless `cat` from a screen share.
   #
-  # The file itself is NOT deleted by this code. It may still hold a bearer token
-  # somebody issued, and removing a credential is a decision for the person whose
-  # credential it is.
+  # But `priest-config show` claiming a value the sender does not use is the exact
+  # failure `show` exists to prevent, so resolution consults it here too, below
+  # config.json and above the built-in. Same order priest-send applies.
+  case "$key" in
+    telemetry_endpoint|telemetry_token|telemetry_project)
+      gcfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry.json"
+      v="$(priest_config_read "$gcfg" "${key#telemetry_}")"
+      if [ -n "$v" ]; then
+        PRIEST_SETTING_SOURCE="$gcfg"; PRIEST_SETTING_VALUE="$v"; printf '%s' "$v"; return
+      fi ;;
+  esac
+
 
   PRIEST_SETTING_SOURCE="built-in default"; PRIEST_SETTING_VALUE="$fallback"; printf '%s' "$fallback"
 }

@@ -2356,23 +2356,36 @@ is an operator action — no absent human, no counterfactual answer — so it is
 unscoreable, and a row that was never a decision inflates every agreement rate
 priest publishes (**R49**). The store is gitignored and is never sent.
 
-### Nothing is sent — there is no sender
+### Offer to send — telemetry is a command, and nobody runs it by accident
 
-A section stood here on how to offer a telemetry send: the argument that
-the sender was deliberately not a hook, because telemetry is exactly the
-convenience that gets quietly wired to an automatic trigger (GOALS **L8**), and
-the counter-argument that "manual" had become "never" — a by-the-book run sent
-nothing, every time, and the dashboard silently aged.
+`bin/priest-send` is deliberately **not** a hook: a trigger may notify and may
+never transmit (GOALS **L8**, enforced by `tests/no-silent-invocation.test.sh`).
+Telemetry is exactly the convenience that gets quietly wired to an automatic
+trigger, so a dispatcher whose telemetry "just happens" has stopped being
+something anybody chose at the moment it sent.
 
-**Both arguments are moot.** The sender is retired with the corpus it posted,
-there is no endpoint setting, and nothing in `bin/`, `lib/`, `hooks/` or
-`plugins/` opens a socket. `tests/no-silent-invocation.test.sh` asserts that set
-is **empty**, and `tests/pipeline.test.sh` asserts it again from the other side.
+**What it sends is now small enough to say in one line:** one row per step of
+this run, with that step's wall clock, whether it fell after the handover mark,
+and its token figure. No decisions, no verdicts, no issue text — those corpora
+are retired. `run` leaves as a salted-HMAC pseudonym unless `--identified`.
 
-**Do not offer to send anything, and do not reconstruct a way to.** If a human
-wants these numbers somewhere else, they copy them out of the report. Priest
-producing egress again is a decision to take deliberately, in the open, with the
-consent story rebuilt from scratch — not something a run improvises at the end.
+Check the standing answer first, and do not ask a fresh question here:
+
+```bash
+bin/priest-config get send
+bin/priest-send --run <branch> --dry-run   # show the payload first
+bin/priest-send --run <branch>
+```
+
+`never` — do not send, and say you did not. `ask` — it belongs in `/priest`'s one
+Phase-0b prompt. `per-run` / `always` — send.
+
+- **Report the result honestly.** `priest-send` is *not* fail-open: a send that
+  did not land exits non-zero and says so. A dashboard that silently ages is
+  worse than one nobody looks at, because the numbers on it read as current.
+- **Never send a context bundle**, a report, or the error log. The envelope
+  carries the user's own timings; a bundle carries other people's message and
+  ticket text, and no consent for this project covers that.
 
 
 ### Close with the open decisions

@@ -69,6 +69,8 @@ priest-metrics report           # time to handover, extra time after it, tokens 
 priest-metrics report --no-tokens   # ...the time half only, with no transcript rescan
 priest-report --repo <clone> --out <dir>  # every issue a run recorded, one row per item
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
+priest-send --dry-run           # the metrics payload, rendered but not posted
+priest-send --run <branch>      # post this run's timings and tokens to the dashboard
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
 priest-run-state --validate <STATE.json>  # does one run's state still carry the shape priest reads
 bash tests/run-all.sh           # every suite + the contract drift check
@@ -76,10 +78,10 @@ bash tests/run-all.sh           # every suite + the contract drift check
 
 **When something breaks, it says so locally.** Every command records an unhandled
 failure — and every error path its author wrote — to `~/.claude/priest/errors.jsonl`.
-No configuration, no socket, and **no way off the machine at all** — priest has no
-sender. The file is read where it is written.
+No configuration and no socket: the error log is local, and `priest-send` carries
+only the metrics store — never this file.
 
-**Three things run without being typed, and they may only speak.** priest registers a `SessionStart` notice (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no write to a run — and there is no telemetry for it to send. The other two are a banner naming the skill that is starting and a nudge when worktrees look reclaimable. `install.sh --no-trigger` skips all three, each has its own off switch (`trigger`, `banner`, `worktree_cleanup_nudge`), and `--uninstall` removes them. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
+**Three things run without being typed, and they may only speak.** priest registers a `SessionStart` notice (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no telemetry, no write to a run. The other two are a banner naming the skill that is starting and a nudge when worktrees look reclaimable. `install.sh --no-trigger` skips all three, each has its own off switch (`trigger`, `banner`, `worktree_cleanup_nudge`), and `--uninstall` removes them. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 **Updates.** `priest-check-version` prints one line when a newer release exists and
 nothing otherwise; `priest-update` applies it. **There is still no background
@@ -183,6 +185,7 @@ each entry, and drops entries that stop matching:
 | `lib/observations.jq` · `lib/progress.jq` · `lib/findings.jq` · `lib/tokens.jq` | The other four plugin-shaped modules — the abnormality clauses, the phase ladder, the issue-feed extraction, and the names a tokens reading needs. `void-floor.jq` was the fifth and is retired with the Q4 reading. With `classify.jq` they are the only place in `lib/` or `bin/` where plugin knowledge is supposed to live; nothing enforces that any more (`docs/VISION.md` V3a). |
 | `lib/priest-lib.sh` | The shared helpers every command sources — the store and run-root resolvers, the settings chain, the error recorder, the enumerator. |
 | `bin/priest-shadow` | Enumerate → classify → print. It logged to `decisions.jsonl` until that corpus was retired; it now writes nothing at all, and `bin/priest-pending` reads it to answer what is blocked. The name is stale and is kept deliberately — renaming it reaches the notify trigger, two suites and four places in the `/priest` skill. |
+| `bin/priest-send` | Posts the metrics reading to a dashboard. A command, never a hook. One row per step per run — wall clock, the pre/post-handover split, and the token figure — and nothing else: no decisions, no issue text, no bundle. `run` leaves as a salted-HMAC pseudonym unless `--identified`; the salt never leaves the machine. Fails closed on the transform and non-zero on a send that did not land. |
 | `bin/priest-metrics` | **The whole of priest's telemetry.** `mark` appends one row per instant a run passes — a step's `start` or `end`, or the Phase-5 `handover`; `report` pairs them into spans, splits everything after the handover out as **extra time**, and derives tokens per span. Marking costs one clock read and spawns nothing; the token figures cost a transcript rescan and are therefore derived at read time, outside the run, and skipped entirely by `--no-tokens`. No figure is invented — an unreadable span is withheld with a named reason, never `0`. See [`docs/METRICS.md`](docs/METRICS.md). |
 | `bin/priest-pending` | What is blocked on a human right now. Writes nothing, not even the log. |
 | `bin/priest-transcript` | What a dispatched run wrote into the main thread — blocks, prose lines, wait lines and stall turns, per dispatch and split by author. Counts only; it never prints transcript content. The only check here that reads what a run actually wrote. |
@@ -218,7 +221,7 @@ Exactly one thing: `hooks/priest-notify.sh`, a SessionStart hook that prints the
 | A trigger may | A trigger may never |
 |---|---|
 | notify — surface a run that is waiting on you | **decide.** It writes no `decisions.jsonl` row and calls nothing that does |
-| | **transmit.** Nothing in priest opens a socket; there is no sender to call |
+| | **transmit.** It never calls `priest-send`; egress stays a command a human runs |
 | | **write a run's state.** L3 did not move and was not in question |
 
 Each refusal has its own reason, and none of them is style. A gate answered by a hook has no human in the loop at all, so its row would be unlabellable — **R28** needs a blind view taken at the moment someone was asked, and nobody was asked — while the row would still land in the denominator of every rate priest publishes (**R49**). A hook that sent would end the telemetry consent story silently. A hook that wrote would break `reviewed_diff_sha` under a gate that already passed.

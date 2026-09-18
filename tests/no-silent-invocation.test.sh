@@ -200,11 +200,10 @@ else bad "plugin manifest present: $found"; fi
 for t in $TRIGGERS_REL; do
   forbidden_in_trigger=""
   # Every name here must still exist in bin/, or the loop silently stops
-  # forbidding it. The retired telemetry writers (priest-decide, priest-label,
-  # priest-send, priest-intervene, priest-harvest, priest-retro,
-  # priest-final-review) are gone; priest-metrics takes their place as the one
-  # thing that RECORDS, and a trigger must not call it either.
-  for c in priest-amend priest-withhold priest-op priest-metrics; do
+  # forbidding it. The retired decision writers are gone; what remains is the
+  # three operator commands, the one thing that RECORDS (priest-metrics) and the
+  # one thing that TRANSMITS (priest-send). A trigger may call none of them.
+  for c in priest-amend priest-withhold priest-op priest-metrics priest-send; do
     if grep -vE '^[[:space:]]*#' "$REPO/$t" 2>/dev/null | grep -E "\b$c\b" >/dev/null; then
       forbidden_in_trigger="$forbidden_in_trigger $c"
     fi
@@ -537,16 +536,10 @@ for f in $(git -C "$REPO" ls-files 'bin/*' 'lib/*' 'hooks/*' 'plugins/*' 2>/dev/
     egress="$egress $f"
   fi
 done
-# THE SET IS NOW EMPTY, and that is a stronger assertion than the "exactly one"
-# it replaced. bin/priest-send and the plugin's hooks/send-telemetry.sh were the
-# two files that opened a socket; both are retired with the telemetry corpus, so
-# NOTHING in this repo reaches the network with a socket tool. An empty set stays
-# checkable — a new sender fails this the moment it is added — which is exactly
-# what "none" could not claim back when one legitimately existed.
-if [ -z "${egress# }" ]; then
-  ok "no command opens a socket with a socket tool — the set is empty"
+if [ "$(printf '%s' "$egress" | tr ' ' '\n' | grep -c .)" -eq 1 ] && [ "${egress# }" = "bin/priest-send" ]; then
+  ok "exactly one command opens a socket with a socket tool, and it is bin/priest-send"
 else
-  bad "a command that reaches the network appeared:${egress# }"
+  bad "the set of commands that can reach the network changed:${egress:- none}"
 fi
 
 # --- 4e. and the same count over GIT's network verbs ----------------------
@@ -784,7 +777,7 @@ done
 # proves the sweep was extended deliberately rather than happening to glob them.
 # Both are retired; priest-metrics is the command that arrived in their place and
 # it is the one that WRITES, so it earns the named assertion more than they did.
-for cmd in priest-metrics; do
+for cmd in priest-metrics priest-send; do
   f="$REPO/bin/$cmd"
   if [ ! -f "$f" ]; then bad "$cmd is missing from bin/"; continue; fi
   # Registered nowhere: it must not appear in any config-shaped tracked file.

@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# priest-send — post the metrics store to a dashboard.
+#
+# WHAT IT SENDS, and it is the whole of what priest measures: per run, the time
+# to handover, the time spent after it, and one row per step with that step's
+# wall clock and token figure. Derived from metrics.jsonl by priest-metrics; this
+# command transports a reading, it does not compute one.
+#
+# WHY THIS IS A COMMAND AND NOT A HOOK. priest-crusher's equivalent is a Stop hook,
+# and priest may not have one: a trigger may notify and may never transmit
+# (GOALS L8, enforced by tests/no-silent-invocation.test.sh). Telemetry is exactly
+# the convenience that gets quietly wired to an automatic trigger, so it is worth
+# saying plainly — a dispatcher whose telemetry "just happens" has stopped being
+# something anybody chose at the moment it sent.
+#
+# THIS IS A SMALLER COMMAND THAN THE ONE IT REPLACES, because the corpus it used
+# to carry is gone. The old sender posted `decisions[]` and per-run envelopes
+# assembled from five stores; all five are retired. What remains is one store
+# with one row shape, so the payload is one array and there is nothing to join.
+#
+# ANONYMOUS BY DEFAULT, AND ONLY AT THIS BOUNDARY. metrics.jsonl on disk stays
+# identified — a human reading their own timings needs to know which run is
+# which. The transform happens here, on the way out, and nowhere else.
+#
+#   run, repo   replaced by a SALTED HMAC pseudonym (`run-<12 hex>`), keyed by a
+#               salt that never leaves this machine and is never sent. NOT a
+#               plain hash: a plain sha256 of a branch name is guessable from a
+#               wordlist. Because the pseudonym is DETERMINISTIC, the natural key
+#               survives — (project, run) still upserts, so a later send lands on
+#               the row it belongs to rather than duplicating it.
+#   step        kept verbatim. It is a stage or phase name from priest's own
+#               vocabulary — `lurker`, `crusher`, `crusher:phase-3` — and names
+#               nothing about the work or the person.
+#
+# `--identified` opts out, and then nothing is transformed.
+#
+# WHAT IS NOT SENT, ever: the task text, the title, the repo path, the branch
+# name in clear, the error log, a context bundle, or a report. The bundle carries
+# other people's message and ticket text and no consent for this project covers
+# it — tests/pipeline.test.sh holds that the bundle cannot reach this command.
+#
+# Usage:
+#   priest-send                      send every run in the metrics store
+#   priest-send --run <branch>       just that run
+#   priest-send --dry-run            print the payload, post nothing
+#   priest-send --identified         skip the anonymiser
+#   priest-send --endpoint <url>     override the configured endpoint
+#
+# Config, in precedence order: the environment
+# (PRIEST_TELEMETRY_ENDPOINT / _TOKEN / _PROJECT), then config.json, then
+# ~/.claude/priest/telemetry.json:
+#   { "endpoint": "https://…/api/priest/ingest", "token": "…", "project": "priest" }
+#
+# Off unless configured: there is no default endpoint and no bundled token, so a
+# machine nobody set up sends nothing rather than somewhere.
+#
+# Exit: 0 sent (or --dry-run rendered), 1 on a usage, config or transport error,
+# 2 when the store holds nothing to send.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+usage() { sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+case "${1:-}" in -h|--help) usage 0 ;; esac
+
+priest_require jq
+
+ENDPOINT="$(priest_setting telemetry_endpoint "")"
+TOKEN="$(priest_setting telemetry_token "")"
+PROJECT="$(priest_setting telemetry_project "priest")"
+RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --run)        shift; [ -n "${1:-}" ] || priest_die "--run needs a branch name"; RUN="$1" ;;
+    --dry-run)    DRY=1 ;;
+    --identified) IDENTIFIED=1 ;;
+    --no-tokens)  NO_TOKENS=1 ;;
+    --endpoint)   shift; [ -n "${1:-}" ] || priest_die "--endpoint needs a url"; ENDPOINT="$1" ;;
+    --token)      shift; [ -n "${1:-}" ] || priest_die "--token needs a value"; TOKEN="$1" ;;
+    --project)    shift; [ -n "${1:-}" ] || priest_die "--project needs a name"; PROJECT="$1" ;;
+    -h|--help)    usage 0 ;;
+    *)            priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+# --- the reading ---------------------------------------------------------------
+#
+# ASKED OF priest-metrics RATHER THAN RECOMPUTED. The span pairing, the handover
+# split and the withheld-figure rule all live there; a second implementation here
+# would be a second copy of the arithmetic a dashboard then publishes, and the
+# copy is the one that drifts.
+metrics_args=(report --json)
+[ -z "$RUN" ]        || metrics_args+=(--run "$RUN")
+[ "$NO_TOKENS" -eq 0 ] || metrics_args+=(--no-tokens)
+
+READING="$("$HERE/priest-metrics" "${metrics_args[@]}" 2>/dev/null)" \
+  || priest_die "could not read the metrics store — run: priest-metrics report"
+case "$(printf '%s' "$READING" | jq 'length' 2>/dev/null)" in
+  ''|0) printf 'priest-send: nothing to send — the metrics store holds no runs%s\n' \
+          "$([ -n "$RUN" ] && printf ' for %s' "$RUN")" >&2; exit 2 ;;
+esac
+
+# --- the pseudonyms ------------------------------------------------------------
+#
+# IT IS NOT SENT. Not in the payload, not in a header. The dashboard cannot
+# reverse a pseudonym, which is the point; only this machine can.
+SALT_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/telemetry-salt"
+telemetry_salt() {
+  if [ -s "$SALT_FILE" ]; then cat "$SALT_FILE"; return 0; fi
+  local salt
+  salt="$(openssl rand -hex 32 2>/dev/null)" || salt=""
+  [ -n "$salt" ] || priest_die "cannot generate a telemetry salt — openssl rand failed"
+  mkdir -p "$(dirname "$SALT_FILE")" 2>/dev/null || true
+  ( umask 077; printf '%s\n' "$salt" > "$SALT_FILE" ) \
+    || priest_die "cannot write the telemetry salt to $SALT_FILE"
+  printf '%s' "$salt"
+}
+
+# One HMAC per DISTINCT value, not per row.
+build_pseudonym_map() { # <prefix> ; values on stdin, one per line
+  local prefix="$1" v h
+  while IFS= read -r v; do
+    [ -n "$v" ] || continue
+    h="$(printf '%s' "$v" \
+         | openssl dgst -sha256 -mac HMAC -macopt "key:$SALT" 2>/dev/null \
+         | awk '{print $NF}' | cut -c1-12)"
+    case "$h" in
+      [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+      *) priest_die "openssl produced no usable HMAC while anonymizing — refusing to send" ;;
+    esac
+    jq -n --arg k "$v" --arg val "$prefix-$h" '{key: $k, value: $val}'
+  done | jq -s 'from_entries'
+}
+
+# Fails CLOSED. A transform that half-applied would ship the identified half of a
+# payload the caller believes is anonymous, so every step either succeeds or dies.
+anonymize() { # <runs-json> -> anonymized on stdout
+  local runs="$1" names nmap out
+  priest_require openssl
+  SALT="$(telemetry_salt)"; export SALT
+  names="$(printf '%s' "$runs" | jq -r '.[].run_id // empty' | sort -u)"
+  nmap="$(printf '%s\n' "$names" | build_pseudonym_map run)" \
+    || priest_die "could not build the run pseudonym map — refusing to send"
+  out="$(printf '%s' "$runs" | jq -c --argjson nmap "$nmap" '
+    map(
+      .run_id as $r
+      | .run_id = ($nmap[$r] // ("run-unmapped"))
+    )')" || priest_die "the anonymiser failed — refusing to send"
+  # A value that reached the payload without a mapping is a leak the caller
+  # believes cannot happen, so it is fatal rather than rendered.
+  printf '%s' "$out" | jq -e 'all(.[]; .run_id != "run-unmapped")' >/dev/null 2>&1 \
+    || priest_die "a run reached the payload with no pseudonym — refusing to send"
+  printf '%s' "$out"
+}
+
+RUNS="$READING"
+[ "$IDENTIFIED" -eq 1 ] || RUNS="$(anonymize "$RUNS")"
+
+CLIENT_ID_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/client-id"
+CLIENT_ID=""
+[ -s "$CLIENT_ID_FILE" ] && CLIENT_ID="$(cat "$CLIENT_ID_FILE")"
+
+# --- the wire rows -------------------------------------------------------------
+#
+# ONE ROW PER SPAN, and the run-level figures repeated on each. The dashboard
+# keys on (project, client_id, run, step, span_from), so `span_from` is what
+# makes a span addressable — the same step can legitimately run twice in one run,
+# and a key without it would make the second overwrite the first.
+#
+# A SPAN WITH NO START IS DROPPED rather than sent with a null key. That row is
+# an `end` with no `start`; it has no duration, no identity the upsert can use,
+# and sending it would create a row that every later send duplicates.
+METRICS="$(printf '%s' "$RUNS" | jq -c '
+  [ .[]
+    | . as $r
+    | ($r.spans // [])[]
+    | select(.from != null)
+    | {run:        $r.run_id,
+       step:       .step,
+       span_from:  .from,
+       span_to:    .to,
+       seconds:    .seconds,
+       extra:      .extra,
+       tokens:     .tokens,
+       handover_at:         $r.handover,
+       seconds_to_handover: $r.seconds_to_handover,
+       seconds_extra:       $r.seconds_extra}
+  ]')" || priest_die "could not build the metric rows"
+
+case "$(printf '%s' "$METRICS" | jq 'length')" in
+  0) printf 'priest-send: nothing to send — no run has a closed span yet\n' >&2; exit 2 ;;
+esac
+
+PAYLOAD="$(jq -n \
+  --arg project "$PROJECT" \
+  --arg client "$CLIENT_ID" \
+  --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+  --arg pv "$(priest_version 2>/dev/null || printf '')" \
+  --argjson anon "$([ "$IDENTIFIED" -eq 1 ] && echo false || echo true)" \
+  --argjson metrics "$METRICS" \
+  '{project: $project, client_id: $client, sent_at: $at,
+    priest_version: (if ($pv | length) > 0 then $pv else null end),
+    anonymized: $anon, metrics: $metrics}')" \
+  || priest_die "could not build the payload"
+
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' "$PAYLOAD" | jq .
+  printf '\nwould POST %s span(s) to: %s\n' \
+    "$(printf '%s' "$METRICS" | jq 'length')" "${ENDPOINT:-<unset>}" >&2
+  exit 0
+fi
+
+[ -n "$ENDPOINT" ] || priest_die "no telemetry endpoint configured — set telemetry_endpoint, or pass --endpoint. Nothing was sent."
+[ -n "$TOKEN" ]    || priest_die "no telemetry token configured — set telemetry_token, or pass --token. Nothing was sent."
+case "$ENDPOINT" in
+  https://*) ;;
+  http://localhost*|http://127.0.0.1*) ;;
+  *) priest_die "refusing to send over a plaintext endpoint: $ENDPOINT" ;;
+esac
+
+priest_require curl
+BODY="$(mktemp)" || priest_die "cannot create a temporary file"
+trap 'rm -f "$BODY"' EXIT INT TERM HUP
+
+code="$(printf '%s' "$PAYLOAD" | curl -sS -o "$BODY" -w '%{http_code}' \
+  --max-time 30 \
+  -X POST "$ENDPOINT" \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Project: $PROJECT" \
+  --data-binary @- 2>/dev/null)" || code=""
+
+case "$code" in
+  2??) printf 'sent: %s span(s) across %s run(s) → %s\n' \
+         "$(printf '%s' "$METRICS" | jq 'length')" \
+         "$(printf '%s' "$RUNS" | jq 'length')" "$ENDPOINT" ;;
+  # NOT FAIL-OPEN. A send that did not land must say so and exit non-zero: a
+  # dashboard that silently ages is worse than one nobody is looking at, because
+  # the numbers on it read as current.
+  "")  priest_die "the request did not complete — nothing was sent" ;;
+  *)   printf 'priest-send: the dashboard refused the payload (HTTP %s)\n' "$code" >&2
+       [ -s "$BODY" ] && sed -n '1,5p' "$BODY" >&2
+       exit 1 ;;
+esac

@@ -71,7 +71,7 @@ ledger_path() {
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
-CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-config priest-context priest-contract-drift priest-decompose priest-dispatch priest-gc priest-inquest priest-metrics priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-progress priest-reconcile priest-release priest-report priest-route-sources priest-run-list priest-run-state priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-withhold)
+CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-config priest-context priest-contract-drift priest-decompose priest-dispatch priest-gc priest-inquest priest-metrics priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-progress priest-reconcile priest-release priest-report priest-route-sources priest-send priest-run-list priest-run-state priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-withhold)
 # SKILLS are the user-typed entry points. `priest` is the front door; `priest-resume`
 # picks up a run that stopped, either through its dispatch record or through the picker
 # over every run in the clone; `priest-gc` reports what the run worktrees cost and
@@ -125,7 +125,7 @@ RETIRED_SKILLS=(lurker ripper gleaner settings priest-crusher-resume priest-crus
 RETIRED_CMDS=(priest-analyze priest-census priest-decide priest-distil priest-estimator
   priest-final-review priest-handoff priest-harvest priest-intervene priest-label
   priest-leakage priest-ledger priest-migrate-stores priest-prior-art priest-purge
-  priest-retro priest-reversal priest-rework priest-send priest-void-floor)
+  priest-retro priest-reversal priest-rework priest-void-floor)
 SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
