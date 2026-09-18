@@ -24,8 +24,10 @@ turn of every run, or the mechanism that stops a run from stalling or committing
 none of it is deferrable.* These four are deferrable by that sentence, so they defer. What
 stays is what fails it.
 
-**Spec accounting.** The always-loaded spine is a **121,158 B spine**, leaving **2,828 B**
-under the 123,986 B cap — down from 123,913 B, a reduction of 2,755 B. **The cap was
+**Spec accounting.** This change took the always-loaded spine from **123,913 B** to
+**121,158 B**, a reduction of 2,755 B, and raised headroom under the 123,986 B cap from
+73 B to 2,828 B. (The live total is published once, in the entry below, because two
+published totals in one release is the drift this figure is pinned to prevent.) **The cap was
 not raised**, and this is the distinction the previous entry's own warning turns on: the last
 time the byte figure moved it was because the cap moved, and the comment in
 `enforcement-spine.test.sh` records that raising a budget to fit your own change is a goalpost
@@ -38,6 +40,70 @@ spine-only string guards (none of which names a line that moved).
 **The headroom is deliberate slack, not drift.** It exists so the next feature is not forced
 to choose between shipping and a goalpost move, which is the position the QA station landed in
 and the reason this change was separated out and landed first.
+### QA arrives as two stations, and does not become a fourth stage
+
+Every station in a run is bounded by what Phase 1 thought to name. `/priest-crusher-verify`
+runs the checks the plan declared, Gate A confirms they were really executed, Phase 4 reads
+the diff, Gate B attacks it. A change that breaks the screen *next to* the one it touched
+passes all four, because no criterion mentions that screen — and the run reports green.
+
+`priest-crusher-qa` is the pass that opens the application and goes looking. It runs at two
+points, and the two are not the same job. **Pre-handover**, after Gate B and before the
+Phase-5 commit, against local dev: the one window in the run where a regression costs a fix
+rather than a follow-up run, because nothing is committed yet. **At Phase 7**, against the
+deployed preview: the first target that serves the actual change on a real environment, with
+whatever differs there — real data shapes, the CDN, the environment's own configuration.
+
+The skill is handed the original task text verbatim, the diff, and the target — and **not
+`PLAN.md`**. It reads the acceptance criteria itself, in its own last phase, to annotate
+findings with the criterion they break. Withholding the table until then is the whole reason
+the station finds anything Gate A did not: handed the criteria up front, a pass re-treads
+ground that is already covered, and the states worth finding are precisely the ones nobody
+wrote down.
+
+Findings are graded with the **same (a)/(b)/(c) test** Phase 4 and Gate B already apply, and
+the clause is reproduced verbatim in all three places rather than paraphrased. A fourth
+severity vocabulary is a fourth thing to drift, and the measured cost of a drifting rule here
+is four review rounds over one marker grammar living in three files. The first draft of the
+Phase-7 contract paraphrased it; the test caught that before it landed.
+
+A Phase-7 QA finding may be **fixed in the same run**, which makes its commit **Exception 4**
+to the single-commit rule — permitted on exactly the terms Exception 2 is, by re-passing the
+full ladder first: re-verify, re-`priest-crusher-code-review` to a clean pass, refresh
+`reviewed_diff_sha`, and on STANDARD/HEAVY reset `gates.gate_b.passed` and re-run Gate B. The
+protection was never Phase 7's silence; it was the ladder. Bounded by `qa_fix_cycles`, because
+this is the only loop in the run whose iterations wait on somebody else's CI.
+
+The asymmetry with a preview **verdict** FAIL — still reported, still never auto-fixed — is
+deliberate and is written down as unsettled rather than smoothed over: a verdict FAIL names a
+criterion a follow-up run can be scoped from, and a QA regression by construction names
+nothing. That is enough for the carve-out and not enough to settle the general question.
+
+**It is off by default** (`qa_mode`: `off` · `local` · `preview` · `both`), and an
+unrecognized value reads as `off` — the inverse of `settings.sh`'s fail-open default for an
+unknown *key*, because a typo must never switch on a station that drives a real application.
+
+**And it is not a stage.** `docs/PIPELINE.md` specified QA as a fourth peer alongside lurker,
+ripper and gleaner, running after a finished run. Built as two stations inside the workflow
+instead, it pays none of the costs that section prices — no `priest-config` key, no extra
+question in the Phase 0b prompt, no ordering statement made wrong, and no `CONTRACT.md`
+change, since parked observations go to the `followups[]` that `priest-gleaner` already reads.
+It also leaves **V8** exactly where it was: adding a fourth peer would have answered the
+hierarchy question in practice, and two stations inside an existing workflow answer nothing.
+
+**Spec accounting.** The always-loaded spine is a **123,750 B spine**, leaving **236 B**
+under the 123,986 B cap. The station is two pointer lines in the spine — a bullet inside Gate
+B and one sentence in Phase 7 — with both contracts in the references those phases already
+declare a MANDATORY READ for. That is the spine's own criterion applied to this feature: a
+station gated behind `qa_mode` is not read on every turn, so it is deferrable, so it defers.
+The bullet keeps exactly one thing inline that the criterion would have let go — the verbatim
+(a)/(b)/(c) grading clause — because that clause existing in three places identically is what
+stops a fourth severity vocabulary appearing, and a pointer cannot hold that.
+
+What holds it: `plugins/priest-crusher/tests/qa-station.test.sh`, 35 assertions, each
+mutation-checked. What does **not** hold it, said plainly — these are grep ratchets over spec
+prose. They hold that the words are present, never that a run obeys them. No test here reads a
+transcript, so green says nothing about whether a station actually drove an app.
 
 
 ### The PR body gets rules about what two sentences may say to each other

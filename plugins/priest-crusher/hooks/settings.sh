@@ -109,6 +109,14 @@ default_for() {
     analyzer_command)             printf '' ;;
     analyzer_timeout_sec)         printf '120' ;;
     shadow_review)                printf 'false' ;;
+    # The QA station (pre-handover on local, and on the preview at Phase 7).
+    # OFF by default: it opens a browser and drives a real app, which is not a
+    # cost an unproven station gets to impose on every run. Vocabulary is
+    # off|local|preview|both; an UNRECOGNIZED value reads as `off` at the call
+    # site, deliberately the opposite of this file's fail-open default for an
+    # unknown KEY — a typo must not switch a station on.
+    qa_mode)                      printf 'off' ;;
+    qa_fix_cycles)                printf '2' ;;
     bot_review_autofix)           printf 'false' ;;
     bot_review_timeout_min)       printf '10' ;;
     bot_review_poll_interval_sec) printf '30' ;;
@@ -164,6 +172,8 @@ defaults_json() {
     analyzer_command: "",
     analyzer_timeout_sec: 120,
     shadow_review: false,
+    qa_mode: "off",
+    qa_fix_cycles: 2,
     bot_review_autofix: false,
     bot_review_timeout_min: 10,
     bot_review_poll_interval_sec: 30,
@@ -180,7 +190,7 @@ defaults_json() {
   }'
 }
 
-known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_satisfaction_prompt history_reminder_enabled"
+known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review qa_mode qa_fix_cycles analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_satisfaction_prompt history_reminder_enabled"
 
 # --- Path resolution ---------------------------------------------------------
 hash_str() {

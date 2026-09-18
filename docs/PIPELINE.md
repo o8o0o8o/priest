@@ -130,13 +130,16 @@ unfinished. And `priest-lurker`'s `egress NONE` is the current contract rather t
 placeholder: [`VISION.md`](VISION.md) V5 will make it an **emissary**, which is a
 change of shape and not a relaxation of this row.
 
-## Two stages that are specified and unbuilt — research, and QA
+## Two things this section specified as stages — research, and QA
 
-Both would be stages in the sense the table above defines: bounded producers that
-run to completion, emit one validated artifact, and log no `decisions.jsonl` row.
-Neither exists. What follows is what each would owe against the four obligations,
-written down so the shape is argued with rather than invented at the moment
-someone wants one.
+Both were written down as stages in the sense the table above defines: bounded
+producers that run to completion, emit one validated artifact, and log no
+`decisions.jsonl` row. **Research is still unbuilt. QA was built, and not as a
+stage** — its entry below records what it became and why the shape changed, which
+is more useful than the specification it replaced.
+
+What follows is what each owes against the four obligations, written down so the
+shape is argued with rather than invented at the moment someone wants one.
 
 ### Research — **specified, unbuilt**
 
@@ -150,22 +153,55 @@ behaviour, what a library actually does versus what its README claims.
 | 3 | **Declare provenance** | Per claim, and this is the obligation research most needs: a URL, a file and line, or a command and its output. A synthesised claim with no source is the failure mode of the whole shape, because it is indistinguishable from a recollection |
 | 4 | **Declare sensitivity** | Same three-value axis as a context bundle. External pages are `local-only` by default: a fetched page may carry identity that nobody consented to commit, and the bundle rule below is the precedent |
 
-### QA — **specified, unbuilt**
+### QA — **built, and NOT as a stage**
 
 Exercising a change the way a person would, rather than the way its tests do:
 the running UI, the actual flow, the states the acceptance criteria did not name.
 
-| # | Obligation | How it would be satisfied |
-|---|---|---|
-| 1 | **Invoke** | Against a *finished* run, after handover — never as a substitute for `priest-crusher-verify`, which is the run proving its own criteria. QA asks a different question: what else broke |
-| 2 | **Emit** | One `lib/schema/qa-report.schema.json` artifact: per observation, what was done, what happened, what was expected. Screenshots referenced by path, never inlined |
-| 3 | **Declare provenance** | The build or commit exercised, and how it was reached. A QA observation against an unnamed build cannot be reproduced, and an irreproducible bug report costs more than no bug report |
-| 4 | **Declare sensitivity** | High by default. A QA pass touches real screens with real data in them, which is the most identified artifact any of these stages would produce |
+**This section used to specify a fourth stage. It was built as a pair of stations
+inside the workflow instead, and the departure is the useful part of this entry.**
+What ships is the `priest-crusher-qa` skill plus two call sites in
+`plugins/priest-crusher/`: one **pre-handover** (after Gate B, before the Phase-5
+commit, against local dev) and one at **Phase 7** (against the deployed preview,
+where a finding may still be fixed under Exception 4 of the single-commit rule).
+Both are opt-in behind `qa_mode`, which defaults to `off`.
+
+Three things that changed from the spec above, each with its reason:
+
+- **It runs before handover, not after a finished run.** The spec's ordering was
+  chosen when QA could only be a stage, and a stage cannot reach inside a run.
+  Pre-handover is the one window where a regression costs a fix rather than a
+  follow-up run, and that is worth more than the tidiness of the stage shape. The
+  spec's other half survives intact: it is **never a substitute for
+  `priest-crusher-verify`**, which is the run proving its own criteria. QA asks
+  what else broke.
+- **It is not a fourth peer, so none of the costs below were paid.** No
+  `priest-config` key, no `SETTINGS.md` row, no extra question in the Phase 0b
+  prompt, and no ordering statement in this repo became wrong. The settings live
+  in the plugin, where the stations live.
+- **There is no `lib/schema/qa-report.schema.json`.** Parked observations go to
+  the run's existing `followups[]`, which `priest-gleaner` already reads — so the
+  report reaches a human through machinery that already existed, and no second
+  store holds the same rows.
+
+Obligations 3 and 4 were kept verbatim and are enforced in the skill's own hard
+rules: **provenance** — every observation names the build exercised and how it was
+reached, because an irreproducible bug report costs more than no bug report; and
+**sensitivity** — high by default, screenshots referenced by path under the run's
+gitignored `artifacts/qa/` and never inlined, field values described rather than
+transcribed. A QA pass touches real screens with real data in them.
+
+**And it leaves V8 exactly where it was.** Adding a fourth peer would have answered
+the hierarchy question in practice, as the section below warns. Two stations inside
+an existing workflow answer nothing — which is the right outcome for a question
+that is deliberately open.
 
 ### What a fourth stage costs, measured
 
-Not a reason against either, and not a number to argue with — the point is that
-the toll is paid in places the proposal does not mention:
+Not a reason against research, and not a number to argue with — the point is that
+the toll is paid in places the proposal does not mention. **It is also the bill QA
+did not pay**, which is the clearest statement of what choosing a station over a
+stage bought:
 
 - **The name spreads.** `priest-gleaner` is named in **20 tracked files** as of this
   writing. That is what the third stage cost, and it is the honest estimate for a
@@ -186,8 +222,12 @@ the toll is paid in places the proposal does not mention:
 V8 — *hierarchy, or free calls between components?* — is `open`, and the section
 below says so. **Adding stages to a flat list is an answer to it in practice**:
 four peers that only `priest` may call is a one-level hierarchy, chosen by
-default rather than decided. Whoever builds either of these should know they are
-standing on V8 and not resolving it. Nothing here resolves it either.
+default rather than decided. Whoever builds research as a stage should know they
+are standing on V8 and not resolving it. Nothing here resolves it either.
+
+**QA sidestepped this rather than answering it**, and that was a reason for the
+shape as much as the cost table was: two stations inside a workflow that already
+exists add no peer, so they take no position on how peers may call each other.
 
 ## One reader per question — where discovery lives
 
