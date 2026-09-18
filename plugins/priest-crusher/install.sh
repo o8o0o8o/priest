@@ -20,6 +20,19 @@ AGENTS_DIR="$CLAUDE_DIR/agents"
 SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats)
 AGENTS=(task-execution-verifier.md)
 
+# SKILLS THIS PLUGIN USED TO SHIP, kept so an update cleans up after itself. Both moved
+# to priest — the resume picker and the worktree cleanup — and a link installed under
+# the old name points into THIS checkout, so this installer is the only one that can
+# remove it: priest's own retired list carries the same two names, and its ownership
+# check correctly refuses to touch a link into somebody else's tree.
+#
+# Without this, updating across the move leaves `/priest-crusher-resume` and
+# `/priest-crusher-gc` in a shared skills directory pointing at paths that no longer
+# exist. Nothing errors — a broken skill link is a skill that does not load — so the
+# user keeps a command that silently does nothing and has no reason to connect it to
+# the update.
+RETIRED_SKILLS=(priest-crusher-resume priest-crusher-gc)
+
 MODE="link"
 case "${1:-}" in
   --copy) MODE="copy" ;;
@@ -96,6 +109,15 @@ BANNER
   for s in "${SKILLS[@]}"; do
     link_or_copy "$REPO_ROOT/skills/$s" "$SKILLS_DIR/$s"
   done
+  # Retired names, swept on INSTALL as well as uninstall — an update is an install, and
+  # it is the path across which the orphans appear. A user who updates rather than
+  # uninstalling would otherwise keep the dead link forever.
+  for s in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
+    if [[ -L "$SKILLS_DIR/$s" ]] && [[ "$(readlink "$SKILLS_DIR/$s")" == "$REPO_ROOT/skills/$s" ]]; then
+      rm "$SKILLS_DIR/$s"
+      echo "  rm   $SKILLS_DIR/$s (retired — it is /priest-${s#priest-crusher-} now)"
+    fi
+  done
   echo "Installing agents into $AGENTS_DIR:"
   for a in "${AGENTS[@]}"; do
     link_or_copy "$REPO_ROOT/agents/$a" "$AGENTS_DIR/$a"
@@ -105,7 +127,7 @@ BANNER
 
 uninstall() {
   echo "Removing symlinks from $SKILLS_DIR:"
-  for s in "${SKILLS[@]}"; do
+  for s in "${SKILLS[@]}" ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
     unlink_if_ours "$SKILLS_DIR/$s" "$REPO_ROOT/skills/$s"
   done
   echo "Removing symlinks from $AGENTS_DIR:"

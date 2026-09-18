@@ -113,9 +113,64 @@ TRIGGER_RESOLVED="$(awk '
   || { echo "FAIL the trigger derivation dropped a row: resolved $TRIGGER_RESOLVED of $TRIGGER_ROWS"; exit 1; }
 TRIGGER_SRCS="$(printf '%s' "$TRIGGER_RE" | tr '|' '\n' | grep -c .)"
 
+# --- retired skill names, planted BEFORE the install ----------------------
+# An update is an install, and an update is the path across which a renamed skill
+# leaves an orphan link behind. Two links are planted: one into this checkout under a
+# retired name, which the install must remove, and one under a retired name pointing
+# somewhere else entirely, which it must leave exactly alone. The second is the case
+# the ownership check exists for — a generic name somebody else installed — and it is
+# the half a sweep keyed only on the name would get wrong.
+mkdir -p "$PRIEST_SKILL_DIR" "$TMP/not-ours"
+ln -snf "$REPO/skills/priest-crusher-gc" "$PRIEST_SKILL_DIR/priest-crusher-gc"
+ln -snf "$TMP/not-ours" "$PRIEST_SKILL_DIR/settings"
+
 # --- install ---------------------------------------------------------------
 out="$(bash "$REPO/install.sh" --prefix "$BIN" 2>&1)"; rc=$?
 check "install exits 0" "$rc" "0"
+
+check "the install removed a retired link into this checkout" \
+      "$([ -e "$PRIEST_SKILL_DIR/priest-crusher-gc" ] || [ -L "$PRIEST_SKILL_DIR/priest-crusher-gc" ] && echo present || echo gone)" "gone"
+check "  and named the skill it is now" \
+      "$(printf '%s' "$out" | grep -c 'now /priest-gc')" "1"
+check "  and left a retired name pointing somewhere else alone" \
+      "$(readlink "$PRIEST_SKILL_DIR/settings")" "$TMP/not-ours"
+
+# AND IT IS DRIVEN, NOT READ. The static checks below say the list EXISTS; they cannot
+# say anything reads it, and the sweep is nine loose lines inside install() rather than a
+# named constant — so deleting the sweep and keeping the list left the suite green. The
+# orphan appears on the UPDATE path, and an update is an install, so this runs the
+# plugin's installer for real against a temp skills dir with two links planted: one the
+# plugin owns under a retired name, and one under a retired name pointing elsewhere.
+#
+# The plugin ships no install suite of its own, which is why this lives here.
+PLUG_CLAUDE="$TMP/plugin-claude"; mkdir -p "$PLUG_CLAUDE/skills" "$TMP/plug-not-ours"
+PLUG_ROOT="$REPO/plugins/priest-crusher"
+ln -snf "$PLUG_ROOT/skills/priest-crusher-gc" "$PLUG_CLAUDE/skills/priest-crusher-gc"
+ln -snf "$TMP/plug-not-ours" "$PLUG_CLAUDE/skills/priest-crusher-resume"
+# `gh` is a prereq of that installer and is not needed by anything it does here.
+PLUG_STUB="$TMP/plug-stub"; mkdir -p "$PLUG_STUB"
+printf '#!/bin/sh\nexit 0\n' > "$PLUG_STUB/gh"; chmod +x "$PLUG_STUB/gh"
+plug_out="$(CLAUDE_DIR="$PLUG_CLAUDE" PATH="$PLUG_STUB:$PATH" bash "$PLUG_ROOT/install.sh" 2>&1)"
+check "the plugin installer removed its own retired link" \
+      "$([ -L "$PLUG_CLAUDE/skills/priest-crusher-gc" ] && echo present || echo gone)" "gone"
+check "  and named the skill it is now" \
+      "$(printf '%s' "$plug_out" | grep -c 'it is /priest-gc now')" "1"
+check "  and left a retired name pointing somewhere else alone" \
+      "$(readlink "$PLUG_CLAUDE/skills/priest-crusher-resume")" "$TMP/plug-not-ours"
+
+# THE OTHER HALF OF THE SAME CLEANUP LIVES IN THE PLUGIN, and priest cannot do it.
+# `priest-crusher-resume` and `priest-crusher-gc` moved here, but a link somebody has
+# under either name points into the PLUGIN's checkout — so priest's ownership check
+# correctly refuses it and the plugin's own installer is the only thing that can remove
+# it. Asserted statically, from here, because the plugin ships no install suite of its
+# own: without this, deleting that list leaves the orphan with nothing to catch it.
+plugin_retired="$(sed -n 's/^RETIRED_SKILLS=(\(.*\))$/\1/p' "$REPO/plugins/priest-crusher/install.sh")"
+for old_name in priest-crusher-resume priest-crusher-gc; do
+  check "the plugin retires $old_name" \
+        "$(printf '%s' "$plugin_retired" | tr ' ' '\n' | grep -cxF "$old_name")" "1"
+  check "  and no longer ships it" \
+        "$(sed -n 's/^SKILLS=(\(.*\))$/\1/p' "$REPO/plugins/priest-crusher/install.sh" | tr ' ' '\n' | grep -cxF "$old_name")" "0"
+done
 
 for c in "${CMDS[@]}"; do
   if [ -L "$BIN/$c" ]; then ok "$c linked"; else bad "$c not linked"; fi
@@ -375,10 +430,18 @@ check "--check names the nudge at all" \
 SPACED="$TMP/a dir with spaces/priest"
 mkdir -p "$SPACED"
 cp "$REPO/install.sh" "$SPACED/"
-# tests/ comes along because install.sh verifies itself by running the classifier
-# suite out of the checkout it was run from — an install that skipped that step would
-# not be the install being tested.
-cp -R "$REPO/bin" "$REPO/lib" "$REPO/hooks" "$REPO/skills" "$REPO/tests" "$REPO/docs" "$SPACED/"
+# tests/ comes along because install.sh verifies itself by running the classifier and
+# poller suites out of the checkout it was run from — an install that skipped that step
+# would not be the install being tested.
+#
+# AND plugins/ COMES ALONG BECAUSE OF WHAT IT PROVED WHEN IT DID NOT. Without it, the
+# poller suite resolved the plugin from the RUNNER'S OWN HOME, so this case passed on a
+# developer's machine and failed under an empty $HOME — which is precisely the fresh
+# clone `tests/no-global-config.test.sh` says must behave identically. A suite whose
+# result depends on what the person running it happens to have installed is the failure
+# that invariant exists to catch, and this harness was an instance of it.
+cp -R "$REPO/bin" "$REPO/lib" "$REPO/hooks" "$REPO/skills" "$REPO/tests" "$REPO/docs" \
+      "$REPO/plugins" "$SPACED/"
 SP_SETTINGS="$TMP/spaced-settings.json"
 sp_out="$(PRIEST_SETTINGS_FILE="$SP_SETTINGS" PRIEST_SKILL_DIR="$TMP/skills-sp" \
           bash "$SPACED/install.sh" --prefix "$TMP/bin-sp" 2>&1)"; sp_rc=$?

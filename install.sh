@@ -104,7 +104,18 @@ SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleane
 # `settings` skill somebody else installed under that very common name is left
 # exactly alone. That is the case this list is most likely to meet, since
 # squatting a generic name is the reason the prefix exists.
-RETIRED_SKILLS=(lurker ripper gleaner settings)
+# The last two are a DIFFERENT kind of retirement: not a name priest's own skill used
+# to have, but a capability that moved here FROM the plugin. A link under either name
+# points into the PLUGIN's checkout, so the ownership check below leaves it alone and
+# the plugin's own installer is what removes it — it carries the same list for that
+# reason, and tests/install.test.sh drives it.
+#
+# SO THESE TWO ENTRIES CANNOT FIRE ON ANY LINK PRIEST MADE, and that is stated rather
+# than dressed up: priest never shipped a skill under either name, so no priest update
+# can leave one behind. They are here because AC1 asked for them and because they cost
+# nothing, and they would catch a hand-made link into this checkout under an old name.
+# The cleanup that matters is the plugin's.
+RETIRED_SKILLS=(lurker ripper gleaner settings priest-crusher-resume priest-crusher-gc)
 SKILL_DIR="${PRIEST_SKILL_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills}"
 BIN_DIR="${PRIEST_BIN_DIR:-$HOME/.local/bin}"
 MODE="install"
@@ -523,7 +534,7 @@ done
 # and it is the path across which the orphans appear.
 for sk in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
   if [ -L "$SKILL_DIR/$sk" ] && case "$(readlink "$SKILL_DIR/$sk")" in "$SELF/skills/"*) true ;; *) false ;; esac; then
-    rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (now /priest-$sk)"
+    rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (now /priest-${sk#priest-crusher-})"
   fi
 done
 say "        (restart Claude Code, or start a new session, to pick them up)"
