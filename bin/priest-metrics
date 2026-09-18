@@ -324,7 +324,12 @@ fmt_tokens() {
                2) printf '%s' "—(no hook)" ;;
                *) printf '%s' "—(unreadable)" ;;
              esac ;;
-    *) printf "%'d" "$1" 2>/dev/null || printf '%s' "$1" ;;
+    # NOT `printf "%'"'"'d"`. That needs a locale with a thousands separator, and
+    # under the default C locale it silently prints the bare number — so the
+    # grouping was absent on exactly the machines nobody had configured. And not
+    # `\b` either — BSD sed does not know it, so the first fix printed the bare
+    # number on macOS, which is where it was being read.
+    *) printf '%s' "$1" | sed -e :a -e 's/\(.*[0-9]\)\([0-9]\{3\}\)/\1,\2/;ta' ;;
   esac
 }
 
