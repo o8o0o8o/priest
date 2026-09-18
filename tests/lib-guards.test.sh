@@ -175,10 +175,14 @@ GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t.t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAI
 # body — that much is bash-correct. What does leak is the assignment on the SAME
 # simple command as the here-string: bash applies `IFS=` before it expands the
 # command substitution, so the substitution runs with the tab IFS in force. That is
-# the line bin/priest-rework and bin/priest-reversal both use to unpack
-# `priest_landed_commits`, which is how a library helper broke by being called
-# correctly. A test written against the loop header instead passes without the
-# guard — it was, and it did.
+# how a library helper broke by being called correctly: the callers were using an
+# ordinary idiom, and it was the callee that came apart.
+#
+# No caller pairs the two today — this test is the only place in the tree that unpacks
+# `priest_git` through a here-string — so the shape below is the whole of what holds
+# the guard. That makes it the test rather than an incidental way of writing one: a
+# version written against the loop header passes with the guard removed, which is why
+# the here-string is spelled out here instead of tidied into the more readable loop.
 GOT="$(bash -c '
   . "$1" 2>/dev/null
   IFS=$'"'"'\t'"'"' read -r a b <<< "$(priest_git -C "$2" rev-parse --verify -q main 2>/dev/null)"
