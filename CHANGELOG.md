@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The spine defers its post-PR state objects, and the cap stops being the binding constraint
+
+The always-loaded spine carried the full `STATE.json` skeleton, including four objects no
+run reads until after a PR exists: `bot_review` (Phase 6), `preview` (Phase 7), `external`
+(Phase 8) and `release` (Phase 9). Every one of those phases already opens with a MANDATORY
+READ of its own reference before acting, so the objects were being paid for on every turn of
+every run and read on almost none.
+
+They now live in `references/state-schema.md`, which the `## State file` section already
+declared a MANDATORY READ for. **Nothing was reworded** — the block is the skeleton's own
+bytes, moved — which matters because `spec_count` sums occurrences across the spine and the
+references, so a move is invisible to the suite and a copy would not be.
+
+The test applied is the spine's own, quoted from the guard block it protects: *read on every
+turn of every run, or the mechanism that stops a run from stalling or committing ungated —
+none of it is deferrable.* These four are deferrable by that sentence, so they defer. What
+stays is what fails it.
+
+**Spec accounting.** The always-loaded spine is a **121,158 B spine**, leaving **2,828 B**
+under the 123,986 B cap — down from 123,913 B, a reduction of 2,755 B. **The cap was
+not raised**, and this is the distinction the previous entry's own warning turns on: the last
+time the byte figure moved it was because the cap moved, and the comment in
+`enforcement-spine.test.sh` records that raising a budget to fit your own change is a goalpost
+move. This figure moved the other way. The two published copies were resynced because the
+spine genuinely shrank, and the relocation was checked against the three guards that exist to
+catch exactly this edit being done dishonestly: the section manifest (heading still present),
+the body-line floor (87 non-blank lines retained against a floor of 62), and the 118
+spine-only string guards (none of which names a line that moved).
+
+**The headroom is deliberate slack, not drift.** It exists so the next feature is not forced
+to choose between shipping and a goalpost move, which is the position the QA station landed in
+and the reason this change was separated out and landed first.
+
+
 ### The PR body gets rules about what two sentences may say to each other
 
 A PR came out of a run satisfying every structural rule this skeleton has — a diagram,

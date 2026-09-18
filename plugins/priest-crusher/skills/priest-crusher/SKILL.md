@@ -206,50 +206,9 @@ Fail-open: if `priest-run-list` is not on `PATH` or errors, or the `priest-resum
     "source": "<resolved settings-file path from settings.sh, or null when none exists>",
     "resolved": { "has_preview_deployment": false, "preview_wait_mode": "poll", "preview_timeout_min": 30 },
     "at": "ISO-8601"
-  },
-  "bot_review": {
-    "status": "skipped-disabled|skipped-no-push|skipped-no-comments|applied|no-action|surfaced",
-    "polls": 0,
-    "comments_found": 0,
-    "applied": [ { "url": "<comment url>", "path": "<file or null>", "line": 0, "summary": "<what was fixed>", "at": "ISO-8601" } ],
-    "parked": [ { "url": "<comment url>", "author": "<bot login>", "note": "<why parked>", "at": "ISO-8601" } ],
-    "at": "ISO-8601"
-  },
-  "preview": {
-    "status": "skipped-disabled|skipped-no-push|skipped-no-url|skipped-learned-none|awaiting|pending|verified|failed|inconclusive",
-    "wait_mode": "poll|handoff",
-    "url": "<resolved preview URL, or null>",
-    "deployment_sha": "<the pushed HEAD SHA the preview was bound to, or null>",
-    "polls": 0,
-    "learned": "<{ value: true, at } when auto-learn persisted has_preview_deployment=true this run; null otherwise — a non-detection is never persisted>",
-    "verdict": "PASS|FAIL|INCONCLUSIVE|null",
-    "checks": [ { "ac": 3, "result": "pass|fail", "evidence": "<url check + result>", "at": "ISO-8601" } ],
-    "at": "ISO-8601"
-  },
-  "external": {
-    "status": "skipped-disabled|none|declared|awaiting-external|applying|verifying|applied-verified|applied-unverified|failed",
-    "mode": "ask|runbook|auto",
-    "actions": [ { "id": "E1", "system": "<CMS/flag-service/API/migration target>", "description": "<what the change does>", "script": "<command or file to run, or manual steps>", "verify": "<how to confirm it took>", "reversible": true, "rollback": "<undo/recovery steps, or 'IRREVERSIBLE — cannot be undone' when reversible=false>" } ],
-    "applied": [ { "id": "E1", "at": "ISO-8601", "evidence": "<command + result / confirmation>" } ],
-    "verify": [ { "ac": 5, "result": "pass|fail", "evidence": "<post-apply check + result>", "at": "ISO-8601" } ],
-    "polls": 0,
-    "at": "ISO-8601"
-  },
-  "release": {
-    "status": "skipped-disabled|skipped-invalid-value|skipped-skill-absent|deferred-pr|nothing-to-release|runbook|in-progress|resolved-re-derive|applied|partial-failure|failed|declined",
-    "mode": "skip|ask|always",
-    "command": "<the resolved release_command, or null when unset>",
-    "command_effects": "<what the report-only pass determined the command does — notably whether it commits/tags, pushes, publishes or deploys; recorded on EVERY path, since the ask-mode prompt is the only place it is displayed>",
-    "from_version": "<version before the bump, or null>",
-    "version": "<the released version, e.g. 1.4.0, or null>",
-    "bump": "major|minor|patch|null",
-    "bump_signal": "<the evidence that decided the bump — a PLAN.md breaking-change note, a feat! marker, the branch type>",
-    "commit": "<release-commit SHA, or null>",
-    "tag": "<annotated tag name, or null>",
-    "files": [ "<files the release touched>" ],
-    "unwind": "<the exact undo commands handed to the user, with the reset precondition>",
-    "at": "ISO-8601"
   }
+  // post-PR objects — `bot_review`, `preview`, `external`, `release` — are read only by
+  // the phases that own them, and live in `references/state-schema.md` ("post-PR objects").
 }
 ```
 

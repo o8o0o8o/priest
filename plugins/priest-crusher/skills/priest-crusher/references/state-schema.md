@@ -73,3 +73,61 @@ Why they exist: Gate B was bounded in 0.29.0 and the churn moved to Phase 4, whi
 **Terminal vs in-flight for `phase: "bot-review"` / `phase: "preview"`.** The hooks treat any non-`"done"` phase as an active run, and `record-outcome.sh` fires only at `phase: "done"`. Phases 6 and 7 therefore map their outcomes so the ledger/telemetry stay honest. **Phase 7:** a **completed** verification — verdict `PASS`, `FAIL`, or `INCONCLUSIVE` — is TERMINAL (`phase: "done"`), so it is recorded and never lingers as "stalled"; an **incomplete** verification — `awaiting` (handoff, deferred) or `pending` (deploy not ready by timeout) — stays `phase: "preview"` and is correctly counted as in-flight until a resume finishes it. A `FAIL` is done-with-a-negative-verdict (fixing the regression is a *new* run), not an open loop. **Phase 6:** a completed bot-review (`applied` / `no-action` / `skipped-*`) hands off to Phase 7 or to terminal `done`; it only stays `phase: "bot-review"` while genuinely in-flight (polling, or a surfaced blocker awaiting the user). **Phase 8:** a **completed** external-change application — `applied-verified`, an accepted `applied-unverified`, `none`, `skipped-disabled`, or an explicit user descope — is TERMINAL (`phase: "done"`), so it is recorded. An **un-applied** external action — `declared` (code not yet shipped, e.g. push held) or `awaiting-external` (shipped, handed to a human to apply) — stays `phase: "external"` and is correctly in-flight (NOT `done`, NOT recorded) until a resume resolves it (`declared` → priest-crusher applies + verifies; `awaiting-external` → priest-crusher verifies the human's apply, never re-applies — see Phase 8 step 6). `failed` (apply or post-apply verify failed) is surfaced for the user, not auto-looped. This is the exact honesty rule that makes "shipping the script ≠ done" mechanical: a task with an unapplied external change never reaches `done`.
 
 **Autonomy + merge-gate objects (`autonomy`, `landing`, `gates.merge`, `assumptions`).** All additive and backward-compatible (absent on pre-existing runs → today's behavior). `autonomy` (`supervised`|`autonomous`) and `landing` (`pr`|`direct`) are a Phase-1 snapshot of the resolved policy for the run (from `settings.sh`), recorded so the pipeline and telemetry read a stable value even if settings change mid-run; defaults (`supervised`/`pr`) reproduce the pre-feature behavior exactly. `gates.merge` is the **one mandatory gate**, and — alongside `gates.loop_budget` (the loop-budget gate, added later) — one of only two objects from this family that a hook reads: `enforce-gates.sh` blocks a land action (`git push` / direct-to-main `git merge`) when `gates.merge.required == true` and `gates.merge.acked != true` (absent object → skipped, exactly like the legacy `base`/`reviewed_sha` skip). `assumptions[]` is an append-only ledger of decisions the run made to stay unattended (auto-approved ambiguities, thinly-cited calls, drift auto-continues, accepted risks); it is read by NO hook — it is surfaced to the human at the merge gate (or the PR body) so optional plan-approval never means "silently decided." See "Autonomy modes & the merge gate" below.
+
+## post-PR objects — relocated from the spine skeleton
+
+**Why these four and not the rest.** The spine is loaded on every turn of every run;
+these objects are read only by the phases that own them — `bot_review` by Phase 6,
+`preview` by Phase 7, `external` by Phase 8, `release` by Phase 9 — each of which
+already declares a MANDATORY READ to its own reference before acting. They are
+deferrable by the spine's own test (*read on every turn, or the mechanism that stops
+a run from stalling or committing ungated*), so they defer. Nothing was reworded:
+the block below is the skeleton's own bytes, moved.
+
+```json
+{
+  "bot_review": {
+    "status": "skipped-disabled|skipped-no-push|skipped-no-comments|applied|no-action|surfaced",
+    "polls": 0,
+    "comments_found": 0,
+    "applied": [ { "url": "<comment url>", "path": "<file or null>", "line": 0, "summary": "<what was fixed>", "at": "ISO-8601" } ],
+    "parked": [ { "url": "<comment url>", "author": "<bot login>", "note": "<why parked>", "at": "ISO-8601" } ],
+    "at": "ISO-8601"
+  },
+  "preview": {
+    "status": "skipped-disabled|skipped-no-push|skipped-no-url|skipped-learned-none|awaiting|pending|verified|failed|inconclusive",
+    "wait_mode": "poll|handoff",
+    "url": "<resolved preview URL, or null>",
+    "deployment_sha": "<the pushed HEAD SHA the preview was bound to, or null>",
+    "polls": 0,
+    "learned": "<{ value: true, at } when auto-learn persisted has_preview_deployment=true this run; null otherwise — a non-detection is never persisted>",
+    "verdict": "PASS|FAIL|INCONCLUSIVE|null",
+    "checks": [ { "ac": 3, "result": "pass|fail", "evidence": "<url check + result>", "at": "ISO-8601" } ],
+    "at": "ISO-8601"
+  },
+  "external": {
+    "status": "skipped-disabled|none|declared|awaiting-external|applying|verifying|applied-verified|applied-unverified|failed",
+    "mode": "ask|runbook|auto",
+    "actions": [ { "id": "E1", "system": "<CMS/flag-service/API/migration target>", "description": "<what the change does>", "script": "<command or file to run, or manual steps>", "verify": "<how to confirm it took>", "reversible": true, "rollback": "<undo/recovery steps, or 'IRREVERSIBLE — cannot be undone' when reversible=false>" } ],
+    "applied": [ { "id": "E1", "at": "ISO-8601", "evidence": "<command + result / confirmation>" } ],
+    "verify": [ { "ac": 5, "result": "pass|fail", "evidence": "<post-apply check + result>", "at": "ISO-8601" } ],
+    "polls": 0,
+    "at": "ISO-8601"
+  },
+  "release": {
+    "status": "skipped-disabled|skipped-invalid-value|skipped-skill-absent|deferred-pr|nothing-to-release|runbook|in-progress|resolved-re-derive|applied|partial-failure|failed|declined",
+    "mode": "skip|ask|always",
+    "command": "<the resolved release_command, or null when unset>",
+    "command_effects": "<what the report-only pass determined the command does — notably whether it commits/tags, pushes, publishes or deploys; recorded on EVERY path, since the ask-mode prompt is the only place it is displayed>",
+    "from_version": "<version before the bump, or null>",
+    "version": "<the released version, e.g. 1.4.0, or null>",
+    "bump": "major|minor|patch|null",
+    "bump_signal": "<the evidence that decided the bump — a PLAN.md breaking-change note, a feat! marker, the branch type>",
+    "commit": "<release-commit SHA, or null>",
+    "tag": "<annotated tag name, or null>",
+    "files": [ "<files the release touched>" ],
+    "unwind": "<the exact undo commands handed to the user, with the reset precondition>",
+    "at": "ISO-8601"
+  }
+}
+```
