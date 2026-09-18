@@ -132,6 +132,7 @@ case "$skill" in
   priest-crusher-fix)             glyph='🔩'; note='fixing' ;;
   priest-crusher-implement)       glyph='🚧'; note='implementing' ;;
   priest-crusher-plan)            glyph='📋'; note='planning' ;;
+  priest-crusher-qa)              glyph='🔬'; note='exercising the app' ;;
   priest-crusher-release)         glyph='🚀'; note='releasing' ;;
   priest-crusher-security-review) glyph='🔒'; note='security review' ;;
   priest-crusher-stats)           glyph='📊'; note='stats' ;;

@@ -17,7 +17,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SKILLS_DIR="$CLAUDE_DIR/skills"
 AGENTS_DIR="$CLAUDE_DIR/agents"
 
-SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats)
+SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-qa priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats)
 AGENTS=(task-execution-verifier.md)
 
 # SKILLS THIS PLUGIN USED TO SHIP, kept so an update cleans up after itself. Both moved
