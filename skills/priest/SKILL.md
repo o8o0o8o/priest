@@ -350,7 +350,7 @@ with no audience: eight consecutive blocks nobody reads, before anything has
 happened. One command whose one line the human is already looking at is not
 that — and neither is one command beside a gate. Phase 2 keeps its commands
 inline for exactly this reason: each yield point records one decision
-(`priest-dispatch --record`, `priest-decide`) interleaved with a gate a human is
+(`priest-dispatch --record`, `priest-metrics mark`) interleaved with a gate a human is
 answering, and putting priest's own decision record behind a boundary at the
 moment the record is being made would be the worst place to hide anything. The
 same holds for `priest-sound blocked`, which prints nothing anyway.
@@ -851,7 +851,7 @@ EOF
 It prints the file it wrote. With `debug` off it consumes the input, writes
 nothing, creates nothing and prints nothing, so a run that never turned it on
 leaves no trace beyond the record itself. Nothing in the store is ever sent —
-`priest-send` does not read the dispatch store — and nothing in it is committed,
+nothing reads the dispatch store off this machine — and nothing in it is committed,
 because the store sits under `.priest/`. It holds the same kind of content a
 priest-lurker bundle does (task text, other people's words), and gets the same handling.
 
@@ -939,7 +939,6 @@ column is how a user makes it stop being asked.
 | Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
-| Send telemetry when done? | `send` = `ask` **and** an endpoint is configured | `priest-config set send …` |
 | Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
 
 **If every row resolves, there is no prompt.** Go straight to Phase 0c/1 and say
@@ -1026,7 +1025,7 @@ after the picker resolves, name the command for each item that was asked:
 
 ```bash
 priest-policy set push push-and-pr      # or --repo <dir> for just this repo
-priest-config set send always
+priest-config set apply_suggestions never
 ```
 
 It goes after the answers, not before them: an option the user can select must
@@ -1307,7 +1306,7 @@ through `$(…)` and never through your keyboard.
 
 The bundle goes to `priest-ripper` as its input, and its **path** is named in the Phase 1
 handover so the workflow's own reconnaissance can read it instead of re-reading
-the same ticket. It does **not** go into `priest-send`, is never committed, and
+the same ticket. It is **never transmitted**, is never committed, and
 its `inferred` findings are not passed on as fact — the workflow is told to carry
 those as assumptions.
 
@@ -1615,7 +1614,7 @@ all* — now has a second way to answer no.
 
 The bundle's `inferred` findings are not fact and do not become fact by being
 handed over; the workflow is told to treat them as assumptions. And the bundle
-does not enter `priest-send`, is never committed, and does not travel further than
+is never transmitted, is never committed, and does not travel further than
 the run it was gathered for.
 
 **One thing you must not silence:** the workflow's own clarifying questions go to
@@ -1646,7 +1645,7 @@ jq --argjson cap <tier-cap> --argjson age_sec <state-file-age> \
    --argjson stale_sec 600 -f lib/classify.jq <state-file>
 ```
 
-`bin/priest-shadow --repo <clone> --dry-run --json` does the whole thing —
+`bin/priest-shadow --repo <clone> --json` does the whole thing —
 enumerate, resolve the tier cap from the plugin's own budget lib, stat the state
 file, classify — and is the easier path. Use it.
 
@@ -1869,31 +1868,22 @@ design check at the bottom of this section is.
 
 #### The order of operations, and why it is a precondition rather than advice
 
-**Both of these were violated on the same dispatched run**, so neither is stated
-as a preference:
+**THE LOGGING STEP IS GONE, and the order is now two steps rather than three:**
 
 ```
 1. classify   →  lib/classify.jq, giving `surface` + evidence
-2. LOG        →  bin/priest-decide  (2f) — before the judge, before the resume,
-                 before the escalation message is written
-3. only then  →  judge (plan-approval)  |  escalate (plan-approval-exception)
+2. then       →  judge (plan-approval)  |  escalate (plan-approval-exception)
 ```
 
-**Step 2 comes before step 3, not after it.** Its command lives in 2f for
-reference, but the point in the loop where it must run is *here* — a gate you have
-already left cannot be logged, because the poller re-reads live state and finds a
-different surface. Measured twice now: on the first dispatched plan gate the
-APPROVE never reached `decisions.jsonl`, and on the next one an escalation at
-`plan-approval-exception` was recorded by the run and by nothing else —
-`priest-analyze` read `capture 0/1` and reported the decision **LOST to
-calibration** (**R33**). Both were the corpus's most valuable row type: a decision
-with a human answer beside it.
+There used to be a LOG step between them, writing the would-be decision to
+`decisions.jsonl` before the judge ran and before the escalation was written —
+because a gate you have already left cannot be logged, the poller having re-read
+live state and found a different surface. That store is retired, so there is
+nothing to be too late for.
 
-`priest-decide` prints a receipt — `recorded <surface>/<outcome> verdict=<v>
-<state_sig>`. **Quote that `state_sig` in the escalation you raise and in the
-resume directive you write.** Not ceremony: it is the one thing you cannot produce
-without having logged, so an unlogged gate becomes visible at the moment it
-happens rather than in the next `--stats` reading.
+**What the removal does NOT relax is the rule below it.** Forming a verdict at an
+exception still does not license you to judge: the escalate verdict is what you
+*would* have decided, and it goes to the human, not into an answer.
 
 **Step 3 for an exception is `escalate`, and forming its verdict does not license
 a judge.** The escalate row's verdict is *what you would have decided had you been
@@ -1923,15 +1913,17 @@ Spawn the judge with:
 - **a different model** than this session (`model:` on the Agent call). Same-family
   is the practical floor; the fresh context is what removes the direct
   self-preference path, and a different model adds independence on top.
-- **and then record which model it was** — `priest-decide --judge-model <id>` on the
-  row you log for this gate. L7 ("never judge a plan in the context that produced
-  it — subagent, different model") was prose only until this field existed: the
-  instruction is executed by the very model it exists to exclude, and no row in the
-  corpus could be checked for compliance, ever. Recording it does not make L7
-  enforceable — nothing inside a row can prove the spawn honoured it — but it makes
-  non-compliance *findable*, which is the difference between an unmeasured invariant
-  and an unmeasurable one. A `judge` row with no model recorded is reported by
-  `priest-decide` as unaudited rather than assumed clean.
+- **and then say which model it was, in the escalation or the resume directive.**
+  This used to be a field on the logged row, and recording it was what made L7
+  ("never judge a plan in the context that produced it — subagent, different
+  model") *findable* rather than merely stated: the instruction is executed by the
+  very model it exists to exclude, so without the field no row could be checked
+  for compliance, ever.
+
+  **With the corpus retired, there is nowhere to record it, and L7 goes back to
+  being prose.** That is a real loss and is named rather than glossed: nothing now
+  makes a same-model judge findable after the fact. Naming the judge model in the
+  text a human reads is the weakest form of the same idea and the only one left.
 - **only** the plan, the workflow's own critique of it, the risk block, and the
   repo's stated invariants (below). Not the conversation, not your opinion, not
   what you expect it to say.
@@ -2042,177 +2034,45 @@ watchlisted item is a call the run made itself on a thin cite with a high
 cost-if-wrong — which overlaps design contradictions without being the same set.
 Payload material for the judge, never the detector.
 
-### 2f. Record every decision you made for the human
+### 2f. Carry every decision you made into the run
 
-For each decision, append to the run's own decision ledger — for `priest-crusher`,
-`state.assumptions[]` with kind `dispatcher-<surface>` — **by including it in the
-directive you resume the run with.** Never write the state file yourself
-(non-negotiable #3).
+For each decision you took in the human's place, append it to the run's own
+record — for `priest-crusher`, `state.assumptions[]` with kind
+`dispatcher-<surface>` — **by including it in the directive you resume the run
+with.** Never write the state file yourself (non-negotiable #3).
+
+That is the whole of it, and it is less than it used to be. **priest records no
+decisions of its own any more.** There was a ledger here — `decisions.jsonl`, one
+row per surface priest answered or escalated, written before the resume so the
+human's later answer could label it — and a set of commands that read it to
+publish agreement rates, buy coverage from measured agreement, and license priest
+to act on a run in flight. All of it is retired.
+
+What that changes, stated plainly because it is easy to assume otherwise:
+
+- **There is no would-be-decision log.** "Log the would-be decision before
+  escalating" has nothing to log to. You escalate; you do not record what you
+  would have done.
+- **There is no agreement rate**, so there is no coverage that grows from one,
+  and no licence. Priest answers exactly the surfaces policy already permits and
+  escalates the rest — the same routing as before, with no corpus behind it.
+- **`assumptions[]` is now the only place a decision made in a human's place is
+  visible.** It was always the one that mattered — it is what the human sees at
+  the merge gate — but it used to have a second copy in priest's own store. It
+  does not. Losing that entry now loses the decision entirely, so the rule that
+  every such decision reaches `assumptions[]` is stricter than it was, not looser.
 
 *Debug store:* write every resume directive, verbatim, with
 `priest-dispatch --debug-write <id> --repo <clone> --name directive` before you resume the run.
 
-**`<surface>` is the classifier's surface name, and only those.** The allowed set
-is the `surface` enum in `lib/schema/decisions.schema.json` — one list, printed by:
+### 2f-bis. The third mode — retired
 
-```bash
-jq -r '.properties.surface.enum[]' lib/schema/decisions.schema.json
-```
+Priest could act on a run that had **not** stopped, under a licence earned per
+surface class from measured agreement. The licence came from the decision corpus;
+with no corpus there is no licence, and a mode that could only ever run
+`--force` is not a mode, it is a bypass. Priest supervises stops and does not
+intervene between them.
 
-Deliberately **not** restated here. A second copy of a list is the drift this
-change exists to remove, and it had already started: an earlier draft of this
-paragraph enumerated 17 of the enum's 21 names, so a kind that was in the
-vocabulary would have read as outside it against the document claiming to quote
-it.
-
-A kind outside that set opts its decision out of every per-class reading, which
-is the unit coverage actually grows in (**R19**). Observed on real runs:
-`dispatcher-judgment-call-1`, `dispatcher-version-ask`,
-`dispatcher-commit-reference` — none of which is a surface. If a call you made
-genuinely is not a surface — you answered a question the workflow never asked at
-a gate — that is a sign it belongs in the Phase 3 report rather than in the
-ledger.
-
-**Both are now reported, per run, by `priest-analyze`** — the off-vocabulary kind
-by name, and the capture rate it belongs with. `docs/RULES.md` **R46** is the
-settlement that unblocked them: the two ledgers describe different populations, so
-there are two rates rather than one, and the three excluded buckets are each
-counted where they were excluded instead of quietly leaving a denominator.
-
-Read it after a run and you get the answer to *did the decisions I made actually
-reach both places*:
-
-```bash
-bin/priest-analyze --repo <clone> --run <branch>   # the CAPTURE (H0) section
-```
-
-`capture` below 100% means a decision you made is lost to calibration for good —
-the fix is this step, at the surface. `disclosure` below 100% means you logged a
-call the human at the merge gate cannot see — the fix is the resume directive.
-
-Also log it for calibration — **before you resume, never after.**
-
-```bash
-bin/priest-decide --repo <clone> --state <state_path> \
-  --surface <the surface you are standing at> \
-  --verdict approve --snapshot <worktree>/.priest/priest-crusher/<branch>/PLAN.md \
-  [--cause constitutional|blind|unproven] \
-  [--reason "..."]
-```
-
-**There is no `--confidence`, and passing it is refused by name.** The flag existed,
-the number landed on 19 of 92 rows, and nothing in `bin/` or `lib/` ever read one —
-`lib/classify.jq` does not mention the word. The one-way downgrade it was supposed to
-serve is carried at 2e by the judge's **verdict** instead, which is the mechanism that
-was actually running the whole time. If the judge was not confident, that is an
-`--outcome escalate`, and the reason belongs in `--reason` where a human can read it.
-
-**Pass `--surface`, and pass the surface you believe you are at rather than the
-one you just read off the classifier.** It is an assertion, not an input: the
-command refuses the row when live state classifies as something else, and the
-whole value is in the case where you are wrong. Observed on a dispatched run — a
-merge-gate decision recorded as `awaiting-agent`/`outcome:"none"`, because state
-still carried an `expected_next_action` a subagent spawn had left behind, and it
-classified as `merge-gate` only after the gate state was written. A decision
-logged one step early lands under the wrong surface with no warning, which is
-unlabellable later and quietly corrupts the per-class agreement rate (**R19**).
-
-The refusal names both surfaces and points at the only permitted fix: **resume
-the run so it records the gate, then log.** Never edit its `STATE.json` to make
-the assertion pass (non-negotiable #3). And if you conclude the classifier is
-the wrong one, that is a finding for the Phase 3 report, not a licence to drop
-the flag and write the row anyway.
-
-**Run it at every surface, not only the plan gate.** An escalation is a decision
-too — the decision to hand it back — and it is the one the corpus most needs,
-because it is where a human answer is available to compare against.
-
-This step used to say *run the poller afterwards*, and that was wrong in a way
-worth stating so it does not come back. The poller re-reads **live** state. By
-the time you have resumed the run, the gate is gone and it classifies whatever
-surface is current — so the decision you actually made is not what gets logged.
-On the one dispatched plan gate on record, the APPROVE never entered
-`decisions.jsonl` at all; its only trace was `assumptions[]` in the run's own
-state. A calibration corpus that misses the decisions priest actually made is
-measuring the poller's timing, not priest.
-
-Two fields carry the weight:
-
-- **`--verdict`** — `approve` / `reject` / `descope`. What you decided, where
-  `outcome` records only how it routed. **Required on `judge` and on `escalate`,
-  and `priest-decide` refuses the row without it** rather than writing one that
-  can never be scored (**R33**). The `judge` half is obvious: `judge` names the
-  route, never what the judge said. The `escalate` half is the one that was
-  missing for a year — `outcome: "escalate"` says only that a human was asked, so
-  a label compared against it agrees with itself and the agreement rate measures
-  nothing. On an escalation the verdict is **what you would have decided had you
-  been permitted to**, which is exactly what makes the escalation's necessity
-  judgeable afterwards.
-- **`--cause`** — `constitutional` / `blind` / `unproven`. Normally the
-  classifier stamps it and you pass nothing. Pass it when you escalate a surface
-  the classifier routed elsewhere (a `policy` key resolving to `ask` is the
-  common one), because there it cannot know. A value contradicting the
-  classifier's own stamp is refused, not silently applied — a cause is stamped
-  where the escalation is raised (**R34**).
-- **`--snapshot`** — PLAN.md **as it stands right now**. `state_sig` is a hash: it
-  proves state changed, it cannot reconstruct the question. The snapshot is what
-  lets the label be collected later and *blind*, which is what makes not blocking
-  at the gate defensible instead of hindsight (**R28**).
-
-Then the label is collected out of band, whenever suits — `priest-label --next`.
-Coverage grows from measured agreement instead of from anyone's self-report,
-including yours.
-
-**Run it HERE, at the surface, before you resume the run — not once at the end.**
-`priest-shadow` is a point-in-time sampler: it enumerates runs, classifies whatever
-state they are in *right now*, and writes a row only for a run that is **currently
-sitting at a surface**. It cannot reconstruct a surface that has been passed. A run
-you drove to completion and only then sampled reports `0 at a surface, 0 new rows`
-and logs **nothing** — every decision you made is lost to calibration, even though
-the run's own `assumptions[]` still has them.
-
-Observed 2026-08-06: a run decided at eight surfaces, sampled once in Phase 3,
-contributed zero rows; `priest-analyze` then correctly printed *"no logged decisions
-for this run"*. Step 2f is inside the 2a→2g loop for this reason — it fires once per
-decision, not once per run.
-
-### 2f-bis. The third mode — acting on a run that has NOT stopped
-
-**Everything else in Phase 2 answers a question the workflow asked. This does
-not**, and that is the whole of why it is bounded the way it is. `/priest` may
-reach for it while a run is working; it is not something the loop produces.
-
-```
-priest-intervene --repo <clone> --run <branch> --class <surface> --directive "<text>"
-```
-
-**Four rules, and none of them is discretionary.**
-
-1. **It is a directive the run applies to itself.** You never edit the run. This
-   is L3, which V1 did not move — the mechanism for changing a run is the one it
-   always was, and what changed is only *when* priest may reach for it.
-2. **It spends a licence on a CLASS, never a reading of the run.** The command
-   refuses a class `priest-shadow --licence` does not license. Do not argue with
-   that refusal from a detector: a run at eleven review rounds is a run to look
-   at, and `USE-CASES.md` §2.1 disqualifies every process signal as evidence
-   about quality. A run visibly going wrong is the most persuasive possible
-   moment to intervene and the worst possible moment to decide the policy.
-3. **`--force` is a human's call, not yours.** It needs `--reason` and records
-   `licensed: false`. **Never pass it on your own initiative** — it is the
-   "explicit approval" half of L9, which is permanent, so it is the user's word
-   and not your inference from one.
-4. **The merge gate, a clarify Asked bucket and an unresolved INCONCLUSIVE AC are
-   not reachable**, licence or no licence, `--force` or not. The command refuses
-   them before it reads anything.
-
-**What to do when you think a run needs one.** Say so, name the class and the
-directive you would issue, and run it only if the class is licensed or the user
-says to force it. `--dry-run` prints exactly what would be recorded and issues
-nothing — prefer it when you are showing the user a proposal rather than acting
-on one.
-
-**This is a Phase 2 capability and not a Phase 2 step.** Nothing in the loop
-calls it, no cap counts it, and a run that never needs one is the ordinary case.
 
 ### 2g. Repeat
 
@@ -2334,59 +2194,36 @@ and one source is right for all three. Add to the brief:
 >   "I looked and found none" and "I never answered this" are different, and only
 >   you can tell them apart.
 
-**And record which of those two you got.** `--no-context-gaps` writes the explicit
-zero; passing no gap flag at all writes `null`, meaning the reviewer returned no
-block. They render differently and they mean different things — a collection gap
-is priest's problem to fix, an honest zero is not. This is the same null-vs-zero
-rule the envelope already applies to `flags_raised`, and it exists because both
-rows on record carried `[]` while the block had never once been collected, so the
-field carrying 2i's whole purpose read as answered.
+**These three go to the human in words, and nowhere else.** They used to be
+recorded as structured fields — `work_type`, `loop_cause`, and `context_gaps`
+with their quoted findings — in a per-run retrospective store, and the
+distinction between an explicit empty list and a missing block mattered because
+the two render differently: a collection gap is priest's problem to fix, an
+honest zero is not. That store is retired.
 
-**Do not ask it for the other three.** `rounds`, `cohort` and `confidence` are
-derived from what the run already recorded (§7.1: "The arithmetic is already
-collected… nothing new should be built"), and a narrated count is a different
-measurement wearing the same name. `bin/priest-retro` computes them.
+**Still ask for them, and still keep the distinction in what you say.** "The
+reviewer looked and found no context gaps" and "the reviewer returned no block"
+are different sentences, and only you can tell them apart. What you may not do is
+narrate a count as though it were measured: `rounds` and the cohort were derived
+arithmetic over the corpus, and with no corpus there is no derivation — so report
+the cause, not a number dressed as one.
 
-**Then record the verdict, before you route the surface.** One command, and it is
-what turns G7 from a pass that happens into **Q1's sibling reading** — `USE-CASES.md`
-§6.2's **Q3**, the G7 negative rate:
+**There is nowhere to record the verdict, and that is the change.** This used to
+end with one command writing the verdict, the three judgment fields and the
+context-gap flag to `final-review.jsonl`, so a run's own account of itself could
+later be checked against the diff it produced. That store is retired with the
+rest of the telemetry corpus.
 
-```bash
-bin/priest-final-review --repo <clone> --run <branch> \
-  --verdict delivers|shortfall|unsure --note "<the reviewer's own one or two lines>" \
-  --reviewer-model <the model you spawned the reviewer on>
-```
+**So the verdict goes to the human, in the escalation or the handover message, and
+nowhere else.** Say what the reviewer found in plain language: whether the diff
+delivers the ask, what is missing, what was decided without them. Do not
+reconstruct a scoring vocabulary for it — a verdict rendered as a grade in a
+transcript is a claim nothing holds, and the store existed precisely so that
+claim had somewhere checkable to live.
 
-- `delivers` — the diff delivers the ask · `shortfall` — it does not, and this is
-  Q3's numerator · `unsure` — the reviewer could not tell. The vocabulary is
-  **closed**, and an out-of-vocabulary verdict is refused rather than stored.
-- **`--reviewer-model` is how the different-model clause above stops being
-  unfalsifiable.** You were told to spawn the reviewer on a different model; record
-  which one you used. This does **not** make the clause enforceable — nothing in a
-  row can prove what the spawn did — but it makes a breach *findable*, and without
-  it `USE-CASES.md` §2.2's amber mark on Q3 applies to every verdict equally and can
-  be checked on none. The same reasoning, and the same limits, as `--judge-model` at
-  2e; the shortfall is announced the same way, at the moment you write the row.
-  A verdict recorded without it is counted `unaudited` by `--tally` — it still
-  counts toward Q3, because an unaudited verdict is still a verdict.
-- **Record it from the reviewer's answer, never from your reading of it.** 2h asks
-  the reviewer "does the diff deliver the ask" in plain language; the verdict is
-  that answer mapped to one of three words, and mapping is all you may do. The
-  moment you record `delivers` for a review that said otherwise, **R24** is broken
-  and Q3 is measuring the dispatcher's comfort.
-- **Record it whatever the surface does next**, including when a standing `push`
-  policy is about to honour itself over a `shortfall`. The review has no veto and
-  the reading has no veto either — but a shortfall the policy shipped anyway is
-  exactly the row Q3 exists to count.
-
-This step is inside 2h rather than in Phase 3 for the same reason 2f is inside the
-loop: the verdict exists **here**, and a step written as "do it at the end" became
-"never" for telemetry until Phase 3 was made to offer it. Until this command was
-built the verdict reached only `priest-send --final-review` as free text, so a run
-that was never sent contributed nothing and no two runs were guaranteed to use the
-same word — which is why §6.2 read *"unmeasured — the review is built, the tally is
-not"*. `priest-send` now reads the store when no flag is passed; the flag still
-wins.
+**What is lost is named rather than glossed:** nothing now measures how often the
+finished work failed to deliver the ask. That was G7's whole point, and it is not
+replaced.
 
 **It has no veto, and needs none.**
 
@@ -2404,160 +2241,43 @@ The one thing you may not do is soften it. If the review says the diff does not
 deliver the ask, that sentence reaches the user intact, whatever the policy does
 next (**R24**).
 
-### 2i. The retrospective — why the loop ran as long as it did
+## Phase 3 — Report the run, and suggest
 
-[`docs/RETROSPECTIVE.md`](../../docs/RETROSPECTIVE.md). 2h asks *is this the work
-that was asked for*. 2i asks the only question left: **what did nobody know at
-Phase 1 that the review had to discover one round at a time.**
+The analysis that stood here was computed over the decision corpus — agreement by
+surface class, capture rates, the Q1–Q4 quality readings, the cross-run cell
+table. None of those inputs exist, so none of those readings do.
 
-**When — once per run**, immediately after 2h at whichever surface 2h fired on,
-**or** at the loop-budget cap, which is the other way a run ends and the one
-where the cause matters most. If 2h has not run, 2i does not either — it reads
-2h's verdict as an input.
+**What priest reports at the end of a run is now two things.**
 
-**What it reads.** Nothing new is fetched. `gates.code_review.rounds[]` (`n`,
-`required`, `blockers`, `reopened`, `files`), `gates.gate_b.passes[].self_inflicted`,
-`followups[]`, `gates.code_review.deferred[]`, `requirements[].status`, the TRACE
-entries for the review phase, and 2h's verdict. **It does not re-read the diff.**
-A third read of the diff is a third review; this is an analysis of the loop.
+**1. What the run itself recorded.** One artifact, from the run's own state:
 
-**What it produces** — this block, pinned by `lib/schema/retro.schema.json`:
-
-```json
-{
-  "work_type":    "cli-text-pipeline|concurrency-lifecycle|policy-guard-routing|removal-or-config-sweep|other",
-  "cohort":       { "type": "…", "domain": null, "tier": "…", "risk_band": "0-2|3-4|5+" },
-  "rounds":       { "n": 0, "required": 0, "reopened": 0, "required_after_r1": 0 },
-  "loop_cause":   "original-defect|fix-induced|coverage-claim|out-of-diff-residue|convention-divergence|not-determinable",
-  "context_gaps": ["C1", "C4"],
-  "confidence":   "one-run hypothesis | consistent with N prior runs"
-}
+```
+bin/priest-report --repo <clone> --run <branch> --out <path>
 ```
 
-Every field is nullable, and `loop_cause: "not-determinable"` is a first-class
-answer. A run that recorded counts and no prose cannot be diagnosed from counts,
-and the guess is worse than the gap.
+Parked followups, deferred findings, standing assumptions, failed checks, the
+detector's own flags. Every number traceable to a field in the artifact, and
+`not measured` never rendered as `0`. This is the `priest-gleaner` stage's job
+when the pipeline runs it; the command is the same either way.
 
-**Three of the six are judgments; three are derived, and the split is not a
-convenience.** `work_type`, `loop_cause` and `context_gaps` come back from the 2h
-reviewer (see the block added to its brief in 2h above). `rounds`, `cohort` and
-`confidence` are computed from what the run already recorded — §7.1 is explicit
-that the arithmetic is already collected and nothing new should be built for it,
-and a count you narrate is a different measurement from a count you read.
+**2. What it cost.** Time to handover, time after it, and tokens per step:
 
-**Record it with the recorder, not by hand:**
-
-```bash
-bin/priest-retro --repo <clone> --state <worktree>/.priest/priest-crusher/<branch>/STATE.json \
-  --loop-cause <one of the six> [--work-type <one of the five>] \
-  [--context-gaps C1,C4 --gap-evidence 'C1=<the finding, quoted>' ...] \
-  [--no-context-gaps]
+```
+bin/priest-metrics report --run <branch>
 ```
 
-It derives the other three, refuses a row with no `--loop-cause` (**R41**) and a
-gap with no quoted evidence (**R42**), writes one row per run to `retro.jsonl` in
-priest's own repo — so a pruned clone loses nothing — and renders the report
-section with `--show`. `bin/priest-send` then attaches the row to the run
-envelope as a nullable `retro` object, **ids only**: the quoted findings stay on
-your machine, because anything sent cannot be unsent.
+`--no-tokens` if you want the time half immediately — the token figures cost a
+transcript rescan per span and are derived at read time precisely so the run
+never pays for them. See [`docs/METRICS.md`](../../docs/METRICS.md).
 
-`priest-analyze` deliberately does not read this store. The cross-run cell table
-is `ROADMAP.md`'s R3, and it is a different reading with its own n-thresholds.
+**Neither is a quality reading.** `COST.md` forbids reading cost as a judgement
+on the work, and that rule outlived the corpus that used to carry the quality
+half. Report the numbers; do not rank the run.
 
-Measured across 22 runs with recorded rounds: **82% of required findings are
-`reopened`** and **63% are raised after round 1**. The default hypothesis is
-therefore *fix-induced*, not *original-defect* — but it is a hypothesis, and 2i
-names the evidence it read for this run or says it had none.
+**Nothing is sent.** There is no telemetry endpoint, no sender, and no `send`
+setting — nothing in priest opens a socket. If someone wants these numbers
+elsewhere, they copy them; priest does not transmit.
 
-**Who produces the judgment fields.** Not a new subagent. `work_type` and
-`loop_cause` come back as a structured block from the **2h reviewer**, which has
-already read the ask and the diff, in a fresh context, on a different model —
-and is the only reader with no stake in the loop it is explaining. **R44** wants
-the work type assigned by the pass that read the diff; this is that pass. The
-counts are joined from `bin/priest-send`'s run envelope, which already carries
-every one of them.
-
-**Where the context goes** (**R45**). Into the plugin's own Phase 1, or into the
-human's hands, and never into your handover. C1 — prior-run followups for the
-blast radius — belongs in `priest-crusher` itself, reading its own `.priest/priest-crusher/`
-directory; what you contribute is the evidence for that proposal, not the code.
-Everything else is printed as a paste-ready block the user may choose to include
-in the next task. Seeding a plan you will later judge at 2e leaves no second
-opinion in the system, and nothing downstream can tell that one was lost.
-
-**Four things it may not do:**
-
-- **Never a count without a cause** (**R41**). "Ten rounds" is the observation.
-- **Never a context gap without the finding it would have pre-empted, quoted**
-  (**R42**).
-- **Never a route change, a policy key or a loosened gate** (**R43**). It reports
-  what the run should have been *given*, never what `priest` may *decide*.
-- **Never a work type guessed from the branch name** (**R44**) — `other` is the
-  honest value. Assigning it from `title` is the read `CONTRACT.md` forbids,
-  arriving by a different door.
-
-**Where it goes.** Phase 3's report, between *Where it stalled* and
-*Plugin-level observations*. It is the explanation of the first and the evidence
-for the second. It never enters an escalation payload: it is about a run that
-already happened, and has nothing to tell someone deciding whether to merge it.
-
-## Phase 3 — Analysis (suggest only)
-
-When the run reaches a terminal state, report:
-
-```bash
-bin/priest-analyze --repo <clone> --run <branch>
-```
-
-Then present, in this order:
-
-1. **Outcome** — did it land, and what is still owed.
-2. **The final review's verdict** (2h) — one or two lines, plus where the full
-   text was reported. If 2h has not run by now, run it here: a terminal run that
-   never hit a landing surface is the third trigger, not an exemption. Never
-   restate it more favourably than the reviewer wrote it (**R24**). **Confirm the
-   verdict was recorded** (2h's `priest-final-review` step); if it was not, record
-   it now from what the reviewer actually wrote, and say that it was recorded late
-   — a row stamped at Phase 3 attributes the verdict to the same run either way,
-   but a verdict reconstructed from memory is a different measurement from one
-   taken at the review.
-3. **Decided without the user** — every `dispatcher-*` entry, in plain language.
-   This is the most important section. Someone approved things in their absence and
-   they get to see all of it in one place. Never omitted; prints `none` when empty
-   (**R4**).
-4. **Where it stalled** — surfaces hit, loops spent, rounds that found nothing new.
-5. **The retrospective** (2i) — `work_type`, the cohort, the round arithmetic, the
-   `loop_cause`, and the context gaps with the finding each would have pre-empted
-   quoted (**R41**, **R42**). If 2i has not run by now, run it here. It proposes no
-   route change and no policy key (**R43**); what it proposes is context a future
-   run should be *handed*, which reaches a run only as a directive or as a change
-   argued on the plugin's own merits.
-6. **The quality readings** — `USE-CASES.md` §6.2's Q-signals, which are about the
-   *corpus* rather than this run and are reported here because Phase 3 is the only
-   place anyone is looking:
-
-   ```bash
-   bin/priest-final-review --tally                       # Q3 — the G7 negative rate
-   bin/priest-void-floor --repo <clone>                  # Q4 — the verification floor
-   bin/priest-rework --repo <clone>                      # Q1 — rework
-   ```
-
-   Report each with **its n beside it**, and report a refusal as a refusal: below
-   n=5 all three print `not reported` rather than a number (**R8**), and Q4
-   additionally publishes its **readability rate** so a rate over a partly
-   unreadable population is never mistaken for one over a readable one (**R39**).
-   Do not average them, do not combine them into a score, and do not read a
-   movement across two runs as a trend (**R12**). None of them gates anything: Q1
-   and Q2 arrive days-to-weeks after the decision, which is why §2.3 says they can
-   only ever gate a *policy*.
-
-7. **Plugin-level observations** — patterns that look like a defect in the *plugin*
-   rather than in this task. Each names the failure it prevents (**R20**) and
-   carries an own-merits label (GOALS §E). One run is a hypothesis (**R12**).
-8. **Not checked** — what this report did not examine, including what no field can
-   answer (**R3**). Its absence would read as coverage. `priest-analyze` still does
-   not read the diff and still says so; 2h is the pass that does, and the two
-   sections are not interchangeable.
 
 ### Then offer them — do not stop at the report
 
@@ -2636,68 +2356,24 @@ is an operator action — no absent human, no counterfactual answer — so it is
 unscoreable, and a row that was never a decision inflates every agreement rate
 priest publishes (**R49**). The store is gitignored and is never sent.
 
-### Offer to send — telemetry is a command, and nobody runs it by accident
+### Nothing is sent — there is no sender
 
-`bin/priest-send` is deliberately **not** a hook: priest ships none, and telemetry is
-exactly the convenience that gets quietly wired to an automatic trigger (GOALS L8,
-enforced by `tests/no-silent-invocation.test.sh`). But "manual" became "never" —
-Phase 3 used to name `priest-analyze` and `priest-shadow` and stop, so a
-by-the-book run sent nothing, every time, and the dashboard silently aged.
+A section stood here on how to offer a telemetry send: the argument that
+the sender was deliberately not a hook, because telemetry is exactly the
+convenience that gets quietly wired to an automatic trigger (GOALS **L8**), and
+the counter-argument that "manual" had become "never" — a by-the-book run sent
+nothing, every time, and the dashboard silently aged.
 
-So: **check whether an endpoint is configured, and act on the `send` setting.**
+**Both arguments are moot.** The sender is retired with the corpus it posted,
+there is no endpoint setting, and nothing in `bin/`, `lib/`, `hooks/` or
+`plugins/` opens a socket. `tests/no-silent-invocation.test.sh` asserts that set
+is **empty**, and `tests/pipeline.test.sh` asserts it again from the other side.
 
-```bash
-priest-config get send                                      # never | ask | per-run | always
-bin/priest-send --repo <clone> --run <branch> --dry-run     # show the payload first
-```
+**Do not offer to send anything, and do not reconstruct a way to.** If a human
+wants these numbers somewhere else, they copy them out of the report. Priest
+producing egress again is a decision to take deliberately, in the open, with the
+consent story rebuilt from scratch — not something a run improvises at the end.
 
-| `send` | What happens here |
-|---|---|
-| `never` | nothing, and say nothing |
-| `ask` | already answered in the Phase 0b prompt — act on that answer |
-| `per-run` | ask now, at this point, with the payload in front of you |
-| `always` | send, after showing the payload |
-
-**What the payload actually contains**, since the answer changed and the reason for
-asking changed with it. `repo` and `run` leave as salted-HMAC pseudonyms, `title`
-and `state_path` are dropped, and `evidence.pr_url` is redacted in place — anonymous
-by default, at the send boundary, since v0.18.0. `--identified` opts out.
-
-So the old justification — "the payload is not anonymous, so the user consents each
-time" — no longer describes what is sent, and a consent argument resting on a fact
-that stopped being true is not a safeguard. What still holds, and is why `never`
-rather than `always` would also be wrong to assume:
-
-- **Human free text is kept**, deliberately: `reason`, `human_reason`, the G7
-  summary, the retrospective's cause. It is the only record of *why* a human
-  disagreed, which is the calibration signal itself (**R28**) — and it is the part
-  no pseudonym protects. That is what the user is consenting to, and it is worth
-  one decision per project rather than one per run.
-- **Show what it will send** before sending it, on every path including `always`.
-  `--dry-run` mutates nothing.
-- **Report the result honestly.** `priest-send` is *not* fail-open, unlike priest-crusher's
-  sender: a person typed it, so a failure must surface rather than be swallowed. A
-  stale dashboard read as a current one is the failure this prevents.
-- **It is still a command, never a hook.** `always` means "send at the end of a run
-  a human started", not "send on a schedule". priest ships no trigger (GOALS L8,
-  enforced by `tests/no-silent-invocation.test.sh`), and this setting does not
-  create one.
-
-Two per-run fields in that payload are **derived rather than read**, which is worth
-knowing when you read one back off the dashboard. `flags_raised` counts the abnormality
-clauses that fired — `lib/observations.jq`, the same set `priest-analyze`
-prints — and is **null rather than 0** when no clause could fire, because detectors that
-never had inputs found nothing in a different sense than detectors that looked.
-`plugin_version` / `plugin_commit` fall back to the run's own decision rows, since state
-carries neither on a real run; neither is read from the plugin checkout at send time, so
-a run sent days later is not stamped with a revision it never ran.
-
-If no endpoint is configured, say so in one line and move on — do not offer to
-configure one uninvited.
-
-Note what the send can and cannot recover: the **run envelope** is rebuilt from
-`STATE.json`, so it survives a terminal run. The per-surface **decision rows** do
-not — those had to be logged at 2f, while each surface was live.
 
 ### Close with the open decisions
 
@@ -2716,7 +2392,7 @@ command that stops it recurring:
 
 ```bash
 priest-policy set push push-and-pr
-priest-config set send always
+priest-config set apply_suggestions never
 ```
 
 A prompt the user answers identically every run is a preference nobody told them

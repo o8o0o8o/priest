@@ -82,7 +82,6 @@ echo "Source discovery:"
 # Local sources without repo
 expect "sources without --repo shows unconfigured git" "0" "$(rc "$CTX" --sources)"
 expect "  git status is unconfigured" "1" "$(saw 'unconfigured')"
-expect "  prior-art is ok" "1" "$(saw 'prior-art.*ok')"
 
 # Local sources with valid repo
 expect "sources with --repo shows git ok" "0" "$(rc "$CTX" --sources --repo "$ROOT")"

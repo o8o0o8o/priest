@@ -174,25 +174,28 @@ expect "no stage appends to decisions.jsonl"      "0" \
   "$(grep -cE '>>[[:space:]]*.*decisions\.jsonl|priest_append_decision' "$CTX" "$DEC" | awk -F: '{s+=$NF} END{print s+0}')"
 
 # --- egress -------------------------------------------------------------------
-# The bundle must never leave the machine. Asserted rather than promised: today
-# priest-send has no bundle path at all, and "there is currently no code doing
-# this" decays into "there is now code doing this" without a test that notices.
+# The bundle must never leave the machine. This used to be asserted ABOUT
+# bin/priest-send — that the sender read no bundle, and that the decisions schema
+# carried no bundle field — because the sender existed and the rule was that it
+# must not reach this artifact.
 #
-# The envelope carries the USER'S OWN runs. A bundle carries other people's
+# There is no sender now. priest-send is retired with the telemetry corpus it
+# posted, so the assertion is made at the strongest level available: NOTHING in
+# bin/ or lib/ makes an outbound request at all. That is a wider claim than the
+# old one and a cheaper one to check, and it is the claim that actually protects
+# the bundle — a future sender would have to add a network call to exist, and
+# this fails the moment one appears.
+#
+# The envelope used to carry the USER'S OWN runs. A bundle carries other people's
 # messages and ticket text, and no consent the user gave when configuring
-# telemetry extends to that. This is the one rule in the pipeline whose breach
+# telemetry extended to that. This is the one rule in the pipeline whose breach
 # cannot be walked back — sent is sent.
 echo
-echo "== egress: a bundle never reaches telemetry =="
-SEND="$ROOT/bin/priest-send"
-expect "priest-send reads no context bundle" "0" \
-  "$(grep -cE 'context-bundle|context_bundle|--bundle|priest-context' "$SEND")"
-expect "priest-send's schema has no bundle field" "0" \
-  "$(grep -cE 'context_bundle|findings|bundle' "$ROOT/lib/schema/decisions.schema.json")"
-# The stage validators must not be reachable from the sender either — a helper
-# that "just validates" is one import away from being a helper that reads.
-expect "the sender does not source a stage validator" "0" \
-  "$(grep -cE 'priest-decompose|priest-context' "$SEND")"
+echo "== egress: nothing leaves the machine =="
+expect "no command makes an outbound HTTP request" "0" \
+  "$(grep -lE '(^|[^[:alnum:]_])(curl|wget)([^[:alnum:]_]|$)' "$ROOT"/bin/* "$ROOT"/lib/*.sh 2>/dev/null | wc -l | tr -d ' ')"
+expect "no telemetry endpoint setting survives to point one at" "0" \
+  "$(grep -c 'telemetry_endpoint' "$ROOT/bin/priest-config")"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

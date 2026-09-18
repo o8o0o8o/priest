@@ -1,5 +1,13 @@
 # Vision — what `priest` is becoming
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 The direction, stated once, so that no other document has to guess at it.
 
 This document is **the authority for intent**. It is not an authority for
@@ -177,7 +185,7 @@ workflow costs.
 
 - `lib/priest-lib.sh` resolves the plugin root by looking for a **named priest-crusher
   hook script**, and `priest_enumerate_runs` executes that script.
-- The state path is hardcoded as a literal in **eleven** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name, and rising again as capabilities move in from the plugin.
+- The state path is hardcoded as a literal in **six** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name, and rising again as capabilities move in from the plugin.
 - The two rows of `CONTRACT.md` §6 that name the invocation and the state location
   are still prose, read by nothing. Collapsing the layer did not change that; it
   stopped claiming otherwise.
@@ -514,7 +522,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
 | V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
-| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now eleven: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now sixteen — `priest-reversal` and `priest-leakage` are both in it and neither is in the state-path set: `README.md`, whose own line records the moves that produced it, now including `bin/priest-gc`. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now fifteen: `CONTRACT.md`. It went DOWN for the first time when `priest-crusher-gc.sh` left the plugin's hooks to become `bin/priest-gc`, which is what a capability moving to priest looks like in this figure. `tests/leak-counts.test.sh` now checks all three against the commands that produce them — it was written after six of the eleven published copies were found stale — but it compares numbers only, so *which* files leak is still held by review alone, and that is what this item is about |
+| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now six: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now nine — `priest-reversal` and `priest-leakage` are both in it and neither is in the state-path set: `README.md`, whose own line records the moves that produced it, now including `bin/priest-gc`. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now fourteen: `CONTRACT.md`. It went DOWN for the first time when `priest-crusher-gc.sh` left the plugin's hooks to become `bin/priest-gc`, which is what a capability moving to priest looks like in this figure. `tests/leak-counts.test.sh` now checks all three against the commands that produce them — it was written after six of the published copies were found stale — but it compares numbers only, so *which* files leak is still held by review alone, and that is what this item is about |
 | V3b the wrong-way dependency — **withdrawn** | still withdrawn, but **on a premise its own section now records as false** — `plugins/priest-crusher/install.sh` makes "no build in which the command is absent" reachable. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 priest-lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/priest-lurker/SKILL.md` |

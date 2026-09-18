@@ -1,5 +1,13 @@
 # Roadmap
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 Each step is gated on **evidence** from the previous one, not on the previous one merely existing. The dangerous capability (deciding in a human's place) arrives only after the data says the policy is right.
 
 Ship as a script plus a rubric prompt in this repo. **Do not package it as a Claude Code plugin** until the policy stops changing — a plugin buys distribution, and there is nothing to distribute yet. (A locally-linked `/priest` skill is not distribution; `install.sh` links one, and the line still holds.)
@@ -270,7 +278,7 @@ advertised. Collapsing moved no logic and deleted the claim.
 
 What remains is the actual leak: core resolves the plugin root by a priest-crusher-named
 hook script, `priest_enumerate_runs` executes it, and the state path is a literal
-in eleven `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by two again as capabilities moved in from the plugin: `bin/priest-run-list`, the run enumerator, spells the layout it enumerates, and `bin/priest-gc` names it in prose. **`priest-gc` names it in PROSE only** — it prunes the run directory of a worktree it removes and asks `priest_run_root` for the path, so it is in the state-path count without being in the leak the running figure measures. `CONTRACT.md` §6 rows 1 and 2 are still prose.
+in six `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by two again as capabilities moved in from the plugin: `bin/priest-run-list`, the run enumerator, spells the layout it enumerates, and `bin/priest-gc` names it in prose. **`priest-gc` names it in PROSE only** — it prunes the run directory of a worktree it removes and asks `priest_run_root` for the path, so it is in the state-path count without being in the leak the running figure measures. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
 Exit: the nine literals go down, counted by hand. There is no longer a number to
 watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this step

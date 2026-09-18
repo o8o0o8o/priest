@@ -99,9 +99,10 @@ that it is authenticated. You find out by asking it.
 **3. Read the local sources first.** They need no credentials and answer most
 questions:
 - `git log`/`git log -S` over the files the task names — who changed this, when, why.
-- `bin/priest-prior-art --repo <clone> --files <files>` — what earlier runs
-  already **parked** about these files. 423 followups exist across the corpus
-  with 0 reads before that command; this is the cheapest context in the pipeline.
+- (There used to be a command here that served what earlier runs had **parked**
+  about these files, read out of the cross-run findings ledger. Both are retired.
+  Nothing replaces it: the ledger is gone, so that context is not available from
+  any source, and this step is `git log` and the repo's own docs.)
 - The repo's own docs, tests and `CLAUDE.md`.
 
 **4. Then external sources, one profile only.** For each, record what you asked

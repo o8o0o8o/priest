@@ -38,7 +38,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
 # --- every schema is loadable and declares what it requires ----------------
-for s in context-bundle final-review report run-state; do
+for s in context-bundle run-state; do
   f="$REPO/lib/schema/$s.schema.json"
   check "$s.schema.json is valid JSON" "$(jq -e . "$f" >/dev/null 2>&1 && echo yes)" "yes"
   n="$(jq -r '(.required // []) | length' "$f")"
@@ -82,40 +82,10 @@ case "$out" in
   *) bad "context-bundle did not follow the schema's required list: $out" ;;
 esac
 
-# --- the report artifact ---------------------------------------------------
-cat > "$TMP/report.json" <<'JSON'
-{
-  "schema": 1,
-  "at": "2026-08-28T00:00:00Z",
-  "repo": "/tmp/repo",
-  "run": "a-branch",
-  "adapter": "crusher",
-  "sensitivity": "local-only",
-  "detector": {"sources": {}},
-  "issues": [],
-  "gaps": ["nothing was extracted from this fixture"]
-}
-JSON
-out="$("$REPO/bin/priest-report" --validate "$TMP/report.json" 2>&1)"
-check "the reference report validates" "$(printf '%s' "$out" | grep -c INVALID)" "0"
-
-for req in $(jq -r '.required[]' "$REPO/lib/schema/report.schema.json"); do
-  jq "del(.\"$req\")" "$TMP/report.json" > "$TMP/less.json"
-  out="$("$REPO/bin/priest-report" --validate "$TMP/less.json" 2>&1)"
-  case "$out" in
-    *"missing required field: $req"*) ok "report refuses an artifact missing $req" ;;
-    *) bad "report accepted an artifact missing $req" ;;
-  esac
-done
-
-jq '.required += ["invented_by_the_test"]' "$REPO/lib/schema/report.schema.json" > "$TMP/rep.schema.json"
-sed "s#SCHEMA=\"\$HERE/../lib/schema/report.schema.json\"#SCHEMA=\"$TMP/rep.schema.json\"#" \
-  "$REPO/bin/priest-report" > "$TMP/rep-patched"
-out="$(bash "$TMP/rep-patched" --validate "$TMP/report.json" 2>&1)"
-case "$out" in
-  *"missing required field: invented_by_the_test"*) ok "report reads its required list FROM the schema" ;;
-  *) bad "report did not follow the schema's required list: $out" ;;
-esac
+# --- the report artifact: retired -------------------------------------------
+# bin/priest-report and lib/schema/report.schema.json are both gone. The section
+# that bound one to the other — including the mutation check that patched the
+# schema to prove --validate actually reads it — went with them.
 
 # --- the run-state shape ---------------------------------------------------
 # Same binding as the two above, over a schema whose required lists are NESTED:
@@ -209,31 +179,14 @@ sed "s#SCHEMA=\"\$HERE/../lib/schema/run-state.schema.json\"#SCHEMA=\"$TMP/rs-wi
 out="$(bash "$TMP/rs-wide-patched" --validate "$TMP/state.json" 2>&1)"
 check "…and a widened type stops refusing" "$(printf '%s' "$out" | grep -c INVALID)" "0"
 
-# --- final-review: no --validate, so bind the WRITER to the schema ---------
-# --dry-run prints the row it would append and writes nothing, which is the only
-# place the emitted shape can be compared against the schema without a store.
-row="$("$REPO/bin/priest-final-review" --repo "$REPO" --run test-branch \
-        --verdict delivers --note 'a note' --dry-run 2>/dev/null | head -1)"
-check "final-review --dry-run emits JSON" "$(printf '%s' "$row" | jq -e . >/dev/null 2>&1 && echo yes)" "yes"
-
-for req in $(jq -r '.required[]' "$REPO/lib/schema/final-review.schema.json"); do
-  if printf '%s' "$row" | jq -e "has(\"$req\")" >/dev/null 2>&1; then
-    ok "final-review's row carries the required field $req"
-  else
-    bad "final-review's row is missing the required field $req"
-  fi
-done
-
-# The closed vocabulary is the reason this store exists at all — an
-# out-of-vocabulary verdict is refused rather than stored.
-for v in $(jq -r '.properties.verdict.enum[]' "$REPO/lib/schema/final-review.schema.json"); do
-  "$REPO/bin/priest-final-review" --repo "$REPO" --run b --verdict "$v" --dry-run >/dev/null 2>&1 \
-    && ok "final-review accepts the in-vocabulary verdict '$v'" \
-    || bad "final-review refused the schema's own verdict '$v'"
-done
-"$REPO/bin/priest-final-review" --repo "$REPO" --run b --verdict looks-fine --dry-run >/dev/null 2>&1 \
-  && bad "final-review stored an out-of-vocabulary verdict" \
-  || ok "final-review refuses an out-of-vocabulary verdict"
+# --- final-review and the report artifact: both retired ---------------------
+# Two sections stood here and below. `bin/priest-final-review` bound its WRITER to
+# final-review.schema.json (it has no --validate), and `bin/priest-report` bound
+# its --validate to report.schema.json. Both commands and both schemas are gone
+# with the telemetry corpus they served, so there is nothing left to bind.
+#
+# What survives here is the half that still has a writer: the context bundle and
+# the run-state shape.
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

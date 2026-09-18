@@ -127,127 +127,29 @@ case "$("$CONFIG" show)" in
 esac
 printf '{}\n' > "$PRIEST_CONFIG"
 
-# --- 2c. telemetry.json is part of the chain, not invisible to it ----------
-# priest-send reads ~/.claude/priest/telemetry.json directly. While the resolver
-# did not, `priest-config get telemetry_project` answered `priest` for a machine
-# where the send actually used `acme` — and a `show` that confidently reports a
-# value the tool does not use is the exact failure `show` exists to prevent.
-jq -n '{endpoint:"https://x.invalid/i",token:"tok123",project:"acme"}' \
-  > "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
-is "telemetry.json is consulted for project"  "acme"                "$("$CONFIG" get telemetry_project)"
-is "telemetry.json is consulted for endpoint" "https://x.invalid/i" "$("$CONFIG" get telemetry_endpoint)"
-# The token's place in the chain is asserted through `show`'s SOURCE column, not
-# through its value — `get` masks a secret key now, so the old assertion (that
-# `get telemetry_token` equalled the planted "tok123") was both the proof of the
-# chain AND the leak this change exists to close. The source column carries the
-# same claim with nothing secret in it.
-# LINE-SCOPED, and two-sided. A whole-output glob for
-# *"telemetry_token"*"telemetry.json"* cannot discriminate: `show` prints
-# telemetry_token unconditionally (it is a registry key), and telemetry_project
-# — planted in telemetry.json by this very fixture — prints on a LATER line and
-# satisfies the second half. That assertion reported ok with no token planted at
-# all. Match the token's OWN line, and assert the negative too, or the positive
-# proves only that `show` has a source column.
-tokline() { "$CONFIG" show | grep -E '^ +telemetry_token +'; }
-case "$(tokline)" in
-  *"telemetry.json"*) ok "telemetry.json is consulted for token (via show's source)" ;;
-  *) bad "show does not attribute the token to telemetry.json: $(tokline)" ;;
-esac
-mv "$CLAUDE_CONFIG_DIR/priest/telemetry.json" "$CLAUDE_CONFIG_DIR/priest/telemetry.json.off"
-case "$(tokline)" in
-  *"telemetry.json"*) bad "show still attributes the token to telemetry.json after it was removed" ;;
-  *) ok "and stops attributing it there once the file is gone" ;;
-esac
-mv "$CLAUDE_CONFIG_DIR/priest/telemetry.json.off" "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
-
-# …but it sits BELOW config.json, matching priest-send's own order.
-printf '{"telemetry_project":"fromconfig"}\n' > "$PRIEST_CONFIG"
-is "config.json outranks telemetry.json" "fromconfig" "$("$CONFIG" get telemetry_project)"
-printf '{}\n' > "$PRIEST_CONFIG"
-is "and the environment outranks both" "fromenv" \
-   "$(PRIEST_TELEMETRY_PROJECT=fromenv "$CONFIG" get telemetry_project)"
-
-# A dedicated repo dir rather than $CLONE, which later assertions (the `show
-# --repo` case near the end) still read — writing a token into it would couple
-# two unrelated sections.
-SECRET_REPO="$TMP/repo-scope"; mkdir -p "$SECRET_REPO"
-
-# --- 2d. `get` answers WHETHER a secret is set, never WHAT it is --------------
-# `show` masked the token from the start; `get` did not, and the rationale
-# comment said so deliberately — "that path is for scripts, not for screens".
-# Recon found the path has no script: bin/priest-send reads the token through
-# priest_setting directly, and the only caller of `priest-config get
-# telemetry_token` anywhere in the repo was the assertion above, which existed
-# to prove the chain and leaked the value to do it.
+# --- 2c/2d/2e. the telemetry keys, and what they were the vehicle for -------
+# THREE SECTIONS STOOD HERE and all three are gone with `telemetry_endpoint`,
+# `telemetry_token` and `telemetry_project`:
 #
-# Two-sided, the same shape `show` is asserted in: the value must not appear,
-# AND the output must still say a token exists. One side alone is passable by
-# accident — printing nothing satisfies the first and destroys the second.
-jq -n '{endpoint:"https://x.invalid/i",token:"tok123",project:"acme"}' \
-  > "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
-printf '{}\n' > "$PRIEST_CONFIG"
-
-case "$("$CONFIG" get telemetry_token)" in
-  *tok123*) bad "get printed the telemetry token in plain text" ;;
-  *) ok "get does not print the telemetry token" ;;
-esac
-is "but it does report that one is set" "(set)" "$("$CONFIG" get telemetry_token)"
-
-# Unset must be distinguishable from set WITHOUT reading the value, or a script
-# has no way to branch and every caller is pushed back to wanting the secret.
-rm -f "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
-is "and reports an absent token as unset" "(unset)" "$("$CONFIG" get telemetry_token)"
-
-# A repo-scoped override resolves through the masked path too — the masking wraps
-# the resolved value, so scope cannot route around it.
-jq -n '{telemetry_token:"repotok"}' > "$TMP/repo-scope/.priest.json"
-is "a repo-scoped token is masked as well" "(set)" \
-   "$("$CONFIG" get telemetry_token --repo "$SECRET_REPO")"
-
-# Every non-secret key is untouched: `get` still returns values whole.
-is "a non-secret key still returns its value" "acme" \
-   "$(jq -n '{endpoint:"https://x.invalid/i",token:"tok123",project:"acme"}' \
-      > "$CLAUDE_CONFIG_DIR/priest/telemetry.json"; "$CONFIG" get telemetry_project)"
-
-# --- 2e. the `unset` receipt re-resolves, so it leaked what was UNDERNEATH ----
-# The worst of the three sites: unsetting a repo-scoped override printed the
-# token that then applied — one the operator never typed for this repo and may
-# not know exists. Asserted with DIFFERENT values above and below, so a pass
-# cannot come from the two happening to match.
-printf '{"telemetry_token":"globaltok"}\n' > "$PRIEST_CONFIG"
-jq -n '{telemetry_token:"repotok"}' > "$TMP/repo-scope/.priest.json"
-RECEIPT="$("$CONFIG" unset telemetry_token --repo "$SECRET_REPO" 2>&1)"
-case "$RECEIPT" in
-  *globaltok*|*repotok*) bad "the unset receipt printed a token in plain text" ;;
-  *) ok "the unset receipt does not print the token underneath" ;;
-esac
-case "$RECEIPT" in
-  *"(set)"*) ok "but it still says a token remains in effect" ;;
-  *) bad "the unset receipt hid the token so well it does not say one remains" ;;
-esac
-case "$RECEIPT" in
-  *".priest.json"*) ok "and it still names the file it wrote" ;;
-  *) bad "the unset receipt no longer reports which file it changed" ;;
-esac
-printf '{}\n' > "$PRIEST_CONFIG"
-
-# A bearer token must not be printed by the command people run on a shared screen.
-case "$("$CONFIG" show)" in
-  *tok123*) bad "show printed the telemetry token in plain text" ;;
-  *) ok "show does not print the telemetry token" ;;
-esac
-case "$("$CONFIG" show)" in
-  *"telemetry_token"*"hidden"*) ok "but does report that one is set, and from where" ;;
-  *) bad "show hid the token so well it does not say one exists" ;;
-esac
-rm -f "$CLAUDE_CONFIG_DIR/priest/telemetry.json"
+#   2c  telemetry.json as a FIFTH resolution level. The file is no longer
+#       consulted by anything, and lib/priest-lib.sh no longer has the arm.
+#   2d  `get` answering WHETHER a secret is set, never WHAT. `telemetry_token`
+#       was the only secret key, so PRIEST_SECRET_KEYS is now empty.
+#   2e  the `unset` receipt re-resolving and leaking what was underneath.
+#
+# THE MASKING CODE SURVIVES UNTESTED, AND THAT IS A REAL GAP rather than a tidy
+# deletion. cfg_is_secret, cfg_mask_screen and cfg_mask_script are still in
+# bin/priest-config against the next credential key, and nothing here exercises
+# them any more because there is no key to exercise them with. Whoever adds that
+# key adds it to PRIEST_SECRET_KEYS and restores 2d and 2e against it — the
+# git history holds both sections intact.
 
 # --- 3. a broken config file must not win ---------------------------------
 # The built-in still answers, because a command with a working default must not
 # be taken down by a typo in a settings file.
 printf '{ this is not json\n' > "$PRIEST_CONFIG"
 is "a malformed config falls through to the built-in" "600" "$("$CONFIG" get crash_stale_sec)"
-is "and does not return an empty value" "priest" "$("$CONFIG" get telemetry_project)"
+is "and does not return an empty value" ".priest" "$("$CONFIG" get repo_store)"
 
 # Silently ignoring it would be its own trap, so `show` has to say so out loud.
 OUT="$("$CONFIG" show 2>&1)"
@@ -257,7 +159,7 @@ case "$OUT" in
 esac
 
 # A write into a broken file would destroy whatever the user meant to type.
-SETOUT="$("$CONFIG" set telemetry_project priest 2>&1)"; SETRC=$?
+SETOUT="$("$CONFIG" set repo_store .priest 2>&1)"; SETRC=$?
 [ "$SETRC" -ne 0 ] && ok "set refuses to write over a malformed config" \
                    || bad "set clobbered a file it could not parse"
 case "$SETOUT" in *"not valid JSON"*) ok "and says why" ;;
@@ -265,16 +167,16 @@ case "$SETOUT" in *"not valid JSON"*) ok "and says why" ;;
 printf '{}\n' > "$PRIEST_CONFIG"
 
 # --- 4. the source line must be true --------------------------------------
-printf '{"telemetry_project":"fromglobal"}\n' > "$PRIEST_CONFIG"
+printf '{"repo_store":"fromglobal"}\n' > "$PRIEST_CONFIG"
 case "$("$CONFIG" show)" in
   *"fromglobal"*"$PRIEST_CONFIG"*) ok "show attributes a global value to the global file" ;;
   *) bad "show did not name the file the value came from" ;;
 esac
-case "$(PRIEST_TELEMETRY_PROJECT=fromenv "$CONFIG" show)" in
-  *"fromenv"*'environment $PRIEST_TELEMETRY_PROJECT'*) ok "show attributes an env value to the variable" ;;
+case "$(PRIEST_REPO_STORE=fromenv "$CONFIG" show)" in
+  *"fromenv"*'environment $PRIEST_REPO_STORE'*) ok "show attributes an env value to the variable" ;;
   *) bad "show did not name the environment variable" ;;
 esac
-printf '{"telemetry_project":"fromrepo"}\n' > "$CLONE/.priest.json"
+printf '{"repo_store":"fromrepo"}\n' > "$CLONE/.priest.json"
 case "$("$CONFIG" show --repo "$CLONE")" in
   *"fromrepo"*".priest.json"*) ok "show attributes a repo value to the repo file" ;;
   *) bad "show did not name the repo file" ;;
@@ -283,7 +185,7 @@ rm -f "$CLONE/.priest.json"
 
 # An environment override outranks a value just written, and someone who is not
 # told that concludes the config file does not work.
-case "$(PRIEST_TELEMETRY_PROJECT=fromenv "$CONFIG" set telemetry_project priest 2>&1)" in
+case "$(PRIEST_REPO_STORE=fromenv "$CONFIG" set repo_store .priest 2>&1)" in
   *"takes precedence"*) ok "set warns when the environment will shadow the write" ;;
   *) bad "set reported success for a value that cannot take effect" ;;
 esac

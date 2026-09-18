@@ -152,10 +152,10 @@ esac
 # --- a repo file written by priest-config is read by priest-policy --------
 # The two commands share one file. If they diverged, `priest-config show` would
 # report a value that the gate never reads.
-printf '{"push":"hold","telemetry_project":"crusher"}\n' > "$CLONE/.priest.json"
+printf '{"push":"hold","repo_store":"crusher"}\n' > "$CLONE/.priest.json"
 is "one file serves both commands" "hold" "$("$POLICY" get push --repo "$CLONE")"
 is "and priest-config reads the same file" "crusher" \
-   "$("$REPO/bin/priest-config" get telemetry_project --repo "$CLONE")"
+   "$("$REPO/bin/priest-config" get repo_store --repo "$CLONE")"
 
 # --- usage errors are errors ---------------------------------------------
 "$POLICY" get >/dev/null 2>&1 && bad "get with no key succeeded" || ok "get with no key is an error"

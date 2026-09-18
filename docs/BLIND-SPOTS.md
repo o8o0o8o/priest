@@ -1,5 +1,13 @@
 # BLIND-SPOTS — what the classifier cannot read, with the number that says so
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 A blind spot is a **field `priest` routes on that some runs write in a shape the
 read cannot decompose.** It is not a bug report and not a wish list. Each entry
 below carries the reading that found it, the `n` that reading rests on, and the

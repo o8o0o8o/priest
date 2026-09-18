@@ -187,19 +187,16 @@ read_one() {
   fi
 
   # --- what priest already logged for this run --------------------------------
-  # Read, never written. It answers the question a fresh session most needs:
-  # which gates has priest already stood at, so an attach does not re-decide one.
+  # ALWAYS null now, and the field is kept rather than dropped. It used to
+  # summarise this run's decisions.jsonl rows — which gates priest had already
+  # stood at, so an attach did not re-decide one. That corpus is retired, and
+  # priest no longer records a decision anywhere, so there is nothing to read.
+  #
+  # The key stays in the payload because its consumers branch on `!= null` and a
+  # missing key and a null one are the same to them, while removing it would be a
+  # silent shape change to every reader at once. What it now means is exact: no
+  # decision history exists, rather than none was found for this run.
   decisions='null'
-  local log
-  log="$(priest_setting log "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/decisions.jsonl")"
-  if [ -n "$run" ] && [ -f "$log" ]; then
-    decisions="$(jq -s -c --arg run "$run" \
-      '[.[] | select((.run // "") == $run)]
-       | {n: length,
-          surfaces: ([.[].surface] | unique),
-          last: (if length > 0 then (.[-1] | {at: (.at // null), surface: (.surface // null), outcome: (.outcome // null)}) else null end)}' \
-      "$log" 2>/dev/null || echo 'null')"
-  fi
 
   jq -n \
     --slurpfile rec "$rec" \

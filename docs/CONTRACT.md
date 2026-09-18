@@ -1,5 +1,13 @@
 # Contract — the `priest-crusher-plugin` interface
 
+> **Telemetry retired.** The decisions, retrospective, final-review and findings-ledger
+> stores, and the twenty-one commands that read and wrote them, were removed. Passages
+> below that name those commands or stores describe machinery that no longer exists;
+> they are kept because the reasoning still explains why things are shaped as they are.
+> What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
+> after it, and tokens per step.
+
+
 Everything `priest` is allowed to read from, and write to, a run. **This is the load-bearing document.** If a field is not listed here, do not depend on it.
 
 **Adapter-scoped, and that is about to matter more.** Every field here is a
@@ -62,21 +70,22 @@ supported second layout. Nothing migrates a run automatically; a run in flight
 finishes where it started.
 
 **Resolved in two places is not the same as named in two, and this paragraph used
-to claim the stronger thing.** Fifteen files under `bin/`, `lib/` and
+to claim the stronger thing.** Fourteen files under `bin/`, `lib/` and
 `plugins/priest-crusher/hooks/` spell `.priest/priest-crusher` on a non-comment line. It is
 published with the command that re-counts it, and `tests/leak-counts.test.sh` pins
 the two figures derived from it here as well as this one:
 `for f in $(find bin lib plugins/priest-crusher/hooks -type f); do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -c '\.priest/priest-crusher')" -gt 0 ] && echo "$f"; done` (`grep -c`, not `grep -q`: under `pipefail` an early-exiting `grep -q` makes the pipeline fail on SIGPIPE and silently drops matching files — see `README.md`). Three of
 them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-lib.sh`, and
 `rrs_run_root` in `hooks/lib/resolve-run-state.sh`, which holds the fallback used
-when `run-root.sh` itself fails to load. That leaves **twelve** that merely
-name it, ten of them code and two data (`lib/findings-log.json`,
-`lib/schema/dispatch.schema.json`). So only the consumers that actually *call* a
+when `run-root.sh` itself fails to load. That leaves **eleven** that merely
+name it, nine of them code and two data (`lib/schema/dispatch.schema.json`,
+`lib/schema/run-state.schema.json`). So only the consumers that actually *call* a
 resolver honour the legacy layout. Which ones do is the useful fact, and it is
 held by a test rather than by this sentence:
 `tests/run-root.test.sh` pins the two resolvers' precedence, and
-`tests/run-root-fallback.test.sh` pins the consumers — `enforce-gates.sh`,
-`prevent-mid-protocol-stall.sh` and `bin/priest-report` — against both layouts.
+`tests/run-root-fallback.test.sh` pins the consumers — `enforce-gates.sh` and
+`prevent-mid-protocol-stall.sh` — against both layouts, and `priest_run_root_of`
+directly, now that `bin/priest-report` (its only caller) is retired.
 The first three of those spelled the literal until they were fixed, and the two
 hooks' version of the bug was a silent fail-open: no state found on a legacy
 clone meant the gate allowed the commit and the anti-stall guard stayed off.
@@ -467,8 +476,9 @@ because this is the document that owns the interface.
 before.** Collapsing the adapter layer neither created that problem nor fixed it; it
 removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the plugin's own
 manifest, `.claude-plugin/plugin.json`, and requiring its `.name` to be `priest-crusher` — it used to look for the hook script named in
-row 2, which is a file priest is in the middle of taking over, so the probe was keyed to something on its way out. Nine commands still
-spell the row-2 path out as a literal (down from sixteen, now that `priest_state_path` exists),
+row 2, which is a file priest is in the middle of taking over, so the probe was keyed to something on its way out. Five commands still
+spell the row-2 path out as a literal — down from sixteen when `priest_state_path`
+arrived, and down again when the telemetry corpus took twenty-one commands with it —
 and nothing holds that set any more — the ratchet that did was deleted, so it can
 grow without anyone declaring it.
 

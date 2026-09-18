@@ -242,8 +242,17 @@ esac
 # disagree, and the dashboard's false-quiet reading is computed from that count.
 OBS_DIR="$(priest_jq_module observations observations_ided flags_raised)" || OBS_DIR=""
 
-RETRO_LOG="$(priest_setting retro_log "$(priest_store_root)/retro.jsonl")"
-FR_LOG="$(priest_setting final_review_log "$(priest_store_root)/final-review.jsonl")"
+# PRIEST'S OWN READINGS USED TO BE ENRICHED IN HERE, and both sources are gone.
+# `retro.jsonl` carried the 2i context gaps — what the run was never given — and
+# `final-review.jsonl` the G7 verdict on whether the finished diff delivered the
+# ask. Both were retired with the telemetry corpus, so `retro` and `final_review`
+# are now permanently null on every row.
+#
+# The FIELDS are kept rather than dropped. Consumers branch on `!= null`, so a
+# null reads correctly as "priest recorded nothing"; removing the keys would be a
+# silent shape change to every reader at once. What the report still carries is
+# the half that never came from those stores: everything the RUN itself recorded,
+# read out of its state by lib/findings.jq.
 
 # One report for one STATE.json.
 build_report() { # <repo> <state-path>
@@ -278,22 +287,6 @@ build_report() { # <repo> <state-path>
     [ -n "$obs" ] || obs='[]'
   fi
 
-  # priest's OWN readings, from priest's own stores — not from run state, which is
-  # why the adapter does not produce them. The 2i context gaps say what the run was
-  # never given; the G7 verdict says whether the finished diff delivered the ask.
-  # Both are read by (repo, run), the identity every store here is keyed on.
-  if [ -f "$RETRO_LOG" ]; then
-    retro="$(jq -c -s --arg r "$repo" --arg b "$run" \
-      '[ .[] | select(.repo == $r and .run == $b) ] | if length > 0 then .[-1] else null end' \
-      "$RETRO_LOG" 2>/dev/null)" || retro='null'
-    [ -n "$retro" ] || retro='null'
-  fi
-  if [ -f "$FR_LOG" ]; then
-    fr="$(jq -c -s --arg r "$repo" --arg b "$run" \
-      '[ .[] | select(.repo == $r and .run == $b) ] | if length > 0 then .[-1] else null end' \
-      "$FR_LOG" 2>/dev/null)" || fr='null'
-    [ -n "$fr" ] || fr='null'
-  fi
 
   jq -n -L "$ADAPTER_DIR" 'include "findings";
       $state as $s

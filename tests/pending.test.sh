@@ -89,26 +89,29 @@ case "$OUT" in *"1 run(s) blocked"*) ok "the count is stated" ;;
 case "$OUT" in *"worktree:"*) ok "and where the run lives, so the report is answerable" ;;
                *) bad "the report says what is blocked but not what to do" ;; esac
 
-# --- 1. dedup must not silence a still-blocked run ------------------------
-# The failure mode this exists to catch: priest-shadow skips a surface whose
-# state_sig is already in the log, so a naive composition reports a run once and
-# never again — while it stays blocked.
-LOG="$TMP/decisions.jsonl"
-sig="$(PRIEST_LOG="$LOG" "$REPO/bin/priest-shadow" --repo "$CLONE" --json --log "$LOG" 2>/dev/null \
-       | jq -R -c 'fromjson? // empty' | jq -r 'select(.run=="feat/blocked") | .state_sig' | head -1)"
-if [ -n "$sig" ]; then ok "the run was logged, so its signature is now 'seen'"
-else bad "could not log the run to set up the dedup case"; fi
-
-OUT2="$(PRIEST_LOG="$LOG" run)"
-case "$OUT2" in *"feat/blocked"*) ok "it is STILL reported after being logged (dedup does not silence it)" ;;
-                *) bad "a logged-but-still-blocked run went silent — the notify path is a one-shot" ;; esac
+# --- 1. the run is reported EVERY time, not once --------------------------
+# THE DEDUP IS GONE, AND SO IS THE FAILURE MODE. priest-shadow used to skip a
+# surface whose state_sig was already in decisions.jsonl, so a naive composition
+# reported a run once and never again while it stayed blocked. There is no log to
+# dedup against now — the poller holds no memory between invocations — so the
+# property is asserted directly: poll twice, get the run both times.
+OUT_A="$(run)"
+OUT_B="$(run)"
+case "$OUT_A" in *"feat/blocked"*) ok "the blocked run is reported on the first poll" ;;
+                 *) bad "the blocked run was not reported at all" ;; esac
+case "$OUT_B" in *"feat/blocked"*) ok "and again on the second — the notify path is not a one-shot" ;;
+                 *) bad "a still-blocked run went silent on the second poll" ;; esac
 
 # --- 2. it must write nothing --------------------------------------------
-before="$(cksum < "$LOG")"
-PRIEST_LOG="$LOG" run >/dev/null 2>&1
-after="$(cksum < "$LOG")"
-[ "$before" = "$after" ] && ok "checking what is blocked appends nothing to the log" \
-                         || bad "priest-pending wrote to the decision log"
+# Widened with the dedup's removal: this used to checksum the one file the
+# poller appended to. There is no such file, so the assertion is that the whole
+# config dir stays empty — which catches a write to any store path, not just the
+# one the test happened to know about.
+WHOME="$TMP/pending-home"; mkdir -p "$WHOME"
+HOME="$WHOME" CLAUDE_CONFIG_DIR="$WHOME/.claude" "$PENDING" --repo "$CLONE" >/dev/null 2>&1
+check_n="$(find "$WHOME" -type f 2>/dev/null | wc -l | tr -d ' ')"
+[ "$check_n" = "0" ] && ok "checking what is blocked writes nothing at all" \
+                     || bad "priest-pending wrote $check_n file(s)"
 
 # --- 3. clean state says so, and --quiet stays silent ---------------------
 CLONE2="$TMP/empty"; mkdir -p "$CLONE2"; git -C "$CLONE2" init -q

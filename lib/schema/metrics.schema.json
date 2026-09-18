@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/metrics.schema.json",
+  "title": "priest metrics.jsonl row",
+  "description": "One row per MARK — an instant a run passed, not a span. Spans are derived by the reader, which pairs a step's start with its end. This is the whole of priest's telemetry: wall clock to handover, wall clock after it, and tokens. Nothing here judges a run; see docs/COST.md.\n\nWHY MARKS AND NOT SPANS. A span requires the writer to remember when it started, which is state a run would have to carry and could lose. A mark is append-only and costs one clock read. The reader pairs them.\n\nWHY NO TOKEN FIELD. Reading tokens costs a ~2.7s rescan of every session transcript on the machine. Paying that at six stage boundaries would make the measurement change the thing it measures. The mark records only time; `priest-metrics report` derives tokens from the step's own window when a human asks, and `--no-tokens` skips even that.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "at", "run_id", "step", "edge"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Pinned. A reader that meets a number it does not know must refuse the row rather than guess its shape."
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC, RFC3339, second resolution. The instant the mark was passed — not the instant the row was written, when the caller knows better."
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run's branch. Marks are paired WITHIN one run_id and never across runs."
+    },
+    "step": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What is being timed: a pipeline stage (`lurker`, `ripper`, `crusher`, `gleaner`), a workflow phase (`crusher:phase-3`), or `task` for the whole of it. Free-shaped on purpose — a closed list here would have to be edited before a new step could be measured, and an unmeasured step is the failure this store exists to prevent."
+    },
+    "edge": {
+      "enum": ["start", "end", "handover"],
+      "description": "`start`/`end` open and close a step's span. `handover` is the Phase 5 mark and takes no step pairing: every span that STARTS after it is extra time. One handover per run; a second is a defect the reader reports rather than averages."
+    },
+    "note": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "Free text for a human reading the row later. Never parsed."
+    }
+  }
+}
