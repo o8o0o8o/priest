@@ -63,6 +63,10 @@ priest_trap_errors "$@"
 # deliberate wherever it appears: a feature that must be configured before it can
 # act is safer off than defaulted on.
 PRIEST_CONFIG_KEYS='plugin_root|*||Path to the installed priest-crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled.
+telemetry_endpoint|*||Telemetry ingest URL. https only, except http://localhost. Empty means OFF: a machine nobody configured sends nothing rather than somewhere.
+telemetry_token|*||Telemetry bearer token.
+telemetry_project|*|priest|The X-Project header on a send.
+send|never,ask,per-run,always|ask|When to send metrics. `ask` = the one Phase 0b prompt; `per-run` = at the end of each run; `always` = without asking.
 metrics_log|*|(claude)/priest/metrics.jsonl|The metrics store — one row per mark, and the whole of priest telemetry. Machine-wide for the same reason the ledgers it replaced were: priest is installed in one place and cloned in others, and a per-checkout store splits a corpus that is supposed to be one.
 repo_store|*|.priest|The repo-local store the lifecycle commands write to, relative to the CLONE THE RUN LIVES IN — not to the process working directory, which is what it used to mean. NOT the corpus, and not machine-wide: it holds operator actions against runs in one clone, and carries the branch names of that clone.
 dispatch_store|*|.priest/dispatch|Where the workspace record for one /priest invocation and its stage artifacts live, relative to the CLONE being dispatched for. Holds dispatch.json plus the priest-lurker bundle, the priest-ripper decomposition and the priest-gleaner report — none of which had a prescribed location before it, so nothing could find them without being told. NOT a ledger: a dispatch is not a decision (R49), it is never sent, and no published rate is computed over it.
@@ -109,7 +113,7 @@ worktree_cleanup_prune_dirty|true,false|false|Whether priest-gc may reclaim a wo
 # cost of keeping them is three unused functions, and the cost of deleting them
 # is that the NEXT credential key ships unmasked — this list is the one place
 # that decision is recorded, and an empty list still records it.
-PRIEST_SECRET_KEYS=''
+PRIEST_SECRET_KEYS='telemetry_token'
 cfg_is_secret() { case " $PRIEST_SECRET_KEYS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 # The two renderings differ ON PURPOSE, and the difference is the audience.
