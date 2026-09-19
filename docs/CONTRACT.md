@@ -476,11 +476,60 @@ because this is the document that owns the interface.
 before.** Collapsing the adapter layer neither created that problem nor fixed it; it
 removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the plugin's own
 manifest, `.claude-plugin/plugin.json`, and requiring its `.name` to be `priest-crusher` — it used to look for the hook script named in
-row 2, which is a file priest is in the middle of taking over, so the probe was keyed to something on its way out. Five commands still
+row 2, which is a file priest is in the middle of taking over, so the probe was keyed to something on its way out. Six commands still
 spell the row-2 path out as a literal — down from sixteen when `priest_state_path`
-arrived, and down again when the telemetry corpus took twenty-one commands with it —
-and nothing holds that set any more — the ratchet that did was deleted, so it can
-grow without anyone declaring it.
+arrived, and down again when the telemetry corpus took twenty-one commands with it.
+The **set** is still held by nothing — the ratchet that declared it was deleted, so it
+can grow without anyone noticing — but the **figure** is now inside
+`tests/leak-counts.test.sh`, which re-counts it and fails if this sentence drifts from
+what the command returns. It said *five* against a live six until that check existed,
+which is the whole argument for the check.
+
+### Coupling in the other direction — how much the plugin reaches into core
+
+The sentence above measures core naming the plugin. The reverse — the plugin calling
+core — was published once as a single figure, `69`, and a single figure is the wrong
+shape for it: three different things were being added together, and only one of them
+is a dependency in any sense that would break if core changed.
+
+Re-count it from the repo root:
+
+```sh
+A="($(ls bin|awk '{print length,$0}'|sort -rn|cut -d' ' -f2-|paste -sd'|' -))"; S="(^|[^-A-Za-z0-9])$A([^-A-Za-z0-9]|$)"; H=$(grep -rhoE "$S" plugins/|grep -oE "$A"|sort); T=$(printf %s\\n "$H"|wc -l|tr -d ' '); R=$(find plugins -maxdepth 2 -type f -exec grep -hoE "$S" {} +|wc -l|tr -d ' '); printf 'denominator  %s of %s commands in bin/ are named under plugins/: %s\ntextual      %s mentions — root %s' "$(printf %s\\n "$H"|uniq|wc -l|tr -d ' ')" "$(ls bin|wc -l|tr -d ' ')" "$(printf %s\\n "$H"|uniq|paste -sd' ' -)" "$T" "$R"; s=$R; for d in plugins/priest-crusher/*/; do n=$(grep -rhoE "$S" "$d"|wc -l|tr -d ' '); s=$((s+n)); printf ', %s %s' "$(basename "$d")" "$n"; done; printf ', elsewhere %s\n' "$((T-s))"; printf 'executable   %s on non-comment lines of plugins/**/*.sh\nruntime      %s backticked with an argument under plugins/**/skills/ — prose a model executes\n' "$(find plugins -name '*.sh' -exec grep -hvE '^[[:space:]]*#' {} +|grep -coE "$S")" "$(grep -rhoE "\`$A [^\`]+\`" plugins/priest-crusher/skills|wc -l|tr -d ' ')"
+```
+
+**It prints its own denominator**, and that is the load-bearing part rather than a
+courtesy. The set of core commands is not a constant to be quoted — it is `ls bin/`,
+and it changes. A figure published without the set it was taken over cannot be checked
+by anyone who reads it later, which is exactly how `69` survived.
+
+**The `elsewhere` bucket closes the breakdown by subtraction, and it is there because
+the first version was wrong.** The total sweeps `plugins/` at every depth; the per-area
+loop is a shell glob over `plugins/priest-crusher/*/`, which skips dot-directories, and
+`plugins/priest-crusher/.claude-plugin/` is a real tracked one. So a mention added there
+was counted in the total and in no area, and the breakdown quietly stopped adding up —
+which is the failure a breakdown has, because a reader who notices the columns do not
+sum stops trusting all of them. Deriving the last bucket as the remainder means the sum
+holds whatever the tree grows, and a non-zero `elsewhere` is a fact worth seeing rather
+than an error.
+
+The three populations, and why they are not one number:
+
+| | what it counts | what it would mean if it grew |
+|---|---|---|
+| **textual** | every word-boundary mention of a core command anywhere under `plugins/`, by area | mostly nothing — docs naming a command a human types are not a call |
+| **executable** | mentions on **non-comment** lines of the plugin's shell files | a real dependency: this code would break if the command moved |
+| **runtime** | a backticked token starting with a core command and carrying an argument, under `plugins/**/skills/` — prose a model executes | a real dependency, of the kind AP3 governs: the plugin invoking core mid-run |
+
+**68** textual, **1** executable — `plugins/priest-crusher/tests/release-step.test.sh:902`, and it is a test — and **2** runtime, both in the workflow's own `SKILL.md`. So the conflated `69` was, almost entirely, prose mentioning a name.
+
+**All three of those numbers are inside `tests/leak-counts.test.sh`'s net**, re-counted by the same expressions the command above uses and compared against this paragraph. That is not belt-and-braces: publishing three new figures beside a command, in the section that exists because an unpinned figure went stale, would have reproduced the defect in the commit that removed it.
+
+**One executable reference and two runtime calls is not the same claim as a clean
+boundary**, and this section does not make that claim. `CLAUDE.md` records that the
+plugin and priest ship together, which is why calling an installed `priest-*` command
+is permitted at all; what stays forbidden is the plugin requiring a *dispatched* run.
+The three figures let a reader check that distinction instead of taking it on trust.
 
 ### The required export set for `lib/observations.jq`
 

@@ -59,7 +59,12 @@ word() {
     nine) echo 9;;   ten) echo 10;;     eleven) echo 11;;  twelve) echo 12;;
     thirteen) echo 13;; fourteen) echo 14;; fifteen) echo 15;; sixteen) echo 16;;
     seventeen) echo 17;; eighteen) echo 18;; nineteen) echo 19;; twenty) echo 20;;
-    *) echo "?";;
+    # A figure already written as digits passes through. The coupling figures below
+    # are in the sixties, where the English house style stops being a house style and
+    # starts being an obstacle, and extending the table to "sixty-eight" would make
+    # the next figure the one nobody added.
+    ''|*[!0-9]*) echo "?";;
+    *) echo "$1";;
   esac
 }
 # Case-insensitive, because a figure that opens a sentence is capitalised.
@@ -80,11 +85,24 @@ live_layout()  { grep -rl -e '\.priest/priest-crusher' -e '\.crusher' bin/ | wc 
 live_running() { local n=0 f; for f in bin/*; do hits "$f" '\.priest/priest-crusher|\.crusher' && n=$((n+1)); done; echo "$n"; }
 live_widest()  { local n=0 f; for f in $(find bin lib plugins/priest-crusher/hooks -type f); do hits "$f" '\.priest/priest-crusher' && n=$((n+1)); done; echo "$n"; }
 
+# The other direction — the plugin naming core. These three are the same expressions
+# `docs/CONTRACT.md` publishes as a one-liner, split across functions here for the same
+# reason the four above are: the doc publishes a command a human can paste, and the
+# suite re-runs it. The alternation is built from `ls bin` so the denominator is the
+# live command set, never a constant.
+CMDS="($(ls bin|awk '{print length,$0}'|sort -rn|cut -d' ' -f2-|paste -sd'|' -))"
+SWEEP="(^|[^-A-Za-z0-9])$CMDS([^-A-Za-z0-9]|$)"
+live_textual()    { grep -rhoE "$SWEEP" plugins/ | wc -l | tr -d ' '; }
+live_executable() { find plugins -name '*.sh' -exec grep -hvE '^[[:space:]]*#' {} + | grep -coE "$SWEEP"; }
+live_runtime()    { grep -rhoE "\`$CMDS [^\`]+\`" plugins/priest-crusher/skills | wc -l | tr -d ' '; }
+
 BYNAME="$(live_byname)"; LAYOUT="$(live_layout)"; RUNNING="$(live_running)"; WIDEST="$(live_widest)"
-printf 'live: by-name=%s layout=%s running=%s widest=%s\n\n' "$BYNAME" "$LAYOUT" "$RUNNING" "$WIDEST"
+TEXTUAL="$(live_textual)"; EXECUTABLE="$(live_executable)"; RUNTIME="$(live_runtime)"
+printf 'live: by-name=%s layout=%s running=%s widest=%s | textual=%s executable=%s runtime=%s\n\n' \
+  "$BYNAME" "$LAYOUT" "$RUNNING" "$WIDEST" "$TEXTUAL" "$EXECUTABLE" "$RUNTIME"
 
 # A command that returns nothing would make every assertion below pass vacuously.
-for n in "$BYNAME" "$LAYOUT" "$RUNNING" "$WIDEST"; do
+for n in "$BYNAME" "$LAYOUT" "$RUNNING" "$WIDEST" "$TEXTUAL" "$EXECUTABLE" "$RUNTIME"; do
   case "$n" in ''|*[!0-9]*|0) echo "FAIL a live count returned '$n' — refusing to certify docs against it"; exit 2;; esac
 done
 
@@ -122,6 +140,18 @@ check "README residue"        README.md 'The other ([a-z]+) name it in prose'   
 check "CONTRACT widest"       docs/CONTRACT.md '([A-Za-z]+) files under'                   "$WIDEST"
 check "CONTRACT non-resolver" docs/CONTRACT.md 'That leaves \*\*([a-z]+)\*\* that merely'       "$((WIDEST - 3))"
 check "CONTRACT code subset"  docs/CONTRACT.md 'name it, ([a-z]+) of them code'                 "$((WIDEST - 3 - 2))"
+# CONTRACT's fourth figure is a REPEAT of the layout count, not one it owns — it sat
+# outside this suite and said five against a live six, which is the one-file-outside-
+# the-net failure the suite exists to catch, found in the file the suite already reads
+# three other figures from.
+check "CONTRACT row-2 literal" docs/CONTRACT.md '([A-Za-z]+) commands still'                     "$LAYOUT"
+# The three coupling figures the same section publishes in prose. They are pinned for
+# the reason the section itself argues: a figure nobody re-counts goes stale, and
+# publishing three new ones beside a command without pinning them would have
+# reproduced, in the same commit, the defect the rest of this change removes.
+check "CONTRACT textual"      docs/CONTRACT.md '\*\*([0-9]+)\*\* textual'                         "$TEXTUAL"
+check "CONTRACT executable"   docs/CONTRACT.md '\*\*([0-9]+)\*\* executable'                      "$EXECUTABLE"
+check "CONTRACT runtime"      docs/CONTRACT.md 'and \*\*([0-9]+)\*\* runtime'                     "$RUNTIME"
 
 # --- the repeats, each checked against the LIVE command ----------------------
 # Never against the owning doc's prose: a stale owner must not be able to certify a
@@ -142,7 +172,7 @@ check "ROADMAP state-path"    docs/ROADMAP.md 'in ([a-z]+) `bin/` commands'     
 # so the count of assertions is itself pinned. This is the failure the repo has
 # already seen once: an `ask=` assertion satisfied by a different clause on the same
 # line reported 45 green over an untested contract.
-EXPECTED_CHECKS=14
+EXPECTED_CHECKS=18
 [ "$((pass + fail))" = "$EXPECTED_CHECKS" ] \
   && ok "all $EXPECTED_CHECKS published copies were located and compared" \
   || bad "expected $EXPECTED_CHECKS comparisons, made $((pass + fail)) — an assertion stopped matching"

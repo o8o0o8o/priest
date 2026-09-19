@@ -30,9 +30,8 @@ skills/priest-ripper/SKILL.md        stage 2 — decomposition, always a human g
 skills/priest-gleaner/SKILL.md       stage 3 — the issue report over a finished run
 skills/priest-settings/SKILL.md      view and edit settings through priest-config / priest-policy
 lib/classify.jq               the stop → route policy      ┐
-lib/observations.jq           the abnormality clauses      │
-lib/progress.jq               the phase ladder             │ the plugin-shaped
-lib/void-floor.jq             the Q4 dimensions            │ half. These are
+lib/observations.jq           the abnormality clauses      │ the plugin-shaped
+lib/progress.jq               the phase ladder             │ half. These are
 lib/findings.jq               the issue-feed extraction    │ SUPPOSED to know.
 lib/tokens.jq                 the tokens-reading names     ┘
 lib/priest-lib.sh, bin/       helpers, commands, read-only diagnostics
@@ -51,7 +50,7 @@ estimate off by a lot.
 
 Collapsing it deleted 31 lines of resolution machinery, one setting, five
 `--adapter` flags, a whole error class (*no such adapter*), and four `ADAPTER.md`
-files that were four-fifths restatement. It moved no logic: the six jq modules
+files that were four-fifths restatement. It moved no logic: the five jq modules
 above are the same files at a shorter path.
 
 **Nothing replaced the seam, and nothing holds the line now.** A ratchet at
@@ -61,7 +60,7 @@ rest of the doc-consistency suites, so the leak below is bounded by review alone
 Say so rather than let a reader assume a check is watching.
 
 The distinction that ratchet drew is still the right one, and still worth applying
-by hand: the six jq modules read plugin-shaped **field names** and never spell a
+by hand: the five jq modules read plugin-shaped **field names** and never spell a
 plugin **path**. The leak worth measuring is shell files that hardcode the layout
 instead of asking a module.
 
@@ -143,7 +142,7 @@ the rule is enforced by the absence of any egress path rather than by a boundary
 inside one. `tests/pipeline.test.sh`
 holds that rather than this paragraph.
 
-Plugin knowledge belongs in the six `lib/*.jq` modules, and nowhere else in
+Plugin knowledge belongs in the five `lib/*.jq` modules, and nowhere else in
 `lib/` or `bin/`. That is the design smell to watch for, and **it is already
 present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
 `ROADMAP.md`'s vision track:
