@@ -36,7 +36,7 @@ bin/priest-contract-drift          # exits 3 when the pin is stale
 
 When the pin is stale, re-verify the field claims below against the plugin **before** trusting them. CLAUDE.md's rule stands: when the plugin and this document disagree, the plugin wins and this document is stale.
 
-> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `priest-crusher` lives at `plugins/priest-crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. What it may never require is a **dispatched** run: `/priest-crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `priest-crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
+> **Rule 0 — the plugin does not need `priest` to be *driving*.** The two ship together — `priest-crusher` lives at `plugins/priest-crusher/` and is never distributed alone — so the plugin may call an installed `priest-*` command, and its Phase 1 does. **How much it does is a measured number rather than an impression:** one executable reference in the plugin's shell code, and it is a test, plus two runtime calls in the workflow's own `SKILL.md` — both re-counted by the one-line command published in §6 below, under *Coupling in the other direction*. Cite the figure with that command or not at all; a count without its re-count is what went stale here before. What it may never require is a **dispatched** run: `/priest-crusher` typed directly, with no `/priest` in the loop, must work end to end. So no change to `priest-crusher-plugin` may be required to make a `priest` feature work. If something is unreadable, the fix is either to read something else or to propose a *generally useful* addition to the plugin on its own merits. A field added "for the dispatcher" is a design smell.
 
 ---
 
@@ -521,7 +521,7 @@ The three populations, and why they are not one number:
 | **executable** | mentions on **non-comment** lines of the plugin's shell files | a real dependency: this code would break if the command moved |
 | **runtime** | a backticked token starting with a core command and carrying an argument, under `plugins/**/skills/` — prose a model executes | a real dependency, of the kind AP3 governs: the plugin invoking core mid-run |
 
-**68** textual, **1** executable — `plugins/priest-crusher/tests/release-step.test.sh:902`, and it is a test — and **2** runtime, both in the workflow's own `SKILL.md`. So the conflated `69` was, almost entirely, prose mentioning a name.
+**69** textual, **1** executable — `plugins/priest-crusher/tests/release-step.test.sh:902`, and it is a test — and **2** runtime, both in the workflow's own `SKILL.md`. So the conflated `69` was, almost entirely, prose mentioning a name.
 
 **All three of those numbers are inside `tests/leak-counts.test.sh`'s net**, re-counted by the same expressions the command above uses and compared against this paragraph. That is not belt-and-braces: publishing three new figures beside a command, in the section that exists because an unpinned figure went stale, would have reproduced the defect in the commit that removed it.
 

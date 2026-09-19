@@ -210,7 +210,11 @@ through `CONTRACT.md` §6 row 1, so making that row readable is the prerequisite
 code-review-only, docs and refactor — independent of any second plugin. That is the
 argument the old "prepare for adapter #2" framing obscured.
 
-### V3b — the dependency that ran the wrong way · **withdrawn**
+### V3b — the dependency that ran the wrong way · **built**
+
+**Withdrawn, then built.** The withdrawal below is kept in full rather than
+rewritten, because the reason it was reversed is the caveat it already carried:
+its premise was false. What the withdrawal said, and why, first —
 
 **Withdrawn, not built and not deferred**, because its premise was retired
 rather than satisfied. It read: the vendored fork's Phase 1 invokes a `priest-*`
@@ -244,13 +248,22 @@ plugin is present and priest's commands are not is reachable.
 replaces it.** The paragraph above retires V3b because the state *cannot occur*,
 which is what makes a guard against it dead code. The state can occur.
 
-This does not re-open V3b — that is a decision with its own evidence and its own
-gate, and re-deciding it as a side effect of settling AP3 would be exactly the
-move this file's discipline exists to prevent. What is recorded is narrower and
-checkable: **the stated premise is false**, `ROADMAP.md`'s "nothing to build"
-rests on the same one, and both want revisiting by someone looking at V3b
-deliberately. Do not read the withdrawal's survival here as re-argued; read it as
-standing on a reason that no longer holds.
+That paragraph declined to re-open V3b, on the ground that re-deciding it as a
+side effect of settling AP3 would be the move this file's discipline exists to
+prevent. It asked instead for *"someone looking at V3b deliberately"*.
+
+**That look happened, and V3b is built.** A human was shown both horns with the
+falsification above as evidence, at a gate whose only question was which one to
+take, and chose to guard the call rather than record it as a permitted hard
+dependency. So the guard exists: both calls the workflow makes into priest are
+fail-open by name. `ROADMAP.md`'s entry carries the decision and what it rests
+on; this section keeps the withdrawal intact above it, because the reason for
+the reversal is the caveat the withdrawal already carried.
+
+**What did not change.** `CLAUDE.md`'s dispatched-dependency invariant and
+`GOALS.md` **AP3** are untouched: depending on an installed command is still
+permitted, depending on a *dispatched* run is still not. The falsification
+narrowed what the packaging claim could carry; it never widened the permission.
 
 ---
 
@@ -523,7 +536,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
 | V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now six: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now nine — `priest-reversal` and `priest-leakage` are both in it and neither is in the state-path set: `README.md`, whose own line records the moves that produced it, now including `bin/priest-gc`. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now fourteen: `CONTRACT.md`. It went DOWN for the first time when `priest-crusher-gc.sh` left the plugin's hooks to become `bin/priest-gc`, which is what a capability moving to priest looks like in this figure. `tests/leak-counts.test.sh` now checks all three against the commands that produce them — it was written after six of the published copies were found stale — but it compares numbers only, so *which* files leak is still held by review alone, and that is what this item is about |
-| V3b the wrong-way dependency — **withdrawn** | still withdrawn, but **on a premise its own section now records as false** — `plugins/priest-crusher/install.sh` makes "no build in which the command is absent" reachable. What survives is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
+| V3b the wrong-way dependency — **built** | withdrawn, then **built when the withdrawal's premise turned out false** — `plugins/priest-crusher/install.sh` makes "no build in which the command is absent" reachable, so the guard is not dead code. Both calls the workflow makes into priest are now fail-open by name; `ROADMAP.md`'s entry records the decision. What survives unchanged is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 priest-lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/priest-lurker/SKILL.md` |
 | V6 priest-ripper as architect | `skills/priest-ripper/SKILL.md`, `skills/priest-ripper/references/architect.md`, `lib/schema/decomposition.schema.json`, `bin/priest-decompose`, `tests/priest-ripper.test.sh` |
@@ -538,9 +551,14 @@ is the one most likely to become a museum:
 
 - A statement **enters** with a status and the doc that owns its mechanism.
 - A statement also **leaves** when its premise is withdrawn rather than met, and
-  the withdrawal keeps a line saying which premise died and what survived it.
-  V3b is the one. A silently deleted statement and a satisfied one read
-  identically a year later, which is the whole failure this file exists to avoid.
+  the withdrawal keeps a line saying which premise died and what survived it. A
+  silently deleted statement and a satisfied one read identically a year later,
+  which is the whole failure this file exists to avoid. **V3b was the example and
+  is now a better one:** it was withdrawn on a premise, the premise was later
+  found false, the section recorded that without re-deciding anything, and a human
+  then took the decision deliberately at a gate. Withdrawn, then built — and every
+  step of that is still readable here, which is what keeping the withdrawal intact
+  above the reversal buys.
 - A statement **leaves** when it is `built` and its owning doc says so — at which
   point this file keeps one line pointing there, not a second copy of the
   argument. Two copies of a rule drift, and the copy here would be the one no test

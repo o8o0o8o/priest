@@ -494,6 +494,21 @@ asked as a question and a default answer is the one outcome worth avoiding.
 **Today:** a strict one-level hierarchy. `priest` invokes each component in the
 order above. No component invokes another; the workflow cannot invoke a stage.
 
+**Read that sentence with its qualification, further down this section.** It is
+about *components* — things with a contract shape — and it is **silent**, not
+prohibitive, on the workflow calling a priest-owned **command**. It makes two
+such calls, and the permission for them is `GOALS.md` **AP3**, not this rule.
+**How much it calls is measured, not remembered:** one executable reference in
+the plugin's shell code, and it is a test, plus those two runtime calls — the
+command that re-counts all three is published beside the figure in §6 of
+`docs/CONTRACT.md`. Cite it with that command or not at all; an unaccompanied
+number is what went stale here before.
+*"Invoking a priest-owned skill"*, near the top of this file, sets out what a
+caller owes when a priest-owned skill cannot be reached — a separate and still
+open question. This pointer exists because a reader checking "may the plugin
+call core?" stops at the rule above, and leaving them short of its qualification
+is how a silence gets read as a ban.
+
 **What any answer must satisfy** — the current shape is load-bearing rather than
 conventional, which is what makes this a real question:
 

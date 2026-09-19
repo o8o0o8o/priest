@@ -285,13 +285,29 @@ watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this s
 needs its own measurement re-established before it can be called done.
 
 **V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
-**Withdrawn — nothing to build.** It asked for a guard around the fork's
-unconditional `priest-*` call in Phase 1, so that the plugin would work with
-`priest` off `PATH`. `priest-crusher` is part of `priest` and is never distributed
-alone, so that state does not occur and the guard would be dead code.
-`docs/VISION.md` V3b records the withdrawal; **AP3** now forbids the narrower
-thing that is still real — depending on a run being *dispatched*, as opposed to
-depending on an installed command.
+~~**Withdrawn — nothing to build.**~~ **Built, on the withdrawal's own premise
+turning out to be false.**
+
+It asked for a guard around the fork's unconditional `priest-*` call in Phase 1,
+so that the plugin would work with `priest` off `PATH`. It was withdrawn on the
+ground that `priest-crusher` is part of `priest` and is never distributed alone,
+so the state could not occur and the guard would be dead code.
+
+**That premise is false, and `docs/VISION.md` V3b says so.** The root installer
+does ship both, but `plugins/priest-crusher/install.sh` is a checked-in
+standalone installer that links the plugin's own skills and **none** of priest's
+commands — so a build where the plugin is present and the command is absent is
+reachable. VISION recorded the falsification and declined to re-decide V3b as a
+side effect, asking instead for *"someone looking at V3b deliberately"*.
+
+**That look happened, and this is its outcome.** Both calls the workflow makes
+into priest are now fail-open by name: `priest-run-list` in the resume dispatch,
+and `priest-plan-summary` at the plan gate, which is the one this entry was
+about. The guard is not dead code, because the state it guards is reachable.
+
+**AP3 is unchanged and is still the permission** — depending on an installed
+command is allowed; depending on a run being *dispatched* is not. What this entry
+no longer claims is that the dependency cannot fail.
 
 **V3 — the scenarios themselves.** *Blocked on V3a.* Code-review-only, docs,
 refactor. A scenario is a route through the adapter, so it changes obligation 1 and

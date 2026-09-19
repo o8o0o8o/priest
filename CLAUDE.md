@@ -175,13 +175,23 @@ diff names what is *observed*.
 
 **`priest-crusher` ships as part of `priest`, and is never distributed alone.** The
 workflow at `plugins/priest-crusher/` lives in this repo and is released with it;
-there is no build in which one exists without the other. So its Phase 1
-calling a `priest-*` command unconditionally is not a defect — the command is
-always installed. What that decision does *not* buy is a licence to make the
+there is no build in which one exists without the other *through the root
+installer*. So its Phase 1 calling a `priest-*` command is not a defect. **It no
+longer does so unconditionally, and "always installed" is not the reason any
+more:** `plugins/priest-crusher/install.sh` is a standalone installer that links
+the plugin's own skills and none of priest's commands, so a build where the
+command is absent is reachable — `docs/VISION.md` V3b records that its own
+withdrawal rested on the opposite claim and that the claim is false. Both calls
+the workflow makes are now fail-open by name. How many there are is measured:
+one executable reference, a test, and two runtime calls, re-counted by the
+command published in §6 of `docs/CONTRACT.md`. What the packaging does *not* buy
+is a licence to make the
 plugin require a *dispatched* run: `/priest-crusher` typed directly by a human, with no
 `/priest` in the loop, must still work end to end. That is what **AP3** now says
-and what the invariant below holds. V3b is withdrawn — `docs/VISION.md` records
-why.
+and what the invariant below holds. V3b was withdrawn and is now **built** — its
+premise turned out false, and both calls the workflow makes into priest are
+fail-open by name. `docs/VISION.md` keeps the whole sequence and `ROADMAP.md`
+records the decision.
 
 ## Read before writing any code
 
@@ -191,7 +201,7 @@ why.
 3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
 4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — **§10 only: task size**, and R56–R61, which `bin/priest-decompose` enforces. Its other nine sections specified the quality measurement priest no longer takes and are marked retired in place. What survived them is in [`docs/METRICS.md`](docs/METRICS.md) — time to handover, extra time after it, and tokens per step — and in [`docs/COST.md`](docs/COST.md), which carries the rule that cost is never a quality judgement.
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
-6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
+6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and then built when its premise turned out false, and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
 
 ### Read on demand — never at session start
 
@@ -262,7 +272,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
 
   **Held by prose, not by code, and the distinction is worth stating because the wording here used to hide it.** priest has no gate timeout: the only timeouts in `bin/` and `lib/` are network ones, and nothing writes an `outcome: "park"` on elapsed time. What exists is the Phase 0b prompt's own rule in `skills/priest/SKILL.md` — an unanswered prompt takes the conservative option and *applies nothing*: no drift proceeds, no update, no stage, no push, no send. That is a no-op rather than a park row, so a timeout leaves no ledger entry, and the two gates that could not be timed out anyway say so in their own text (`no timeout path`). `tests/one-prompt.test.sh` greps for that wording; nothing holds it at runtime, because there is no runtime path to hold.
 - **Never disable or route around a plugin hook.** If a hook blocks `priest`, the hook is right.
-- **`priest-crusher-plugin` must never be made to depend on being *dispatched*.** The two ship together, so calling an installed `priest-*` command is fine; requiring a `/priest` run around it is not. A human typing `/priest-crusher` with no dispatcher in the loop must get every phase. The corollaries are the ones that were already being enforced: a run's state belongs to the plugin and `priest` reads it through a **pointer**, never a copy under `.priest/` and never a write; and a field added to the plugin "for the dispatcher" is still a design smell if nothing in the direct-invocation path reads it — propose it on its own independent merits.
+- **`priest-crusher-plugin` must never be made to depend on being *dispatched*.** The two ship together, so calling an installed `priest-*` command is fine; requiring a `/priest` run around it is not. The plugin makes two such calls and both are fail-open, which is a measured figure rather than a recollection — the command that re-counts it is published in §6 of `docs/CONTRACT.md`. A human typing `/priest-crusher` with no dispatcher in the loop must get every phase. The corollaries are the ones that were already being enforced: a run's state belongs to the plugin and `priest` reads it through a **pointer**, never a copy under `.priest/` and never a write; and a field added to the plugin "for the dispatcher" is still a design smell if nothing in the direct-invocation path reads it — propose it on its own independent merits.
 - **Never commit another project's identity.** Measurements come from real clones, and
   the clone's name is not the measurement. Repo names, client names, and branch names
   that carry either one are replaced with stable neutral labels (`repo-A`, `repo-B`, …)

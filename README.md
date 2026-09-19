@@ -132,7 +132,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 - **escalate** — a human is blocked-on now. Notify, keep the run warm, wait.
 - **park** — stop this run, block nobody, leave it in the resume list.
 
-**`/priest-crusher` typed directly still works exactly as it does under a dispatcher (AP3), and that survives priest becoming the main program.** The two ship together — the workflow lives at `plugins/priest-crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `priest-crusher-plugin` may be made to require a **dispatched** run.
+**`/priest-crusher` typed directly still works exactly as it does under a dispatcher (AP3), and that survives priest becoming the main program.** The two ship together — the workflow lives at `plugins/priest-crusher/` and is never distributed alone, so the plugin may call an installed `priest-*` command — but nothing in `priest-crusher-plugin` may be made to require a **dispatched** run. How much it calls is measured rather than guessed: one executable reference, a test, and two runtime calls, both fail-open. The re-count command is published beside the figure in §6 of `docs/CONTRACT.md`.
 
 The reason is not backward compatibility. A workflow that only runs under its dispatcher can only be debugged through its dispatcher, and every bug report then arrives with two programs in it. Being the default front door is a statement about where work *should* go; it is not a licence to make the parts inseparable.
 

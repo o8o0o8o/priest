@@ -91,7 +91,7 @@ change, since parked observations go to the `followups[]` that `priest-gleaner` 
 It also leaves **V8** exactly where it was: adding a fourth peer would have answered the
 hierarchy question in practice, and two stations inside an existing workflow answer nothing.
 
-**Spec accounting.** The always-loaded spine is a **123,750 B spine**, leaving **236 B**
+**Spec accounting.** The always-loaded spine is a **123,958 B spine**, leaving **28 B**
 under the 123,986 B cap. The station is two pointer lines in the spine — a bullet inside Gate
 B and one sentence in Phase 7 — with both contracts in the references those phases already
 declare a MANDATORY READ for. That is the spine's own criterion applied to this feature: a
