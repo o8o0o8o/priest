@@ -76,9 +76,15 @@ echo "== ONE PLACE PER SIDE. The resolvers are where the literal is allowed. =="
 # Not a grep over all of bin/ — tests/plugin-knowledge.test.sh (deleted) was the ratchet for
 # that, and two suites counting the same literal would drift. This checks only
 # that each resolver file actually defines the name it is supposed to own.
-grep -q 'PRIEST_RUN_DIRNAME=' "$REPO/lib/priest-lib.sh" \
-  && ok "lib/priest-lib.sh declares PRIEST_RUN_DIRNAME" \
-  || bad "lib/priest-lib.sh no longer declares the run dirname"
+# Counted across lib/*.sh rather than in lib/priest-lib.sh alone: the library is
+# now an umbrella over modules, so the declaration lives in one of them. EXACTLY
+# one is the claim — "one place per side" is the rule this block is named for, and
+# a `grep -q` in a single file could not have caught a second copy appearing in a
+# sibling module.
+n_dirname="$(cat "$REPO"/lib/*.sh | grep -c '^PRIEST_RUN_DIRNAME=')"
+[ "$n_dirname" = "1" ] \
+  && ok "lib/*.sh declares PRIEST_RUN_DIRNAME exactly once" \
+  || bad "PRIEST_RUN_DIRNAME is declared $n_dirname times across lib/*.sh — expected exactly 1"
 grep -q 'CRUSHER_RUN_DIRNAME=' "$REPO/plugins/priest-crusher/hooks/lib/run-root.sh" \
   && ok "hooks/lib/run-root.sh declares CRUSHER_RUN_DIRNAME" \
   || bad "hooks/lib/run-root.sh no longer declares the run dirname"

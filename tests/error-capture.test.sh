@@ -26,6 +26,15 @@ set -uo pipefail
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 LIB="$REPO/lib/priest-lib.sh"
+# TWO PATHS, because this file uses the library in two different ways and the split
+# separated them. $LIB is the umbrella and is what a generated probe SOURCES — it
+# must stay the umbrella so the whole library loads. $ERRLIB is where the error
+# machinery now lives, and is what the checks below PARSE: `priest_record_error`,
+# the ERR-trap block, the argv stash and PRIEST_ARGV_SCRUB_JQ all moved there when
+# lib/priest-lib.sh became an umbrella that defines nothing. Parsing the umbrella
+# for them returns empty, which these checks correctly report as "blind" rather
+# than passing vacuously.
+ERRLIB="$REPO/lib/priest-errors.sh"
 
 TMP="$(mktemp -d)"; TMP="$(cd -P "$TMP" && pwd)"; trap 'rm -rf "$TMP"' EXIT
 
@@ -190,8 +199,8 @@ DR="$(row 1)"
 # capture is a local append, and nothing in priest transmits anything at all,
 # which a human runs. Asserted against the source, because a socket opened here
 # would be an outbound call from inside an ERR trap nobody invoked.
-BLOCK="$(awk '/^# ─+$/{n++} n>=1 && /^priest_trap_errors\(\)/{f=1} /^priest_die\(\)/{f=0} f' "$LIB")"
-SRC="$(awk '/^priest_record_error\(\)/{f=1} /^# Install the ERR trap/{f=0} f' "$LIB")"
+BLOCK="$(awk '/^# ─+$/{n++} n>=1 && /^priest_trap_errors\(\)/{f=1} /^priest_die\(\)/{f=0} f' "$ERRLIB")"
+SRC="$(awk '/^priest_record_error\(\)/{f=1} /^# Install the ERR trap/{f=0} f' "$ERRLIB")"
 if [ -n "$SRC" ]; then ok "self-check: the recorder body extracted"
 else bad "self-check: could not extract priest_record_error — the next check is vacuous"; fi
 # Matched at COMMAND POSITIONS, not as bare substrings: `*nc *` as a glob also
@@ -351,10 +360,10 @@ fi
 # proportional to the arguments of runs that never fail — and it would scrub
 # before the `--args` encoding that exists to keep an element containing a
 # newline intact.
-if grep -qE '^[[:space:]]*PRIEST_ERR_ARGV_ARR=\( \$\{@\+"\$@"\} \)$' "$LIB"; then
+if grep -qE '^[[:space:]]*PRIEST_ERR_ARGV_ARR=\( \$\{@\+"\$@"\} \)$' "$ERRLIB"; then
   ok "the argv stash is still a bare array assignment"
 else
-  bad "the stash is no longer a bare assignment: $(grep -n 'PRIEST_ERR_ARGV_ARR=' "$LIB")"
+  bad "the stash is no longer a bare assignment: $(grep -n 'PRIEST_ERR_ARGV_ARR=' "$ERRLIB")"
 fi
 
 # An argument containing a NEWLINE still survives as one element. This is what
@@ -392,7 +401,7 @@ fi
 # added there is hidden on screen and written to errors.jsonl in cleartext, and
 # from there handed to `priest-send --identified`.
 KEYS="$(sed -n 's/^PRIEST_SECRET_KEYS=.\(.*\).$/\1/p' "$REPO/bin/priest-config")"
-SCRUB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$LIB" | sed '1d;$d')"
+SCRUB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$ERRLIB" | sed '1d;$d')"
 if [ -z "$KEYS" ]; then
   # EMPTY IS THE EXPECTED STATE, not a blind check. `telemetry_token` was the only
   # secret key and it is retired with the sender, so PRIEST_SECRET_KEYS is now ''.
@@ -499,7 +508,7 @@ fi
 # older jq. Only the first is exercised by everything above, so a future edit
 # could unscrub the fallback with the suite still green — and on a jq 1.5 host
 # that branch is the one that runs. Driven directly, by name.
-FB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$LIB" | sed '1d;$d')"
+FB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$ERRLIB" | sed '1d;$d')"
 if [ -z "$FB" ]; then
   bad "could not read the scrub filter — the fallback check is blind"
 else

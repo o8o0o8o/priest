@@ -731,8 +731,14 @@ fi
 rm -rf "$probe_dir"
 
 # And priest_git must be defined exactly once, or "the wrapper" is a fiction.
-n_def="$(grep -c '^priest_git()' "$REPO/lib/priest-lib.sh")"
-[ "$n_def" = "1" ] && ok "priest_git is declared exactly once" \
+#
+# COUNTED ACROSS lib/*.sh, not in one file. The library was split into modules
+# behind an umbrella, so the definition moved out of lib/priest-lib.sh — and a
+# count scoped to that one file would now return 0 and report the wrapper missing
+# rather than duplicated. The invariant was never "it lives in this file"; it is
+# "there is exactly one of it", and the whole library is where that has to hold.
+n_def="$(cat "$REPO"/lib/*.sh | grep -c '^priest_git()')"
+[ "$n_def" = "1" ] && ok "priest_git is declared exactly once across lib/*.sh" \
                    || bad "priest_git is declared $n_def times — a second copy will drift"
 
 # --- 5. the plugin scripts it may execute: NONE ---------------------------
