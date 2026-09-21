@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.74.0] — 2026-09-21
+
 ### The three stages are declared once, and a fourth stage's cost is measured rather than estimated
 
 `lurker`, `ripper` and `gleaner` were spelled out at every site that walked the set:
@@ -65,6 +67,8 @@ name is already reduced to its bare form — got a banner where the hand-written
 it to `exit 0`. Three of those are this repo's own retired skill names. The prefix is
 required now, and `tests/skill-banner.test.sh` holds it with cases that were themselves
 shown to fail against a reverted fix.
+
+## [0.73.0] — 2026-09-18
 
 ### The spine defers its post-PR state objects, and the cap stops being the binding constraint
 
@@ -165,6 +169,18 @@ mutation-checked. What does **not** hold it, said plainly — these are grep rat
 prose. They hold that the words are present, never that a run obeys them. No test here reads a
 transcript, so green says nothing about whether a station actually drove an app.
 
+
+## [0.72.0] — 2026-09-18
+
+**No notes were written for this release, and this line says so rather than leaving a
+gap.** It carries two changes, named here from the commits rather than reconstructed
+into prose nobody wrote at the time: `546d6d8` retired the measurement corpus for time
+and tokens, a breaking change, and `719b9b5` restored egress carrying the metrics
+schema. Anyone who needs the detail should read those two commits; a summary written
+three days late by someone who did not make the change would be a worse record than
+this pointer.
+
+## [0.71.0] — 2026-09-18
 
 ### The PR body gets rules about what two sentences may say to each other
 
