@@ -8,6 +8,96 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.74.0] — 2026-09-21
 
+### Five dead functions go, and the dead set was re-derived rather than trusted
+
+`priest_surface_cap`, `priest_outcomes_ledger`, `priest_default_branch`,
+`priest_pr_number` and `priest_landed_commits` had zero call sites anywhere in the
+tree. The last three were the landed-commit resolution serving `bin/priest-rework` and
+`bin/priest-reversal`; both commands went at `546d6d8` and took the only callers with
+them. Each function is removed together with the comment block that existed only to
+describe it.
+
+**Three lists of this set existed before the sweep ran, each naming four, and each
+wrong in a different place** — two named `priest_outcomes_ledger` and missed
+`priest_landed_commits`, one did the reverse. A definition-versus-reference sweep
+returns five. It strips comments before counting, because a name in prose is not a
+call, and it reports comment mentions separately rather than counting them, which is
+what keeps `CHANGELOG.md` out of the reckoning: a changelog records what happened and
+is not edited backwards.
+
+Three comment blocks are rewritten rather than deleted, because each explains a guard
+that is still live. One of them was wrong in a way worth naming: the acting-caps block
+claimed `tests/analyze.test.sh` binds its table to two prose sites, and that test does
+not exist — it went at `546d6d8` with the reading it served. The binding disappeared
+because the measurement was retired, not because a sweep took it, and the block now
+says nothing reads the table and review alone keeps the numbers in step.
+
+### `priest-lib.sh` becomes six flat modules behind an umbrella
+
+It held 43 functions in 2076 lines. It is now a 55-line umbrella that defines nothing
+and sources six modules named for the seams the function names already showed: errors,
+settings, git, paths, schema, present. **Every function body moved byte-for-byte and no
+call site changed** — the umbrella stays at its old path, so all 31 `bin/` bootstraps
+and their `# shellcheck source=` directives are untouched, which is what let the
+modules exist at all.
+
+**Flat under `lib/` rather than nested**, and that is a guard rather than a taste:
+several sweeps in `tests/` glob `lib/*.sh` non-recursively, so a module in a
+subdirectory would take the relocated code out of those guards silently — no suite
+would go red and the guard would simply stop covering it.
+
+Three tests read the library's text rather than sourcing it, and were retargeted rather
+than weakened: each was shown to fail under a mutation of the invariant it asserts and
+to pass again on revert. Two now count across `lib/*.sh`, which also catches a second
+copy appearing in a sibling module that a single-file grep could not have seen.
+
+The one ordering rule the split has to respect lives inside a module rather than
+between them: `lib/priest-paths.sh` assigns `PRIEST_RUN_DIRNAME` from
+`PRIEST_RUN_LAYOUTS` at source time, so those two lines stay together and in that
+order. Reversing them on a copy aborts under `set -u`, which every bootstrap uses.
+
+### The plugin-core coupling figure is re-counted, and prints its own denominator
+
+One figure — **69** — was published for how much the plugin reaches into core, and a
+single number could not be checked, because it added three unrelated things together.
+`docs/CONTRACT.md` now carries a one-line command that re-counts it and prints the
+denominator it used: 11 of the 32 commands in `bin/` are named under `plugins/`; 68
+textual mentions; **one** executable reference, which is a test at
+`plugins/priest-crusher/tests/release-step.test.sh:902`; and two runtime calls, both in
+the workflow's own `SKILL.md`.
+
+So the 69 was, almost entirely, prose mentioning a name. Whether what remains is a
+boundary or an organizational split is the next entry's question; this one only makes
+it answerable.
+
+**The denominator is discovered rather than written in**, which is the point rather
+than a flourish: a figure baked into the command would be exactly the kind nobody
+re-counts that this change exists to stop shipping. Adding a core command that
+`plugins/` mentions moves the reported set, and that is tested.
+
+### The second core call is guarded, and the docs stop appearing to forbid what they permit
+
+Horn A, chosen by a human at the plan gate: `priest-plan-summary` gets the same
+explicit fail-open its sibling `priest-run-list` already had, rather than being
+recorded in `CONTRACT.md` as a permitted hard dependency. Both calls the workflow makes
+into priest are now guarded by name.
+
+**The task assumed the docs forbid something the call graph does, and they do not.** A
+sweep of the four named files found no plugin-to-core prohibition — it found five places
+that already permit the call, none of which cited a number. One sentence read as a ban
+only because of where it sat: `PIPELINE.md` stated the hierarchy rule flatly and its own
+qualification, that the rule is *silent* on the workflow calling a priest-owned command,
+arrived forty lines later. So the work was the other half. The qualification now sits on
+the same screen, and all five permissions cite the figure the entry above measured
+together with the command that re-counts it.
+
+**V3b is built**, and as the deliberate look `VISION.md` asked for rather than a side
+effect of one. `ROADMAP.md` had withdrawn V3b on the premise that the plugin never ships
+without priest, so the guarded state could not occur;
+`plugins/priest-crusher/install.sh` is a standalone installer that links the plugin's
+skills and none of priest's commands, so the state is reachable and the premise was
+false.
+
 ### The three stages are declared once, and a fourth stage's cost is measured rather than estimated
 
 `lurker`, `ripper` and `gleaner` were spelled out at every site that walked the set:
