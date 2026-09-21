@@ -198,8 +198,13 @@ read_one() {
   # decision history exists, rather than none was found for this run.
   decisions='null'
 
+  # The stage set reaches the jq program as data rather than three literals. A jq
+  # program cannot read a shell variable, so this is the only shape available —
+  # and the invocation was already passing five arguments, so it is one more of
+  # the same rather than a new mechanism.
   jq -n \
     --slurpfile rec "$rec" \
+    --argjson stages "$(priest_stage_names | jq -R . | jq -s -c .)" \
     --argjson state "$statejson" \
     --argjson decisions "$decisions" \
     --argjson children "$childrenjson" \
@@ -344,12 +349,12 @@ read_one() {
            # Reporting both is the same discipline the order already gets: state
            # what is on disk, let the human at the resume choose. A `next` that
            # names one thing is a claim; a `next` that names two is a reading.
-           then ([ "lurker", "ripper", "gleaner" ]
+           then ($stages
                  | map(select(. as $s | (($r.stages[$s].status // null)
                                          | . != null and . != "ok" and . != "skipped")))) as $broken
-              | ([ "lurker", "ripper", "gleaner" ]
+              | ($stages
                  | map(select(. as $s | (($r.stages[$s].status // null) == "skipped")))) as $skipped
-              | ([ "lurker", "ripper", "gleaner" ]
+              | ($stages
                  | map(select(. as $s | (($r.stages[$s].status // null) == "ok")))) as $ok_stages
               | (($r.stages.ripper.status // null) == "ok") as $ripper_ok
               | ($r.stages.ripper.order // null) as $ord

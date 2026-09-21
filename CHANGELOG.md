@@ -6,6 +6,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The three stages are declared once, and a fourth stage's cost is measured rather than estimated
+
+`lurker`, `ripper` and `gleaner` were spelled out at every site that walked the set:
+`priest_glyph` and `priest_stage_fullname`, three loops in `bin/priest-preflight`
+including the `stages=` clause the `/priest` protocol parses by name, two allow-lists and
+the `--stages` plan parser in `bin/priest-dispatch`, three in-program jq literals in
+`bin/priest-attach`, and three arms of the session banner's glyph table. Adding a stage
+meant finding all of them.
+
+They now read **`PRIEST_STAGES`** in `lib/priest-present.sh` — a newline-delimited
+`name|order|artifact|config_key|glyph|emoji|note` string with four awk accessors, shaped
+like `PRIEST_CONFIG_KEYS` because that registry already had three independent consumers
+reading it as data. **The two glyph columns are not a duplicate**: one is the Geometric
+Shapes mark a transcript line carries, the other is what the banner prints, and the banner
+is an allow-list whose own rule is that a skill not in it produces no output — one column
+would have silently unbannered a stage.
+
+**What it does not buy is a one-line fourth stage, and `docs/SETTINGS.md` now publishes the
+measurement instead of the impression.** A fourth stage was added end to end on a scratch
+copy and measured with `git diff --no-index --stat`: **eleven files, 39 insertions, 29
+deletions** — three of them test files, each breaking for a different reason and none of
+them a stage enumeration the registry could absorb. The figure was published wrong three
+times before this one: twice because the fixture was not run against the suite it had just
+mutated, and once because the copy in this entry was left behind when the copy in
+`docs/SETTINGS.md` was re-taken. The method is named above because it is load-bearing — a
+plain recursive diff reports **ten** files, since the fixture *creates* the fourth stage's
+skill file and a created file carries no diff header. Five sites the registry provably cannot collapse are named individually —
+the schema's two closed property lists, the `--to` handoff graph, the ripper-only `--order`
+semantics, the last-stage resume logic, and the lurker-only profile row that was not in the
+original list of four.
+
+**`tests/dispatch.test.sh` holds the registry against `PRIEST_CONFIG_KEYS` in both
+directions**, and holds four of its seven columns row-wise, as identity checks rather than
+vocabulary ones: columns 3 and 4 — which no code reads yet — against `artifact_file()` and
+the settings rows, and columns 6 and 7 — the banner's emoji and note, which
+`hooks/priest-skill-banner.sh` does read — against a hand-written expectation. That last
+one is a deliberate second declaration, and the test says why: those two columns had no
+witness anywhere in the tree, so a row-wise swap of either left the whole suite green and
+two stages traded the marks a reader scans a transcript by. Six mutation cases are checked
+in rather than performed once: two disagreements over the stage set and four row-wise
+column swaps. The one blind spot that survives is named in the test.
+
+**Two claims about the banner hook are retired here, and both were wrong before this
+commit rather than because of it.** Its published bound said it *shells out to nothing* and
+that *its whole input is the hook payload on stdin*. Neither was ever true — the hook has
+always run `command -v`, `priest-config get banner` and up to three `jq`, and its own cost
+comment said so. The entry below on the banner's two event registrations repeats both
+clauses and is **superseded on that point**; a changelog records what was claimed at the
+time, so it is corrected here rather than rewritten there. What survives is the half that
+is load-bearing and checkable by reading the file: **the hook opens no run**, so it can
+report on none.
+
+**One behaviour changed, and it was a regression this work introduced and then caught.**
+Reading the stage out of the skill name with `${skill#priest-}` strips an *optional*
+prefix, so a skill named plainly `lurker` — or `anyone:ripper`, since a plugin-qualified
+name is already reduced to its bare form — got a banner where the hand-written table sent
+it to `exit 0`. Three of those are this repo's own retired skill names. The prefix is
+required now, and `tests/skill-banner.test.sh` holds it with cases that were themselves
+shown to fail against a reverted fix.
+
 ### The spine defers its post-PR state objects, and the cap stops being the binding constraint
 
 The always-loaded spine carried the full `STATE.json` skeleton, including four objects no

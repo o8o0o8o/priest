@@ -494,6 +494,182 @@ registry's in both directions, so a key documented here and implemented nowhere
 failed the suite. Nothing checks it now, and the rule stands on review alone: a
 documented setting nobody can query is worse than a missing one.
 
+### What a fourth stage costs, measured rather than estimated
+
+The three stages are declared once, in `PRIEST_STAGES` in `lib/priest-present.sh`,
+and every site that **iterates the set** reads that declaration: `priest_glyph`,
+`priest_stage_fullname`, `bin/priest-preflight`'s resolver loop, its `ask` loop and
+its `stages=` clause, both of `bin/priest-dispatch`'s allow-lists and its
+`--stages` plan parser, `bin/priest-attach`'s jq program, and
+`hooks/priest-skill-banner.sh`. `tests/dispatch.test.sh` holds the declaration in
+agreement with `PRIEST_CONFIG_KEYS`, in both directions, with a checked-in
+disagreement case so the check is known to be able to fail.
+
+**That does not make a fourth stage a one-line change, and this section exists so
+nobody says it does.** A fourth stage `scribe` was added end to end on a scratch
+copy of this tree and measured with `git diff --no-index --stat`:
+
+```
+ bin/priest-attach                   |  4 ++--
+ bin/priest-config                   |  1 +
+ bin/priest-dispatch                 |  5 +++--
+ install.sh                          |  2 +-
+ lib/priest-present.sh               |  3 ++-
+ lib/schema/dispatch.schema.json     |  6 ++++--
+ skills/priest/SKILL.md              |  1 +
+ skills/priest-scribe/SKILL.md       |  3 +++
+ tests/attach.test.sh                | 10 +++++-----
+ tests/dispatch.test.sh              | 11 ++++++-----
+ tests/icons.test.sh                 | 22 +++++++++++-----------
+ 11 files changed, 39 insertions(+), 29 deletions(-)
+```
+
+**Eleven files, and the three test files are the reason this measurement is worth
+taking.** Each breaks for a different reason, and none of them is a stage-name
+enumeration the registry could have absorbed:
+
+- **`tests/icons.test.sh`** pins the transcript glyph set at **five components**,
+  in three assertions and two patterns, against a hand-written declaration block
+  in `skills/priest/SKILL.md`. A fourth stage is a sixth component.
+- **`tests/dispatch.test.sh`** breaks twice over as well. It carries `--stages`
+  literals that name every stage, and `priest-dispatch` refuses a partial plan on
+  purpose; the cases that are *supposed* to be refused — the partial plan, `ask`
+  as a value, an unknown stage — are left alone, because they are testing the
+  refusal. And it carries `STAGE_MARKS`, the hand-written expectation that binds
+  each stage's **emoji** and **note** to its own row, so a fourth stage has to
+  declare its marks there. That table is a second declaration on purpose: columns
+  6 and 7 have no other witness in the tree, and until it existed a row-wise swap
+  of either between `lurker` and `gleaner` left the whole suite green — Gate B
+  measured a failing-suite set byte-identical to the control. It is the same kind
+  of site as `tests/icons.test.sh`'s hand-written glyph block above, and it costs
+  a new stage the same kind of edit.
+- **`tests/attach.test.sh`** breaks twice over. Its resume cases assert that
+  **gleaner** is what a finished run still owes, which a fourth stage moves. And
+  it uses the literal `notes` as its example of an artifact name that is *not* in
+  the vocabulary — which is the artifact this fourth stage happens to add, so the
+  refusal it asserts stops happening. **Any** new artifact name risks colliding
+  with whatever a test picked as its counter-example, and nothing would warn you.
+
+The fixture is run against the mutated tree rather than reasoned about:
+`tests/icons.test.sh` 34/0, `tests/dispatch.test.sh` 88/0, `tests/attach.test.sh`
+102/0.
+
+**Those three totals move whenever the suites grow, so re-take them with the
+figure rather than separately.** The dispatch total has now been wrong twice for
+the same reason: it was published as `79`, corrected to `83`, and `83` went stale
+the moment the `STAGE_MARKS` cases landed — assertions added after a total is
+taken move the suite, and the line does not follow on its own. How far each had
+drifted is not worth reconstructing here — running the fixture answers it in a
+second, and a total quoted beside an instruction to reproduce it is worse wrong
+than one quoted alone.
+
+**Re-take them the way the diffstat above was taken, or the numbers will not
+match.** A plain `diff -ru` between the two copies reports **ten** files, not
+eleven, because the fixture *creates* `skills/priest-scribe/SKILL.md` and a
+created file appears as `Only in …` rather than under a diff header. Its
+insertion count differs for the same reason — **36** against the 39 above, the
+three missing ones being that file's own lines. Its deletion count does **not**:
+29 either way, because the created file deletes nothing. `git diff --no-index
+--stat` is the method, and it is named in the sentence above the block on that
+ground rather than as a formality.
+
+**And the whole suite is run against both copies, which is what makes the list
+complete rather than merely long.** A scratch copy has no git index, so a handful
+of suites that read `git ls-files` fail in it whatever it contains — which is
+exactly why the unmutated copy is run too, as a control. Both report the same
+failure count. A fourth stage costs these eleven files and leaves nothing else
+red.
+
+**This figure has been published wrong twice**, and the shape of the error was
+the same both times. It was **seven**, from a fixture that edited executable code,
+the schema, the installer and the new skill, under a sentence saying prose was
+excluded — it excluded `tests/` too, silently. Then it was **nine**, after
+`tests/icons.test.sh` was found, under a sentence saying tests were no longer
+excluded — while two more test files were still missing. A measurement whose
+stated purpose is to stop anyone calling this a one-line change had understated it
+twice, both times by not running the suite it had just mutated.
+
+**Prose is the only exclusion, and the way to check that is to run the suite in
+the mutated tree rather than to read this sentence.**
+
+**Ten**
+tracked prose files name all three stages: `docs/PIPELINE.md`, `docs/SETTINGS.md`,
+`docs/WAY-OF-WORK.md`, `docs/RULES.md`, `docs/FLOW.md`,
+`skills/priest/SKILL.md`, `skills/priest-resume/SKILL.md`,
+`skills/priest-settings/SKILL.md`, `README.md` and `CLAUDE.md`. The ones that
+enumerate the set as a table or a list would each need a row.
+
+**Both figures carry what reproduces them** — a command for one, a recipe for the
+other — because a number in prose is the thing in this repo most likely to be
+stale. **Both were published wrong**, the ten once and the eleven twice, and every
+one of the three was caught by someone running the thing that reproduces them
+rather than by reading. The ten was first published as fourteen, from a pipeline
+whose `-Z` output the next `xargs` could not read, so the filter silently collapsed
+to "names `lurker`".
+
+The eleven is measured by copying the tree twice, adding the stage to one copy, and
+running `git diff --no-index --stat <base> <fourth>`. The edits are: a row in
+`PRIEST_STAGES`; a row in `PRIEST_CONFIG_KEYS`; three in
+`lib/schema/dispatch.schema.json`; the artifact filename, the `--next` vocabulary
+and the `--artifact` error in `bin/priest-dispatch`; the two `stages.gleaner`
+lookups in `bin/priest-attach`; the `SKILLS` array in `install.sh`; a new
+`skills/priest-scribe/SKILL.md`; a line in `skills/priest/SKILL.md`'s glyph
+declaration block; in `tests/icons.test.sh` three counts of five and two patterns
+naming the five components; in `tests/dispatch.test.sh` the `--stages` literals
+that name every stage **and a row in `STAGE_MARKS`**; and in
+`tests/attach.test.sh` its gleaner-is-last resume cases and its
+out-of-vocabulary artifact name.
+
+**The `STAGE_MARKS` row is the one edit in that list a reader is most likely to
+skip, and skipping it changes both published figures.** It is a hand-written
+expectation rather than an enumeration the registry could absorb, so a fourth
+stage that is not declared there leaves **three** assertions red — the vacuity
+guard and both column identity checks — and the diffstat comes back `37/28`
+instead of `39/29`. It was missing from this list for one round, and the effect
+was exactly that: following the recipe reproduced the figures the correction had
+just replaced, which reads as the correction being the stale thing.
+
+**Then run the whole suite in the mutated tree.** That step is not optional and it
+is the only reason this figure is now right: both earlier versions were produced by
+someone who went no further than the diff. Every file in the list after `install.sh` was found
+by a red suite, not by reasoning about which files mention a stage.
+
+The ten is:
+
+```sh
+grep -rl gleaner docs skills README.md CLAUDE.md | xargs grep -l ripper | xargs grep -l lurker | wc -l
+```
+
+Nothing pins either one — `tests/leak-counts.test.sh` holds the plugin-coupling
+figures and not these — so they are held by whoever re-runs the command above and
+repeats the edits listed with it.
+
+### The sites the registry provably does not collapse
+
+Each is a place a stage name appears on an executable line **because that stage is
+specific to the logic there**, not because the set is being walked. A registry cannot
+absorb any of them, and pretending otherwise is how the seven above would have
+been published as one.
+
+- **`lib/schema/dispatch.schema.json`'s two closed property lists** — `stage_plan`'s
+  `required` and `properties`, and `stages`' `properties`. JSON Schema has no way
+  to read a shell registry, so a fourth stage is three hand-edits here. This is
+  the largest single cost in the measurement above.
+- **`bin/priest-dispatch`'s handoff graph** (`--to`) — `lurker → ripper → crusher
+  → done`. It names `crusher`, which is not a stage, so it is a graph of the three
+  transitions `docs/HANDOFF.md` records rather than an enumeration of the stage
+  set.
+- **`bin/priest-dispatch`'s ripper-only `--order` semantics** — `--order` is the
+  execution order a human chose at the split gate, and no other stage has one. The
+  literal `ripper` there is the subject of the rule, not a member of a set.
+- **`bin/priest-attach`'s last-stage resume logic** — `gleaner` is what a finished
+  run still owes, so the `next` it computes names that stage directly. A fourth
+  stage running after it moves the literal rather than removing it.
+- **`bin/priest-preflight`'s lurker-only profile row** — the profile question
+  exists only because `priest-lurker` is the component that reads profiles, so the
+  row is gated on that one stage's resolved value. **Not in the original list of
+  four**, and recorded here because the sweep found it.
+
 ## When priest asks you something
 
 Five keys control *when* a question reaches you, with one shared vocabulary:

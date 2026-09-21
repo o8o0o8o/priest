@@ -180,7 +180,7 @@ if [ "$RESOLVE" = "1" ]; then
   pol() { "$HERE/priest-policy" get "$1" --repo "$REPO"; }
 
   res_enum verbosity cfg verbosity
-  for k in lurker ripper gleaner; do res_enum "$k" cfg "$k"; done
+  for k in $(priest_stage_names); do res_enum "$k" cfg "$k"; done
   for k in send apply_suggestions;  do res_enum "$k" cfg "$k"; done
   for k in push docs_update release; do res_enum "$k" pol "$k"; done
 
@@ -240,7 +240,7 @@ if [ "$RESOLVE" = "1" ]; then
   ask=()
   [ "$(rc_of drift)"  = "3" ] && ask+=("drift")
   [ "$(rc_of update)" = "3" ] && ask+=("update")
-  for k in lurker ripper gleaner; do
+  for k in $(priest_stage_names); do
     if row_open "$k"; then ask+=("stages"); break; fi
   done
   # The profile row needs priest-lurker to be RUNNING and a choice to exist. One
@@ -346,7 +346,14 @@ if [ "$RESOLVE" = "1" ]; then
   # together, answered together in the one prompt, and a reader asking "what is
   # this run going to do" wants them side by side.
   parts+=("verbosity=$(res_of verbosity)")
-  parts+=("stages=lurker:$(res_of lurker),ripper:$(res_of ripper),gleaner:$(res_of gleaner)")
+  # Built from the registry, in registry order, comma-joined with no spaces —
+  # the shape `skills/priest/SKILL.md` reads this clause by. A separator or an
+  # order changed here is a silent break rather than a red suite: the protocol
+  # looks for a clause it can no longer find and carries on as though nothing
+  # were configured.
+  stages=""
+  for k in $(priest_stage_names); do stages="${stages:+$stages,}$k:$(res_of "$k")"; done
+  parts+=("stages=$stages")
   parts+=("profiles=$(res_of profiles)")
   parts+=("ask=$(res_of ask)")
   parts+=("root=$(res_of root)")

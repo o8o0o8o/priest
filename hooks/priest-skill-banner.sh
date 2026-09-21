@@ -32,9 +32,32 @@
 #      human runs.
 #   3. MAY NOT WRITE A RUN'S STATE. L3 did not move.
 #
-# This one is further bounded than the notice: it reads no run, shells out to
-# nothing, and its whole input is the JSON on stdin. It cannot report on a run
-# because it never looks at one.
+# This one is further bounded than the notice: it reads no run, and it cannot
+# report on one because it never looks at one. That is the whole of the bound.
+#
+# IT USED TO SAY TWO MORE THINGS AND BOTH WERE WRONG — "shells out to nothing"
+# and "its whole input is the JSON on stdin". Neither survived a reading: this
+# hook has always run `command -v`, `priest-config get banner` and up to three
+# `jq` (the cost comment below says so outright), and the settings read is input
+# that does not arrive on stdin. The stage registry added a `dirname`, a source
+# and an `awk` per accessor — to a list that was already non-empty.
+#
+# THE BOUND IS ASSERTED HERE. Everywhere else the two retired clauses appear they
+# are named as retired, and the one place that is not true of is a released
+# CHANGELOG entry, which records what was claimed at the time and is superseded by
+# name rather than rewritten.
+#
+# THAT SENTENCE COST FOUR ATTEMPTS, and the reason is worth more than the fix. The
+# claims were copied into five files. Each round of review named one more, each
+# fix reached the copies it had been told about, and twice a comment was written
+# here saying the correction was now complete — the second time in the words "and
+# nowhere else", while a fifth copy sat in `bin/priest-config`'s own description of
+# this hook's setting. Nobody grepped until the fourth round. So: this is the
+# assertion, and anyone changing it re-runs the sweep rather than trusting this
+# paragraph —
+#
+#   grep -rn 'shells out to nothing\|whole input is the' --include='*.sh' \
+#        --include='*.md' --include='priest-*' . | grep -v '/\.priest/'
 #
 # FAILING MUST COST NOTHING. UserPromptSubmit fires on EVERY prompt in EVERY
 # repo, including the ones with no priest in them. A hook there that errors,
@@ -117,13 +140,68 @@ esac
 # list: this hook fires on every prompt in every repo, and a banner for somebody
 # else's skill would be priest talking about something that is none of its
 # business.
+#
+# THE THREE STAGES ARE NOT IN THE TABLE; THEY COME FROM THE REGISTRY, and this
+# hook now has a dependency it did not have before. That is a real change to its
+# shape and is written down rather than left in the diff: it sourced nothing at
+# all. The bound at the top of this file is where that is reconciled, and it is
+# reconciled once rather than here as well — two copies of one correction drift,
+# which is the failure this whole comment block exists to avoid.
+#
+# It is sourced GUARDED and fails to silence, never to error. If the library is
+# unreachable the stage arms simply do not exist, which lands in the `*) exit 0`
+# below — the same outcome an unlisted skill already gets, and a state this hook
+# is already designed for. A non-zero exit here would DENY the tool call this
+# line is decorating, so silence is the only acceptable failure.
+#
+# STDOUT IS REDIRECTED, NOT JUST STDERR, AND THAT IS THE LOAD-BEARING HALF. This
+# hook's stdout IS its response channel: the CLI parses it as JSON. Before the
+# registry, stdout had exactly one writer — the `jq` at the bottom. Sourcing gave
+# it a second. A `2>/dev/null` alone covers the wrong stream, so one stray `echo`
+# anywhere in `lib/priest-present.sh` turns every reply in every repo on this
+# machine into `that line\n{"systemMessage":…}`, which is not JSON, with rc=0 and
+# nothing to say what happened.
+#
+# WHAT THIS STILL CANNOT GUARD, said plainly: a library that calls `exit` takes
+# this hook with it, and a PreToolUse hook exiting non-zero denies the tool call
+# it was decorating. Sourcing in a subshell would contain that and would also
+# discard the functions, which is the whole point of sourcing. So the constraint
+# lives at the other end — `lib/priest-present.sh` declares itself side-effect
+# free — and the reachable half, a library that merely prints, is closed here and
+# held by a case in tests/skill-banner.test.sh.
+_bl="${BASH_SOURCE[0]}"; _bl="$(cd -P "$(dirname "$_bl")/../lib" 2>/dev/null && pwd)"
+[ -n "$_bl" ] && [ -r "$_bl/priest-present.sh" ] && . "$_bl/priest-present.sh" >/dev/null 2>&1
+
+# THE PREFIX IS REQUIRED, and `${skill#priest-}` alone did not require it.
+# Parameter expansion strips an OPTIONAL prefix, so a skill named plainly
+# `lurker` — or `somebody-else:ripper`, since the PreToolUse arm above has already
+# reduced any `plugin:skill` to its bare name — matched the registry and got a
+# banner. The table this
+# replaced keyed on `priest-lurker` and those spellings fell through to
+# `*) exit 0`, so stripping widened the allow list. `lurker`, `ripper` and
+# `gleaner` are this project's own retired skill names (`install.sh`), which may
+# still sit in a shared `~/.claude/skills`, and the table's rule at the bottom of
+# this comment block is that a banner for somebody else's skill is priest talking
+# about something that is none of its business.
 case "$skill" in
+  priest-*) _stage="${skill#priest-}" ;;
+  *)        _stage="" ;;
+esac
+# THE STAGE BRANCH SETS THE SAME TWO VARIABLES THE TABLE DOES and then falls
+# through to the single emitter at the bottom. It had its own copy of that `jq`
+# line for one round, which was worse than a duplication smell: the only
+# assertion that checks the response SHAPE runs a stage, so the contract was
+# being held against the copy while the commented original was held by nothing.
+glyph=""; note=""
+if [ -n "$_stage" ] && _sg="$(priest_stage_field "$_stage" 6 2>/dev/null)" && [ -n "$_sg" ]; then
+  glyph="$_sg"
+  note="$(priest_stage_field "$_stage" 7)"
+fi
+
+[ -n "$glyph" ] || case "$skill" in
   priest)                         glyph='📿'; note='driving the run' ;;
   priest-resume)                  glyph='🧭'; note='finding where work stopped' ;;
   priest-gc)                      glyph='🧹'; note='reclaiming worktrees' ;;
-  priest-lurker)                  glyph='🔍'; note='reading, changing nothing' ;;
-  priest-ripper)                  glyph='🔪'; note='splitting the work' ;;
-  priest-gleaner)                 glyph='🌾'; note='gathering what the run left' ;;
   priest-settings)                glyph='🔧'; note='settings' ;;
   priest-crusher)                 glyph='🔨'; note='the workflow' ;;
   priest-crusher-code-review)     glyph='👓'; note='reviewing the diff' ;;

@@ -132,8 +132,11 @@ tracked_code() {
 # guard is load-bearing.
 #
 # The second trigger is the skill banner. It earns its place by doing strictly
-# less than the notice: it reads no run, shells out to nothing, and its whole
-# input is the hook payload on stdin.
+# less than the notice: it reads no run, so it can report on none. This used to
+# add that it shells out to nothing and that its whole input is the hook payload
+# on stdin. Neither was ever true — the hook has always run `command -v`,
+# `priest-config get banner` and up to three `jq` — and both are retired at the
+# head of `hooks/priest-skill-banner.sh`, which is where the bound is stated.
 #
 # The third is the worktree-cleanup nudge, which was the PLUGIN's until the
 # settings it reads became priest's. It is the cheapest of the three — local git

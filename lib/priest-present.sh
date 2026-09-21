@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 # Presentation only: these decide nothing and route nothing.
 #
-# Part of the priest shell library. Sourced by lib/priest-lib.sh, which is the
-# umbrella every command loads; nothing sources this file directly.
+# Part of the priest shell library. Every command reaches it through the umbrella
+# at lib/priest-lib.sh.
+#
+# THREE TRACKED FILES SOURCE IT DIRECTLY, and that is new with the stage registry
+# rather than an exception that was always there: hooks/priest-skill-banner.sh,
+# which has no umbrella and must not grow one (a non-zero exit there denies the
+# tool call it is decorating), and tests/dispatch.test.sh and
+# tests/skill-banner.test.sh, which read PRIEST_STAGES as data. So this file has
+# to stay sourceable on its own: no side effects, no assumption that anything
+# else is already loaded.
+#
+# The count is of TRACKED files on purpose. A run's own scripts under the
+# gitignored store source it too, and counting those would publish a number a
+# fresh clone cannot reproduce — the same reason a pointer to one was taken out
+# of docs/SETTINGS.md earlier in this change.
 #
 # shellcheck shell=bash
 
@@ -41,13 +54,82 @@ priest_short() {
 #
 # Geometric Shapes, one codepoint each, no variation selector: they render in any
 # monospace font beside a run's own output. Emoji are double-width and
-# terminal-dependent, which is why none is used here.
+# terminal-dependent, which is why `priest_glyph` uses none.
+#
+# THE FILE DOES CARRY EMOJI, in the registry's sixth column, and that is not a
+# contradiction: those are the SESSION BANNER's glyphs, which the CLI renders on a
+# line of its own where width costs nothing. The rule above is about the marks that
+# sit beside a run's output in a transcript. Two tables, two constraints — the
+# registry comment below says the same thing from the other side.
+
+# THE STAGE SET, DECLARED ONCE. Everything that enumerates the three stages reads
+# this rather than spelling them: both functions below, `bin/priest-preflight`'s
+# two loops and its `stages=` clause, `bin/priest-attach`'s jq program, both of
+# `bin/priest-dispatch`'s allow-lists, and `hooks/priest-skill-banner.sh`.
+#
+# Shaped like `PRIEST_CONFIG_KEYS` in `bin/priest-config` — a newline-delimited
+# `field|field|…` string read by small awk accessors — because that registry has
+# three independent consumers already reading it as data, so the shape is proven
+# here rather than invented.
+#
+# THE TWO GLYPH COLUMNS ARE NOT A DUPLICATE AND MUST NOT BE COLLAPSED. `glyph` is
+# the Geometric Shapes mark a transcript line carries; `emoji` is what the session
+# banner prints. They are different tables on purpose — the note above `priest_glyph`
+# says why a transcript mark may not be an emoji — and the banner is an ALLOW LIST
+# whose own comment says
+# a skill not in it produces no output at all. One column would silently unbanner
+# a stage, which is the failure mode hardest to notice.
+#
+# ORDER IS A COLUMN because the pipeline order is a fact about the stages, and
+# `bin/priest-preflight`'s `stages=` clause serialises them in it.
+#
+# `priest` and `crusher` are NOT here. They are components, not stages: nothing
+# dispatches them as a pipeline step, they have no artifact and no config key, and
+# putting them in a stage registry to save two case arms would make the registry
+# lie about what a stage is.
+PRIEST_STAGES='lurker|1|bundle|lurker|○|🔍|reading, changing nothing
+ripper|2|decomposition|ripper|△|🔪|splitting the work
+gleaner|3|report|gleaner|□|🌾|gathering what the run left'
+
+# Field accessors. `priest_stage_field <name> <n>` returns column n, empty if the
+# name is not a stage — which is how every caller tests membership.
+#
+# THE NAME ARRIVES THROUGH THE ENVIRONMENT, NOT THROUGH `awk -v`, and the
+# difference is not stylistic. `-v` runs escape processing over the value it
+# assigns, so a name containing a backslash reaches the program as something
+# else — `a\tb` becomes a tab — and the comparison then fails against a row that
+# would otherwise have matched. `ENVIRON` hands the bytes over unchanged. It
+# matters here because the name is not always ours: `hooks/priest-skill-banner.sh`
+# passes a skill name straight out of a hook payload.
+#
+# THE COLUMN IS GUARDED BECAUSE awk WOULD NOT REFUSE IT. A non-numeric `n` is
+# converted to 0, and `$0` is the WHOLE ROW — so `priest_stage_field lurker ""`
+# would print `lurker|1|bundle|…` and every caller testing "is this empty" would
+# read it as a hit. Refusing outright is the only safe answer: there is no column
+# it could have meant.
+priest_stage_field() { # <stage> <column 1..7>
+  case "${2:-}" in
+    [1-9]) ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "$PRIEST_STAGES" \
+    | PRIEST_STAGE_NAME="${1:-}" awk -F'|' -v n="$2" '$1==ENVIRON["PRIEST_STAGE_NAME"]{print $n;exit}'
+}
+priest_stage_names() { printf '%s\n' "$PRIEST_STAGES" | awk -F'|' '{print $1}'; }
+priest_is_stage()   { [ -n "$(priest_stage_field "${1:-}" 1)" ]; }
+
+# The set as one prose list, for an error that tells a human what was allowed.
+# `paste -sd', '` is wrong here and was tried: the delimiter list is applied
+# CYCLICALLY, so three names come back `a,b c` rather than `a, b, c`.
+priest_stage_list() { priest_stage_names | paste -sd, - | sed 's/,/, /g'; }
+
+
 priest_glyph() { # <component>
+  local s="${1:-}" g
+  s="${s#priest-}"
+  g="$(priest_stage_field "$s" 5)"
+  if [ -n "$g" ]; then printf '%s' "$g"; return; fi
   case "${1:-}" in
-    priest)                 printf '◇' ;;
-    lurker|priest-lurker)   printf '○' ;;
-    ripper|priest-ripper)   printf '△' ;;
-    gleaner|priest-gleaner) printf '□' ;;
     crusher|priest-crusher) printf '▶' ;;
     *)                      printf '◇' ;;
   esac
@@ -58,10 +140,7 @@ priest_glyph() { # <component>
 # and the emitted line always spells the component the way the rest of the
 # transcript does.
 priest_stage_fullname() { # <stage>
-  case "${1:-}" in
-    lurker|ripper|gleaner) printf 'priest-%s' "$1" ;;
-    *)                     printf '%s' "${1:-}" ;;
-  esac
+  if priest_is_stage "${1:-}"; then printf 'priest-%s' "$1"; else printf '%s' "${1:-}"; fi
 }
 
 

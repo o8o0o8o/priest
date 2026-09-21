@@ -643,5 +643,369 @@ else
     || bad "basis=default was refused — an unasked run could then only be recorded as a choice"
 fi
 
+# --- the stage set agrees with the settings registry -----------------------
+# TWO REGISTRIES NAME THE SAME THREE STAGES and nothing but this connects them.
+# `PRIEST_STAGES` in `lib/priest-present.sh` is what every enumerator reads;
+# `PRIEST_CONFIG_KEYS` in `bin/priest-config` is where each stage's on/ask/off
+# setting is declared, and CLAUDE.md makes that file the only place a default may
+# live. So neither can absorb the other, and a stage added to one alone is the
+# failure this checks for: added to the registry alone it is enumerated with no
+# setting to resolve, added to the settings alone it is configurable and never
+# runs. Both are silent.
+#
+# THE CONFIG SIDE IS FOUND BY ITS OWN DESCRIPTION rather than by a list here. A
+# stage row's description opens `Stage <n>,` — which is how the three already
+# read — so the settings registry declares which of its keys are stages, and a
+# fourth stage written in the same shape is picked up with nothing edited here. A
+# list in this file would be a third copy of the set, which is the thing the
+# registry exists to stop.
+stage_disagreement() { # <PRIEST_STAGES text> <PRIEST_CONFIG_KEYS text> -> empty when they agree
+  local a b only_a only_b out=""
+  a="$(printf '%s\n' "$1" | awk -F'|' '$1!=""{print $1}' | sort -u)"
+  b="$(printf '%s\n' "$2" | awk -F'|' '$4 ~ /^Stage [0-9]/{print $1}' | sort -u)"
+  only_a="$(comm -23 <(printf '%s\n' "$a") <(printf '%s\n' "$b"))"
+  only_b="$(comm -13 <(printf '%s\n' "$a") <(printf '%s\n' "$b"))"
+  [ -n "$only_a" ] && out="$out; in PRIEST_STAGES only: $(printf '%s' "$only_a" | tr '\n' ' ')"
+  [ -n "$only_b" ] && out="$out; in priest-config only: $(printf '%s' "$only_b" | tr '\n' ' ')"
+  printf '%s' "${out#; }"
+}
+
+# Read from the source rather than sourced, because `bin/priest-config` is a
+# command that runs when sourced.
+#
+# THE RANGE IS ANCHORED ON THE CLOSING QUOTE WHERE IT ACTUALLY IS, which is at
+# the END of the last row rather than on a line of its own. The borrowed form
+# `/^PRIEST_CONFIG_KEYS='/,/^'/p` looks for a line STARTING with a quote; there
+# is none, so it ran from the registry to end of file — 371 lines of arbitrary
+# shell instead of the registry's 35. It passed anyway, because the column
+# filters below reject everything else, which is what makes this the kind of bug
+# that sits there: a later line shaped like `name|…|…|Stage 4, …` would have been
+# counted as a stage setting and nothing would have said so.
+CFG_REG="$(sed -n "/^PRIEST_CONFIG_KEYS='/,/'\$/p" "$REPO/bin/priest-config" \
+           | sed "1s/^PRIEST_CONFIG_KEYS='//; \$s/'\$//")"
+# shellcheck source=/dev/null
+. "$REPO/lib/priest-present.sh"
+
+# VACUITY FIRST. Both sides are extracted by pattern, and a pattern that matches
+# nothing makes every comparison below pass while measuring nothing.
+n_reg="$(printf '%s\n' "$PRIEST_STAGES" | awk -F'|' '$1!=""' | wc -l | tr -d ' ')"
+n_cfg="$(printf '%s\n' "$CFG_REG" | awk -F'|' '$4 ~ /^Stage [0-9]/' | wc -l | tr -d ' ')"
+n_cfg_rows="$(printf '%s\n' "$CFG_REG" | grep -c .)"
+n_cfg_shaped="$(printf '%s\n' "$CFG_REG" | grep -cE '^[a-z_0-9]+\|')"
+if [ "$n_reg" -ge 3 ] && [ "$n_cfg" -ge 3 ]; then
+  ok "both registries were read ($n_reg stages, $n_cfg stage settings)"
+else bad "a registry read empty or short (stages=$n_reg, settings=$n_cfg) — the agreement checks below are vacuous"; fi
+
+# AND EVERY LINE IT READ IS A REGISTRY ROW. Too FEW lines is caught by the guard
+# above; too many is not, and too many is what the old range gave.
+#
+# THE FIRST VERSION OF THIS CHECK COULD NOT FAIL. It compared the extraction's
+# line count against the whole file's, and the extraction starts partway down the
+# file — so it is a proper suffix whatever the end pattern does, and the
+# comparison is structurally true even with the bug restored. Verified by
+# restoring it: `346 of 407 lines`, reported `ok`.
+#
+# So the check is on SHAPE instead of size. Every row of the registry begins
+# `key|`; a line of shell does not, and the runaway's very first extra line is
+# the blank one after the closing quote.
+if [ "$n_cfg_shaped" -eq "$n_cfg_rows" ]; then
+  ok "every line of the settings extraction is a registry row ($n_cfg_rows)"
+else bad "the extraction picked up $((n_cfg_rows - n_cfg_shaped)) line(s) that are not registry rows — it is reading shell, not a registry"; fi
+
+if d="$(stage_disagreement "$PRIEST_STAGES" "$CFG_REG")" && [ -z "$d" ]; then
+  ok "PRIEST_STAGES and PRIEST_CONFIG_KEYS name the same stages"
+else bad "the two stage registries disagree: $d"; fi
+
+# THE DISAGREEMENT CASES ARE CHECKED IN, not performed once by hand and deleted.
+# A comparison is only worth having if it can fail, and the only way to know this
+# one can is to hand it a disagreement and watch it say so. Both directions,
+# because the two failures are different: a renamed stage is enumerated with no
+# setting, a deleted setting is configurable and never runs.
+mutated_reg="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/^lurker|/prowler|/')"
+d="$(stage_disagreement "$mutated_reg" "$CFG_REG")"
+case "$d" in
+  *prowler*lurker*|*lurker*prowler*) ok "a stage renamed in the registry alone is caught ($d)" ;;
+  "") bad "a renamed stage was not caught — the agreement check cannot fail, so it holds nothing" ;;
+  *)  bad "a renamed stage produced a report naming neither name: $d" ;;
+esac
+
+mutated_cfg="$(printf '%s\n' "$CFG_REG" | grep -v '^gleaner|')"
+d="$(stage_disagreement "$PRIEST_STAGES" "$mutated_cfg")"
+case "$d" in
+  *gleaner*) ok "a stage with no setting is caught ($d)" ;;
+  "") bad "a stage missing from the settings registry was not caught" ;;
+  *)  bad "a missing setting produced a report not naming it: $d" ;;
+esac
+
+# COLUMNS 3 AND 4 ARE HELD HERE, and before this nothing held them. The registry
+# declares seven columns; `priest_glyph`, the banner and the transcript lines read
+# 1, 5, 6 and 7, so a wrong value in `artifact` or `config_key` was invisible to
+# every check in the tree — and invisible to the run's own before/after comparison
+# too, which can only compare what some accessor returns. That is exactly the
+# "transposed column survives" failure the acceptance criterion names and could
+# not reach.
+#
+# BOTH CHECKS ARE IDENTITY CHECKS, NOT VOCABULARY CHECKS, and the difference is
+# the whole value. A first version asked only whether each value was *some* real
+# setting and *some* real artifact — which a row-wise swap passes, because
+# swapping `lurker`'s artifact with `gleaner`'s leaves both values in vocabulary.
+# So each column is bound to the row it belongs to:
+#
+#   column 4 (config_key) -> the settings row whose description opens
+#                            `Stage <column 2>,`, which is that stage's ORDER.
+#                            A swapped key lands on the wrong order and fails.
+#   column 3 (artifact)   -> artifact_file()'s arms compared AS A SEQUENCE, in
+#                            registry order against file order. A swap changes the
+#                            sequence even though every name is still real.
+#
+# Neither column has a consumer yet. That is the reason to check them, not a
+# reason not to: the first consumer will read whatever is there.
+#
+# AND NO STAGE MAY BE NAMED FOR A FIELD OF THE PLAN RECORD. `--stages` builds
+# `stage_plan` by folding `name=value` pairs and then adding `{basis, reason}`, so
+# the two live in one namespace and the right-hand side wins. A stage called
+# `reason` was accepted, validated, folded in, and then silently overwritten by
+# priest's own prose — recorded, exit 0, nothing said. `bin/priest-dispatch`
+# refuses the name at the parser; this refuses it at the declaration, which is
+# where someone adding a fourth stage would actually meet it.
+# READ OUT OF THE jq THAT ADDS THEM, not written down here. The reserved set is
+# whatever `bin/priest-dispatch` puts on the right-hand side of the fold, and a
+# list in this file would be a third copy of it — with `bin/priest-dispatch`'s own
+# `basis|reason)` arm as the second. Add a third key to that jq (`order` is the
+# obvious candidate, since `--order` already exists on this command) and a list
+# here would not move, so a stage named `order` would be accepted, validated,
+# folded in and silently overwritten: the very defect the guard closes, reopened
+# by the guard's own mechanism.
+# SCOPED TWICE, and both bounds are load-bearing.
+#
+# FIRST to the `.stage_plan` assignment, because `+ {` is a common jq shape and a
+# sweep over the whole file picks up `at` and `worktree` from other records.
+#
+# THEN to everything from `+ {` TO THE END OF THAT ASSIGNMENT, rather than to the
+# lines that contain `+ {`. The first version used `sed -n 's/.*+ {//p'`, which
+# prints only MATCHING lines — so a third field added on a continuation line,
+# which is the natural place to put one since that expression is already at the
+# margin, silently returned a NARROWER set. Proven end to end: with `order: null`
+# on a continuation line and a stage called `order` declared, the four checks
+# below reported ok and the real command recorded `"order": null` at exit 0 over
+# the operator's `order=off`. That is precisely the defect the comment above
+# says this guard exists to prevent, reopened by the guard.
+#
+# THE SUITE WAS NOT BLIND TO IT, AND THAT MATTERS FOR ANYONE TIDYING UP HERE.
+# Declaring a stage called `order` on this tree takes EIGHT assertions red — the
+# stage-set disagreement check, the config_key and artifact column checks, and
+# five in the stage_plan block. These four checks were the ones that stayed
+# green, not the only ones that would have spoken. So do not read this block as
+# evidence that nothing else guards the set, and do not weaken one of those
+# eight on the grounds that this bound covers it: what this bound uniquely
+# catches is a plan FIELD added to the fold, which none of the eight sees.
+#
+# A NARROWING is the drift to watch. Widening the set, losing the start anchor,
+# and dropping the `+ {` all fail loudly; a narrowing does not, which is why the
+# assertion below names the two fields it must contain rather than only testing
+# non-empty — non-empty is exactly what a narrowed set still is.
+#
+# THAT IS A FLOOR, NOT A PROOF, and saying so is the honest part: naming `basis`
+# and `reason` catches a narrowing that DROPS one of them, and a narrowing that
+# keeps both while missing a third field would still pass. The `sed` accepts a
+# quoted key for that reason — `"order": null` used to be invisible to it while
+# the fold recorded it — but no regex here can promise it matches every spelling
+# of a jq key. What it can do is match every spelling this repo uses, and fail
+# loudly on the reformats that break the range.
+PLAN_FIELDS="$(sed -n '/\.stage_plan = /,/^     "\$TMP"/p' "$REPO/bin/priest-dispatch" \
+               | sed -n '/+ {/,$p' | sed '1s/.*+ {//' \
+               | tr ',' '\n' \
+               | sed -n 's/^ *"\{0,1\}\([a-z_][a-z_]*\)"\{0,1\}:.*/\1/p' | sort -u | tr '\n' ' ')"
+PLAN_FIELDS="${PLAN_FIELDS% }"
+_pf_missing=""
+for _pf in basis reason; do
+  case " $PLAN_FIELDS " in
+    *" $_pf "*) ;;
+    *) _pf_missing="$_pf_missing $_pf" ;;
+  esac
+done
+if [ -z "$_pf_missing" ]; then
+  ok "the reserved field set was read from the jq that adds it ($PLAN_FIELDS)"
+else bad "the derived field set is missing$_pf_missing (got: '$PLAN_FIELDS') — the extraction has narrowed, and a stage named for a missing field would be silently overwritten"; fi
+
+# AND THE COMMAND'S OWN GUARD MUST REFUSE EVERY ONE OF THEM. The guard is a
+# hand-written `case` arm; this is what stops it drifting from the jq above.
+_arm="$(sed -n 's/^ *\(.*\)) priest_die "--stages: .\$_sp_k. is a field of the plan record.*/\1/p' "$REPO/bin/priest-dispatch")"
+if [ -n "$_arm" ]; then
+  ok "bin/priest-dispatch has a reserved-name arm ($_arm)"
+else bad "bin/priest-dispatch has no reserved-name arm — a stage named for a plan field would be folded in and overwritten"; fi
+for _pf in $PLAN_FIELDS; do
+  case "|$_arm|" in
+    *"|$_pf|"*) ;;
+    *) bad "the plan adds '$_pf' but the reserved-name arm ($_arm) does not refuse it" ;;
+  esac
+done
+plan_field_collision() { # <registry text> -> names any stage that collides
+  local st f out=""
+  for st in $(printf '%s\n' "$1" | awk -F'|' '$1!=""{print $1}'); do
+    for f in $PLAN_FIELDS; do
+      [ "$st" = "$f" ] && out="$out $st"
+    done
+  done
+  printf '%s' "${out# }"
+}
+
+d="$(plan_field_collision "$PRIEST_STAGES")"
+[ -z "$d" ] && ok "no stage is named for a field of the plan record ($PLAN_FIELDS)" \
+            || bad "a stage shares a name with a plan field and would be silently overwritten:$d"
+
+collided="$(printf '%s\n' "$PRIEST_STAGES" | sed '2s/^ripper|/reason|/')"
+d="$(plan_field_collision "$collided")"
+case "$d" in
+  *reason*) ok "a stage named for a plan field is caught ($d)" ;;
+  *) bad "a stage named 'reason' passed the collision check" ;;
+esac
+
+# ONE BLIND SPOT, NAMED RATHER THAN CLOSED. `config_key` is bound to `order`, and
+# `order` has no reader outside this file — so swapping BOTH together across two
+# rows is internally consistent and passes. A change to either alone is caught.
+# Closing it would need a third independent witness to the stage order, and there
+# is none in the tree; inventing one to satisfy this check would make the check
+# its own evidence.
+cfg_row_for() { # <config key> -> that key's row in PRIEST_CONFIG_KEYS
+  printf '%s\n' "$CFG_REG" | awk -F'|' -v k="$1" '$1==k{print;exit}'
+}
+cfg_stage_order() { # <config key> -> the order its description declares, or empty
+  cfg_row_for "$1" | sed -n 's/^[^|]*|[^|]*|[^|]*|Stage \([0-9][0-9]*\),.*/\1/p'
+}
+
+art_seq() { # the artifact_file() arms, in the order the function lists them
+  sed -n '/^artifact_file()/,/^}/p' "$REPO/bin/priest-dispatch" \
+    | sed -n 's/^ *\([a-z][a-z]*\)).*/\1/p'
+}
+reg_art_seq() { # <registry text> -> its artifact column, in registry order
+  printf '%s\n' "$1" | awk -F'|' '$1!=""{print $3}'
+}
+
+# VACUITY FIRST. Both sides are extracted by pattern, and a pattern that matches
+# nothing makes every comparison below pass while measuring nothing.
+n_art="$(art_seq | grep -c .)"
+if [ "$n_art" -ge 3 ]; then
+  ok "artifact_file() was read ($n_art arms)"
+else bad "artifact_file() read short ($n_art arms) — the artifact check below is vacuous"; fi
+
+# The column-4 identity check, as a function so the mutation case below exercises
+# THE SAME CODE rather than a second copy of it that could drift green.
+config_key_mismatch() { # <registry text> -> names the first row whose key is on the wrong stage
+  local st want got out=""
+  for st in $(printf '%s\n' "$1" | awk -F'|' '$1!=""{print $1}'); do
+    want="$(printf '%s\n' "$1" | awk -F'|' -v s="$st" '$1==s{print $2;exit}')"
+    got="$(cfg_stage_order "$(printf '%s\n' "$1" | awk -F'|' -v s="$st" '$1==s{print $4;exit}')")"
+    [ "$want" = "$got" ] || { out="$out $st(order $want, its config_key is stage ${got:-none})"; }
+  done
+  printf '%s' "${out# }"
+}
+
+d="$(config_key_mismatch "$PRIEST_STAGES")"
+[ -z "$d" ] && ok "every stage's config_key names the settings row for that stage's own order" \
+            || bad "a config_key column is on the wrong stage: $d"
+
+if [ "$(reg_art_seq "$PRIEST_STAGES" | tr '\n' ' ')" = "$(art_seq | tr '\n' ' ')" ]; then
+  ok "the artifact column matches artifact_file() arm for arm, in order"
+else bad "the artifact column and artifact_file() disagree: registry [$(reg_art_seq "$PRIEST_STAGES" | tr '\n' ' ')] vs function [$(art_seq | tr '\n' ' ')]"; fi
+
+# THE MUTATIONS ARE CHECKED IN, and each is the shape the check exists for: a
+# ROW-WISE SWAP, where every value stays in vocabulary and only its row is wrong.
+# The first version of these cases mutated columns 3 and 4 into each other within
+# one row, which any vocabulary check catches and which therefore proved nothing
+# about the identity checks above.
+swapped_keys="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/|bundle|lurker|/|bundle|gleaner|/; 3s/|report|gleaner|/|report|lurker|/')"
+d="$(config_key_mismatch "$swapped_keys")"
+case "$d" in
+  *lurker*gleaner*|*gleaner*lurker*) ok "two stages with each other's config_key are caught ($d)" ;;
+  "") bad "a row-wise config_key swap passed — the check is a vocabulary check, not an identity one" ;;
+  *)  bad "a config_key swap produced a report naming neither stage: $d" ;;
+esac
+
+swapped_arts="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/|1|bundle|/|1|report|/; 3s/|3|report|/|3|bundle|/')"
+if [ "$(reg_art_seq "$swapped_arts" | tr '\n' ' ')" = "$(art_seq | tr '\n' ' ')" ]; then
+  bad "two stages with each other's artifact name passed — the sequence check is not ordered"
+else ok "two stages with each other's artifact name are caught (registry reads [$(reg_art_seq "$swapped_arts" | tr '\n' ' ')])"; fi
+
+# COLUMNS 6 AND 7 ARE HELD HERE, and before this nothing held them ROW-WISE.
+# Gate A reopened this run for columns 3 and 4 on the grounds that a value read
+# by nothing and held by nothing is exactly how a transposed column survives.
+# Columns 6 (`emoji`) and 7 (`note`) have the identical exposure and that
+# argument was never carried across. Gate B pass 2 swapped each of them between
+# `lurker` and `gleaner` in a scratch copy and the failing-suite set came back
+# BYTE-IDENTICAL to the control: the banner rendered
+# `🌾 priest-lurker — reading, changing nothing` and nothing in the tree objected.
+#
+# THE COLUMN-3/4 COMMENT ABOVE IS WHAT MISLED, and that belongs here rather than
+# in a commit message, because it is what someone tidying up would read. It notes
+# that `priest_glyph`, the banner and the transcript lines READ columns 1, 5, 6
+# and 7, which scans as coverage. Being read is not being held: the banner prints
+# whatever column 6 holds, and `tests/skill-banner.test.sh`'s check that the
+# glyphs are all DISTINCT passes a swap, because a permutation preserves
+# distinctness. Only column 5 was ever really bound, by `icons` and `event-lines`.
+#
+# THE EXPECTATION BELOW IS A DELIBERATE SECOND DECLARATION, which this file
+# otherwise refuses — the order blind spot two blocks up is NAMED rather than
+# closed, on the grounds that inventing a witness would make the check its own
+# evidence. The two cases differ, and the difference is the whole justification:
+# `order` already has an internal binding (`config_key` -> `order`), so a
+# hand-written copy would duplicate a witness that exists and prove nothing.
+# Columns 6 and 7 have NO witness anywhere in the tree, so a hand-written one
+# moves them from unheld to held. It is a RATCHET, not evidence — it fails when
+# the registry moves, which is the point — and it is the same shape as the
+# hand-written glyph table in `tests/skill-banner.test.sh` that `CLAUDE.md` names
+# as the ratchet covering every shipped skill.
+STAGE_MARKS='lurker|🔍|reading, changing nothing
+ripper|🔪|splitting the work
+gleaner|🌾|gathering what the run left'
+
+# VACUITY FIRST, as everywhere else in this file: an expectation that parses to
+# nothing makes every comparison below pass while measuring nothing.
+n_marks="$(printf '%s\n' "$STAGE_MARKS" | awk -F'|' 'NF==3 && $1!=""' | grep -c .)"
+n_stages="$(printf '%s\n' "$PRIEST_STAGES" | awk -F'|' '$1!=""' | grep -c .)"
+if [ "$n_marks" -eq "$n_stages" ] && [ "$n_marks" -ge 3 ]; then
+  ok "the expected marks cover all $n_stages stages"
+else bad "the expected-marks table has $n_marks rows against $n_stages stages — the checks below are vacuous"; fi
+
+# ONE function for both columns, so the mutation cases exercise THE SAME CODE
+# rather than a second copy of it that could drift green.
+mark_mismatch() { # <registry text> <registry column> <STAGE_MARKS column> -> names the wrong rows
+  local st want got out=""
+  for st in $(printf '%s\n' "$1" | awk -F'|' '$1!=""{print $1}'); do
+    want="$(printf '%s\n' "$STAGE_MARKS" | awk -F'|' -v s="$st" -v c="$3" '$1==s{print $c;exit}')"
+    got="$(printf '%s\n' "$1" | awk -F'|' -v s="$st" -v c="$2" '$1==s{print $c;exit}')"
+    [ -n "$want" ] || { out="$out $st(no expectation declared)"; continue; }
+    [ "$want" = "$got" ] || out="$out $st(expected '$want', registry has '$got')"
+  done
+  printf '%s' "${out# }"
+}
+
+d="$(mark_mismatch "$PRIEST_STAGES" 6 2)"
+[ -z "$d" ] && ok "every stage's emoji is the one declared for that stage" \
+            || bad "an emoji column is on the wrong stage: $d"
+
+d="$(mark_mismatch "$PRIEST_STAGES" 7 3)"
+[ -z "$d" ] && ok "every stage's note is the one declared for that stage" \
+            || bad "a note column is on the wrong stage: $d"
+
+# THE MUTATIONS ARE CHECKED IN, each a ROW-WISE SWAP where both values stay in
+# vocabulary and only the row is wrong — the shape that survived every other
+# check in the tree.
+swapped_emoji="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/|○|🔍|/|○|🌾|/; 3s/|□|🌾|/|□|🔍|/')"
+d="$(mark_mismatch "$swapped_emoji" 6 2)"
+case "$d" in
+  *lurker*gleaner*|*gleaner*lurker*) ok "two stages with each other's emoji are caught ($d)" ;;
+  "") bad "a row-wise emoji swap passed — the check is a vocabulary check, not an identity one" ;;
+  *)  bad "an emoji swap produced a report naming neither stage: $d" ;;
+esac
+
+swapped_note="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/|reading, changing nothing$/|gathering what the run left/; 3s/|gathering what the run left$/|reading, changing nothing/')"
+d="$(mark_mismatch "$swapped_note" 7 3)"
+case "$d" in
+  *lurker*gleaner*|*gleaner*lurker*) ok "two stages with each other's note are caught ($d)" ;;
+  "") bad "a row-wise note swap passed — the check is a vocabulary check, not an identity one" ;;
+  *)  bad "a note swap produced a report naming neither stage: $d" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

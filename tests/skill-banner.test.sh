@@ -8,7 +8,8 @@
 #
 #   - it speaks for a priest skill on BOTH routes a skill can start by
 #   - it is silent for anybody else's skill, when off, and on junk input
-#   - it exits 0 on every path, including the ones where its dependencies are absent
+#   - it exits 0 on every path, including the ones where either dependency is
+#     absent — `priest-config`, and the stage registry it now sources
 #   - its glyph table COVERS every skill this repo ships, and the glyphs render
 #
 # WHY THE COVERAGE CHECK IS THE IMPORTANT ONE. The table is hand-written and the
@@ -44,9 +45,15 @@ command -v jq >/dev/null 2>&1 || { bad "jq is absent — this suite cannot judge
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 STUB="$TMP/stub"; mkdir -p "$STUB"
 
-# STUBBED, NOT FIXTURED. The hook's only dependency is `priest-config get banner`,
-# and stubbing it tests exactly the gate rather than the settings resolver — which
-# has its own suite and would otherwise decide this one's result.
+# STUBBED, NOT FIXTURED. `priest-config get banner` is stubbed so these cases test
+# exactly the gate rather than the settings resolver, which has its own suite and
+# would otherwise decide this one's result.
+#
+# IT IS NO LONGER THE HOOK'S ONLY DEPENDENCY, and this comment said it was for one
+# round. Since the stage arms moved into `PRIEST_STAGES` the hook also sources
+# `lib/priest-present.sh`, guarded, and that second dependency is NOT stubbed —
+# section 7 below runs against a tree where it is missing, because the whole point
+# of the guard is what happens when it is.
 stub_config() { # <value>
   cat > "$STUB/priest-config" <<EOF
 #!/usr/bin/env bash
@@ -60,8 +67,33 @@ run() { # <json> -> stdout; sets RC
   printf '%s' "$1" | PATH="$STUB:$PATH" "$HOOK"; RC=$?
 }
 
-prompt_json() { jq -n -c --arg p "$1" '{hook_event_name:"UserPromptSubmit", prompt:$p}'; }
-skill_json()  { jq -n -c --arg s "$1" '{hook_event_name:"PreToolUse", tool_input:{skill:$s}}'; }
+# EVERY PAYLOAD CARRIES A `cwd`, AND IT IS NOT DECORATION. The hook's first act
+# after draining stdin is a cheap reject: `case "$input" in *priest*) ;; *) exit 0`
+# (see its own comment — it fires on every prompt in every repo, so a payload with
+# no "priest" anywhere cannot produce a banner and is thrown out before anything
+# else costs a subprocess).
+#
+# A payload built from the skill name alone therefore never reaches the code most
+# of the silence cases below are about. `skill_json 'lurker'` was rejected at that
+# line, not by the allow list — so the three bare-stage-name cases added to hold
+# the prefix fix passed identically with the fix reverted, which is a guard that
+# cannot fail. A real payload in this repo carries the clone path, and the clone
+# is called `priest`.
+#
+# So the `cwd` is what makes these cases exercise the allow list at all. It is the
+# realistic value, not a contrived one, and every silence case built through these
+# two helpers gains the same reach.
+#
+# TWO CASES BELOW ARE DELIBERATELY NOT BUILT THROUGH THEM — malformed JSON and
+# empty input — because their subject is input the hook cannot parse, so there is
+# nowhere to put a `cwd` and the cheap reject is the path they are about. Saying
+# which cases the helpers do not cover is the point: an earlier draft of this
+# comment claimed every silence case in the file was strengthened, which was
+# false for exactly those two and for the unregistered-event case, and the last
+# of those was a real gap rather than a legitimate exception.
+CWD='/Users/someone/project/priest'
+prompt_json() { jq -n -c --arg p "$1" --arg c "$CWD" '{hook_event_name:"UserPromptSubmit", cwd:$c, prompt:$p}'; }
+skill_json()  { jq -n -c --arg s "$1" --arg c "$CWD" '{hook_event_name:"PreToolUse", cwd:$c, tool_input:{skill:$s}}'; }
 
 stub_config on
 
@@ -110,7 +142,30 @@ silent "a pasted doc with /priest on a LATER line" \
 some text
 /priest-gleaner is a thing')"
 silent "a prompt merely ending in a command"  "$(prompt_json 'compare this with /priest-ripper')"
-silent "an event it is not registered on" '{"hook_event_name":"Stop"}'
+# REGRESSION, and the registry is what introduced it. The stage lookup was
+# written `priest_stage_field "${skill#priest-}"`, and parameter expansion strips
+# an OPTIONAL prefix — so a skill named plainly `lurker` matched, and so did
+# `anyone:ripper`, because the PreToolUse arm has already reduced `plugin:skill`
+# to its bare name. The hand-written table it replaced keyed on `priest-lurker`
+# and these fell to `*) exit 0`. Three of them are this project's own RETIRED
+# skill names, which may still sit in a shared ~/.claude/skills.
+# These three reach the allow list only because of the `cwd` above; without it the
+# cheap reject answers first and the cases hold nothing. Verified by reverting the
+# prefix fix: with `cwd` they banner, without it they are silent either way.
+silent "a bare stage name with no priest- prefix" "$(skill_json 'lurker')"
+silent "another bare stage name"                  "$(skill_json 'gleaner')"
+silent "somebody else's plugin with our stage name" "$(skill_json 'other:ripper')"
+# BUILT WITH A `cwd` FOR THE SAME REASON AS THE REST. Written as a bare
+# `{"hook_event_name":"Stop"}` this case never reached the event `case` at all —
+# the cheap reject answered it, so replacing the unregistered-event arm with a
+# speaking one left the suite green. It is the one case here whose name promises
+# a specific arm, so it is the one that has to get there.
+silent "an event it is not registered on" \
+  "$(jq -n -c --arg c "$CWD" '{hook_event_name:"Stop", cwd:$c}')"
+# THESE TWO CANNOT CARRY A cwd AND MUST NOT. Their whole subject is input the
+# hook cannot parse, so there is nowhere to put one — and the path they exercise
+# IS the cheap reject and the stdin drain. They are answered before any parsing,
+# which is the behaviour being asserted rather than a gap in it.
 silent "malformed json"                  'not json at all'
 silent "empty input"                     ''
 
@@ -131,7 +186,8 @@ else bad "spoke with no priest on PATH: $out"; fi
 # impossible.
 rcs=""
 for payload in "$(prompt_json '/priest go')" "$(skill_json 'priest-lurker')" \
-               "$(skill_json 'nobody')" 'garbage' '' '{"hook_event_name":"Stop"}'; do
+               "$(skill_json 'nobody')" 'garbage' '' \
+               "$(jq -n -c --arg c "$CWD" '{hook_event_name:"Stop", cwd:$c}')"; do
   run "$payload" >/dev/null 2>&1
   rcs="$rcs $RC"
 done
@@ -153,11 +209,98 @@ done
 if [ -z "$missing" ]; then ok "every shipped skill has a glyph"
 else bad "shipped skills with no glyph in the table:$missing"; fi
 
+# --- 7. the library is absent, which is the guard's whole reason to exist ----
+# THE SECOND DEPENDENCY, EXERCISED RATHER THAN ARGUED. `hooks/priest-skill-banner.sh`
+# sources `lib/priest-present.sh` guarded, and its stated failure mode is silence:
+# a non-zero exit from a PreToolUse hook DENIES the tool call it is decorating, so
+# "library unreachable" must land in the same place an unlisted skill lands.
+#
+# Nothing held that. The claim lived in a comment, and a comment is exactly what
+# this file exists to replace — so the hook is copied to a tree with no `lib/` and
+# run for a stage, for a table skill, and for a stranger.
+NOLIB="$TMP/nolib"; mkdir -p "$NOLIB/hooks"
+NOLIB_HOOK="$NOLIB/hooks/$(basename "$HOOK")"
+# THE COPY IS CHECKED. Unchecked, a failed `cp` leaves no hook, every case below
+# reads "silent, exit 0" from a file that is not there, and the section reports
+# three passes having run nothing.
+cp "$HOOK" "$NOLIB_HOOK" || bad "could not stage a library-less copy of the hook — section 7 ran nothing"
+chmod +x "$NOLIB_HOOK" 2>/dev/null
+
+# THE OUTPUT IS ASSIGNED IN THIS SHELL, NOT IN A SUBSTITUTION, and that is the
+# whole reason this helper differs from `run` above. Written
+# `out="$(nolib_run …; :)"` the function's `RC=$?` happens inside the subshell and
+# is thrown away, so the `$RC` read afterwards is whatever the last direct call
+# left behind — which was 0 from section 4, meaning the exit-code half of the
+# first case could not fail. Verified by making the guarded source `exit 3`: the
+# case stayed green while its two siblings went red.
+nolib_run() { # <payload> -> sets NOLIB_OUT and RC in the CURRENT shell
+  NOLIB_OUT="$(printf '%s' "$1" | PATH="$STUB:$PATH" "$NOLIB_HOOK" 2>/dev/null)"
+  RC=$?
+}
+
+nolib_run "$(skill_json 'priest-lurker')"
+if [ -z "$NOLIB_OUT" ] && [ "$RC" -eq 0 ]; then
+  ok "a stage is silent with the library absent, and exits 0"
+else bad "the guarded source did not fail to silence (rc=$RC): ${NOLIB_OUT:-<silent>}"; fi
+
+# THE TABLE ARMS MUST STILL WORK, which is the half a fallback-free guard could
+# have broken: they need no registry, so an absent library must not take them
+# with it.
+nolib_run "$(skill_json 'priest-crusher')"
+if printf '%s' "$NOLIB_OUT" | jq -e '.systemMessage | test("priest-crusher")' >/dev/null 2>&1 && [ "$RC" -eq 0 ]; then
+  ok "a table skill still banners with the library absent, and exits 0"
+else bad "an absent library silenced the hand-written table too (rc=$RC): ${NOLIB_OUT:-<silent>}"; fi
+
+# A STRANGER EXERCISES A DIFFERENT PATH FROM A STAGE and is kept for that reason:
+# its `_stage` is empty, so it never reaches the registry lookup at all and falls
+# to the table's own default arm. The stage case above is the one that covers the
+# guard's actual failure mode.
+nolib_run "$(skill_json 'somebody-else')"
+if [ "$RC" -eq 0 ] && [ -z "$NOLIB_OUT" ]; then ok "a stranger is silent with the library absent, and exits 0"
+else bad "rc=$RC with no library — a non-zero PreToolUse hook denies the tool call: ${NOLIB_OUT:-<silent>}"; fi
+
+# --- 8. a library that PRINTS must not corrupt the reply ---------------------
+# THE HOOK'S STDOUT IS ITS RESPONSE CHANNEL. The CLI parses what this hook writes
+# as JSON, and before the stage registry stdout had exactly one writer. Sourcing a
+# library gave it a second, and `2>/dev/null` covers the wrong stream — so one
+# stray `echo` in `lib/priest-present.sh` turned every reply in every repo on this
+# machine into `that line` followed by the JSON, with rc 0 and nothing to say why.
+#
+# Section 7 tests the library ABSENT. This tests it PRESENT AND NOISY, which is
+# the reachable half of the same seam and the one that was open.
+NOISY="$TMP/noisy"; mkdir -p "$NOISY/hooks" "$NOISY/lib"
+NOISY_HOOK="$NOISY/hooks/$(basename "$HOOK")"
+cp "$HOOK" "$NOISY_HOOK" || bad "could not stage a noisy-library copy of the hook — section 8 ran nothing"
+chmod +x "$NOISY_HOOK" 2>/dev/null
+{ printf 'echo "a library that talks"\n'; cat "$REPO/lib/priest-present.sh"; } > "$NOISY/lib/priest-present.sh"
+
+# THE SAME SHAPE ASSERTION AS SECTION 2, and deliberately not a weaker one. §2
+# checks `type=="object" and (.systemMessage|type=="string") and (keys|length==1)`;
+# dropping the `.systemMessage` clause here would let `{"x":1}` through, which is
+# a corrupted reply of a different kind. RC is read in this shell for the reason
+# section 7 spells out.
+NOISY_OUT="$(printf '%s' "$(skill_json 'priest-lurker')" | PATH="$STUB:$PATH" "$NOISY_HOOK" 2>/dev/null)"
+RC=$?
+if printf '%s' "$NOISY_OUT" | jq -e 'type=="object" and (.systemMessage|type=="string") and (keys|length==1)' >/dev/null 2>&1 \
+   && [ "$RC" -eq 0 ]; then
+  ok "a library that prints does not corrupt the reply, and the hook still exits 0"
+else bad "the library's output reached the response channel (rc=$RC): ${NOISY_OUT:-<silent>}"; fi
+
 # --- 6. the glyphs are what the hook's comment claims -----------------------
+# TWO SOURCES SINCE THE STAGE REGISTRY LANDED, and the sum is what is pinned
+# rather than either half. The hook's own table lost its three stage arms to
+# `PRIEST_STAGES`, so a grep over the hook alone now under-counts by exactly
+# three and would report the table "wrong" for being correct. Counting both and
+# summing keeps the assertion measuring what it always measured — how many
+# glyphs this hook can emit — while letting the set live in two places, which is
+# the whole point of the registry.
+. "$REPO/lib/priest-present.sh"
 glyphs="$(grep -oE "glyph='[^']+'" "$HOOK" | sed "s/glyph='//; s/'$//")"
+stage_glyphs="$(printf '%s\n' "$PRIEST_STAGES" | awk -F'|' 'NF>=6{print $6}')"
+glyphs="$(printf '%s\n%s' "$glyphs" "$stage_glyphs")"
 n_glyphs="$(printf '%s\n' "$glyphs" | grep -c .)"
-if [ "$n_glyphs" -ge 18 ]; then ok "the table carries $n_glyphs glyphs"
-else bad "only $n_glyphs glyphs found — the table or this grep is wrong"; fi
+if [ "$n_glyphs" -ge 18 ]; then ok "the table and the registry carry $n_glyphs glyphs between them"
+else bad "only $n_glyphs glyphs found — the table, the registry, or this grep is wrong"; fi
 
 if [ "$(printf '%s\n' "$glyphs" | sort -u | grep -c .)" -eq "$n_glyphs" ]; then
   ok "every glyph is distinct"

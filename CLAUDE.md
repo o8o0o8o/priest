@@ -324,11 +324,24 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   invokes on its own. A banner on either alone is silent on half its job.
 
   The banner is **further** bounded than the notice rather than equally: it reads no
-  run, shells out to nothing, and its whole input is the hook payload on stdin. It
-  cannot report on a run because it never looks at one. What it costs is cosmetic and
-  worth stating plainly — the CLI hardcodes a `<event> says: ` prefix on any hook
-  message, so the line renders as `UserPromptSubmit says: 📿 priest — driving the run`
-  and there is no way to suppress that.
+  run, and it cannot report on one because it never looks at one. That is the half
+  that is load-bearing, because it is what keeps the three refusals below true, and
+  it has not moved. **The rest of this bound used to say more, and the rest was never
+  checked.** It also claimed the hook shells out to nothing and that its whole input
+  is the hook payload on stdin — and neither was true even before the stage registry:
+  the hook has always run `command -v`, `priest-config get banner` and up to three
+  `jq`, and the settings read is input that does not arrive on stdin. Its own comment
+  said so in the same file. The registry adds a `dirname`, a source and an `awk` per
+  accessor to a list that was already non-empty; it did not start it. What it costs
+  is cosmetic and worth stating plainly — the CLI hardcodes a `<event> says: ` prefix
+  on any hook message, so the line renders as `UserPromptSubmit says: 📿 priest —
+  driving the run` and there is no way to suppress that.
+
+  **Two claims were retired here rather than narrowed, and that is the point.** A
+  bound that shrinks without being named is indistinguishable from one nobody
+  checked — and these two turned out to be exactly that, wrong for longer than the
+  commit that finally read them. What remains is the sentence that can be checked by
+  looking at the file: this hook opens no run.
 
   **The bound is the invariant, and it is three refusals with three different
   reasons:**
