@@ -192,5 +192,66 @@ for flag in --log --stats --licence --dry-run; do
   fi
 done
 
+# --- the guarantee block may not name a flag the parser does not accept --------
+#
+# The loop above asserts the runtime half: a retired flag is REFUSED. This is the
+# documentation half, and it is the one that was wrong. The READ-ONLY GUARANTEE
+# block promised "the only file this script writes is its own log (--log, default
+# ./decisions.jsonl)" long after --log and that corpus were gone — and because
+# `-h|--help` prints the header, that was not a stale comment but a sentence a user
+# reads when they ask the command what it does.
+#
+# Scoped to the guarantee block, not the whole header, and that is deliberate: the
+# header's own retirement note names --stats, --licence and --log in the PAST tense,
+# which is correct prose. A header-wide sweep would flag it and be wrong to.
+# WHAT THIS EXTRACTION CANNOT SEE, recorded because the terminator is fragile in a
+# way the file's own style makes reachable: the block ends at the first bare `#`, and
+# a bare `#` is exactly what this header uses to separate paragraphs. So a flag
+# reinstated AFTER a bare `#` — still inside what a reader would call the guarantee —
+# extracts as out-of-block and goes unflagged, with the non-empty self-check below
+# none the wiser. Ending at the next unindented `# WORD` line instead would be
+# tighter; it is not written until the block grows a paragraph break, because a
+# terminator tuned for a shape the block does not have is untested either way.
+guarantee_block() {
+  sed -n '/THE READ-ONLY GUARANTEE/,/^#$/p' "$1"
+}
+flags_in() {  # every --flag token, one per line
+  grep -oE -- '--[a-zA-Z0-9][a-zA-Z0-9-]*' "$1" | sort -u
+}
+
+BLOCK="$TMP/guarantee.txt"
+guarantee_block "$REPO/bin/priest-shadow" > "$BLOCK"
+[ -s "$BLOCK" ] && ok "self-check: the guarantee block extracted ($(wc -l < "$BLOCK" | tr -d ' ') lines)" \
+                || bad "self-check: the guarantee block did not extract — the check below would be vacuous"
+
+# The parser shapes this recognises are the ones bin/priest-shadow actually uses: a
+# case arm opening with the flag, optionally behind one short alternate (`-h|--help)`).
+# It would NOT recognise `--foo=*)` or a three-way alternation, and would then report a
+# documented flag as unparsed — a false POSITIVE, which is loud and one line to fix.
+# Neither shape exists in this parser; the wider regex is not written until one does.
+unparsed_flags() {  # <block-file> -> flags named there that the parser lacks
+  local f out=""
+  while read -r f; do
+    [ -n "$f" ] || continue
+    grep -qE "^[[:space:]]*(-[a-zA-Z]\|)?${f}[)|]" "$REPO/bin/priest-shadow" || out="$out $f"
+  done < <(flags_in "$1")
+  printf '%s' "${out# }"
+}
+
+MISSING="$(unparsed_flags "$BLOCK")"
+[ -z "$MISSING" ] && ok "the guarantee block names no flag the parser lacks" \
+                  || bad "the guarantee block names flags the parser does not accept:$MISSING"
+
+# THE NEGATIVE, and it carries this check's whole weight. After the fix the block
+# names ZERO flags, so the loop above runs zero iterations and would stay green if
+# `unparsed_flags` stopped working entirely. Planting --log into a COPY — never into
+# the tracked file, per tests/icons.test.sh's pattern — is what proves it still fires.
+PLANTED="$TMP/guarantee-planted.txt"
+{ cat "$BLOCK"; printf '#   - writes its log (--log, default ./decisions.jsonl)\n'; } > "$PLANTED"
+case "$(unparsed_flags "$PLANTED")" in
+  *--log*) ok "…and says so when a retired flag is reinstated in the comment alone" ;;
+  *)       bad "a reinstated --log went unflagged — this check cannot fail" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
