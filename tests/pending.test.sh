@@ -89,6 +89,61 @@ case "$OUT" in *"1 run(s) blocked"*) ok "the count is stated" ;;
 case "$OUT" in *"worktree:"*) ok "and where the run lives, so the report is answerable" ;;
                *) bad "the report says what is blocked but not what to do" ;; esac
 
+# --- 0. every command this block names is one you can actually run --------
+#
+# THE DEFECT THIS HOLDS. The `detail:` line named `priest-analyze` for as long as
+# `priest-analyze` had been deleted. That is the worst place in the tree for a dead
+# command name: the block is emitted for EVERY blocked run, and hooks/priest-notify.sh
+# pipes it out at SessionStart — so one of the three triggers priest is allowed to
+# ship was telling people to run something that is not installed.
+#
+# Asserted over the command's CAPTURED OUTPUT rather than over its source, because
+# the names are assembled inside a jq program and a source grep would be checking the
+# wrong artifact. tests/dead-command-refs.test.sh is the tree-wide ratchet; this is
+# the one block that earns its own behavioural check.
+names_resolve() { # <label> <text>
+  local label="$1" text="$2" t dead=""
+  local found; found="$(printf '%s' "$text" | grep -oE 'priest-[a-z][a-z0-9-]*' | sort -u)"
+  # Self-check first: a block that named NO command would satisfy the loop below
+  # vacuously, and that is exactly what deleting the detail line would produce.
+  if [ -z "$found" ]; then
+    bad "$label: the block names no priest-* command at all — the check below is vacuous"
+    return
+  fi
+  for t in $found; do
+    [ -f "$REPO/bin/$t" ] || dead="$dead $t"
+  done
+  if [ -z "$dead" ]; then
+    ok "$label: every priest-* command it names is a file in bin/"
+  else
+    bad "$label: names commands with no file in bin/:$dead"
+  fi
+}
+names_resolve "the blocked-run block" "$OUT"
+case "$OUT" in *priest-analyze*) bad "the detail line still names priest-analyze, which is deleted" ;;
+               *) ok "…and priest-analyze specifically is gone" ;; esac
+
+# The same text, through the trigger that actually shows it to people. Not a stub:
+# tests/trigger.test.sh stubs priest-pending to test the hook's pass-through, which
+# is the right subject there and the wrong one here — what this asserts is that the
+# REAL command's REAL output is clean by the time it reaches a session start.
+HOOK="$REPO/hooks/priest-notify.sh"
+if [ -f "$HOOK" ]; then
+  # The labels below say "session-start" rather than naming the event verbatim.
+  # tests/no-silent-invocation.test.sh asserts the exact set of files whose
+  # non-comment lines name that event, on the grounds that a fourth is a second
+  # registration path — and it strips full-line comments only, so an assertion
+  # label would have counted. This file registers nothing; the word was prose.
+  HOOK_OUT="$(cd "$CLONE" && PATH="$REPO/bin:$PATH" bash "$HOOK" 2>&1)"
+  case "$HOOK_OUT" in
+    *"feat/blocked"*) ok "the session-start trigger reaches the blocked run" ;;
+    *) bad "the trigger printed nothing about the blocked run: '$HOOK_OUT'" ;;
+  esac
+  names_resolve "the session-start trigger's output" "$HOOK_OUT"
+else
+  bad "hooks/priest-notify.sh is missing — the trigger half of this check cannot run"
+fi
+
 # --- 1. the run is reported EVERY time, not once --------------------------
 # THE DEDUP IS GONE, AND SO IS THE FAILURE MODE. priest-shadow used to skip a
 # surface whose state_sig was already in decisions.jsonl, so a naive composition

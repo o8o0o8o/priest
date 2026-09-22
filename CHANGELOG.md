@@ -4,6 +4,54 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Three shipped commands named a command that is not installed
+
+`bin/priest-pending`'s blocked-run block printed `detail: priest-analyze --repo
+<clone> --run <run>`. That line is emitted for **every** blocked run, and
+`hooks/priest-notify.sh` pipes it out at `SessionStart` — so one of the three
+triggers priest is allowed to ship was telling people to run a deleted command.
+It now names `priest-progress --repo <clone>`, which is the right reading anyway:
+`priest-analyze` answered *how did that run go?*, the finished-run question, which
+was already the wrong one for a run that is blocked and still live.
+
+`bin/priest-config`'s legacy-ledger NOTE offered `priest-migrate-stores` as the
+only recovery for a ledger sitting in an old per-checkout location. That command
+is gone, so the notice stranded data rather than merely misleading; it now says
+plainly that nothing gathers those files. `bin/priest-reconcile --list` explained
+why reverting is unimplemented by reference to `bin/priest-decide` writing
+snapshots — both that command and that store are retired, so the note states the
+fact directly.
+
+**`docs/` still describes `priest-migrate-stores` as a live tool in five places**
+(`FLOW.md` twice, `COST.md`, `SETTINGS.md`, `DESIGN.md`, `VISION.md`), one of them
+in a table headed *"real tools"* and citing the very notice this change rewrote.
+Those five are named here rather than left to be discovered: they are the audit's
+finding 2, and they belong to the child of this decomposition that owns deleted
+commands in `docs/`.
+
+### A ratchet, so the next one is caught rather than shipped
+
+`tests/dead-command-refs.test.sh` reads every non-comment line in `bin/` and
+`hooks/` and fails when a `priest-*` name has nothing behind it in the tree. It
+reads **54** names, re-counted on every run, with a floor per directory so an
+unreadable `hooks/` cannot pass on `bin/`'s count alone.
+
+It was first written to read only lines that *print*, via a grammar of output
+shapes. That grammar failed four adversarial passes in a row, each finding one
+more shape it could not see — a `jq` program's string literal, a heredoc body, a
+`priest_die` argument, a file-local print wrapper, a wrapper called mid-line, a
+wrapper calling another wrapper — and each correction to the header describing it
+was a round behind the code. Reading every line has no shape to miss. It
+over-reads, seeing names in code that never prints, and that is the intended
+direction: the cost is a false positive, which is loud, against a false negative,
+which is silent and is the whole defect.
+
+`tests/pending.test.sh` additionally asserts the blocked-run block's names resolve
+over the real command's stdout **and** over `hooks/priest-notify.sh` actually
+executed, rather than grepped — the hook contains none of the text it forwards.
+
 ## [0.74.1] — 2026-09-22
 
 ### The metrics store was never written, so the dashboard was never not empty

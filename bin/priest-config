@@ -326,19 +326,20 @@ case "$CMD" in
     # above reads the machine-wide path and simply does not see it. Say so HERE,
     # in the command someone runs to find out where their data is, rather than
     # shipping a migration nobody is ever told about.
-    # THE SAME LIST bin/priest-migrate-stores acts on — see
-    # priest_checkout_candidates. This loop used to enumerate two locations by
-    # hand while the tool enumerated four, so a ledger in a linked worktree was
-    # missing from the notice and present to the tool.
+    # THE LIST IS priest_checkout_candidates, and this loop must not keep its own.
+    # It used to enumerate two locations by hand while the migration tool that read
+    # this notice enumerated four, so a ledger in a linked worktree was missing from
+    # the notice and present to the tool. That tool is gone and the divergence is
+    # what outlived it: a hand-written list here would go stale against the resolver
+    # with nothing left to disagree with it and show that it had.
     LEGACY=()
     while IFS= read -r d; do
       [ -n "$d" ] || continue
       for n in decisions retro final-review; do
-        # PRESENCE ALONE, exactly as bin/priest-migrate-stores decides it. A
-        # completed migration RENAMES the source away, so a file sitting here at
-        # all is unmigrated content — and a file present BESIDE its own `.bak`
-        # is the sharpest case: rows written back to the old location after a
-        # migration, through a persisted PRIEST_LOG.
+        # PRESENCE ALONE. A completed migration RENAMED the source away, so a
+        # file sitting here at all is unmigrated content — and a file present
+        # BESIDE its own `.bak` is the sharpest case: rows written back to the
+        # old location after a migration, through a persisted PRIEST_LOG.
         #
         # This used to also require `.bak` to be absent, which made the notice go
         # quiet for precisely that case: migrate-stores would happily pick those
@@ -360,8 +361,10 @@ case "$CMD" in
       printf '\n  NOTE: a ledger is sitting in an old per-checkout location and is NOT\n'
       printf '  being read by anything above:\n'
       for f in "${LEGACY[@]}"; do printf '    %s\n' "$(priest_short "$f")"; done
-      printf '  Gather it with:  priest-migrate-stores          (report only)\n'
-      printf '                   priest-migrate-stores --apply  (merge; nothing is deleted)\n'
+      printf '  There is no command that gathers it. The migration tool was removed\n'
+      printf '  with the corpora these files belong to, so nothing reads them and\n'
+      printf '  nothing will merge them. They are listed because a file you can see\n'
+      printf '  is a file you can decide about; move or delete them by hand.\n'
     fi
     ;;
 

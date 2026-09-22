@@ -152,12 +152,20 @@ fi
 # prints an invocation is one edit away from running it. Which command to type is
 # the adapter's business and lives in SKILL.md, which the guard exempts because
 # prose cannot invoke anything.
+#
+# The detail line names `priest-progress`, which takes no --run, so it is scoped
+# to the clone while the row above it is scoped to the run. That is the honest
+# pairing rather than a lost feature: this line used to name `priest-analyze
+# --run`, and priest-analyze answered "how did that run go?" — the finished-run
+# reading, which was already the wrong question for a run that is blocked and
+# still live. priest-progress is the live-run reading, and it prints a row per
+# run, so the run named above is in its output.
 SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" '
   "\($n) run(s) blocked on you:",
   (.[] | "  \(.run)  [\(.surface)]  \(.repo // "?")",
          "    \(.reason)",
          "    worktree: \(.state_path | sub("/\\.priest/priest-crusher/.*$"; ""))",
-         "    detail:   priest-analyze --repo \(.repo // "<clone>") --run \(.run)")')"
+         "    detail:   priest-progress --repo \(.repo // "<clone>")")')"
 
 printf '%s\n' "$SUMMARY"
 
