@@ -207,5 +207,112 @@ else
   bad "an inherited GIT_DIR redirected priest_git; the env clearing is not working"
 fi
 
+# --- no function defined in lib/ is referenced nowhere else --------------------
+#
+# AUDIT.md finding 10: three functions in the library were called by nothing at all,
+# including tests. All three are gone now and the sweep below finds no replacement —
+# which is exactly why it needs a negative it carries itself. A sweep whose only
+# assertion is "found none" on a tree where there are none is green whether or not it
+# works, and this dispatch has already shipped three checks with that shape.
+#
+# SCOPED TO lib/*.sh, not lib/priest-lib.sh. The audit counted 48 functions in that
+# one file; it now defines NONE — its own header says "THIS FILE DEFINES NOTHING. It
+# loads six modules that do" — so the audit's literal subject would make this check
+# permanently vacuous. The umbrella is still swept; it simply contributes zero.
+#
+# REFERENCES ARE COUNTED ON NON-COMMENT LINES ONLY. A plain grep counts a function
+# merely *discussed* in prose as used, and this library's own header discusses
+# priest_git at length. Counting comments would mean a function that became dead in
+# code while staying famous in documentation is never flagged — the silent direction.
+#
+# WHAT THIS SWEEP CANNOT SEE. Four shapes, each measured absent from this tree today
+# and recorded rather than engineered against — the same treatment this run's plan
+# already gave two others (a function called through a dynamically built name, and
+# `export -f`), because code to close a case that does not exist is code no test
+# exercises:
+#
+#   two modules defining the SAME unreferenced name — each counts the other's
+#     definition line as a caller, so neither is flagged. Zero duplicate names
+#     across the seven modules today.
+#   a NESTED definition — the extraction is anchored to column 1, so
+#     lib/priest-paths.sh:413's `  resolve_via_git()` is not swept. That is why the
+#     count below says TOP-LEVEL: there are 48 `() {` definitions in lib/ and 47 of
+#     them are top-level. That one is called twice inside its own enclosing function.
+#   a reference living only in skills/*.md PROSE — the comment filter drops shell
+#     `#` lines, not markdown body text. All 47 have a non-comment reference under
+#     bin/, lib/, hooks/, tests/ or install.sh, so none currently depends on prose.
+#   a name reached only through `eval` or a dispatch table.
+#
+# The first three were found by review rather than by reading, and each is the
+# false-NEGATIVE direction — a dead function going unflagged. Worth closing if any
+# becomes reachable; not worth closing while none is.
+lib_modules() { ls "$REPO"/lib/*.sh; }
+
+# <module-dir> -> "<function> <module>" per function defined there
+defs_in() {
+  local m f
+  for m in "$1"/*.sh; do
+    [ -f "$m" ] || continue
+    grep -oE '^[a-zA-Z_][a-zA-Z0-9_]*[[:space:]]*\(\)' "$m" | sed 's/[[:space:]]*()//' \
+      | while read -r f; do [ -n "$f" ] && printf '%s %s\n' "$f" "$m"; done
+  done
+}
+
+# <function> <its own module> -> reference count outside its own definition
+refs_to() {
+  local f="$1" own="$2" n
+  n="$(grep -rhw "$f" "$REPO"/bin "$REPO"/lib "$REPO"/hooks "$REPO"/tests "$REPO"/skills "$REPO"/install.sh 2>/dev/null \
+       | grep -vE '^[[:space:]]*#' | wc -l | tr -d ' ')"
+  # its own definition line is not a reference to itself
+  printf '%s' "$(( n - $(grep -cE "^${f}[[:space:]]*\(\)" "$own") ))"
+}
+
+N_MOD="$(lib_modules | wc -l | tr -d ' ')"
+[ "$N_MOD" -ge 5 ] && ok "self-check: swept $N_MOD lib/ modules" \
+                   || bad "self-check: only $N_MOD lib/ module(s) found — the glob is not reaching lib/"
+
+DEFS="$TMP/defs.txt"; defs_in "$REPO/lib" > "$DEFS"
+N_FN="$(wc -l < "$DEFS" | tr -d ' ')"
+[ "$N_FN" -gt 20 ] && ok "self-check: …defining $N_FN top-level functions between them" \
+                   || bad "self-check: only $N_FN function(s) extracted — the definition pattern stopped matching"
+
+DEAD=""
+while read -r f own; do
+  [ -n "$f" ] || continue
+  [ "$(refs_to "$f" "$own")" -le 0 ] && DEAD="$DEAD $f"
+done < "$DEFS"
+[ -z "$DEAD" ] && ok "every function defined in lib/ is referenced somewhere else" \
+               || bad "these lib/ functions are referenced nowhere else:$DEAD"
+
+# THE NEGATIVE. Planted into a temp module, never into a tracked one: the sweep must
+# still flag a function that nothing calls, or the assertion above is decoration.
+#
+# THE GHOST SCORES ONE REFERENCE, AND IT COMES FROM THE CASE PATTERN BELOW — not from
+# the printf that plants it. `refs_to` greps with -w, and the printf writes
+# `\npriest_ghost_unreferenced()`, where the escaped newline leaves no word boundary
+# before the name, so that line is never counted. The only -w hit refs_to COUNTS is the
+# case arm below — this paragraph is a second -w hit, since the backticks around the
+# name supply the boundary the printf's `\n` does not, and it is excluded only because
+# refs_to drops comment lines first. That is what puts the ghost on n=1, which the
+# definition-line subtraction then takes to zero — the same path a real
+# single-definition function walks, which is the point of the plant.
+#
+# So the line to leave alone is the case arm. Rewrite it to match on something other
+# than the literal name and the ghost scores zero, flags at -1, and the negative stops
+# telling a working subtraction from a deleted one — measured by doing it: with the arm
+# rewritten, the suite passes identically whether the subtraction is there or not.
+PLANT="$TMP/plantlib"; mkdir -p "$PLANT"
+printf '#!/usr/bin/env bash\npriest_ghost_unreferenced() { :; }\n' > "$PLANT/priest-ghost.sh"
+GHOST_DEFS="$TMP/ghost-defs.txt"; defs_in "$PLANT" > "$GHOST_DEFS"
+GHOST_DEAD=""
+while read -r f own; do
+  [ -n "$f" ] || continue
+  [ "$(refs_to "$f" "$own")" -le 0 ] && GHOST_DEAD="$GHOST_DEAD $f"
+done < "$GHOST_DEFS"
+case "$GHOST_DEAD" in
+  *priest_ghost_unreferenced*) ok "…and an unreferenced one is flagged, so the sweep can fail" ;;
+  *) bad "a planted unreferenced function went unflagged — this sweep cannot fail" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

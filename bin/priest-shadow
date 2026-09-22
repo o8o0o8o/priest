@@ -20,8 +20,10 @@
 # inside the one that retired the corpus.
 #
 # THE READ-ONLY GUARANTEE, stated so it can be checked rather than trusted:
-#   - the only file this script writes is its own log (--log, default
-#     ./decisions.jsonl in the priest repo)
+#   - it writes no file at all. It used to write one, its own decision log, and
+#     that corpus is retired along with the flag that named it (see the note
+#     above), so the guarantee is now the absence of any write path rather than a
+#     boundary drawn around one
 #   - it never writes inside .priest/priest-crusher/<branch>/, never invokes `claude`,
 #     never runs git write commands, never resumes a run
 #   - it executes NO plugin script at all. It used to run one — the plugin's
@@ -30,9 +32,11 @@
 #     asserts the set of plugin scripts priest executes is EMPTY, which is what makes
 #     this bullet checkable rather than a promise
 #
-# Step 1 cannot affect a run even when its decisions are wrong. That is the whole
-# point of the step, and it is why the exit criterion is about the log's contents
-# rather than about anything happening to a run.
+# This cannot affect a run even when its classifications are wrong, which is the
+# whole point of it: what it produces is a reading on stdout, so being wrong costs
+# a wrong line rather than a changed run. This paragraph used to end "the exit
+# criterion is about the log's contents" — a sentence that outlived the log, and
+# survived unnoticed because the help slice cut it in half before anyone read it.
 #
 # Usage:
 #   priest-shadow --repo <path>   clone to poll; repeatable; defaults to $PWD
@@ -84,7 +88,14 @@ while [ $# -gt 0 ]; do
                TARGETS+=( "$( cd "$1" && pwd )" ) ;;
     --stale-sec) shift; STALE_SEC="${1:-}"
                case "$STALE_SEC" in ''|*[!0-9]*) priest_die "--stale-sec needs a whole number of seconds" ;; esac ;;
-    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    # The header runs to the first non-comment line, found rather than numbered —
+    # the same form bin/priest-tokens already uses, not a new idiom.
+    # This was `sed -n '2,34p'`, and a line count is a thing that goes stale the
+    # first time anyone edits the block above it: at 34 it cut mid-sentence and
+    # never reached `Usage:` or `Exit:`, so the one flag a reader most needs
+    # (--stale-sec) was never printed. Ending the slice where the comments end
+    # cannot drift, because there is no number to update.
+    -h|--help) awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0"; exit 0 ;;
     *)         priest_die "unknown argument: $1" ;;
   esac
   shift
@@ -94,8 +105,6 @@ done
 priest_require jq shasum
 [ -f "$CLASSIFY" ] || priest_die "no classifier: $CLASSIFY is missing (is this a complete checkout?)"
 
-# --stats — what the exit criterion is measured against.
-# ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
 # Poll.
 # ---------------------------------------------------------------------------

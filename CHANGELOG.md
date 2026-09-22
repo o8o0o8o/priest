@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `priest-shadow --help` promised a log it does not write
+
+The `THE READ-ONLY GUARANTEE` block opened with *"the only file this script writes is
+its own log (`--log`, default `./decisions.jsonl`)"*. It parses no `--log` and writes
+no such file — both went with the decisions corpus. That would be a stale comment
+except for one thing: `-h|--help` printed the header, so this was a sentence a user
+read when they asked the command what it does. The guarantee now says it writes no
+file at all, which is true, and a vestigial `# --stats —` section header for another
+removed flag is gone with it.
+
+**The help slice was worse than the sentence it carried.** It was `sed -n '2,34p'`,
+and a line count goes stale the first time anyone edits the block above it: at 34 it
+cut mid-sentence and never reached `Usage:` or `Exit:`, so `--stale-sec` — the one
+flag a reader is least likely to guess — was never printed at all. It now scans to
+where the comments end, the form `bin/priest-tokens` already uses. Completing the
+truncated paragraph also exposed that its closing sentence still explained the exit
+criterion in terms of "the log's contents"; that is rewritten too.
+
+`bin/priest-metrics` drops a `run_id` it assigned and never read, the one SC2034 in
+the file.
+
+**`tests/shadow.test.sh`** now asserts the guarantee block names no flag the parser
+lacks, and **`tests/lib-guards.test.sh`** sweeps all seven `lib/*.sh` modules for a
+function referenced nowhere else. Each carries a synthetic negative, because after
+the fix the first has zero flags to check and the second has zero dead functions to
+find — a sweep whose only assertion is "found none" on a tree where there are none is
+green whether or not it works. Both were additionally proven against the real
+historical defects: the pre-fix `bin/priest-shadow` makes the first fail naming
+`--log`, and reinstating `priest_default_branch` makes the second fail and moves its
+count 47 → 48, matching the audit's own figure.
+
+**What this did not fix, and it is the audit's own subject.** `lib/` still holds four
+constants referenced nowhere — `PRIEST_KNOWN_JQ`, `PRIEST_REC_JQ`,
+`PRIEST_SURFACE_CAPS`, and `PRIEST_CI_JQ`, which is 98 lines. The new sweep reads
+functions, not constants. `docs/RULES.md` publishes `$PRIEST_CI_JQ` as R51's
+enforcement, at a path it no longer lives at, so a published rule is currently held
+by dead code — which is why deleting it is a decision rather than a tidy-up.
+
 ### Three shipped commands named a command that is not installed
 
 `bin/priest-pending`'s blocked-run block printed `detail: priest-analyze --repo
