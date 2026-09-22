@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The metrics store was never written, so the dashboard was never not empty
+
+`priest-dispatch --stage-done` keys its two marks on a run id, and it took that id
+from `--run`. The branch does not exist at a pipeline's first transition —
+`dispatch.schema.json` says so itself, `run` is null until Phase 1 creates it — so
+`mk_run` resolved empty and a guard dropped both marks. Silently, and correctly
+so: a mark must never fail the stage it describes. The result was that six real
+dispatches on this machine produced no `~/.claude/priest/metrics.jsonl` at all,
+`priest-send` answered `nothing to send` every time it was run, and the dashboard
+showed its empty state permanently.
+
+It now keys on the **dispatch id**, which is the only identity present at all three
+transitions. A branch is not: absent at the first, and no longer singular after the
+last, once children are dispatched — so a branch key would also have split one
+pipeline across several `run_id`s the moment the flag appeared part-way through.
+`--run` keeps its job of naming the branch in the dispatch record; it just cannot
+group the timing rows, because it cannot group all of them.
+
+The fallback `${RUN:-${ID:-}}` could never have resolved either way: `ID` is
+assigned only on the show/validate and open paths, and `--stage-done` is neither.
+
+**The test wanted the branch, which is why the defect survived.**
+`tests/event-lines.test.sh` group 5 passed `--run b9` at every call, so the one
+shape that occurs in every real pipeline — no `--run` — was never exercised. It now
+asserts the dispatch id, adds the no-`--run` case, and adds a two-transition case
+that pins one dispatch to one `run_id`. Mutation-tested: restoring the old
+expression fails four assertions. The count of marks is asserted alongside the key,
+because a store that wrote only the second transition also shows exactly one
+distinct key.
+
+`lib/schema/metrics.schema.json` described `run_id` as "the run's branch", which the
+change makes wrong; it now describes a grouping key and names which writer uses
+which. `docs/METRICS.md` and the `--run <branch>` usage lines in `bin/priest-metrics`
+and `bin/priest-send` follow.
+
 ## [0.74.0] — 2026-09-21
 
 ### Five dead functions go, and the dead set was re-derived rather than trusted

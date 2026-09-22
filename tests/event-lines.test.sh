@@ -223,12 +223,64 @@ if [ -f "$TMP/metrics.jsonl" ]; then
   [ "$e" = "lurker" ] && [ "$b" = "ripper" ] \
     && ok "--to ripper closes lurker and opens ripper" \
     || bad "wrong transition recorded: end=$e start=$b"
+  # THE DISPATCH ID, NOT `--run b9`. This assertion used to want the branch, and
+  # wanting the branch is what hid the defect below: the flag is absent at the
+  # lurker transition of every real pipeline, because no branch exists yet.
   check_run="$(jq -r '.run_id' "$TMP/metrics.jsonl" | sort -u)"
-  [ "$check_run" = "b9" ] && ok "both marks carry the run" || bad "run_id is '$check_run', want b9"
+  [ "$check_run" = "$ID3" ] && ok "both marks key on the dispatch id" \
+                            || bad "run_id is '$check_run', want $ID3"
   "$BIN/priest-metrics" --validate "$TMP/metrics.jsonl" >/dev/null 2>&1 \
     && ok "the marks it wrote validate" || bad "the marks it wrote do not validate"
 else
   bad "no marks were written"
+fi
+
+# THE REGRESSION THIS GROUP EXISTS FOR. Every case above passes `--run`, and that
+# is precisely why the store stayed empty in the field: keyed on `--run`, a
+# transition with no branch wrote nothing AND said nothing, so six real dispatches
+# produced a metrics.jsonl that never existed and a dashboard with nothing on it.
+# A skipped mark is silent by design (the measurement must not fail the work), so
+# only a test that omits the flag can see it.
+rm -f "$TMP/metrics.jsonl"
+ID4="$(new_dispatch "no branch yet")"
+"$BIN/priest-dispatch" --stage-done "$ID4" --repo "$CLONE" \
+  --stage lurker=ok:"$BUNDLE" --to ripper --next decomposition >/dev/null 2>&1
+if [ -f "$TMP/metrics.jsonl" ]; then
+  n4="$(wc -l < "$TMP/metrics.jsonl" | tr -d ' ')"
+  [ "$n4" = "2" ] && ok "a transition with no --run still writes its two marks" \
+                  || bad "$n4 marks written with no --run, want 2"
+  r4="$(jq -r '.run_id' "$TMP/metrics.jsonl" | sort -u)"
+  [ "$r4" = "$ID4" ] && ok "and keys them on the dispatch id" \
+                     || bad "run_id is '$r4', want $ID4"
+  "$BIN/priest-metrics" --validate "$TMP/metrics.jsonl" >/dev/null 2>&1 \
+    && ok "and they validate" || bad "the marks written with no --run do not validate"
+else
+  bad "a transition with no --run wrote no marks at all — the field defect"
+fi
+
+# ONE PIPELINE IS ONE RUN. The branch arrives part-way through a real dispatch —
+# null at lurker, a name by the time crusher is dispatched — so a key that
+# followed `--run` would split one pipeline across two run_ids and render it as
+# two cards. Asserting the count of DISTINCT keys is what holds that; asserting
+# each mark's key separately would pass on a store that fragments.
+rm -f "$TMP/metrics.jsonl"
+ID5="$(new_dispatch "branch arrives late")"
+"$BIN/priest-dispatch" --stage-done "$ID5" --repo "$CLONE" \
+  --stage lurker=ok:"$BUNDLE" --to ripper --next decomposition >/dev/null 2>&1
+"$BIN/priest-dispatch" --stage-done "$ID5" --repo "$CLONE" \
+  --stage ripper=ok:"$BUNDLE" --to crusher --run late-branch >/dev/null 2>&1
+if [ -f "$TMP/metrics.jsonl" ]; then
+  # BOTH HALVES, and the count is why. One distinct key is also what a store that
+  # wrote only the second transition looks like, so `keys = 1` alone passes on the
+  # very defect this case is here for. Four marks says both transitions landed.
+  n5="$(wc -l < "$TMP/metrics.jsonl" | tr -d ' ')"
+  [ "$n5" = "4" ] && ok "both transitions of one dispatch write their marks" \
+                  || bad "$n5 marks across two transitions, want 4"
+  keys="$(jq -r '.run_id' "$TMP/metrics.jsonl" | sort -u)"
+  [ "$keys" = "$ID5" ] && ok "a branch arriving mid-pipeline does not split the run" \
+                       || bad "run_ids across one dispatch are '$(echo "$keys" | tr '\n' ' ')', want only $ID5"
+else
+  bad "no marks were written across the two transitions"
 fi
 
 # `--to done` is the handover, and closes the outgoing stage without opening one.

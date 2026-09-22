@@ -19,7 +19,7 @@
     "run_id": {
       "type": "string",
       "minLength": 1,
-      "description": "The run's branch. Marks are paired WITHIN one run_id and never across runs."
+      "description": "What the marks are grouped by. Marks are paired WITHIN one run_id and never across runs, so this is a GROUPING KEY rather than a name for one thing: a crusher run marking its own phases keys on its branch, while a dispatched pipeline keys on its DISPATCH ID, because no branch exists at its first transition (dispatch.schema.json `run` is null until Phase 1) and more than one exists after its last. Whichever is used must be the same at every mark of that run — two spellings split one run into two."
     },
     "step": {
       "type": "string",

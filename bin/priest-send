@@ -41,7 +41,7 @@
 #
 # Usage:
 #   priest-send                      send every run in the metrics store
-#   priest-send --run <branch>       just that run
+#   priest-send --run <run-id>       just that run
 #   priest-send --dry-run            print the payload, post nothing
 #   priest-send --identified         skip the anonymiser
 #   priest-send --endpoint <url>     override the configured endpoint

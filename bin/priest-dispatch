@@ -960,12 +960,16 @@ if [ -n "$TO" ]; then
   #
   # `done` is the handover, and it closes the outgoing stage without opening
   # another — every span that starts after it is extra time.
-  # `ID` is set only on the validate and create paths, and this is neither, so
-  # it is read defensively — `set -u` is on and an unset expansion here would
-  # abort the transition over a timing row. With neither name available there is
-  # nothing to key marks to, and a run_id is not invented: the marks are skipped.
-  mk_run="${RUN:-${ID:-}}"
-  mark() { [ -n "$mk_run" ] && "$HERE/priest-metrics" mark --run "$mk_run" "$@" >/dev/null 2>&1; }
+  #
+  # THE DISPATCH ID KEYS THESE, NOT `--run`, because a key that is sometimes
+  # absent is not a key. The branch is null until Phase 1 creates it, so keyed on
+  # `--run` the lurker and ripper transitions wrote nothing — silently, since a
+  # skipped mark must not fail the stage. Six real dispatches, an empty store, a
+  # blank dashboard. A branch also stops being singular once children are
+  # dispatched, which would split one pipeline across several run_ids. `--run`
+  # still lands in the record above; it just cannot group the timing rows. `ARG`
+  # is the id `--stage-done` already refused to accept empty.
+  mark() { "$HERE/priest-metrics" mark --run "$ARG" "$@" >/dev/null 2>&1; }
   # A mark that cannot be written must not fail the transition it describes. The
   # measurement is subordinate to the work: losing a timing row costs a figure,
   # failing the stage costs the run. This is the one place that trade is made,

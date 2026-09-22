@@ -40,6 +40,14 @@ One row per **instant a run passed**. The schema is
 `edge` is `start`, `end`, or `handover`. A step's span is the reader's job: it
 pairs a `start` with the next `end` for that step, within one `run_id`.
 
+**`run_id` is a grouping key, not always a branch.** The only writer today is
+`priest-dispatch --stage-done`, and it keys on the **dispatch id** — because the
+branch does not exist at a pipeline's first transition (`dispatch.schema.json`
+`run` is null until Phase 1) and more than one exists after its last. It used to
+key on `--run`, which meant a transition with no branch wrote nothing at all and
+said nothing about it; `tests/event-lines.test.sh` group 5 now holds both the
+no-`--run` case and that one dispatch produces one `run_id`.
+
 **Why marks and not durations.** A duration requires the writer to remember when
 it started — state a run carries and can lose across a resume. A mark is
 append-only and costs one clock read. A `start` that is never closed is reported
@@ -106,7 +114,7 @@ runs**, never a hook: a trigger may notify and may never transmit (GOALS **L8**)
 
 ```bash
 priest-send --dry-run          # render the payload, post nothing
-priest-send --run <branch>     # one run
+priest-send --run <run-id>     # one run
 priest-send --identified       # skip the pseudonymiser
 ```
 

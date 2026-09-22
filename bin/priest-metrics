@@ -46,9 +46,9 @@
 # a cleaner claim.
 #
 # Usage:
-#   priest-metrics mark --run <branch> --step <name> --edge start|end
-#   priest-metrics mark --run <branch> --handover
-#   priest-metrics report [--run <branch>] [--no-tokens] [--json]
+#   priest-metrics mark --run <run-id> --step <name> --edge start|end
+#   priest-metrics mark --run <run-id> --handover
+#   priest-metrics report [--run <run-id>] [--no-tokens] [--json]
 #   priest-metrics --path                 where metrics.jsonl lives
 #   priest-metrics --validate [file]      check every row against the schema
 #
