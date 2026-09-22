@@ -266,9 +266,12 @@ Only classes where the calibration log shows sustained agreement. One at a time.
 ## The vision track — [`VISION.md`](VISION.md), and what each item is really blocked on
 
 Added because the direction changed, and because "not built yet" was hiding four
-quite different reasons. Every item here is `decided, unbuilt`; none of them is
+quite different reasons. Most items here are `decided, unbuilt`; none of them is
 next-by-default, and the ordering below is by **what unblocks the most**, not by
-enthusiasm.
+enthusiasm. (It read "every item" until V10, and was already false: V1 and V6 are
+stamped **Built** on this track and V3b is struck through, which is a
+contradiction rather than a looseness. V10 carrying two statuses is only the
+newest way the word was wrong.)
 
 **V3a — shrink what core knows about the plugin.** *Ready to build now, and
 partly done.* The `adapters/<name>/` layer was collapsed into `lib/` rather than
@@ -380,7 +383,44 @@ and the bound is what keeps those separate.
 
 **V8 — hierarchy.** Not a build item. `open`, recorded in `PIPELINE.md`, and the
 thing that would settle it is a named case where the one-level hierarchy actually
-blocks something.
+blocks something. **V10 is not that case** and does not move this entry: it
+changes how `priest` invokes the workflow, not who may call whom, and its own
+section answers V8's three constraints rather than V8.
+
+**V10 — the workflow behind a boundary, the *gate relay*.** *Requirement
+`decided, unbuilt`; mechanism `open`.* The name is the handle: work built on this
+says `gate relay`, so a withdrawal can find its dependents. The requirement — a
+gate reaches the human through state the caller reads, never through the
+boundary's account of itself, and the boundary may not answer one — is settled
+and written in `PIPELINE.md`. `skills/priest/SKILL.md` Phase 0c still mandates
+inline invocation until something implements this.
+
+**A spike has already run, and it narrowed what remains.** An earlier draft of
+`PIPELINE.md` specified how a boundary would detect a gate — which state to read,
+which outcomes to hand back on, which Stop-hook release valves leave evidence. It
+was cut after three adversarial passes each found a blocker in it, the last
+decisively: the plugin registers its anti-stall hook on `Stop` only and **nowhere
+on `SubagentStop`**, so inside a subagent boundary that hook never runs. Eleven
+expert passes over the prose missed it; one `grep` of `hooks.json` settled it.
+
+The spike then answered the question the specification was guessing at: **a
+subagent cannot answer a gate**, so gate *detection* was never the hard part. Two
+inputs are still missing, and they are narrower than "a demonstration":
+
+1. Whether `decision: "block"` is honoured on `SubagentStop` at all — the harness
+   documents that event's output as `additionalContext`. Settle this before
+   designing a fix.
+2. An observed hand-back at a real gate, which the spike deliberately did not
+   attempt: arming it needed a write into a tracked worktree and could have
+   blocked the calling session for 25 turn-ends.
+
+And a fix is not one line: a `SubagentStop` registration changes
+`tests/no-silent-invocation.test.sh`, which currently asserts that event's
+absence, in the same commit.
+
+And a boundary fixes only the workflow's share of the main thread: priest's own
+share has a separate structural cause (no quiet way to wait), so this is not the
+whole of the problem it was reached for.
 
 **V9 — the flow's knobs.** Partly built; `SETTINGS.md` is the map. The open piece
 is the *unit* of adjustment — one more flat key per knob, or a named profile that

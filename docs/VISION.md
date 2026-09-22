@@ -37,11 +37,38 @@ Out-of-vocabulary status is refused the same way `priest-final-review` refuses a
 out-of-vocabulary verdict, and for the same reason: the free-text version is
 exactly why the thing could not be counted.
 
-**`open` is a first-class value, not an omission.** Two of the nine statements
-below rest on a genuinely undecided question — V8 entirely, and V9's unit of
-adjustment — and writing a decision into either to make this document look
-finished would be the worst available outcome. V8 in particular was *asked* as a
-question, and a default answer is the one result worth avoiding.
+**A statement may carry more than one status, if it names what each one is for.**
+**This paragraph describes practice that was already established and unwritten** —
+three statements carried split statuses before V10 existed: V2 (*"`built`, for
+the storage half. `open` in practice, for the usage half"*), V5 (*"reading is
+`built`. Writing is `decided, unbuilt`"*) and V9 (*"partly `built`, and the
+interesting half is `open`"*). The first two already name their subjects, which
+is the discipline this paragraph writes down; V9's does not, which is what makes
+it worth writing down. V10 is the occasion, not the origin: its *requirement* is
+`decided, unbuilt` and its *mechanism* is `open`, and one status over both would
+have been false either way — `decided, unbuilt` claims a mechanism nobody has
+run, `open` throws away a requirement that is settled. **The rule this does not
+relax:** a status with no subject, or a subject with no status, is still a
+defect. Splitting is for a statement whose parts genuinely have different
+answers, never a way to avoid picking one.
+
+**`open` is a first-class value, not an omission.** **Four** of the ten statements
+below rest on a genuinely undecided question — V2's usage half, V8 entirely,
+V9's unit of adjustment, and V10's *mechanism* — and writing a decision into any
+of them to make this document look finished would be the worst available outcome.
+V8 in particular was *asked* as a question, and a default answer is the one result
+worth avoiding. (This said "two of the nine" before V10, and **it was already
+wrong by one**: V2's usage half has been `open` in practice throughout. Derive the
+number from the status lines rather than from this sentence — `grep '^\*\*Status'`
+over this file is the whole check.)
+
+**The count moved from "two of the nine" when V10 arrived.** The split-status
+argument is above and is not repeated here; what is worth recording is the
+alternative that was rejected. Recording V10 *inside* V8 would have put a second
+status under a heading stamped `open` — a stronger act than the precedent inside
+V8 licenses, which records a **non**-decision — and close to the one thing this
+document says it must not do. A statement of its own was the cheaper mistake to
+make and the easier one to see.
 
 ---
 
@@ -493,6 +520,98 @@ past it by accident.
 
 ---
 
+## V10 — the workflow's output leaves the main thread, and its gates do not
+
+> Most of what a human reads during a dispatched run is the workflow's own
+> output, and almost none of it is addressed to them. Can the workflow run behind
+> a boundary while its gates still arrive in front of a person?
+
+**Status: `decided, unbuilt`** for the *requirement*. The **mechanism is `open`**,
+and the two are stamped separately on purpose — see below, because collapsing
+them into one status is how this statement would become the thing this document
+is careful not to be.
+
+**Call it the gate relay.** The name is load-bearing rather than decorative: two
+later tasks are built against this statement, and a decision with no findable
+name cannot have its dependents located by `grep` when someone wants to withdraw
+it. Anything built on V10 should say `gate relay` somewhere a search will find.
+
+**What is true today.** `skills/priest/SKILL.md` Phase 0c invokes the workflow
+**inline and synchronously**, and that file is the authority for present-tense
+behaviour — this statement is a destination, per the split at the top of this
+document. Measured over one dispatch with `bin/priest-transcript`: priest's half
+15 blocks / 26 prose lines, the workflow's half 302 / 158. Re-count with
+`priest-transcript --repo <clone>`; the figure is one dispatch, not a rate.
+
+**The requirement, which is what is decided.** A boundary is admissible only if a
+gate reaches the human through **state the caller can read**, and **never**
+through the boundary's account of itself. The boundary may **not answer** a gate;
+it may only stop being in the way of one.
+
+**Which state, `docs/PIPELINE.md` owns, and this document deliberately does not
+say.** It carries the terms, the reading of what escalates today, and V8's three
+constraints answered against it. **Build against that file, not against this
+paragraph.**
+
+The omission is the point. Successive drafts restated the rule here as one field,
+then three, then four, then two terms of three — each wrong by a different
+margin, and the last of those dropped the liveness term that an adversarial pass
+had just called a blocker. Four separate rounds caught a restatement in this file
+disagreeing with `PIPELINE.md`. `ROADMAP.md` has never had the defect, because it
+never enumerated. **Only `PIPELINE.md` states the terms; everything else points at
+it** — that is the rule this statement now follows.
+
+**Why that mechanism and no other.** Phase 0c gives two reasons for inline
+invocation, and they need different answers. The second — *"a yield-and-return
+mode added to `priest-crusher` so a dispatcher could drive it quietly is a field
+the direct-invocation path never reads"*, the design smell `CLAUDE.md` names
+under **AP3** (the permission itself is `GOALS.md`'s) — is cleared, and only by
+this mechanism: `expected_next_action` is
+**not a dispatcher field**. A human typing `/priest-crusher` with no dispatcher
+anywhere has it written and read on every turn. A boundary that reads it adds
+nothing to the plugin. Any other mechanism would have to add something, and would
+trip AP3.
+
+**The first reason was settled by running a spike, and it fell the safe way.** It
+held that a gate put to a subagent gets *answered* rather than surfaced. A
+subagent **cannot** answer — it has no tool with which to ask a human — so the
+requirement's "may not answer" holds by construction. The hazard is the opposite
+one: its only move is to stop, and stopping is indistinguishable from finishing.
+`docs/PIPELINE.md` carries the finding and its limits.
+
+**Why the mechanism is still `open`.** What the spike settled was the *hazard*,
+not the *shape*:
+
+- **Run-to-completion** — one invocation, returns when the run ends. Ruled out by
+  the requirement rather than by evidence: a boundary that returns only at the end
+  has nothing to relay until it is too late.
+- **Re-entered per yield** — the caller re-enters through the workflow's own
+  resume, which exists. What is unbuilt is the caller-side discipline that makes a
+  hand-back distinguishable from a completion — now the load-bearing problem,
+  since gate *detection* turned out not to be one.
+- **A separate session** — no boundary inside one conversation at all. Untested:
+  the spike observed only its own in-conversation position. Settled by whether a
+  second session can be driven and read back without a poller, which this project
+  refuses elsewhere.
+
+**And a second source the boundary does not address.** The workflow's blocks are
+not all of it. A dispatcher that cannot end its turn mid-pipeline, and is
+forbidden to run a command whose output it does not read, has no quiet way to
+wait — so it spends turns marking time, and those turns are main-thread noise
+from priest's own half rather than the workflow's. A boundary moves the
+workflow's share out and leaves this untouched. Any answer that stops at the
+boundary will move the noise rather than remove it.
+
+**This does not answer V8**, which stays `open` above and is not amended by this
+statement. V8 is about whether components may call **each other**; a boundary
+changes the *mechanism* of a call `priest` already makes, adds no peer, and gives
+no component a new caller. `docs/PIPELINE.md` answers V8's three constraints
+against it anyway rather than asserting irrelevance — because that document warns
+that adding to a flat list answers V8 in practice, and a decision that declined to
+check would be doing the same thing from the other side.
+
+---
+
 ## What the vision does not change
 
 Ownership is a bigger goal, not a smaller set of limits. Nine of the limits in
@@ -543,6 +662,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V7 the posting hold | `PIPELINE.md`, `tests/no-silent-invocation.test.sh` |
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |
+| V10 the gate relay | `PIPELINE.md` owns the requirement and the spike's finding. The mechanism is owned by nothing yet, which is what its `open` half means — and that is the honest entry rather than a gap: `skills/priest/SKILL.md` Phase 0c still mandates inline invocation, so no file implements this. **Nothing holds any of it**: no test reads these claims, the doc-consistency suites having been deleted |
 
 ## How this document stays honest
 

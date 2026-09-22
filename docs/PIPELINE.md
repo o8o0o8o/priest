@@ -20,7 +20,10 @@ output is knowledge rather than a change; it is not a stage, and the section say
 which mechanisms it must not reuse. **V8** asks whether components should be able
 to call each other at all, which this document records as an open question and
 deliberately does not answer — and the two specified stages below note that
-adding to a flat list answers it in practice.
+adding to a flat list answers it in practice. *What a boundary around the
+workflow must satisfy*, below, answers V8's three constraints **against a
+different question** and leaves V8 itself open; it says so in its own words, and
+this pointer exists so a reader meeting the constraints twice knows why.
 
 ## Two contracts today, and two that are specified
 
@@ -39,6 +42,161 @@ has moments where a human must be able to say no. A stage has none because it
 produces a document, and the moment to say no about a document is when you read
 it. Giving a stage gates would manufacture yield points that exist only so priest
 has something to stand at.
+
+## What a boundary around the workflow must satisfy — the gate relay
+
+**Nothing holds anything in this section.** No test reads it; the doc-consistency
+suites that would have were deleted. Every claim below is checkable against the
+file it cites and is held by a reader doing that, which is the weaker of the two
+things `CLAUDE.md` permits — naming the test, or saying plainly that there is
+none. This is the second, and the section is deliberately short for that reason:
+what survives is the requirement and the arguments that were checked against the
+files they cite. The mechanism reasoning that used to sit here was cut, and the
+subsection below says why.
+
+[`VISION.md`](VISION.md) **V10**. The *requirement* below is `decided, unbuilt`;
+the *mechanism* is `open`. **`skills/priest/SKILL.md` Phase 0c is the authority
+for what happens today** — it invokes the workflow inline and synchronously, and
+nothing here changes that until the boundary is built. This section says what a
+boundary would have to be, not what one is.
+
+**Why anyone wants one.** The workflow is most of what a dispatched run puts in
+front of a human, and almost none of it is addressed to them. Over one dispatch,
+`bin/priest-transcript` read priest's half at 15 blocks / 26 prose lines and the
+workflow's at 302 / 158. Re-count with `priest-transcript --repo <clone>`. One
+dispatch is not a rate, and the figure is quoted as the reading it is.
+
+**The requirement, and it is the whole of what is decided.** A gate reaches the
+human through **state the caller reads**, never through the boundary's account of
+itself. The boundary's permitted move at a gate is to **stop being in the way** —
+to hand back, so the caller can put the question to a person. **It may not answer
+one.**
+
+**That mechanism, and no other, clears AP3.** `skills/priest/SKILL.md` Phase 0c
+gives two reasons for inline invocation and they need separate answers. The
+second is that *"a yield-and-return mode added to `priest-crusher` so a dispatcher
+could drive it quietly is a field the direct-invocation path never reads"* — the
+design smell `CLAUDE.md` names under **AP3**, whose permission is stated in
+[`GOALS.md`](GOALS.md). The run's own state is **not a dispatcher field**: a human
+typing `/priest-crusher` with no dispatcher anywhere has `expected_next_action`
+written and read on every turn by the plugin's own hook. A boundary that reads it
+therefore adds **nothing** to the plugin, which is what separates it from the mode
+Phase 0c refuses. Any other mechanism would have to add something.
+
+**And AP3's last clause is the sharpest form of that objection, so answer it
+directly.** [`GOALS.md`](GOALS.md) AP3 ends: *"Requiring a dispatched run is still
+not allowed, and no behaviour may come to depend on a dispatcher reading a
+field."* A gate relay does not spend that, because the dependency runs the other
+way. The plugin writes its state and acts on it identically whether or not
+anything outside the run ever opens the file; nothing the plugin does is
+conditioned on the read. What depends on the read is the **caller's** behaviour,
+which is where a dependency is allowed to live. The test for any future mechanism
+is that one: *if no one is reading, does the run behave differently?*
+
+**Phase 0c's first reason was checked by running a spike, and it is wrong in the
+safe direction.** `skills/priest/SKILL.md` is **untouched and owned by another
+task**, so its justification still reads as written; this paragraph is the only
+record that it is superseded, and a reader arriving from that file will not find
+one there. It says *"the failure mode is not that it stalls; it is that it
+answers."* A subagent **cannot** answer: `AskUserQuestion` is not in its tool
+list, so it has no channel to a human at all. The requirement's *"may not answer
+a gate"* is therefore satisfied by construction rather than by discipline, which
+is a stronger guarantee than it asked for.
+
+**The real hazard is the one that sentence dismisses.** A subagent's only move is
+to stop — and stopping is indistinguishable from finishing. The harness records
+the same completed status with the partial text as the final message either way,
+and there is no "awaiting" state a subagent can occupy. So the failure is a
+**silent truncation that looks like success**, which is worse than an auto-answer
+in one specific way: an auto-answer at least leaves a decision in the record.
+
+**And the anti-stall hook does not fire inside a boundary at all.** A subagent's
+turn-end is a `SubagentStop`; `plugins/priest-crusher/hooks/hooks.json` registers
+`PreToolUse`, `Stop` and `UserPromptSubmit`, and nothing on `SubagentStop`. The
+hook's own logic is sound — run directly against a fixture it returns
+`decision: "block"` as designed — so the gap is routing, not logic. **Across
+`bin/`, `lib/`, `tests/`, `plugins/` and `skills/`, `SubagentStop` appears on
+exactly one line: `tests/no-silent-invocation.test.sh`, asserting its absence.**
+(Scoped deliberately — this section now names the event several times, so an
+unscoped repo-wide claim would be falsified by the paragraph making it.) Any fix
+therefore changes that test in the same commit,
+per this repo's own amendment rule, and is blocked on a question nobody has
+answered: the harness documents `SubagentStop`'s output as `additionalContext`,
+not `decision`, so the existing hook may not work there unmodified.
+
+**Every harness-derived claim above is version-bound** — read from Claude Code
+`2.1.278` on one machine. That is the limitation most likely to expire quietly,
+because nothing here will start failing when it does.
+
+**Two more the spike named, and they are not in this repo**, because its finding
+lives in a run directory under `.priest/`, which is gitignored: the
+**separate-session shape was never tested**, and the hook was exercised against a
+**hand-built `.git` skeleton** rather than a real repository. The headline
+omission is repeated here for the same reason: **no live `Stop` or `SubagentStop`
+was observed firing** — the routing claims are read from the harness binary and
+from static registration, and the decisive self-test was refused on purpose, since
+arming it needed a write into a tracked worktree and could have blocked the
+calling session for up to 25 turn-ends.
+
+### The mechanism is `open`, and prose is the wrong instrument for it
+
+**This section used to carry about 180 lines specifying how a boundary would
+detect a gate** — which state fields to read, which classifier outcomes to return
+on, which Stop-hook release valves leave markers. All of it was cut, and the
+reason is worth recording because it is the useful finding here.
+
+Three adversarial passes and eight review rounds went at that specification. Each
+of the three passes found a blocker, and the last one was decisive: the whole
+argument rested on the anti-stall hook governing turn-end inside the boundary,
+and **the plugin registers that hook on `Stop` only — `plugins/priest-crusher/hooks/hooks.json`
+carries `PreToolUse`, `Stop` and `UserPromptSubmit`, and no `SubagentStop`
+anywhere.** The two boundary shapes that matter are subagent shapes, so inside
+either one the hook never runs: the stated reason was false exactly where the
+boundary would run, and the markers the specification told a caller to read are
+never written there.
+
+**Eleven expert passes over the prose did not find that. One `grep` did.** The
+specification was reasoning about runtime behaviour nobody had run, and each round
+refined the reasoning rather than testing the premise. So the mechanism half of
+V10 stays `open`, and what settles it is named:
+
+> **A spike** ([*Spike obligations*](#spike-obligations--r64-specified-and-unbuilt)):
+> run one boundary once, observe what actually happens at a gate, and write the
+> mechanism from the observation. Its output is a finding, not a diff.
+
+**That spike has now run**, and what it settled is above: a subagent cannot answer
+a gate, its turn-end is a `SubagentStop` the plugin does not register, and the
+failure mode is silent truncation rather than auto-answer. It **did not** settle
+the mechanism, and the remaining shapes are unchanged:
+
+| Shape | What is still unanswered |
+|---|---|
+| **Run-to-completion** — one invocation, returns at the end | Still ruled out by the requirement rather than by evidence. A run stops at gates by asking; a boundary that returns only at the end has nothing to relay until it is too late |
+| **Re-entered per yield** — hands back mid-run, caller re-enters | The re-entry mechanism exists (`SendMessage` resumes a subagent from its transcript, and it is the *caller's* action). What is unbuilt is the caller-side discipline that makes a hand-back distinguishable from a completion — which is now the load-bearing problem, not gate detection |
+| **A separate session** | Untested by the spike, which only observed its own in-conversation position. Whether a detached session receives `Stop` rather than `SubagentStop` is unchecked |
+
+### V8's three constraints, answered by name
+
+V8 is `open` and **this section does not answer it.** A boundary changes the
+mechanism of a call `priest` already makes; it adds no peer and gives no component
+a new caller. But the section above warns that adding to a flat list answers V8 in
+practice, so declining to check would be the same move from the other side:
+
+| Constraint | Does a boundary spend it? | Why |
+|---|---|---|
+| **The plan gate's independence** | **No** | The boundary governs where the workflow's *output* goes, not what `priest` hands it. Seeding is **R52**'s subject and is unchanged: a run handed a `priest-lurker` bundle still escalates its plan gate rather than having it judged. The plan the boundary relays is the same plan, judged or escalated by the same rule |
+| **The denominator of every published rate** | **No — and this is what dictates the design** | A component reachable mid-run *at a gate* becomes a decider, and rows that were never decisions inflate every rate (**R49**). That is exactly why the requirement forbids the boundary from answering: a relay that may only return writes no decision row, because it decides nothing. A boundary permitted to answer would spend this constraint immediately, which is the strongest argument for stating the prohibition in terms of a field a caller can check rather than an instruction a boundary is asked to follow |
+| **Resumability** | **No, conditionally** | A workflow resumes on `(repo, branch)` and that does not move: the run's state stays in its own worktree and `bin/priest-attach` still locates it. The condition is that a re-entering boundary must use the workflow's **own** resume path rather than inventing a second one — a boundary with private re-entry state would leave `priest-attach` pointing at something that is no longer the whole story |
+
+### The half a boundary does not fix
+
+A boundary moves the workflow's share of the main thread. It does not touch
+priest's own, and priest's own has a structural cause: a dispatcher that may not
+end its turn mid-pipeline, and is forbidden to run a command whose output it does
+not read, has **no quiet way to wait**. It therefore spends turns marking time,
+and those turns are noise in exactly the place this section is about. Any answer
+that stops at the boundary moves the noise rather than removing it. Nothing here
+fixes that, and nothing should be read as if it did.
 
 ## Stage obligations
 
@@ -562,6 +720,15 @@ resume something to re-enter rather than nothing (3) — which is all constraint
 asks. It is not *the* resumability mechanism: `bin/priest-attach` is a locator,
 and a resume is a human entering the worktree and starting the workflow.
 **V8 is untouched by it**, and the bar above is unchanged.
+
+**A second thing checked against these constraints, and also not an answer:** the
+**gate relay** (`VISION.md` **V10**), specified in *What a boundary around the
+workflow must satisfy* near the top of this file. It answers all three of the
+constraints above by name — because that section would otherwise be doing what
+this one warns against — and it changes the *mechanism* of a call `priest`
+already makes rather than letting any component call another. The bar is
+unchanged by it too. Recorded here so a reader who finds the constraints answered
+in two places knows neither answer is V8's.
 
 **Ripper's output is always a human gate, with no exception rule.** The plan gate
 earned its exception clauses (`R27`) from six measured runs. Ripper has none, and
