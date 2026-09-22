@@ -62,39 +62,58 @@ refuses to write into it rather than destroying what you meant to type.
 
 ## The keys
 
+**The registry in `bin/priest-config` is authoritative for every value below, and this
+table is a bound copy of it.** `tests/config.test.sh` re-derives both tables from
+`PRIEST_CONFIG_KEYS` and `POLICY_KEYS` and fails when they disagree — on the key set in
+either direction, and on any `Default` cell. So changing a default means editing the
+registry and this table together, and a change to one alone turns the suite red.
+
+**What that does and does not buy, stated because the difference matters.** It makes a
+drifted default *findable*, not impossible: this repo has no CI, so the check runs when
+somebody types `bash tests/run-all.sh`, and until then a wrong value here reads exactly
+like a right one. That is a worse failure than a stale count elsewhere in the docs — a
+count misleads a reader, whereas a default here is what someone copies into
+`priest-config set`. If the two ever disagree, **the registry is right and this table is
+the one to fix.** The same pattern, and the same reasoning, holds the leak counts
+`CLAUDE.md` publishes: a copy nothing re-derives was found stale six times out of eleven.
+
 | Key | Allowed | Default | Controls |
 |---|---|---|---|
 | `plugin_root` | _free-form_ | _(unset)_ | Path to the installed priest-crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
-| `log` | _free-form_ | `(claude)/priest/decisions.jsonl` | The decisions ledger. One per **machine**, not per checkout — see below. |
-| `retro_log` | _free-form_ | `(claude)/priest/retro.jsonl` | The 2i retrospective store. Machine-wide, same reason. |
-| `final_review_log` | _free-form_ | `(claude)/priest/final-review.jsonl` | The G7 final-review verdict store. Machine-wide, same reason. |
-| `corpus` | _free-form_ | `(claude)/priest/corpus` | The frozen run corpus the readings are computed over. |
+| `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
+| `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
+| `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
+| `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
+| `metrics_log` | _free-form_ | `(claude)/priest/metrics.jsonl` | The metrics store — one row per mark, and the whole of priest telemetry. Machine-wide for the same reason the ledgers it replaced were: priest is installed in one place and cloned in others, and a per-checkout store splits a corpus that is supposed to be one. |
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
 | `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the priest-lurker bundle, the priest-ripper decomposition and the priest-gleaner report — and, when `debug` is on, a `debug/` directory of timestamped captures plus links to the run's own `TRACE.md` and `CONTEXT.md`. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
-| `ledger` | _free-form_ | `(claude)/priest/ledger` | The findings ledger backfilled by priest-harvest. |
-| `findings` | off,on | `off` | Whether this clone collects the findings side-log a finished run writes — the reviewer **prose** behind each finding, a separate consent from the outcome counts. **The plugin never reads this key**: its opt-in is the log *file existing*, so this setting **acts** — `priest-config set findings on` creates that file (never truncating one that already holds rows) and `off` withdraws it. `off` on a **non-empty** log is refused with its row count rather than deleted; see [What is not configurable](#what-is-not-configurable--and-which-kind-of-not). The recorded value is what lets `priest-harvest --from-findings` tell an honest opt-out apart from a collection that was asked for and is not happening. |
 | `profile_dir` | _free-form_ | `(claude)/priest/profiles` | Where priest-lurker source profiles live. No default profile exists, deliberately. |
 | `sources_manifest` | _free-form_ | `.claude/sources-manifest.json` | The source-routing manifest, relative to **the clone being routed** — its git root, not priest's own checkout and not the process working directory. It used to default to priest's own manifest, so routing another clone answered with priest's source vocabulary. How to write one: "Configuring source routing" below. |
 | `crash_stale_sec` | _free-form_ | `600` | Two uses, one threshold. Seconds of silence before an auto-continue run reads as crashed rather than in flight (`priest-shadow`); and how far the run clock may lag the state file before `priest-progress` stops believing it and withholds the elapsed bar. Tuning it for one moves the other. Also reads `$PRIEST_STALE_SEC`. |
-| `n_floor` | _free-form_ | `5` | Minimum sample size before priest-estimator reports a rate. |
-| `promotion_max_disagreement` | _free-form_ | `15` | The most residual disagreement, in percent, a surface class may still be consistent with and be licensed for auto-decide by `priest-shadow --stats`. Compared against the **95% one-sided upper bound** on that class's disagreement rate, so the sample size a class needs falls out of the arithmetic rather than being fixed at 20. A **policy tolerance**, not a measured threshold — R7/R8 govern numbers claimed *from* data, not the risk you declare you are willing to run. |
-| `rework_max_files` | _free-form_ | `60` | Cap on files inspected per run by priest-rework. |
 | `version_cache` | _free-form_ | `(claude)/priest/version-check` | The 24h version-check throttle cache. |
 | `error_log` | _free-form_ | `(claude)/priest/errors.jsonl` | Where a failing command records what broke. Local and unconditional; `/dev/null` records nothing. |
 | `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
 | `notify_sound` | off,on | `on` | Whether `/priest` plays a short sound when it stops. Two different sounds, so **finished** and **blocked on you** are told apart without looking. See [The sound, and the Stop hook you may already have](#the-sound-and-the-stop-hook-you-may-already-have). Distinct from `notify_cmd` above, which is a stdin-consuming command for `priest-pending --notify` and carries a different contract. |
 | `trigger` | off,on | `on` | Whether the `SessionStart` notice — `hooks/priest-notify.sh` — surfaces runs blocked on you. It is one of three things in priest that run without being typed (the others are the skill banner and the worktree-cleanup nudge), and **RULES.md R70** is its bound: it may notify, and may never decide, transmit, or write a run's state. `off` silences the notice while leaving the hook registered, which is the setting for when the notice is right and the moment is wrong; `install.sh --no-trigger` never registers it and `install.sh --uninstall` merges it back out of `settings.json`. This is the key that answers [`GOALS.md`](GOALS.md) §6 open question 6, which `notify_sound` above explicitly does not. |
-| `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
-| `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
-| `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
-| `priest-lurker` | off,ask,on | `on` | Stage 1, read-only context gathering, and the **default first step** of a dispatched run. `ask` puts it in the one prompt; `off` goes straight to the workflow. On by default because the alternative is the workflow gathering the same external context itself, later, with the plan already half-formed around what it had not read yet. |
-| `priest-ripper` | off,ask,on | `on` | Stage 2, decomposition, and the **default second step**. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it, and priest-ripper decides for itself whether the task needs splitting at all. |
-| `priest-gleaner` | `off` \| `ask` \| `on` | `on` | Stage 3, the issue report over a finished run, and the **default closing step**. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
+| `banner` | off,on | `on` | Whether the skill banner at hooks/priest-skill-banner.sh prints one line naming the skill that is starting. The second trigger priest installs, under the same bound as `trigger`: it may notify and nothing else — no decision row, no send, no write to a run state. It is further bounded than the notice in that it reads no run at all, so it can report on none. It used to add that its whole input is the hook payload, which was never true — this very setting is input it reads, and it reads it by running priest-config. Registered on TWO events because a skill starts by two routes and only one is a tool call: typing `/priest` makes no Skill tool call, so UserPromptSubmit catches the typed path and PreToolUse catches the ones a run invokes itself. `off` silences it without uninstalling; `install.sh --no-trigger` is how to not register it at all. |
+| `lurker` | off,ask,on | `on` | Stage 1, read-only context gathering, and the **default first step** of a dispatched run. `ask` puts it in the one prompt; `off` goes straight to the workflow. On by default because the alternative is the workflow gathering the same external context itself, later, with the plan already half-formed around what it had not read yet. |
+| `ripper` | off,ask,on | `on` | Stage 2, decomposition, and the **default second step**. Its OUTPUT is always a human gate whatever this says — `on` only skips asking whether to run it, and priest-ripper decides for itself whether the task needs splitting at all. |
+| `gleaner` | off,ask,on | `on` | Stage 3, the issue report over a finished run, and the **default closing step**. Read-only and gated by nothing — it decides nothing, so `on` grants no authority. Whether the report is SENT is `send`, not this. |
 | `debug` | off,on | `off` | Whether `/priest` persists the context it hands between phases — the pre-flight outputs, the one prompt and its answers, the verbatim handover, the classifier JSON at every yield point, the judge and final-review briefs with their raw answers, every resume directive — as timestamped files under `dispatch_store/<id>/debug/`, plus **links** to the run's own `TRACE.md` and `CONTEXT.md` (paths, never copies). Written only through `priest-dispatch --debug-write`; `priest-dispatch --show` names the directory when it exists. Local only: it sits under the dispatch store, which nothing sends and nothing commits. Off by default because the store is as identified as a priest-lurker bundle. |
-| `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
 | `apply_suggestions` | never,ask,per-run | `ask` | Whether to apply Phase 3 suggestions. `always` is deliberately not a value — L5, without an explicit yes, apply nothing. |
-| `verbosity` | `quiet` \| `normal` \| `verbose` | `quiet` | What `/priest` prints into the **main thread**. A presentation key — it changes what a human reads, never what priest decides, records or escalates, and no level may suppress a gate. See [What each verbosity level shows](#what-each-verbosity-level-shows). |
+| `verbosity` | quiet,normal,verbose | `quiet` | What `/priest` prints into the **main thread**. A presentation key — it changes what a human reads, never what priest decides, records or escalates, and no level may suppress a gate. See [What each verbosity level shows](#what-each-verbosity-level-shows). |
+| `worktree_stale_days_default` | _free-form_ | `14` | Days a worktree may sit unmerged before priest-gc calls it stale, for any branch type with no key of its own. THE PER-TYPE KEYS BELOW ARE NOT ALL THIS VALUE and that is deliberate: long-lived work gets longer, throwaway work gets shorter. |
+| `worktree_stale_days_feat` | _free-form_ | `30` | Staleness for `feat/` — longer-lived work. |
+| `worktree_stale_days_refactor` | _free-form_ | `30` | Staleness for `refactor/` — longer-lived work. |
+| `worktree_stale_days_fix` | _free-form_ | `14` | Staleness for `fix/`. |
+| `worktree_stale_days_chore` | _free-form_ | `7` | Staleness for `chore/` — short-lived. |
+| `worktree_stale_days_deps` | _free-form_ | `7` | Staleness for `deps/` — short-lived. |
+| `worktree_stale_days_docs` | _free-form_ | `7` | Staleness for `docs/` — short-lived. |
+| `worktree_stale_days_cleanup` | _free-form_ | `7` | Staleness for `cleanup/` — short-lived. |
+| `worktree_cleanup_nudge` | true,false | `true` | Whether the SessionStart nudge speaks when this clone has reclaimable worktrees. It only ever suggests `/priest-gc`; the reclaiming is a command a human runs. Set false to silence it without uninstalling the trigger. |
+| `worktree_cleanup_throttle_hours` | _free-form_ | `24` | How long the nudge stays quiet after speaking, per clone. The stamp lives beside the git common dir, so a nudge in one clone never suppresses the nudge in another. |
+| `worktree_cleanup_prune_dirty` | true,false | `false` | Whether priest-gc may reclaim a worktree with uncommitted work. FALSE BY DEFAULT and the default is the safety: a dirty worktree holds the only copy of something, so the engine WIP-commits tracked and untracked files before removal and keeps the worktree if that commit fails. |
 
 `(claude)` is `$CLAUDE_CONFIG_DIR`, defaulting to `~/.claude`. `(root)` is the
 priest install root. Both are expanded by `priest-config`, so `show` and `get`
@@ -347,6 +366,16 @@ uniform**: `docs_update` and `release` default to `ask`, and `push` defaults to
 `push-and-pr` — priest pushes the branch and opens the PR without asking, because
 both are undone by one human command and neither is where the irreversible step
 lives. The merge gate is still never acked.
+
+They keep their own table rather than joining the one above, because they are a
+different registry with a different command — but they are rows, not prose, and the
+same check binds them:
+
+| Key | Allowed | Default | Controls |
+|---|---|---|---|
+| `push` | ask,hold,push,push-and-pr | `push-and-pr` | Phase-5 push / PR / hold |
+| `docs_update` | ask,skip,always | `ask` | Phase-5 docs-update ask |
+| `release` | ask,skip,always | `ask` | Phase-9 release ask |
 
 ```bash
 priest-policy keys
