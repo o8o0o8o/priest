@@ -274,7 +274,6 @@ fi
 ENRICHED="[]"
 for i in $(seq 0 $((COUNT-1))); do
   run_obj="$(printf '%s' "$SPANS" | jq -c ".[$i]")"
-  run_id="$(printf '%s' "$run_obj" | jq -r '.run_id')"
   handover="$(printf '%s' "$run_obj" | jq -r '.handover // ""')"
   ho_epoch=""; [ -n "$handover" ] && ho_epoch="$(to_epoch "$handover" || true)"
 

@@ -45,10 +45,25 @@
 # --sample is the one exception and it prints matched lines truncated, to the
 # terminal, for a human debugging their own run.
 #
+# WHERE IT LOOKS, AND WHY THAT IS NOT JUST THE CLONE. A dispatched run moves into
+# a worktree at `.claude/worktrees/<branch>` in the workflow's Phase 1, and the CLI
+# keys its transcript directory on the working directory — so the session carrying
+# the dispatch lands under the WORKTREE's slug, not the clone's. Read from the
+# clone, this command therefore reported `n=0` on every real dispatch it was built
+# to measure, and only ever produced a reading when handed `--repo <the worktree>`
+# by hand. It now reads the clone's own slug AND the slug of every worktree
+# `git worktree list` reports for it. The reading names how many directories it
+# covered, because a merged count the reader cannot see the shape of is a number
+# they cannot check.
+#
 # Usage:
-#   priest-transcript                    this clone's dispatches, newest first
-#   priest-transcript --repo <clone>     which clone's transcripts to read
-#   priest-transcript --sessions N       cap sessions scanned (default 25)
+#   priest-transcript                    this clone's dispatches — its own sessions
+#                                        and its worktrees' — newest first
+#   priest-transcript --repo <clone>     which clone's transcripts to read. A
+#                                        worktree works too; it resolves to the
+#                                        same set, deduped.
+#   priest-transcript --sessions N       cap sessions scanned (default 25) — the N
+#                                        newest across every directory read
 #   priest-transcript --json             machine-readable
 #   priest-transcript --sample           also print matched wait lines, truncated
 #   priest-transcript --totals           one aggregate row, no per-session table
@@ -90,7 +105,15 @@ while [ $# -gt 0 ]; do
     --json)     JSON=1; shift ;;
     --sample)   SAMPLE=1; shift ;;
     --totals)   TOTALS=1; shift ;;
-    -h|--help)  sed -n '1,70p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    # Prints the header block by SHAPE — every comment line after the shebang, up
+    # to the first line that is not one — rather than by a hardcoded `1,70p`. The
+    # count was already one line off before this change (it over-ran into
+    # `set -uo pipefail`), and this commit grew the header by fifteen lines, which
+    # silently truncated the output mid-usage and dropped the whole `Exit:`
+    # contract — the part of the header a `--help` reader most needs. A literal
+    # line number in a help handler rots every time the prose above it is edited,
+    # and nothing tells you.
+    -h|--help)  awk 'NR==1 { next } /^[^#]/ { exit } { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "priest-transcript: unknown argument '$1'" >&2; exit 2 ;;
   esac
 done
@@ -104,11 +127,73 @@ REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" || { echo "priest-transcript: no such
 # The CLI keys its transcript directory on the absolute project path with every
 # separator replaced by a dash. Derived here rather than configured: a setting
 # would be a second copy of a layout this command does not own.
-SLUG="$(printf '%s' "$REPO" | tr '/.' '--')"
-TDIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$SLUG"
+PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+tdir_of() { printf '%s/%s' "$PROJECTS" "$(printf '%s' "$1" | tr '/.' '--')"; }
+TDIR="$(tdir_of "$REPO")"
 
-[ -d "$TDIR" ] || { echo "priest-transcript: no transcript directory for $REPO" >&2
-                    echo "  looked in: $TDIR" >&2; exit 2; }
+# Every directory to read: the clone's own, plus one per worktree. The enumerator
+# is `git worktree list`, which hands back REAL absolute paths that go through the
+# same derivation above — rather than a glob over `<slug>--claude-worktrees-*`,
+# which would mean CONSTRUCTING a slug pattern and so committing harder to a layout
+# the comment above says this command does not own.
+#
+# GUARDED AND FAIL-OPEN, and that is load-bearing rather than defensive. `set -e`
+# is not on, but priest_trap_errors installs an ERR trap, so an unguarded `git`
+# exiting 128 (not a repository) or 127 (git absent) writes a false row into the
+# error log — on a command whose own contract is that it writes nothing. The
+# fixture clone in tests/transcript-audit.test.sh is a bare `mkdir`, so that path
+# is the common one, not the exotic one. When the enumeration yields nothing the
+# reading is the clone's own directory alone, which is exactly the old behaviour.
+#
+# `sed -n 's/^worktree //p'`, and NOT a second-field extraction: `--porcelain`
+# prints the path raw and unescaped, so `awk '{print $2}'` truncates at the first
+# space and the fragment then fails the `[ -d ]` filter below in silence.
+# `lib/priest-git.sh` carries the same note over the same command, where Gate B
+# found it. The prefix-strip is what makes a spaced path safe — so `-z` is NOT
+# used: it would defend only against a NEWLINE in a path, which the `tr` that has
+# to undo it would discard again anyway, while requiring git >= 2.36. On an older
+# git the call would fail into the guard above and read as "this clone has no
+# worktrees", reintroducing the defect this block exists to fix, invisibly.
+#
+# Known gap, stated rather than left silent: a worktree `/priest-gc` has REMOVED no
+# longer appears here, while its transcript directory outlives it — so a gc'd run's
+# dispatch drops out of the reading. Recovering it would need the constructed-glob
+# approach rejected above.
+# `priest_git`, never a bare `git -C`: an inherited GIT_DIR silently redirects the
+# latter, so `-C "$REPO"` would enumerate whatever repo the environment named
+# rather than the clone asked about — and every call here is wrapped in
+# `2>/dev/null`, so the failure would arrive as an EMPTY answer, which reads as
+# "this clone has no worktrees" rather than as "the lookup went somewhere else".
+# tests/no-silent-invocation.test.sh holds this.
+CANDIDATES="$TDIR"
+if command -v git >/dev/null 2>&1; then
+  WT="$(priest_git -C "$REPO" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')" || true
+  while IFS= read -r wt; do
+    [ -n "$wt" ] || continue
+    wt="$(cd "$wt" 2>/dev/null && pwd -P)" || continue
+    CANDIDATES="$CANDIDATES
+$(tdir_of "$wt")"
+  done <<< "$WT"
+fi
+
+# Dedupe, keeping only directories that exist. `--repo` pointed AT a worktree is
+# the case this must survive: `git worktree list` run from inside a linked worktree
+# returns that worktree too, so its slug arrives twice and every counter for those
+# sessions would double.
+DIRS="$(printf '%s\n' "$CANDIDATES" | awk 'NF && !seen[$0]++')"
+READ_DIRS=""
+while IFS= read -r d; do
+  [ -n "$d" ] && [ -d "$d" ] || continue
+  READ_DIRS="${READ_DIRS:+$READ_DIRS
+}$d"
+done <<< "$DIRS"
+
+# Exit 2 only when NOTHING is readable. A clone whose own directory is absent while
+# a worktree's exists is the reported defect's own shape, so it must report rather
+# than refuse.
+[ -n "$READ_DIRS" ] || { echo "priest-transcript: no transcript directory for $REPO" >&2
+                         echo "  looked in: $TDIR" >&2; exit 2; }
+NDIRS="$(printf '%s\n' "$READ_DIRS" | grep -c .)"
 
 # `|| true` on both assignments below, and it is the same bash detail three times
 # over in this file, so it is named once here rather than three times: under
@@ -120,8 +205,38 @@ TDIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$SLUG"
 # closed — which is why a run against a large real corpus recorded nothing and a
 # small fixture recorded one per invocation. The status is genuinely uninteresting
 # here: both assignments are checked on the next line by their own emptiness.
-FILES="$(ls -t "$TDIR"/*.jsonl 2>/dev/null | head -n "$SESSIONS")" || true
-[ -n "$FILES" ] || { echo "priest-transcript: n=0 — no transcripts in $TDIR"; exit 0; }
+#
+# ONE `ls -t` over every directory's files, never one per directory piped together:
+# `ls` sorts what it is handed, so two invocations give per-directory ordering and
+# `head -n "$SESSIONS"` then returns the wrong N — which would satisfy "the N most
+# recent sessions" in wording while violating it in fact. The `[ -e ]` guard is
+# because nullglob is not set, so a directory holding no `.jsonl` leaves the
+# pattern literal.
+declare -a JSONL=()
+while IFS= read -r d; do
+  [ -n "$d" ] || continue
+  for f in "$d"/*.jsonl; do [ -e "$f" ] && JSONL+=("$f"); done
+done <<< "$READ_DIRS"
+
+FILES=""
+[ "${#JSONL[@]}" -eq 0 ] || FILES="$(ls -t "${JSONL[@]}" 2>/dev/null | head -n "$SESSIONS")" || true
+# THIS LINE NAMES WHAT WAS READ, never what was derived, and it took two goes to
+# get right. The first version printed `NDIRS-1` worktree directories beside
+# `$TDIR`, which assumed the clone's own slug is always among those read; AC6
+# exists because it is not — a clone whose own directory is absent while its
+# worktrees' are present is the reported defect's own shape — so the count was
+# short by one AND the line named a directory never opened. The second version
+# fixed only the `>1` arm and left `$TDIR` on the `else`, which reproduces the
+# identical defect whenever exactly ONE directory is read and it is a worktree's.
+# So the single-directory arm prints the directory it actually read. That keeps the
+# message byte-identical in the ordinary case — one directory, the clone's own,
+# which is what AC3 pins — without asserting anything false in the case where the
+# one directory belongs to a worktree.
+[ -n "$FILES" ] || { if [ "$NDIRS" -gt 1 ]; then
+                       echo "priest-transcript: n=0 — no transcripts in the $NDIRS directories read for $REPO"
+                     else
+                       echo "priest-transcript: n=0 — no transcripts in $READ_DIRS"
+                     fi; exit 0; }
 
 # The fold. One pass per session. -R reads raw lines and `fromjson? // empty` drops
 # a truncated or partial one rather than failing the whole read — which matters
@@ -217,7 +332,8 @@ if [ ! -s "$TMP" ]; then
 fi
 
 if [ "$JSON" = "1" ]; then
-  jq -s '{ sessions: map(del(.samples)),
+  jq -s --argjson nd "$NDIRS" '{ directories: $nd,
+           sessions: map(del(.samples)),
            totals: ( map(select(.handed_over)) | reduce .[] as $r ({dispatches:0,
                        priest:{blocks:0,prose:0,wait:0,mute:0,stall:0,events:0},
                        workflow:{blocks:0,prose:0,wait:0,mute:0,stall:0,events:0}};
@@ -267,9 +383,16 @@ fi
 # skills/priest/SKILL.md, "A line that carries a count is printed by a command,
 # never typed by you." Rendered with the interval attached, per this repo's rule
 # that a rate without its denominator is not a reading.
-printf '%s\n' "$TOT" | jq -r --arg d "$D" '
+# The directory count rides on this line, and it is doing three jobs rather than
+# decorating one. The enumeration is fail-open, so where git is unavailable this
+# command silently reads one directory and the defect it fixes returns invisibly —
+# a reader sees `n=0` and concludes the run wrote nothing. It is also the only way
+# a DOUBLED reading (the same directory counted twice) is detectable from the
+# output at all. And it is what keeps "the N most recent sessions" honest now that
+# the set spans directories the reader did not name.
+printf '%s\n' "$TOT" | jq -r --arg d "$D" --argjson nd "$NDIRS" '
   def r($n): if ($d|tonumber) == 0 then "n=0" else (($n / ($d|tonumber)) * 10 | round / 10 | tostring) end;
-  "over \($d) dispatch\(if ($d|tonumber) == 1 then "" else "es" end):",
+  "over \($d) dispatch\(if ($d|tonumber) == 1 then "" else "es" end), read across \($nd) transcript director\(if $nd == 1 then "y" else "ies" end):",
   "",
   "                  blocks   prose   wait   mute  stall      per dispatch",
   "  priest    \(.p.blocks|tostring|(" "*(7-length))+.)\(.p.prose|tostring|(" "*(8-length))+.)\(.p.wait|tostring|(" "*(7-length))+.)\(.p.mute|tostring|(" "*(7-length))+.)\(.p.stall|tostring|(" "*(7-length))+.)      \(r(.p.blocks)) blk · \(r(.p.prose)) prose",
