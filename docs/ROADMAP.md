@@ -282,6 +282,69 @@ unresolved INCONCLUSIVE AC never reach it at all.
 category, or L2 does not beat the majority-class baseline. Either one means
 deleting the track, not tuning it further.
 
+### The notes loop — what the model is for beyond gates
+
+Gate decisions teach the model *when to ask*. The larger payoff is speed and
+quality across runs: what broke, what fixed it, which approach worked. **The
+model cannot hold that knowledge.** It picks from options and writes nothing. So
+the notes are text, written and read by the LLM, and the model's only job is to
+**sort them and choose which ones to hand over**.
+
+| Piece | Who | Where |
+|---|---|---|
+| write notes after a run (error → cause → fix, approach, cost) | `priest-gleaner` | the harvest files: `LESSONS.md` (per project), `PITFALLS.md`, `PROCESS-RULES.md` |
+| tag each note (phase, kind, real or noise) | the model | on the note |
+| pick the notes relevant to a new task | the model, one "relevant?" call per note | before Phase 1 |
+| use them | the LLM, in the plan | the run |
+| approve a plan built on them | **the human** (**R52**, seeded run) | the plan gate |
+
+**It fits V4, and it goes after the blocker V4 names.** V4 waits on notes being
+servable, and `kind` is unassigned on nearly every entry. Tagging `kind` is a
+fixed-option question, which is the one thing this model does in 30 ms. The tags
+it writes are still proposals: measure them against a human's tags on a sample
+before anything retrieves on them, for the same reason L0 comes before L3.
+
+**An example.** Invented, to show the shape, not taken from a run.
+
+*Run 1 — "Add CSV export to the reports page."* The fix loop took 3 rounds,
+because date output differed between the CI timezone and the local one. Review
+flagged a whole export being loaded into memory. 48 minutes to handover.
+`priest-gleaner` writes:
+
+```
+note-1  tests fail on date output → cause: timezone → fix: TZ=UTC in test setup
+note-2  large export loaded into memory → fix: stream rows
+note-3  3 fix rounds, all caused by note-1
+```
+
+The model tags them:
+
+```
+note-1  phase=fix-loop  kind=env/test     real=yes
+note-2  phase=review    kind=performance  real=yes
+note-3  phase=fix-loop  kind=summary      real=yes
+```
+
+*Run 2, two weeks later — "Add PDF export with a generated-on date."* Before
+Phase 1, the model asks "relevant to this task?" of every stored note:
+
+```
+note-1  timezone   → yes  0.91
+note-2  streaming  → yes  0.84
+note-47 Slack API  → no
+…197 others        → no
+```
+
+Two notes reach the LLM instead of two hundred. The plan sets `TZ=UTC` and
+streams from the start, so the fix loop that cost three rounds last time does not
+happen. Because priest seeded the run, its plan goes to the human rather than to
+priest's judge.
+
+**What it measures itself by** is what `METRICS.md` already records: time to
+handover and tokens per step, on seeded runs against unseeded ones. That is a
+cost reading, never a quality verdict (`COST.md`). A note that stops matching
+leaves its file, by the harvest files' own rule.
+
 ---
 
 ## Step 2 — Act on the mechanical classes only
