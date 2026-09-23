@@ -296,5 +296,160 @@ done
 is "prune_dirty rejects a non-boolean" "rejected" \
   "$(PRIEST_CONFIG="$TMP/reject.conf" "$CONFIG" set worktree_cleanup_prune_dirty maybe >/dev/null 2>&1 && echo accepted || echo rejected)"
 
+# --- docs/SETTINGS.md is a BOUND COPY of the registry -------------------------
+#
+# AUDIT.md findings 4 and 14. The doc had drifted 12 stale rows and 19 missing keys,
+# and nothing held it — so `priest-config set <key>` against the doc could name a key
+# that no longer exists, or miss one that does.
+#
+# WHY THE DOC CARRIES A SECOND COPY OF EVERY DEFAULT, given CLAUDE.md says the registry
+# is the only place a default may be declared. Because criterion 3 of this task wants
+# changing a default in the registry ALONE to turn the suite red, and a test that derives
+# the expected value from the registry cannot do that — the mutation moves both sides. So
+# the doc's Default column is the second value, and this check binds it. That is the same
+# shape as tests/leak-counts.test.sh, which this repo built after six of eleven published
+# copies were found stale.
+#
+# THE BOUND, stated once and honestly: this makes drift FINDABLE, not impossible. There
+# is no CI here, so a wrong Default reads exactly like a right one until somebody runs the
+# suite. The registry is authoritative; the doc is the copy to fix.
+
+# The registry is one single-quoted multi-line string. Anchor the range on the closing
+# quote WHERE IT IS — at the end of the last row, not on a line of its own — and strip
+# the assignment prefix. tests/dispatch.test.sh:676-685 documents why the obvious form
+# (`/^PRIEST_CONFIG_KEYS='/,/^'/p` plus `grep -oE "^[a-z_]+\|"`) is wrong twice over: it
+# runs to EOF, and it loses the key that shares the assignment line. That form is still
+# live in tests/skill-commands.test.sh, green, reading 34 of 35 keys.
+registry_rows() {  # <file> <var>
+  sed -n "/^$2='/,/'\$/p" "$1" | sed "1s/^$2='//; \$s/'\$//" | grep -E '^[a-z_]+\|'
+}
+# Fields 1 and 3 are all this reads, and both sit BEFORE the Controls cell — so a pipe
+# inside Controls splits that cell into extra trailing fields nobody asks for, and the
+# two that matter are unaffected. That is positional safety, not a clever split: `cut`
+# here divides on every pipe, as it always does.
+reg_field() { cut -d'|' -f"$2" <<<"$1"; }
+
+# Doc rows are selected by COLUMN SHAPE, not by a leading backtick: the doc has four
+# other tables whose first column is also a backticked token (verbosity levels, die/err
+# kinds, the installer's env vars), and a backtick sweep returns 46 of those against 38
+# real keys.
+doc_rows() {  # <file> -> "key<TAB>default" per keys-table row
+  grep -E '^\| `[a-z_]+` \| .* \| .* \| .* \|$' "$1" \
+    | sed -E 's/^\| `([a-z_]+)` \| [^|]* \| ([^|]*) \|.*$/\1\t\2/' \
+    | sed -E 's/[[:space:]]+$//'
+}
+# `_(unset)_` in the doc is an empty default in the registry.
+norm_default() { case "$1" in '_(unset)_'|'') printf '' ;; '`'*'`') printf '%s' "${1:1:${#1}-2}" ;; *) printf '%s' "$1" ;; esac; }
+
+# compare_reg_doc <config-file> <policy-file> <doc-file> -> prints one diagnostic per
+# disagreement, nothing when they agree. Parameterised so the checks below can point it
+# at synthetic and scratch files without ever editing a tracked one.
+compare_reg_doc() {
+  local cfgf="$1" polf="$2" docf="$3" line key def drow ddef
+  local regkeys="" dockeys=""
+  { registry_rows "$cfgf" PRIEST_CONFIG_KEYS; registry_rows "$polf" POLICY_KEYS; } \
+  | while IFS= read -r line; do
+      key="$(reg_field "$line" 1)"; def="$(reg_field "$line" 3)"
+      if ! doc_rows "$docf" | cut -f1 | grep -qx "$key"; then
+        printf 'missing-row %s\n' "$key"; continue
+      fi
+      # EVERY row for this key, not just the first — `exit` after the first match would
+      # read a correct row and never see a contradicting duplicate behind it.
+      doc_rows "$docf" | awk -F'\t' -v k="$key" '$1==k{print $2}' | while IFS= read -r drow; do
+        ddef="$(norm_default "$drow")"
+        [ "$ddef" = "$def" ] || printf 'default-differs %s registry=[%s] doc=[%s]\n' "$key" "$def" "$ddef"
+      done
+    done
+  regkeys="$({ registry_rows "$cfgf" PRIEST_CONFIG_KEYS; registry_rows "$polf" POLICY_KEYS; } | cut -d'|' -f1 | sort -u)"
+  dockeys="$(doc_rows "$docf" | cut -f1 | sort -u)"
+  comm -13 <(printf '%s\n' "$regkeys") <(printf '%s\n' "$dockeys") | sed 's/^/extra-row /'
+  # A KEY DOCUMENTED TWICE NEEDS ITS OWN CHECK, because the key-set comparison above
+  # runs through `sort -u` and collapses the duplicate to one entry. The per-key
+  # default lookup used to miss it too — it stopped at the first matching row, so a
+  # contradicting second row behind a correct one was never read; that half is fixed
+  # above and now reads every row. This check remains because the two find different
+  # things: that one reports the wrong VALUE, this one reports the duplication itself.
+  # The row total catches a bare duplicate at 39-against-38, but not one paired with an
+  # unrelated deletion — and even alone it reports an arithmetic mismatch rather than
+  # naming the key.
+  doc_rows "$docf" | cut -f1 | sort | uniq -d | sed 's/^/duplicate-row /'
+}
+
+# --- self-check: both extractions are live ------------------------------------
+N_CFG="$(registry_rows "$REPO/bin/priest-config" PRIEST_CONFIG_KEYS | wc -l | tr -d ' ')"
+N_POL="$(registry_rows "$REPO/bin/priest-policy" POLICY_KEYS | wc -l | tr -d ' ')"
+N_DOC="$(doc_rows "$REPO/docs/SETTINGS.md" | wc -l | tr -d ' ')"
+[ "$N_CFG" -gt 30 ] && ok "self-check: read $N_CFG keys from PRIEST_CONFIG_KEYS" \
+                    || bad "self-check: read only $N_CFG keys from PRIEST_CONFIG_KEYS — the extraction lost rows"
+[ "$N_POL" -eq 3 ]  && ok "self-check: read $N_POL keys from POLICY_KEYS" \
+                    || bad "self-check: read $N_POL keys from POLICY_KEYS, want 3"
+[ "$N_DOC" -eq $((N_CFG + N_POL)) ] && ok "self-check: docs/SETTINGS.md carries $N_DOC rows, one per key" \
+                    || bad "self-check: $N_DOC doc rows against $((N_CFG + N_POL)) registry keys"
+# WHAT THESE COUNTS CANNOT CATCH. Both extractions key on `[a-z_]+`, so a key added with
+# a digit or a hyphen would vanish from BOTH sides at once and the three counts would
+# still agree — the one vacuity shape this self-check is blind to, because it compares
+# the sides rather than either side against an outside number. Every key is `[a-z_]+`
+# today. Separately, a doc row whose Default cell is truly blank rather than `_(unset)_`
+# survives only via the `cut -f1` fallback in compare_reg_doc, not via the primary
+# extraction; the doc uses `_(unset)_` throughout, so that path is untested by the tree.
+
+# --- 1. the tree agrees ---------------------------------------------------------
+DIFFS="$(compare_reg_doc "$REPO/bin/priest-config" "$REPO/bin/priest-policy" "$REPO/docs/SETTINGS.md")"
+if [ -z "$DIFFS" ]; then
+  ok "docs/SETTINGS.md matches the registry on every key and every default"
+else
+  bad "docs/SETTINGS.md disagrees with the registry:"
+  # One indented line per disagreement. Unquoted `$DIFFS` word-splits, turning
+  # `default-differs lurker registry=[off] doc=[on]` into six one-word lines —
+  # scrambling the one report this whole check exists to produce. A plain `"$DIFFS"`
+  # fixes the splitting but indents only the first line.
+  printf '%s\n' "$DIFFS" | sed 's/^/       /'
+fi
+
+# --- 2. it can fail, in all three directions ------------------------------------
+# Planted into COPIES. Never edit a tracked file to prove a check works.
+SB="$TMP/bound"; mkdir -p "$SB"
+cp "$REPO/bin/priest-config" "$REPO/bin/priest-policy" "$SB/"
+cp "$REPO/docs/SETTINGS.md" "$SB/SETTINGS.md"
+
+# (a) a registry key with no doc row
+grep -v '^| `verbosity` |' "$SB/SETTINGS.md" > "$SB/nokey.md"
+case "$(compare_reg_doc "$SB/priest-config" "$SB/priest-policy" "$SB/nokey.md")" in
+  *"missing-row verbosity"*) ok "a registry key with no doc row is reported" ;;
+  *) bad "a registry key with no doc row went unreported" ;;
+esac
+
+# (b) a doc row naming no registry key
+{ cat "$SB/SETTINGS.md"; printf '| `priest_ghost_key` | off,on | `off` | planted. |\n'; } > "$SB/extra.md"
+case "$(compare_reg_doc "$SB/priest-config" "$SB/priest-policy" "$SB/extra.md")" in
+  *"extra-row priest_ghost_key"*) ok "a doc row naming no registry key is reported" ;;
+  *) bad "a doc row naming no registry key went unreported" ;;
+esac
+
+# (b2) a key documented TWICE, the second row contradicting the first. Paired with an
+# unrelated deletion so the row total still reads 38 — otherwise the count self-check
+# catches it by arithmetic and the comparison's own blindness stays hidden.
+{ grep -v '^| `debug` |' "$SB/SETTINGS.md"
+  printf '| `verbosity` | quiet,normal,verbose | `wrongvalue` | planted duplicate. |\n'
+} > "$SB/dup.md"
+DUP="$(compare_reg_doc "$SB/priest-config" "$SB/priest-policy" "$SB/dup.md")"
+case "$DUP" in
+  *"duplicate-row verbosity"*) ok "a key documented twice is reported" ;;
+  *) bad "a key documented twice went unreported" ;;
+esac
+case "$DUP" in
+  *"default-differs verbosity"*) ok "…and the duplicate's wrong default is read, not just the first row's" ;;
+  *) bad "a contradicting second row's default went unread" ;;
+esac
+
+# (c) THE ONE CRITERION 3 IS ABOUT: a default changed in the registry alone.
+for k in lurker ripper gleaner; do
+  sed "s/^$k|off,ask,on|on|/$k|off,ask,on|off|/" "$SB/priest-config" > "$SB/mutated-$k"
+  case "$(compare_reg_doc "$SB/mutated-$k" "$SB/priest-policy" "$SB/SETTINGS.md")" in
+    *"default-differs $k"*) ok "changing $k's default in the registry alone is reported" ;;
+    *) bad "changing $k's default in the registry alone went unreported" ;;
+  esac
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

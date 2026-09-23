@@ -12,7 +12,7 @@
 #   2b. the version Claude Code actually LOADED matches the pin
 #   2c. …and the field checks below actually read THAT root, not another one
 #   3. the read-only enumerator still offers --json with the fields we read
-#   4. the tier loop caps still match the fallback table in lib/priest-lib.sh
+#   4. the tier loop caps still match the fallback table in lib/priest-settings.sh
 #   5. the fields the classifier routes on still appear in the plugin's schema
 #   6. with --scan <clone>: the same claims checked against REAL run rows, which
 #      is the only half that can catch a field priest reads and nothing writes
@@ -266,17 +266,32 @@ else
   bad "enumerator not found at bin/priest-run-list"
 fi
 
-# 4 — tier caps (the fallback table in priest-lib.sh must match the authority)
+# 4 — tier caps (the fallback table in lib/priest-settings.sh must match the authority)
+#
+# `want` is READ OUT of the fallback table, never spelled here. Spelling it made this
+# a check between the plugin and a literal, while the table that actually ships in
+# the fallback path went unread — three copies, two of them bound, and the unbound
+# one is the one priest uses when the plugin is unreachable.
+#
+# A deliberately invalid pin is what reaches that table. `priest_plugin_root` FAILS a
+# pin that does not carry the plugin's manifest marker rather than probing past it —
+# documented pin semantics, not an accident — so pinning at a path with no manifest
+# leaves `priest_tier_cap` no plugin to read and it answers from its own `case`.
 LB="$PLUGIN/hooks/lib/loop-budget.sh"
 if [ -f "$LB" ]; then
-  for pair in light:2 standard:4 heavy:6; do
-    tier="${pair%%:*}"; want="${pair##*:}"
+  for tier in light standard heavy; do
+    want="$( export PRIEST_PLUGIN_ROOT=/nonexistent; priest_tier_cap "$tier" )"
     got="$( set +u; . "$LB" >/dev/null 2>&1; lb_cap_for_tier "$tier" 2>/dev/null )"
-    if [ "$got" = "$want" ]; then ok "tier cap $tier = $got"
-    else bad "tier cap $tier is $got, priest-lib.sh falls back to $want"; fi
+    if [ -z "$want" ]; then
+      # Said separately because the generic message would read "…falls back to " and
+      # send the reader looking for drift in the plugin, which is the half that still
+      # answered.
+      bad "tier cap $tier: the fallback table returned nothing — priest_tier_cap is broken"
+    elif [ "$got" = "$want" ]; then ok "tier cap $tier = $got"
+    else bad "tier cap $tier is $got, lib/priest-settings.sh falls back to $want"; fi
   done
 else
-  warn "loop-budget.sh not found — priest-lib.sh will use its pinned fallback table"
+  warn "loop-budget.sh not found — lib/priest-settings.sh will use its pinned fallback table"
 fi
 
 # 5 — the fields classify.jq routes on
