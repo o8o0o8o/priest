@@ -6,6 +6,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The run behind the boundary is found by looking, not by being told
+
+Phase 1 runs the workflow inside a subagent, which left priest a question it had never
+had to answer: *which run did the boundary just create?* Two mechanisms were tried and
+both failed. `description` is truncated at 120 characters by `bin/priest-run-list`, and
+`docs/CONTRACT.md` says never to branch on it. A remembered shell variable cannot work
+at all — shell state does not persist between tool calls. The working directory does,
+which is the fact that makes a file-based snapshot viable.
+
+So discovery is observational: snapshot the set of run branches **before** the spawn,
+diff after, and record the identified branch to the dispatch record so later turns read
+it rather than remember it. `§2·0` routes all nine `bin/priest-gate` exit codes, and the
+**exit code** is the reading — not the command's prose, which `§2a` forbids routing on.
+
+**Children are now dispatched one boundary at a time**, and that is load-bearing rather
+than cautious. Two boundaries in flight produce two new branches, and both children's
+snapshots were taken before either spawn, so neither can attribute either branch — an
+ordinary approved split would escalate *the run is not identifiable*. The permission was
+removed rather than argued with, in `bin/priest-decompose`'s printed gate text as well as
+in the protocol, because the gate text is what the human actually reads.
+
+**The part worth knowing is what the tests now do.** Both fenced protocol blocks are
+lifted out of `skills/priest/SKILL.md` and **executed** against stubs by
+`tests/pipeline.test.sh` — the discovery block on seven inputs, the re-entry block on
+six. Before that, every assertion read the prose *around* the blocks and none ran them,
+which is how all three escalation `case` arms came to be empty — `*) ;;` with the
+escalation written as a trailing comment — while both suites stayed green and two
+concurrent runs would have silently driven the first one.
+
+Two defects found late are worth recording because neither was reachable by a green
+suite. The gate's exit code was captured by `|| rc=$?` and never printed, so both blocks
+exited 0 whatever the gate said and a `0`, an `11` and a `12` were indistinguishable at
+the tool-call boundary. And the stale-doc guard excused any **paragraph** containing a
+quotation, so a paragraph that quoted something and asserted something false was excused
+on the strength of the quotation; it now strips the quoted span and reads the rest.
+
+One consequence is recorded and deliberately not acted on: **R59** (`docs/USE-CASES.md`)
+refuses a decomposition whose wave count equals its task count, justified by buying
+parallel children. No split's children run concurrently now, so that justification is
+false and the rule is refusing legitimate serial splits. Changing an enforced rule was
+outside this change's scope; the judgement is owed.
+
 ### The docs stopped offering commands that are not there
 
 **It also repairs a test this same sitting landed broken.** `tests/cited-tests-exist.test.sh`
