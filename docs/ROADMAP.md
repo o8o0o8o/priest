@@ -211,6 +211,79 @@ the instrument, not the corpus — but A4 waits on runs actually being driven, a
 
 ---
 
+## Parallel track — a local decision model, shadow first (L0–L3) — **proposed, unbuilt**
+
+**What it is.** [Laya](https://huggingface.co/convaiinnovations/laya) (Apache-2.0,
+421M, ModernBERT-large) takes a state plus typed questions and returns one answer
+per question with a probability, in one forward pass. It generates no text and
+plans nothing. It runs on this machine, as a library or as `laya-serve` (a local
+HTTP endpoint), so a gate state never leaves the machine.
+
+**Why this is a track and not a step.** It re-opens the agreement corpus that the
+telemetry retirement closed, and nothing else on this page can supply that corpus
+today. The sequencing problem above is still the whole problem: only real,
+answered gates produce labels. This track produces them without changing a single
+route.
+
+**What its own card says, which sets the order:**
+
+- The base checkpoints are **near chance** on typed decisions zero-shot (0.362
+  against a 0.461 majority baseline). The 0.766 figure is after fine-tuning on the
+  benchmark's own split. **Nothing here is worth anything before L2.**
+- It ships **over-confident**. Its probabilities are unusable until a temperature
+  is fitted per (question type, option count) on our own labels.
+- Its act/escalate output carries **no signal** (AUROC 0.30). Never read it.
+- Its `noul` (yes/no) type can follow its labels rather than the input. Ask every
+  question as a two-option `choice`.
+- A public field test, where it was used to play Doom, agrees on two points. One
+  focused yes/no question works where the same option inside a long list never
+  wins. And it stayed safe only with deterministic overrides on top, each one
+  logged. It never found a level's exit, so it has no place anywhere that needs a
+  plan.
+
+**Where it is asked, all of it.** If this comes in, it earns its dependency by
+answering at every point below, not one:
+
+| Point | Question (one per call, two options) | Who decides |
+|---|---|---|
+| each gate priest stops at | could this be answered without a human? | the human, always, until L3 licenses that class |
+| Phase 0b stage proposal (**R65**) | does this task need `priest-lurker` / `priest-ripper`? | the human confirms, `basis` recorded |
+| `priest-ripper` sizing | one task, or a split? | the human, since the split gate has no exception |
+| `priest-lurker` | is this item relevant to the task? | not a gate. It filters, and the filter is logged |
+| `priest-gleaner` | is this finding real or noise? | not a gate. It ranks, and drops nothing |
+| a run in flight | does this run look stuck? | nobody. It can only produce a notice |
+
+**The rule that bounds all six:** its output may only make priest **more**
+careful. It can turn an `answer` into an `escalate`, never the reverse. The route
+still comes from `lib/classify.jq`. The merge gate, a clarify Asked bucket and an
+unresolved INCONCLUSIVE AC never reach it at all.
+
+| | | Gated on |
+|---|---|---|
+| **L0** — shadow log: at each point above, ask, record the answer and `confidence` next to what the human did, act on nothing | *Exit:* rows at all six points, and ≥2 label categories at every gate class (the Step 1 condition, for the same reason) | nothing |
+| **L1** — calibrate: fit one temperature per (type, option count) on L0's rows; report ECE with its n | *Exit:* ECE and n published per class. `n=0` is reported as `n=0` | L0 |
+| **L2** — fine-tune on L0's rows; compare with the base checkpoint on held-out rows | *Exit:* beats the majority-class baseline per class, with an interval | L1 |
+| **L3** — license a class to downgrade, by Step 1's rule (**R50**): the upper bound on disagreement ≤ `promotion_max_disagreement` | *Entry:* Step 1's criterion, for that class alone. Never a whole column at once | **Step 1** |
+
+**Constraints paid rather than waived:**
+
+- **The rows are identified.** They hold other people's ticket and message text,
+  exactly like a context bundle. They are gitignored, local, and never sent.
+- **`laya-serve` binds `0.0.0.0` with no auth by default.** Bind it to
+  `127.0.0.1`, or don't run the server at all.
+- **No trigger may call it.** Triggers only speak, and asking a model at a gate is
+  deciding-shaped even in shadow. It runs inside `/priest` or a command a human
+  types.
+- **A Python runtime comes in with it.** That is the real cost for a shell-and-jq
+  repo. It stays behind one command that fails open when the model is absent,
+  so no path through priest *requires* it.
+
+**What would kill it:** L0 runs for weeks and a gate class still has one label
+category, or L2 does not beat the majority-class baseline. Either one means
+deleting the track, not tuning it further.
+
+---
+
 ## Step 2 — Act on the mechanical classes only
 
 **Build:** the resume loop (DESIGN §1) wired to act on the classes that need no judgment:
