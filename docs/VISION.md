@@ -33,7 +33,7 @@ statement with no status is a defect in this file.
 | **blocked** | cannot be built until a named input exists. The input is named, not gestured at |
 | **open** | not decided. The question is recorded and the constraints an answer must satisfy are recorded. An answer is not |
 
-Out-of-vocabulary status is refused the same way `priest-final-review` refuses an
+Out-of-vocabulary status is refused the same way `priest-final-review` (retired) refuses an
 out-of-vocabulary verdict, and for the same reason: the free-text version is
 exactly why the thing could not be counted.
 
@@ -78,9 +78,9 @@ make and the easier one to see.
 > not only for standing at the workflow's gates.
 
 **Status: `built`.** This was a change of purpose, and it is the statement the
-other seven follow from. `bin/priest-intervene` is the third mode;
+other seven follow from. `bin/priest-intervene` (retired) is the third mode;
 `priest-shadow --licence <class>` is the licence reading that R55 requires;
-`tests/intervene.test.sh` holds the four things it may not become.
+`tests/intervene.test.sh` (deleted) holds the four things it may not become.
 
 **It left this document's `decided, unbuilt` column by being built, not by being
 re-scoped**, so per the exit rule below this section keeps one line pointing at
@@ -141,7 +141,7 @@ registry (`bin/priest-config`), one precedence chain (`$PRIEST_<KEY>` →
 by `priest_setting`), four append-only ledgers plus the frozen corpus and the
 findings ledger under `~/.claude/priest/`, and the per-clone operator store and
 dispatch record under `<clone>/.priest/`. `docs/SETTINGS.md` is the map, and nothing binds it to the
-registry or the call sites since `tests/settings-drift.test.sh` was deleted.
+registry or the call sites since `tests/settings-drift.test.sh` (deleted) was deleted.
 
 **Two things deliberately stay outside, and neither is an exception to be
 tidied away:**
@@ -150,7 +150,7 @@ tidied away:**
   **pointer**. Copying it under `.priest/` would make the plugin depend on
   `priest` wearing a cache's clothes — see the invariant in `CLAUDE.md`.
 - The findings side-log stays where the plugin writes it, declared in
-  `lib/findings-log.json`. It is the plugin's file; `priest-harvest`
+  `lib/findings-log.json`. It is the plugin's file; `priest-harvest` (retired)
   reads it.
 
 **The usage half is where the claim outruns the record.** "All work runs through
@@ -163,7 +163,7 @@ plainly that the corpus under-represents the work, which is what `GOALS.md` §F
 now does.
 
 **Owed, and small:** ledgers left behind in per-checkout locations are read by
-nothing. `priest-config show` names them; `priest-migrate-stores --apply` gathers
+nothing. `priest-config show` names them; `priest-migrate-stores --apply` (retired) gathers
 them without deleting anything.
 
 ---
@@ -203,7 +203,7 @@ measurably worked: a swappable directory a *stub* could be dropped into, which i
 how the progress driver was proved to carry no plugin assumption. It advertised one
 thing that was never true: that *how to invoke the workflow* and *where its state
 lives* were data. They were prose, and nothing read them. Since collapsing removed
-no logic — the six jq modules are the same files at a shorter path — the layer was
+no logic — the five jq modules are the same files at a shorter path — the layer was
 charging a boundary's price for half a boundary's value, and the advertisement was
 the worse half: a reader trusting it would badly underestimate what a second
 workflow costs.
@@ -217,7 +217,7 @@ workflow costs.
   are still prose, read by nothing. Collapsing the layer did not change that; it
   stopped claiming otherwise.
 
-**What now holds the line: nothing.** `tests/plugin-knowledge.test.sh` was a
+**What now holds the line: nothing.** `tests/plugin-knowledge.test.sh` (deleted) was a
 ratchet declaring every file in `bin/` and `lib/` that spells a plugin literal,
 failing in **both** directions so the set could neither grow silently nor go stale.
 It was deleted, and no check replaced it. For the record of what it measured at the
@@ -225,7 +225,7 @@ moment of the adapter collapse: the one command with a stub test held zero liter
 and the thirteen without one held
 thirteen.
 
-Note what the ratchet does *not* flag, because that is the design: the six jq
+Note what the ratchet does *not* flag, because that is the design: the five jq
 modules trip nothing. They read plugin-shaped **field names** and never spell a
 plugin **path**. So the instrument measures exactly the leak worth measuring — shell
 files that hardcode the layout instead of asking a module — and V3a is now a number
@@ -313,13 +313,13 @@ bundle).
 **Built already, and unwired:** the retrieval side exists in three pieces — the
 prior-art reader over parked followups, and the findings ledger's harvest,
 distil and serve commands. None of them is named in the `priest` protocol at all.
-The ledger's serve path is additionally **blocked**: `priest-ledger --health`
+The ledger's serve path is additionally **blocked**: `priest-ledger --health` (retired)
 reports how many of its entries are servable, and the answer is a small fraction,
 because `kind` is unassigned on nearly all of them. `docs/LEDGER-PLAN.md` Steps 6
 and 7 are blocked on exactly that, and manufacturing rows to clear it would
 corrupt the one corpus that measures it.
 
-**The gate to change deliberately:** `tests/prior-art.test.sh` asserts that the
+**The gate to change deliberately:** `tests/prior-art.test.sh` (deleted) asserts that the
 `priest` protocol does **not** reference the prior-art reader, and its own comment
 says the assertion has to be changed deliberately when the route is decided. That
 assertion is the mechanism behind R45 and it is still passing. It stays passing
@@ -659,7 +659,7 @@ assumed priest was something you might not run, and the whole of V1 is that work
 goes through it. What replaced L8 is not a weaker version of it but a different
 shape: a bounded set of triggers — two today — and three refusals, asserted rather than promised. The refusals are the bound; the count is not, which is why adding one costs an amendment to the invariant and its guard rather than a principle.
 
-The seven other rows did not move, and `bin/priest-intervene` enforces the two
+The seven other rows did not move, and `bin/priest-intervene` (retired) enforces the two
 that would otherwise have been easiest to lose — it refuses the merge gate and
 the two never-answerable stops *before* reading a licence, and *even under
 `--force`*, because they are not refused for want of evidence.

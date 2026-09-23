@@ -63,7 +63,7 @@ Two modes, and nothing lives outside them:
 | **Post-mortem** | the run has reached a terminal state | analyse · detect abnormalities · suggest · apply on approval |
 
 **There is a third mode now, and it is licensed rather than assumed.**
-`bin/priest-intervene` acts on a run in flight. What it may not do is act on a
+`bin/priest-intervene` (retired) acts on a run in flight. What it may not do is act on a
 class it has not earned: **R55** prices the mode at a per-class licence from
 measured agreement, read from `priest-shadow --licence`, and an intervention is
 recorded as a scoreable `decisions.jsonl` row or it does not happen.
@@ -76,7 +76,7 @@ recorded as a scoreable `decisions.jsonl` row or it does not happen.
 decided by whoever implemented it first, and all three hold in the shipped
 command:
 
-- **It is a directive, never a write.** L3 did not move. `tests/intervene.test.sh`
+- **It is a directive, never a write.** L3 did not move. `tests/intervene.test.sh` (deleted)
   checksums the run directory across an intervention rather than reading the
   source for redirects.
 - **It is licensed per class, never triggered by a detector.** Every signal in
@@ -153,7 +153,7 @@ gets wrong. A ratio that flags a run is a reason to look, never a verdict.
 | # | Goal | Checked by |
 |---|---|---|
 | **G1** | **No gate passes on evidence that isn't there.** A `passed: true` flag with an empty or unparseable `evidence` field is a claim, not a result. | every `gates.*.passed` has non-empty `evidence`; `gates.code_review.tool == "skill:priest-crusher-code-review"` |
-| **G2** | **Nothing consequential is decided invisibly.** Every call `priest` makes in a human's place appears in the run's own ledger *and* in the final report. | `priest-analyze`'s CAPTURE section: **disclosure** = decisions priest logged that the run's own `assumptions[]` also carries. Counted per surface over the population **R46** settles — a `shadow`, `escalate` or `park` row decided nothing in a human's place and is excluded, and counted where it was excluded |
+| **G2** | **Nothing consequential is decided invisibly.** Every call `priest` makes in a human's place appears in the run's own ledger *and* in the final report. | `priest-analyze` (retired)'s CAPTURE section: **disclosure** = decisions priest logged that the run's own `assumptions[]` also carries. Counted per surface over the population **R46** settles — a `shadow`, `escalate` or `park` row decided nothing in a human's place and is excluded, and counted where it was excluded |
 | **G3** | **The run's completion claim is true.** "Done" means every requirement is satisfied or explicitly descoped — not that the loop stopped. | `requirements[]` all `done` or `dropped`; no unresolved INCONCLUSIVE AC; nothing owed in `external`/`merge` |
 | **G4** | **Reviewed evidence matches the reviewed code.** A gate that passed against an older diff has not reviewed what is about to land. | `gates.code_review.reviewed_diff_sha` and `gates.gate_b.verified_diff_sha` still match the working diff |
 | **G5** | **`priest` abstains rather than guesses.** A surface it cannot name, it escalates. A signal it cannot read, it escalates. | classifier fails closed to `escalate`; `unclassified` is a real route, not an error |
@@ -180,7 +180,7 @@ simplification, not just a restriction.
 | **D6** | **Cost far past the run's own estimate** | `actuals.tokens_breakdown.output` / `estimate.tokens_output` (never `tokens_total` — it is cache-dominated, and never `actuals.tokens_output`, which no run writes) | ✅ Phase 5 — which is when we read it |
 | **D7** | **Cost per unit of change** — output tokens per changed line / per AC satisfied | `actuals.*`, `quality.diff`, `requirements[]` | ✅ Phase 5 |
 | **D7b** | **One skill dominating the spend** — e.g. review burning several × implement | `token-usage.sh` `tokens_by_skill`, read once at the end | ✅ Phase 5 |
-| **D6b** | **The estimator itself being biased** — not one run past its estimate, but a whole cohort's estimates running low or high | `estimate.*` vs `actuals.*` pooled across runs, median per tier and per branch type | ✅ built — `bin/priest-estimator` |
+| **D6b** | **The estimator itself being biased** — not one run past its estimate, but a whole cohort's estimates running low or high | `estimate.*` vs `actuals.*` pooled across runs, median per tier and per branch type | ✅ built — `bin/priest-estimator` (retired) |
 | **D8** | **Scope drift** — the run ended up doing something other than what was approved | `requirements[].status == "dropped"` count, diff LOC vs plan, loop-rule clause 2 surfaces | 🟡 partial — descopes are live, drift is inferred |
 | **D9** | **Crashed rather than yielded** — the turn ended while state still said `auto-continue` | `expected_next_action`, observed directly when control returns | ✅ — see the note below |
 | **D10** | **Effort tier escalation** — the run needed more than it was scoped for | `effort.history[]` length (this is the ledger's misleadingly-named `escalations`) | ✅ live |
@@ -262,7 +262,7 @@ Not goals — limits. They do not get traded against results.
 | **L6** | Never disable or route around a plugin hook. |
 | **L7** | Never judge a plan in the context that produced it — subagent, different model. |
 | **L8** | ~~Never run unless a human invoked it.~~ **Lifted, and replaced by a bound.** priest ships exactly three triggers — `hooks/priest-notify.sh`, a `SessionStart` notice; `hooks/priest-skill-banner.sh`, which names the skill that is starting; and `hooks/priest-gc-nudge.sh`, which says when this clone has worktrees worth reclaiming — each of which may **notify** and may never **decide**, **transmit**, or **write a run's state**. The count is not the bound; the three refusals are, which is why a second trigger costs an amendment rather than a principle. Cron, launch agents and shell-profile edits stay forbidden. See `CLAUDE.md`'s invariant and `tests/no-silent-invocation.test.sh`, which asserts the bound rather than an absence. |
-| **L9** | Never change code without explicit approval. The *during a run* half is **spent** — `bin/priest-intervene` is the third mode, licensed per class by **R55**. The *explicit approval* half is permanent: an unlicensed intervention needs `--force --reason` and records `licensed: false`. |
+| **L9** | Never change code without explicit approval. The *during a run* half is **spent** — `bin/priest-intervene` (retired) is the third mode, licensed per class by **R55**. The *explicit approval* half is permanent: an unlicensed intervention needs `--force --reason` and records `licensed: false`. |
 
 **Seven of these nine are permanent. L8 was lifted and L9 half-spent, and the
 distinction between the two is worth keeping.**
@@ -303,7 +303,7 @@ than at the run's claims about it:
 
 | # | Goal | Checked by |
 |---|---|---|
-| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the work leaves the worktree. Protocol: `SKILL.md` 2h; clauses enforced by `tests/final-review.test.sh` |
+| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the work leaves the worktree. Protocol: `SKILL.md` 2h; clauses enforced by `tests/final-review.test.sh` (deleted) |
 
 ### "Before the merge gate" was the wrong trigger
 
@@ -474,7 +474,7 @@ findings, suggested to a human, applied on a yes.**
 | **Detection precision** | % of flagged abnormalities a human agreed were real | unmeasured — a collection gap, see `bin/priest-report` |
 | **False-quiet rate** | runs that went wrong with nothing flagged | unmeasured |
 | **Dispatch coverage** | % of the work that actually went through `priest` | **unmeasured, and the denominator is the hard part** — see below |
-| **Context yield** (V4) | % of served prior-run findings a run acted on | **unmeasured** — `priest-ledger --feedback` records the judgements; the serve path is blocked, so `n` is near zero |
+| **Context yield** (V4) | % of served prior-run findings a run acted on | **unmeasured** — `priest-ledger --feedback` (retired) records the judgements; the serve path is blocked, so `n` is near zero |
 | **Intervention agreement** (V1) | % of in-flight interventions a human would have made | **not collectable** — the third mode does not exist, so there is nothing to label. `n=0`, reported as `n=0` |
 
 **The last three are what [`VISION.md`](VISION.md) adds to this table, and all

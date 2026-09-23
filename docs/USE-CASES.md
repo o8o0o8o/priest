@@ -27,8 +27,8 @@ measurement they specified is not being taken.
 - **`n=0` is reported as `n=0`, never as a rate over nothing.** That is a house
   rule everywhere, not a section of this doc.
 
-`priest-estimator`, `priest-rework`, `priest-reversal`, `priest-leakage` and
-`priest-void-floor` quoted these sections by number in their own output. None of
+`priest-estimator` (retired), `priest-rework`, `priest-reversal`, `priest-leakage` and
+`priest-void-floor` (retired) quoted these sections by number in their own output. None of
 them ships now, so nothing cites §1–§9 any more.
 
 **What priest measures today is two numbers — time to handover, extra time after

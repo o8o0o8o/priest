@@ -6,6 +6,243 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The docs stopped offering commands that are not there
+
+**It also repairs a test this same sitting landed broken.** `tests/cited-tests-exist.test.sh`
+reads `git ls-files`, so while it was still untracked it was excluded from its own sweep and
+every run before it merged reported green. The moment it landed it became tracked — and
+failed, on a lowercase `tests/BUCKET.test.sh` mention in the very paragraph explaining why
+fictional names must look fictional. Its own reviewer had named that risk; the first instance
+was fixed and a second was written in afterwards. The tree was red between that merge and
+this one. The lesson is cheap and specific: `git add` a new ratchet before the run that is
+supposed to clear it, or its corpus cannot include it.
+
+Nineteen commands were retired with the telemetry corpus, and the documentation went on
+describing them in the present tense. `docs/FLOW.md` — whose whole job is telling a reader
+what to do next — still printed runnable `RUN` lines for five of them.
+
+Those five are now `RETIRED` lines. Steps 10, 12a, 12b and 12c carry a banner naming what
+is gone *before* the block a reader would otherwise follow, and the reading-index table
+says most of the commands that produced those numbers are retired, with twelve of its
+thirteen rows marked. Two fenced blocks that could be copy-pasted got a banner, and two
+mermaid nodes were marked.
+
+Across `docs/`, every mention now reads past-tense or sits under a banner: **128 mentions,
+128 signalled, 0 bare** — measured against `install.sh`'s `RETIRED_CMDS` rather than a
+hand-typed list, and checked in the other direction too, so none of the 33 live commands
+is marked retired.
+
+The four schema description strings in `lib/schema/{report,run-state,dispatch,decomposition}`
+no longer explain a field by pointing at a command that is gone.
+
+**The first sweep passed while missing three quarters of the work, and that is the same
+defect as the subject.** It verified only half the criterion — *presented with invokable
+flags* — and reported clean, while 77 present-tense **descriptions** across twelve
+documents went unnoticed, because a description carries no flag to match on. A measurement
+that reports green because it measures the wrong thing is what this audit exists to find,
+and it happened to the instrument doing the finding.
+
+**Two things are recorded rather than fixed, both outside this criterion.**
+`priest-shadow --stats` appears in roughly twenty places across eleven documents as a live
+instruction; the command exists and the flag does not, which is a dead flag on a live
+command rather than one of the nineteen. And `CLAUDE.md` says "there is no sender at all
+now" about context bundles while `bin/priest-send` is shipped and listed in `CMDS` — the
+claim is narrowly true, since `bin/priest-send` states a bundle cannot reach it and
+`tests/pipeline.test.sh` holds that, but it reads absolutely and was believed long enough
+to nearly put a false claim into `report.schema.json` before the tree was checked.
+
+### A tracked file may no longer name a test that is not there
+
+**Spec accounting.** The always-loaded spine is a **123,941 B spine**, leaving **45 B**
+under the 123,986 B cap. Marking the one dead-test citation in the spine cost ten bytes,
+and removing the sentence that had said the same thing in prose beside it gave back
+twenty-seven — `plugins/priest-crusher/tests/enforcement-spine.test.sh` pins this figure
+against `wc -c`, and caught the ten-byte growth before it landed.
+
+`docs/RULES.md`'s Checked column named **eleven** test files that do not exist, and
+`CLAUDE.md` claimed twice that a test holds a rule when the file had been deleted — once
+with the word *still* in front of it. A citation of a deleted test is worse than none: it
+tells a reader the rule is enforced and sends them to a file that is not there. This
+repo's own conventions already say that naming a test which does not hold a rule is "the
+exact failure the rest of this document exists to prevent".
+
+`tests/cited-tests-exist.test.sh` now fails when a tracked file names a `tests/*.test.sh`
+that is not in the tree and is not followed by `(deleted)` — **and fails in the other
+direction** when that marker is put on a test that is alive. Without the second half the
+cheapest way past the first is to mark everything, and a marker on every citation says
+nothing. It proves its own extraction is live before trusting any zero, the rule this
+repo already keeps for sweeps.
+
+Sixty-four dead citations were marked across thirty-two files. Seven `docs/RULES.md`
+Checked cells became `review`, the vocabulary that column already used fourteen times.
+`CLAUDE.md`'s two self-claims are corrected: the R45 sentence now says plainly that
+**nothing** enforces it rather than that a deleted test still holds it, and the sentence
+naming three files as enforcing eight rules now says only `tests/plan-gate.test.sh`
+survives and points at the Checked column as the authority.
+
+**Four defects in this change were caused by the mechanical marking pass**, and they
+share a shape: a rule that is right for prose, applied where prose was not.
+
+It wrote `(deleted)` into a bash `for … in` word list in `tests/gc.test.sh`, where a bare
+`(` is a syntax error — the file stopped parsing, and nothing in the diff looked wrong.
+That list is now an array, which permits a trailing comment carrying the marker.
+
+The ratchet cited `tests/bucket.test.sh` in its own explanatory comment and would have
+failed against itself the moment it was tracked.
+
+Its corpus globbed `*.md *.sh *.jq *.json`, silently excluding every extensionless
+command in `bin/` — the directory most likely to cite a test. Widening it to every
+tracked text file immediately found two unmarked citations there.
+
+And the widened corpus then stamped `(deleted)` on **fictional** names — `tests/bucket`,
+`tests/x`, `tests/y` — in sample acceptance criteria inside `tests/priest-ripper.test.sh`
+and `tests/resume.test.sh`, asserting that files which never existed had been removed.
+Those are renamed to an uppercase convention that makes a fictional name look fictional
+wherever it appears, rather than depending on which directory it sits in.
+
+### The drift check stopped being re-verified on every pre-flight
+
+`bin/priest-contract-drift` was **4.67s of a 5.14s pre-flight**, and `bin/priest-preflight`
+ran it on every invocation — so `tests/preflight-resolve.test.sh`, which pre-flights dozens
+of times, paid it dozens of times for an answer that could not have changed. It was the
+slowest file in the suite.
+
+It now replays a previous answer when every input it reads is byte-identical. The key is
+the inputs, not a clock: a time-boxed cache would answer *probably still true*, this one
+answers *true of exactly these bytes*. Nine files are digested — the five plugin documents
+the doc checks read, the enumerator, the checker's own source, `lib/priest-settings.sh` and
+`lib/priest-lib.sh` — plus the plugin root and any `--loaded` root. `--scan` is never
+cached, because it reads live run state that changes under the command's feet.
+
+Measured: cold 5182ms, warm 229ms; a full pre-flight 5135ms to 355ms; the suite file 122s
+to 41s under load, and 26s in a full run.
+
+**Three defects turned up while building it, and two were caught by tests that unrelated
+work had added.** The re-exec that captures output on a miss forwarded *zero* arguments —
+`${1+"$@"}` runs after the parser has shifted them all away — so `--quiet` printed the full
+28-line reading and `--loaded` was silently dropped; `tests/quiet-commands.test.sh`, which
+this change never touched, went from green to six failures and named it exactly. The cache
+key omitted `lib/priest-settings.sh`, which holds the fallback table **check 4 exists to
+validate** — the one drift that check is for was answerable from a stale entry. And the
+cache directory was called `priest-drift-cache`, which `tests/dead-command-refs.test.sh`
+flagged as a `priest-*` name with nothing behind it in `bin/`; the ratchet was right, a
+directory is not a command.
+
+The `--scan is never cached` assertion also had to be made non-vacuous. After the directory
+was renamed the test still named the dead path, so it compared 0 against 0 and would have
+stayed green if `--scan` ever began caching. It now proves the directory it counts is the
+one the command writes to, before trusting that count.
+
+### Published counts that named the wrong file, or the wrong number
+
+`docs/VISION.md` said **six** jq modules in two places; `ls lib/*.jq` returns five, and
+`CLAUDE.md` and `README.md` had already said five. `CLAUDE.md`'s layering block listed
+six skills against seven on disk — `skills/priest-gc/` was missing — and did not
+distinguish `lib/classify.jq`, which is a **filter file** run as `jq -f` with a main
+expression, from the four modules reached by `include`.
+
+The sweep paragraph published figures nothing re-counts. The
+`PRIEST_RUN_DIRNAME`/`PRIEST_RUN_LAYOUTS`
+inventory attributed them to `lib/priest-lib.sh` — the umbrella that sources the other modules
+and contains **none** of them — instead of `lib/priest-paths.sh`, where they sit
+on eight lines; it also omitted `bin/priest-report`, which names one. A reader grepping
+the file they were pointed at found nothing.
+
+That is the second time in one sitting a symbol was attributed to the umbrella rather
+than to the module holding it, after `priest_tier_cap` and `lib/priest-settings.sh`, so
+the rule is now stated where the error was: cite the file that holds the symbol, never
+the one that sources it. Every figure this paragraph still publishes has a command beside it that
+reproduces it; the ones that could not be given one were removed rather than left
+standing.
+
+`priest_run_root`'s own figure was **not** wrong and is unchanged at three across two.
+Its re-count command was, twice: the first version omitted the comment-stripping its
+sibling has, and the second used a regex that excluded `priest_run_root_of` and returned
+four. Both were published without being run — and so was a third figure, in the sentence
+describing the first two, which is why no count of the unstripped total appears here
+either. The one
+that ships reproduces **five** — the figure the prose already explains the two
+subtractions from — because no one-liner reaches three without encoding them.
+An ad-hoc recount made it four by counting a `command -v` presence check the sentence had
+always excluded, and that "correction" was written into this file before review caught
+it — the exact defect this entry describes, produced while describing it. Both resolver
+figures now carry a re-count command, and they are deliberately *different* commands:
+`priest_run_root`'s substring also matches that presence check and `priest_run_root_of`,
+so its recount needs exclusions that `priest_state_path`'s does not.
+
+**`tests/leak-counts.test.sh` pins eighteen other published copies and is unchanged at
+19/19.** Its figures were re-measured first and found correct — including `CLAUDE.md`'s
+"a literal in six `bin/` commands", which two ad-hoc greps had disagreed with. The test
+owns that figure; the greps used different patterns. The figures corrected here are the
+ones outside its net, which is the gap worth closing next.
+
+### The suite was not checking the plugin a session actually loads
+
+`tests/run-all.sh` resolves the loaded plugin so it can pass `--loaded` to the drift
+check; without it the check verifies the in-repo copy and says so, and a suite that
+accepts its own disclaimer as a pass cannot fail on the drift class the flag exists for.
+Two things stopped it resolving.
+
+**It read the wrong variable.** `bin/priest-contract-drift`, `bin/priest-preflight` and
+`docs/SETTINGS.md` all read `PRIEST_LOADED_PLUGIN_ROOT`. The runner read
+`PRIEST_LOADED_PLUGIN` — the only site in the tree using the short name — and its own
+BARE message told the reader to set it. The canonical name now wins and the short one is
+still honoured, because dropping an instruction the file has been printing in order to
+fix a spelling is the worse trade.
+
+**And it knew one installed layout.** The probe looked only under
+`plugins/cache/priest-crusher-plugin/priest-crusher/<semver>/`, anchored so a
+`0.41.0.bak-20260902113112` directory could not be reported as the loaded plugin. That
+anchor was right about backups and wrong about everything else: on the machine this was
+found on, the cache holds a directory named `unknown` carrying a valid priest-crusher
+manifest, so a real install was rejected and every run printed the BARE disclaimer. A
+manifest-name probe now runs **after** the anchored block — never instead of it — matching
+on the plugin's own `plugin.json` rather than on a directory name, which is the rule
+`priest_is_plugin_root` already states and for the reason it gives: every installed plugin
+carries a manifest, so a name-shaped glob resolves whichever unrelated plugin it reaches
+first.
+
+**It resolves only when the answer is unambiguous, and that replaced a list of backup
+names.** A backup is a byte copy of an install, so its manifest is identical by
+construction and no manifest test can separate them. The first version skipped backups by
+*name* instead, and three review rounds found nine shapes it had to learn — `.bak-`, then
+`.old`, `~`, `.backup-`, `.bak2` and an uppercase `.BAK-`, then `copy of …`, `… (copy)`
+and `.disabled`. Every one was a real convention and the list was still a list: it is
+suffix-anchored, so no entry could ever match a prefix marker, and a tenth shape was
+always going to arrive.
+
+So the question changed from *which of these is the backup* to *is there exactly one
+candidate*. One is an answer; more than one is a question the runner cannot settle, and it
+says so — naming the count — instead of guessing. That also removes any need to order
+candidates: the first version took the glob's lexicographic order and would have preferred
+`0.3.0` over `0.41.0`, the same stale-copy defect arriving by a third route.
+
+**What it gives up:** a machine whose only manifest-carrying directory is a backup now
+resolves it, where the name list reported BARE. The probe's question is what a session
+loaded, and if exactly one priest-crusher manifest exists, that is what was loaded
+whatever the directory is called — `.bak-` is a naming convention, not a fact about what
+was opened.
+
+The BARE block is unchanged and still prints when nothing resolves.
+
+### The runner published its own size from a comment
+
+The header said the plugin's corpus was `34 files`; the directory held 33. A second
+figure, `35 test files`, is a measurement taken when there were 35 and now reads as a
+present-tense claim about a corpus more than twenty files larger. Both were copies of
+something the runner's own globs already know.
+
+**No count is given here either, and that is the point rather than a dodge.** The first
+draft of this paragraph said the tree held 57; a commit landed while this change was in
+review, and by the time it was written the answer was 58. A figure in prose is stale as
+soon as somebody adds a test, which is the failure being fixed.
+
+A run now prints `corpus sizes: <n> priest, <n> plugin`, derived from the same
+`corpus_count()` the empty-corpus floor already uses — below `--list`, whose output is
+paths and nothing else, and below that floor, so a zero can never be printed as a size.
+The header comment no longer carries a count, and the historical figure is marked as
+history rather than re-measured into a false claim about the past.
+
 ### Two live code paths the suite never reached
 
 `bin/priest-decompose`'s first two consistency arms — `already-standard-size` with more

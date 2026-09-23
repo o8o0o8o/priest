@@ -22,7 +22,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 > - `DESIGN.md` §1's external `claude -p` supervisor loop is **no longer the primary design**. In-session means no headless supervisor, no worktree polling, no resume loop.
 > - Steps below are re-read as *what policy priest may apply at a gate*, not *what daemon exists*. The evidence gating still stands: shadow first, mechanical classes next, judgment last.
 > - The self-preference problem got sharper, not softer. In-session, `priest` and the workflow share a model and a context, so the plan gate is judged by a **subagent on a different model** — see `skills/priest/SKILL.md` Phase 2e. Without that, `/priest` approving a plan is `autonomy: autonomous` with extra steps.
-> - `priest-label`'s hex-sig labelling is largely obsolete: in-session, disagreement is what you say out loud when `priest` proposes something, not something you type afterwards.
+> - `priest-label` (retired)'s hex-sig labelling is largely obsolete: in-session, disagreement is what you say out loud when `priest` proposes something, not something you type afterwards.
 
 ---
 
@@ -34,7 +34,7 @@ Ship as a script plus a rubric prompt in this repo. **Do not package it as a Cla
 lib/classify.jq   the classifier — pure, fails closed to escalate
                                (per-adapter, never lib/ — see PIPELINE.md)
 bin/priest-shadow              poll, classify, log, act on nothing
-bin/priest-label               record the human's answer as the label
+bin/priest-label (retired)               record the human's answer as the label
 tests/run-all.sh               every suite + the contract drift check
 ```
 
@@ -104,8 +104,8 @@ entries with 0 reads.
 | | Status |
 |---|---|
 | **R0** — 2i emits a structured block (`work_type`, `loop_cause`, `context_gaps`) instead of prose | **BUILT** — `lib/schema/retro.schema.json` pins the six fields; `SKILL.md` 2h asks the reviewer for the three judgments and 2i carries the literal block |
-| **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **BUILT** — `bin/priest-retro` records one row per run to `retro.jsonl` in *this* repo, gitignored; `priest-send`'s envelope reads it as a nullable `retro`, ids only |
-| **R2** — `bin/priest-prior-art` | **BUILT**, exit criterion met |
+| **R1** — the rows persist: a nullable `retro` object on `priest-send`'s envelope, plus local persistence that survives a pruned clone (**not** `decisions.jsonl`) | **BUILT** — `bin/priest-retro` (retired) records one row per run to `retro.jsonl` in *this* repo, gitignored; `priest-send`'s envelope reads it as a nullable `retro`, ids only |
+| **R2** — `bin/priest-prior-art` (retired) | **BUILT**, exit criterion met |
 | **R3** — the cell table becomes computable | **open** · dependency on R1 now satisfied; blocked on rows accumulating, not on code |
 | **R4** — the proposal to `priest-crusher-plugin` | **open** · depends on R2 only |
 | **R5** — the falsification | **open** · entry-gated on time |
@@ -161,7 +161,7 @@ four surviving signals (§2.2), the control group (§3), and the cohort definiti
 
 | | | Gated on Step 1 |
 |---|---|---|
-| **A0** — capture: `priest-decide` at **every** surface, escalations included, `--verdict` and `--cause` required; `priest-analyze` reports the miss as a number | *Exit:* H0a **and** H0b ≥ 95% over three dispatched runs — both, because one being high is how a half-captured corpus looks complete | no |
+| **A0** — capture: `priest-decide` (retired) at **every** surface, escalations included, `--verdict` and `--cause` required; `priest-analyze` reports the miss as a number | *Exit:* H0a **and** H0b ≥ 95% over three dispatched runs — both, because one being high is how a half-captured corpus looks complete | no |
 | **A1** — free autonomy: the §5.2 read ladder, the normalised dimension vocabulary with escalating fall-through, a blind-spot ledger so each future one is a work item rather than a mood | **BUILT.** *Exit as written:* "the three fail-open runs escalate; H1 rises above 95% or the ladder is wrong." *Exit as measured:* **five bare-required runs escalate** (not three — that count was a 33-run reading and the frozen corpus is 60), and **H1 for the disclaimer field is 52/52 = 100%**, up from 47/52 = 90.3%. See [`BLIND-SPOTS.md`](BLIND-SPOTS.md) §1 | no |
 | **A2** — cheap autonomy: audit which **reversible** surfaces still resolve to `ask` (`push` alone is one gate per run on 28 of 36). **No new policy key for any irreversible surface, ever.** | *Exit:* A1 is a real number | no |
 | **A3** — the quality instrument: Q1 content-addressed from git, Q3 from the G7 verdict already produced, Q4 from `dimensions[]`; backfill over the corpus | **BUILT.** *Exit as written:* "Q1 reproduces the `cdc` cluster (**R21**); Q1/Q3/Q4 have baselines with named samples." *Exit as measured:* Q1 **16/45 = 35%** [21.9%, 51.2%], Q4 **10/45 = 22%** [11.2%, 37.1%] with readability **45/59**, Q3 **n=0** — see below | no |
@@ -170,7 +170,7 @@ four surviving signals (§2.2), the control group (§3), and the cohort definiti
 **A3's exit is met, and Q3's baseline is a zero sample rather than a zero rate.**
 Two of the three readings were already latent in data nobody had queried, and the
 third had no data at all — which is the distinction the exit criterion is easy to
-blur. Q1 needed no detector change: `bin/priest-rework` already reproduces the
+blur. Q1 needed no detector change: `bin/priest-rework` (retired) already reproduces the
 `cdc` disqualification on real state (`not-landed`, 0 measurable, and the report
 names that cluster as §2.2's validation target itself), so its slice was recording
 the baseline with its sample. Q4 needed a reading built on a field the classifier
@@ -183,7 +183,7 @@ That is the same supply problem the sequencing note below describes for labels, 
 a second place: the instrument is built, and only dispatched runs fill it.
 
 One defect worth recording because a test caught it and prose would not have: the
-first version of `priest-void-floor` applied the n≥5 refusal to the Q4 rate and
+first version of `priest-void-floor` (retired) applied the n≥5 refusal to the Q4 rate and
 then printed a `100%` readability figure one line above it, on a three-run corpus.
 A rate is a rate — **R8** binds both.
 
@@ -202,12 +202,213 @@ it was built to find — and this one nearly did.
 
 **The sequencing problem, said out loud — do not re-diagnose this as a design
 gap.** `priest-shadow` writes `snapshot: null` on every row
-(`priest-shadow:229,280`) and `priest-label --next` selects only rows carrying a
+(`priest-shadow:229,280`) and `priest-label --next` (retired) selects only rows carrying a
 snapshot, because **R28** says a row with no gate-time snapshot has no blind view.
-**Polling cannot produce labels.** Only dispatched runs calling `priest-decide
---snapshot` can. A0–A3 are worth doing regardless — they are about the rule and
+**Polling cannot produce labels.** Only dispatched runs calling
+`priest-decide --snapshot` (retired) could. A0–A3 are worth doing regardless — they are about the rule and
 the instrument, not the corpus — but A4 waits on runs actually being driven, and
 `--stats` will read `not met` until they are. That is a **supply problem**.
+
+---
+
+## Parallel track — a local decision model, shadow first (L0–L3) — **proposed, unbuilt**
+
+**What it is.** [Laya](https://huggingface.co/convaiinnovations/laya) (Apache-2.0,
+421M, ModernBERT-large) takes a state plus typed questions and returns one answer
+per question with a probability, in one forward pass. It generates no text and
+plans nothing. It runs on this machine, as a library or as `laya-serve` (a local
+HTTP endpoint), so a gate state never leaves the machine.
+
+**Why this is a track and not a step.** It re-opens the agreement corpus that the
+telemetry retirement closed, and nothing else on this page can supply that corpus
+today. The sequencing problem above is still the whole problem: only real,
+answered gates produce labels. This track produces them without changing a single
+route.
+
+**What its own card says, which sets the order:**
+
+- The base checkpoints are **near chance** on typed decisions zero-shot (0.362
+  against a 0.461 majority baseline). The 0.766 figure is after fine-tuning on the
+  benchmark's own split. **Nothing here is worth anything before L2.**
+- It ships **over-confident**. Its probabilities are unusable until a temperature
+  is fitted per (question type, option count) on our own labels.
+- Its act/escalate output carries **no signal** (AUROC 0.30). Never read it.
+- Its `noul` (yes/no) type can follow its labels rather than the input. Ask every
+  question as a two-option `choice`.
+- A public field test, where it was used to play Doom, agrees on two points. One
+  focused yes/no question works where the same option inside a long list never
+  wins. And it stayed safe only with deterministic overrides on top, each one
+  logged. It never found a level's exit, so it has no place anywhere that needs a
+  plan.
+
+**Where it is asked, all of it.** If this comes in, it earns its dependency by
+answering at every point below, not one:
+
+| Point | Question (one per call, two options) | Who decides |
+|---|---|---|
+| each gate priest stops at | could this be answered without a human? | the human, always, until L3 licenses that class |
+| Phase 0b stage proposal (**R65**) | does this task need `priest-lurker` / `priest-ripper`? | the human confirms, `basis` recorded |
+| `priest-ripper` sizing | one task, or a split? | the human, since the split gate has no exception |
+| `priest-lurker` | is this item relevant to the task? | not a gate. It filters, and the filter is logged |
+| `priest-gleaner` | is this finding real or noise? | not a gate. It ranks, and drops nothing |
+| a run in flight | does this run look stuck? | nobody. It can only produce a notice |
+
+**The rule that bounds all six:** its output may only make priest **more**
+careful. It can turn an `answer` into an `escalate`, never the reverse. The route
+still comes from `lib/classify.jq`. The merge gate, a clarify Asked bucket and an
+unresolved INCONCLUSIVE AC never reach it at all.
+
+| | | Gated on |
+|---|---|---|
+| **L0** — shadow log: at each point above, ask, record the answer and `confidence` next to what the human did, act on nothing | *Exit:* rows at all six points, and ≥2 label categories at every gate class (the Step 1 condition, for the same reason) | nothing |
+| **L1** — calibrate: fit one temperature per (type, option count) on L0's rows; report ECE with its n | *Exit:* ECE and n published per class. `n=0` is reported as `n=0` | L0 |
+| **L2** — fine-tune on L0's rows; compare with the base checkpoint on held-out rows | *Exit:* beats the majority-class baseline per class, with an interval | L1 |
+| **L3** — license a class to downgrade, by Step 1's rule (**R50**): the upper bound on disagreement ≤ `promotion_max_disagreement` | *Entry:* Step 1's criterion, for that class alone. Never a whole column at once | **Step 1** |
+
+**Constraints paid rather than waived:**
+
+- **The rows are identified.** They hold other people's ticket and message text,
+  exactly like a context bundle. They are gitignored, local, and never sent.
+- **`laya-serve` binds `0.0.0.0` with no auth by default.** Bind it to
+  `127.0.0.1`, or don't run the server at all.
+- **No trigger may call it.** Triggers only speak, and asking a model at a gate is
+  deciding-shaped even in shadow. It runs inside `/priest` or a command a human
+  types.
+- **A Python runtime comes in with it.** That is the real cost for a shell-and-jq
+  repo. It stays behind one command that fails open when the model is absent,
+  so no path through priest *requires* it.
+
+**What would kill it:** L0 runs for weeks and a gate class still has one label
+category, or L2 does not beat the majority-class baseline. Either one means
+deleting the track, not tuning it further.
+
+### The notes loop — what the model is for beyond gates
+
+Gate decisions teach the model *when to ask*. The larger payoff is speed and
+quality across runs: what broke, what fixed it, which approach worked. **The
+model cannot hold that knowledge.** It picks from options and writes nothing. So
+the notes are text, written and read by the LLM, and the model's only job is to
+**sort them and choose which ones to hand over**.
+
+| Piece | Who | Where |
+|---|---|---|
+| write notes after a run (error → cause → fix, approach, cost) | `priest-gleaner` | the harvest files: `LESSONS.md` (per project), `PITFALLS.md`, `PROCESS-RULES.md` |
+| tag each note (phase, kind, real or noise) | the model | on the note |
+| pick the notes relevant to a new task | the model, one "relevant?" call per note | before Phase 1 |
+| use them | the LLM, in the plan | the run |
+| approve a plan built on them | **the human** (**R52**, seeded run) | the plan gate |
+
+**It fits V4, and it goes after the blocker V4 names.** V4 waits on notes being
+servable, and `kind` is unassigned on nearly every entry. Tagging `kind` is a
+fixed-option question, which is the one thing this model does in 30 ms. The tags
+it writes are still proposals: measure them against a human's tags on a sample
+before anything retrieves on them, for the same reason L0 comes before L3.
+
+**An example.** Invented, to show the shape, not taken from a run.
+
+*Run 1 — "Add CSV export to the reports page."* The fix loop took 3 rounds,
+because date output differed between the CI timezone and the local one. Review
+flagged a whole export being loaded into memory. 48 minutes to handover.
+`priest-gleaner` writes:
+
+```
+note-1  tests fail on date output → cause: timezone → fix: TZ=UTC in test setup
+note-2  large export loaded into memory → fix: stream rows
+note-3  3 fix rounds, all caused by note-1
+```
+
+The model tags them:
+
+```
+note-1  phase=fix-loop  kind=env/test     real=yes
+note-2  phase=review    kind=performance  real=yes
+note-3  phase=fix-loop  kind=summary      real=yes
+```
+
+*Run 2, two weeks later — "Add PDF export with a generated-on date."* Before
+Phase 1, the model asks "relevant to this task?" of every stored note:
+
+```
+note-1  timezone   → yes  0.91
+note-2  streaming  → yes  0.84
+note-47 Slack API  → no
+…197 others        → no
+```
+
+Two notes reach the LLM instead of two hundred. The plan sets `TZ=UTC` and
+streams from the start, so the fix loop that cost three rounds last time does not
+happen. Because priest seeded the run, its plan goes to the human rather than to
+priest's judge.
+
+**What it measures itself by** is what `METRICS.md` already records: time to
+handover and tokens per step, on seeded runs against unseeded ones. That is a
+cost reading, never a quality verdict (`COST.md`). A note that stops matching
+leaves its file, by the harvest files' own rule.
+
+### Where the notes live — public, project, private
+
+This repo is public, and a general note is worth most when everyone gets it. The
+rule that decides the rest is already an invariant: **never commit another
+project's identity.** A note written straight from a client run carries repo
+names, paths and people, so it can never be published as written.
+
+| Tier | What goes there | Visible to |
+|---|---|---|
+| **public** — `docs/notes/*.yaml` in this repo | lessons true in any project ("date tests break on timezone") | everyone |
+| **project** — the project's own `LESSONS.md` | lessons tied to that project's files | whoever can see that project |
+| **private** — a local, gitignored store | raw notes from runs, and every row L0–L2 train on | this machine only |
+
+**A note moves up by hand, never on its own.** Raw note → a human strips names,
+paths and client details → an ordinary commit to `docs/notes/`. The model may
+*propose* "this looks general". Deciding to publish is the human's call, because
+publishing is irreversible in the same way a merge is.
+
+**One shape in every tier**, so the same checker and the same tagging work
+everywhere:
+
+```yaml
+id: tz-date-tests
+kind: env/test            # closed list, so the model can tag it
+phase: fix-loop
+applies_when: "tests compare formatted dates"
+symptom: "tests pass locally, fail in CI on date output"
+cause: "CI timezone differs from local"
+fix: "set TZ=UTC in test setup"
+evidence: "2 runs, repo-A and repo-B"   # neutral labels, never real names
+scope: general            # general | project
+added: 2026-09-23
+still_true: 2026-09-23    # leaves the file when it stops matching
+```
+
+One file per note rather than entries in one long file. A file per note can be
+validated alone, reviewed alone in a PR, and contributed by someone outside the
+project. `PITFALLS.md` and `PROCESS-RULES.md` stay as the human-readable index
+until the notes folder has earned replacing them.
+
+**What stays private whatever else happens:**
+
+- **The training rows.** They hold real ticket and message text.
+- **The fine-tuned model.** A model can reproduce text it was trained on, so
+  publishing one trained on private rows publishes the rows. A public model
+  would have to be trained on public notes only.
+
+**Unbuilt:** the folder, the schema file and its checker. The checker's first job
+is refusing a note in the public tier that names a path outside this repo.
+
+> **Note — no vector or graph database, and when that changes.** At tens to a
+> few hundred notes, YAML files and `jq` are enough, and the model already does
+> the retrieval: scoring 200 notes in one batch is about 1.5 s by its published
+> per-question latency, and it reads the task and the note together rather than
+> comparing embeddings. A database file also cannot be reviewed in a diff or
+> scrubbed line by line, which the public tier needs, and it adds an install step
+> a fresh clone should not have. Links between notes are fields (`supersedes:`,
+> `related:`), not a graph store.
+>
+> **What would change it:** thousands of notes, where scoring every one takes
+> minutes per task. Then a vector search picks the top few dozen and the model
+> chooses among those. Even then, the index is a local, gitignored file rebuilt
+> from the YAML by one command, and the YAML stays the source of truth. Deleting
+> the index loses nothing.
 
 ---
 
@@ -284,7 +485,7 @@ hook script, `priest_enumerate_runs` executes it, and the state path is a litera
 in six `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by two again as capabilities moved in from the plugin: `bin/priest-run-list`, the run enumerator, spells the layout it enumerates, and `bin/priest-gc` names it in prose. **`priest-gc` names it in PROSE only** — it prunes the run directory of a worktree it removes and asks `priest_run_root` for the path, so it is in the state-path count without being in the leak the running figure measures. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
 Exit: the nine literals go down, counted by hand. There is no longer a number to
-watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this step
+watch — `tests/plugin-knowledge.test.sh` (deleted) printed it and was deleted, so this step
 needs its own measurement re-established before it can be called done.
 
 **V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
@@ -332,11 +533,11 @@ reports and never routes (`priest-ripper` still has `n=0`), and the plan-gate ha
 settles the design: `priest` may hand a run what earlier runs recorded, and a plan
 whose input it seeded escalates rather than being judged. The retrieval side is
 already built in three pieces and wired into nothing. The blocker is the corpus —
-`priest-ledger --health` reports the servable fraction and `kind` is unassigned on
+`priest-ledger --health` (retired) reports the servable fraction and `kind` is unassigned on
 nearly every entry, which is the same input `LEDGER-PLAN.md` Steps 6 and 7 wait on.
 Manufacturing rows to clear it would corrupt the one corpus that measures it.
 
-There is also a guard to change **deliberately**: `tests/prior-art.test.sh` asserts
+There is also a guard to change **deliberately**: `tests/prior-art.test.sh` (deleted) asserts
 that no path in the protocol feeds prior art into a handover. It stays passing
 until this lands. That is the intended sequence, not an oversight — its own comment
 says the assertion has to be changed deliberately so that adding the route becomes
@@ -348,7 +549,7 @@ stage's four: gate every emission, be idempotent or be un-resumable, record what
 left. Nothing posts externally today and nothing should until someone decides
 otherwise, per source.
 
-**V1 — the third mode.** ***Built.*** `bin/priest-intervene` acts on a run in
+**V1 — the third mode.** ***Built.*** `bin/priest-intervene` (retired) acts on a run in
 flight. It reached the front of this list rather than the back, which reverses
 the ordering argument below, and the reversal is worth recording rather than
 quietly correcting: V1 was last *because* it is the only item that adds a new
@@ -372,7 +573,7 @@ it is countable afterwards.
 read and *even under `--force`* — the merge gate, a clarify Asked bucket and an
 unresolved INCONCLUSIVE AC are not refused for want of evidence, so no amount of
 it buys them. L3 did not move: an intervention is a directive the run applies to
-itself, proved by checksum in `tests/intervene.test.sh` rather than by reading
+itself, proved by checksum in `tests/intervene.test.sh` (deleted) rather than by reading
 the source.
 
 **L8 was lifted in the same change**, which was not on this track at all and is
@@ -457,7 +658,7 @@ It is a genuinely good idea and it is *not* next. A dispatcher that has not yet 
   The blocker to solve first is not the adapter, it is Phase 1. The plugin fails open on every headless prompt — first-run setup, telemetry, visual assets, the Phase-5 docs ask, the Phase-9 release ask — **except** the clarify router (`phase-1-preamble.md:241`, "ALWAYS FIRST, MANDATORY"). Both of its branches are the only writers of `clarify_forward_pending`, so a headless run that reaches it produces neither the router nor the marker, and the questions survive only in the model's context. CONTRACT §3.1's fail-closed inference detects *that a stop happened*; it cannot recover *what was asked*. Per Rule 0 this may not be fixed by adding a plugin field.
 
   The escalation-rate health signal (>40% = intake problem) only becomes actionable once intake is owned.
-- **Does `loop_cause` survive contact with a second labeller?** (retrospective track) It is a judgment produced by one model reading one run, and nothing measures whether two readers agree — an unreliable cause field would make R3's table confident noise. Cheapest check is `priest-label`'s own shape: collect a human's cause on a handful of runs and compare. Not scheduled, because R0 must produce rows before there is anything to disagree about.
+- **Does `loop_cause` survive contact with a second labeller?** (retrospective track) It is a judgment produced by one model reading one run, and nothing measures whether two readers agree — an unreliable cause field would make R3's table confident noise. Cheapest check is `priest-label` (retired)'s own shape: collect a human's cause on a handful of runs and compare. Not scheduled, because R0 must produce rows before there is anything to disagree about.
 - **Is `cli-text-pipeline` a work type or a repo?** (retrospective track) n=7 over 2 clones, both of them ours. R3 answers it or keeps printing it as a hypothesis; no third option.
 - **Where does the paste-ready block for Route B live** so a human finds it a week later — the 2i report only, or a file in the clone? Unresolved, and it decides whether C2–C5 are usable or merely printed.
 - **Which model judges.** Different family is the textbook answer for self-preference bias; different-model-same-family is the practical floor. Needs a decision before Step 4.

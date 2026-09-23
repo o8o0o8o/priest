@@ -29,9 +29,9 @@ The report is the entire product. Nobody reads the state file.
 |---|---|---|
 | **R1** | Every claim carries its evidence inline — the field, the number, the `file:line`. A finding a reader cannot dispute is one they must take on faith. | review |
 | **R2** | No number without its comparand. "11 review rounds" is noise; "11 rounds against a standard cap of 4" is a finding. | review |
-| **R3** | State what was **not** checked, every time. A report listing only what it examined reads as complete coverage. | `tests/analyze.test.sh` |
-| **R4** | The "decided without you" section is never omitted — it prints `none` rather than disappearing. An absent section is indistinguishable from nothing to report. | `tests/analyze.test.sh` |
-| **R5** | No composite score. A single number hides what the run could not see, and invites optimising the number. | `tests/analyze.test.sh` |
+| **R3** | State what was **not** checked, every time. A report listing only what it examined reads as complete coverage. | review |
+| **R4** | The "decided without you" section is never omitted — it prints `none` rather than disappearing. An absent section is indistinguishable from nothing to report. | review |
+| **R5** | No composite score. A single number hides what the run could not see, and invites optimising the number. | review |
 | **R6** | Findings ranked by consequence, not discovery order, and bounded in length. A report nobody finishes is a report that did not happen. | review |
 
 ## Measurement and thresholds
@@ -40,7 +40,7 @@ The report is the entire product. Nobody reads the state file.
 |---|---|---|
 | **R7** | **A detector reports the measurement, not a verdict, until there is a distribution to judge against.** No thresholds on run one. | review |
 | **R8** | A threshold may only be set from observed runs, and the report names the sample it came from. A number with no provenance gets deleted, not debated. | review |
-| **R9** | `null` means *not measured*, never zero. A missing token count is excluded from a ratio, never treated as free. | `tests/analyze.test.sh` |
+| **R9** | `null` means *not measured*, never zero. A missing token count is excluded from a ratio, never treated as free. | review |
 | **R10** | No proxy may be named as the thing it proxies. "Output tokens per changed line" is never labelled "value" or "efficiency". | review |
 
 ### Why R7 rather than provisional thresholds
@@ -65,13 +65,13 @@ there is a distribution, and record which runs it came from (**R8**).
 
 | # | Rule | Checked |
 |---|---|---|
-| **R14** | The reviewer gets the original ask **verbatim** — never a summary `priest` wrote. A summary launders the ask through the thing being judged. | `tests/final-review.test.sh` |
-| **R15** | The reviewer never sees the conversation. Fresh context is the product; leaking the transcript buys back the bias the subagent was spawned to avoid. | `tests/final-review.test.sh` |
+| **R14** | The reviewer gets the original ask **verbatim** — never a summary `priest` wrote. A summary launders the ask through the thing being judged. | review |
+| **R15** | The reviewer never sees the conversation. Fresh context is the product; leaking the transcript buys back the bias the subagent was spawned to avoid. | review |
 | **R16** | A review that finds nothing says so in one line. Padding a clean review with nits trains people to skim. | review |
 
 R14 and R15 named `skills/priest/SKILL.md` as their check until the review was
 actually wired in (`SKILL.md` 2h). "The document says so" is not a check — it is
-the rule restated. `tests/final-review.test.sh` now holds the clauses that make the
+the rule restated. `tests/final-review.test.sh` (deleted) held the clauses that made the
 review independent, so removing one fails the suite instead of passing silently.
 
 ## Calibration
@@ -105,7 +105,7 @@ review independent, so removing one fails the suite instead of passing silently.
 | **R26** | Where a repo states no invariants, the design check reports **`not-assessable`** and changes no routing. Absence of a written design is not evidence of conformance, and a clean gate must never read as one. | `tests/plan-gate.test.sh` |
 
 | **R27** | **The plan-gate exception rule reads only values the run wrote, and only ever tightens.** No clause may key on a confidence number or on the judge's own verdict, and no clause may turn an escalation into a judgeable plan. | `tests/classify.test.sh` |
-| **R28** | **A label is collected blind or not at all.** Anything shown to a labeller must be an input the decision was made from — never priest's verdict, never its reason, never what became of the run. A row with no approval-time snapshot has no blind view and stays unlabelled. | `tests/label.test.sh` |
+| **R28** | **A label is collected blind or not at all.** Anything shown to a labeller must be an input the decision was made from — never priest's verdict, never its reason, never what became of the run. A row with no approval-time snapshot has no blind view and stays unlabelled. | review |
 
 R25 is R20's shape applied one gate earlier: *names the failure it prevents, or it
 is not made*. R26 is R3's, applied to the same place — the dangerous outcome here
@@ -141,7 +141,7 @@ to split at all (§10.5) and **R61** whether the children are really isolated (�
 | **R42** | **A context gap is raised only with the finding it would have pre-empted, quoted.** A gap inferred from "this would generally have helped" is advice, and advice accumulates faster than it is checked. | `SKILL.md` 2i — unenforced |
 | **R43** | **The retrospective never proposes a route change, a policy key or a loosened gate.** It reports what a run should have been *given*, never what priest should be allowed to *decide*. | `SKILL.md` 2i — unenforced |
 | **R44** | **A work type is assigned from the diff, by the pass that read it, or it is `other`.** Classifying from a branch name is reading `title` by another route. | `SKILL.md` 2i — unenforced |
-| **R45** | **Context *the retrospective identifies* reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** Its subject is the findings corpus, and a `priest-lurker` bundle is not that — the bundle now travels the handover under **R52**, which pays for it with the plan gate. A dispatcher that seeds the plan it will later judge has no second opinion left to offer. **Superseded in direction by R52** — still the enforced behaviour, and still what the guard holds. | `tests/prior-art.test.sh` for `bin/priest-prior-art`; otherwise `SKILL.md` Phase 1 — unenforced |
+| **R45** | **Context *the retrospective identifies* reaches a future run through the plugin's own Phase 1 or through the human, never through priest's handover.** Its subject is the findings corpus, and a `priest-lurker` bundle is not that — the bundle now travels the handover under **R52**, which pays for it with the plan gate. A dispatcher that seeds the plan it will later judge has no second opinion left to offer. **Superseded in direction by R52** — still the enforced behaviour, and still what the guard holds. | `tests/prior-art.test.sh` (deleted) for `bin/priest-prior-art`; otherwise `SKILL.md` Phase 1 — unenforced |
 
 R41 is R3's shape applied to a diagnosis: the dangerous output is not a wrong
 cause but a confident one over counts that cannot support it. Measured over 22
@@ -170,7 +170,7 @@ of that sentence are load-bearing. [`VISION.md`](VISION.md) V4 decides that prie
 *should* carry forward what earlier runs recorded, which reverses R45's conclusion;
 R52 is that reversal, and it keeps R45's argument by paying for it — seeding a plan
 spends the right to judge it. But V4 is `decided, unbuilt`, and
-`tests/prior-art.test.sh` still asserts that no path in the protocol feeds prior art
+`tests/prior-art.test.sh` (deleted) asserted that no path in the protocol fed prior art
 into a handover. That assertion **stays passing** until the route is built.
 
 A rule reversed in prose while its guard still holds the old behaviour is the honest
@@ -184,7 +184,7 @@ what makes adding the route a decision about which route rather than an accident
 
 | # | Rule | Checked |
 |---|---|---|
-| **R48** | **Rework is measured by line provenance, never by file overlap.** Two runs touching one file is decomposition, coincidence, or two people working. Only a later change to the lines an earlier run *wrote* is rework, and a filename-level heuristic is not a weaker version of that — it is a different measurement. | `bin/priest-rework`; `tests/rework.test.sh` |
+| **R48** | **Rework is measured by line provenance, never by file overlap.** Two runs touching one file is decomposition, coincidence, or two people working. Only a later change to the lines an earlier run *wrote* is rework, and a filename-level heuristic is not a weaker version of that — it is a different measurement. | `bin/priest-rework`; `tests/rework.test.sh` (deleted) |
 
 `USE-CASES.md` §2.2 states the separator as prose and nothing enforced it. R48 does,
 because the cheap version of Q1 is a file-overlap query and it would be wrong in the
@@ -231,7 +231,7 @@ reported unresolved and counted, never as clean.
 
 | # | Rule | Checked |
 |---|---|---|
-| **R47** | **A cost ratio is a reading of the *prediction*, never a verdict on the run.** `actual / estimated` says the estimate was low or high. It never says the run was wasteful, and no cell is ranked against another. | `bin/priest-estimator`; `tests/estimator.test.sh` |
+| **R47** | **A cost ratio is a reading of the *prediction*, never a verdict on the run.** `actual / estimated` says the estimate was low or high. It never says the run was wasteful, and no cell is ranked against another. | `bin/priest-estimator`; `tests/estimator.test.sh` (deleted) |
 
 R47 exists because this reading is the one that is cheap enough to be run often, and
 therefore the one most likely to be misread. Every other cross-run signal priest
@@ -280,9 +280,9 @@ it.
 
 | # | Rule | Checked |
 |---|---|---|
-| **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` |
+| **R33** | **Every decision priest makes in a human's place records what priest decided — including every escalation.** A row that records only how the decision routed is unscoreable, and is refused rather than written. | `bin/priest-decide` refuses it; `tests/decide.test.sh` (deleted) |
 | **R34** | **The cause of an escalation is stamped where the escalation is raised, never reconstructed.** | `lib/classify.jq`; `tests/classify.test.sh` |
-| **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` |
+| **R46** | **The capture rate is two readings over one population, and every excluded row is counted where it was excluded.** A single ratio across the two ledgers is refused: they describe different populations, and the ratio read above 100%. | `bin/priest-analyze`; `tests/analyze.test.sh` (deleted) |
 | **R49** | **Only a decision made in a human's place may enter `decisions.jsonl`, and only under a surface the schema declares.** An operator action has no absent human and no counterfactual answer to label against, so it is not scoreable and must not sit in the corpus every published rate is computed over. A command that changed nothing records nothing. | `tests/lifecycle-skills.test.sh` |
 | **R50** | **A class is licensed for auto-decide from the *interval* on its own disagreement rate, and never while every label in the corpus is one category.** A count promotes nothing: 20 labels in aggregate licenses "disagreement is probably under 13.9%" across all classes at once, and split three ways it licenses nothing per class. And with one label category the agreement rate is not weak evidence, it is no evidence — a constant classifier that reads none of its inputs scores 100% and the chance-corrected statistic is exactly zero, so the corpus holds no example of the thing priest most needs to learn. | `bin/priest-shadow --stats`; `tests/shadow.test.sh` |
 | **R51** | **Every published rate carries an interval, and every threshold compared against one is declared as a tolerance rather than derived from data.** `n` beside a point estimate is not the range the estimate is consistent with: 35% over 45 runs spans [21.9%, 51.2%]. R8 requires the sample be named; this requires the consequence of its size be shown. | `$PRIEST_CI_JQ` in `lib/priest-lib.sh`; `tests/shadow.test.sh` |
@@ -344,7 +344,7 @@ indistinguishable from a real one. It now refuses and writes nothing — includi
 under `--dry-run`, which used to print the three steps it *would* take and say
 "To actually reconcile, run without --dry-run", advertising a capability that
 does not exist. There are no per-gate `STATE.json` snapshots to revert to:
-`bin/priest-decide` writes `snapshots/<state_sig>` at the plan gate only, and
+`bin/priest-decide` (retired) writes `snapshots/<state_sig>` at the plan gate only, and
 those hold the decision's inputs, not run state. So the operation is
 unimplementable as designed, not merely unwritten.
 
@@ -360,7 +360,7 @@ the case that had been getting it wrong.
 `tests/lifecycle-skills.test.sh` covered every one of these commands and asserted
 two things each: the file is executable, and `--help` exits 0. Both passed
 throughout. The guards that replaced them are static sweeps over `bin/`, and each
-**self-checks its own extraction first** — the rule `tests/void-floor.test.sh`
+**self-checks its own extraction first** — the rule `tests/void-floor.test.sh` (deleted)
 states outright, that a drift test whose pattern has stopped matching compares
 empty against empty and reports agreement it never checked. Every guard was then
 mutation-tested: the violation was reintroduced and the guard confirmed to fail,
@@ -369,7 +369,7 @@ keyed to one variable name is evadable by renaming it.
 
 R33 is the rule the whole calibration argument rests on, and it was **specified
 and unimplemented**. DESIGN §5 has said "before escalating, log what priest
-*would* have decided" since this repo began; `priest-decide` asked for a verdict
+*would* have decided" since this repo began; `priest-decide` (retired) asked for a verdict
 only on a `judge` row. So every escalation on record carried `outcome:
 "escalate"` and nothing else — and a label compared against *that* agrees with
 itself, because the human did indeed escalate. The number it produces looks like
@@ -484,7 +484,7 @@ that was made. Hence a copy, taken at the gate, into the priest repo.
 ### R21's fourth instance — one commit after the rule was written
 
 The rule below was committed, and the very next real run caught a fourth instance
-of the same class — in `priest-analyze` itself:
+of the same class — in `priest-analyze` (retired) itself:
 
 > `.actuals.tokens_output` is `null` on every real run. The figure is at
 > **`.actuals.tokens_breakdown.output`** (`phase-5-handover.md:131`).
@@ -550,10 +550,10 @@ live, because it forbids something rather than enabling it.
 
 | # | Rule | Status | Checked |
 |---|---|---|---|
-| **R52** | **`priest` may hand a run what earlier runs recorded — and a plan whose input `priest` seeded is a plan `priest` may not judge.** It escalates. Seeding buys context and spends the auto-decide. | **live for the `priest-lurker` bundle route**; `decided, unbuilt` for the findings corpus (V4) | `SKILL.md` Phase 1 hands the bundle over and §2e escalates on it, as a precondition read from `priest-dispatch --show`, not from run state — unenforced by a test. **Auditable after the fact as of the handoff writer**: the `priest-ripper → priest-crusher` row in `handoff.jsonl` carries `run_id` and `metadata.context_bundle_ref`, so *was this run seeded, and with which bundle* is answerable from the record rather than only from the live dispatch. That is deliberately not a `STATE.json` field — a `bundle` key the direct-invocation path (**AP3**) would always leave null, read by nothing in that path, is the design smell the invariant names. `tests/prior-art.test.sh` still holds **R45** for `priest-prior-art`, whose subject is the corpus and which stays unwired |
+| **R52** | **`priest` may hand a run what earlier runs recorded — and a plan whose input `priest` seeded is a plan `priest` may not judge.** It escalates. Seeding buys context and spends the auto-decide. | **live for the `priest-lurker` bundle route**; `decided, unbuilt` for the findings corpus (V4) | `SKILL.md` Phase 1 hands the bundle over and §2e escalates on it, as a precondition read from `priest-dispatch --show`, not from run state — unenforced by a test. **Auditable after the fact as of the handoff writer**: the `priest-ripper → priest-crusher` row in `handoff.jsonl` carries `run_id` and `metadata.context_bundle_ref`, so *was this run seeded, and with which bundle* is answerable from the record rather than only from the live dispatch. That is deliberately not a `STATE.json` field — a `bundle` key the direct-invocation path (**AP3**) would always leave null, read by nothing in that path, is the design smell the invariant names. `tests/prior-art.test.sh` (deleted) still holds **R45** for `priest-prior-art`, whose subject is the corpus and which stays unwired |
 | **R53** | **A scenario is named by the human at intake, never inferred from the task.** `priest` does not decide that a task "looks like" a docs task or a review task. | live (V3) | `SKILL.md` Phase 0b / Phase 1 — unenforced; no code reads a scenario today, which is the strongest current form of the rule |
 | **R54** | **A component that writes to a system it read owes a gate.** A stage has no gates because it produces a document; a write to somebody else's system is irreversible in the way the merge gate is, so it is not a stage. | `decided, unbuilt` (V5) | `PIPELINE.md`; its stage table declares `priest-lurker`'s `egress` as NONE today |
-| **R55** | **The third mode is licensed per class from measured agreement, and never from a detector.** An intervention is recorded as a decision or it does not happen. **And a licence buys a class, never a limit:** L1 and L2 are refused before the licence is even read, and under `--force` too, because they are not refused for want of evidence and evidence is therefore the wrong currency for them. | **live** (V1 built) | `bin/priest-intervene`; `bin/priest-shadow --licence <class>` is the licence reading, reusing `--stats`' own arithmetic rather than a second copy of it; `tests/intervene.test.sh` holds all four clauses — the L3 proof by checksum over the run directory, the L1/L2 refusals under `--force`, the unlicensed refusal, and that an intervention moves no other class's published rate |
+| **R55** | **The third mode is licensed per class from measured agreement, and never from a detector.** An intervention is recorded as a decision or it does not happen. **And a licence buys a class, never a limit:** L1 and L2 are refused before the licence is even read, and under `--force` too, because they are not refused for want of evidence and evidence is therefore the wrong currency for them. | **live** (V1 built) | `bin/priest-intervene`; `bin/priest-shadow --licence <class>` is the licence reading, reusing `--stats`' own arithmetic rather than a second copy of it; `tests/intervene.test.sh` (deleted) holds all four clauses — the L3 proof by checksum over the run directory, the L1/L2 refusals under `--force`, the unlicensed refusal, and that an intervention moves no other class's published rate |
 | **R70** | **A trigger may notify and may do nothing else.** priest ships exactly three things that run without being typed, and what bounds it is not that it is small but that it cannot act: it writes no `decisions.jsonl` row and calls nothing that does, it never transmits, and it never writes a run's state. Each has its own reason. A gate answered by a hook has no human in the loop, so its row carries no blind view (**R28**) while still landing in the denominator of every rate priest publishes (**R49**). Egress stays a command a human runs, which is the whole of the telemetry consent story. And L3 did not move. **Cron, launch agents and shell-profile edits remain forbidden** — a `SessionStart` hook fires when a person is already present and prints a line they may ignore; a crontab entry runs priest on a machine nobody is sitting at, which is the poller this project has always refused and the one thing `--uninstall` could not reliably take back. This rule is what **L8**'s lifting bought its way to: the old limit's argument — *a thing nobody chose at the moment it acted is indistinguishable from a dependency* — is the reason for the bound rather than a casualty of it. | **live** | `hooks/priest-notify.sh`, `hooks/priest-skill-banner.sh` and `hooks/priest-gc-nudge.sh`. Three suites, and the split is deliberate: `tests/no-silent-invocation.test.sh` holds the BOUND as a static sweep — *exactly this SET of triggers*, which is a stronger claim than the *none* it replaced, because "none" stops being checkable the moment the first hook lands, and than *exactly one*, which would have had to be deleted the moment a second was wanted; mutation-tested against all three refusals. `tests/trigger.test.sh` holds the BEHAVIOUR a sweep cannot reach — that it is silent when off and when there is nothing to say, that it PASSES THE NOTICE THROUGH when there is, and that it exits 0 when its dependencies fail or priest is not installed at all. The second existed because the first cannot see a notifier that never notifies, and the machine it was written on had nothing blocked. `tests/skill-banner.test.sh` holds the banner's behaviour on the same principle, and adds the ratchet a sweep cannot reach: its glyph table must COVER every skill the repo ships, because skills are directories and the table is hand-written, so a skill added without a glyph would otherwise ship silently unbannered |
 | **R58** | **A child's approved `acceptance[]` is the run's Acceptance Criteria, verbatim.** A run may ADD criteria and may never drop or weaken one; a criterion it believes wrong is an escalation, not an edit. | live | `skills/priest/SKILL.md` step 7 of the split gate; `tests/priest-ripper.test.sh` holds the transfer clause. **R56**/**R57** (the size doctrine those criteria are sized by), **R59** (the dependency-shape rule), **R60** (the heaviness gate) and **R61** (write-set isolation) live in [`USE-CASES.md`](USE-CASES.md) §10 |
 
@@ -661,9 +661,9 @@ on disk.
 
 | **R67** | **Every dispatched run leaves its report artifact on disk. Writing it is not a stage, and no setting turns it off.** `bin/priest-report` runs at Phase 3 of every `/priest` run and writes `report.json` to the dispatch store, whatever the `priest-gleaner` key says. What the key still governs is the *second* half — the subagent that wraps the report and offers to send it — because that is the half a person can reasonably not want. The split holds because the artifact costs nothing any invariant protects: `SKILL.md` already calls it **floor output, not an event**, it writes no `decisions.jsonl` row, nothing routes on it, so it grants no authority, and `.priest/` is gitignored, so writing it publishes nothing and needs no consent. What the run *would* otherwise leave is a `dispatch.json` recording that a run happened and nothing recording what it found — and a run whose findings live only in a transcript has, for every later reader, found nothing. `priest-gleaner off` now means *do not wrap and send*, never *do not record*. | `tests/report.test.sh` |
 
-| **R68** | **Q2 is negative evidence only, and its three legs never pool into one rate.** A reversal found is evidence something was wrong; a reversal *absent* is not evidence anything was right. Reverts cover roughly 13% of the defect pool and the claim that a revert is a reliable defect anchor was refuted 0-3 in verification, so the leg's own precision comes from triage nobody here performs. A hand-reimplemented undo writes no `This reverts commit <sha>` trailer at all, which biases the rate DOWNWARD — the direction that flatters. The three legs — revert, `CHANGES_REQUESTED`, labelled merge-gate rejection — are defined over three different populations (landed runs, PRs `gh` could read, labelled rows), and no population all three share exists, so a pooled rate would carry a denominator nobody can name: **R8** deletes that rather than debating it. | `bin/priest-reversal`; `tests/reversal.test.sh` |
+| **R68** | **Q2 is negative evidence only, and its three legs never pool into one rate.** A reversal found is evidence something was wrong; a reversal *absent* is not evidence anything was right. Reverts cover roughly 13% of the defect pool and the claim that a revert is a reliable defect anchor was refuted 0-3 in verification, so the leg's own precision comes from triage nobody here performs. A hand-reimplemented undo writes no `This reverts commit <sha>` trailer at all, which biases the rate DOWNWARD — the direction that flatters. The three legs — revert, `CHANGES_REQUESTED`, labelled merge-gate rejection — are defined over three different populations (landed runs, PRs `gh` could read, labelled rows), and no population all three share exists, so a pooled rate would carry a denominator nobody can name: **R8** deletes that rather than debating it. | `bin/priest-reversal`; `tests/reversal.test.sh` (deleted) |
 
-| **R69** | **Whether the input already contained the fix is COMPUTED against the artifact, never declared by the run.** A boolean a run sets about itself is the self-report `USE-CASES.md` §2.1 disqualifies, and it is gameable in exactly the direction that matters. So the reading is a content-addressed overlap between the lines the run added and the `priest-lurker` bundle it was handed — the same move **R48** makes for Q1. It **conditions** a quality reading and is never one: a run handed the fix and a run that found the fix produce the same green, and without this nothing tells them apart. **R52** already conceded that a seeded run is a different object at the plan gate; this is the same concession at the measurement stage, which R52 did not reach. Its line floor is a stated limit and never a threshold (**R7**) — the unfloored reading prints beside it so the floor is visible rather than applied invisibly. | `bin/priest-leakage`; `tests/leakage.test.sh` |
+| **R69** | **Whether the input already contained the fix is COMPUTED against the artifact, never declared by the run.** A boolean a run sets about itself is the self-report `USE-CASES.md` §2.1 disqualifies, and it is gameable in exactly the direction that matters. So the reading is a content-addressed overlap between the lines the run added and the `priest-lurker` bundle it was handed — the same move **R48** makes for Q1. It **conditions** a quality reading and is never one: a run handed the fix and a run that found the fix produce the same green, and without this nothing tells them apart. **R52** already conceded that a seeded run is a different object at the plan gate; this is the same concession at the measurement stage, which R52 did not reach. Its line floor is a stated limit and never a threshold (**R7**) — the unfloored reading prints beside it so the floor is visible rather than applied invisibly. | `bin/priest-leakage`; `tests/leakage.test.sh` (deleted) |
 
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 

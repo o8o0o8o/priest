@@ -1350,7 +1350,7 @@ which would trade the run's context for priest's own convenience.
 
 **R45 is untouched, because its subject is different.** What earlier *runs*
 recorded reaches a run through the plugin's own Phase 1 or through the user —
-never through this handover, and `tests/prior-art.test.sh` sweeps this file to
+never through this handover, and `tests/prior-art.test.sh` (deleted) sweeps this file to
 hold that. A priest-lurker bundle is a different artifact with its own provenance
 discipline; conflating the two would spend R45's guard on something it was not
 built for.
@@ -1784,7 +1784,7 @@ all* — now has a second way to answer no.
 1. **Prior art still travels the R45 route.** What earlier *runs* recorded reaches
    a run through the plugin's own Phase 1, reading the plugin's own directory, or
    through the human — never through this handover, and nothing in this protocol
-   reads the findings store. `tests/prior-art.test.sh` holds that as a sweep over
+   reads the findings store. `tests/prior-art.test.sh` (deleted) holds that as a sweep over
    this file, so the guard is tripped by *naming* the reader here at all, not only
    by calling it — which is why this paragraph does not name it. R45's subject is
    the findings corpus; a priest-lurker bundle is a different artifact with a different

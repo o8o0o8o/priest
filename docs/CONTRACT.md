@@ -168,7 +168,7 @@ This field is mandatory on every state write after `approved: true`, and mechani
 | `iteration.fix`, `iteration.review` | Loop counters. The budget gate keys on `max(fix, review)`. |
 | `base` | Base commit; the staleness check reads it. |
 
-**The `phase` chain above should match `_VOCABULARY` in `lib/progress.jq`**, the one authority for this vocabulary, but nothing checks that any more — `tests/phase-enum-ratchet.test.sh` was deleted. Two rules the delimiters impose: exactly **one** marker pair per file (so this convention cannot be demonstrated inside a file that uses it — a second pair is refused, because it is what silently corrupted the region before the refusal existed), and only declaration tokens between them (a backticked aside inside the region reads as a phase not in the vocabulary). Reword freely inside the markers; if you rewrite the declaration across a wider span, move the end marker.
+**The `phase` chain above should match `_VOCABULARY` in `lib/progress.jq`**, the one authority for this vocabulary, but nothing checks that any more — `tests/phase-enum-ratchet.test.sh` (deleted) was deleted. Two rules the delimiters impose: exactly **one** marker pair per file (so this convention cannot be demonstrated inside a file that uses it — a second pair is refused, because it is what silently corrupted the region before the refusal existed), and only declaration tokens between them (a backticked aside inside the region reads as a phase not in the vocabulary). Reword freely inside the markers; if you rewrite the declaration across a wider span, move the end marker.
 
 
 ### Identity
@@ -533,17 +533,17 @@ The three figures let a reader check that distinction instead of taking it on tr
 
 ### The required export set for `lib/observations.jq`
 
-`priest-analyze` and `priest-send` each run `jq -L lib/ 'include "observations";'`,
+`priest-analyze` (retired) and `priest-send` each run `jq -L lib/ 'include "observations";'`,
 which is a **compile** step — a missing or broken module fails before any state is
 read. Both resolve it through `priest_jq_module`, which checks the file and that
 the module loads and exports what the caller *references*, then dies naming which.
 
 | export | called by |
 |---|---|
-| `gb_all`, `gb_readable`, `gb_broken` | `priest-analyze` — the Gate-B panel and its two `not_checked` lines |
-| `gb_si_readable`, `gb_si_unreadable` | `priest-analyze` — whether the self-inflicted detector could run |
-| `cr_all`, `cr_reopened`, `cr_unreadable` | `priest-analyze` — the Phase-4 round family |
-| `observations` | `priest-analyze` — the rendered findings |
+| `gb_all`, `gb_readable`, `gb_broken` | `priest-analyze` (retired) — the Gate-B panel and its two `not_checked` lines |
+| `gb_si_readable`, `gb_si_unreadable` | `priest-analyze` (retired) — whether the self-inflicted detector could run |
+| `cr_all`, `cr_reopened`, `cr_unreadable` | `priest-analyze` (retired) — the Phase-4 round family |
+| `observations` | `priest-analyze` (retired) — the rendered findings |
 | `flags_raised` | `priest-send` — the envelope's count |
 | `observations_evaluable` | not called directly; `flags_raised` resolves its body |
 
@@ -561,6 +561,6 @@ round family got its own after the convergence clause was found firing on entrie
 that never recorded a `reopened` at all.
 
 The check is not decoration: with only a directory check, an absent module made
-`priest-send` exit 1 printing nothing at all and `priest-analyze` exit 0 printing
+`priest-send` exit 1 printing nothing at all and `priest-analyze` (retired) exit 0 printing
 `[]` for a clone holding thirteen real runs — an analysis of nothing, shaped
 exactly like an analysis of a clean slate.

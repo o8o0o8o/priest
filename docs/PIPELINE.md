@@ -383,7 +383,7 @@ stage bought:
 - **The name spreads.** `priest-gleaner` is named in **20 tracked files** as of this
   writing. That is what the third stage cost, and it is the honest estimate for a
   fourth. (The split that commissioned this section measured **21**; the
-  difference is one file, `tests/settings-drift.test.sh`, deleted with the
+  difference is one file, `tests/settings-drift.test.sh` (deleted), deleted with the
   doc-consistency suites since. Recording both is cheaper than a reader
   discovering the figure moved and not knowing why.)
 - **The settings registry.** Each stage is one key in `bin/priest-config` with
@@ -446,7 +446,7 @@ rows that were never decisions — the same defect `R28` guards from the other
 direction, and it would move `ROADMAP` Step 1's exit criterion without producing
 a single new judgment.
 
-Stage output goes to its own artifact file. `priest-analyze` may read it; the
+Stage output goes to its own artifact file. `priest-analyze` (retired) may read it; the
 corpus does not.
 
 **An emissary is the one exception, and the exception is the definition.** It

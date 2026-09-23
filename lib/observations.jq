@@ -198,7 +198,7 @@ def observations_ided: [
   # skeleton, skills/priest-crusher/SKILL.md — and every sibling read in lib/classify.jq
   # goes through `.resolved`. This one was a level too shallow, so the detector
   # could not fire on any real run: the shape it read is one no phase ever writes.
-  # It was invisible because the fixture in tests/self-recording.test.sh used the
+  # It was invisible because the fixture in tests/self-recording.test.sh (deleted) used the
   # same wrong shape, which is why that test now writes the run's real one.
   (if .phase == "done"
       and ((.settings.resolved.release_mode // null) | IN("always", "ask"))

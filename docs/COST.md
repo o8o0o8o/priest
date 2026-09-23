@@ -114,10 +114,10 @@ came from the inspection command's own `grep` filter, not from the code. See
 The A3 build means Q1, Q3 and Q4 are now commands with baselines. What is missing is
 not accuracy. It is rows.
 
-**`priest-estimator` cannot calibrate anything yet**, and it says so rather than
+**`priest-estimator` (retired) cannot calibrate anything yet**, and it says so rather than
 printing a mean:
 
-Snapshot of `bin/priest-estimator --repo <clone>`, taken 2026-08-25 over 8 runs.
+Snapshot of `bin/priest-estimator --repo <clone>` (retired), taken 2026-08-25 over 8 runs.
 **Re-run it rather than trusting this block** — the population moves every time a run
 lands, so a pasted reading goes stale by design. Full capture:
 `.priest/priest-crusher/fix/cost-md-ranked-followups/artifacts/estimator-snapshot.txt`.
@@ -274,7 +274,7 @@ corpus has the same shape at n=2.
   did not achieve it. Held out of the run that found it, and fixed by a later one:
   the three ledgers now resolve to one machine-wide location through
   `priest_store_root`, `snapshots/` travels beside its ledger, and
-  `bin/priest-migrate-stores` gathers what the old per-checkout paths left.
+  `bin/priest-migrate-stores` (retired) gathers what the old per-checkout paths left.
   It turned out worse than recorded here — the corpus was split across the
   installed copy and the dev clone with zero rows in common, so Step 1's exit
   criterion was counted over half its own evidence.

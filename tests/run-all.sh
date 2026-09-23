@@ -7,9 +7,15 @@
 #
 # TWO suites run here, and the second one used not to. `tests/*.test.sh` is priest's
 # own; `plugins/priest-crusher/tests/*.test.sh` is the plugin's, and for a long time nothing
-# ran it — 34 files written, maintained, and never executed by the thing that prints
-# `all suites passed`. That is a worse failure than a red suite, because it reads
+# ran it — a whole corpus written, maintained, and never executed by the thing that
+# prints `all suites passed`. That is a worse failure than a red suite, because it reads
 # exactly like a green one.
+#
+# HOW BIG EACH CORPUS IS, THIS RUN, IS PRINTED RATHER THAN WRITTEN HERE. A count in a
+# comment is a second copy of something the glob below already knows, and it went stale
+# without anyone noticing: this sentence said `34 files` while the directory held 33.
+# The `corpus sizes:` line at the top of a run is derived from the same globs
+# `suite_files` expands, so it cannot drift from what actually runs.
 #
 # It costs what it costs: measured at 251s for priest's tests alone and 342s for the
 # plugin's, so a full run is around ten minutes. The repo has no CI (see CLAUDE.md), so
@@ -103,7 +109,7 @@ if command -v git >/dev/null 2>&1 && git -C "$HERE/.." rev-parse --git-dir >/dev
 fi
 
 # --list prints and exits BEFORE anything else happens — before the error-log diversion
-# below, before any test runs. It existed so `tests/run-all-coverage.test.sh` could ask
+# below, before any test runs. It existed so `tests/run-all-coverage.test.sh` (deleted) could ask
 # the runner what it covers without paying ten minutes to find out; that test is gone, so
 # the only caller now is a human. Its contract is unchanged: it changes nothing about a
 # bare invocation.
@@ -123,6 +129,17 @@ if [ "$#" -gt 0 ]; then
   exit 2
 fi
 
+# The two corpus sizes, derived from the same globs `suite_files` expands rather than
+# written into a comment where they go stale — the header above used to say `34 files`
+# while the directory held 33.
+#
+# BELOW `--list`, not above it. `--list` prints the files that would run and nothing
+# else, so a size line there would put a non-path into output whose whole contract is
+# paths. It is also below the empty-corpus floor, so a zero can never be printed as a
+# size: the floor has already refused.
+printf 'corpus sizes: %s priest, %s plugin\n' \
+  "$(corpus_count "$PRIEST_TESTS")" "$(corpus_count "$PLUGIN_TESTS")"
+
 # --- the error log is an instrument; do not run the suite through it ---------
 #
 # Every command in bin/ installs an ERR trap that appends a row to
@@ -134,8 +151,10 @@ fi
 # measures the test suite instead of the user.
 #
 # Measured before this existed: one full run produced 74 rows, into a log
-# already at 1000. Exactly ONE of the 35 test files diverted the log for itself
-# — the pattern was there, it was simply never applied suite-wide.
+# already at 1000. Exactly ONE of the 35 test files THERE WERE THEN diverted the
+# log for itself — the pattern was there, it was simply never applied suite-wide.
+# That 35 is the corpus as it stood at the measurement and is left as history; the
+# current sizes are the `corpus sizes:` line a run prints.
 #
 # THIS IS NO LONGER THE ONLY DIVERSION, and it was not enough on its own. A
 # developer running ONE file directly bypasses this block entirely, and a later
@@ -234,7 +253,7 @@ done
 #
 # The corpus floor at the top of this file covers only the DEGENERATE end of that other
 # half: zero files, or a missing directory. **Partial loss is caught by nothing** — not
-# by the floor and not by this check. `tests/run-all-coverage.test.sh` did not catch it
+# by the floor and not by this check. `tests/run-all-coverage.test.sh` (deleted) did not catch it
 # either, and has since been deleted.
 #
 # Measured before that deletion: with a plugin corpus cut to one file, the coverage test
@@ -271,9 +290,18 @@ fi
 # `--loaded` when one is there, and say in one line which mode ran either way.
 # The mode is reported rather than assumed, because "it passed" means two
 # different things here and the difference is invisible otherwise.
+#
+# TWO variable names are read, and that is a wart with a reason. Everything else in the
+# tree — bin/priest-contract-drift, bin/priest-preflight, docs/SETTINGS.md — reads
+# $PRIEST_LOADED_PLUGIN_ROOT. This runner read only $PRIEST_LOADED_PLUGIN, so setting the
+# documented name still produced BARE mode here. The canonical name now wins, and the
+# short one is still honoured because this file has been PRINTING it as the instruction
+# to follow: dropping it would break an instruction people were given, to fix a spelling.
 loaded=""
 cache="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/priest-crusher-plugin/priest-crusher"
-if [ -n "${PRIEST_LOADED_PLUGIN:-}" ] && [ -d "${PRIEST_LOADED_PLUGIN}" ]; then
+if [ -n "${PRIEST_LOADED_PLUGIN_ROOT:-}" ] && [ -d "${PRIEST_LOADED_PLUGIN_ROOT}" ]; then
+  loaded="$PRIEST_LOADED_PLUGIN_ROOT"
+elif [ -n "${PRIEST_LOADED_PLUGIN:-}" ] && [ -d "${PRIEST_LOADED_PLUGIN}" ]; then
   loaded="$PRIEST_LOADED_PLUGIN"
 elif [ -d "$cache" ]; then
   # ANCHORED at both ends, and the `$` is the whole point. Unanchored, this matched
@@ -284,6 +312,80 @@ elif [ -d "$cache" ]; then
   d="$(ls -1 "$cache" 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
        | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
   [ -n "$d" ] && [ -d "$cache/$d" ] && loaded="$cache/$d"
+fi
+
+# LAST, and only if the two above found nothing. The block above knows ONE installed
+# layout — `cache/priest-crusher-plugin/priest-crusher/<semver>/` — and on this machine
+# that directory holds a single entry named `unknown`, which the semver anchor correctly
+# rejects. So a machine with a perfectly good install one directory over reports BARE,
+# and the suite declines to check the drift class it exists for.
+#
+# The probe is by MANIFEST NAME, never by directory name, which is the same rule
+# `priest_is_plugin_root` states and for the same reason: every installed plugin carries
+# a `plugin.json`, so a name-shaped glob resolves whichever unrelated plugin it reaches
+# first and calls it priest-crusher.
+#
+# IT RESOLVES ONLY WHEN THE ANSWER IS UNAMBIGUOUS, and that is what replaced a list of
+# backup-directory names. A backup is a byte copy, so its manifest is identical to the
+# original's and no manifest test can separate them; the first attempt skipped backups by
+# NAME instead, and three rounds of review found nine shapes it had to learn — `.bak-`,
+# then `.old`, `~`, `.backup-`, `.bak2` and an uppercase `.BAK-`, then `copy of …`,
+# `… (copy)` and `.disabled`. Every one was a real convention, and the list was still a
+# list: it is suffix-anchored, so no entry could ever match a PREFIX marker, and a tenth
+# shape was always going to arrive.
+#
+# So the question changed from "which of these is the backup" to "is there exactly one
+# candidate". One is an answer; more than one is a question this script cannot settle,
+# and it says so rather than guessing. That also removes the need to ORDER candidates —
+# the first attempt took the glob's lexicographic order and would have preferred `0.3.0`
+# over `0.41.0`, the same stale-copy defect arriving by a third route.
+if [ -z "$loaded" ]; then
+  # shellcheck source=../lib/priest-lib.sh
+  . "$HERE/../lib/priest-lib.sh"
+  # The nested layouts come from the library's own enumerator rather than a second copy
+  # of that glob — it already filters by manifest and already sorts by VERSION, which a
+  # hand-rolled loop here got wrong. The two shallow layouts are not in it, so they are
+  # globbed here and appended.
+  _cands="$(priest_plugin_nested_candidates)"
+  for _c in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/marketplaces/*/ \
+            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/; do
+    [ -d "$_c" ] || continue
+    _c="${_c%/}"
+    priest_is_plugin_root "$_c" || continue
+    # `$'\n'` and NOT `$(printf '\n')`: command substitution strips trailing newlines,
+    # so the latter is the empty string and the separator silently vanishes. Written
+    # that way first, it glued two paths into one line — counted as ONE candidate,
+    # resolved, and then `cd -P` failed on a path that was two paths, leaving `loaded`
+    # empty with no ambiguity reported and looking exactly like nothing installed.
+    #
+    # The precondition was exactly this: the loop appending to an already-non-empty
+    # `_cands` — filled by the helper above, or by an earlier pass of this same loop, so
+    # two shallow candidates alone were enough. The helper's own multi-entry output was
+    # never at risk; it writes real newlines and does not pass through this expansion.
+    _cands="$_cands${_cands:+$'\n'}$_c"
+  done
+  # COUNT PHYSICAL DIRECTORIES, not path strings. The two globs are disjoint by depth —
+  # `*/` against `*/*/*/` — but that is a fact about directory structure, not about the
+  # filesystem: a symlink at the shallow depth pointing into a nested tree makes ONE
+  # install reachable by two different strings, and it was then counted as two and
+  # refused as ambiguous. `cd -P` resolves each to its physical path and `sort -u`
+  # collapses the aliases, so the count means what the reason line says it means.
+  # `printf '%s\n'`, not `printf '%s'`: without the trailing newline `read` returns false
+  # on the final entry and the loop DROPS it — written that way first, a single candidate
+  # became zero and two became one. The `grep -c` and `head -1` below are unaffected
+  # because neither needs the last line terminated, which is why only this one reader
+  # cares.
+  _cands="$(printf '%s\n' "$_cands" | while IFS= read -r _p; do
+              [ -n "$_p" ] || continue
+              (cd -P "$_p" 2>/dev/null && pwd)
+            done | sort -u)"
+  _n="$(printf '%s' "$_cands" | grep -c '[^[:space:]]' || true)"
+  if [ "$_n" -eq 1 ]; then
+    loaded="$(cd -P "$(printf '%s' "$_cands" | head -1)" && pwd)"
+  elif [ "$_n" -gt 1 ]; then
+    ambiguous_n="$_n"
+  fi
+  unset _c _cands _n
 fi
 
 # The root the FIELD checks will read, which is not necessarily the one resolved
@@ -314,6 +416,15 @@ if [ -n "$loaded" ]; then
   fi
   bash "$HERE/../bin/priest-contract-drift" --loaded "$loaded" --scan "$HERE/.."
 else
+  # The REASON goes above the block, never inside it. Those four lines are what the
+  # audit protects and they say what BARE means; this says which of the two ways of
+  # arriving at it happened, and an ambiguous machine is the interesting one — it has
+  # the plugin installed more than once and this script will not pick for you.
+  if [ "${ambiguous_n:-0}" -gt 1 ]; then
+    printf 'reason: %s directories carry a priest-crusher manifest, so which one a\n' "$ambiguous_n"
+    printf '        session loaded cannot be told apart here. Set PRIEST_LOADED_PLUGIN_ROOT\n'
+    printf '        to the one you mean.\n'
+  fi
   printf 'mode: BARE — no loaded plugin could be resolved on this machine, so only\n'
   printf '      the vendored copy was checked and only prose was compared to prose.\n'
   printf '      A drift in the plugin a session actually runs would NOT fail here.\n'

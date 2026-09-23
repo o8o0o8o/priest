@@ -132,7 +132,7 @@ install under `~/.claude`, a dev clone, a linked worktree per dispatched run), s
 a per-checkout ledger is several ledgers: measured before the change, 25 decisions
 over 10 surface classes in one and 7 over 5 in another, with zero rows in common,
 while `priest-shadow --stats` — which answers ROADMAP Step 1's exit question —
-read whichever one it was launched from. `bin/priest-migrate-stores` gathers what
+read whichever one it was launched from. `bin/priest-migrate-stores` (retired) gathers what
 the old locations left behind, and `priest-config show` names any it finds.
 
 **`repo_store` is deliberately not part of that.** It holds operator actions
@@ -495,7 +495,7 @@ and `tests/one-prompt.test.sh` assert them by name:**
   value is recorded, the file is not touched, and the human is told which file to
   move. The symmetric alternative reads better in this table and is wrong for the
   same reason the two-file split exists (`hooks/lib/clone-scope.sh`,
-  `cs_findings_path`). Asserted by `tests/harvest.test.sh`.
+  `cs_findings_path`). Asserted by `tests/harvest.test.sh` (deleted).
 
 **Merely hardcoded. These are not commitments; nobody has parameterised them, and
 each is a candidate:**
@@ -518,7 +518,7 @@ each is a candidate:**
 
 **Nothing in that second list may be added to the table above without also being
 added to the registry in `bin/priest-config`.** That was enforced until
-`tests/settings-drift.test.sh` was deleted; it compared the doc's keys against the
+`tests/settings-drift.test.sh` (deleted) was deleted; it compared the doc's keys against the
 registry's in both directions, so a key documented here and implemented nowhere
 failed the suite. Nothing checks it now, and the rule stands on review alone: a
 documented setting nobody can query is worse than a missing one.

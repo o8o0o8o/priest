@@ -35,7 +35,7 @@
 # The variable holds the same clearing as an ARGV PREFIX, for the one call site a
 # function cannot serve: `xargs` execs a binary and cannot run a shell function,
 # so `xargs -0 priest_git …` fails with "command not found" — caught by
-# tests/rework.test.sh the first time this conversion ran. Use
+# tests/rework.test.sh (deleted) the first time this conversion ran. Use
 # `xargs -0 $PRIEST_GIT_ENV git …` there. Same list, one definition.
 #
 # GIT_INDEX_FILE AND THE GIT_CONFIG_* TRIPLET ARE HERE FOR A REASON THAT DID NOT EXIST

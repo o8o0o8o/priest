@@ -627,7 +627,7 @@ done
 # `bin/priest-rework` is exempt for a DIFFERENT and less comfortable reason, and
 # it is written down rather than folded in with the rest: it should be converted
 # and is not. Routing its git calls through priest_git broke 27 assertions in
-# tests/rework.test.sh — the landing resolution stopped finding branch tips — and
+# tests/rework.test.sh (deleted) — the landing resolution stopped finding branch tips — and
 # the cause was not isolated before the fix-loop budget ran out. It was reverted
 # rather than left half-done. It reads git history to compute the Q1 rework
 # reading; it appends to no ledger, so an inherited GIT_DIR would produce a wrong

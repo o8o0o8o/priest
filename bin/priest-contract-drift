@@ -50,6 +50,13 @@ set -uo pipefail
 LOADED_ROOT="${PRIEST_LOADED_PLUGIN_ROOT:-}"
 SCAN="${PRIEST_DRIFT_SCAN_REPO:-}"
 QUIET=0
+# SAVED BEFORE THE PARSER EATS THEM. The loop below shifts every argument away, so
+# anything downstream that wants the original argv — the cache's re-exec is the only
+# such caller — reads an empty "$@" and silently runs as though the command had been
+# invoked bare. That is exactly what happened: `--quiet` and `--loaded` were dropped
+# on every cache miss, which turned a one-line verdict into the full 28-line reading
+# and made an unverified loaded root report as verified.
+ORIG_ARGS=( ${1+"$@"} )
 while [ $# -gt 0 ]; do
   case "$1" in
     --loaded) LOADED_ROOT="${2:-}"; shift 2 ;;
@@ -94,6 +101,88 @@ priest_trap_errors "$@"
 
 priest_require jq
 PLUGIN="$(priest_plugin_root)" || priest_die "cannot locate priest-crusher-plugin (set PRIEST_PLUGIN_ROOT)"
+
+# --- the replay cache --------------------------------------------------------
+#
+# WHY THIS EXISTS: this command is ~90% of a pre-flight's wall time — measured at
+# 4.67s of 5.14s — and `bin/priest-preflight` runs it on EVERY invocation. A suite
+# that pre-flights 45 times pays that 45 times over for an answer that cannot have
+# changed, which is what made tests/preflight-resolve.test.sh the slowest file in
+# the repo.
+#
+# THE KEY IS THE INPUTS, NOT A CLOCK. A time-boxed cache would answer "probably
+# still true"; this one answers "true of exactly these bytes". The key digests
+# every file the doc checks read — the five plugin documents below and the
+# enumerator — plus the plugin root and whichever loaded root was passed. Change
+# any of them and the key changes and the check runs again; that is what makes
+# this a replay rather than a suppression, and it is why AC3's mutation test can
+# pass without the cache needing to know what a "session" is.
+#
+# NEVER WITH --scan. That half reads real run states, which change under the
+# command's feet, so its answer is not a function of these bytes and must not be
+# replayed. The guard is the absence of a key, not a flag on the read path.
+DRIFT_CACHE_KEY=""
+# NOT `priest-drift-cache`: a `priest-<word>` path reads as a command name, and
+# tests/dead-command-refs.test.sh correctly flagged it as a priest-* name with
+# nothing behind it in bin/. The ratchet was right — the directory is not a command.
+DRIFT_CACHE_DIR="${TMPDIR:-/tmp}/priest.drift-replay"
+if [ -z "$SCAN" ] && command -v shasum >/dev/null 2>&1; then
+  DRIFT_CACHE_KEY="$({
+    printf '%s\n%s\n' "$PLUGIN" "${LOADED_ROOT:-}"
+    for _drift_input in \
+      "$PLUGIN/hooks/lib/loop-budget.sh" \
+      "$PLUGIN/skills/priest-crusher/references/state-schema.md" \
+      "$PLUGIN/skills/priest-crusher/SKILL.md" \
+      "$PLUGIN/skills/priest-crusher/references/phase-1-preamble.md" \
+      "$PLUGIN/skills/priest-crusher/references/phase-5-handover.md" \
+      "$HERE/priest-run-list" \
+      "$HERE/priest-contract-drift" \
+      "$HERE/../lib/priest-settings.sh" \
+      "$HERE/../lib/priest-lib.sh"
+    do
+      # A MISSING input is part of the key, not a hole in it: `absent` digests
+      # differently from any content, so a file that disappears invalidates the
+      # entry rather than silently matching the one taken while it was there.
+      if [ -f "$_drift_input" ]; then shasum -a 256 "$_drift_input" 2>/dev/null || printf 'unreadable %s\n' "$_drift_input"
+      else printf 'absent %s\n' "$_drift_input"; fi
+    done
+  } | shasum -a 256 | cut -d' ' -f1)"
+  unset _drift_input
+  _drift_hit="$DRIFT_CACHE_DIR/$DRIFT_CACHE_KEY.$QUIET"
+  if [ -f "$_drift_hit.rc" ] && [ -f "$_drift_hit.out" ]; then
+    cat "$_drift_hit.out"
+    cat "$_drift_hit.err" >&2 2>/dev/null || true
+    exit "$(cat "$_drift_hit.rc")"
+  fi
+
+  # A MISS RE-EXECS ITSELF ONCE rather than threading a store through every exit
+  # path. This command exits from seven places; a `drift_cache_store` call at each
+  # is seven chances to add the eighth without one, and the one that gets missed is
+  # silently uncached rather than loudly broken. The recursion terminates on
+  # $PRIEST_DRIFT_NO_CACHE, and the extra process costs milliseconds against the
+  # 4.67s it is there to avoid.
+  #
+  # stdout and stderr are kept APART. Merging them would replay a warning as though
+  # the command had printed it to stdout, which is the stream `--quiet` callers
+  # parse.
+  if [ -z "${PRIEST_DRIFT_NO_CACHE:-}" ]; then
+    mkdir -p "$DRIFT_CACHE_DIR" 2>/dev/null || true
+    _drift_tmp="$(mktemp -d "${TMPDIR:-/tmp}/priest.drift.XXXXXX")" || _drift_tmp=""
+    if [ -n "$_drift_tmp" ]; then
+      PRIEST_DRIFT_NO_CACHE=1 "$0" ${ORIG_ARGS+"${ORIG_ARGS[@]}"} >"$_drift_tmp/out" 2>"$_drift_tmp/err"
+      _drift_rc=$?
+      cat "$_drift_tmp/out"; cat "$_drift_tmp/err" >&2
+      # Published only after a complete run, and moved into place rather than
+      # written in place: a reader that catches a half-written entry would replay
+      # a truncated reading as a verdict.
+      mv "$_drift_tmp/out" "$_drift_hit.out" 2>/dev/null &&
+        mv "$_drift_tmp/err" "$_drift_hit.err" 2>/dev/null &&
+        printf '%s' "$_drift_rc" > "$_drift_hit.rc" 2>/dev/null || true
+      rm -rf "$_drift_tmp"
+      exit "$_drift_rc"
+    fi
+  fi
+fi
 
 # ONE counter, and it counts rather than flags. There is no pin any more — the
 # plugin ships with priest, so there is no separate version or revision to be
