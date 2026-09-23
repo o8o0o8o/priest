@@ -6,6 +6,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The suite was not checking the plugin a session actually loads
+
+`tests/run-all.sh` resolves the loaded plugin so it can pass `--loaded` to the drift
+check; without it the check verifies the in-repo copy and says so, and a suite that
+accepts its own disclaimer as a pass cannot fail on the drift class the flag exists for.
+Two things stopped it resolving.
+
+**It read the wrong variable.** `bin/priest-contract-drift`, `bin/priest-preflight` and
+`docs/SETTINGS.md` all read `PRIEST_LOADED_PLUGIN_ROOT`. The runner read
+`PRIEST_LOADED_PLUGIN` — the only site in the tree using the short name — and its own
+BARE message told the reader to set it. The canonical name now wins and the short one is
+still honoured, because dropping an instruction the file has been printing in order to
+fix a spelling is the worse trade.
+
+**And it knew one installed layout.** The probe looked only under
+`plugins/cache/priest-crusher-plugin/priest-crusher/<semver>/`, anchored so a
+`0.41.0.bak-20260902113112` directory could not be reported as the loaded plugin. That
+anchor was right about backups and wrong about everything else: on the machine this was
+found on, the cache holds a directory named `unknown` carrying a valid priest-crusher
+manifest, so a real install was rejected and every run printed the BARE disclaimer. A
+manifest-name probe now runs **after** the anchored block — never instead of it — matching
+on the plugin's own `plugin.json` rather than on a directory name, which is the rule
+`priest_is_plugin_root` already states and for the reason it gives: every installed plugin
+carries a manifest, so a name-shaped glob resolves whichever unrelated plugin it reaches
+first.
+
+**It resolves only when the answer is unambiguous, and that replaced a list of backup
+names.** A backup is a byte copy of an install, so its manifest is identical by
+construction and no manifest test can separate them. The first version skipped backups by
+*name* instead, and three review rounds found nine shapes it had to learn — `.bak-`, then
+`.old`, `~`, `.backup-`, `.bak2` and an uppercase `.BAK-`, then `copy of …`, `… (copy)`
+and `.disabled`. Every one was a real convention and the list was still a list: it is
+suffix-anchored, so no entry could ever match a prefix marker, and a tenth shape was
+always going to arrive.
+
+So the question changed from *which of these is the backup* to *is there exactly one
+candidate*. One is an answer; more than one is a question the runner cannot settle, and it
+says so — naming the count — instead of guessing. That also removes any need to order
+candidates: the first version took the glob's lexicographic order and would have preferred
+`0.3.0` over `0.41.0`, the same stale-copy defect arriving by a third route.
+
+**What it gives up:** a machine whose only manifest-carrying directory is a backup now
+resolves it, where the name list reported BARE. The probe's question is what a session
+loaded, and if exactly one priest-crusher manifest exists, that is what was loaded
+whatever the directory is called — `.bak-` is a naming convention, not a fact about what
+was opened.
+
+The BARE block is unchanged and still prints when nothing resolves.
+
+### The runner published its own size from a comment
+
+The header said the plugin's corpus was `34 files`; the directory held 33. A second
+figure, `35 test files`, is a measurement taken when there were 35 and now reads as a
+present-tense claim about a corpus more than twenty files larger. Both were copies of
+something the runner's own globs already know.
+
+**No count is given here either, and that is the point rather than a dodge.** The first
+draft of this paragraph said the tree held 57; a commit landed while this change was in
+review, and by the time it was written the answer was 58. A figure in prose is stale as
+soon as somebody adds a test, which is the failure being fixed.
+
+A run now prints `corpus sizes: <n> priest, <n> plugin`, derived from the same
+`corpus_count()` the empty-corpus floor already uses — below `--list`, whose output is
+paths and nothing else, and below that floor, so a zero can never be printed as a size.
+The header comment no longer carries a count, and the historical figure is marked as
+history rather than re-measured into a false claim about the past.
+
 ### Two live code paths the suite never reached
 
 `bin/priest-decompose`'s first two consistency arms — `already-standard-size` with more
