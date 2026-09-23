@@ -138,9 +138,9 @@ modern agent-memory system, without residue. What CBR settled thirty years ago:
 
 → Shaped the lifecycle half of `LEDGER-SPEC.md`, which is the piece most agent-memory
 systems lack: `retired_reason ∈ anchor-gone | resolved-upstream | not-useful | superseded`,
-`suppressed`, and `superseded_by` with a writer (`priest-ledger --supersede`). And shaped
+`suppressed`, and `superseded_by` with a writer (`priest-ledger --supersede` (retired)). And shaped
 the discipline that a retire path nothing has used is a claim rather than a mechanism —
-`priest-ledger --metric` reports retirements beside the not-useful rate for that reason.
+`priest-ledger --metric` (retired) reports retirements beside the not-useful rate for that reason.
 
 - [Aamodt & Plaza — Case-Based Reasoning: Foundational Issues](https://www.iiia.csic.es/~enric/papers/AICom_ToC.pdf)
 - [Remembering To Forget (Smyth & Keane, IJCAI 1995)](https://folk.idi.ntnu.no/agnar/CBR%20papers/Smyth_1995_Remembering.pdf)
@@ -353,7 +353,7 @@ supplied directly in the issue report or its comments. Filtering that leakage to
 with weak tests dropped SWE-Agent+GPT-4 from **12.47% to 3.97%**; SWE-bench Verified
 was not immune (**22.4% → 10.0%**).
 
-→ Shaped `bin/priest-leakage`. priest records input *plumbing* — `STATE.json input`,
+→ Shaped `bin/priest-leakage` (retired). priest records input *plumbing* — `STATE.json input`,
 the handoff row's `sources_checked` / `sources_reached` / `sources_empty` /
 `artifact_ref`, `decomposition.context_refs` — and nothing recorded whether the ticket
 text, thread or `lurker` bundle **already contained the fix**. Without that, a Q1/Q2/Q3
@@ -384,7 +384,7 @@ attractive anchor — a revert is an explicit human act rather than an inferred 
 defect pool, and the precision reported for revert-based labelling comes from added
 message-based and LLM-assisted triage, not from the bare fact of a revert.
 
-→ Shaped `bin/priest-reversal`: **build Q2, and read it as negative evidence only.** A
+→ Shaped `bin/priest-reversal` (retired): **build Q2, and read it as negative evidence only.** A
 low reversal rate is not evidence of quality — it is the absence of one narrow, noisy
 kind of evidence against it. The command says so where it prints, and the existing
 `n=0` discipline (**R9**/**R11**) is what does the real work.
@@ -403,7 +403,7 @@ the instrument.
 
 → Shaped Q1's reporting rather than its computation: keep the content-addressed
 provenance, **publish the rate beside a second measure, and document what it cannot
-see** — which `bin/priest-rework`'s NOT CHECKED block already does.
+see** — which `bin/priest-rework` (retired)'s NOT CHECKED block already does.
 
 **The constructive companion was refuted 0-3.** A proposed churn-normalisation recipe
 (a set of eight ratios) failed verification outright; do not import a ratio formula on

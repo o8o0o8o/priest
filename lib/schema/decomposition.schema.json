@@ -274,7 +274,7 @@
           "why_unsharp": {
             "type": "string",
             "minLength": 1,
-            "description": "Why it cannot yet be phrased as a task with objective acceptance criteria. Refused when absent, empty, or one of the pinned non-reason placeholders \u2014 the same discipline that makes priest-retro refuse a row with no cause (R41)."
+            "description": "Why it cannot yet be phrased as a task with objective acceptance criteria. Refused when absent, empty, or one of the pinned non-reason placeholders \u2014 the same discipline by which the retired priest-retro refused a row with no cause (R41)."
           },
           "blocks": {
             "type": "array",

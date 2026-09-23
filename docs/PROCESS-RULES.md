@@ -115,6 +115,6 @@ Harvested by a `jq` sweep over `.priest/priest-crusher/*/STATE.json` across clon
 `history[]` on `result` ∈ fail/drift/reopened, plus `gates.code_review.deferred[]`
 — 70 unique entries plus 16, classified by hand. `followups[]` is deliberately not
 a source: 436 entries exist and a sample found 18 of 20 to be file-and-line
-specific deferred defects, which `bin/priest-prior-art` already serves keyed by
+specific deferred defects, which `bin/priest-prior-art` (retired) already serves keyed by
 path. See [`LESSONS.md`](LESSONS.md) for the full classification and the two other
 negative results.

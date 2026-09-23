@@ -18,7 +18,7 @@ exceeds the volume of work being supervised by orders of magnitude.
 
 Each of those figures is reproducible — `ls bin | wc -l`,
 `ls tests/*.test.sh plugins/priest-crusher/tests/*.test.sh | wc -l`,
-`cat bin/* lib/*.sh lib/*.jq | wc -l`, `priest-label --backlog` — and **nothing
+`cat bin/* lib/*.sh lib/*.jq | wc -l`, `priest-label --backlog` (retired) — and **nothing
 holds them**, so re-run the command rather than trusting the number.
 
 Nothing in `bin/`, `lib/` or `docs/` closes that. It closes by running work
@@ -89,12 +89,15 @@ manufactures a gate, which is the property that made ripper different.
 ## 3. Label cold, in batch, on a delay
 
 **This is the item everything else is downstream of.** ROADMAP Steps 1–5, A4's
-promotion gate and V1's licence for `bin/priest-intervene` all report `not met`
+promotion gate and V1's licence for `bin/priest-intervene` (retired) all report `not met`
 for one reason, and it is not volume.
 
+**Retired — `priest-label` went with the agreement corpus.** Kept as the record of
+what the labelling loop was.
+
 ```bash
-priest-label --backlog     # how much is waiting, and — the point — how many categories
-priest-label --next        # serve one, blind
+priest-label (retired) --backlog     # how much is waiting, and — the point — how many categories
+priest-label (retired) --next        # serve one, blind
 ```
 
 **The corpus currently holds zero labels**, so there is no rate at all — `n=0`,
@@ -127,7 +130,7 @@ priest-backup --list
 **Written on the day it was needed.** On 2026-09-11 this machine's
 `~/.claude/priest/` lost 88 decision rows, 56 final-review verdicts, 187
 findings-ledger entries and 31 snapshots. No command in `bin/` had ever copied
-them; `priest-purge` was the only one that touched them, and it deletes.
+them; `priest-purge` (retired) was the only one that touched them, and it deletes.
 
 The asymmetry is the argument. Code can be rewritten from the docs. A corpus of
 decisions taken at real gates cannot be reconstructed at all, because each row is

@@ -147,7 +147,7 @@ repo-H            1 run     5
 ```
 
 **No run reads the previous runs' followups for the files it is about to touch.**
-Nothing in the plugin does, and nothing in `priest` did. `bin/priest-prior-art` now
+Nothing in the plugin does, and nothing in `priest` did. `bin/priest-prior-art` (retired) now
 reads them on demand (**R2 built**) — 22 parked entries key to `cdc/consumer.ts`
 alone — but reading them on demand is not the same as a run being handed them, which
 is what C1 asks for and what only Route A delivers.
@@ -262,10 +262,12 @@ structured block to what 2h already returns, and the counts are joined to it fro
 the envelope.
 
 **C1 needs a reader, and it is one of the two genuinely new pieces of code** — the
-other is `bin/priest-retro`, which records the three judgment fields below.
+other is `bin/priest-retro` (retired), which records the three judgment fields below.
+
+**Retired — `bin/priest-prior-art` no longer exists.**
 
 ```
-bin/priest-prior-art --repo <clone> --files <path>[,<path>…]
+bin/priest-prior-art (retired) --repo <clone> --files <path>[,<path>…]
 ```
 
 Read-only. Globs the clone's `.priest/crusher/*/*/STATE.json` (including archived and

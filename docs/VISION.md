@@ -33,7 +33,7 @@ statement with no status is a defect in this file.
 | **blocked** | cannot be built until a named input exists. The input is named, not gestured at |
 | **open** | not decided. The question is recorded and the constraints an answer must satisfy are recorded. An answer is not |
 
-Out-of-vocabulary status is refused the same way `priest-final-review` refuses an
+Out-of-vocabulary status is refused the same way `priest-final-review` (retired) refuses an
 out-of-vocabulary verdict, and for the same reason: the free-text version is
 exactly why the thing could not be counted.
 
@@ -78,7 +78,7 @@ make and the easier one to see.
 > not only for standing at the workflow's gates.
 
 **Status: `built`.** This was a change of purpose, and it is the statement the
-other seven follow from. `bin/priest-intervene` is the third mode;
+other seven follow from. `bin/priest-intervene` (retired) is the third mode;
 `priest-shadow --licence <class>` is the licence reading that R55 requires;
 `tests/intervene.test.sh` (deleted) holds the four things it may not become.
 
@@ -150,7 +150,7 @@ tidied away:**
   **pointer**. Copying it under `.priest/` would make the plugin depend on
   `priest` wearing a cache's clothes — see the invariant in `CLAUDE.md`.
 - The findings side-log stays where the plugin writes it, declared in
-  `lib/findings-log.json`. It is the plugin's file; `priest-harvest`
+  `lib/findings-log.json`. It is the plugin's file; `priest-harvest` (retired)
   reads it.
 
 **The usage half is where the claim outruns the record.** "All work runs through
@@ -163,7 +163,7 @@ plainly that the corpus under-represents the work, which is what `GOALS.md` §F
 now does.
 
 **Owed, and small:** ledgers left behind in per-checkout locations are read by
-nothing. `priest-config show` names them; `priest-migrate-stores --apply` gathers
+nothing. `priest-config show` names them; `priest-migrate-stores --apply` (retired) gathers
 them without deleting anything.
 
 ---
@@ -313,7 +313,7 @@ bundle).
 **Built already, and unwired:** the retrieval side exists in three pieces — the
 prior-art reader over parked followups, and the findings ledger's harvest,
 distil and serve commands. None of them is named in the `priest` protocol at all.
-The ledger's serve path is additionally **blocked**: `priest-ledger --health`
+The ledger's serve path is additionally **blocked**: `priest-ledger --health` (retired)
 reports how many of its entries are servable, and the answer is a small fraction,
 because `kind` is unassigned on nearly all of them. `docs/LEDGER-PLAN.md` Steps 6
 and 7 are blocked on exactly that, and manufacturing rows to clear it would
@@ -638,7 +638,7 @@ assumed priest was something you might not run, and the whole of V1 is that work
 goes through it. What replaced L8 is not a weaker version of it but a different
 shape: a bounded set of triggers — two today — and three refusals, asserted rather than promised. The refusals are the bound; the count is not, which is why adding one costs an amendment to the invariant and its guard rather than a principle.
 
-The seven other rows did not move, and `bin/priest-intervene` enforces the two
+The seven other rows did not move, and `bin/priest-intervene` (retired) enforces the two
 that would otherwise have been easiest to lose — it refuses the merge gate and
 the two never-answerable stops *before* reading a licence, and *even under
 `--force`*, because they are not refused for want of evidence.

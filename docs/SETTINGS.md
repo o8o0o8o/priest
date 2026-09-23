@@ -132,7 +132,7 @@ install under `~/.claude`, a dev clone, a linked worktree per dispatched run), s
 a per-checkout ledger is several ledgers: measured before the change, 25 decisions
 over 10 surface classes in one and 7 over 5 in another, with zero rows in common,
 while `priest-shadow --stats` — which answers ROADMAP Step 1's exit question —
-read whichever one it was launched from. `bin/priest-migrate-stores` gathers what
+read whichever one it was launched from. `bin/priest-migrate-stores` (retired) gathers what
 the old locations left behind, and `priest-config show` names any it finds.
 
 **`repo_store` is deliberately not part of that.** It holds operator actions

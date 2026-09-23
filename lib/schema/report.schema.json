@@ -88,7 +88,7 @@
     },
     "summary": {
       "type": ["object", "null"],
-      "description": "Counts by origin, disposition and kind. DERIVED FROM `issues` on every emit and never stored independently, because a tally maintained beside the list it counts is the drift lib/observations.jq was extracted to prevent: `priest-analyze` renders the prose and `priest-send` counts the flags, and a count that disagreed with its own list would make the dashboard's false-quiet reading false."
+      "description": "Counts by origin, disposition and kind. DERIVED FROM `issues` on every emit and never stored independently, because a tally maintained beside the list it counts is the drift lib/observations.jq was extracted to prevent: the retired `priest-analyze` rendered the prose and `priest-send` counts the flags, and a count that disagreed with its own list would make the dashboard's false-quiet reading false."
     }
   }
 }
