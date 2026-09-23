@@ -297,8 +297,10 @@ bin/priest-decompose --order <decomposition.json>
 ```
 
 prints the dependency-derived order in **waves** — each wave is the set of tasks
-whose dependencies are all satisfied by earlier waves. Everything inside one wave
-may run in parallel, and nothing in it may be reordered ahead of an earlier wave.
+whose dependencies are all satisfied by earlier waves. Nothing inside one wave may
+be reordered ahead of an earlier wave. A wave is what the graph leaves free to
+**order**, not what runs at once — priest dispatches children one boundary at a
+time, so a wave never buys concurrency.
 
 That is a **default, not the order.** The graph fixes only what *cannot* start
 before what; every ordering it leaves free is the human's, and they have reasons

@@ -526,22 +526,42 @@ past it by accident.
 > output, and almost none of it is addressed to them. Can the workflow run behind
 > a boundary while its gates still arrive in front of a person?
 
-**Status: `decided, unbuilt`** for the *requirement*. The **mechanism is `open`**,
-and the two are stamped separately on purpose — see below, because collapsing
-them into one status is how this statement would become the thing this document
-is careful not to be.
+**Status: `built`**, requirement and mechanism both. They were stamped separately
+— `decided, unbuilt` and `open` — for as long as that was true, which was the
+point of splitting them; the split retired when the boundary landed rather than
+being kept for tidiness.
 
 **Call it the gate relay.** The name is load-bearing rather than decorative: two
 later tasks are built against this statement, and a decision with no findable
 name cannot have its dependents located by `grep` when someone wants to withdraw
 it. Anything built on V10 should say `gate relay` somewhere a search will find.
 
-**What is true today.** `skills/priest/SKILL.md` Phase 0c invokes the workflow
-**inline and synchronously**, and that file is the authority for present-tense
-behaviour — this statement is a destination, per the split at the top of this
-document. Measured over one dispatch with `bin/priest-transcript`: priest's half
-15 blocks / 26 prose lines, the workflow's half 302 / 158. Re-count with
-`priest-transcript --repo <clone>`; the figure is one dispatch, not a rate.
+**What is true today.** `skills/priest/SKILL.md` spawns the workflow into a
+subagent, reads the run's own state with `bin/priest-gate`, asks the gate question
+in the main thread, and re-enters by resuming the run — and that file, not this
+one, is the authority for present-tense behaviour.
+
+**What was NOT measured, and it is the half this statement is about.** The
+*before* figure is **a ratio, not a count, and the word *pinned* has been dropped
+from it twice.** Over session `d7351c3e`, priest's half was 15 blocks against a
+workflow half above **98%** of main-thread blocks. Re-count with
+`priest-transcript --repo <clone>` and read that session's row.
+
+**The absolute counts are deliberately not published, and that is the finding
+rather than a hedge.** They were printed here twice — first as an aggregate, then
+scoped to this one finished session — and re-counting falsified both within the
+hour: the workflow half read 1163, then 1188, then 1228 across three runs of the
+named command, because transcript directories keep being appended to while anyone
+reads them. The *ratio* is what survives: 98.7%, 98.7%, 98.8% over those same three
+readings. So the claim is stated to the precision the measurement actually
+supports. priest's own half (15 blocks) is stable because priest stopped writing
+to that session; the workflow half is not, and a number that moves is not evidence
+of the thing it was quoted for. The *after*
+was **explicitly descoped by the human** when the boundary was built: measuring it
+needs a dispatch driven by the changed protocol, which needs a separately launched
+`claude` with `CLAUDE_CONFIG_DIR` pointed at a throwaway install. So the reduction
+this statement predicts is **argued, not observed** — and one dispatch would
+settle it.
 
 **The requirement, which is what is decided.** A boundary is admissible only if a
 gate reaches the human through **state the caller can read**, and **never**
@@ -561,8 +581,9 @@ disagreeing with `PIPELINE.md`. `ROADMAP.md` has never had the defect, because i
 never enumerated. **Only `PIPELINE.md` states the terms; everything else points at
 it** — that is the rule this statement now follows.
 
-**Why that mechanism and no other.** Phase 0c gives two reasons for inline
-invocation, and they need different answers. The second — *"a yield-and-return
+**Why that mechanism and no other.** Phase 0c **gave** two reasons for inline
+invocation, needing different answers; it gives none now that the workflow runs
+behind the boundary. The second was — *"a yield-and-return
 mode added to `priest-crusher` so a dispatcher could drive it quietly is a field
 the direct-invocation path never reads"*, the design smell `CLAUDE.md` names
 under **AP3** (the permission itself is `GOALS.md`'s) — is cleared, and only by
@@ -662,7 +683,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V7 the posting hold | `PIPELINE.md`, `tests/no-silent-invocation.test.sh` |
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |
-| V10 the gate relay | `PIPELINE.md` owns the requirement and the spike's finding. The mechanism is owned by nothing yet, which is what its `open` half means — and that is the honest entry rather than a gap: `skills/priest/SKILL.md` Phase 0c still mandates inline invocation, so no file implements this. **Nothing holds any of it**: no test reads these claims, the doc-consistency suites having been deleted |
+| V10 the gate relay | `PIPELINE.md` owns the requirement and the spike's finding. `skills/priest/SKILL.md` owns the mechanism and implements it — Phase 1 spawns the workflow into a subagent, reads the run's state with `bin/priest-gate`, and asks the gate question in the main thread. This row said the opposite until the boundary landed, **inside the same file whose status block had already been corrected**, which is the cheapest possible demonstration of why a status and a table that restates it both need moving. Held, and the row says which: `tests/transcript.test.sh` asserts each of the three mechanism claims — the spawn, the `priest-gate` state read, and the gate question asked in the main thread — and `tests/pipeline.test.sh` **executes** the discovery block rather than reading it, on all four inputs its escalation arms exist for. This row said *nothing holds any of it* until the boundary landed, and the same commit that made the claim false left it standing — the identical failure, one paragraph later, as the one the sentence before it describes |
 
 ## How this document stays honest
 

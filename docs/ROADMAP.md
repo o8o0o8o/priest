@@ -387,13 +387,15 @@ blocks something. **V10 is not that case** and does not move this entry: it
 changes how `priest` invokes the workflow, not who may call whom, and its own
 section answers V8's three constraints rather than V8.
 
-**V10 — the workflow behind a boundary, the *gate relay*.** *Requirement
-`decided, unbuilt`; mechanism `open`.* The name is the handle: work built on this
+**V10 — the workflow behind a boundary, the *gate relay*.** ***Built*** — requirement
+and mechanism both, in `skills/priest/SKILL.md`. The name is the handle: work built on this
 says `gate relay`, so a withdrawal can find its dependents. The requirement — a
 gate reaches the human through state the caller reads, never through the
 boundary's account of itself, and the boundary may not answer one — is settled
-and written in `PIPELINE.md`. `skills/priest/SKILL.md` Phase 0c still mandates
-inline invocation until something implements this.
+and written in `PIPELINE.md`. `skills/priest/SKILL.md` implements it: Phase 1
+spawns the workflow into a subagent, identifies the run from priest's own
+before/after snapshot of `priest-run-list`, and reads its state with
+`bin/priest-gate`.
 
 **A spike has already run, and it narrowed what remains.** An earlier draft of
 `PIPELINE.md` specified how a boundary would detect a gate — which state to read,

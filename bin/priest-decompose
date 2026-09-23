@@ -74,8 +74,13 @@
 #
 # --order <file> prints the DEPENDENCY-DERIVED execution order, in waves: each
 # wave is the set of tasks whose dependencies are all satisfied by earlier waves,
-# so everything inside one wave may run in parallel and nothing in it may be
-# reordered ahead of an earlier wave. It is a DEFAULT, not the order: the graph
+# so nothing inside one wave may be reordered ahead of an earlier wave. A wave says
+# what is free to ORDER, never what runs at once: priest dispatches children one
+# boundary at a time, because its run-discovery names the run by diffing branches
+# across the spawn and two boundaries in flight produce two branches it cannot
+# attribute. This comment said "may run in parallel" until that became false.
+#
+# The order is a DEFAULT, not the order: the graph
 # fixes only what cannot start before what, and the human at the gate chooses
 # among everything it leaves free. That choice is recorded with
 # `priest-dispatch --stage-done <id> --stage ripper=ok:<path> --order t1,t3,t2
@@ -192,9 +197,11 @@ if [ "$MODE" = "order" ]; then
     printf '\nThose tasks are in a dependency cycle: no order starts them. Run --check.\n'
     exit 2
   fi
-  printf '\nEverything in one wave may run in parallel and nothing in it may be\n'
-  printf 'reordered ahead of an earlier wave. Every ordering the graph leaves free is\n'
-  printf 'the HUMAN'"'"'s to choose at the gate; record the answer with\n'
+  printf '\nA wave is what the graph leaves FREE TO ORDER, not what runs at once:\n'
+  printf 'nothing in a wave may be reordered ahead of an earlier wave, and children\n'
+  printf 'are dispatched one at a time whatever wave they sit in.\n\n'
+  printf 'Every ordering the graph leaves free is the HUMAN'"'"'s to choose at the\n'
+  printf 'gate; record the answer with\n'
   printf '  priest-dispatch --stage-done <id> --stage ripper=ok:%s --order <ids> --to crusher\n' "$DEC"
   exit 0
 fi

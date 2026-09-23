@@ -54,17 +54,36 @@ what survives is the requirement and the arguments that were checked against the
 files they cite. The mechanism reasoning that used to sit here was cut, and the
 subsection below says why.
 
-[`VISION.md`](VISION.md) **V10**. The *requirement* below is `decided, unbuilt`;
-the *mechanism* is `open`. **`skills/priest/SKILL.md` Phase 0c is the authority
-for what happens today** — it invokes the workflow inline and synchronously, and
-nothing here changes that until the boundary is built. This section says what a
-boundary would have to be, not what one is.
+[`VISION.md`](VISION.md) **V10**. The *requirement* below is **`built`**, and so
+is the mechanism — both were `decided, unbuilt` and `open` until the boundary
+landed. **`skills/priest/SKILL.md` is the authority for what happens today**, and
+it now spawns the workflow into a subagent, reads the run's own state with
+`bin/priest-gate`, asks the gate question in the main thread, and re-enters by
+resuming the run. This section is the contract that change was built against;
+where the two disagree, the skill wins and this is stale.
+
+**Two sentences here were false the moment it landed and are corrected rather
+than deleted**, because what they got wrong is worth keeping: this section used
+to say Phase 0c *"invokes the workflow inline and synchronously"* and that
+`skills/priest/SKILL.md` was *"untouched and owned by another task, so its
+justification still reads as written"*. Both were true when written. The second
+is the more instructive: a doc that records another file's staleness is itself a
+claim with a shelf life, and nothing was watching this one.
 
 **Why anyone wants one.** The workflow is most of what a dispatched run puts in
 front of a human, and almost none of it is addressed to them. Over one dispatch,
-`bin/priest-transcript` read priest's half at 15 blocks / 26 prose lines and the
-workflow's at 302 / 158. Re-count with `priest-transcript --repo <clone>`. One
-dispatch is not a rate, and the figure is quoted as the reading it is.
+`bin/priest-transcript` read priest's half at 15 blocks against a workflow half
+**above 98%** of main-thread blocks. Re-count with
+`priest-transcript --repo <clone>`. One dispatch is not a rate, and the figure is
+quoted as the reading it is.
+
+**The absolute workflow count used to be published here and is not any more.**
+It read 302, and a re-count with the command named one line above gave four times
+that — transcript directories keep being appended to, so the count rises while
+anyone reads it, and priest's own half is stable only because priest stopped
+writing to that session. `VISION.md` withdrew the same pair for the same reason;
+this was the second copy, and it survived the withdrawal because the sweep that
+found it looked in one file. A ratio is what reproduces.
 
 **The requirement, and it is the whole of what is decided.** A gate reaches the
 human through **state the caller reads**, never through the boundary's account of
@@ -73,8 +92,9 @@ to hand back, so the caller can put the question to a person. **It may not answe
 one.**
 
 **That mechanism, and no other, clears AP3.** `skills/priest/SKILL.md` Phase 0c
-gives two reasons for inline invocation and they need separate answers. The
-second is that *"a yield-and-return mode added to `priest-crusher` so a dispatcher
+**used to give** two reasons for inline invocation, and they needed separate
+answers; it now runs the workflow behind the boundary and gives none. The second
+reason was that *"a yield-and-return mode added to `priest-crusher` so a dispatcher
 could drive it quietly is a field the direct-invocation path never reads"* — the
 design smell `CLAUDE.md` names under **AP3**, whose permission is stated in
 [`GOALS.md`](GOALS.md). The run's own state is **not a dispatcher field**: a human
@@ -94,11 +114,10 @@ which is where a dependency is allowed to live. The test for any future mechanis
 is that one: *if no one is reading, does the run behave differently?*
 
 **Phase 0c's first reason was checked by running a spike, and it is wrong in the
-safe direction.** `skills/priest/SKILL.md` is **untouched and owned by another
-task**, so its justification still reads as written; this paragraph is the only
-record that it is superseded, and a reader arriving from that file will not find
-one there. It says *"the failure mode is not that it stalls; it is that it
-answers."* A subagent **cannot** answer: `AskUserQuestion` is not in its tool
+safe direction.** That paragraph has since been **rewritten in
+`skills/priest/SKILL.md` itself**, so this is no longer the only record of the
+correction and a reader arriving from that file now finds it there. What it used
+to say was *"the failure mode is not that it stalls; it is that it answers."* A subagent **cannot** answer: `AskUserQuestion` is not in its tool
 list, so it has no channel to a human at all. The requirement's *"may not answer
 a gate"* is therefore satisfied by construction rather than by discipline, which
 is a stronger guarantee than it asked for.

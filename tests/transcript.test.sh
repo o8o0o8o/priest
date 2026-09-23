@@ -166,9 +166,15 @@ for part in 'scratch path' 'phase0-plumbing' 'Read` the file'; do
   fi
 done
 
-# The stage rule keeps its own no-poll clause. Stages are still subagents — that
-# boundary is load-bearing (a gate put to a subagent gets answered, not
-# surfaced), so the rule that governs it must survive the plumbing one going.
+# The stage rule keeps its own no-poll clause. Stages are still subagents, and so
+# is the workflow now — the boundary is load-bearing because a gate put to a
+# subagent is never ASKED at all (it has no AskUserQuestion), so the rule that
+# governs the wait must survive the plumbing one going.
+#
+# This comment used to give the old reason — "a gate put to a subagent gets
+# answered, not surfaced" — which a spike falsified and which the assertions
+# thirty lines below now contradict directly. It is corrected rather than deleted
+# because a reader meeting the dead argument first is the failure it caused.
 grep -qi 'nothing to sleep on' "$TMP/stages.flat" \
   && ok "the stage rule still carries the no-poll rule for its own spawn" \
   || bad "the stage rule's no-poll clause is gone, and stages are still spawned"
@@ -390,9 +396,21 @@ grep -qi 'verbose` needs no per-site clause' "$TMP/contract.flat" \
 
 # The three stage sections individually, because "summoning priest-lurker" passing above
 # says nothing about priest-ripper and priest-gleaner.
+#
+# CAPTURE FIRST, DO NOT PIPE INTO `grep -q` — a latent SIGPIPE race, and this
+# change is what exposed it. `grep -q` exits on the FIRST match, closing the pipe;
+# `awk` then takes SIGPIPE and returns 141, and `set -o pipefail` (line 35) makes
+# that the pipeline's status, so the `if` takes the else branch on a section that
+# DOES contain its line. It bit `priest-gleaner` and not the other two purely on
+# timing: that section's match is at its second line while awk still has ~290
+# lines to write, and the section grew when Phase 1 did. Measured — the same loop
+# under `set -uo pipefail` returns 0, 0, 141.
+#
+# The sibling suite carries the same note for the same reason; this is the second
+# file in this change to lose that race.
 for stage in priest-lurker priest-ripper priest-gleaner; do
-  if awk -v s="### $stage" '$0 ~ "^"s{f=1;next} /^### /{f=0} f' "$SKILL" \
-       | grep -q "summoning $stage"; then
+  sect="$(awk -v s="### $stage" '$0 ~ "^"s{f=1;next} /^### /{f=0} f' "$SKILL")"
+  if grep -q "summoning $stage" <<< "$sect"; then
     ok "the $stage section instructs its own summoning event"
   else
     bad "the $stage section defines no emission — the event exists only in the table"
@@ -413,45 +431,128 @@ awk '/^### 2g\./{f=1} /^### 2h\./{f=0} f' "$SKILL" | tr '\n' ' ' \
   && ok "the progress row is bounded away from a per-iteration display" \
   || bad "nothing stops a progress row per loop iteration — that scrolls the gate off screen"
 
-# --- and the workflow did NOT ----------------------------------------------
-# The direction that matters. If this ever flips, a gate becomes an auto-answer
-# somewhere nobody can see it.
+# --- and the workflow is behind the boundary too ---------------------------
+# INVERTED when the workflow moved. This block used to assert the opposite — that
+# Phase 1 said "synchronously", "not a subagent" and forbade `run_in_background` —
+# on an argument a spike falsified: a subagent cannot answer a gate at all, so the
+# feared invisible auto-answer was never reachable, and the hazard it dismissed
+# (a stop that looks like finishing) is the one that is.
+#
+# THE DIRECTION THAT MATTERS IS UNCHANGED, which is why this is an inversion and
+# not a deletion. Then: a gate must not become an auto-answer nobody can see. Now:
+# a gate must not become a SILENCE nobody can see. Both are the same guarantee —
+# the human is asked — and the assertions below pin the mechanism that carries it.
 PHASE1="$TMP/phase1.md"
 awk '/^## Phase 1 — Hand the task over/{f=1} /^## Phase 2/{f=0} f' "$SKILL" > "$PHASE1"
 P="$(wc -l < "$PHASE1" | tr -d ' ')"
 if [ "$P" -gt 15 ]; then
   ok "self-check: Phase 1 extracted ($P lines)"
 else
-  bad "self-check: Phase 1 did not extract — the priest-crusher-inline assertions are vacuous"
+  bad "self-check: Phase 1 did not extract — the boundary assertions are vacuous"
   printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
 fi
 
-grep -q 'synchronously' "$PHASE1" \
-  && ok "the workflow is still invoked synchronously" \
-  || bad "Phase 1 no longer says synchronously"
+# THE SPAWN, not the word — and this assertion took three tries, which is why the
+# working is left here. v1 was `grep -qi boundary`: Gate A found the OLD Phase 1
+# matched it too, saying the workflow does NOT run behind a subagent boundary.
+# v2 added `spawn a .*subagent`, which scored ZERO — grep is line-based and the
+# phrase wraps in the prose, so the whole test still rested on the literal words
+# `behind the boundary`. Code review found that.
+#
+# v3 read the extracted section FLAT, so a wrapped sentence is one line, and
+# required the spawn AND its object. Code review found it still did not hold the
+# instruction: Phase 1 contains a SECOND matching phrase — the re-entry sentence
+# "re-enters the boundary by spawning a fresh subagent" — which satisfies the
+# pattern on its own, so deleting the hand-over spawn left the suite at 83/0.
+# The v3 comment claimed the negative below made the pair discriminate; it does
+# not, because a revert written in fresh words carries neither "synchronously"
+# nor "not a subagent".
+#
+# v4 anchors to the hand-over instruction's OWN context — "behind the boundary"
+# is the phrase only that sentence uses, where re-entry says "re-enters the
+# boundary" — so the pattern cannot be satisfied by the other occurrence. The
+# mutation that separated v4 from v3 is deleting ONLY the hand-over sentence,
+# which is the cheapest form of the general rule: where an assertion names a
+# specific instruction, mutate that instruction alone.
+tr '\n' ' ' < "$PHASE1" | tr -s ' ' > "$TMP/phase1.flat"
+grep -qiE 'behind the boundary[^.]{0,80}spawn[^.]{0,60}subagent' "$TMP/phase1.flat" \
+  && ok "Phase 1 spawns a subagent to carry the workflow" \
+  || bad "Phase 1 no longer spawns the workflow — the run is back in the main thread"
 
-grep -qi 'not a subagent' "$PHASE1" \
-  && ok "Phase 1 states the workflow is NOT a subagent" \
-  || bad "Phase 1 does not exclude a subagent — the stage rule will be generalised onto it"
+grep -qiE 'not a subagent|synchronously' "$PHASE1" \
+  && bad "Phase 1 still carries the inline mandate — the boundary and the old rule cannot both hold" \
+  || ok "…and the inline mandate it replaced is gone"
 
-grep -qi 'run_in_background' "$PHASE1" \
-  && ok "the async flags are still forbidden for the workflow" \
-  || bad "the run_in_background prohibition is gone"
+# THE INVOCATION, not the word. A first version grepped for `priest-gate` and a
+# mutant that deleted the actual call from the worked loop SURVIVED, because the
+# name still appeared in the prose around it. That is the same substring-green
+# this block was rewritten to stop: what must be present is the run being READ.
+# THE READING, and specifically BY PATH. `--repo <clone> --run <branch>` resolves
+# against the clone priest is standing in, but a run lives in its OWN worktree, so
+# that form returns exit 3 — "the run's state has gone" — on every dispatch. The
+# state path comes from the enumerator row instead. Both halves are asserted
+# because either alone is satisfiable by a protocol that cannot work.
+grep -qE 'priest-gate .*--state' "$TMP/phase1.flat" \
+  && ok "Phase 1 reads the run's state by PATH (priest-gate … --state)" \
+  || bad "nothing reads the run's own state by path; --repo/--run resolves to the wrong worktree"
 
-# The reason lives in the stage rule, in its own words. Both halves are checked:
-# WHAT goes wrong (the gate is answered, not surfaced) and WHICH invariant that
-# breaks. Without the second, "move priest-crusher too" reads as a consistency cleanup.
-grep -qi 'invisible auto-answer' "$TMP/stages.flat" \
-  && ok "the stage rule records what breaks if the workflow moves (an unseen auto-answer)" \
-  || bad "the reason is gone — 'move priest-crusher too' now looks like a tidy-up"
+grep -q 'state_path' "$TMP/phase1.flat" \
+  && ok "…and takes that path from the enumerator row rather than constructing it" \
+  || bad "the state path is constructed rather than read — it will point at the clone, not the run"
+
+# No sleep. This same file says a bare one is refused by the harness, and the
+# refusal is itself a line in the transcript — the cost this change exists to cut.
+#
+# THIS ONE DOES NOT DISCRIMINATE against the base commit, and that is correct
+# rather than a gap: the old Phase 1 was inline, so it had no poll and no sleep
+# either. It is a regression guard, not a change-check — a first draft of the
+# boundary DID prescribe `sleep 30`, copied from bin/priest-gate's header where it
+# is right for a shell caller and wrong as an instruction to an agent here. Code
+# review caught it. This keeps it from coming back.
+grep -qE '^ *sleep |`sleep [0-9]' "$PHASE1" \
+  && bad "Phase 1 prescribes a sleep, which the harness refuses and this file says so" \
+  || ok "Phase 1 waits on the completion notification, not on a sleep"
+
+# The half that keeps a gate a gate. Without it the boundary is only quieter.
+grep -qiE 'main thread|where a human is|to the person' "$PHASE1" \
+  && ok "Phase 1 puts the gate question where a human is" \
+  || bad "the gate question has no stated destination — it can be answered nowhere"
+
+grep -q 'priest-run-list' "$PHASE1" \
+  && ok "Phase 1 says how the run is discovered (the branch does not exist at spawn)" \
+  || bad "no discovery step — priest-gate would be pointed at a branch that does not exist yet"
+
+# THIS BLOCK WAS INVERTED WHEN THE WORKFLOW MOVED BEHIND THE BOUNDARY, and the
+# inversion is the point rather than a rename. It used to assert that the rule
+# recorded what would break IF the workflow moved — an "invisible auto-answer",
+# breaking non-negotiables #1 and #2 — with AP3 as a second, plugin-side blocker.
+# A spike falsified the first half: a subagent has no AskUserQuestion, so it
+# cannot answer a gate at all, and the hazard is the opposite one the old text
+# dismissed — it STOPS, and stopping is indistinguishable from finishing.
+#
+# WHY THIS IS NOT A STRING RENAME. The old assertions kept passing after the
+# rewrite, because the rewrite quotes the superseded argument while overturning
+# it — so `invisible auto-answer` was still present while the claim it stood for
+# had reversed. That is a test green on a substring and blind to the property,
+# which is worse than a red one. Each assertion below now names the property the
+# prose must actually carry.
+grep -qi 'cannot answer' "$TMP/stages.flat" \
+  && ok "the rule records that a subagent CANNOT answer a gate — the guarantee is by construction" \
+  || bad "the by-construction guarantee is gone; the boundary's safety is back to discipline"
+
+grep -qiE 'silent truncation|looks like success' "$TMP/stages.flat" \
+  && ok "the rule names the hazard that IS reachable (a stop that looks like finishing)" \
+  || bad "the truncation hazard is unnamed — a later editor will not know what the boundary risks"
 
 grep -qi 'non-negotiables #1 and #2' "$TMP/stages.flat" \
-  && ok "the stage rule names the invariants that a moved workflow would break" \
-  || bad "the exception is unattributed — nothing tells a later editor what it costs"
+  && ok "the rule still names the invariants the boundary must not cost" \
+  || bad "the invariants are unattributed — nothing tells a later editor what is at stake"
 
-# And the plugin-side blocker, which is a second independent reason.
+# The plugin-side clause, which the boundary CLEARS rather than trips. AP3 must
+# still be cited: the argument moved from "this is blocked" to "this mechanism and
+# no other clears it", and an uncited version of either reads as an oversight.
 grep -qi 'AP3' "$TMP/stages.flat" \
-  && ok "the stage rule cites AP3 — priest-crusher may not be made to require a dispatcher" \
+  && ok "the rule cites AP3 — the plugin must still never require a dispatcher" \
   || bad "AP3 is not cited; the plugin-side half of the argument is gone"
 
 echo

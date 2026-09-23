@@ -1215,20 +1215,53 @@ yours, at step 4 below, after the artifact is on disk and validated. A stage tha
 needed to ask a question mid-flight would be the wrong shape for a subagent, and
 the right response to that would be to question the stage, not to widen this rule.
 
-**The workflow is the exception, and it is not an oversight.** `priest-crusher` is
-invoked inline, synchronously, exactly as Phase 1 says. A subagent has no human in
-front of it, and `priest-crusher` stops at its gates by *asking a question* — so a run
-driven from inside a subagent puts that question to a model that was told to
-finish a task. The failure mode is not that it stalls; it is that it answers.
-That converts a visible gate into an invisible auto-answer, which is
-non-negotiables #1 and #2 in the one place nobody could see it happen. Trading a
-noisy transcript for that is trading the thing the transcript is *for*.
+**The workflow is behind a boundary too, and it took a spike to get there.** It
+used to be the one exception — invoked inline, synchronously — on an argument that
+was checked and found **wrong in the safe direction**. The argument said: a
+subagent has no human in front of it, and `priest-crusher` stops at its gates by
+*asking a question*, so a run driven from inside one puts that question to a model
+that was told to finish a task, converting a visible gate into an **invisible
+auto-answer** — non-negotiables #1 and #2 in the one place nobody could see it
+happen.
 
-It is also blocked from the plugin side: a yield-and-return mode added to
-`priest-crusher` so a dispatcher could drive it quietly is a field the direct-invocation
-path never reads, which `CLAUDE.md` names as the design smell under **AP3**. The
-run stays loud, and the `workflow rule` event marks where its output begins so a
-reader can tell whose voice they are in.
+**A subagent cannot answer.** `AskUserQuestion` is not in its tool list, so it has
+no channel to a human at all. The invisible auto-answer that argument feared is
+not reachable, and *"the boundary never answers a gate"* now holds **by
+construction** rather than by discipline.
+
+**The real hazard is the one that argument dismissed in its first clause.** A
+subagent's only move is to **stop** — and stopping is indistinguishable from
+finishing. The harness records the same completed status with the partial text as
+the final message either way, and there is no "awaiting" state a subagent can
+occupy. So the failure is a **silent truncation that looks like success**, which
+is worse than an auto-answer in one specific way: an auto-answer would at least
+have left a decision in the record.
+
+That is survivable only because the caller stops believing the boundary's account
+of itself. `bin/priest-gate` reads the run's **own state** and reports truncation
+as its own exit code, distinct from a finished run — which is what Phase 1 and
+Phase 2 are built on. The relevant guarantee is unchanged and is still
+non-negotiables #1 and #2: a gate reaches a human, and priest never answers the
+two that survive every coverage level.
+
+**And the plugin-side blocker is cleared, by this mechanism and no other.**
+**AP3** names the design smell — a yield-and-return mode added to `priest-crusher`
+so a dispatcher could drive it quietly would be a field the direct-invocation path
+never reads. A run's own state is **not** a dispatcher field: a human typing
+`/priest-crusher` with no dispatcher anywhere has `expected_next_action` written
+and read on every turn by the plugin's own hook. Reading it adds **nothing** to
+the plugin, which is what separates this from the mode AP3 refuses. AP3's last
+clause — *no behaviour may come to depend on a dispatcher reading a field* — is
+not spent either, because the dependency runs the other way: the plugin acts
+identically whether or not anything outside the run ever opens the file.
+[`docs/PIPELINE.md`](../../docs/PIPELINE.md) carries the argument in full, and the
+test for any future mechanism: *if no one is reading, does the run behave
+differently?*
+
+**What has NOT moved:** the `workflow rule` event still marks where the run's own
+output begins, because a reader must still be able to tell whose voice they are
+in — the boundary changes how much of that output arrives, never whether it is
+attributed.
 
 ### priest-lurker — if context is wanted
 
@@ -1362,8 +1395,12 @@ big, so its first job is to decide whether this one needs splitting at all.
    *right* is the gate's question.
 
    Then, in the same block, the dependency-derived order in **waves**.
-   Everything in one wave may run in parallel; nothing in it may be reordered
-   ahead of an earlier wave. `--gate` is `--check` and `--order` in one
+   A wave says what the graph leaves free to order, **not what runs at once**:
+   nothing in a wave may be reordered ahead of an earlier wave, and children are
+   dispatched one boundary at a time whatever wave they sit in (step 6). Say that
+   at the gate rather than letting *wave* imply concurrency — the human is
+   approving an ORDER, and telling them it buys parallelism the runner will not
+   deliver makes their answer rest on a property that is not true. `--gate` is `--check` and `--order` in one
    invocation because the gate needs both to be answerable, and two commands put
    two blocks on the screen to compose one question. Neither reading is relaxed
    by running them together; `--check` and `--order` still exist and still mean
@@ -1427,10 +1464,26 @@ big, so its first job is to decide whether this one needs splitting at all.
    this was decomposed from, so the corpus can answer *what crossed this seam*
    without re-reading the artifact.
 6. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
-   order**. Children that the recorded order places adjacently and that share no
-   unmet dependency may still run in parallel; a child whose dependency has not
-   landed does not start, whatever the order says. The dependency graph is a
+   order**, and **one boundary at a time**. A child whose dependency has not
+   landed does not start, whatever the order says: the dependency graph is a
    floor the chosen order cannot dig under.
+
+   **Children that could run in parallel still do not, and the reason is
+   discovery rather than caution.** Phase 1 identifies the run a boundary created
+   by diffing the set of run branches across the spawn. That difference only names
+   one run if only one was created while it was open — two boundaries in flight
+   produce two new branches, and neither child's snapshot can say which is
+   whose, because both snapshots were taken before either spawn. The escalation
+   arm fires correctly (*the run is not identifiable*) and an ordinary approved
+   split stops dead. Gate B found this: §2·0 claimed a per-child snapshot
+   attributed the run in exactly the parallel case it was written for, and it
+   does not — per-child snapshots fix **staleness across sequential children**,
+   which is a different problem that happens to use the same file.
+
+   So the sequencing is load-bearing, not a default. Lifting it needs an
+   identifier the boundary reports back and priest can check against state it
+   reads itself — which is the gate-relay problem over again, and is not solved
+   here.
 
    **The child's `acceptance[]` IS the run's Acceptance Criteria, verbatim** — not a
    starting point the run refines, and not a paraphrase. It is handed over with the
@@ -1541,22 +1594,153 @@ criterion, which would then be met by arithmetic rather than by judgment.
 
 ## Phase 1 — Hand the task over
 
-Invoke the workflow with the task, verbatim. For `priest-crusher`: invoke the
-`priest-crusher` skill with the user's task description, **synchronously** (do not use
-`run_in_background` or any async flag — the skill must return its output so you
-can proceed to Phase 2 immediately after).
+Hand the workflow the task, verbatim, **behind the boundary**: spawn a
+general-purpose subagent whose prompt invokes the `priest-crusher` skill with the
+user's task description. The same shape the three stages use, and for a reason
+Phase 0c now states rather than refuses.
 
-**Inline, and specifically not a subagent.** The three stages run behind a
-subagent boundary; the workflow does not, for the reason Phase 0c gives — a
-subagent has no human, and a gate put to a model that was told to finish a task
-gets answered rather than surfaced. The run is the loud part of the transcript on
-purpose.
+**Behind a subagent, where it used to be inline.** The workflow was the one
+exception until a spike falsified the argument for it. What changed is not the
+guarantee — a gate still reaches a human — but *where the question is asked*: the
+boundary **cannot** ask one (no `AskUserQuestion`), so it hands back, and **you**
+put the question to the person, here, in the main thread. That is the whole
+mechanism, and `docs/PIPELINE.md`'s gate-relay section is its contract.
+
+**You do not poll while it runs, and there is nothing to poll with.** The spawn
+ends your turn; the **completion notification** is what tells you the subagent
+returned, exactly as the stage rule above says for `priest-lurker` and its
+siblings. Write nothing in between. Do not `sleep` — a bare one is refused by the
+harness and the refusal is itself a line in the transcript, which this same file
+says four hundred lines up. There is nothing to sleep on.
+
+**When it returns, read the run's own state — never the boundary's account of
+itself.** The subagent's return is prose, and prose is what §2a forbids routing
+on. One reading, with `bin/priest-gate`.
+
+**Point it at a path, not at a branch.** A run lives in its **own worktree** and
+its state lives under that worktree, so `--repo <the clone you are standing in>
+--run <branch>` resolves to a path that does not exist and returns **exit 3**,
+which reads as *the run's state has gone*. That is a wrong answer on every
+dispatch, not an edge case.
+
+**Identify the run by what YOU observed, not by anything the boundary says.** This
+is the same rule as the heading above, applied one step earlier: the subagent's
+report is prose, and identity taken from it would be the boundary's account of
+itself. So take a snapshot of the runs that exist **before** you spawn, and diff
+after.
+
+**The path is RECOMPUTED in each turn, never carried between them.** Its three
+inputs are all re-derivable: `$id` from the `dispatch` event (or
+`priest-dispatch --list`), `$clone` from where you are standing, `$child` from the
+`handing over` event. Write the expression out in both turns rather than assigning
+it once — a variable holding the path is exactly as un-crossable as a variable
+holding the list, and that mistake has now been made three times in this one step.
+
+**Before the spawn** — same turn as the spawn, and before it:
+
+```sh
+[ -f "$(priest-dispatch --path "$id" --repo "$clone")/runs-before-$child" ] \
+  || priest-run-list --json | jq -r '.[].branch' | sort \
+     > "$(priest-dispatch --path "$id" --repo "$clone")/runs-before-$child"
+```
+
+**After the notification** — `$id`, `$clone` and `$child` re-derived, the path
+rebuilt:
+
+```sh
+snap="$(priest-dispatch --path "$id" --repo "$clone")/runs-before-$child"
+[ -f "$snap" ] \
+  || { printf 'ESCALATE: no pre-spawn snapshot at %s\n' "$snap" >&2; exit 1; }
+
+new="$(priest-run-list --json \
+       | jq -c --slurpfile b <(jq -R . "$snap" | jq -s .) \
+           '[ .[] | select(.branch as $x | $b[0] | index($x) | not) ]')"
+
+n="$(printf '%s' "$new" | jq 'length')"
+case "$n" in
+  1) : ;;
+  0) printf 'ESCALATE: the boundary returned but produced no run\n' >&2; exit 1 ;;
+  *) printf 'ESCALATE: %s new runs; the run is not identifiable\n' "$n" >&2
+     printf '%s' "$new" | jq -r '.[].branch' >&2
+     exit 1 ;;
+esac
+
+printf '%s' "$new" | jq -e '.[0].parse_ok' >/dev/null \
+  || { printf "ESCALATE: the run's state is unreadable\n" >&2; exit 1; }
+
+printf '%s\n' "$(printf '%s' "$new" | jq -r '.[0].branch')" \
+  > "$(priest-dispatch --path "$id" --repo "$clone")/run-$child"
+
+state="$(printf '%s' "$new" | jq -r '.[0].state_path')"
+rc=0; priest-gate --state "$state" || rc=$?
+printf 'GATE-EXIT %s\n' "$rc"
+exit "$rc"
+```
+
+**The last two lines are the reading, and leaving them off made the block silent.**
+`priest-gate`'s **exit code** is the whole contract — §2·0 routes all nine — and a
+bare `|| rc=$?` captures it into a variable that nothing prints, so the block ends
+with status 0 whatever the gate said. Everything that reaches you is then the
+command's own prose line on stdout, which is exactly what §2a forbids routing on:
+a `0` (at a gate), an `11` (finished) and a `12` (crashed) become indistinguishable
+at the tool-call boundary, which is the failure the boundary exists to survive.
+Gate B caught this after three review rounds had hardened everything about
+*reaching* `priest-gate` and nothing about its answer getting back out.
+
+**Four things about that, each of which was a defect in an earlier version of this
+paragraph rather than a precaution someone thought of.**
+
+- **`-$child`, not one shared file.** Phase 1 runs once **per child** of a split.
+  A single `runs-before` would be stale for child 2, so the previous child's branch
+  reads as new and you escalate *two runs* on an ordinary split.
+- **`[ -f "$snap" ] ||`, so it is written once.** A resume re-enters Phase 1 after
+  the spawn has already happened. Overwriting there would snapshot a list that
+  already contains the run, leaving zero new rows — and you would escalate *the
+  boundary produced no run* about a run that is sitting right there. The existing
+  file is the correct one: it predates the spawn.
+- **EVERY variable is re-derived, never remembered — including the path itself.**
+  `$id`, `$clone` and `$child` are shell variables like any other and none survives
+  the turn the spawn ends. `priest-dispatch --open` printed the id at Phase 0a and
+  the `dispatch` event carries it; `--path` **dies** on an id it cannot resolve
+  rather than returning something plausible.
+
+  **That loudness does not survive `$( )`, which is why the snapshot is tested for
+  existence.** Inside a command substitution the death is discarded and `$snap`
+  becomes the bare `/runs-before-$child`. Then `jq -R . "$snap"` fails, `$b[0]` is
+  null, **every** pre-existing run reads as new — and with exactly one run in the
+  clone that is `n=1`, so the block would have driven a run the boundary never
+  created. The `case` arms cannot see it: by the time they count, the count is
+  already a lie. Round 2 measured it — `GATE-CALLED /s/new` with zero runs created
+  — and it is the same finding as the empty arms arriving through a different door,
+  which is why the check is on the *input* rather than on the count derived from it.
+
+  **The trap here is subtler than it looks and was walked into twice.** Moving the
+  snapshot's *contents* into a file does not help if the snapshot's *path* is still
+  held in a variable assigned before the spawn — the second turn then dereferences
+  an unset `$snap`, `jq -R . ""` yields nothing, every row reads as new, and the
+  run escalates *"the boundary produced no run"* about a run that is sitting right
+  there. A prose bullet naming only `$id` did not close it, because `$id` is not
+  what the later block reads.
+- **The snapshot is a file, and that is the whole point.** The first two attempts
+  at this step held it in a shell variable and read it in the turn after the spawn,
+  where shell state no longer exists. The approach was never wrong; its storage was.
+
+**Each of the three failures above is an escalation, and the code is written so
+they are reachable rather than only described.** No new row — the boundary returned
+having produced no run at all, which is the silent truncation this shape exists to
+survive. Two new rows — priest would be choosing which run to drive on a coin-flip.
+`parse_ok` false — the run exists and cannot be read. Say which of the three it
+was; they have different fixes. `state_path`, `worktree` and `branch` are the
+fields you need: the first to read, the last two for the escalation payload and for
+naming the run when you re-enter.
 
 So mark it. Emit the `handing over` event — which child of how many, and its
 title — then the **workflow rule**: one line saying that everything below it
 until the next `priest ·` line is the workflow's own output, not yours. A reader
 who cannot tell whose voice they are in cannot tell a gate you are standing at
-from a question the run is asking, and those have different answers.
+from a question the run is asking, and those have different answers. **The rule
+still earns its place behind the boundary**: the run's output is smaller now, not
+absent — what it writes at a gate is what you forward.
 
 At `normal`, the `handing over` line also names the bundle path and how many
 acceptance criteria travelled with the child. The handover **text** is not
@@ -1621,13 +1805,173 @@ the run it was gathered for.
 the **user**, not to you. They are surfaced in this session; let them be answered
 by the person. This is non-negotiable #2 in its most common form.
 
-**After the priest-crusher skill returns, immediately proceed to Phase 2** — do not stop.
-The workflow will stop at documented gates (plan-approval, merge-gate, etc.);
-priest stands at those gates and decides whether to resume, escalate, or park.
+**Behind the boundary that rule needs a mechanism, and the mechanism is weaker on
+one of its two branches. Say so rather than let the sentence stand alone.** The
+workflow cannot ask you or anyone; it stops, and the stop lands in state:
+
+| branch | surface | what the human gets |
+|---|---|---|
+| the questions were **forwarded** as a comment | `clarify-forwarded` | the questions themselves — they are in the evidence |
+| the questions were to be **answered here** | `phase1-preapproval` | a stop, and **no question text** |
+
+Both escalate, so on either branch the run halts and a human is paged — that half
+is intact, and the second comes through the classifier's fail-closed arm
+(*"a Phase-1 human surface that is not provably plan approval — assume the clarify
+Asked bucket"*), so it holds even when priest cannot see what was asked.
+
+**What degrades is the prompt, not the stop.** On the answer-here branch the
+person is told the run is asking something and not told what. So **forward the
+subagent's own returned text with the escalation** — that is where the question
+actually is, and it is §2d's *forward, do not re-author* applied to a new source.
+Where even that is empty, say plainly that the question text did not survive the
+boundary and name the run to open. Never reconstruct what you think was asked.
+
+**After the spawn your turn ends. When the notification arrives, go to Phase 2
+and take the one reading** — do not write a waiting line, and do not poll. The workflow will stop at documented gates
+(plan-approval, merge-gate, etc.); priest reads which one from `bin/priest-gate`,
+answers what policy permits, escalates what it must, and **re-enters the boundary
+by spawning a fresh subagent that runs the plugin's own no-args resume** carrying
+the directive. That re-entry is the plugin's own documented resume path — the one
+a human uses by hand — so nothing here asks the plugin to learn that a dispatcher
+exists. **AP3 holds because the mechanism is priest's on every side.**
 
 ## Phase 2 — Stand at the yield points
 
 This is the loop. After every point where the workflow stops:
+
+### 2·0. Read the run, and route what you read
+
+Behind the boundary the run does not hand you control when it stops — it simply
+stops. `bin/priest-gate` is how you find out, and its **exit code is the reading**.
+All nine are routed here; a code with no route is a run priest is guessing about.
+
+**You read this ONCE, after the notification — so `10` does not mean what it means
+to a poller.** `priest-gate`'s exit `10` says *the run believes it is mid-turn*.
+Inside a polling loop that means keep waiting. Here the boundary has **already
+returned**, so nothing is executing this run any more, and a run that still
+believes it is mid-turn while its only executor has exited **is the truncation**.
+The notification is the discriminator `crash_stale_sec` was standing in for, and
+it is a better one: exit `12` needs ten minutes of quiet before it can fire, and
+you are not waiting ten minutes.
+
+| exit | meaning | what you do |
+|---|---|---|
+| `0` | at a human gate | 2a–2e below, on the surface it names |
+| `11` | finished | the run is done → Phase 3. **Do not re-enter** |
+| `10` | the run thinks it is still going — **and the boundary has returned** | **the truncation.** Treat it as 2c's `crash` class: resume it, under 2c's existing cap of **twice**, then park. Do not report it as finished |
+| `12` | crashed, and quiet long enough to say so without the notification | same as `10` — 2c's `crash` class. Reachable when you read a run you did not just spawn (a resume, an attach) |
+| `14` | **parked** — stopped, blocks nobody | stop; tell the user it is parked and why. **Summon no one** |
+| `13` | indeterminate — the classifier declined to name a surface | **escalate.** Never re-enter on a verdict nobody made |
+| `2` | `STATE.json` present but unreadable | **escalate.** An unreadable run is not a finished one |
+| `3` | no `STATE.json` at that path | **escalate** — the run's state has gone |
+| `1` | usage or dependency error | **escalate.** Priest's own bug, not the run's |
+
+**It assumes ONE boundary in flight, and Phase 1 step 6 now guarantees it.** That
+guarantee is the whole basis of this reading, so it is worth saying what breaks
+without it: with two boundaries open, a notification proves only that *some*
+subagent returned, not that the one executing **this** run has, and reading `10`
+as truncation would spawn a second executor onto a `STATE.json` a first is still
+writing.
+
+**An earlier version of this paragraph said the snapshot resolved that, and it
+did not.** It argued that the snapshot identifying the run is per child, so you
+already know which branch this notification's subagent was driving — but in a
+wave both snapshots are taken before either spawn, so neither can attribute
+either new branch, and discovery escalates before any of this is reached. Gate B
+found the claim false. The fix was to stop permitting the wave rather than to
+keep arguing about it, which is why step 6 now dispatches one boundary at a time.
+
+So: **pair the notification to the run before you act on a `10`.** With one
+boundary in flight — now the only case — the returned boundary is this run's and
+the two readings are the same. If you ever cannot say that a returned boundary was
+*this* run's, `10` means **still running** and you wait for the notification that
+is.
+
+**That `10` row is the whole safety argument, so it is worth saying why it is not
+a poll.** Phase 0c's hazard is a stop that looks like finishing. If `10` meant
+*keep waiting* here, the protocol would have no reading that distinguishes a
+truncated run from a working one — it would simply wait, and the run would never
+resume. Reading it as truncation is what makes the boundary survivable, and it
+costs nothing: a run that genuinely stopped at a gate reads `0`, and a run that
+finished reads `11`.
+
+**`0` is not one action.** It means *a human surface*, and which one decides
+everything — that is 2b's classification and then **2c's routing table, which is
+the one authority and is not repeated here**. Two of 2c's outcomes never arrive
+with exit `0` at all: `priest-gate` gives `park` its own code (`14`) and `none`
+reaches you as `10` or `11`, so those rows are read through the codes above
+instead.
+
+What the boundary adds to 2c is exactly one column — whether you go back in:
+
+| after 2c has routed it… | re-enter the boundary? |
+|---|---|
+| `answer`, `policy`, `judge`, `escalate` | **yes**, once you hold the answer |
+| anything that ends the run, or blocks nobody | **no** |
+
+**Re-entry is a fresh subagent running the plugin's own no-args resume**, carrying
+the directive 2f describes and **naming the run** — the `branch` from the
+enumerator row — because a bare no-args resume on a clone holding two open runs
+picks one of them. Not a message to the old subagent: a run's durability lives in
+`STATE.json`, not in a conversation, which is the plugin's own design, so
+re-entering through the path a human uses by hand costs a re-read and buys a
+mechanism that is exercised every day. **It also keeps AP3 clean**: nothing here
+asks the plugin to know a dispatcher exists.
+
+**On every reading after the first, the run is named rather than discovered.**
+The before/after diff in Phase 1 answers *which run did the boundary create*, and
+that question has an answer exactly once: after a re-entry no run is new, so the
+same block would yield `n=0` and escalate *the boundary produced no run* about the
+run priest has just resumed. Re-entry already names the branch, so the second and
+later readings ask the enumerator for that branch instead:
+
+```sh
+ref="$(priest-dispatch --path "$id" --repo "$clone")/run-$child"
+[ -f "$ref" ] \
+  || { printf 'ESCALATE: no recorded run for %s\n' "$child" >&2; exit 1; }
+branch="$(cat "$ref")"
+
+rows="$(priest-run-list --json \
+        | jq -c --arg br "$branch" '[ .[] | select(.branch == $br) ]')"
+
+case "$(printf '%s' "$rows" | jq 'length')" in
+  1) : ;;
+  0) printf 'ESCALATE: run %s is no longer enumerated\n' "$branch" >&2; exit 1 ;;
+  *) printf 'ESCALATE: %s enumerates more than once\n' "$branch" >&2; exit 1 ;;
+esac
+
+printf '%s' "$rows" | jq -e '.[0].parse_ok' >/dev/null \
+  || { printf "ESCALATE: %s has unreadable state\n" "$branch" >&2; exit 1; }
+
+state="$(printf '%s' "$rows" | jq -r '.[0].state_path')"
+rc=0; priest-gate --state "$state" || rc=$?
+printf 'GATE-EXIT %s\n' "$rc"
+exit "$rc"
+```
+
+**`$branch` is READ, not remembered, and that is why Phase 1 writes it down.**
+It was the one input with no durable source: `$id`, `$clone` and `$child` all come
+from an event or from where you stand, but the branch does not exist until the
+boundary creates it, so the only place it had been named was the previous turn —
+which is precisely the shape this run killed three times and now guards
+mechanically. Phase 1 records it beside the snapshot, by the same three inputs, and
+every later turn reads it back. Round 3 found this; nothing caught it, because the
+cross-turn guard reads Phase 1's blocks and this one is outside them.
+
+**The two checks around it are Phase 1's, for the same reasons.** A branch can
+enumerate twice — `bin/priest-run-list` dedups by absolute path, so a main-tree
+residual and the branch's own worktree both produce a row — and a bare `-n` test
+passes on a two-line value, which would hand `priest-gate` a newline-joined path.
+That path does fail safe downstream (exit `3`, escalate), but it reports *the run's
+state has gone* when the truth is *the run is ambiguous*, and a wrong diagnosis is
+what sends a human looking in the wrong place. **This was missing, and
+the omission was not cosmetic:** the re-entry path is the common one, since every
+answered gate goes back through it, so a protocol that only worked on the first
+reading would have escalated on the second gate of every run. Round 2 found it.
+
+**Write nothing between the spawn and the notification.** The `handing over` line
+already said the run had started; a waiting line is the heartbeat the vocabulary
+deliberately omits, and a `sleep` is refused by the harness anyway.
 
 ### 2a. Read structured state, never prose
 

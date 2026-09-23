@@ -300,10 +300,12 @@ RUN    bin/priest-dispatch --stage-done <id> --stage ripper=ok:<dec> --order t1,
                                       unknown / omitted / repeated ids are refused.
                                       RECORDED, never recomputed — a resume that
                                       re-derived it would overwrite the answer.
-ON approval → each child is its own Step 4 → Step 5 pass, in the RECORDED order.
-              Children the order places adjacently with no unmet dependency may
-              still run in parallel. A child whose dependency has not landed does
+ON approval → each child is its own Step 4 → Step 5 pass, in the RECORDED order,
+              ONE BOUNDARY AT A TIME. A child whose dependency has not landed does
               not start, whatever the order says — the graph is a floor.
+              (Children are never dispatched concurrently: discovery names the run
+              by diffing branches across the spawn, and two boundaries in flight
+              produce two new branches neither snapshot can attribute.)
 WRITE  nothing. No stage writes a decision row — a stage decides nothing in a
        human's place, and a row that was never a decision inflates every published
        agreement rate (R49). Both answers here came from the human directly, so
@@ -326,22 +328,27 @@ WRITE  nothing — no decision row, and nothing may route on it (R49). It grants
 ### Step 4 — Hand the task over
 
 ```
-RUN    the workflow with the task VERBATIM, synchronously
-       (no run_in_background, no async flag — the skill must return so Step 5
-        can begin immediately)
+SPAWN  the workflow with the task VERBATIM, into a SUBAGENT
+       (the boundary; your turn ends with the spawn, and the
+        completion notification is what Step 5 begins on)
 DO NOT pre-plan · rewrite the description · pass hints about what the plan should be.
        The workflow's own Phase 1 is the contract; corrupting its input to make
        your later judging easier defeats the point of a second opinion.
 IF     the workflow asks a clarifying question
-                                    → it goes to the USER, in this session. Never to you.
-THEN   proceed to Step 5 immediately. Do not stop here.
+       → the boundary CANNOT ask one (a subagent has no AskUserQuestion), so it
+         hands back and YOU put the question to the person, here, in the main
+         thread. It passes through you; you never answer it.
+THEN   your turn ENDS. Step 5 begins on the completion notification, not on a
+       return — there is nothing to proceed to in this turn.
 ```
 
 ### Step 5 — Read state. Structured fields only
 
 ```
-READ   the workflow's state file: expected_next_action · gates.* · iteration.* ·
-       requirements[] · history[] · assumptions[] · quality.* · effort.*
+READ   the run through `priest-gate`, whose EXIT CODE is the reading — all nine
+       routed by SKILL.md §2·0, which is the authority for the table.
+       Behind that: the workflow's state file — expected_next_action · gates.* ·
+       iteration.* · requirements[] · history[] · assumptions[] · quality.* · effort.*
 NEVER  the transcript · a status message · a summary you just read.
        Prose is for the escalation payload; fields are for the routing.
 ```
@@ -1043,11 +1050,11 @@ flowchart TD
     P0c2 -- no --> P1
     P0c2 -- yes --> Rip[skill:priest-ripper → priest-decompose --check<br/>exit 0 = well-formed, NOT approved]
     Rip --> RipGate{{HUMAN GATE — the split<br/>no exception rule · no confidence threshold<br/>no timeout path · never classified<br/>a bad split fails GREEN downstream}}
-    RipGate -- approved --> RipEach[each child = its own Phase 1→2 pass, in dependency order<br/>independent children may run in parallel]
+    RipGate -- approved --> RipEach[each child = its own Phase 1→2 pass, in dependency order<br/>one boundary at a time]
     RipGate -- not approved --> StopUser([stop / wait])
     RipEach --> P1
 
-    P1[Phase 1 — Hand the task over<br/>invoke the workflow with the task VERBATIM, synchronously<br/>no pre-planning · no rewriting · no hints about the plan<br/>the workflow's own clarifying questions go to the USER, not to priest]
+    P1[Phase 1 — Hand the task over<br/>spawn the workflow with the task VERBATIM into a subagent<br/>no pre-planning · no rewriting · no hints about the plan<br/>the workflow's clarifying questions pass THROUGH priest to the USER, never answered by priest]
     P1 --> L2a
 
     subgraph LOOP["Phase 2 — the loop, once per yield point"]
@@ -1126,7 +1133,7 @@ flowchart TD
 | **0** Pre-flight | four checks, once; `priest-shadow` not on `PATH` is the only install blocker | `error_log` on a failure | checks done | field-level drift → the 0b prompt; everything else → the report |
 | **0b** One prompt | ask every *answerable* item, once — or nothing | nothing | answered, or no item was unresolved | unanswered ⇒ the conservative option, every item |
 | **0c** Stages | `priest-lurker` (context), `priest-ripper` (size + split) and `priest-gleaner` (the issue report, at Step 12c), all defaulting to `on` | a bundle / a decomposition / an issue report, all gitignored | bundle validated · split **approved by a human** · report validated | profile mismatch (exit 3) ⇒ re-gather, never override |
-| **1** Handover | invoke the workflow, task verbatim, synchronously | nothing | the workflow returns | corrupting its input is the failure to avoid |
+| **1** Handover | spawn the workflow, task verbatim, into a subagent | nothing | the notification, then one `priest-gate` reading | corrupting its input is the failure to avoid |
 | **2a–2g** The loop | read state → classify → route → **log** → resume | `decisions.jsonl` + the run's `assumptions[]` via the directive | run terminal, parked, or escalated | a cap, a park class, or `unclassified` ⇒ hand back |
 | **2h** Final review (G7) | one independent read of the **work** | `final-review.jsonl` | a verdict in the closed vocabulary | it has no veto; a `shortfall` is recorded and reported anyway |
 | **2i** Retrospective | why the loop ran as long as it did | `retro.jsonl` | a row with a cause | no cause ⇒ refused, not guessed |
