@@ -345,6 +345,56 @@ handover and tokens per step, on seeded runs against unseeded ones. That is a
 cost reading, never a quality verdict (`COST.md`). A note that stops matching
 leaves its file, by the harvest files' own rule.
 
+### Where the notes live — public, project, private
+
+This repo is public, and a general note is worth most when everyone gets it. The
+rule that decides the rest is already an invariant: **never commit another
+project's identity.** A note written straight from a client run carries repo
+names, paths and people, so it can never be published as written.
+
+| Tier | What goes there | Visible to |
+|---|---|---|
+| **public** — `docs/notes/*.yaml` in this repo | lessons true in any project ("date tests break on timezone") | everyone |
+| **project** — the project's own `LESSONS.md` | lessons tied to that project's files | whoever can see that project |
+| **private** — a local, gitignored store | raw notes from runs, and every row L0–L2 train on | this machine only |
+
+**A note moves up by hand, never on its own.** Raw note → a human strips names,
+paths and client details → an ordinary commit to `docs/notes/`. The model may
+*propose* "this looks general". Deciding to publish is the human's call, because
+publishing is irreversible in the same way a merge is.
+
+**One shape in every tier**, so the same checker and the same tagging work
+everywhere:
+
+```yaml
+id: tz-date-tests
+kind: env/test            # closed list, so the model can tag it
+phase: fix-loop
+applies_when: "tests compare formatted dates"
+symptom: "tests pass locally, fail in CI on date output"
+cause: "CI timezone differs from local"
+fix: "set TZ=UTC in test setup"
+evidence: "2 runs, repo-A and repo-B"   # neutral labels, never real names
+scope: general            # general | project
+added: 2026-09-23
+still_true: 2026-09-23    # leaves the file when it stops matching
+```
+
+One file per note rather than entries in one long file. A file per note can be
+validated alone, reviewed alone in a PR, and contributed by someone outside the
+project. `PITFALLS.md` and `PROCESS-RULES.md` stay as the human-readable index
+until the notes folder has earned replacing them.
+
+**What stays private whatever else happens:**
+
+- **The training rows.** They hold real ticket and message text.
+- **The fine-tuned model.** A model can reproduce text it was trained on, so
+  publishing one trained on private rows publishes the rows. A public model
+  would have to be trained on public notes only.
+
+**Unbuilt:** the folder, the schema file and its checker. The checker's first job
+is refusing a note in the public tier that names a path outside this repo.
+
 ---
 
 ## Step 2 — Act on the mechanical classes only
