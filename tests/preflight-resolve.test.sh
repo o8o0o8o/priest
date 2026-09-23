@@ -310,6 +310,86 @@ else
   bad "--verbatim wrote nothing with --resolve — the full reading is lost"
 fi
 
+# ==========================================================================
+# THE REPLAY CACHE — the check must be skippable without becoming skippable.
+#
+# `priest-contract-drift` is ~90% of a pre-flight's wall time (measured 4.67s of
+# 5.14s), and this file pre-flights dozens of times. It now replays a previous
+# answer when every input it reads is byte-identical. The danger of any such cache
+# is the one this block exists to refuse: that a real drift gets answered from a
+# stale entry. So the assertion is not "it is faster" — it is that a MUTATED plugin
+# contract is still caught on the very next call.
+# ==========================================================================
+echo
+echo "=== drift replay cache ==="
+
+CACHE_DIR="${TMPDIR:-/tmp}/priest.drift-replay"
+SKILL_UNDER_TEST="$REPO/plugins/priest-crusher/skills/priest-crusher/SKILL.md"
+SKILL_BACKUP="$(mktemp)"
+cp "$SKILL_UNDER_TEST" "$SKILL_BACKUP"
+# Restored on EVERY exit path, not just the happy one: a test that mutates a
+# tracked file and dies leaves the tree broken for everything after it.
+restore_skill() { cp "$SKILL_BACKUP" "$SKILL_UNDER_TEST" 2>/dev/null || true; rm -f "$SKILL_BACKUP"; }
+trap restore_skill EXIT
+
+rm -rf "$CACHE_DIR"
+cold_out="$(cd "$REPO" && ./bin/priest-contract-drift --quiet 2>&1)"; cold_rc=$?
+warm_out="$(cd "$REPO" && ./bin/priest-contract-drift --quiet 2>&1)"; warm_rc=$?
+
+if [ "$cold_out" = "$warm_out" ] && [ "$cold_rc" = "$warm_rc" ]; then
+  ok "a replayed answer is byte-identical to the one it replays"
+else
+  bad "replay differs from the original reading (rc $cold_rc vs $warm_rc)"
+fi
+
+# THE ONE THAT MATTERS. Mutate a needle the drift check greps for, and require the
+# very next call to report it. If the cache keyed on anything weaker than the
+# file's content — a clock, a session id, a path — this is where it shows.
+sed -i '' 's/covered_by_acs/covered_by_MUTATED/g' "$SKILL_UNDER_TEST"
+mutated_rc=0
+(cd "$REPO" && ./bin/priest-contract-drift --quiet >/dev/null 2>&1) || mutated_rc=$?
+if [ "$mutated_rc" -eq 3 ]; then
+  ok "a mutated plugin contract is caught on the next call, not replayed"
+else
+  bad "the cache MASKED a real drift (expected rc 3, got $mutated_rc)"
+fi
+
+restore_skill
+trap - EXIT
+restored_rc=0
+(cd "$REPO" && ./bin/priest-contract-drift --quiet >/dev/null 2>&1) || restored_rc=$?
+if [ "$restored_rc" = "$cold_rc" ]; then
+  ok "restoring the contract restores the original verdict"
+else
+  bad "after restore the verdict is $restored_rc, not the original $cold_rc"
+fi
+
+# --scan reads live run state, which is not a function of the cached inputs, so it
+# must never be replayed. Asserted on the absence of a NEW cache entry rather than
+# on timing, which would be flaky under load.
+#
+# SELF-CHECKED FIRST, because this assertion is the easiest in the file to make
+# vacuous: it compares a count against itself, so if $CACHE_DIR names a directory
+# nothing writes to, 0 == 0 passes forever. That is not hypothetical — a rename of
+# the cache path left this variable pointing at the dead name, and the assertion
+# went on reporting green while the real directory filled up beside it. So prove
+# the directory is the live one before trusting what its emptiness means.
+(cd "$REPO" && ./bin/priest-contract-drift --quiet >/dev/null 2>&1) || true
+if [ -d "$CACHE_DIR" ] && [ "$(ls -1 "$CACHE_DIR" 2>/dev/null | wc -l | tr -d ' ')" -gt 0 ]; then
+  ok "the cache directory under test is the one the command actually writes"
+else
+  bad "CACHE_DIR ($CACHE_DIR) is not where the command writes — the --scan check below is vacuous"
+fi
+before="$(ls -1 "$CACHE_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+(cd "$REPO" && ./bin/priest-contract-drift --scan "$REPO" --quiet >/dev/null 2>&1) || true
+after="$(ls -1 "$CACHE_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$before" = "$after" ]; then
+  ok "--scan is never cached (entry count unchanged at $before)"
+else
+  bad "--scan wrote a cache entry ($before -> $after)"
+fi
+
+
 echo
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

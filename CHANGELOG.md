@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The drift check stopped being re-verified on every pre-flight
+
+`bin/priest-contract-drift` was **4.67s of a 5.14s pre-flight**, and `bin/priest-preflight`
+ran it on every invocation — so `tests/preflight-resolve.test.sh`, which pre-flights dozens
+of times, paid it dozens of times for an answer that could not have changed. It was the
+slowest file in the suite.
+
+It now replays a previous answer when every input it reads is byte-identical. The key is
+the inputs, not a clock: a time-boxed cache would answer *probably still true*, this one
+answers *true of exactly these bytes*. Nine files are digested — the five plugin documents
+the doc checks read, the enumerator, the checker's own source, `lib/priest-settings.sh` and
+`lib/priest-lib.sh` — plus the plugin root and any `--loaded` root. `--scan` is never
+cached, because it reads live run state that changes under the command's feet.
+
+Measured: cold 5182ms, warm 229ms; a full pre-flight 5135ms to 355ms; the suite file 122s
+to 41s under load, and 26s in a full run.
+
+**Three defects turned up while building it, and two were caught by tests that unrelated
+work had added.** The re-exec that captures output on a miss forwarded *zero* arguments —
+`${1+"$@"}` runs after the parser has shifted them all away — so `--quiet` printed the full
+28-line reading and `--loaded` was silently dropped; `tests/quiet-commands.test.sh`, which
+this change never touched, went from green to six failures and named it exactly. The cache
+key omitted `lib/priest-settings.sh`, which holds the fallback table **check 4 exists to
+validate** — the one drift that check is for was answerable from a stale entry. And the
+cache directory was called `priest-drift-cache`, which `tests/dead-command-refs.test.sh`
+flagged as a `priest-*` name with nothing behind it in `bin/`; the ratchet was right, a
+directory is not a command.
+
+The `--scan is never cached` assertion also had to be made non-vacuous. After the directory
+was renamed the test still named the dead path, so it compared 0 against 0 and would have
+stayed green if `--scan` ever began caching. It now proves the directory it counts is the
+one the command writes to, before trusting that count.
+
 ### Published counts that named the wrong file, or the wrong number
 
 `docs/VISION.md` said **six** jq modules in two places; `ls lib/*.jq` returns five, and
