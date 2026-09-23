@@ -837,6 +837,52 @@ else
 fi
 
 # ==========================================================================
+# verdict against tasks[] — the two consistency arms, which come FIRST.
+#
+# THESE SHADOW EVERYTHING BELOW, which is why they are tested before it. The two
+# arms sit at the head of the validator's if/elif chain, so the R60 heaviness arms
+# under them are reachable only through a decomposition these two already accept.
+# The R60 block that follows is covered thoroughly and was, until this block
+# existed, covered only through an untested gate.
+#
+# Neither arm was reachable from any existing fixture, because the two builders
+# each fix both variables at once: `mkchain` always emits 2 tasks with
+# `split-needed`, and `passthru` always sets `.tasks = [.tasks[0]]` AND
+# `already-standard-size` in one jq. So each fixture here varies exactly ONE of
+# the two against `r59-parallel.json`.
+#
+# WHAT MAKES EACH ASSERTION SPECIFIC IS THE `elif`, NOT the merged_max_dr value.
+# The chain's first matching arm is its only one, and these two come first, so
+# each fixture produces exactly one refusal whatever its size field says. Measured
+# both ways: flipping either fixture to a DELIBERATELY inconsistent merged_max_dr
+# still gives rc=2 and the same single refusal. A consistent value is still set,
+# because a fixture whose verdict and size disagree carries a second defect a
+# reader has to rule out — but it is not load-bearing, and an earlier version of
+# this comment said it was.
+# ==========================================================================
+echo
+echo "=== verdict vs tasks[] — the consistency arms that shadow R60 ==="
+
+# A pass-through's verdict over a split's tasks[]. mdr=4 is inside the
+# standard-size band, so the verdict and the size agree and the tasks[] count is
+# the only thing wrong with this artifact.
+jq '.assessment.verdict = "already-standard-size" | .assessment.merged_max_dr = 4' \
+   "$W/r59-parallel.json" > "$W/vc-passthru-2tasks.json"
+size_case 'already-standard-size with 2 tasks is refused' \
+          2 'but tasks\[\] has 2 tasks' "$W/vc-passthru-2tasks.json"
+size_case 'the refusal says a split that produced several is split-needed' \
+          2 "whatever the verdict says" "$W/vc-passthru-2tasks.json"
+
+# The mirror. mdr=7 is a split failure as one task, so again the verdict and the
+# size agree and the tasks[] count is the only thing wrong.
+jq '.tasks = [.tasks[0]] | .assessment.merged_max_dr = 7' \
+   "$W/r59-parallel.json" > "$W/vc-split-1task.json"
+size_case 'split-needed with exactly one task is refused' \
+          2 'tasks\[\] has exactly one task' "$W/vc-split-1task.json"
+size_case 'the refusal names what the artifact actually is' \
+          2 'pass-through wearing a split' "$W/vc-split-1task.json"
+
+# ==========================================================================
 # R60 / §10.5 — only a HEAVY ask is split.
 #
 # The verdict is a READING of assessment.merged_max_dr, not a claim beside it:
