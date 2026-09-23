@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# priest-gate — is ONE run stopped at a human gate, and which one? Read-only.
+#
+# THE GAP THIS CLOSES. `priest-pending` answers "is anything on this clone blocked
+# on you" and `priest-shadow` answers "what would priest decide about everything
+# here". Both are clone-wide reports, both print a row per run, and both exit 0
+# whether or not there is work — `priest-pending`'s own header says a non-zero exit
+# for HAVING work would turn "you have work" into a failure in every caller.
+#
+# That is the right contract for a report and the wrong one for a PREDICATE. A
+# caller driving a single run — in particular one driving it from outside a
+# boundary, where the run's own output does not reach it — needs the opposite:
+# one named run, and an exit code that IS the answer, so the caller branches on a
+# number instead of parsing a line. This command is that, and nothing else.
+#
+# EXACTLY ONE CODE MEANS "KEEP GOING", and it is 10. Everything else is a reason
+# to stop — a gate to relay, a parked run, a finished one, a crashed one, or an
+# error. So the loop tests for 10 and branches on the rest:
+#
+#   while :; do
+#     rc=0; priest-gate --repo "$clone" --run "$branch" || rc=$?
+#     [ "$rc" -eq 10 ] || break
+#     sleep 30
+#   done
+#   # $rc now carries the answer: 0 relay it, 14 leave it, 11 done, 12 crashed, …
+#
+# THE `|| rc=$?` IS LOAD-BEARING, not a style choice. A caller running under
+# `set -e` dies on any non-zero status that is not a condition or an `||`/`&&`
+# operand — and 10, the one code that means KEEP GOING, is non-zero. Written as
+# `priest-gate …; rc=$?` the caller exits 10 without entering the loop body once,
+# silently, and its author reads that 10 as the run's answer when it is the
+# loop's own death. Measured: the plain form printed nothing and exited 10; this
+# form polls and reports as documented.
+#
+# NOT `until priest-gate …` either. `until` repeats while the command is non-zero
+# and stops only on 0, so it would stop at a gate and spin forever on every other
+# answer — including the finished, crashed and parked runs that 11, 12 and 14
+# were added to let a caller stop on.
+#
+# BOTH of those shipped in earlier versions of this header, and neither was ever
+# run before it was written down. A worked example for a command whose whole
+# product is an exit code is part of the interface, not decoration.
+#
+# WHY A CALLER OUTSIDE A BOUNDARY CANNOT JUST LOOK. docs/PIPELINE.md, "What a
+# boundary around the workflow must satisfy — the gate relay": a gate must reach
+# the human through STATE THE CALLER READS, never through the boundary's account
+# of itself. A subagent cannot answer a gate — it has no AskUserQuestion — so its
+# only move is to stop, and stopping is indistinguishable from finishing. This
+# command is how the caller tells those apart without believing the boundary.
+#
+# READ-ONLY, and the guarantee is the absence of a write path rather than a
+# boundary drawn around one: it opens a run's STATE.json for reading, runs a pure
+# jq filter over it, and prints. It writes no run, no log, no corpus — checking
+# whether a run is at a gate must not add rows to anything, or the record counts
+# how often you looked. That is the same stance bin/priest-pending takes.
+#
+# IT ADDS NO ROUTING OF ITS OWN. lib/classify.jq is the authority and this maps
+# its OUTPUT — one closed `surface` vocabulary, plus `outcome` for the one
+# distinction the exit code must carry. The hard-stop precedence (clarify and the
+# merge gate above `terminal`, the INCONCLUSIVE-AC stop below it) is inherited,
+# never copied. Change the policy there and this follows with no edit here.
+#
+# Usage:
+#   priest-gate --repo <clone> --run <branch>   the run to read
+#   priest-gate --state <path>                  or its STATE.json directly
+#   priest-gate --json                          the same reading, machine-readable
+#   priest-gate --stale-sec <n>                 how quiet an `auto-continue` run
+#                                               must be before it reads as crashed
+#
+# --repo defaults to $PWD. --run and --state are alternatives; passing --state
+# together with --repo or --run is a usage error, because only one of them can be
+# the answer to "which file" and silently preferring one would hide a typo.
+#
+# Exit: the answer, never a status.
+#
+#   0   at a human gate somebody is BLOCKED ON — relay it to a person
+#   14  at a PARKED surface — the run is stopped and blocks nobody, so stop
+#       looping but summon no one. `escalate != park` is a design principle
+#       (CLAUDE.md); a predicate whose exit code is the answer must not collapse
+#       it, because the looping caller reads nothing else
+#   10  running — a live turn, or a spawned agent's report in flight. Keep looping
+#   11  finished — the run reached phase:done
+#   12  crashed — auto-continue or awaiting-agent, gone quiet past --stale-sec.
+#       Separate from 11 because a truncated run that LOOKS finished is exactly
+#       the hazard the gate relay exists to survive
+#   13  indeterminate — the classifier returned `unclassified`, i.e. it declined
+#       to say. A person should look; there is no gate to name, and inventing one
+#       would be worse than saying so
+#   2   STATE.json present but not parseable
+#   3   no STATE.json there. A --run naming a branch with no run lands here, and
+#       that is correct rather than a collision: a mistyped branch and a run that
+#       has not started are the same fact from this command's side
+#   1   usage or dependency error (priest_die's code, as in every sibling)
+
+set -uo pipefail
+
+# Symlink-safe self-resolution — see the note in bin/priest-shadow. A naive
+# `dirname "${BASH_SOURCE[0]}"` looks beside the SYMLINK, so an installed copy
+# sources ~/.local/lib/priest-lib.sh, which does not exist. This must be inline:
+# it is what locates the lib.
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+# The classifier ships WITH the code, so it stays on the code root.
+CLASSIFY="$(priest_repo_root)/lib/classify.jq"
+
+REPO=""
+RUN=""
+STATE=""
+EMIT_JSON=0
+STALE_SEC="$(priest_setting crash_stale_sec 600)"
+STALE_FROM="the crash_stale_sec setting"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo)  shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
+             [ -d "$1" ] || priest_die "--repo is not a directory: $1"
+             REPO="$( cd "$1" && pwd )" ;;
+    --run)   shift; [ -n "${1:-}" ] || priest_die "--run needs a branch name"
+             RUN="$1" ;;
+    --state) shift; [ -n "${1:-}" ] || priest_die "--state needs a path"
+             STATE="$1" ;;
+    --json)  EMIT_JSON=1 ;;
+    --stale-sec) shift; STALE_SEC="${1:-}"; STALE_FROM="--stale-sec" ;;
+    # The header runs to the first non-comment line, found rather than numbered.
+    # A line range goes stale the first time anyone edits the block above it, and
+    # what it silently cuts is the tail — which here is the Exit: contract, the
+    # one thing a caller of a predicate must read.
+    -h|--help) awk 'NR>1 && /^#/ { sub(/^# ?/, ""); print; next } NR>1 { exit }' "$0"; exit 0 ;;
+    *)       priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+# Only one of them can answer "which file", so refuse rather than prefer. A
+# silent preference turns a typo into a reading of the wrong run, which is the
+# one error this command must not make quietly.
+if [ -n "$STATE" ] && { [ -n "$RUN" ] || [ -n "$REPO" ]; }; then
+  priest_die "--state names the file directly; pass it alone, not with --repo or --run"
+fi
+if [ -z "$STATE" ] && [ -z "$RUN" ]; then
+  priest_die "nothing to read: pass --run <branch> (with an optional --repo) or --state <path>"
+fi
+
+# VALIDATED HERE RATHER THAN IN THE FLAG'S OWN ARM, because the flag is not the
+# only way a value gets in: `crash_stale_sec` arrives from the settings chain, and
+# it was unchecked. `--argjson stale_sec` then fails on a non-integer, the
+# classifier evaluates to nothing, and the guard below reports the RUN as
+# malformed — exit 2, the code this command's own contract reserves for a
+# STATE.json that does not parse. So a typo in the operator's config made the
+# command accuse a perfectly valid run, on the one channel the caller reads.
+# A bad setting is a dependency error, which is exit 1, and the message names
+# which of the two sources supplied it.
+case "$STALE_SEC" in
+  ''|*[!0-9]*) priest_die "$STALE_FROM needs a whole number of seconds, got '$STALE_SEC'" ;;
+esac
+
+priest_require jq
+
+[ -f "$CLASSIFY" ] || priest_die "no classifier: $CLASSIFY is missing (is this a complete checkout?)"
+
+# Resolved through the library, never spelled out. The run layout is
+# lib/priest-paths.sh's to know; a literal here would add one more file to the
+# leak counts README.md, docs/CONTRACT.md and CLAUDE.md each publish.
+if [ -z "$STATE" ]; then
+  STATE="$(priest_state_path "${REPO:-$PWD}" "$RUN")"
+fi
+LABEL="${RUN:-$STATE}"
+
+report() {
+  # $1 exit code, $2 the word for what this is, $3 the surface (or "-"),
+  # $4 the outcome (or "-"), $5 the phase (or "-"), $6 the reason
+  if [ "$EMIT_JSON" -eq 1 ]; then
+    jq -n -c --arg run "$LABEL" --arg state "$STATE" --argjson exit "$1" \
+      --arg state_class "$2" --arg surface "$3" --arg outcome "$4" \
+      --arg phase "$5" --arg reason "$6" \
+      '{run:$run, state_path:$state, exit:$exit, state_class:$state_class,
+        surface:(if $surface == "-" then null else $surface end),
+        outcome:(if $outcome == "-" then null else $outcome end),
+        phase:(if $phase == "-" then null else $phase end),
+        reason:$reason}'
+  else
+    printf 'priest-gate: %s — %s\n' "$LABEL" "$6"
+  fi
+  exit "$1"
+}
+
+[ -f "$STATE" ] || report 3 absent - - - "no STATE.json at $STATE"
+
+# Unreadable is its own fact, and it is worth one branch. Without this the guard
+# below catches it and says the file "is not one JSON object" — which sends an
+# operator to edit a file whose contents are fine. The exit stays 2, because from
+# a caller's side an unopenable file and an unparseable one are the same thing:
+# not an answer. Only the sentence differs, and the sentence is the whole value.
+[ -r "$STATE" ] || report 2 malformed - - - "cannot read $STATE (permissions?) — its contents were never examined"
+
+# ONE guard, and it must read the WHOLE stream. Two separate checks stood here —
+# a `.phase` read, then a `type == "object"` test — and between them they still
+# let a MULTI-DOCUMENT file through: `jq` iterates a stream, so both succeeded on
+# `{"a":1}\n{"b":2}`, every later value came back multi-line, the `case` below
+# matched no arm, and the command fell through to `report 0 gate`. An unreadable
+# file telling a caller a human is blocked at a named gate, over four lines
+# instead of one — the precise failure exit 2 exists to prevent.
+#
+# `-s` slurps the stream into an array, so a single expression covers every shape
+# that is not one JSON object: invalid bytes (jq exits non-zero), an empty or
+# whitespace-only file (`[]`, length 0), `null`, an array, a string (`[x]`, wrong
+# type), and two or more documents (length 2). That is why this is one line and
+# not three — the shapes differ, the question does not.
+#
+# WHAT IT DELIBERATELY DOES NOT DO is type-check the fields INSIDE that object.
+# `{"phase": [1,2]}` is one JSON object and passes here, correctly — the run's
+# exit code is still right, because the classifier decides that and this command
+# only displays `.phase`. Keeping a value readable in the printed line is the
+# READER's job, one level down, and it is done where `.phase` is read rather than
+# by widening this guard into a schema validator. `bin/priest-run-state` already
+# is that validator, and this is deliberately not a second one.
+jq -e -s 'length == 1 and (.[0] | type) == "object"' "$STATE" >/dev/null 2>&1 \
+  || report 2 malformed - - - "STATE.json at $STATE is not one JSON object"
+
+# SCALARISED, because this value is interpolated into a line whose one-line shape
+# is the point. `.phase` is a string from a closed vocabulary on every run the
+# plugin writes — but this command's whole job is to stay correct about runs that
+# are not well-formed, and a `.phase` holding a container made `jq -r` emit
+# pretty-printed JSON straight into the middle of the output: four lines where the
+# caller is promised one. An embedded newline in a string did the same in two.
+#
+# `tojson` renders a non-string compactly, and the gsub flattens control
+# characters inside a string. The exit code was never wrong here — only the line.
+# The escape is `\u0000`, NOT `\\u0000`. Inside shell single quotes the doubled
+# backslash reaches jq as a literal `\` followed by `u0000`, which is a character
+# CLASS of `\ u 0 1 f` and the digits — so it rewrote `[1,2]` into `  ,  ` while
+# leaving the real newline untouched, mangling the good case and missing the bad
+# one. Measured, not reasoned: the first version of this line did exactly that.
+PHASE="$(jq -r '(.phase // "-")
+                | if type == "string" then . else tojson end
+                | gsub("[\u0000-\u001f]"; " ")' "$STATE" 2>/dev/null)"
+TIER="$(jq -r '.effort.tier // "standard"' "$STATE" 2>/dev/null || printf 'standard')"
+CAP="$(priest_tier_cap "$TIER")"
+AGE="$(priest_state_age_sec "$STATE")"
+
+CLS="$(jq --argjson cap "${CAP:-4}" \
+          --argjson age_sec "${AGE:--1}" \
+          --argjson stale_sec "$STALE_SEC" \
+          -f "$CLASSIFY" "$STATE" 2>/dev/null)"
+# The classifier evaluating to nothing is not a reading. It is the same fact as an
+# unparseable file from a caller's side — there is no answer — so it takes the
+# same exit rather than a fabricated `unclassified`.
+[ -n "$CLS" ] || report 2 malformed - - "$PHASE" "the classifier could not evaluate $STATE"
+
+SURFACE="$(printf '%s' "$CLS" | jq -r '.surface // "unclassified"')"
+OUTCOME="$(printf '%s' "$CLS" | jq -r '.outcome // "escalate"')"
+
+case "$SURFACE" in
+  terminal)
+    # `finished`, not `done` — `done` is a shell keyword and reads as one here
+    # even though it is an argument, which is a line a reviewer has to decode.
+    report 11 finished "$SURFACE" "$OUTCOME" "$PHASE" \
+      "not at a gate: finished (phase $PHASE)" ;;
+  live-turn|awaiting-agent)
+    report 10 running "$SURFACE" "$OUTCOME" "$PHASE" \
+      "not at a gate: running ($SURFACE) · phase $PHASE" ;;
+  crash)
+    report 12 crashed "$SURFACE" "$OUTCOME" "$PHASE" \
+      "not at a gate: crashed — quiet past ${STALE_SEC}s while mid-pipeline · phase $PHASE" ;;
+  unclassified)
+    report 13 indeterminate "$SURFACE" "$OUTCOME" "$PHASE" \
+      "indeterminate: the classifier declined to name a surface · phase $PHASE" ;;
+esac
+
+# Everything left is a stop a human's answer moves. `outcome` decides only whether
+# anyone is blocked ON it — see the Exit: contract above for why that split has to
+# live in the exit code and not only in this line.
+if [ "$OUTCOME" = "park" ]; then
+  report 14 parked "$SURFACE" "$OUTCOME" "$PHASE" \
+    "PARKED $SURFACE (blocks nobody) · phase $PHASE"
+fi
+
+report 0 gate "$SURFACE" "$OUTCOME" "$PHASE" \
+  "GATE $SURFACE ($OUTCOME) · phase $PHASE"
