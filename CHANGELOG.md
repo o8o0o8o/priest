@@ -6,6 +6,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Two live code paths the suite never reached
+
+`bin/priest-decompose`'s first two consistency arms — `already-standard-size` with more
+than one task, and `split-needed` with exactly one — had no fixture. Neither was
+reachable from any existing one, because the two builders in
+`tests/priest-ripper.test.sh` each fix both variables at once: `mkchain` always emits
+two tasks with `split-needed`, and `passthru` always sets `.tasks = [.tasks[0]]` **and**
+`already-standard-size` in a single `jq`.
+
+The producer contract already promised both refusals — `skills/priest-ripper/SKILL.md:154`
+names them by hand — and the validator already implemented them. Nothing connected the
+two.
+
+**This compounded.** The two arms sit at the head of the `if/elif` chain and shadow the
+R60 heaviness arms below them, which are covered thoroughly — six malformed
+`merged_max_dr` values and three pass-through sizes. The well-tested half was reachable
+only through the untested half. Each new fixture varies exactly one of the two variables
+against `r59-parallel.json`, and forcing either branch condition to a permanently-false
+constant now leaves 239 passed and 2 failed, the two failures being exactly the
+assertions aimed at that arm.
+
+### `priest_tier_cap`'s fallback table was the one copy nothing checked
+
+`bin/priest-contract-drift`'s check 4 spelled `light:2 standard:4 heavy:6` and compared
+it against the plugin's `lb_cap_for_tier`. That is a check between the plugin and a
+literal. There were **three** copies of the table — the fallback in
+`lib/priest-settings.sh`, those literals, and the plugin's — and the two it bound did
+not include the one that actually ships in the fallback path, which is what priest uses
+when the plugin is unreachable. Changing a cap there left the suite green.
+
+`want` is now read out of the fallback table instead of spelled, by pinning
+`PRIEST_PLUGIN_ROOT` at a path with no plugin manifest: `priest_plugin_root` fails a pin
+that does not carry the marker rather than probing past it, which is documented pin
+semantics, so `priest_tier_cap` is left with no plugin to read and answers from its own
+`case`. Changing any of the three caps now turns `tests/contract-drift.test.sh` red,
+confirmed on all three tiers.
+
+Check 4's two comments claimed it checked that fallback table, and named
+`lib/priest-lib.sh` as its home. The first claim was false and is now true; the second
+was already false before this change — that file is a 54-line umbrella and the table is
+in `lib/priest-settings.sh`, so a reader grepping for it found nothing. `priest_tier_cap`'s
+own comment, which says the fallback "is what `bin/priest-contract-drift` checks", needed
+no edit: it becomes true by the same change.
+
 ### `priest-shadow --help` promised a log it does not write
 
 The `THE READ-ONLY GUARANTEE` block opened with *"the only file this script writes is
