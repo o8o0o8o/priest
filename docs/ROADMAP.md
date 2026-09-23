@@ -395,6 +395,21 @@ until the notes folder has earned replacing them.
 **Unbuilt:** the folder, the schema file and its checker. The checker's first job
 is refusing a note in the public tier that names a path outside this repo.
 
+> **Note — no vector or graph database, and when that changes.** At tens to a
+> few hundred notes, YAML files and `jq` are enough, and the model already does
+> the retrieval: scoring 200 notes in one batch is about 1.5 s by its published
+> per-question latency, and it reads the task and the note together rather than
+> comparing embeddings. A database file also cannot be reviewed in a diff or
+> scrubbed line by line, which the public tier needs, and it adds an install step
+> a fresh clone should not have. Links between notes are fields (`supersedes:`,
+> `related:`), not a graph store.
+>
+> **What would change it:** thousands of notes, where scoring every one takes
+> minutes per task. Then a vector search picks the top few dozen and the model
+> chooses among those. Even then, the index is a local, gitignored file rebuilt
+> from the YAML by one command, and the YAML stays the source of truth. Deleting
+> the index loses nothing.
+
 ---
 
 ## Step 2 — Act on the mechanical classes only
