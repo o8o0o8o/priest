@@ -203,7 +203,7 @@ measurably worked: a swappable directory a *stub* could be dropped into, which i
 how the progress driver was proved to carry no plugin assumption. It advertised one
 thing that was never true: that *how to invoke the workflow* and *where its state
 lives* were data. They were prose, and nothing read them. Since collapsing removed
-no logic — the six jq modules are the same files at a shorter path — the layer was
+no logic — the five jq modules are the same files at a shorter path — the layer was
 charging a boundary's price for half a boundary's value, and the advertisement was
 the worse half: a reader trusting it would badly underestimate what a second
 workflow costs.
@@ -225,7 +225,7 @@ moment of the adapter collapse: the one command with a stub test held zero liter
 and the thirteen without one held
 thirteen.
 
-Note what the ratchet does *not* flag, because that is the design: the six jq
+Note what the ratchet does *not* flag, because that is the design: the five jq
 modules trip nothing. They read plugin-shaped **field names** and never spell a
 plugin **path**. So the instrument measures exactly the leak worth measuring — shell
 files that hardcode the layout instead of asking a module — and V3a is now a number

@@ -6,6 +6,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Published counts that named the wrong file, or the wrong number
+
+`docs/VISION.md` said **six** jq modules in two places; `ls lib/*.jq` returns five, and
+`CLAUDE.md` and `README.md` had already said five. `CLAUDE.md`'s layering block listed
+six skills against seven on disk — `skills/priest-gc/` was missing — and did not
+distinguish `lib/classify.jq`, which is a **filter file** run as `jq -f` with a main
+expression, from the four modules reached by `include`.
+
+The sweep paragraph published figures nothing re-counts. The
+`PRIEST_RUN_DIRNAME`/`PRIEST_RUN_LAYOUTS`
+inventory attributed them to `lib/priest-lib.sh` — the umbrella that sources the other modules
+and contains **none** of them — instead of `lib/priest-paths.sh`, where they sit
+on eight lines; it also omitted `bin/priest-report`, which names one. A reader grepping
+the file they were pointed at found nothing.
+
+That is the second time in one sitting a symbol was attributed to the umbrella rather
+than to the module holding it, after `priest_tier_cap` and `lib/priest-settings.sh`, so
+the rule is now stated where the error was: cite the file that holds the symbol, never
+the one that sources it. Every figure this paragraph still publishes has a command beside it that
+reproduces it; the ones that could not be given one were removed rather than left
+standing.
+
+`priest_run_root`'s own figure was **not** wrong and is unchanged at three across two.
+Its re-count command was, twice: the first version omitted the comment-stripping its
+sibling has, and the second used a regex that excluded `priest_run_root_of` and returned
+four. Both were published without being run — and so was a third figure, in the sentence
+describing the first two, which is why no count of the unstripped total appears here
+either. The one
+that ships reproduces **five** — the figure the prose already explains the two
+subtractions from — because no one-liner reaches three without encoding them.
+An ad-hoc recount made it four by counting a `command -v` presence check the sentence had
+always excluded, and that "correction" was written into this file before review caught
+it — the exact defect this entry describes, produced while describing it. Both resolver
+figures now carry a re-count command, and they are deliberately *different* commands:
+`priest_run_root`'s substring also matches that presence check and `priest_run_root_of`,
+so its recount needs exclusions that `priest_state_path`'s does not.
+
+**`tests/leak-counts.test.sh` pins eighteen other published copies and is unchanged at
+19/19.** Its figures were re-measured first and found correct — including `CLAUDE.md`'s
+"a literal in six `bin/` commands", which two ad-hoc greps had disagreed with. The test
+owns that figure; the greps used different patterns. The figures corrected here are the
+ones outside its net, which is the gap worth closing next.
+
 ### The suite was not checking the plugin a session actually loads
 
 `tests/run-all.sh` resolves the loaded plugin so it can pass `--loaded` to the drift
