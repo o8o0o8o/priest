@@ -80,7 +80,7 @@ make and the easier one to see.
 **Status: `built`.** This was a change of purpose, and it is the statement the
 other seven follow from. `bin/priest-intervene` is the third mode;
 `priest-shadow --licence <class>` is the licence reading that R55 requires;
-`tests/intervene.test.sh` holds the four things it may not become.
+`tests/intervene.test.sh` (deleted) holds the four things it may not become.
 
 **It left this document's `decided, unbuilt` column by being built, not by being
 re-scoped**, so per the exit rule below this section keeps one line pointing at
@@ -141,7 +141,7 @@ registry (`bin/priest-config`), one precedence chain (`$PRIEST_<KEY>` →
 by `priest_setting`), four append-only ledgers plus the frozen corpus and the
 findings ledger under `~/.claude/priest/`, and the per-clone operator store and
 dispatch record under `<clone>/.priest/`. `docs/SETTINGS.md` is the map, and nothing binds it to the
-registry or the call sites since `tests/settings-drift.test.sh` was deleted.
+registry or the call sites since `tests/settings-drift.test.sh` (deleted) was deleted.
 
 **Two things deliberately stay outside, and neither is an exception to be
 tidied away:**
@@ -217,7 +217,7 @@ workflow costs.
   are still prose, read by nothing. Collapsing the layer did not change that; it
   stopped claiming otherwise.
 
-**What now holds the line: nothing.** `tests/plugin-knowledge.test.sh` was a
+**What now holds the line: nothing.** `tests/plugin-knowledge.test.sh` (deleted) was a
 ratchet declaring every file in `bin/` and `lib/` that spells a plugin literal,
 failing in **both** directions so the set could neither grow silently nor go stale.
 It was deleted, and no check replaced it. For the record of what it measured at the
@@ -319,7 +319,7 @@ because `kind` is unassigned on nearly all of them. `docs/LEDGER-PLAN.md` Steps 
 and 7 are blocked on exactly that, and manufacturing rows to clear it would
 corrupt the one corpus that measures it.
 
-**The gate to change deliberately:** `tests/prior-art.test.sh` asserts that the
+**The gate to change deliberately:** `tests/prior-art.test.sh` (deleted) asserts that the
 `priest` protocol does **not** reference the prior-art reader, and its own comment
 says the assertion has to be changed deliberately when the route is decided. That
 assertion is the mechanism behind R45 and it is still passing. It stays passing

@@ -76,7 +76,7 @@ recorded as a scoreable `decisions.jsonl` row or it does not happen.
 decided by whoever implemented it first, and all three hold in the shipped
 command:
 
-- **It is a directive, never a write.** L3 did not move. `tests/intervene.test.sh`
+- **It is a directive, never a write.** L3 did not move. `tests/intervene.test.sh` (deleted)
   checksums the run directory across an intervention rather than reading the
   source for redirects.
 - **It is licensed per class, never triggered by a detector.** Every signal in
@@ -303,7 +303,7 @@ than at the run's claims about it:
 
 | # | Goal | Checked by |
 |---|---|---|
-| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the work leaves the worktree. Protocol: `SKILL.md` 2h; clauses enforced by `tests/final-review.test.sh` |
+| **G7** | **The work gets one honest read at the end, by something that did not produce it.** | an independent review of the diff against the original ask, reported before the work leaves the worktree. Protocol: `SKILL.md` 2h; clauses enforced by `tests/final-review.test.sh` (deleted) |
 
 ### "Before the merge gate" was the wrong trigger
 

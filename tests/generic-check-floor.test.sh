@@ -8,7 +8,7 @@
 #   quotes are therefore mandatory: expansion is exactly what must not happen.
 # generic-check-floor.test.sh — the INCONCLUSIVE floor over the GENERIC quality checks.
 #
-# NOT tests/void-floor.test.sh, which guards a different thing that shares the word
+# NOT tests/void-floor.test.sh (deleted), which guards a different thing that shares the word
 # "floor": priest's Q4 verification-floor READING (USE-CASES §6.2). This file guards
 # the priest-crusher plugin's contract for a quality check that could not be executed.
 #

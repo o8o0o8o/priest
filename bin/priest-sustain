@@ -122,7 +122,7 @@ done
 #
 # The root names themselves are deliberately not spelled here. They live in
 # `priest_state_path`, which is the one place on this side that may know them
-# (tests/plugin-knowledge.test.sh pinned that before it was deleted; this file carried no entry).
+# (tests/plugin-knowledge.test.sh (deleted) pinned that; this file carried no entry).
 #
 # The worktree is already known at both call sites, so there is nothing to
 # derive. `priest_state_path` stays the only thing that knows the run-root

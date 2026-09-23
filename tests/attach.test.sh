@@ -53,7 +53,7 @@ A() { "$BIN/priest-attach" --repo "$CLONE" "$@"; }
 
 # --- 0. self-check: the extractions below are live ----------------------------
 # A drift test whose extraction has stopped matching compares empty against empty
-# and reports agreement it never checked. Same rule as tests/void-floor.test.sh.
+# and reports agreement it never checked. Same rule as tests/void-floor.test.sh (deleted).
 NREQ="$(jq -r '(.required // []) | length' "$SCHEMA")"
 check "self-check: the schema declares required fields" "$([ "$NREQ" -gt 0 ] && echo yes)" "yes"
 NPH="$(jq -r '(.properties.phase.enum // []) | length' "$SCHEMA")"

@@ -391,7 +391,7 @@ fi
 # absent module that silently produced `findings: []` is indistinguishable from a
 # run whose detectors had nothing to read.
 # There is no env override for the module directory — there never was; this case
-# always printed `skip`, and tests/send.test.sh — which exercised the real absence
+# always printed `skip`, and tests/send.test.sh (deleted) — which exercised the real absence
 # path against a COPIED tree — is retired with the sender. So the guard's own
 # message is asserted here instead, which is a claim this block can actually
 # check, and nothing now exercises the absence path itself.

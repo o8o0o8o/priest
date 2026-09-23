@@ -25,7 +25,7 @@
 #
 # A suite that checks a command starts cannot see any of that. The guards below
 # are the checkable form of the invariants the commands were violating, and each
-# SELF-CHECKS ITS OWN EXTRACTION FIRST — the lesson tests/void-floor.test.sh
+# SELF-CHECKS ITS OWN EXTRACTION FIRST — the lesson tests/void-floor.test.sh (deleted)
 # states outright: a drift test whose pattern has stopped matching compares empty
 # against empty and reports agreement it never checked. That failure mode is why
 # these three went unnoticed, so a guard that could suffer it is not a guard.
@@ -174,7 +174,7 @@ test_inquest_reports_real_corruption() {
 # present in a clone that has driven real runs, absent in every fresh checkout and
 # worktree. `priest-purge` dies on the missing file, so both assertions failed
 # anywhere but the author's machine. Same defect and same fix as the `--log` pin
-# in tests/error-capture.test.sh and the corpus fixture in tests/census.test.sh.
+# in tests/error-capture.test.sh and the corpus fixture in tests/census.test.sh (deleted).
 #
 # `--list` and `--dry-run` are both read-only, so one fixture serves both. Built
 # EAGERLY, at file scope, and reclaimed by an EXIT trap — this file installs no

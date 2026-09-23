@@ -201,7 +201,7 @@ priest_run_root_of() {
 # a new context, and the new context is a durable write.
 #
 # That command is deliberately not named here: **R45**'s guard sweeps this file for
-# its name, and the sweep is name-based on purpose — `tests/prior-art.test.sh` says
+# its name, and the sweep is name-based on purpose — `tests/prior-art.test.sh` (deleted) says
 # the guard "is tripped by NAMING the reader here at all, not only by calling it".
 # Crediting the algorithm's origin is not wiring it into the handover, but a comment
 # is exactly how a mention creeps in, so the rule holds without exception. Measured:

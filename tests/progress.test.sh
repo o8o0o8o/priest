@@ -510,7 +510,7 @@ fi
 # the case cannot be expressed here any more.
 #
 # It was NOT dropped silently, and it is not replaced by nothing.
-# `tests/plugin-knowledge.test.sh` was the replacement and was strictly broader (it is now deleted): it
+# `tests/plugin-knowledge.test.sh` (deleted) was the replacement and was strictly broader (it is now deleted): it
 # sweeps every file in bin/ and lib/ for the plugin's own literals and holds the
 # set as a ratchet, failing in both directions. The old seam covered exactly one
 # command; the sweep covers all of them. What was lost is the positive

@@ -357,7 +357,7 @@ hook script, `priest_enumerate_runs` executes it, and the state path is a litera
 in six `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by two again as capabilities moved in from the plugin: `bin/priest-run-list`, the run enumerator, spells the layout it enumerates, and `bin/priest-gc` names it in prose. **`priest-gc` names it in PROSE only** — it prunes the run directory of a worktree it removes and asks `priest_run_root` for the path, so it is in the state-path count without being in the leak the running figure measures. `CONTRACT.md` §6 rows 1 and 2 are still prose.
 
 Exit: the nine literals go down, counted by hand. There is no longer a number to
-watch — `tests/plugin-knowledge.test.sh` printed it and was deleted, so this step
+watch — `tests/plugin-knowledge.test.sh` (deleted) printed it and was deleted, so this step
 needs its own measurement re-established before it can be called done.
 
 **V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
@@ -409,7 +409,7 @@ already built in three pieces and wired into nothing. The blocker is the corpus 
 nearly every entry, which is the same input `LEDGER-PLAN.md` Steps 6 and 7 wait on.
 Manufacturing rows to clear it would corrupt the one corpus that measures it.
 
-There is also a guard to change **deliberately**: `tests/prior-art.test.sh` asserts
+There is also a guard to change **deliberately**: `tests/prior-art.test.sh` (deleted) asserts
 that no path in the protocol feeds prior art into a handover. It stays passing
 until this lands. That is the intended sequence, not an oversight — its own comment
 says the assertion has to be changed deliberately so that adding the route becomes
@@ -445,7 +445,7 @@ it is countable afterwards.
 read and *even under `--force`* — the merge gate, a clarify Asked bucket and an
 unresolved INCONCLUSIVE AC are not refused for want of evidence, so no amount of
 it buys them. L3 did not move: an intervention is a directive the run applies to
-itself, proved by checksum in `tests/intervene.test.sh` rather than by reading
+itself, proved by checksum in `tests/intervene.test.sh` (deleted) rather than by reading
 the source.
 
 **L8 was lifted in the same change**, which was not on this track at all and is

@@ -226,7 +226,7 @@ fi
 # The protocol already forbade this in prose with nothing enforcing it, the same gap
 # the rest of this block closes: `references/phase-1-preamble.md` — "the one thing
 # this exception must never do is destroy user work … do NOT discard them", and "do
-# NOT force the switch" — while `tests/apply-update.test.sh` already greps for
+# NOT force the switch" — while `tests/apply-update.test.sh` (deleted) already greps for
 # `checkout -f` as a destructive pattern. Nothing under `bin/`, `lib/`, `hooks/` or
 # `tests/` runs a force-checkout, so nothing legitimate loses.
 #

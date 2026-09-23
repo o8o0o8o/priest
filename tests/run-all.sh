@@ -109,7 +109,7 @@ if command -v git >/dev/null 2>&1 && git -C "$HERE/.." rev-parse --git-dir >/dev
 fi
 
 # --list prints and exits BEFORE anything else happens — before the error-log diversion
-# below, before any test runs. It existed so `tests/run-all-coverage.test.sh` could ask
+# below, before any test runs. It existed so `tests/run-all-coverage.test.sh` (deleted) could ask
 # the runner what it covers without paying ten minutes to find out; that test is gone, so
 # the only caller now is a human. Its contract is unchanged: it changes nothing about a
 # bare invocation.
@@ -253,7 +253,7 @@ done
 #
 # The corpus floor at the top of this file covers only the DEGENERATE end of that other
 # half: zero files, or a missing directory. **Partial loss is caught by nothing** — not
-# by the floor and not by this check. `tests/run-all-coverage.test.sh` did not catch it
+# by the floor and not by this check. `tests/run-all-coverage.test.sh` (deleted) did not catch it
 # either, and has since been deleted.
 #
 # Measured before that deletion: with a plugin corpus cut to one file, the coverage test

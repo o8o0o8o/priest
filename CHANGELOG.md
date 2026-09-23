@@ -6,6 +6,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A tracked file may no longer name a test that is not there
+
+**Spec accounting.** The always-loaded spine is a **123,941 B spine**, leaving **45 B**
+under the 123,986 B cap. Marking the one dead-test citation in the spine cost ten bytes,
+and removing the sentence that had said the same thing in prose beside it gave back
+twenty-seven — `plugins/priest-crusher/tests/enforcement-spine.test.sh` pins this figure
+against `wc -c`, and caught the ten-byte growth before it landed.
+
+`docs/RULES.md`'s Checked column named **eleven** test files that do not exist, and
+`CLAUDE.md` claimed twice that a test holds a rule when the file had been deleted — once
+with the word *still* in front of it. A citation of a deleted test is worse than none: it
+tells a reader the rule is enforced and sends them to a file that is not there. This
+repo's own conventions already say that naming a test which does not hold a rule is "the
+exact failure the rest of this document exists to prevent".
+
+`tests/cited-tests-exist.test.sh` now fails when a tracked file names a `tests/*.test.sh`
+that is not in the tree and is not followed by `(deleted)` — **and fails in the other
+direction** when that marker is put on a test that is alive. Without the second half the
+cheapest way past the first is to mark everything, and a marker on every citation says
+nothing. It proves its own extraction is live before trusting any zero, the rule this
+repo already keeps for sweeps.
+
+Sixty-four dead citations were marked across thirty-two files. Seven `docs/RULES.md`
+Checked cells became `review`, the vocabulary that column already used fourteen times.
+`CLAUDE.md`'s two self-claims are corrected: the R45 sentence now says plainly that
+**nothing** enforces it rather than that a deleted test still holds it, and the sentence
+naming three files as enforcing eight rules now says only `tests/plan-gate.test.sh`
+survives and points at the Checked column as the authority.
+
+**Four defects in this change were caused by the mechanical marking pass**, and they
+share a shape: a rule that is right for prose, applied where prose was not.
+
+It wrote `(deleted)` into a bash `for … in` word list in `tests/gc.test.sh`, where a bare
+`(` is a syntax error — the file stopped parsing, and nothing in the diff looked wrong.
+That list is now an array, which permits a trailing comment carrying the marker.
+
+The ratchet cited `tests/bucket.test.sh` in its own explanatory comment and would have
+failed against itself the moment it was tracked.
+
+Its corpus globbed `*.md *.sh *.jq *.json`, silently excluding every extensionless
+command in `bin/` — the directory most likely to cite a test. Widening it to every
+tracked text file immediately found two unmarked citations there.
+
+And the widened corpus then stamped `(deleted)` on **fictional** names — `tests/bucket`,
+`tests/x`, `tests/y` — in sample acceptance criteria inside `tests/priest-ripper.test.sh`
+and `tests/resume.test.sh`, asserting that files which never existed had been removed.
+Those are renamed to an uppercase convention that makes a fictional name look fictional
+wherever it appears, rather than depending on which directory it sits in.
+
 ### The drift check stopped being re-verified on every pre-flight
 
 `bin/priest-contract-drift` was **4.67s of a 5.14s pre-flight**, and `bin/priest-preflight`

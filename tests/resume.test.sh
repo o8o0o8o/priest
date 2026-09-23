@@ -85,10 +85,10 @@ cat > "$TMP/decomp.json" <<'JSON'
   "assessment": {"verdict": "split-needed", "reason": "two independent pieces"},
   "tasks": [
     {"id": "t1", "title": "first piece", "tier": "standard", "difficulty": 2, "risk": 1,
-     "acceptance": ["bash tests/x.test.sh exits 0 with the first piece asserted"],
+     "acceptance": ["bash tests/X.test.sh exits 0 with the first piece asserted"],
      "depends_on": [], "writes": ["a.sh"]},
     {"id": "t2", "title": "second piece", "tier": "standard", "difficulty": 2, "risk": 1,
-     "acceptance": ["bash tests/y.test.sh exits 0 with the second piece asserted"],
+     "acceptance": ["bash tests/Y.test.sh exits 0 with the second piece asserted"],
      "depends_on": [], "writes": ["b.sh"]}
   ]
 }

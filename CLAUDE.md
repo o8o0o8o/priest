@@ -13,7 +13,7 @@ The split is load-bearing rather than tidy. Everything else in this repo is writ
 Four things the vision changes that are worth knowing before you read further, because each contradicts something this file used to state flatly:
 
 - **The goal is ownership** (V1), and the third mode is **withdrawn**. It was built as a command that acted on a run in flight, having paid **R55**'s price rather than waived it — a licence per class from measured agreement. The agreement corpus is retired, so the licence has no source, and a mode that could only ever run `--force` is a bypass rather than a mode. Of `GOALS.md` §C's nine limits, **L8** stays lifted (priest ships three bounded triggers); **L9**'s first half is no longer spent, because nothing acts on a run in flight.
-- **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge, it escalates. R45 is still the *enforced* behaviour and `tests/prior-art.test.sh` still holds it.
+- **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge, it escalates. R45 is still the behaviour the protocol describes, and **nothing enforces it** — `tests/prior-art.test.sh` (deleted) held it and was deleted with the findings corpus.
 - **There will be more than one scenario** (V3) — code-review-only, docs, refactor. Blocked on V3a, below, which is also the honest answer to "why is `priest-crusher` the only one".
 - **`priest-lurker` will post, not only read** (V5), which needs a third contract shape rather than a wider stage. `docs/PIPELINE.md` specifies it as an **emissary** (**R54**). Nothing posts externally today (V7).
 
@@ -57,7 +57,7 @@ files that were four-fifths restatement. It moved no logic: the five jq modules
 above are the same files at a shorter path.
 
 **Nothing replaced the seam, and nothing holds the line now.** A ratchet at
-`tests/plugin-knowledge.test.sh` used to declare every file in `bin/` and `lib/`
+`tests/plugin-knowledge.test.sh` (deleted) used to declare every file in `bin/` and `lib/`
 that spells a plugin literal, failing in both directions. It was deleted with the
 rest of the doc-consistency suites, so the leak below is bounded by review alone.
 Say so rather than let a reader assume a check is watching.
@@ -201,7 +201,7 @@ records the decision.
 0. [`docs/VISION.md`](docs/VISION.md) — **the direction, and the only doc that speaks about the future.** Read it first when the question is *should this exist*; skip it entirely when the question is *what does this do today*, because it is deliberately not an authority for that. Nine statements, each stamped with a status.
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `priest-crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
-3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; eight are enforced by `tests/analyze.test.sh`, `tests/final-review.test.sh` and `tests/plan-gate.test.sh`. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
+3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; of the three files this line used to name as enforcing eight of them, only `tests/plan-gate.test.sh` survives — `tests/analyze.test.sh` (deleted) and `tests/final-review.test.sh` (deleted) went with the commands they tested, so the Checked column, not this sentence, is the authority for what holds what. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
 4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — **§10 only: task size**, and R56–R61, which `bin/priest-decompose` enforces. Its other nine sections specified the quality measurement priest no longer takes and are marked retired in place. What survived them is in [`docs/METRICS.md`](docs/METRICS.md) — time to handover, extra time after it, and tokens per step — and in [`docs/COST.md`](docs/COST.md), which carries the rule that cost is never a quality judgement.
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
 6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and then built when its premise turned out false, and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
@@ -216,7 +216,7 @@ summary is a second copy and the copy is the one no test holds.
 | Doc | Read it when |
 |---|---|
 | [`WAY-OF-WORK.md`](docs/WAY-OF-WORK.md) | the question is *what should I actually do next* — the practice rather than a command. Why `/priest` is the default path at the lightest honest stage set, why `priest-ripper` is `ask`, why labelling has to be cold and batched to produce the second label category **R50** needs, and what the whole thing does not claim. Nothing in it is enforced, and it says so |
-| [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; it copies two tables out of `lib/classify.jq` and **nothing binds them any more** — `tests/flow-drift.test.sh` is gone, so re-read them against the classifier by hand, in order, because the precedence *is* the logic |
+| [`FLOW.md`](docs/FLOW.md) | you need the whole flow — numbered logic steps with the real predicates, then a spine diagram, then the full one. Publishes **no** number and restates **no** rule; it copies two tables out of `lib/classify.jq` and **nothing binds them any more** — `tests/flow-drift.test.sh` (deleted) is gone, so re-read them against the classifier by hand, in order, because the precedence *is* the logic |
 | [`PIPELINE.md`](docs/PIPELINE.md) | you are adding a component and need to know which contract it owes — workflow, stage, emissary or spike. Also the stage table, the scenario routes, and the open hierarchy question (V8) |
 | [`SETTINGS.md`](docs/SETTINGS.md) | you are adding a setting. The registry in `bin/priest-config` is the **only** place a default may be declared; nothing binds it to the doc or the call sites any longer. Also: what the plugin owns instead, and what is not configurable — split into *deliberate* and *merely unparameterised* |
 | [`RESEARCH.md`](docs/RESEARCH.md) | you want the prior art, each finding named with the doc it shaped |
@@ -506,7 +506,7 @@ that actually come up.
 
 **What holds these rules, stated plainly because the answer is "nothing".** No test
 asserts any of them, and none asserts the review checklist's dimension set either
-since `tests/review-checklist.test.sh` was deleted. These are held by a human
+since `tests/review-checklist.test.sh` (deleted) was deleted. These are held by a human
 reading them and by the reviewer's own pass, and nothing else. Naming a test here that does not hold them
 would be the exact failure the rest of this document exists to prevent.
 
