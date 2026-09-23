@@ -44,7 +44,7 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 # Guarded because case 1's strongest assertion is built on it: without shasum both
 # hashes are the empty string, they compare equal, and "the record is byte-identical"
-# reports ok having measured nothing. tests/decide.test.sh guards it the same way.
+# reports ok having measured nothing. tests/decide.test.sh (deleted) guards it the same way.
 command -v shasum >/dev/null 2>&1 || { echo "SKIP: shasum not installed"; exit 77; }
 [ -x "$DISPATCH" ] || { echo "FAIL: $DISPATCH not executable"; exit 1; }
 
@@ -545,7 +545,7 @@ else
   # every legitimate line, and a filter with an exclusion list for each real use is
   # a filter the next author defeats by accident.
   #
-  # It is WEAKER than tests/decide.test.sh, which owns the ledger side with a full
+  # It is WEAKER than tests/decide.test.sh (deleted), which owns the ledger side with a full
   # declaration ratchet — every match declared by exact text, failing in both
   # directions, proven by mutation. That apparatus is not reproduced here, so say
   # what this one is: a targeted check against the obvious breach, not a ratchet.

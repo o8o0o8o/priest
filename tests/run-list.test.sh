@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Focused test for bin/priest-run-list — the resume-run enumerator.
 #
-# It lived at plugins/priest-crusher/tests/priest-crusher-resume-list.test.sh, beside the
+# It lived at plugins/priest-crusher/tests/priest-crusher-resume-list.test.sh (deleted), beside the
 # hook it tested. Both moved together: enumerating the runs on a clone is priest's
 # question rather than the workflow's, and the suite follows its subject.
 #

@@ -364,7 +364,7 @@ stage bought:
 - **The name spreads.** `priest-gleaner` is named in **20 tracked files** as of this
   writing. That is what the third stage cost, and it is the honest estimate for a
   fourth. (The split that commissioned this section measured **21**; the
-  difference is one file, `tests/settings-drift.test.sh`, deleted with the
+  difference is one file, `tests/settings-drift.test.sh` (deleted), deleted with the
   doc-consistency suites since. Recording both is cheaper than a reader
   discovering the figure moved and not knowing why.)
 - **The settings registry.** Each stage is one key in `bin/priest-config` with

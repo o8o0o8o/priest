@@ -14,7 +14,7 @@
 #
 # What is asserted here, in five groups:
 #   0. the fixture store is really populated, so no later group can pass by
-#      comparing nothing against nothing (the rule tests/void-floor.test.sh keeps);
+#      comparing nothing against nothing (the rule tests/void-floor.test.sh (deleted) keeps);
 #   1. THE ZERO-RECORD BOUNDARY FIRST — an absent store and a present-but-empty
 #      store both short-circuit BEFORE the render, so they are precisely the paths
 #      a render change breaks without anything noticing;

@@ -2,7 +2,7 @@
 # leak-counts.test.sh — the three plugin-knowledge counts, pinned to their own
 # published commands, in every doc that repeats one.
 #
-# WHY THIS SUITE EXISTS. `tests/plugin-knowledge.test.sh` used to declare every file
+# WHY THIS SUITE EXISTS. `tests/plugin-knowledge.test.sh` (deleted) used to declare every file
 # in `bin/` and `lib/` that spelled a plugin literal and fail in both directions. It
 # was deleted with the doc-consistency suites, and the docs adopted a weaker
 # convention in its place: publish each figure beside the one-line command that

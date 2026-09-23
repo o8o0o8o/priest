@@ -495,7 +495,7 @@ and `tests/one-prompt.test.sh` assert them by name:**
   value is recorded, the file is not touched, and the human is told which file to
   move. The symmetric alternative reads better in this table and is wrong for the
   same reason the two-file split exists (`hooks/lib/clone-scope.sh`,
-  `cs_findings_path`). Asserted by `tests/harvest.test.sh`.
+  `cs_findings_path`). Asserted by `tests/harvest.test.sh` (deleted).
 
 **Merely hardcoded. These are not commitments; nobody has parameterised them, and
 each is a candidate:**
@@ -518,7 +518,7 @@ each is a candidate:**
 
 **Nothing in that second list may be added to the table above without also being
 added to the registry in `bin/priest-config`.** That was enforced until
-`tests/settings-drift.test.sh` was deleted; it compared the doc's keys against the
+`tests/settings-drift.test.sh` (deleted) was deleted; it compared the doc's keys against the
 registry's in both directions, so a key documented here and implemented nowhere
 failed the suite. Nothing checks it now, and the rule stands on review alone: a
 documented setting nobody can query is worse than a missing one.

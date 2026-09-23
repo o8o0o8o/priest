@@ -713,7 +713,7 @@ mkchain() {
                     signals: ["2 boundaries"] },
       tasks: [ { id: "t1", title: "token bucket lib", tier: "standard",
                  difficulty: 3, risk: 1,
-                 acceptance: ["unit tests in tests/bucket.test.sh pass"], depends_on: [],
+                 acceptance: ["unit tests in tests/BUCKET.test.sh pass"], depends_on: [],
                  writes: ["src/bucket.ts"] },
                { id: "t2", title: "middleware using it", tier: "standard",
                  difficulty: 3, risk: 2,

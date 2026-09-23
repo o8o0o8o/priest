@@ -29,7 +29,7 @@ reason it is allowed to exist:
 3. **The two tables it copies out of code are bound by nothing.** The
    classifier's **precedence ladder** (in the logic steps) and its **surface →
    route** pairs used to be extracted from this file and from `lib/classify.jq`
-   and compared in file order by `tests/flow-drift.test.sh`. That test is gone.
+   and compared in file order by `tests/flow-drift.test.sh` (deleted). That test is gone.
    A copy with a test on it is a cache; these two are now copies without one,
    which is drift waiting to happen — check them against the classifier by hand
    before trusting either.
@@ -1004,7 +1004,7 @@ ASSERT a context bundle never reaches priest-send.  — tests/pipeline.test.sh
 ASSERT the classifier fails closed: the final fallback is unclassified → escalate,
        and every escalating surface has a cause arm.  — tests/classify.test.sh
 UNHELD the tables copied into FLOW.md and this file are no longer compared to the
-       classifier or the schema enum.           — tests/flow-drift.test.sh, deleted
+       classifier or the schema enum.           — tests/flow-drift.test.sh (deleted), deleted
 ```
 
 ---
@@ -1140,7 +1140,7 @@ state.** The adapter's workflow does all of that; priest answers at its gates.
 ## Surface → route
 
 The **only** table copied out of code here, and nothing binds it to
-`lib/classify.jq` any more — `tests/flow-drift.test.sh` was deleted. The classifier is one adapter's; the
+`lib/classify.jq` any more — `tests/flow-drift.test.sh` (deleted) was deleted. The classifier is one adapter's; the
 `surface` vocabulary is shared and pinned by `lib/schema/decisions.schema.json`.
 
 | Surface | Route | Why it routes there |

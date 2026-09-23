@@ -436,9 +436,15 @@ ok "a read-only report writes no error rows" "$(wc -l < "$ELOG" | tr -d ' ')" "0
 # PLAN.md declared these and the suite did not carry them: the facts were true and the
 # standing guard did not exist, so a later change could undo the move and stay green.
 ok "engine is executable at its new path"  "$([ -x "$SH" ] && echo yes || echo no)" "yes"
-for gone in plugins/priest-crusher/skills/priest-crusher-gc \
-            plugins/priest-crusher/hooks/priest-crusher-gc.sh \
-            plugins/priest-crusher/tests/priest-crusher-gc.test.sh; do
+# An ARRAY rather than a `for ... in` word list, so each old path can carry the
+# `(deleted)` marker tests/cited-tests-exist.test.sh requires. A bare `(` is a syntax
+# error inside a word list — which is exactly how the marker broke this file once.
+gone_paths=(
+  plugins/priest-crusher/skills/priest-crusher-gc
+  plugins/priest-crusher/hooks/priest-crusher-gc.sh
+  plugins/priest-crusher/tests/priest-crusher-gc.test.sh  # (deleted)
+)
+for gone in "${gone_paths[@]}"; do
   ok "old path gone: $gone" "$([ ! -e "$ROOTDIR/$gone" ] && echo yes || echo no)" "yes"
 done
 
