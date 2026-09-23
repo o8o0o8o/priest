@@ -6,6 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The docs stopped offering commands that are not there
+
+**It also repairs a test this same sitting landed broken.** `tests/cited-tests-exist.test.sh`
+reads `git ls-files`, so while it was still untracked it was excluded from its own sweep and
+every run before it merged reported green. The moment it landed it became tracked — and
+failed, on a lowercase `tests/BUCKET.test.sh` mention in the very paragraph explaining why
+fictional names must look fictional. Its own reviewer had named that risk; the first instance
+was fixed and a second was written in afterwards. The tree was red between that merge and
+this one. The lesson is cheap and specific: `git add` a new ratchet before the run that is
+supposed to clear it, or its corpus cannot include it.
+
+Nineteen commands were retired with the telemetry corpus, and the documentation went on
+describing them in the present tense. `docs/FLOW.md` — whose whole job is telling a reader
+what to do next — still printed runnable `RUN` lines for five of them.
+
+Those five are now `RETIRED` lines. Steps 10, 12a, 12b and 12c carry a banner naming what
+is gone *before* the block a reader would otherwise follow, and the reading-index table
+says most of the commands that produced those numbers are retired, with twelve of its
+thirteen rows marked. Two fenced blocks that could be copy-pasted got a banner, and two
+mermaid nodes were marked.
+
+Across `docs/`, every mention now reads past-tense or sits under a banner: **128 mentions,
+128 signalled, 0 bare** — measured against `install.sh`'s `RETIRED_CMDS` rather than a
+hand-typed list, and checked in the other direction too, so none of the 33 live commands
+is marked retired.
+
+The four schema description strings in `lib/schema/{report,run-state,dispatch,decomposition}`
+no longer explain a field by pointing at a command that is gone.
+
+**The first sweep passed while missing three quarters of the work, and that is the same
+defect as the subject.** It verified only half the criterion — *presented with invokable
+flags* — and reported clean, while 77 present-tense **descriptions** across twelve
+documents went unnoticed, because a description carries no flag to match on. A measurement
+that reports green because it measures the wrong thing is what this audit exists to find,
+and it happened to the instrument doing the finding.
+
+**Two things are recorded rather than fixed, both outside this criterion.**
+`priest-shadow --stats` appears in roughly twenty places across eleven documents as a live
+instruction; the command exists and the flag does not, which is a dead flag on a live
+command rather than one of the nineteen. And `CLAUDE.md` says "there is no sender at all
+now" about context bundles while `bin/priest-send` is shipped and listed in `CMDS` — the
+claim is narrowly true, since `bin/priest-send` states a bundle cannot reach it and
+`tests/pipeline.test.sh` holds that, but it reads absolutely and was believed long enough
+to nearly put a false claim into `report.schema.json` before the tree was checked.
+
 ### A tracked file may no longer name a test that is not there
 
 **Spec accounting.** The always-loaded spine is a **123,941 B spine**, leaving **45 B**

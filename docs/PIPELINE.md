@@ -427,7 +427,7 @@ rows that were never decisions — the same defect `R28` guards from the other
 direction, and it would move `ROADMAP` Step 1's exit criterion without producing
 a single new judgment.
 
-Stage output goes to its own artifact file. `priest-analyze` may read it; the
+Stage output goes to its own artifact file. `priest-analyze` (retired) may read it; the
 corpus does not.
 
 **An emissary is the one exception, and the exception is the definition.** It

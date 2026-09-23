@@ -40,7 +40,7 @@ plus 16 `gates.code_review.deferred[]`:
 **`followups[]` is deliberately NOT a source.** 436 entries exist, and a 1-in-22
 sample found 18 of 20 to be file-and-line-specific deferred defects
 ("this helper's reference-equality passthrough is not load-bearing",
-"these CLI flags are unvalidated"). `bin/priest-prior-art` already serves those, keyed by file path.
+"these CLI flags are unvalidated"). `bin/priest-prior-art` (retired) already serves those, keyed by file path.
 Feeding them here would bury ~16 real rules under 400+ non-rules. The 436 is the
 distractor, not the yield.
 
@@ -119,7 +119,7 @@ command, so the trap outlived its paragraph — the command is still there and t
 `settings` skill still drives it.
 *Evidence: a dispatched run piped `show` into `grep` and reported the setting as unset.*
 
-**TRIGGER — editing `bin/priest-analyze` or `lib/*.jq`**
+**TRIGGER — editing `bin/priest-analyze` (retired) or `lib/*.jq`**
 Fixtures that copy a **subset** of the tree (`bin/` + `lib/` only) break when the
 command gains a module dependency: the adapter-module guard fails the command
 before the behaviour under test is reached, so the fixture silently changes what

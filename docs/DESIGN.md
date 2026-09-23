@@ -17,7 +17,7 @@ Read [`CONTRACT.md`](CONTRACT.md) first — this document assumes the field name
 **built**, and it did exactly what this paragraph predicted: it did not replace
 §3, it added a caller.
 
-**The third mode as a caller of §3, in one line.** `bin/priest-intervene` reads a
+**The third mode as a caller of §3, in one line.** `bin/priest-intervene` (retired) reads a
 run that has *not* stopped, classifies it through the same `lib/classify.jq` §3
 describes, and then — instead of routing on that surface — spends a **licence**
 on a class named by the operator. The classified surface is recorded rather than
@@ -102,7 +102,7 @@ decide(STATE.json) → answer(text) | escalate(payload) | park(reason)
 
 There is a fourth outcome, and it is deliberately not in `decide()`'s signature:
 `intervene`. It is not reachable from a stop, because it is what happens when
-there is **no** stop — `bin/priest-intervene` is invoked against a working run,
+there is **no** stop — `bin/priest-intervene` (retired) is invoked against a working run,
 not returned by the function that reads one. Folding it into this table would
 suggest the classifier can produce it, and it cannot.
 
@@ -221,7 +221,7 @@ That yields an empirical agreement rate **per surface class**.
 that, the row stayed `human: null` — indistinguishable from never having been
 looked at, so `--next` served it again; the live log holds one snapshot refused
 seven times over three days by a labeller reaching for a word the vocabulary did
-not have. `priest-label <sig> abstain "why"` records it.
+not have. `priest-label <sig> abstain "why"` (retired) records it.
 
 It is held **out** of the agreement arithmetic rather than scored, because
 `.human == .rec` is false for it and the naive reading is therefore a
@@ -244,8 +244,8 @@ and two clones on the same branch name hash to the same sixteen characters.
 
 All three consumers compose the key through `priest_row_key` / `$PRIEST_ROW_KEY_JQ`
 — one definition, so the separator cannot drift. The poller dedups on it,
-`priest-decide` scopes the snapshot filename by a repo digest and **refuses to
-overwrite** an existing one, and `priest-label` refuses an ambiguous signature and
+`priest-decide` (retired) scopes the snapshot filename by a repo digest and **refuses to
+overwrite** an existing one, and `priest-label` (retired) refuses an ambiguous signature and
 asks for `--repo`.
 
 Each of those three guards exists because of a distinct observed failure, and they

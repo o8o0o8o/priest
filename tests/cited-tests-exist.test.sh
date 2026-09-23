@@ -69,7 +69,7 @@ git rev-parse --git-dir >/dev/null 2>&1 || { echo "SKIP: not a git checkout"; ex
 # THE EXEMPTION IS A FLOOR, NOT THE ANSWER, and the difference bit once. The same
 # fictional criteria also appear INLINE in `tests/priest-ripper.test.sh` and
 # `tests/resume.test.sh`, outside `tests/fixtures/`, where a mechanical marking pass
-# stamped them `(deleted)` — asserting that `tests/bucket.test.sh` once existed and was
+# stamped them `(deleted)` — asserting that `tests/BUCKET.test.sh` once existed and was
 # removed, which is false; it never existed. A name's fictionality should be visible in
 # the name, not inferred from its directory, so those were renamed to the uppercase
 # convention instead. Prefer that for new fixture data wherever it lives; the directory

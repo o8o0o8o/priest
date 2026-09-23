@@ -199,7 +199,7 @@ That is worse than a wrong surface, and the asymmetry downstream is the reason:
 | consumer | on an empty classification |
 |---|---|
 | `bin/priest-shadow` | degrades to `unclassified` / `escalate` — fail-closed, survivable |
-| `bin/priest-decide` | calls `priest_die` — the operator's command dies with it |
+| `bin/priest-decide` (retired) | calls `priest_die` — the operator's command dies with it |
 
 A classifier that cannot answer is not failing closed. It is failing absent, and
 only one of its two consumers notices.
@@ -288,7 +288,7 @@ either series, `history` as a non-list, `requirements` as a non-list, and
 `clarify_forward_pending` as a string. The criteria named five; `requirements`
 was found by sweeping rather than by reading the list, and is asserted as an
 eighth case in the test. The asymmetry §3 tabulates applies unchanged — `priest-shadow` degrades,
-`priest-decide` dies with the operator's command.
+`priest-decide` (retired) dies with the operator's command.
 
 **The measurement, over the frozen corpus (n=60 states, all parseable, all
 objects at top level).** Counts, not rates, because four of the five cells are
@@ -358,7 +358,7 @@ every one an intermediate object given as a number, string, boolean or array:
     .quality  .iteration  .settings
 
 `.gates = 3` still produces `jq: error: Cannot index number with string "merge"`
-and exit 5 at every route, and `priest-decide` still dies with the operator's
+and exit 5 at every route, and `priest-decide` (retired) still dies with the operator's
 command on it.
 
 **The path list is published because the count alone is not checkable.** An
@@ -391,5 +391,5 @@ the old classifier aborted. `history` and `requirements` now fail closed on an
 unreadable row as well as an unreadable container.
 
 Also unmeasured: `bin/`'s other jq programs, which make the same assumptions
-against the same states. `bin/priest-analyze` was fixed for its own subset
+against the same states. `bin/priest-analyze` (retired) was fixed for its own subset
 separately; the rest have no number.

@@ -344,7 +344,7 @@ indistinguishable from a real one. It now refuses and writes nothing — includi
 under `--dry-run`, which used to print the three steps it *would* take and say
 "To actually reconcile, run without --dry-run", advertising a capability that
 does not exist. There are no per-gate `STATE.json` snapshots to revert to:
-`bin/priest-decide` writes `snapshots/<state_sig>` at the plan gate only, and
+`bin/priest-decide` (retired) writes `snapshots/<state_sig>` at the plan gate only, and
 those hold the decision's inputs, not run state. So the operation is
 unimplementable as designed, not merely unwritten.
 
@@ -369,7 +369,7 @@ keyed to one variable name is evadable by renaming it.
 
 R33 is the rule the whole calibration argument rests on, and it was **specified
 and unimplemented**. DESIGN §5 has said "before escalating, log what priest
-*would* have decided" since this repo began; `priest-decide` asked for a verdict
+*would* have decided" since this repo began; `priest-decide` (retired) asked for a verdict
 only on a `judge` row. So every escalation on record carried `outcome:
 "escalate"` and nothing else — and a label compared against *that* agrees with
 itself, because the human did indeed escalate. The number it produces looks like
@@ -484,7 +484,7 @@ that was made. Hence a copy, taken at the gate, into the priest repo.
 ### R21's fourth instance — one commit after the rule was written
 
 The rule below was committed, and the very next real run caught a fourth instance
-of the same class — in `priest-analyze` itself:
+of the same class — in `priest-analyze` (retired) itself:
 
 > `.actuals.tokens_output` is `null` on every real run. The figure is at
 > **`.actuals.tokens_breakdown.output`** (`phase-5-handover.md:131`).
