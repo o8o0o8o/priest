@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Every priest skill run is timed, so the telemetry dashboard gets data
+
+Timing marks were only written when a `/priest` pipeline moved between stages, so a
+pipeline's first stage never got a start, and a direct `/priest-crusher`, a code review
+or any other skill run recorded nothing. No step ever closed, and `priest-send`
+answered `nothing to send — no run has a closed span yet` every time.
+
+A fourth trigger, `hooks/priest-metrics-mark.sh`, now records every priest and
+priest-crusher skill run. A skill you type opens a new run, and skills a run calls on
+its own join it as steps. Each turn end closes the open steps and your next message
+reopens them, so time spent waiting at a gate is not counted. After an hour with
+nothing happening, the run counts as finished. The hook writes only the local
+metrics store (through the new `priest-metrics session`) and never sends; egress is
+still `priest-send`. Turn it off with `priest-config set metrics_marks off`. Re-run
+`install.sh` to register it.
+
 ### The `/priest` skill keeps the steps only some runs reach in reference files
 
 `skills/priest/SKILL.md` had grown to 164 KB, all of it loaded whenever `/priest` starts,
