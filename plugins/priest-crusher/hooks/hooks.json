@@ -29,6 +29,15 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/guard-dangerous-ops.sh"
           }
         ]
+      },
+      {
+        "matcher": "Agent|Task|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/enforce-step-entry.sh"
+          }
+        ]
       }
     ],
     "Stop": [

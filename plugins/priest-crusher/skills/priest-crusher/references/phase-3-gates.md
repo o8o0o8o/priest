@@ -15,7 +15,7 @@ The prose below is reproduced verbatim, so its internal "see X" pointers still r
 ## phase3-body — relocated verbatim from SKILL.md
 
 
-**On entry, set `phase: "self-verify"`** (`expected_next_action: "auto-continue"`).
+**On entry, run `step.sh enter self-verify`.**
 
 **Make created files visible to the diff FIRST (NON-NEGOTIABLE — run this before invoking `priest-crusher-verify`).** Run `hooks/intent-add-untracked.sh` (locate it with the three-probe pattern). It intent-to-adds (`git add -N`) every untracked, non-ignored path in the repo, which is what puts a file *created during the run* into `git diff <base>`.
 
@@ -129,7 +129,7 @@ Gate A and Gate B likewise append their findings to `state.checks[]` (tagged wit
 ## gate-a-body — relocated verbatim from SKILL.md
 
 
-**On entry, set `phase: "gate-a"`** (`expected_next_action: "auto-continue"`).
+**On entry, run `step.sh enter gate-a`** — before the `gate-a` ACs below, never after the spawn.
 
 **Before spawning the agent**, execute every AC row whose `Gate` column contains `gate-a`. Run the `Verification method` **as declared** (verification-method binding, AC contract rule 6) and compare exit code / output (or MCP response) against `Expected result`. The MCP allowance from Phase 3 applies here too — any available MCP may be used to execute a bound check, read-only by default. Record each as `{ phase: "gate-a-ac", ac: <#>, result: "pass|fail|inconclusive", evidence: "<command or MCP call + result snippet>", mcps: ["..."] (if any), at: "ISO-8601" }` in `state.history`. Any `gate-a` AC with `result: "fail"` short-circuits Gate A immediately — treat as an unsatisfied criterion and feed back to Phase 2 without running the agent (the agent's judgment is moot if a bound check already failed).
 
@@ -146,7 +146,7 @@ Gate A and Gate B likewise append their findings to `state.checks[]` (tagged wit
 1. **A subagent's transcript file is not a completion signal.** Do not `stat` it, do not compare its size or mtime between turns, and do not `sleep` against it in a loop. The file grows and then goes quiet while the agent is merely thinking, so the heuristic reports "done" and "hung" at random. In the observed run it produced eight blocked turn-ends in five minutes, each answered with a longer `sleep`, while the verifier's 380 KB of genuine investigation was never collected at all.
 2. **A timeout is not a result.** Never record a gate verdict, a critique round, or a review round from the *absence* of a report. A run that had begun writing "round 2 has gone quiet — recording it honestly" was handed five substantive findings moments later. If the wait exhausts its cap, re-spawn synchronously and say so in `state.history`; do not write down an outcome you never received.
 
-If every `gate-a` AC passed (or there are none), spawn the `task-execution-verifier` Agent (prefix its `label` with `state.title` per the "Run label" convention, and pass `run_in_background: false` per the synchronous-spawn rule above) with a fresh-context prompt containing:
+If every `gate-a` AC passed (or there are none), spawn the `task-execution-verifier` Agent (prefix its `label` with `state.title` per the "Run label" convention, and pass `run_in_background: false` per the synchronous-spawn rule above) with a fresh-context prompt that **opens with the line `mode: "completeness"`** — the agent dispatches on it, and `enforce-step-entry.sh` refuses a verifier spawn that names no mode — and contains:
 - The Acceptance Criteria table from `.priest/priest-crusher/<branch>/PLAN.md`, **with any user-descoped rows removed** (a row whose requirement the user marked `dropped` via the INCONCLUSIVE floor is no longer a criterion of this run — do not hand it to the verifier, or it will correctly flag the very row the user already descoped and bounce the run). Tell the agent, in one line, which rows (if any) were descoped and why, so it does not treat their absence as missing coverage.
 - The current working-tree diff (`git diff <base>` — uncommitted).
 - The list of `state.history` entries with `phase: "gate-a-ac"` (so the agent sees which checks already ran and what they returned).
@@ -162,7 +162,7 @@ If every `gate-a` AC passed its bound check (none left `inconclusive`) AND the a
 ## gate-b-body — relocated verbatim from SKILL.md
 
 
-**On entry, set `phase: "gate-b"`** (`expected_next_action: "auto-continue"`).
+**On entry, run `step.sh enter gate-b`.**
 
 Second `task-execution-verifier` pass with an **adversarial** stance — flip the prompt from "is this complete?" to "find what's wrong." Pass only if the agent genuinely tries and fails to find issues.
 
@@ -188,7 +188,7 @@ git diff --no-color --no-ext-diff --no-textconv --no-renames --diff-algorithm=my
 
 **`verified_diff_sha` is an equality token, not a revision** — it is a blob hash of diff *text*, so `git diff <that sha> …` is not a runnable command (the blob is not a commit-ish, and per the single-commit rule there is no commit to diff against yet). To make the delta executable, write the pass's diff bytes — **the same bytes the formula hashes** — to `.priest/priest-crusher/<branch>/artifacts/gate-b-<scope>-<n>.diff`, and hand the next pass `diff -u <that file> <(the current diff)` plus the previous pass's findings named explicitly. Rationale: re-reading the full accumulated diff every pass means pass N searches all N−1 rounds of fixes again, so the search surface grows monotonically while the budget does not. Delta-scoping bounds the surface to the work actually at risk. **Snapshot the boundary when the pass STARTS — of the bytes that pass actually read — never after its fix round lands.** A boundary captured at the *end* of a reopening pass is taken from the post-fix tree, so the next pass's delta comes back empty and the fixes that pass triggered — the self-inflicted defects this whole ladder exists to catch — are the one thing it never sees. So: write the file and set `verified_diff_sha` from the same diff you hand the agent, at spawn time, and leave both untouched until the next pass spawns.
 
-Spawn with a fresh-context prompt (prefix the Agent's `label` with `state.title` per the "Run label" convention, and pass `run_in_background: false` per the synchronous-spawn rule at Gate A — including its two prohibitions, transcript-polling and recording an outcome from a timeout) containing:
+Spawn with a fresh-context prompt (prefix the Agent's `label` with `state.title` per the "Run label" convention, and pass `run_in_background: false` per the synchronous-spawn rule at Gate A — including its two prohibitions, transcript-polling and recording an outcome from a timeout) that **opens with the line `mode: "adversarial"`** (same reason as Gate A's) and contains:
 - The Acceptance Criteria from `.priest/priest-crusher/<branch>/PLAN.md`.
 - **On pass 1 of the scope**, the full diff vs. base (`git diff <base>` — the uncommitted working-tree diff; **every later pass gets the Step-1 delta instead, never this full diff** — handing it the whole diff again is the unbounded search surface Step 1 exists to close. Per the single-commit rule nothing is committed until Phase 5, so `<base>..HEAD` / `<base>...HEAD` would be empty here and the adversarial verifier would see no code).
 - The list of review findings that were addressed in Phase 4.

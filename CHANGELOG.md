@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A crusher run enters each phase with one command, and a gate cannot start before its phase
+
+The spec told a run to write `phase` on entry to every phase, and nothing checked
+that it did. Across 16 approved runs' transcripts the phase was written before the
+step's first action in 17 of 26 transitions, and before Gate A's in 4 of 10: the
+run spawned the verifier and recorded `gate-a` a call or two later. Steps that run
+in the main thread had no call of their own at all, so nothing could see them start.
+
+A run now enters every phase with `hooks/step.sh enter <phase>`. It checks the name
+against the phase list, writes `phase` and `expected_next_action` in one atomic
+write, and records the phase boundary at the moment of entry. A new PreToolUse hook,
+`hooks/enforce-step-entry.sh`, blocks the Gate A and Gate B verifier spawns and the
+code- and security-review skills while the run has not reached their phase yet, and
+prints the `step.sh enter` command that clears the block. A verifier spawn must now
+open with `mode: "completeness"` or `mode: "adversarial"`, and one that names no mode
+is refused during a run. Outside an approved, unfinished run the hook allows
+everything. A marketplace install picks the hook up by itself; a hand install
+re-runs `plugins/priest-crusher/install.sh` and merges the block it prints.
+
+Execute, self-verify and handover still have no call a hook can see, so for those
+the rule is the only thing that holds.
+
+**Spec accounting.** The always-loaded spine is a **123,965 B spine**, leaving **21 B**
+under the 123,986 B cap. The explanation lives in `references/state-schema.md`
+(*Entering a phase*), and the spine keeps a one-sentence rule, so the change costs
+the spine twenty-four bytes net.
+
 ### Every priest skill run is timed, so the telemetry dashboard gets data
 
 Timing marks were only written when a `/priest` pipeline moved between stages, so a

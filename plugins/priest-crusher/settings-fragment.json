@@ -13,6 +13,12 @@
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/warn-checkout-drift.sh" },
           { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/guard-dangerous-ops.sh" }
         ]
+      },
+      {
+        "matcher": "Agent|Task|Skill",
+        "hooks": [
+          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/enforce-step-entry.sh" }
+        ]
       }
     ],
     "Stop": [

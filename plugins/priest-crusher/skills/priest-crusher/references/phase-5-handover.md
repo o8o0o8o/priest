@@ -28,7 +28,7 @@ The gate-enforcement hook (`enforce-gates.sh`, a PreToolUse/Bash hook registered
 ## phase5-steps — relocated verbatim from SKILL.md
 
 
-**On entry, set `phase: "handover"`** (`expected_next_action: "auto-continue"`).
+**On entry, run `step.sh enter handover`.**
 
 This is the **only phase that commits**. By the time you reach it, the working tree contains the entire accumulated diff (initial implementation + all fixes from self-verify, Gate A, code-review, Gate B) and the state file records that all required gates passed.
 

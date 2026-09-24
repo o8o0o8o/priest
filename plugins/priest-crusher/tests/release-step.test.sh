@@ -127,7 +127,7 @@ done
 
 # --- ordering: Phase 9 is the LAST phase, before `done` ---------------------
 expect "ordering: phase 9 section exists"    "$(grep -c '^### Phase 9 — Release' "$SKILL")"                          "1"
-expect "ordering: entry sets phase=release"  "$(grep -c '^\*\*On entry, set `phase: "release"`\*\*' "$SKILL")"        "1"
+expect "ordering: entry sets phase=release"  "$(grep -c '^\*\*On entry, run `step.sh enter release`\.\*\*' "$SKILL")"        "1"
 expect "ordering: phase enum has release"    "$(has "$SKILL" 'external|release|done')"                               "yes"
 expect "ordering: release owns the done write" "$(has "$SKILL" 'it is the **last writer of `phase: "done"`**')"       "yes"
 expect "ordering: runs before done, not after" "$(has "$SKILL" 'after `done` the gate hook exits 0')"                "yes"

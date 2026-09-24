@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The always-loaded spine has gone from **397,676 B to 123,941 B (−68.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
+The always-loaded spine has gone from **397,676 B to 123,965 B (−68.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 
@@ -84,6 +84,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `block-ai-attribution.sh` | Refuses commits and PR bodies containing `Co-Authored-By: Claude`, `🤖 Generated`, and similar. |
 | `validate-pr-diagram.sh` | Refuses a `gh pr create|edit|comment` (and the `gh issue` equivalents) whose body carries a Mermaid fence GitHub will not render. Lints the fence as the parser sees it — host entity-decode included — so an entity that decodes to a quote is caught rather than trusted. Also a CLI: `--check <file>`, which is what Phase 5 step 2 runs on the `.mmd` it writes. The PR body is not in the diff, so no gate in the run could see this; fails **open** on a body it cannot read. |
 | `guard-dangerous-ops.sh` | Fail-closed interrupt during an active run. Blocks commands outside the safe action envelope — destructive filesystem removals, force-push to a protected branch, destructive SQL, infrastructure delete/apply, migration-apply, deploy/publish — unless `unattended_external` is true, so the model must surface them instead of running them unattended. Raw-mode aware; benign build cleanup and own-branch force-push are allowed. |
+| `enforce-step-entry.sh` | *(PreToolUse on Agent / Task / Skill)* During an active run, blocks the call that starts a step while `phase` is still earlier on the ladder — the Gate A / Gate B verifier spawn (by its `mode`) and the code- and security-review skills — and names the `step.sh enter` command to run first. Also refuses a verifier spawn that names no mode. Fails **open** outside a readable, approved, in-flight run. |
 | `prevent-mid-protocol-stall.sh` | *(Stop event)* Blocks turn-ends mid-pipeline by reading `expected_next_action` from `STATE.json`. The antidote to sub-skill output looking completion-shaped. |
 
 ### Non-blocking hooks
@@ -105,6 +106,7 @@ Pure, deterministic scripts the orchestrator calls directly. No hook event, no `
 |---|---|---|
 | `checks.sh` | Phase 3, and again at commit time | Seven hygiene/defect rows over the diff — secret-scan, conflict markers, debug artifacts, large files, **test-integrity**, diff size, tests-added. A `fail` row blocks. |
 | `analyzer-delta.sh` | Phase 4, before the reviewer spawns | Runs a static analyzer **twice** — at `<base>` and on the current tree — and returns only the findings the run **introduced**. Never blocks: every failure is `status: "skip"` with a reason. [Details below](#the-analyzer-delta-layer). |
+| `step.sh` | On entry to every phase | `step.sh enter <step>` is how a run enters a phase: it validates the name against the phase ladder, writes `phase` (and `expected_next_action`) atomically, and stamps the run clock so the phase log records the boundary at entry. The one helper here that **writes** the run's state — the run calling it on itself, never an outside writer. |
 | `requirements-coverage.sh` | Phase 1 and Phase 5 | Reports whether every dissected requirement is covered by an AC and satisfied at the end. |
 | `estimate.sh` | Phase 1 | Pre-execution duration/token estimate from tier, D/R, AC count and file count. |
 
@@ -196,4 +198,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 32 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 33 other suites. Every measurement helper has a focused test under `tests/`.

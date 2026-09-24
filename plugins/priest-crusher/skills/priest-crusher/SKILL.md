@@ -216,7 +216,7 @@ Fail-open: if `priest-run-list` is not on `PATH` or errors, or the `priest-resum
 **The `phase` values above are bound to one authority.** `_VOCABULARY` in `lib/progress.jq` is the list, derived from the progress ladder so a phase that exists is necessarily one `priest-progress` can report. Adding a phase means adding it there, and then updating this line by hand — `tests/phase-enum-ratchet.test.sh` (deleted) failed if the two disagreed. Two rules the delimiters impose: exactly **one** marker pair per file (so this convention cannot be demonstrated inside a file that uses it — a second pair is refused, because it is what silently corrupted the region before the refusal existed), and only declaration tokens between them (a backticked aside inside the region reads as a phase not in the vocabulary). Reword freely inside the markers; if you rewrite the declaration across a wider span, move the end marker.
 
 
-Update this file at every phase transition and at the end of every loop iteration. **Write the `phase` field EXPLICITLY on entry to each phase** — it is the resume anchor and part of the anti-stall signature, so leaving it stale (e.g. at `"define"` through the core pipeline) breaks `/priest-crusher` resume and can trip the stall backstop on a non-frozen run. <!-- phase-vocabulary:begin --> The per-phase values are: Phase 1 setup → `"define"`; Phase 2 → `"execute"`; Phase 3 → `"self-verify"`; Gate A → `"gate-a"`; Phase 4 → `"review"`; Gate B → `"gate-b"`; Phase 5 → `"handover"`; then the post-PR states `"bot-review"` / `"preview"` / `"external"` / `"release"`; and finally `"done"`. <!-- phase-vocabulary:end --> Pair every `phase` write with the matching `expected_next_action` (see the yield-point contract).
+Update this file at every phase transition and at the end of every loop iteration. **Enter every phase with `hooks/step.sh enter <phase>` as its FIRST action — never write `phase` by hand** (`references/state-schema.md`, *Entering a phase*). The phase is the resume anchor and part of the anti-stall signature, so leaving it stale (e.g. at `"define"` through the core pipeline) breaks `/priest-crusher` resume and can trip the stall backstop on a non-frozen run. <!-- phase-vocabulary:begin --> The per-phase values are: Phase 1 setup → `"define"`; Phase 2 → `"execute"`; Phase 3 → `"self-verify"`; Gate A → `"gate-a"`; Phase 4 → `"review"`; Gate B → `"gate-b"`; Phase 5 → `"handover"`; then the post-PR states `"bot-review"` / `"preview"` / `"external"` / `"release"`; and finally `"done"`. <!-- phase-vocabulary:end --> Pair every `phase` write with the matching `expected_next_action` (see the yield-point contract).
 
 **Per-object notes.** `clarify_forward_pending`, the run-metrics objects (`estimate`/`actuals`/`quality`/`checks`), the phase objects (`settings`/`preview`/`bot_review`/`external`/`release`), the terminal-vs-in-flight rules, and the autonomy+merge-gate objects each carry additive semantics, null-vs-zero rules, and the honesty rule deciding whether a run may write `phase: "done"`.
 
@@ -472,7 +472,7 @@ When presenting, surface the `## Clarifications` section so the user can audit y
 
 Surface the **Decision watchlist** subsection prominently too, since it and the disclaimer both answer "what could bite later." **Present it exactly once** — it is a physical subsection of the `## Clarifications` block you surface just above, so decide its single slot and don't render it twice: when a risk disclaimer was assembled, lift the watchlist out and render it right beside the disclaimer (the highest-attention slot), and do NOT also leave a copy in the `## Clarifications` block you present. When no disclaimer fired (a `K == 2` decision does not necessarily trip the plan-level disclaimer thresholds), render it within the `## Clarifications` block as its own called-out subsection — it must not be buried. Either way the user sees it once. These are the consequential calls resolved without asking; the user should be able to veto or amend any of them at approval even though each carried a cite. **De-dup against the disclaimer:** if a watchlist item names the same risk a triggered disclaimer bullet already spells out (e.g. a `K == 2` external-integration decision that also fired the disclaimer's external-integration bullet), cross-reference it in one line rather than printing the risk twice — the disclaimer owns the plan-level risk, the watchlist owns the specific decision. If the watchlist is empty (nothing was promoted), say nothing about it — its absence is the signal that no self-made call was consequential enough to flag.
 
-On approval: write `approved: true`, `phase: "execute"`, AND `expected_next_action: "auto-continue"` to state, then advance to Phase 2. From this point on, the Stop hook will block any attempt to end the turn until you reach a legitimate yield point or `phase: "done"`. **Do not commit on approval** — `.priest/priest-crusher/<branch>/PLAN.md` stays out of git, and per the single-commit rule below, no code commit happens until Phase 5.
+On approval: write `approved: true` to state, then run `step.sh enter execute` (which sets `phase: "execute"` and `expected_next_action: "auto-continue"`), then advance to Phase 2. From this point on, the Stop hook will block any attempt to end the turn until you reach a legitimate yield point or `phase: "done"`. **Do not commit on approval** — `.priest/priest-crusher/<branch>/PLAN.md` stays out of git, and per the single-commit rule below, no code commit happens until Phase 5.
 
 ### Single-commit rule (NON-NEGOTIABLE)
 
@@ -490,7 +490,7 @@ The invariant therefore holds in its true form: **every authored commit in the r
 
 ### Phase 2 — Execute (auto, NO COMMIT)
 
-**On entry, set `phase: "execute"`** (with `expected_next_action: "auto-continue"`) in `.priest/priest-crusher/<branch>/STATE.json`.
+**On entry, run `step.sh enter execute`** (sets `phase: "execute"`, `expected_next_action: "auto-continue"` in `.priest/priest-crusher/<branch>/STATE.json`).
 
 Invoke the `priest-crusher-implement` skill. It will tick off tasks in `.priest/priest-crusher/<branch>/PLAN.md`. Treat each `<!-- DRIFT CHECKPOINT -->` marker as a **drift check — NOT a commit point** (nothing commits until Phase 5).
 
@@ -509,7 +509,7 @@ At each checkpoint:
 When `priest-crusher-implement` reports "all tasks complete", advance to Phase 3. **Do not commit.**
 
 ### Phase 3 — Self-verify (auto, NO COMMIT)
-**On entry:** set `phase: "self-verify"` with `expected_next_action: "auto-continue"`.
+**On entry:** run `step.sh enter self-verify`.
 
 Invoke the `priest-crusher-verify` skill on the **uncommitted working-tree diff** (`git diff <base>` — nothing is committed until Phase 5, so `..HEAD` would be empty). Parse its report.
 
@@ -524,7 +524,7 @@ Invoke the `priest-crusher-verify` skill on the **uncommitted working-tree diff*
 - **Flakiness → STOP and surface** (Loop rule clause 4); otherwise `/priest-crusher-fix` the failing item and return to the start of Phase 3, incrementing `iteration.fix`. **No commit between iterations.**
 
 ### Gate A — Independent verifier (auto, NO COMMIT)
-**On entry:** set `phase: "gate-a"` with `expected_next_action: "auto-continue"`.
+**On entry:** run `step.sh enter gate-a` — before the `gate-a` ACs, not after the spawn.
 
 **MANDATORY READ:** read `references/phase-3-gates.md` before acting here. This summary is an index, NOT the contract. It carries the full verifier prompt and the AC-execution detail.
 
@@ -538,7 +538,7 @@ Invoke the `priest-crusher-verify` skill on the **uncommitted working-tree diff*
 
 ### Phase 4 — Code review + fix loop (auto, NO COMMIT)
 
-**On entry, set `phase: "review"`** (`expected_next_action: "auto-continue"`).
+**On entry, run `step.sh enter review`.**
 
 **MANDATORY tool:** the `priest-crusher-code-review` **skill**, via the Skill tool — by default invoked from a fresh-context `general-purpose` Agent (`review_in_subagent`; spawn contract, degradation ladder and delta-scoping in `references/phase-3-gates.md` "Step 0"), inline when that setting is off. Either way the skill is the reviewer, no substitute is permitted (see the Rules), and `gates.code_review.tool` records it. Review the **working-tree diff** (not a staged diff — there is no staged or committed diff yet) with the diff, the approved plan, AND the persistent history as context. Per the "Read-before-review contract" in the "Persistent history & trace contract" section: pass the skill the paths `.priest/priest-crusher/<branch>/CONTEXT.md` (if it exists from a prior Phase 5 — relevant on resumed runs or re-reviews) and `.priest/priest-crusher/<branch>/TRACE.md`. The skill is expected to read those before forming findings so it doesn't re-raise issues already considered earlier in the run or in prior sessions.
 
@@ -574,7 +574,7 @@ Exit conditions for this phase (the first bullet is **the advance condition** th
 - Loop rule triggers (no progress / out-of-scope / blocker / flakiness), or **a fired convergence test** (`reopened` did not decrease) → STOP and surface (do NOT set `gates.code_review.passed`).
 
 ### Gate B — Adversarial verifier (auto, NO COMMIT)
-**On entry:** set `phase: "gate-b"` with `expected_next_action: "auto-continue"`.
+**On entry:** run `step.sh enter gate-b`.
 
 A second `task-execution-verifier` pass with an **adversarial** stance — flip the question from "is this complete?" to "find what's wrong." It passes only if the agent genuinely tries and fails to find issues.
 
@@ -591,7 +591,7 @@ A second `task-execution-verifier` pass with an **adversarial** stance — flip 
 - Trip-wire before ending the turn: did you write the gate-b resolution to state AND make the next tool call (a Phase-4 fix edit if blockers, the Phase-5 staging command if clean)? If not, you are about to stall.
 
 ### Phase 5 — Handover (auto, SINGLE COMMIT)
-**On entry:** set `phase: "handover"` with `expected_next_action: "auto-continue"`.
+**On entry:** run `step.sh enter handover`.
 
 This is the **only phase that commits**. The working tree holds the whole accumulated diff (implementation + every fix from self-verify, Gate A, code-review, Gate B) and state records that all required gates passed.
 

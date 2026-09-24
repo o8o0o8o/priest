@@ -15,7 +15,7 @@ The prose below is reproduced verbatim, so its internal "see X" pointers still r
 ## phase9-body — relocated verbatim from SKILL.md
 
 
-**On entry, set `phase: "release"`** (`expected_next_action: "auto-continue"`).
+**On entry, run `step.sh enter release`.**
 
 The last phase. Work that has landed can be cut as a release in the same run rather than in a second session: a version bump, a `CHANGELOG.md` entry, one `chore(release): vX.Y.Z` commit, and one annotated tag — **all local**. It runs when `release_mode` is `always`/`ask` (opt-in; **default `skip`**), after Phase 8, and it is the **last writer of `phase: "done"`** on every path that reaches it.
 
