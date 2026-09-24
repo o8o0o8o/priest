@@ -28,6 +28,7 @@ expect(){ if [ "$2" = "$3" ]; then PASS=$((PASS+1)); printf '  PASS  %-66s (%s)\
   else FAIL=$((FAIL+1)); printf '  FAIL  %-66s got=%s want=%s\n' "$1" "$2" "$3"; fi; }
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export CRUSHER_HOME="$T/home"   # hermetic: custom rules stay off whatever this machine has set
 cd "$T" || exit 1
 git init -q -b main 2>/dev/null || git init -q
 git checkout -q -b feat/x 2>/dev/null

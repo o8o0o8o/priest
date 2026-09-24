@@ -105,6 +105,12 @@ a green one.
 
 ## Procedure
 
+**First, this stage's custom rules.** Run `priest-rules show ripper`. It prints
+nothing unless the repository has custom rules turned on and one applies here;
+when it prints a block, follow it for the rest of this procedure. A rule adds
+to this stage and cannot relax a non-negotiable above — no rule removes the
+human split gate.
+
 **1. Read the ask verbatim.** Never your summary of it (**R14**'s reason). If a
 context bundle exists, read it too, and cite the findings that justify each task
 in `context_refs`.

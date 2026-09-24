@@ -6,6 +6,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Any step can be given its own rules, and `/priest-rules` sets them up
+
+A repository can now give any step extra instructions: one Markdown file per step in
+`.claude/step-rules/` (`review.md`, `gate-b.md`, `lurker.md`, …), plus `all.md` for
+every step. `priest-rules steps` lists the seventeen step names. Rules reach each step
+when it starts:
+
+- **crusher phases:** `step.sh enter <phase>` prints them.
+- **Gate A and Gate B:** a new hook, `inject-step-rules.sh`, appends them to the
+  verifier's prompt.
+- **Code and security review:** the same hook adds them as context.
+- **priest's stages:** each stage reads its own rules as its first step.
+- **The plan judge and the final reviewer:** get theirs in their brief.
+
+Each step receives its rules inside a block that says a rule adds to the step and
+cannot relax a gate, a hook or a non-negotiable. At the plan gate, a rule can only
+make the judge escalate. The gate hooks still block whatever a rule says.
+
+Rules are off until you turn them on for a repository: the plugin setting
+`custom_rules_enabled` defaults to `false`, and nothing is sent to any step while it
+is off. `/priest-rules` shows which steps have rules, writes the rule you ask for,
+shows exactly what the step will receive, and turns the setting on. `priest-rules
+check` names a file no step reads, such as a misspelled `reveiw.md`. A run in its own
+worktree reads the main checkout's rules until you commit them.
+
+The hook sets no permission decision on the spawn it rewrites, so the rewritten call
+still goes through the permission system: this was checked live, and the rewritten
+prompt reaches the subagent in the default permission mode. A crusher sub-skill typed
+on its own, with no run (for example `/priest-crusher-code-review`), receives no
+rules yet. Re-run `install.sh` to link `/priest-rules` and `priest-rules`, and to
+register the new hook on a hand install.
+
 ### A crusher run enters each phase with one command, and a gate cannot start before its phase
 
 The spec told a run to write `phase` on entry to every phase, and nothing checked

@@ -229,4 +229,5 @@ control is unchanged — per branch type, so short-lived work is reclaimed soone
 
 | Key | Default | Meaning |
 |---|---|---|
+| `custom_rules_enabled` | `false` | Whether steps receive the repository's custom rules from `.claude/step-rules/` (`hooks/rules.sh`). Off means nothing is sent to any step, whatever the directory holds. Set with `rules.sh enable` / `disable`, or `/priest-rules`. |
 | `history_reminder_enabled` | `false` | Opt-in `UserPromptSubmit` hook that tells non-bundled tools an `.priest/priest-crusher/<branch>/` history folder exists for the current branch. Wired in every install but OFF by default. Emits nothing outside priest-crusher branches. |

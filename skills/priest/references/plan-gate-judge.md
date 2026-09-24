@@ -37,6 +37,13 @@ Spawn the judge with:
 - **only** the plan, the workflow's own critique of it, the risk block, and the
   repo's stated invariants (below). Not the conversation, not your opinion, not
   what you expect it to say.
+- **the repository's custom rules, when it has them on**: what `priest-rules show
+  define --repo <worktree>` and `priest-rules show plan-judge --repo <worktree>`
+  print, whole. The first is what the plan was built under, so a plan that follows
+  it is not faulted for doing so; the second is the judge's own. Both come from the
+  repository, never from you, so passing them is not a hint. A plan-judge rule can
+  only turn an approve into an escalation — the block says so, and the one-way
+  bullets below hold whatever it says.
 - an explicit three-way output: `approve` / `reject` / `unsure`, with a reason,
   **plus** the design verdict below.
 - **the classifier's own verdict, quoted verbatim as the brief's first line** —

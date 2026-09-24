@@ -203,6 +203,7 @@ fi
   priest-resume)                  glyph='🧭'; note='finding where work stopped' ;;
   priest-gc)                      glyph='🧹'; note='reclaiming worktrees' ;;
   priest-settings)                glyph='🔧'; note='settings' ;;
+  priest-rules)                   glyph='📜'; note='custom rules' ;;
   priest-crusher)                 glyph='🔨'; note='the workflow' ;;
   priest-crusher-code-review)     glyph='👓'; note='reviewing the diff' ;;
   priest-crusher-commit)          glyph='📌'; note='committing' ;;

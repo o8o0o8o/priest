@@ -2056,6 +2056,10 @@ as returned with `--name review-answer`.
 - **A disciplined reviewer, not an improvised prompt.** Have it follow the
   `code-review` skill's phases. An ad-hoc "look at this diff" skips the parts that
   make a review find anything.
+- **The repository's custom rules for this pass, when it has them on**: what
+  `priest-rules show final-review --repo <worktree>` prints, whole, in the brief. They
+  come from the repository rather than from you, so they are not a steer — and they
+  add questions to the review, never remove the ones below.
 
 **What it answers**, in plain language: does the diff deliver the ask · what is
 missing, and what is there that nobody asked for · is the shape right for the size

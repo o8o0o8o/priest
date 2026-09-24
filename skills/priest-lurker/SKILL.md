@@ -76,6 +76,12 @@ re-reading it.
 
 ## Procedure
 
+**First, this stage's custom rules.** Run `priest-rules show lurker`. It prints
+nothing unless the repository has custom rules turned on and one applies here;
+when it prints a block, follow it for the rest of this procedure. A rule adds
+to this stage and cannot relax a non-negotiable above — a rule that asks you to
+write, post or send is refused, and the bundle says so in its gaps.
+
 **0. Priest routes sources (optional).** When invoked by `priest`, priest
 has already used `bin/priest-route-sources` to determine which sources are
 relevant to the task. This is deterministic and policy-driven, so priest-lurker

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# priest-rules — a repository's own rules for one pipeline step.
+#
+# THE READER IS THE PLUGIN'S, AND THIS ONLY REACHES IT. Custom rules are read by one
+# script, `hooks/rules.sh` under the plugin root: the workflow prints a phase's
+# rules through it and hands the verifier and the review theirs, and it has to live
+# in the plugin because `/priest-crusher` typed with no priest installed must still
+# get them. priest's own stages and its judge need the same rules for their steps,
+# and a second reader would be a second format. So this command resolves the plugin
+# root the way every other command does and runs that script with the arguments it
+# was given — every subcommand, flag and exit status below is the reader's.
+#
+# Usage (see the reader's header for the full contract):
+#   priest-rules steps                              step names and what each covers
+#   priest-rules show <step> [--repo <dir>] [--preview]
+#   priest-rules check [--repo <dir>]
+#   priest-rules dir [--repo <dir>]
+#   priest-rules enable|disable [--repo <dir>]
+#
+# Exit: the reader's, plus 4 when the plugin cannot be located.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+case "${1:-}" in -h|--help) usage 0 ;; esac
+
+root="$(priest_plugin_root 2>/dev/null)" || {
+  printf 'priest-rules: cannot locate the workflow plugin (set PRIEST_PLUGIN_ROOT)\n' >&2
+  exit 4
+}
+reader="$root/hooks/rules.sh"
+[ -f "$reader" ] || {
+  printf 'priest-rules: the plugin at %s has no rules reader; update it\n' "$root" >&2
+  exit 4
+}
+exec bash "$reader" "$@"

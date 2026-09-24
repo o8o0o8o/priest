@@ -44,6 +44,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 command -v jq >/dev/null 2>&1 || exit 0
 # shellcheck source=/dev/null
 . "$SCRIPT_DIR/lib/resolve-run-state.sh" 2>/dev/null || exit 0
+# shellcheck source=/dev/null
+. "$SCRIPT_DIR/lib/step-call.sh" 2>/dev/null || exit 0
 
 LADDER="define execute self-verify gate-a review gate-b handover bot-review preview external release done"
 
@@ -56,30 +58,8 @@ ladder_index() { # <phase> → its 0-based position, or nothing when off the lad
   return 1
 }
 
-tool="$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null)"
-step=""
-case "$tool" in
-  Agent|Task)
-    agent="$(printf '%s' "$input" | jq -r '.tool_input.subagent_type // ""' 2>/dev/null)"
-    case "$agent" in task-execution-verifier|*:task-execution-verifier) ;; *) exit 0 ;; esac
-    mode="$(printf '%s' "$input" | jq -r '
-      (.tool_input.prompt // "") | (capture("mode\\W{0,4}(?<m>completeness|adversarial)").m // "")' 2>/dev/null)"
-    case "$mode" in
-      completeness) step="gate-a" ;;
-      adversarial)  step="gate-b" ;;
-      *)            step="unnamed" ;;
-    esac
-    ;;
-  Skill)
-    skill="$(printf '%s' "$input" | jq -r '.tool_input.skill // ""' 2>/dev/null)"
-    case "$skill" in
-      priest-crusher-code-review|*:priest-crusher-code-review) step="review" ;;
-      priest-crusher-security-review|*:priest-crusher-security-review) step="review" ;;
-      *) exit 0 ;;
-    esac
-    ;;
-  *) exit 0 ;;
-esac
+step="$(step_of_call "$input")"
+[ -n "$step" ] || exit 0
 
 rrs_resolve_state "$input"
 state="$RRS_STATE"

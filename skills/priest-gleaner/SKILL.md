@@ -62,6 +62,12 @@ suggest-only rule the detectors carry (`GOALS.md` §F, **R10**).
 
 ## Procedure
 
+**First, this stage's custom rules.** Run `priest-rules show gleaner`. It prints
+nothing unless the repository has custom rules turned on and one applies here;
+when it prints a block, follow it for the rest of this procedure. A rule adds
+to this stage and cannot relax a non-negotiable above — no rule makes this
+stage decide, fix or route anything.
+
 **1. Find the run.** You need a clone and, usually, a branch:
 
 ```

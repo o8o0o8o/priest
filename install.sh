@@ -71,14 +71,15 @@ ledger_path() {
 # documents all of them as user-facing, and tests/install.test.sh asserts the two
 # lists agree, so a command added to bin/ without a line here is a test failure
 # rather than a command a user silently cannot invoke.
-CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-config priest-context priest-contract-drift priest-decompose priest-dispatch priest-gate priest-gc priest-inquest priest-metrics priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-progress priest-reconcile priest-release priest-report priest-route-sources priest-send priest-run-list priest-run-state priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-withhold)
+CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-config priest-context priest-contract-drift priest-decompose priest-dispatch priest-gate priest-gc priest-inquest priest-metrics priest-op priest-pending priest-plan-summary priest-policy priest-preflight priest-progress priest-reconcile priest-release priest-report priest-route-sources priest-rules priest-send priest-run-list priest-run-state priest-shadow priest-sound priest-sustain priest-tokens priest-transcript priest-update priest-withhold)
 # SKILLS are the user-typed entry points. `priest` is the front door; `priest-resume`
 # picks up a run that stopped, either through its dispatch record or through the picker
 # over every run in the clone; `priest-gc` reports what the run worktrees cost and
 # reclaims the ones that are done with, on confirmation; `priest-lurker`, `priest-ripper` and `priest-gleaner` are
 # the three pipeline stages, each default-on and each still callable alone
 # (docs/PIPELINE.md); `priest-settings` views and edits the settings through
-# priest-config and priest-policy.
+# priest-config and priest-policy; `priest-rules` sets up a repository's custom rules
+# for any step.
 #
 # EVERY SKILL IS PREFIXED, AND THE FRONT DOOR IS NOT `priest-priest`. The prefix exists
 # so these names do not collide in a flat ~/.claude/skills shared with every other tool
@@ -89,7 +90,7 @@ CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-confi
 # when a human types its name. The one thing that runs unprompted is registered separately
 # below, is bounded to notifying, and is refusable with --no-trigger — see the header and
 # tests/no-silent-invocation.test.sh, which asserts the bound rather than an absence.
-SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleaner priest-settings)
+SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleaner priest-settings priest-rules)
 
 # NAMES THESE SKILLS USED TO HAVE, kept so an UPDATE cleans up after itself.
 #

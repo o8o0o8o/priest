@@ -17,7 +17,8 @@
       {
         "matcher": "Agent|Task|Skill",
         "hooks": [
-          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/enforce-step-entry.sh" }
+          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/enforce-step-entry.sh" },
+          { "type": "command", "command": "/ABSOLUTE/PATH/TO/priest-crusher-plugin/hooks/inject-step-rules.sh" }
         ]
       }
     ],

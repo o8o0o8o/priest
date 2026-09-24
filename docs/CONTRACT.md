@@ -531,7 +531,7 @@ The three populations, and why they are not one number:
 | **executable** | mentions on **non-comment** lines of the plugin's shell files | a real dependency: this code would break if the command moved |
 | **runtime** | a backticked token starting with a core command and carrying an argument, under `plugins/**/skills/` — prose a model executes | a real dependency, of the kind AP3 governs: the plugin invoking core mid-run |
 
-**69** textual, **1** executable — `plugins/priest-crusher/tests/release-step.test.sh:902`, and it is a test — and **2** runtime, both in the workflow's own `SKILL.md`. So the conflated `69` was, almost entirely, prose mentioning a name.
+**72** textual, **1** executable — `plugins/priest-crusher/tests/release-step.test.sh:902`, and it is a test — and **2** runtime, both in the workflow's own `SKILL.md`. So the conflated `69` was, almost entirely, prose mentioning a name.
 
 **All three of those numbers are inside `tests/leak-counts.test.sh`'s net**, re-counted by the same expressions the command above uses and compared against this paragraph. That is not belt-and-braces: publishing three new figures beside a command, in the section that exists because an unpinned figure went stale, would have reproduced the defect in the commit that removed it.
 

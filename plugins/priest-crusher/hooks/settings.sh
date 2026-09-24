@@ -141,6 +141,7 @@ default_for() {
     outcome_ledger)               printf 'true' ;;
     telemetry_satisfaction_prompt) printf 'true' ;;
     history_reminder_enabled)     printf 'false' ;;
+    custom_rules_enabled)         printf 'false' ;;
     *)                            printf '' ;;   # unknown key -> empty (fail-open)
   esac
 }
@@ -190,6 +191,7 @@ defaults_json() {
     outcome_ledger: true,
     telemetry_satisfaction_prompt: true,
     history_reminder_enabled: false,
+    custom_rules_enabled: false,
   }'
 }
 

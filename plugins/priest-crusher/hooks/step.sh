@@ -29,7 +29,8 @@
 #   step.sh steps                                 the valid step names, one per line
 #
 # Exit: 0 entered · 2 usage or unknown step · 3 no run state, or unreadable.
-# Prints one line on success: `entered <step>`.
+# Prints `entered <step>` on success, then the step's custom rules when the
+# project has them turned on (hooks/rules.sh) — follow what it prints.
 
 set -uo pipefail
 
@@ -97,3 +98,7 @@ if . "$SCRIPT_DIR/lib/run-clock.sh" 2>/dev/null; then
 fi
 
 printf 'entered %s\n' "$step"
+
+# The step's custom rules, when the project has turned them on. This output is
+# where the main thread receives them; the reader prints nothing otherwise.
+bash "$SCRIPT_DIR/rules.sh" show "$step" 2>/dev/null || true

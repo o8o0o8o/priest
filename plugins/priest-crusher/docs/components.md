@@ -92,6 +92,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | Hook | Event | What it does |
 |---|---|---|
 | `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-priest-crusher repos. |
+| `inject-step-rules.sh` | PreToolUse (Agent / Task / Skill) | **Off until `custom_rules_enabled` is true.** Hands a step's custom rules to the call that runs it where `step.sh` output cannot reach: appended to the Gate A / Gate B verifier's prompt (`updatedInput`, no approval decision), and added as context when the code- or security-review skill starts. Silent when there are no rules. |
 | `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
 | `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/priest-crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
@@ -107,6 +108,7 @@ Pure, deterministic scripts the orchestrator calls directly. No hook event, no `
 | `checks.sh` | Phase 3, and again at commit time | Seven hygiene/defect rows over the diff — secret-scan, conflict markers, debug artifacts, large files, **test-integrity**, diff size, tests-added. A `fail` row blocks. |
 | `analyzer-delta.sh` | Phase 4, before the reviewer spawns | Runs a static analyzer **twice** — at `<base>` and on the current tree — and returns only the findings the run **introduced**. Never blocks: every failure is `status: "skip"` with a reason. [Details below](#the-analyzer-delta-layer). |
 | `step.sh` | On entry to every phase | `step.sh enter <step>` is how a run enters a phase: it validates the name against the phase ladder, writes `phase` (and `expected_next_action`) atomically, and stamps the run clock so the phase log records the boundary at entry. The one helper here that **writes** the run's state — the run calling it on itself, never an outside writer. |
+| `rules.sh` | Every phase entry, and the two hand-offs above | The custom-rules reader. `show <step>` prints the block a step receives — `.claude/step-rules/all.md` then `<step>.md`, under a header saying a rule adds to the step and cannot relax a gate — and nothing while `custom_rules_enabled` is false. `check` flags a file no step reads; `steps`, `dir`, `enable`, `disable`. priest's `priest-rules` runs this file. |
 | `requirements-coverage.sh` | Phase 1 and Phase 5 | Reports whether every dissected requirement is covered by an AC and satisfied at the end. |
 | `estimate.sh` | Phase 1 | Pre-execution duration/token estimate from tier, D/R, AC count and file count. |
 
@@ -198,4 +200,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 33 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 34 other suites. Every measurement helper has a focused test under `tests/`.
