@@ -403,11 +403,11 @@ fi
 KEYS="$(sed -n 's/^PRIEST_SECRET_KEYS=.\(.*\).$/\1/p' "$REPO/bin/priest-config")"
 SCRUB="$(sed -n "/^PRIEST_ARGV_SCRUB_JQ='$/,/^'$/p" "$ERRLIB" | sed '1d;$d')"
 if [ -z "$KEYS" ]; then
-  # EMPTY IS THE EXPECTED STATE, not a blind check. `telemetry_token` was the only
-  # secret key and it is retired with the sender, so PRIEST_SECRET_KEYS is now ''.
-  # The loop below has nothing to iterate, and that is correct rather than broken —
-  # what must not happen is this silently passing once a key is added back, which
-  # it cannot, because the loop reads the registry rather than a copy of it.
+  # AN EMPTY LIST IS A LEGAL STATE, not a blind check — it means priest has no
+  # credential key. (Today it holds `telemetry_token`, so this branch is not taken.)
+  # The loop below would have nothing to iterate, and that is correct rather than
+  # broken; what must not happen is this silently passing once a key is added,
+  # which it cannot, because the loop reads the registry rather than a copy of it.
   ok "PRIEST_SECRET_KEYS is empty — no registry key to cross-check (the loop reads the registry, so a new key is picked up here automatically)"
 elif [ -z "$SCRUB" ]; then
   bad "could not read PRIEST_ARGV_SCRUB_JQ from the lib — this check is blind"

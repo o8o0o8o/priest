@@ -108,11 +108,12 @@ worktree_cleanup_prune_dirty|true,false|false|Whether priest-gc may reclaim a wo
 #
 # Space-delimited and matched with the surrounding spaces, so `token` cannot match
 # `telemetry_token` by being a substring of it.
-# EMPTY, AND THE MACHINERY BELOW IS KEPT. `telemetry_token` was the only secret
-# key and it is retired with the sender. The masking helpers stay because the
-# cost of keeping them is three unused functions, and the cost of deleting them
-# is that the NEXT credential key ships unmasked — this list is the one place
-# that decision is recorded, and an empty list still records it.
+# ONE KEY TODAY, `telemetry_token`, which `bin/priest-send` still reads. (This
+# comment once called the list empty and the key "retired with the sender"; the
+# sender was never retired, and the list was never empty.) The list is the one
+# place the decision is recorded, so the NEXT credential key is masked by being
+# added here — and if this key does go, the masking helpers stay: keeping them
+# costs three functions, deleting them ships that next key unmasked.
 PRIEST_SECRET_KEYS='telemetry_token'
 cfg_is_secret() { case " $PRIEST_SECRET_KEYS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
