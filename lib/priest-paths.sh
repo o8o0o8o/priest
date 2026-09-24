@@ -44,7 +44,21 @@ priest_store_root() {
 }
 
 
-# The on-disk run root, named in ONE place on priest's side.
+# THE WORKFLOW priest drives — docs/CONTRACT.md §6 row 1, as data rather than prose.
+#
+# One name answers two questions, and that is a fact about this plugin rather than
+# a shortcut: the skill a run is started with is `priest-crusher`, and the
+# `.name` in the plugin's own `.claude-plugin/plugin.json` — which is how
+# priest_is_plugin_root below tells this plugin apart from every other one
+# installed — is `priest-crusher` too. `bin/priest-preflight --resolve` prints it
+# as `workflow=`, and skills/priest/SKILL.md Phase 1 invokes the skill that
+# clause names instead of spelling it.
+#
+# A V3 route (docs/PIPELINE.md, "The route shape") changes how this is invoked and
+# nothing else, which is why it is the one row a route would extend.
+PRIEST_WORKFLOW="priest-crusher"
+
+# The on-disk run root, named in ONE place on priest's side — CONTRACT.md §6 row 2.
 #
 # A run's state lives at `<worktree>/.priest/priest-crusher/<branch>/STATE.json`. It used
 # to live at `<worktree>/.crusher/<branch>/`, and the move happened because
@@ -601,7 +615,7 @@ priest_is_plugin_root() {
   [ -n "$d" ] || return 1
   [ -f "$d/.claude-plugin/plugin.json" ] || return 1
   name="$(jq -r '.name // empty' "$d/.claude-plugin/plugin.json" 2>/dev/null || printf '')"
-  [ "$name" = "priest-crusher" ]
+  [ "$name" = "$PRIEST_WORKFLOW" ]
 }
 
 

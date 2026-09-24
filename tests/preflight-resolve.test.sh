@@ -135,12 +135,19 @@ esac
 # --- 2. every documented clause, by name ------------------------------------
 # SKILL.md tells the reader to read these BY NAME rather than by position, so a
 # renamed or dropped clause is a broken protocol, not a cosmetic change.
-for clause in "verbosity=" "stages=" "profiles=" "ask=" "root="; do
+for clause in "verbosity=" "stages=" "workflow=" "profiles=" "ask=" "root="; do
   case "$base_line" in
     *"$clause"*) ok "clause present: $clause" ;;
     *)           bad "clause MISSING: $clause — SKILL.md reads it by name" ;;
   esac
 done
+
+# workflow= is the declaration itself, not a copy: Phase 1 invokes the skill this
+# names, so a value that drifted from PRIEST_WORKFLOW would start the wrong thing.
+_wf_decl="$(bash -c '. "$1/lib/priest-paths.sh" >/dev/null 2>&1; printf %s "$PRIEST_WORKFLOW"' _ "$REPO")"
+_wf_line="$(printf '%s' "$base_line" | tr '·' '\n' | sed -n 's/^ *workflow=//p' | sed 's/ *$//')"
+if [ -n "$_wf_decl" ] && [ "$_wf_line" = "$_wf_decl" ]; then ok "workflow= carries PRIEST_WORKFLOW ($_wf_line)"
+else bad "workflow= reads [$_wf_line], PRIEST_WORKFLOW is [$_wf_decl]"; fi
 
 # The three stage keys are ONE clause. Three separate ones would read as three
 # questions in a phase whose output is one line.

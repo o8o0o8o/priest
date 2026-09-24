@@ -173,7 +173,7 @@ them without deleting anything.
 > Beyond the full task workflow: **code review only**, **docs**, **refactor**,
 > and more. Each is a route `priest` can dispatch.
 
-**Status: `decided, unbuilt`. Blocked on V3a below.**
+**Status: `decided, unbuilt`.** It waited on V3a below, which is built: §6 row 1 — the row a route changes — is now data a command prints and Phase 1 reads, so a route has one place to change.
 
 The scenarios are not speculative — the plugin already ships the skills for most
 of them (`priest-crusher-code-review`, `priest-crusher-docs`, `priest-crusher-fix`, `priest-crusher-plan`,
@@ -191,9 +191,9 @@ shape: it is an input, so it is named by the human at intake, and a `priest` tha
 sniffed "this looks like a docs task" would be deciding the shape of the work
 before anyone had agreed there was work to shape.
 
-### V3a — shrink what core knows about the plugin
+### V3a — shrink what core knows about the plugin · **built**
 
-**Status: `decided, unbuilt`, and the framing changed once already.** This was
+**Status: `built`. It was `decided, unbuilt`, and the framing changed once already.** This was
 *"make the adapter interface real"*. There is no adapter interface any more — the
 layer was collapsed into `lib/` rather than finished — so what is left is the
 underlying problem the layer was claiming to have solved.
@@ -208,14 +208,19 @@ charging a boundary's price for half a boundary's value, and the advertisement w
 the worse half: a reader trusting it would badly underestimate what a second
 workflow costs.
 
-**What is left, and it is the real thing:**
+**What was left, and where each item went:**
 
-- `lib/priest-lib.sh` resolves the plugin root by looking for a **named priest-crusher
-  hook script**, and `priest_enumerate_runs` executes that script.
-- The state path is hardcoded as a literal in **six** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path` gave the run root one name, and rising again as capabilities move in from the plugin.
-- The two rows of `CONTRACT.md` §6 that name the invocation and the state location
-  are still prose, read by nothing. Collapsing the layer did not change that; it
-  stopped claiming otherwise.
+- ~~`lib/priest-lib.sh` resolves the plugin root by looking for a **named priest-crusher
+  hook script**, and `priest_enumerate_runs` executes that script.~~ The root is
+  recognised by the plugin's own manifest name, and runs are enumerated by priest's
+  own `bin/priest-run-list`.
+- ~~The state path is hardcoded as a literal in `bin/` commands.~~ It is named in
+  **five** `bin/` commands — sixteen before `priest_run_root` / `priest_state_path`
+  gave the run root one name — and **in comments only**: the last two that spelled it
+  in code, `bin/priest-pending` and `bin/priest-plan-summary`, stopped.
+- ~~The two rows of `CONTRACT.md` §6 are prose, read by nothing.~~ Both are declared
+  once in `lib/priest-paths.sh` — `PRIEST_WORKFLOW` and `PRIEST_RUN_LAYOUTS` — and
+  row 1 is printed by `priest-preflight` as `workflow=`, which Phase 1 invokes.
 
 **What now holds the line: nothing.** `tests/plugin-knowledge.test.sh` (deleted) was a
 ratchet declaring every file in `bin/` and `lib/` that spells a plugin literal,
@@ -675,7 +680,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V1 ownership, and the third mode | `GOALS.md` (goal + governing principle), `RULES.md` **R55**, `ROADMAP.md` |
 | V2 storage | `SETTINGS.md`, `bin/priest-config` |
 | V3 scenarios | `RULES.md` **R53**, `PIPELINE.md`, `ROADMAP.md` |
-| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now six: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now nine — `priest-reversal` and `priest-leakage` are both in it and neither is in the state-path set: `README.md`, whose own line records the moves that produced it, now including `bin/priest-gc`. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now fourteen: `CONTRACT.md`. It went DOWN for the first time when `priest-crusher-gc.sh` left the plugin's hooks to become `bin/priest-gc`, which is what a capability moving to priest looks like in this figure. `tests/leak-counts.test.sh` now checks all three against the commands that produce them — it was written after six of the published copies were found stale — but it compares numbers only, so *which* files leak is still held by review alone, and that is what this item is about |
+| V3a plugin-knowledge leak | Every doc publishing a count, since the ratchet that measured it was deleted — and **three different counts** are published over three different denominators, so a decrement must name which. The STATE-PATH subset of `bin/`, now five: `CLAUDE.md`, `ROADMAP.md`, this file. The wider BY-NAME set over `bin/`, now seven — `priest-reversal` and `priest-leakage` are both in it and neither is in the state-path set: `README.md`, whose own line records the moves that produced it, now including `bin/priest-gc`. The widest — `.priest/priest-crusher` on a non-comment line across `bin/`, `lib/` and `plugins/priest-crusher/hooks/` — now twelve: `CONTRACT.md`. It went DOWN for the first time when `priest-crusher-gc.sh` left the plugin's hooks to become `bin/priest-gc`, which is what a capability moving to priest looks like in this figure. `tests/leak-counts.test.sh` now checks all three against the commands that produce them — it was written after six of the published copies were found stale — but it compares numbers only, so *which* files leak is still held by review alone, and that is what this item is about |
 | V3b the wrong-way dependency — **built** | withdrawn, then **built when the withdrawal's premise turned out false** — `plugins/priest-crusher/install.sh` makes "no build in which the command is absent" reachable, so the guard is not dead code. Both calls the workflow makes into priest are now fail-open by name; `ROADMAP.md`'s entry records the decision. What survives unchanged is `CLAUDE.md`'s dispatched-dependency invariant and `GOALS.md` **AP3** |
 | V4 carrying insights forward | `RULES.md` **R52**, `LEDGER-PLAN.md`, `skills/priest/SKILL.md` |
 | V5 priest-lurker writing | `RULES.md` **R54**, `PIPELINE.md` (the emissary obligations), `skills/priest-lurker/SKILL.md` |

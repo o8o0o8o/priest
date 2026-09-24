@@ -474,19 +474,26 @@ stamped **Built** on this track and V3b is struck through, which is a
 contradiction rather than a looseness. V10 carrying two statuses is only the
 newest way the word was wrong.)
 
-**V3a — shrink what core knows about the plugin.** *Ready to build now, and
-partly done.* The `adapters/<name>/` layer was collapsed into `lib/` rather than
+**V3a — shrink what core knows about the plugin.** *Built.* The `adapters/<name>/` layer was collapsed into `lib/` rather than
 finished: it charged a boundary's price for half a boundary's value, and the half
 it did not deliver — *invoke* and *locate state* as data — was the half it
 advertised. Collapsing moved no logic and deleted the claim.
 
-What remains is the actual leak: core resolves the plugin root by a priest-crusher-named
-hook script, `priest_enumerate_runs` executes it, and the state path is a literal
-in six `bin/` commands — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by two again as capabilities moved in from the plugin: `bin/priest-run-list`, the run enumerator, spells the layout it enumerates, and `bin/priest-gc` names it in prose. **`priest-gc` names it in PROSE only** — it prunes the run directory of a worktree it removes and asks `priest_run_root` for the path, so it is in the state-path count without being in the leak the running figure measures. `CONTRACT.md` §6 rows 1 and 2 are still prose.
+What remained was the actual leak, and each part of it is gone. Core resolved the
+plugin root by a priest-crusher-named hook script and executed it to enumerate runs
+— it now recognises the plugin's own manifest name and enumerates with
+`bin/priest-run-list`. The state path was a literal in `bin/` commands; it is named
+in five `bin/` commands, **in comments only** — the last two code literals, in
+`bin/priest-pending` and `bin/priest-plan-summary`, went with this step. The history
+of that figure: six — down from sixteen, since `priest_run_root` / `priest_state_path` in `lib/priest-lib.sh` now name the run root once and four commands ask them instead, and up by two again as capabilities moved in from the plugin: `bin/priest-run-list`, the run enumerator, spells the layout it enumerates, and `bin/priest-gc` names it in prose. **`priest-gc` names it in PROSE only** — it prunes the run directory of a worktree it removes and asks `priest_run_root` for the path, so it is in the state-path count without being in the leak the running figure measures. `CONTRACT.md` §6 rows 1 and 2 were prose; both are declared once in
+`lib/priest-paths.sh` now, and row 1 is printed by `priest-preflight` as `workflow=`,
+which Phase 1 invokes.
 
-Exit: the nine literals go down, counted by hand. There is no longer a number to
-watch — `tests/plugin-knowledge.test.sh` (deleted) printed it and was deleted, so this step
-needs its own measurement re-established before it can be called done.
+Exit, and how it was met: the literals go down, with a measurement re-established.
+`tests/leak-counts.test.sh` re-counts the running figure — layout literals on a line
+that runs — which is **zero**, and it only believes a zero after a probe shows the
+counter still counts a planted line. What it does not hold is the SET: a new
+command that names the layout raises the figure without declaring itself.
 
 **V3b — remove the wrong-way dependency.** ~~*Ready to build now, and small.*~~
 ~~**Withdrawn — nothing to build.**~~ **Built, on the withdrawal's own premise
@@ -513,7 +520,7 @@ about. The guard is not dead code, because the state it guards is reachable.
 command is allowed; depending on a run being *dispatched* is not. What this entry
 no longer claims is that the dependency cannot fail.
 
-**V3 — the scenarios themselves.** *Blocked on V3a.* Code-review-only, docs,
+**V3 — the scenarios themselves.** *Ready to build — V3a, which it waited on, is built.* Code-review-only, docs,
 refactor. A scenario is a route through the adapter, so it changes obligation 1 and
 none of the other four. **R53** already fixes the part that would otherwise get
 decided by whoever built it: the human names the route, so it belongs in the Phase

@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### V3a is built: how the workflow starts and where its state lives are data
+
+`docs/CONTRACT.md` §6 rows 1 and 2 were prose that nothing read. Both are declared once
+in `lib/priest-paths.sh` now — `PRIEST_WORKFLOW` (the skill a run starts with, and the
+manifest name `priest_is_plugin_root` recognises) beside the existing
+`PRIEST_RUN_LAYOUTS` — and row 1 is **read**: `priest-preflight --resolve` prints a
+`workflow=` clause, and `skills/priest/SKILL.md` Phase 1 invokes the skill it names.
+`tests/preflight-resolve.test.sh` holds the clause against the declaration.
+
+The last two `bin/` commands that spelled the run layout in code stopped:
+
+- **`bin/priest-pending`** cut a run's state path at the current layout only, so a run
+  under a legacy `.crusher/` layout printed its whole `STATE.json` path as its
+  "worktree". It now cuts at any layout in `PRIEST_RUN_LAYOUTS`;
+  `tests/pending.test.sh` checks both by value, and fails against the old code.
+- **`bin/priest-plan-summary`** defaulted to `.priest/priest-crusher/PLAN.md`, a path
+  that cannot exist — a plan lives under its branch — so the path is now required, as
+  its usage line always said. The plugin's one call passes it.
+
+So the layout appears on **zero** `bin/` lines that run (five commands still name it,
+all in comments), the by-name set is seven and the widest set twelve; every published
+copy moved with `tests/leak-counts.test.sh`, which now accepts a zero only after a probe
+shows its counter still counts a planted line. `VISION.md` marks V3a `built`, and V3
+is no longer blocked on it. The stale claims that core finds the plugin by a hook
+script and executes its enumerator — both already gone — are corrected in `CLAUDE.md`
+and `VISION.md`, and `CONTRACT.md` now cites `lib/priest-paths.sh`, not
+`lib/priest-lib.sh`, as the file that holds the layout.
+
 ### A stage's place in the pipeline is data, and the dispatch schema stops listing stages
 
 `PRIEST_STAGES` (`lib/priest-present.sh`) gains an eighth column, `side` — `before` or

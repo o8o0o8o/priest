@@ -160,11 +160,19 @@ fi
 # reading, which was already the wrong question for a run that is blocked and
 # still live. priest-progress is the live-run reading, and it prints a row per
 # run, so the run named above is in its output.
-SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" '
+# The worktree is the state path cut at its run layout. EVERY layout, read from
+# PRIEST_RUN_LAYOUTS rather than spelled here: the literal this replaced named
+# only the current one, so a run under a legacy layout printed its whole
+# STATE.json path as its "worktree".
+LAYOUTS_JSON="$(printf '%s\n' "${PRIEST_RUN_LAYOUTS[@]}" | jq -R . | jq -sc .)"
+SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" --argjson layouts "$LAYOUTS_JSON" '
+  def worktree_of($p):
+    ([ $layouts[] | "/" + . + "/" | . as $l | $p | index($l) ] | map(select(. != null)) | min) as $i
+    | if $i == null then $p else $p[:$i] end;
   "\($n) run(s) blocked on you:",
   (.[] | "  \(.run)  [\(.surface)]  \(.repo // "?")",
          "    \(.reason)",
-         "    worktree: \(.state_path | sub("/\\.priest/priest-crusher/.*$"; ""))",
+         "    worktree: \(worktree_of(.state_path))",
          "    detail:   priest-progress --repo \(.repo // "<clone>")")')"
 
 printf '%s\n' "$SUMMARY"

@@ -610,10 +610,12 @@ Two constraints, both already rules:
   "it is only a review" would be `priest` deciding a scope question by choosing a
   route, which is what R53 forbids.
 
-**Blocked on V3a**, which is the real reason there is only one workflow today:
-the two rows of `CONTRACT.md` §6 that say how the workflow is *invoked* and where
-its state *lives* are prose, read by nothing. Until they are read, a second route
-is an edit to core rather than a table entry.
+**No longer blocked on V3a**, which was the reason there was only one route: the
+two rows of `CONTRACT.md` §6 that say how the workflow is *invoked* and where its
+state *lives* were prose, read by nothing. They are data now — `PRIEST_WORKFLOW`
+and `PRIEST_RUN_LAYOUTS` in `lib/priest-paths.sh`, row 1 printed by pre-flight as
+`workflow=` and invoked by Phase 1 — so a route extends one declaration rather than
+editing core. The route itself is still unbuilt.
 
 ### The route shape — **specified, unbuilt**
 
@@ -666,11 +668,11 @@ route says *whether the step is in this run at all*. They can still disagree —
 docs route against a `docs_update: skip` policy — and whichever loses should lose
 by a written rule rather than by which code runs first.
 
-**Status: unbuilt, and still blocked on V3a.** Row 1 of `CONTRACT.md` §6 is
-prose read by nothing, so a route remains an edit to core rather than a table
-entry. V3a moved — the state-path literal count went from ten to nine when
-`priest-attach` stopped naming the layout — but rows 1 and 2 are unchanged, which
-is the part routes need.
+**Status: unbuilt, and no longer blocked.** Row 1 of `CONTRACT.md` §6 is data
+now — `PRIEST_WORKFLOW` in `lib/priest-paths.sh`, printed as pre-flight's
+`workflow=` and invoked by Phase 1 — so a route is an extension of that one
+declaration rather than an edit to core. That was the part routes needed from V3a,
+and V3a is built.
 
 The settings question this specification was commissioned with as *unresolved* is
 resolved: **passed at invocation, stored nowhere**, decided by the human who owns

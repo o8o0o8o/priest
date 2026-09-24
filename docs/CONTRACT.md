@@ -70,15 +70,15 @@ supported second layout. Nothing migrates a run automatically; a run in flight
 finishes where it started.
 
 **Resolved in two places is not the same as named in two, and this paragraph used
-to claim the stronger thing.** Fourteen files under `bin/`, `lib/` and
+to claim the stronger thing.** Twelve files under `bin/`, `lib/` and
 `plugins/priest-crusher/hooks/` spell `.priest/priest-crusher` on a non-comment line. It is
 published with the command that re-counts it, and `tests/leak-counts.test.sh` pins
 the two figures derived from it here as well as this one:
 `for f in $(find bin lib plugins/priest-crusher/hooks -type f); do [ "$(grep -v '^[[:space:]]*#' "$f" | grep -c '\.priest/priest-crusher')" -gt 0 ] && echo "$f"; done` (`grep -c`, not `grep -q`: under `pipefail` an early-exiting `grep -q` makes the pipeline fail on SIGPIPE and silently drops matching files — see `README.md`). Three of
-them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-lib.sh`, and
+them are where it belongs — `hooks/lib/run-root.sh`, `lib/priest-paths.sh`, and
 `rrs_run_root` in `hooks/lib/resolve-run-state.sh`, which holds the fallback used
-when `run-root.sh` itself fails to load. That leaves **eleven** that merely
-name it, nine of them code and two data (`lib/schema/dispatch.schema.json`,
+when `run-root.sh` itself fails to load. That leaves **nine** that merely
+name it, seven of them code and two data (`lib/schema/dispatch.schema.json`,
 `lib/schema/run-state.schema.json`). So only the consumers that actually *call* a
 resolver honour the legacy layout. Which ones do is the useful fact, and it is
 held by a test rather than by this sentence:
@@ -472,15 +472,25 @@ because this is the document that owns the interface.
 | 4 | **Classify** — map a stop to a surface class and a route | `lib/classify.jq` |
 | 5 | **Record** — where a decision made in a human's place is surfaced back | `state.assumptions[]`, kind `dispatcher-*`, written **by the resumed run**, never from outside |
 
-**Rows 1 and 2 are not read from anywhere — they are prose here, as they were prose
-before.** Collapsing the adapter layer neither created that problem nor fixed it; it
-removed the claim that a swappable directory had solved it. `lib/priest-lib.sh` resolves the plugin root by looking for the plugin's own
-manifest, `.claude-plugin/plugin.json`, and requiring its `.name` to be `priest-crusher` — it used to look for the hook script named in
-row 2, which is a file priest is in the middle of taking over, so the probe was keyed to something on its way out. Six commands still
-spell the row-2 path out as a literal — down from sixteen when `priest_state_path`
-arrived, and down again when the telemetry corpus took twenty-one commands with it.
-The **set** is still held by nothing — the ratchet that declared it was deleted, so it
-can grow without anyone noticing — but the **figure** is now inside
+**Rows 1 and 2 are data now, each declared once and read by code** (`docs/VISION.md`
+V3a). They were prose here, as they were prose before the adapter layer collapsed —
+collapsing neither created that problem nor fixed it.
+
+- **Row 1** is `PRIEST_WORKFLOW` in `lib/priest-paths.sh`. `bin/priest-preflight
+  --resolve` prints it as the `workflow=` clause, and `skills/priest/SKILL.md` Phase 1
+  invokes the skill that clause names rather than spelling it. The same name is what
+  `priest_is_plugin_root` requires of the plugin's own manifest,
+  `.claude-plugin/plugin.json` — it used to probe for a hook script priest was in the
+  middle of taking over, so the probe was keyed to something on its way out.
+  `tests/preflight-resolve.test.sh` holds the clause against the declaration.
+- **Row 2** is `PRIEST_RUN_LAYOUTS` in the same file, read through `priest_run_root`,
+  `priest_state_path` and `priest_run_find_args`.
+
+Five commands still spell the row-2 path — down from sixteen when `priest_state_path`
+arrived, and down again when the telemetry corpus took twenty-one commands with it —
+and **all five spell it in comments only**: on a line that runs, `bin/` names no
+layout. The **set** is still held by nothing — the ratchet that declared it was
+deleted, so it can grow without anyone noticing — but the **figure** is inside
 `tests/leak-counts.test.sh`, which re-counts it and fails if this sentence drifts from
 what the command returns. It said *five* against a live six until that check existed,
 which is the whole argument for the check.

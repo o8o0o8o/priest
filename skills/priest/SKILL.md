@@ -386,16 +386,17 @@ priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile> --resolve
 It prints **one line**, and that line is the whole phase:
 
 ```
-preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
+preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
 ```
 
-Read the clauses by **name**, never by position. Four of them are what you carry
+Read the clauses by **name**, never by position. Five of them are what you carry
 for the rest of the run:
 
 | Clause | What it settles |
 |---|---|
 | `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a `priest-config get` of its own |
 | `stages=` | which of `priest-lurker`, `priest-ripper`, `priest-gleaner` are `on`, `off` or `ask` — Phase 0c's input |
+| `workflow=` | the skill Phase 1 starts the run with. Invoke what this names, never a name you remember |
 | `ask=` | which of Phase 0b's rows are still open, or `none`. **`none` means there is no prompt** |
 | `profiles=` | how many `priest-lurker` source profiles exist — the input to Phase 0b's profile row |
 | `root=` | the priest install root, which every relative path in this document is relative to |
@@ -1597,8 +1598,8 @@ criterion, which would then be met by arithmetic rather than by judgment.
 ## Phase 1 — Hand the task over
 
 Hand the workflow the task, verbatim, **behind the boundary**: spawn a
-general-purpose subagent whose prompt invokes the `priest-crusher` skill with the
-user's task description. The same shape the three stages use, and for a reason
+general-purpose subagent whose prompt invokes the skill pre-flight's `workflow=`
+clause names — today `priest-crusher` — with the user's task description. The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
 
 **Behind a subagent, where it used to be inline.** The workflow was the one

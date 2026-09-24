@@ -54,6 +54,7 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 # to change for the tooling's convenience.
 word() {
   case "$1" in
+    zero) echo 0;;
     one) echo 1;;    two) echo 2;;      three) echo 3;;    four) echo 4;;
     five) echo 5;;   six) echo 6;;      seven) echo 7;;    eight) echo 8;;
     nine) echo 9;;   ten) echo 10;;     eleven) echo 11;;  twelve) echo 12;;
@@ -102,9 +103,22 @@ printf 'live: by-name=%s layout=%s running=%s widest=%s | textual=%s executable=
   "$BYNAME" "$LAYOUT" "$RUNNING" "$WIDEST" "$TEXTUAL" "$EXECUTABLE" "$RUNTIME"
 
 # A command that returns nothing would make every assertion below pass vacuously.
-for n in "$BYNAME" "$LAYOUT" "$RUNNING" "$WIDEST" "$TEXTUAL" "$EXECUTABLE" "$RUNTIME"; do
+for n in "$BYNAME" "$LAYOUT" "$WIDEST" "$TEXTUAL" "$EXECUTABLE" "$RUNTIME"; do
   case "$n" in ''|*[!0-9]*|0) echo "FAIL a live count returned '$n' — refusing to certify docs against it"; exit 2;; esac
 done
+# RUNNING IS ALLOWED TO BE ZERO, because zero is what V3a drives it to — and a zero
+# is then only believed if the counter demonstrably still counts. So it is probed
+# with a planted running line before its reading is trusted: a pattern that stopped
+# matching would read zero on the real tree and on the probe alike, and the probe
+# is what tells "nothing left" apart from "nothing measured".
+case "$RUNNING" in ''|*[!0-9]*) echo "FAIL the running count returned '$RUNNING' — refusing to certify docs against it"; exit 2;; esac
+_probe="$(mktemp)"; printf 'x=".priest/priest-crusher/b"\n# .crusher in a comment\n' > "$_probe"
+if hits "$_probe" '\.priest/priest-crusher|\.crusher'; then printf 'ok   %s\n' "the running counter still counts a planted running line (a probe, not a published copy — uncounted)"
+else echo "FAIL the running counter missed a planted running line — its zero means nothing"; rm -f "$_probe"; exit 2; fi
+printf '# .priest/priest-crusher in a comment only\n' > "$_probe"
+if hits "$_probe" '\.priest/priest-crusher|\.crusher'; then echo "FAIL the running counter counted a comment — its figure is not the running one"; rm -f "$_probe"; exit 2
+else printf 'ok   %s\n' "the running counter ignores a comment-only mention (a probe — uncounted)"; fi
+rm -f "$_probe"
 
 # extract <file> <ERE with one capture group> — via bash's own regex engine rather
 # than sed, because `sed -E "s/$rx/\1/"` needs a delimiter the pattern does not

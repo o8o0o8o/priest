@@ -17,7 +17,13 @@ usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 case "${1:-}" in -h|--help) usage 0 ;; esac
 
-plan_file="${1:-.priest/priest-crusher/PLAN.md}"
+# THE PATH IS REQUIRED, as the usage line above always said. It used to default to
+# `.priest/priest-crusher/PLAN.md` — a run's plan lives under its BRANCH, so that
+# path never existed, and it was one of the literals that spelled the plugin's
+# state layout into bin/ (docs/VISION.md V3a). The plugin's only call passes the
+# path; this command sources nothing, so it cannot ask lib/ for the layout.
+[ -n "${1:-}" ] || { echo "Error: priest-plan-summary needs the PLAN.md path (usage: priest-plan-summary <path-to-PLAN.md> [--json])" >&2; exit 1; }
+plan_file="$1"
 json_output=false
 
 if [[ "${2:-}" == "--json" ]]; then

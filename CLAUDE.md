@@ -14,7 +14,7 @@ Four things the vision changes that are worth knowing before you read further, b
 
 - **The goal is ownership** (V1), and the third mode is **withdrawn**. It was built as a command that acted on a run in flight, having paid **R55**'s price rather than waived it — a licence per class from measured agreement. The agreement corpus is retired, so the licence has no source, and a mode that could only ever run `--force` is a bypass rather than a mode. Of `GOALS.md` §C's nine limits, **L8** stays lifted (priest ships three bounded triggers); **L9**'s first half is no longer spent, because nothing acts on a run in flight.
 - **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge, it escalates. R45 is still the behaviour the protocol describes, and **nothing enforces it** — `tests/prior-art.test.sh` (deleted) held it and was deleted with the findings corpus.
-- **There will be more than one scenario** (V3) — code-review-only, docs, refactor. Blocked on V3a, below, which is also the honest answer to "why is `priest-crusher` the only one".
+- **There will be more than one scenario** (V3) — code-review-only, docs, refactor. It waited on V3a, below, which is built; what is missing now is the route itself, which `docs/PIPELINE.md` specifies.
 - **`priest-lurker` will post, not only read** (V5), which needs a third contract shape rather than a wider stage. `docs/PIPELINE.md` specifies it as an **emissary** (**R54**). Nothing posts externally today (V7).
 
 And one that is deliberately **`open`**: whether the components should stay a one-level hierarchy or be able to call each other (V8). `docs/PIPELINE.md` records the question and the three constraints any answer must satisfy. It is not answered anywhere, on purpose.
@@ -145,24 +145,27 @@ the rule is enforced by the absence of any egress path rather than by a boundary
 inside one. `tests/pipeline.test.sh`
 holds that rather than this paragraph.
 
-Plugin knowledge belongs in the five `lib/*.jq` modules, and nowhere else in
-`lib/` or `bin/`. That is the design smell to watch for, and **it is already
-present** — [`docs/VISION.md`](docs/VISION.md) V3a, the first item on
-`ROADMAP.md`'s vision track:
+Plugin knowledge belongs in the five `lib/*.jq` modules and in the two §6 rows
+`lib/priest-paths.sh` declares, and nowhere else in `lib/` or `bin/`. That is the
+design smell to watch for. It was present in code until
+[`docs/VISION.md`](docs/VISION.md) V3a took it out, and what is left of it is prose:
 
-- **`lib/priest-lib.sh` knows the plugin by name.** It resolves the plugin root by
-  looking for a priest-crusher-named hook script, and the run enumerator executes that
-  script.
-- **The state path is still a literal in six `bin/` commands** rather than read from
-  a module. It was ten until `bin/priest-attach` stopped naming the layout in its
-  comments — the one entry the ratchet's own declaration said would go when those
-  comments did.
+- **`lib/priest-paths.sh` knows the plugin by name, and on purpose.** It is where
+  `CONTRACT.md` §6 rows 1 and 2 are declared as data — `PRIEST_WORKFLOW`, the skill a
+  run starts with and the name the plugin root is recognised by, and
+  `PRIEST_RUN_LAYOUTS`, where a run's state lives. `priest-preflight` prints the
+  first as `workflow=` and Phase 1 invokes what it names. (It used to probe for a
+  priest-crusher-named hook script and execute the plugin's enumerator; both are gone.)
+- **The state path is still a literal in five `bin/` commands** rather than read from
+  a module — **in comments only**: no `bin/` line that runs spells the layout. It was
+  ten until `bin/priest-attach` stopped naming the layout in its comments, and six
+  until `bin/priest-pending` and `bin/priest-plan-summary` stopped spelling it in code.
 
 Nothing pins that set any more: it can grow without anyone declaring the file,
 because the ratchet that declared it and counted it was deleted. Three counts are
-still *printed*, over three different denominators — the six above, the wider
-by-name set over `bin/` in `README.md` (nine), and the widest across `bin/`,
-`lib/` and the plugin's hooks in `CONTRACT.md` (fourteen). `docs/VISION.md` V3a
+still *printed*, over three different denominators — the five above, the wider
+by-name set over `bin/` in `README.md` (seven), and the widest across `bin/`,
+`lib/` and the plugin's hooks in `CONTRACT.md` (twelve). `docs/VISION.md` V3a
 lists which doc publishes which. All three numbers are now checked —
 `tests/leak-counts.test.sh` pins every published copy to the command that re-counts
 it, after six of eleven copies were found stale — but the **set** is not: the test
@@ -204,7 +207,7 @@ records the decision.
 3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; of the three files this line used to name as enforcing eight of them, only `tests/plan-gate.test.sh` survives — `tests/analyze.test.sh` (deleted) and `tests/final-review.test.sh` (deleted) went with the commands they tested, so the Checked column, not this sentence, is the authority for what holds what. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.
 4. [`docs/USE-CASES.md`](docs/USE-CASES.md) — **§10 only: task size**, and R56–R61, which `bin/priest-decompose` enforces. Its other nine sections specified the quality measurement priest no longer takes and are marked retired in place. What survived them is in [`docs/METRICS.md`](docs/METRICS.md) — time to handover, extra time after it, and tokens per step — and in [`docs/COST.md`](docs/COST.md), which carries the rule that cost is never a quality judgement.
 5. [`docs/DESIGN.md`](docs/DESIGN.md) — the loop, the decision function, escalation, calibration.
-6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is ready now, V3 waits on V3a, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and then built when its premise turned out false, and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
+6. [`docs/ROADMAP.md`](docs/ROADMAP.md) — build order, including the three ungated parallel tracks (G7, the retrospective, autonomy A0–A4) and the **vision track**, which carries V1–V9's build order and — the useful part — what each item is *actually* blocked on. Four different reasons were hiding behind "not built yet": V3a is built so V3 is ready, V4 waits on distillation, V5 waits on a human lifting V7, and V1 waits on Step 1 exactly as Step 2 does. V3b was withdrawn and then built when its premise turned out false, and V6 is built — the architect half of `priest-ripper` reports a design verdict on every decomposition and routes nothing. Steps are gated on evidence, not on the previous step existing.
 
 ### Read on demand — never at session start
 

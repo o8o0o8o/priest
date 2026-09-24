@@ -354,6 +354,10 @@ if [ "$RESOLVE" = "1" ]; then
   stages=""
   for k in $(priest_stage_names); do stages="${stages:+$stages,}$k:$(res_of "$k")"; done
   parts+=("stages=$stages")
+  # The workflow Phase 1 starts — CONTRACT.md §6 row 1, from the one place it is
+  # declared (PRIEST_WORKFLOW, lib/priest-paths.sh). On the line so the protocol
+  # invokes what this says instead of a name it spells for itself.
+  parts+=("workflow=$PRIEST_WORKFLOW")
   parts+=("profiles=$(res_of profiles)")
   parts+=("ask=$(res_of ask)")
   parts+=("root=$(res_of root)")

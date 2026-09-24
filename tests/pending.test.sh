@@ -89,6 +89,32 @@ case "$OUT" in *"1 run(s) blocked"*) ok "the count is stated" ;;
 case "$OUT" in *"worktree:"*) ok "and where the run lives, so the report is answerable" ;;
                *) bad "the report says what is blocked but not what to do" ;; esac
 
+# THE WORKTREE IS THE CLONE, NOT THE STATE FILE. It is the state path cut at its run
+# layout, and the cut used to name only the current layout — so a run under a legacy
+# one printed its whole STATE.json path as its "worktree". Both layouts, checked by
+# value rather than by the label being present.
+_wt="$(printf '%s\n' "$OUT" | sed -n 's/^ *worktree: //p' | head -1)"
+[ "$(cd "$_wt" 2>/dev/null && pwd -P)" = "$(cd "$CLONE" && pwd -P)" ] \
+  && ok "the worktree line names the clone the run lives in" \
+  || bad "the worktree line reads [$_wt], not the clone [$CLONE]"
+LEG="$TMP/legacy"
+mkdir -p "$LEG"; git -C "$LEG" init -q
+git -C "$LEG" config user.email t@t.t; git -C "$LEG" config user.name t
+echo x > "$LEG/f"; git -C "$LEG" add f; git -C "$LEG" commit -qm init
+mkdir -p "$LEG/.crusher/feat/old"
+printf '%s' '{"branch":"feat/old","phase":"handover","title":"legacy","approved":true,
+  "expected_next_action":"user-approval","effort":{"tier":"standard"},
+  "gates":{"merge":{"required":true,"acked":false,"reason":"risk"}}}' > "$LEG/.crusher/feat/old/STATE.json"
+_lout="$("$PENDING" --repo "$LEG" 2>&1)"
+_lwt="$(printf '%s\n' "$_lout" | sed -n 's/^ *worktree: //p' | head -1)"
+case "$_lwt" in
+  *STATE.json*) bad "a legacy-layout run printed its state file as its worktree: $_lwt" ;;
+  "") bad "the legacy-layout run was not reported at all: $_lout" ;;
+  *) [ "$(cd "$_lwt" 2>/dev/null && pwd -P)" = "$(cd "$LEG" && pwd -P)" ] \
+       && ok "a legacy-layout run reports its clone as the worktree" \
+       || bad "a legacy-layout run's worktree reads [$_lwt], not [$LEG]" ;;
+esac
+
 # --- 0. every command this block names is one you can actually run --------
 #
 # THE DEFECT THIS HOLDS. The `detail:` line named `priest-analyze` for as long as
