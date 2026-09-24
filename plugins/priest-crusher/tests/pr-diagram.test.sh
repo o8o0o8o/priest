@@ -266,16 +266,18 @@ expect "missing linter fails open"           "$(hook "gh pr edit 77 --body-file 
 expect "missing linter prints no PASS"       "[$(bash "$SH" --check "$T/fixed.md" 2>&1)]"       "[]"
 mv "$AWKLIB.bak" "$AWKLIB"
 
-# ---- registration: three hand-maintained copies of one list -----------------
+# ---- registration: three copies of one list, the installer's generated -----
 echo "---------------- registration ----------------"
 json_pre(){ jq -r '(.hooks.PreToolUse[0].hooks // []) | map(.command | sub(".*/hooks/"; "")) | index("validate-pr-diagram.sh") // -1' "$1" 2>/dev/null || echo -1; }
 for f in hooks/hooks.json settings-fragment.json; do
   expect "$f: registered on PreToolUse/Bash" \
     "$([ "$(json_pre "$REPO/$f")" -ge 0 ] && echo yes || echo no)" "yes"
 done
-pre_slice(){ awk '/"PreToolUse"[[:space:]]*:/ {inb=1} inb {print} inb && /^[[:space:]]*\],[[:space:]]*$/ {exit}' "$REPO/install.sh"; }
+# install.sh GENERATES its block from hooks/hooks.json now, so it is read the way a
+# user receives it — the JSON it prints — rather than grepped out of its source.
+CLAUDE_DIR="$T/claude-install" bash "$REPO/install.sh" 2>/dev/null | awk '/^\{/,/^\}/' > "$T/install-hooks.json"
 expect "install.sh: in the PreToolUse block" \
-  "$([ "$(pre_slice | grep -c 'validate-pr-diagram.sh')" -ge 1 ] && echo yes || echo no)" "yes"
+  "$([ "$(json_pre "$T/install-hooks.json")" -ge 0 ] && echo yes || echo no)" "yes"
 
 # The step that writes the diagram must name the checker, or the CLI mode is a
 # command nobody runs.

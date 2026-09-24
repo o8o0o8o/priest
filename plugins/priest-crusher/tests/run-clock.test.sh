@@ -618,20 +618,19 @@ for f in hooks/hooks.json settings-fragment.json; do
   expect "$f: stamper is in the PreToolUse block" \
     "$([ "$(json_pre_idx "$REPO/$f" stamp-run-clock.sh)" -ge 0 ] && echo yes || echo no)"      "yes"
 done
-pre_slice(){ awk '/"PreToolUse"[[:space:]]*:/ {inb=1} inb {print} inb && /^[[:space:]]*\],[[:space:]]*$/ {exit}' "$REPO/install.sh"; }
+# install.sh GENERATES its block from hooks/hooks.json now, so it is read the way a
+# user receives it — the JSON it prints — and the Stop order is compared by index
+# within that block rather than by line position in a heredoc.
+CLAUDE_DIR="$T/claude-install" bash "$REPO/install.sh" 2>/dev/null | awk '/^\{/,/^\}/' > "$T/install-hooks.json"
 expect "install.sh: stamper is in the PreToolUse block" \
-  "$([ "$(pre_slice | grep -c 'stamp-run-clock.sh')" -ge 1 ] && echo yes || echo no)"          "yes"
-
-# install.sh embeds the same list inside a heredoc, so it is compared by line
-# position within the Stop block rather than parsed as JSON.
-stop_slice(){ awk '/"Stop"[[:space:]]*:/ {inb=1} inb {print} inb && /^[[:space:]]*\],[[:space:]]*$/ {exit}' "$REPO/install.sh"; }
-line_of(){ stop_slice | grep -n "$1" | head -1 | cut -d: -f1; }
-i_stamp="$(line_of 'stamp-run-clock.sh')"; i_rec="$(line_of 'record-outcome.sh')"
-expect "install.sh: stamper is in the Stop block" "$([ -n "$i_stamp" ] && echo yes || echo no)" "yes"
+  "$([ "$(json_pre_idx "$T/install-hooks.json" stamp-run-clock.sh)" -ge 0 ] && echo yes || echo no)" "yes"
+stop_idx(){ jq -r --arg h "$1" '(.hooks.Stop[0].hooks // []) | map(.command | sub(".*/hooks/"; "")) | (index($h) // -1)' "$T/install-hooks.json" 2>/dev/null || echo -1; }
+i_stamp="$(stop_idx stamp-run-clock.sh)"; i_rec="$(stop_idx record-outcome.sh)"
+expect "install.sh: stamper is in the Stop block" "$([ "$i_stamp" -ge 0 ] && echo yes || echo no)" "yes"
 expect "install.sh: Stop block also lists the row writer" \
-  "$([ -n "$i_rec" ] && echo yes || echo no)"                                                 "yes"
+  "$([ "$i_rec" -ge 0 ] && echo yes || echo no)"                                              "yes"
 expect "install.sh: stamper before record-outcome" \
-  "$([ -n "$i_stamp" ] && [ -n "$i_rec" ] && [ "$i_rec" -gt "$i_stamp" ] && echo yes || echo no)" "yes"
+  "$([ "$i_stamp" -ge 0 ] && [ "$i_rec" -gt "$i_stamp" ] && echo yes || echo no)" "yes"
 
 echo ""
 echo "================ the two consumers both use the helper ================"
