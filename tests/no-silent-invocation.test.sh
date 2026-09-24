@@ -59,7 +59,7 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 # until something installs it, so the guard moves from "does a hook file exist"
 # to "does priest's own installer wire one up". Delete check 5 and this exclusion
 # becomes the hole it looks like.
-# TWO FILES ARE EXCLUDED FOR THE SAME REASON, AND IT IS NOT "they are tests".
+# THREE FILES ARE EXCLUDED FOR THE SAME REASON, AND IT IS NOT "they are tests".
 # Each one necessarily names the forbidden things in order to assert something
 # about them, so leaving them in scope makes this guard fail on its own subject
 # matter — and a guard that fails on its own rationale is one somebody deletes
@@ -72,9 +72,13 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 #                                       `Stop` payload it asserts is IGNORED, and
 #                                       must name a `priest-crusher:`-prefixed
 #                                       skill to prove the prefix is stripped.
+#   tests/metrics-marks.test.sh         the same, for hooks/priest-metrics-mark.sh:
+#                                       it builds all three payloads it handles,
+#                                       `Stop` included, and a typed
+#                                       `/priest-crusher` prompt.
 #
-# WHAT THIS COSTS, STATED RATHER THAN GLOSSED: neither file is swept, so neither
-# is held to the bound by this suite. That is acceptable only because neither is
+# WHAT THIS COSTS, STATED RATHER THAN GLOSSED: none of them is swept, so none
+# is held to the bound by this suite. That is acceptable only because none is
 # installed — `install.sh` links `bin/` and `skills/` and registers `hooks/`, and
 # reaches `tests/` at no point. A file that shipped would not qualify.
 #
@@ -85,6 +89,7 @@ tracked() {
   git -C "$REPO" ls-files 2>/dev/null \
     | grep -v 'tests/no-silent-invocation.test.sh$' \
     | grep -v 'tests/skill-banner.test.sh$' \
+    | grep -v 'tests/metrics-marks.test.sh$' \
     | grep -v '^plugins/'
 }
 
