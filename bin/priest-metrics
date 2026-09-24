@@ -48,6 +48,7 @@
 # Usage:
 #   priest-metrics mark --run <run-id> --step <name> --edge start|end
 #   priest-metrics mark --run <run-id> --handover
+#   priest-metrics session --session <id> --begin <step> [--new] | --pause | --resume
 #   priest-metrics report [--run <run-id>] [--no-tokens] [--json]
 #   priest-metrics --path                 where metrics.jsonl lives
 #   priest-metrics --validate [file]      check every row against the schema
@@ -72,7 +73,7 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-usage() { sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,57p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 case "${1:-}" in -h|--help) usage 0 ;; esac
 
 priest_require jq
@@ -105,9 +106,10 @@ human_dur() {
 }
 
 MODE=""; RUN=""; STEP=""; EDGE=""; NO_TOKENS=0; AS_JSON=0; VALIDATE_FILE=""; AT=""
+SESSION=""; SACTION=""; SNEW=0
 
 case "${1:-}" in
-  mark|report) MODE="$1"; shift ;;
+  mark|report|session) MODE="$1"; shift ;;
   --path)      printf '%s\n' "$METRICS_FILE"; exit 0 ;;
   --validate)  MODE=validate; shift; case "${1:-}" in -*|"") ;; *) VALIDATE_FILE="$1"; shift ;; esac ;;
   "")          usage_die "nothing to do — pass mark, report, --path or --validate" ;;
@@ -121,6 +123,11 @@ while [ $# -gt 0 ]; do
     --edge)      shift; [ -n "${1:-}" ] || usage_die "--edge needs start or end"; EDGE="$1" ;;
     --handover)  EDGE="handover"; STEP="${STEP:-task}" ;;
     --at)        shift; [ -n "${1:-}" ] || usage_die "--at needs a timestamp"; AT="$1" ;;
+    --session)   shift; [ -n "${1:-}" ] || usage_die "--session needs an id"; SESSION="$1" ;;
+    --begin)     shift; [ -n "${1:-}" ] || usage_die "--begin needs a step"; SACTION=begin; STEP="$1" ;;
+    --new)       SNEW=1 ;;
+    --pause)     SACTION=pause ;;
+    --resume)    SACTION=resume ;;
     --no-tokens) NO_TOKENS=1 ;;
     --json)      AS_JSON=1 ;;
     -h|--help)   usage 0 ;;
@@ -148,6 +155,82 @@ if [ "$MODE" = mark ]; then
     || priest_die "could not build the row"
   printf '%s\n' "$row" >> "$METRICS_FILE" || priest_die "cannot append to $METRICS_FILE"
   printf '%s %s %s\n' "$RUN" "$STEP" "$EDGE"
+  exit 0
+fi
+
+# --- session -------------------------------------------------------------------
+#
+# WHAT A HOOK CALLS, so that every run is measured and not only a dispatched one.
+# hooks/priest-metrics-mark.sh passes the session id and one of three events; the
+# state that turns those into marks lives here, beside the store, and nowhere in
+# the hook — a trigger holds no writes of its own.
+#
+#   --begin <step> [--new]   a skill started. `--new` is the typed path: a slash
+#                            command a human typed opens a NEW run. Without it the
+#                            skill is a step inside whatever run the session has.
+#   --pause                  the turn ended. Every open step gets its `end`, so
+#                            a span never covers the time a human spent reading.
+#   --resume                 the human spoke again. Paused steps get a fresh
+#                            `start` — the same step, a second span.
+#
+# A PAUSE OLDER THAN THE IDLE WINDOW IS A FINISHED RUN, not a long gate. Without
+# that, a session that ran /priest-crusher at nine and was chatted in all
+# afternoon would attribute the afternoon to the workflow. The cost is the other
+# direction: a gate a human answers after the window starts a new run rather
+# than continuing the old one. Both halves are still measured; neither is lost.
+SESSION_IDLE_SECONDS=3600
+
+if [ "$MODE" = session ]; then
+  [ -n "$SESSION" ] || usage_die "--session is required"
+  [ -n "$SACTION" ] || usage_die "pass one of --begin <step>, --pause, --resume"
+  case "$SESSION" in *[!A-Za-z0-9_-]*) usage_die "--session must be [A-Za-z0-9_-]" ;; esac
+  # FIXED, NOT BESIDE metrics_log: the hook finds this dir without spawning
+  # priest-config, because it looks on every turn in every repo.
+  SDIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/metrics-sessions"
+  SFILE="$SDIR/$SESSION.json"
+  NOW="$(now_iso)"; NOW_E="$(to_epoch "$NOW")"
+
+  state='{}'
+  [ -f "$SFILE" ] && state="$(jq -c . "$SFILE" 2>/dev/null || printf '{}')"
+  paused_at="$(printf '%s' "$state" | jq -r '.paused_at // ""')"
+  if [ -n "$paused_at" ]; then
+    pe="$(to_epoch "$paused_at" || echo 0)"
+    [ $((NOW_E - pe)) -le "$SESSION_IDLE_SECONDS" ] || state='{}'
+  fi
+
+  smark() { "$0" mark --run "$(printf '%s' "$state" | jq -r .run_id)" --step "$1" --edge "$2" --at "$NOW" >/dev/null; }
+  reopen_paused() {
+    local s
+    for s in $(printf '%s' "$state" | jq -r '.paused[]?'); do smark "$s" start; done
+    state="$(printf '%s' "$state" | jq -c '.open = ((.open // []) + (.paused // []) | unique) | .paused = [] | del(.paused_at)')"
+  }
+
+  case "$SACTION" in
+    begin)
+      if [ "$SNEW" -eq 1 ] || [ "$(printf '%s' "$state" | jq -r '.run_id // ""')" = "" ]; then
+        state="$(jq -cn --arg r "$STEP-$(date -u +%Y%m%dT%H%M%SZ)-${SESSION:0:8}" '{run_id:$r, open:[], paused:[]}')"
+      else
+        reopen_paused
+      fi
+      if ! printf '%s' "$state" | jq -e --arg s "$STEP" '.open | index($s)' >/dev/null; then
+        smark "$STEP" start
+        state="$(printf '%s' "$state" | jq -c --arg s "$STEP" '.open += [$s]')"
+      fi ;;
+    pause)
+      [ "$(printf '%s' "$state" | jq -r '.run_id // ""')" != "" ] || { rm -f "$SFILE"; exit 0; }
+      # Nothing open means the run was already paused: leave `paused_at` alone,
+      # or every idle turn would push the window forward and it would never lapse.
+      [ "$(printf '%s' "$state" | jq '.open | length')" -gt 0 ] || exit 0
+      for s in $(printf '%s' "$state" | jq -r '.open[]?'); do smark "$s" end; done
+      state="$(printf '%s' "$state" | jq -c --arg t "$NOW" '.paused = ((.paused // []) + .open | unique) | .open = [] | .paused_at = $t')" ;;
+    resume)
+      [ "$(printf '%s' "$state" | jq -r '.run_id // ""')" != "" ] || { rm -f "$SFILE"; exit 0; }
+      reopen_paused ;;
+  esac
+
+  mkdir -p "$SDIR" || priest_die "cannot create $SDIR"
+  printf '%s\n' "$state" > "$SFILE.tmp.$$" && mv -f "$SFILE.tmp.$$" "$SFILE" \
+    || priest_die "cannot write $SFILE"
   exit 0
 fi
 

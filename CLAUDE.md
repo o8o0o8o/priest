@@ -290,19 +290,19 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   names defeats it in public. Keep `priest` and `priest-crusher-plugin`: they are this
   project, not someone else's.
 
-- **`priest` ships exactly three triggers, and they may only speak.** This invariant was
+- **`priest` ships exactly four triggers; three may only speak, and one may only record.** This invariant was
   *inverted*, not deleted. It used to read *"priest must never run except when a human
   runs it"* and forbid every hook. priest is the main program now, and a main program
   that only speaks when spoken to cannot tell you a run went to sleep waiting on you —
   the gap `GOALS.md` §6 open question 6 named and could not close.
 
   **The number is not the invariant; the SET is.** It has been one, then two, then
-  three, and each move was a deliberate amendment landed in the same commit as the
+  three, then four, and each move was a deliberate amendment landed in the same commit as the
   trigger it admitted — which `tests/no-silent-invocation.test.sh` enforces by asserting
   *this exact set* rather than a count. A count would have had to be deleted the moment a
   second trigger was wanted, which is precisely when the guard is load-bearing.
 
-  What ships is three hooks, each registered into `settings.json` by an atomic,
+  What ships is four hooks, each registered into `settings.json` by an atomic,
   parse-checked **merge**. `--no-trigger` skips all of them, `--uninstall` merges them
   all back out, and each has its own off switch:
 
@@ -313,6 +313,14 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   - `hooks/priest-gc-nudge.sh`, a `SessionStart` hook that says when this clone has
     worktrees that look reclaimable and suggests `/priest-gc`. Silenced by
     `priest-config set worktree_cleanup_nudge false`.
+  - `hooks/priest-metrics-mark.sh`, on `UserPromptSubmit`, `PreToolUse`/`Skill` and
+    `Stop`, which timestamps a priest or plugin skill starting and each turn ending, so
+    every run — a direct `/priest-crusher`, a code review — lands in `metrics.jsonl` and
+    not only a dispatched one. It prints nothing, sends nothing, and writes nothing
+    itself: its only write is the local metrics store, through `priest-metrics session`,
+    and `tests/no-silent-invocation.test.sh` names it as the one trigger that may call
+    that command. Silenced by `priest-config set metrics_marks off`. Egress is still
+    `priest-send`, typed by a human.
 
   **The nudge was the plugin's, and moving it was the point rather than a tidy-up.** The
   nine `worktree_stale_days_*` keys became priest's when `priest-gc` did, so the plugin's

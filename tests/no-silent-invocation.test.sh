@@ -206,7 +206,18 @@ for t in $TRIGGERS_REL; do
   # forbidding it. The retired decision writers are gone; what remains is the
   # three operator commands, the one thing that RECORDS (priest-metrics) and the
   # one thing that TRANSMITS (priest-send). A trigger may call none of them.
+  #
+  # THE SECOND CARVE-OUT, NAMED LIKE THE FIRST. hooks/priest-metrics-mark.sh
+  # exists to RECORD, so it may call priest-metrics — and only its `session`
+  # subcommand, which appends local marks and sends nothing. Named here rather
+  # than derived, so a new trigger cannot join the carve-out by being registered.
   for c in priest-amend priest-withhold priest-op priest-metrics priest-send; do
+    if [ "$t" = hooks/priest-metrics-mark.sh ] && [ "$c" = priest-metrics ]; then
+      if grep -vE '^[[:space:]]*#' "$REPO/$t" | grep -E '"\$METRICS" [a-z-]' | grep -vE '"\$METRICS" session ' >/dev/null; then
+        forbidden_in_trigger="$forbidden_in_trigger priest-metrics(not session)"
+      fi
+      continue
+    fi
     if grep -vE '^[[:space:]]*#' "$REPO/$t" 2>/dev/null | grep -E "\b$c\b" >/dev/null; then
       forbidden_in_trigger="$forbidden_in_trigger $c"
     fi
@@ -334,7 +345,7 @@ else bad "SessionStart registration in an unexpected place: ${hits:-none} (want:
 # with a match-all matcher, not assumed.
 for ev in UserPromptSubmit PreToolUse; do
   hits="$(grep_code "$ev")"
-  expected="bin/priest-config hooks/priest-skill-banner.sh install.sh"
+  expected="bin/priest-config hooks/priest-metrics-mark.sh hooks/priest-skill-banner.sh install.sh"
   if [ "$hits" = "$expected" ]; then ok "$ev appears only where it is registered, described and read"
   else bad "$ev registration in an unexpected place: ${hits:-none} (want: $expected)"; fi
 done
@@ -346,9 +357,14 @@ done
 # the CLI writes `hookEventName: "SessionStart"` — so grepping for it bare reported the
 # gc nudge as registering a Stop hook, which it does not and cannot. The check is about
 # REGISTRATION; bind the field to the event it would have to name.
-hits="$(grep_code '"Stop"|hookEventName[^A-Za-z]*[:=][^,}]*Stop|matcher.*Stop')"
-if [ -z "$hits" ]; then ok "no Stop-hook registration (prose references are fine)"
-else bad "Stop-hook registration in: $(printf '%s' "$hits" | tr '\n' ' ')"; fi
+#
+# THE METRICS MARKS ARE THE ONE Stop REGISTRATION, and it is asserted by where it
+# may appear, like the others: install.sh registers it (a `Stop||` table row) and
+# the hook branches on it. Anywhere else is a second registration path.
+hits="$(grep_code '"Stop"|"Stop\||Stop\)|hookEventName[^A-Za-z]*[:=][^,}]*Stop|matcher.*Stop')"
+expected="hooks/priest-metrics-mark.sh install.sh"
+if [ "$hits" = "$expected" ]; then ok "Stop appears only where the metrics marks register and read it"
+else bad "Stop registration in an unexpected place: ${hits:-none} (want: $expected)"; fi
 
 # --- 3. the installer only puts executables on PATH -----------------------
 INSTALL="$REPO/install.sh"

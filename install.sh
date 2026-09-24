@@ -145,6 +145,7 @@ SETTINGS_FILE="${PRIEST_SETTINGS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/setti
 TRIGGER_SRC="$SELF/hooks/priest-notify.sh"
 BANNER_SRC="$SELF/hooks/priest-skill-banner.sh"
 NUDGE_SRC="$SELF/hooks/priest-gc-nudge.sh"
+MARKS_SRC="$SELF/hooks/priest-metrics-mark.sh"
 WITH_TRIGGER=1
 
 # THE TRIGGER TABLE — `event|matcher|source|label|off-switch key`, and it is the whole list of
@@ -161,6 +162,11 @@ WITH_TRIGGER=1
 # it reads. It is the cheapest of the three: local git only, no network, no `du`,
 # throttled per clone, and its only write is a throttle stamp beside the git common
 # dir, which is not a run and holds nothing a run reads.
+#
+# The metrics marks are the fourth, on THREE events: a skill starting by either
+# route, and the turn ending. They write the local metrics store through
+# priest-metrics and nothing else, and they never send — priest-send is still a
+# command a human runs.
 # THE FIFTH FIELD IS THE OFF SWITCH, and it is here because it was hand-mapped
 # elsewhere: `--check` derived the key with `case "$src" in "$BANNER_SRC") banner ;; *)
 # trigger` — so the nudge, added to the table alone, was reported against `trigger`. It
@@ -171,6 +177,9 @@ TRIGGERS=(
   "UserPromptSubmit||$BANNER_SRC|skill banner (typed)|banner"
   "PreToolUse|Skill|$BANNER_SRC|skill banner (model-invoked)|banner"
   "SessionStart||$NUDGE_SRC|worktree-cleanup nudge|worktree_cleanup_nudge"
+  "UserPromptSubmit||$MARKS_SRC|metrics marks (typed)|metrics_marks"
+  "PreToolUse|Skill|$MARKS_SRC|metrics marks (model-invoked)|metrics_marks"
+  "Stop||$MARKS_SRC|metrics marks (turn end)|metrics_marks"
 )
 
 # Every source in the table, once each — a two-event hook appears one time. The sweeps
