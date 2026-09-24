@@ -24,6 +24,8 @@ layer was collapsed in favour of naming the plugin openly:
 
 ```
 skills/priest/SKILL.md        the /priest protocol
+skills/priest/references/     the steps only some runs reach — one file per stage,
+                              and judging a plan — each a MANDATORY READ at its step
 skills/priest-resume/SKILL.md        resume a stopped run — a dispatch, or the picker
 skills/priest-lurker/SKILL.md        stage 1 — read-only context gathering
 skills/priest-ripper/SKILL.md        stage 2 — decomposition, always a human gate

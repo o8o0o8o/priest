@@ -409,6 +409,11 @@ esac
 # a run found with it. All four assertions below were confirmed to go red under
 # mutation, one at a time, against a clean baseline.
 SKILL="$REPO/skills/priest/SKILL.md"
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$REPO/tests/lib/priest-spec.sh"
+SKILL="$TMP/priest-spec.md"; priest_spec "$REPO" > "$SKILL"
 
 grep -q 'Step 1 is unconditional (R67)' "$SKILL" \
   && ok "SKILL.md marks the report write unconditional at the step itself (R67)" \

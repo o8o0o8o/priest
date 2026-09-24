@@ -47,6 +47,11 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$REPO/tests/lib/priest-spec.sh"
+SKILL="$TMP/priest-spec.md"; priest_spec "$REPO" > "$SKILL"
 # Never through the real config, error log or decision log — all three are
 # instruments, and a suite that provokes refusals into them measures itself.
 export PRIEST_CONFIG=/dev/null

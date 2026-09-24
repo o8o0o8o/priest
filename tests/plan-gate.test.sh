@@ -45,6 +45,12 @@ export PRIEST_CONFIG="${PRIEST_CONFIG_TEST_OVERRIDE:-/dev/null}"
 HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -P "$HERE/.." && pwd)"
 SKILL="$REPO/skills/priest/SKILL.md"
+_SPEC_T="$(mktemp -d)"; trap 'rm -rf "$_SPEC_T"' EXIT
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$REPO/tests/lib/priest-spec.sh"
+SKILL="$_SPEC_T/priest-spec.md"; priest_spec "$REPO" > "$SKILL"
 RULES="$REPO/docs/RULES.md"
 pass=0; fail=0
 
@@ -55,8 +61,11 @@ for f in "$SKILL" "$RULES"; do
   [ -f "$f" ] || { echo "FAIL: $f not found"; exit 1; }
 done
 
-# 2e runs from its heading to the next same-or-higher heading (`### 2f`).
-BLOCK="$(sed -n '/^### 2e\./,/^### 2f\./p' "$SKILL")"
+# 2e runs from its heading to the next same-or-higher heading (`### 2f`) — plus the
+# reference its judging half moved to, which the section sends the reader to when
+# the plan is theirs to judge. Both, and only these: the checks below are about the
+# plan gate, not about the protocol at large.
+BLOCK="$(sed -n '/^### 2e\./,/^### 2f\./p' "$SKILL"; cat "$REPO/skills/priest/references/plan-gate-judge.md")"
 flatten() { printf '%s' "$1" | tr '\n' ' ' | sed 's/\\ / /g' | tr -s ' '; }
 FLAT="$(flatten "$BLOCK")"
 

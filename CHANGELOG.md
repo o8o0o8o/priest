@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The `/priest` skill keeps the steps only some runs reach in reference files
+
+`skills/priest/SKILL.md` had grown to 164 KB, all of it loaded whenever `/priest` starts,
+and every feature added to it grew that further. The steps that only some runs reach
+now live in `skills/priest/references/`, one file each: `stage-lurker.md`,
+`stage-ripper.md`, `stage-gleaner.md` (read before summoning that stage, so a stage
+that is `off` is never read and a fourth stage is a fourth file), and
+`plan-gate-judge.md` (read only when the plan is priest's to judge — never on an
+escalated or seeded plan). The main file is 139 KB. Each moved heading stays in place
+as a stub that names its file as a **MANDATORY READ**, so anchors, heading ranges and a
+reader scanning the phase still find the step. The text moved unchanged apart from its
+relative links and the five sentences that pointed at it by position.
+
+What moved nothing: the non-negotiables, the transcript contract, the final review
+(it runs on every run) and the debug store (its writes run at every capture point even
+when debug is off).
+
+Tests that assert what the protocol **says** now read it whole —
+`tests/lib/priest-spec.sh` joins `SKILL.md` and its references — and the ones that
+assert **where** read the file. `tests/skill-references.test.sh` is new: every reference
+file must be linked from its skill (an unlinked one is never read), every link must
+resolve, every `/priest` reference must be named as a mandatory read, and the
+every-turn sections must stay in `SKILL.md` and nowhere else. `skill-commands` and
+`pipeline` now sweep `skills/*/references/` too, which also brings
+`skills/priest-ripper/references/architect.md` under both checks for the first time.
+`RULES.md` R58 cited "step 7 of the split gate", a step that did not exist; it cites
+step 6 of the ripper reference.
+
 ### V3a is built: how the workflow starts and where its state lives are data
 
 `docs/CONTRACT.md` §6 rows 1 and 2 were prose that nothing read. Both are declared once

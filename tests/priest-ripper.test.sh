@@ -1239,6 +1239,11 @@ check_contains "$RIPPER_SKILL" 'writes' 'priest-ripper documents the field it mu
 echo
 echo "=== R58 — acceptance criteria reach the run ==="
 PRIEST_SKILL="$ROOT/skills/priest/SKILL.md"
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$ROOT/tests/lib/priest-spec.sh"
+PRIEST_SKILL="$W/priest-spec.md"; priest_spec "$ROOT" > "$PRIEST_SKILL"
 check_contains "$PRIEST_SKILL" 'R58' 'the split gate cites R58'
 check_contains "$PRIEST_SKILL" 'verbatim' 'the handover says the criteria go over verbatim'
 check_contains "$PRIEST_SKILL" 'never.*drop or weaken' 'a run may add criteria and never weaken one'

@@ -37,6 +37,11 @@ command -v jq  >/dev/null 2>&1 || { echo "SKIP: jq not installed";  exit 77; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: git not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$REPO/tests/lib/priest-spec.sh"
+SKILL="$TMP/priest-spec.md"; priest_spec "$REPO" > "$SKILL"
 # Never through the real config or corpus: priest-handoff resolves its corpus
 # from the log path, so redirecting the log is what keeps test rows out of the
 # store every published rate is computed over.

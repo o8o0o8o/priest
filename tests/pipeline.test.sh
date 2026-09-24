@@ -381,7 +381,7 @@ para() {  # filename:paragraph, newlines squeezed to spaces, quotations removed
                                print f ": " $0}' "$1"
 }
 stale=""
-for f in "$ROOT"/docs/*.md "$ROOT"/skills/*/SKILL.md; do
+for f in "$ROOT"/docs/*.md "$ROOT"/skills/*/SKILL.md "$ROOT"/skills/*/references/*.md; do
   [ -f "$f" ] || continue
   hit="$(para "$f" \
          | grep -E 'still mandates inline|invokes the workflow inline|no file implements this|invoke the workflow[^.]*synchronously|VERBATIM, synchronously|gives two reasons for inline' \

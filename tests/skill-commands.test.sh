@@ -43,7 +43,11 @@ pass=0; fail=0
 ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 
-SKILLS="$(ls "$REPO"/skills/*/SKILL.md 2>/dev/null)"
+# The reference files a skill sends its reader to are the same protocol and get the
+# same check — a command a model is told to run is no less an instruction for living
+# one file over. Skipping them left skills/priest-ripper/references/ unswept, and the
+# /priest skill's stage and judging steps moved into skills/priest/references/.
+SKILLS="$(ls "$REPO"/skills/*/SKILL.md "$REPO"/skills/*/references/*.md 2>/dev/null)"
 [ -n "$SKILLS" ] || { echo "FAIL: no skills/*/SKILL.md found — this suite would be vacuous"; exit 1; }
 ok "found $(printf '%s\n' "$SKILLS" | wc -l | tr -d ' ') skill file(s) to check"
 

@@ -42,6 +42,11 @@ CONFIG="$REPO/bin/priest-config"
 DOC="$REPO/docs/SETTINGS.md"
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$REPO/tests/lib/priest-spec.sh"
+SKILL="$TMP/priest-spec.md"; priest_spec "$REPO" > "$SKILL"
 export PRIEST_CONFIG="$TMP/config.json"; printf '{}\n' > "$PRIEST_CONFIG"
 # The error log is an instrument; one test file run directly must not write to it
 # either. A caller-supplied value wins, so tests/run-all.sh's scratch diversion and a
@@ -196,12 +201,12 @@ fi
 # Ripper runs on every dispatched task, so a pass-through is the common case. One
 # task in one wave has exactly one permutation; asking anyway trains the user to
 # click through the question that will one day carry a real choice.
-awk '/^### priest-ripper/{f=1} /^### priest-gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
+tr '\n' ' ' < "$REPO/skills/priest/references/stage-ripper.md" \
   | grep -qi 'exactly one' \
   && ok "the order question is skipped when there is no order to choose" \
   || bad "a pass-through still asks a vacuous order question"
 
-awk '/^### priest-ripper/{f=1} /^### priest-gleaner/{f=0} f' "$SKILL" | tr '\n' ' ' \
+tr '\n' ' ' < "$REPO/skills/priest/references/stage-ripper.md" \
   | grep -qi 'exception to the \*question\*, never' \
   && ok "the exception is scoped to the question, not the gate" \
   || bad "nothing stops the pass-through exception being read as skipping the gate"

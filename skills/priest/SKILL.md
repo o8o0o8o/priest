@@ -13,6 +13,11 @@ when the run is done.
 You are the dispatcher. You are **not** re-implementing the workflow — you drive
 it and answer for a human at its gates.
 
+**This file is not the whole protocol.** The steps only some runs reach — each
+stage, and judging a plan — live in [`references/`](references/), one file each.
+Each is a **MANDATORY READ** at the step that needs it, and that step says so; do
+not act on the step from its heading alone.
+
 Behaviour is governed by [`docs/RULES.md`](../../docs/RULES.md) — R1–R28 and
 R41+. Six matter most here: **R14** the reviewer gets the ask verbatim, **R15** it
 never sees the conversation, **R7** report measurements not verdicts, **R24** never
@@ -1214,7 +1219,7 @@ say in what a stage does, only in how much of its result is printed.
 user anything. That is fine for these three and only because none of them is
 gated: `priest-lurker` is read-only, `priest-gleaner` is read-only and grants no authority, and
 `priest-ripper` **produces** a human gate rather than standing at one — the gate is
-yours, at step 4 below, after the artifact is on disk and validated. A stage that
+yours, at step 4 of `references/stage-ripper.md`, after the artifact is on disk and validated. A stage that
 needed to ask a question mid-flight would be the wrong shape for a subagent, and
 the right response to that would be to question the stage, not to widen this rule.
 
@@ -1268,332 +1273,15 @@ attributed.
 
 ### priest-lurker — if context is wanted
 
-**Emit `summoning priest-lurker` before the spawn, and the recorded outcome after
-step 4.** Those two lines are this stage's entire appearance in the main thread
-— see *The transcript contract*.
-
-At `normal`, the outcome line expands into the bundle's source list and its
-`found` and `inferred` counts — read out of the validated bundle, never out of
-the subagent's report.
-
-**Step 1: Priest routes sources based on task.**
-
-Priest inspects the task and routes it to relevant sources — repos, boards, and docs.
-The routing is deterministic and policy-driven, living in
-`.claude/sources-manifest.json`.
-
-```bash
-bin/priest-dispatch --stage-start lurker \
-  --detail "$(bin/priest-route-sources "<task>" --quiet)"
-```
-
-`priest-route-sources` returns which sources are relevant (`main-repo`,
-`feedback-issues`, etc.), why (`pattern_matched`), and which profile they belong
-to (`primary_profile`). Routing happens in order — first pattern to match wins.
-
-`--quiet` prints those three facts on **one** line, and `--stage-start` wraps
-that line into the `summoning priest-lurker` event — so the routing a human reads
-is the routing the command computed, with nothing retyped between the two. That
-is §2i enforced by construction rather than by a rule: it reaches the transcript
-through `$(…)` and never through your keyboard.
-
-**It prints the event. Do not also write one.**
-
-**Step 2: Invoke priest-lurker with the routed sources.**
-
-1. `bin/priest-context --profiles --quiet` — ensure the profile is available.
-   One line; the eight-line block that explains how to *create* a profile is for
-   a human who ran it to find out, not for this step.
-2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that
-   invokes `skill:priest-lurker --sources <routed-sources> --profile <primary-profile>`,
-   telling it where to write:
-   `bin/priest-dispatch --path <id> --repo <clone> --artifact bundle` is the path, and it is the
-   only one an attach can find. The bundle used to go to either of two places
-   `skills/priest-lurker/SKILL.md` offered, which is why nothing could locate it.
-
-   Have it report the bundle path and nothing else. Its prose is not an input —
-   step 3 validates the file, and a bundle the agent describes as complete but
-   which fails `--validate` is an `invalid` bundle, not a disagreement to settle.
-3. `bin/priest-context --validate <bundle> --require-profile <name>`.
-   Exit 3 is a profile mismatch — re-gather, never override.
-4. Record the outcome, close the transition and emit the event — **one command**:
-
-   ```bash
-   bin/priest-dispatch --stage-done <id> --repo <clone> \
-     --stage lurker=ok:<bundle> --to ripper --next decomposition --run <branch>
-   ```
-
-   The status is `lurker=ok:<bundle>` — or `lurker=invalid:<bundle>`,
-   `lurker=skipped`, `lurker=failed`. An `invalid` bundle recorded as such is a
-   state an attach can see; a missing entry is indistinguishable from a stage
-   that never ran. Pass `--to ripper` even when the bundle is `invalid` — a
-   transition that handed on an unreadable artifact is exactly the event the
-   corpus exists to capture, and it records `readable: false` rather than
-   refusing.
-
-   **It prints the `lurker ok` event line. Do not retype it.** The counts in it
-   are read out of the bundle by the command, which is the whole reason this is
-   one command and not three — see *The transcript contract* above.
-
-   `--next decomposition` prints the path priest-ripper writes to, so asking for
-   it is not a second block.
-
-**Step 3: Use the context.**
-
-The bundle goes to `priest-ripper` as its input, and its **path** is named in the Phase 1
-handover so the workflow's own reconnaissance can read it instead of re-reading
-the same ticket. It is **never transmitted**, is never committed, and
-its `inferred` findings are not passed on as fact — the workflow is told to carry
-those as assumptions.
-
-**Handing it over makes the run seeded, and that costs the plan gate.** Under
-**R52**, a plan whose input priest supplied is a plan priest may not judge: §2e
-escalates it. Pay that; do not quietly withhold the bundle to keep the authority,
-which would trade the run's context for priest's own convenience.
-
-**R45 is untouched, because its subject is different.** What earlier *runs*
-recorded reaches a run through the plugin's own Phase 1 or through the user —
-never through this handover, and `tests/prior-art.test.sh` (deleted) sweeps this file to
-hold that. A priest-lurker bundle is a different artifact with its own provenance
-discipline; conflating the two would spend R45's guard on something it was not
-built for.
+**MANDATORY READ before this step:** [`references/stage-lurker.md`](references/stage-lurker.md) — the events it emits, how it is spawned and handed its source profile, how its bundle is validated, and what the outcome records. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
 
 ### priest-ripper — sizing the task, and splitting it if it needs it
 
-**Emit `summoning priest-ripper` before the spawn** —
-
-```bash
-bin/priest-dispatch --stage-start ripper --detail "handed the task verbatim plus the validated bundle"
-```
-
-— **and the recorded outcome after step 5**, which step 5's own command prints.
-The split itself is not an event: it goes to the human as the gate at step 3,
-which is floor output and shown at every verbosity level.
-
-At `normal`, the outcome line expands into the size verdict and the reason it
-rests on — and **not** into the task table. The gate at step 3 already prints
-that verbatim at every level, so expanding it here would put two copies of the
-split in front of the human, and the gate's copy is the one they answer.
-
-Ripper runs on **every** dispatched task now, not only on ones already judged too
-big, so its first job is to decide whether this one needs splitting at all.
-
-1. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
-   `skill:priest-ripper` with the task verbatim, and the bundle if there is one,
-   writing to the decomposition path — which `--next decomposition` already
-   printed when priest-lurker finished, so there is nothing to ask for here. With
-   priest-lurker off, `bin/priest-dispatch --path <id> --repo <clone> --artifact
-   decomposition` is where it comes from. The
-   split it produces is an artifact, not an answer — the gate at step 3 is yours
-   and comes after the file is on disk, so nothing about the subagent boundary
-   moves that decision. Before
-   the dispatch store existed, a decomposition had no prescribed location at all
-   — the skill said "your output is a JSON file" and `--check` took whatever you
-   handed it, so an interrupted session lost the split entirely.
-2. `bin/priest-decompose --gate <decomposition> [--bundle <bundle>]`.
-   Exit 0 means **well-formed, not approved**. It prints the **size verdict**
-   first: `already-standard-size` (a pass-through — one task, the ask restated
-   with criteria) or `split-needed`, each with the reason it rests on. The
-   validator refuses a verdict that contradicts `tasks[]`; whether the reading is
-   *right* is the gate's question.
-
-   Then, in the same block, the dependency-derived order in **waves**.
-   A wave says what the graph leaves free to order, **not what runs at once**:
-   nothing in a wave may be reordered ahead of an earlier wave, and children are
-   dispatched one boundary at a time whatever wave they sit in (step 6). Say that
-   at the gate rather than letting *wave* imply concurrency — the human is
-   approving an ORDER, and telling them it buys parallelism the runner will not
-   deliver makes their answer rest on a property that is not true. `--gate` is `--check` and `--order` in one
-   invocation because the gate needs both to be answerable, and two commands put
-   two blocks on the screen to compose one question. Neither reading is relaxed
-   by running them together; `--check` and `--order` still exist and still mean
-   what they meant.
-3. **Present the split to the user and wait.** This gate has no exception rule,
-   no confidence threshold and no timeout path. It is not a surface class, it is
-   not classified, and it never reaches `classify.jq` — priest does not decide it
-   at all. A bad split fails green downstream: each child passes its own
-   acceptance criteria while the whole is unfinished.
-
-   Put in front of them: the size verdict and its reason, the task count, each
-   title with its tier and criteria, the waves, what was rejected and why, the
-   coverage claim, and the whole `STILL OPEN AT THIS GATE` block verbatim.
-
-   **A pass-through goes to this gate too.** The gate is not a tax on big tasks
-   that a small one is exempt from — a wrong size reading is exactly as
-   unrecoverable downstream as a wrong split, and for the same reason: nothing
-   after this point is still holding the original ask.
-4. **Ask with `AskUserQuestion`. Approval always; the order only when there is an
-   order to choose.** Approving the split is the first question; **which order to
-   run the children in** is the second, and it is the user's — but a
-   **pass-through has one task in one wave and therefore exactly one
-   permutation**, so asking it there manufactures a choice that does not exist.
-   Ask the order question when `tasks[]` holds more than one task, and on a
-   pass-through ask approval alone. This is an exception to the *question*, never
-   to the gate: a pass-through still goes to the human, still shows everything
-   below, and is still recorded with `--order t1`. Ripper now runs on every
-   dispatched task, so the pass-through is the common case rather than the rare
-   one, and a vacuous second question every time is how a real ordering choice
-   later gets clicked through without being read. The evidence above is
-   prose — it has to be, it is a table and a verbatim block — but the two decisions
-   are a picker, for the reason Phase 0b gives: an answer the user selects cannot be
-   misread, and an answer they type can. The order question's first option is the
-   wave default; approval offers no "approve with changes", because a change is a
-   new decomposition, not an answer to this gate. The waves are a
-   default: the graph fixes only what *cannot* start before what, and everything
-   it leaves free is a judgement the graph cannot make — which piece unblocks
-   someone else, which one they want to see land before trusting the rest, which
-   they would drop if the first two go badly. Offer the derived order as the
-   default and let them reorder within what the dependencies allow.
-5. Record the outcome, the order and the transition — **one command**:
-
-   ```bash
-   bin/priest-dispatch --stage-done <id> --repo <clone> \
-     --stage ripper=ok:<decomposition> --order t1,t3,t2 --to crusher --run <branch>
-   ```
-
-   **It prints the `ripper ok` event line. Do not retype it.**
-
-   The order must be a permutation of `tasks[]` — an unknown id, an omitted task
-   or a repeat is refused — and it must also **respect `depends_on`**: an order
-   placing a child before one it depends on is refused too, naming the edge, so
-   the floor below cannot be dug under by the order recorded here rather than only
-   by the scheduling that reads it. Recording `priest-ripper=ok:<path>` additionally
-   refuses a path naming no file, since `ok` claims a validator accepted one.
-   The order is stored rather than recomputed because it is an
-   **answer**: a resume that re-derived it would replace the user's choice with
-   the default they chose instead of. `priest-dispatch --show <id>` reads it back.
-   The transition record, as after `priest-lurker`,
-   derives the task count, the tier split, the coverage claim and the bundle
-   this was decomposed from, so the corpus can answer *what crossed this seam*
-   without re-reading the artifact.
-6. On approval, each child is its own Phase 1 → Phase 2 pass, **in the recorded
-   order**, and **one boundary at a time**. A child whose dependency has not
-   landed does not start, whatever the order says: the dependency graph is a
-   floor the chosen order cannot dig under.
-
-   **Children that could run in parallel still do not, and the reason is
-   discovery rather than caution.** Phase 1 identifies the run a boundary created
-   by diffing the set of run branches across the spawn. That difference only names
-   one run if only one was created while it was open — two boundaries in flight
-   produce two new branches, and neither child's snapshot can say which is
-   whose, because both snapshots were taken before either spawn. The escalation
-   arm fires correctly (*the run is not identifiable*) and an ordinary approved
-   split stops dead. Gate B found this: §2·0 claimed a per-child snapshot
-   attributed the run in exactly the parallel case it was written for, and it
-   does not — per-child snapshots fix **staleness across sequential children**,
-   which is a different problem that happens to use the same file.
-
-   So the sequencing is load-bearing, not a default. Lifting it needs an
-   identifier the boundary reports back and priest can check against state it
-   reads itself — which is the gate-relay problem over again, and is not solved
-   here.
-
-   **The child's `acceptance[]` IS the run's Acceptance Criteria, verbatim** — not a
-   starting point the run refines, and not a paraphrase. It is handed over with the
-   child's `title`, `tier`, `difficulty` and `risk`, and the run's Phase 1 records it
-   as its AC contract rather than authoring one from the title. **R58.**
-
-   This is stated because its absence was a live defect rather than a gap in the
-   prose. `priest-decompose` validates `acceptance[]` hard — at least one criterion,
-   1–4 of them on one boundary, none of the trivially-unverifiable phrasings, and it
-   refuses the whole decomposition otherwise. The human then approves *those*
-   criteria at the gate. If the run reaches Phase 1 holding only a title, it writes
-   its own AC, and Gate A and Gate B verify the diff against criteria **the run
-   authored itself** — so the criteria the gate approved never reach the verifier,
-   and the blocklist that would have refused a hollow one is checked and then
-   discarded. The observed failure is a child committing a comment and passing green.
-
-   A run may **add** criteria (its own recon will find things the split could not
-   see) and may never **drop or weaken** one. A criterion the run believes wrong is
-   an escalation, not an edit: nothing downstream is still holding the ask, so a run
-   that silently re-scopes its own contract cannot be caught by anything after it.
-
-**This gate writes no `decisions.jsonl` row, and the order does not make it one.**
-Both answers came from the human directly — nothing was decided in their place, so
-there is no counterfactual to score, and a row here would inflate the denominator
-of every agreement rate priest publishes (**R49**).
+**MANDATORY READ before this step:** [`references/stage-ripper.md`](references/stage-ripper.md) — sizing the ask, the split and its two-question human gate (approve, and choose the order), and how the chosen order is recorded rather than recomputed. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
 
 ### priest-gleaner — if the issues a finished run recorded are wanted
 
-**Emit `summoning priest-gleaner` before the spawn** —
-
-```bash
-bin/priest-dispatch --stage-start gleaner --detail "over the finished run <branch>"
-```
-
-— **and the recorded outcome after step 3**, which step 3's own command prints.
-The report itself is floor output, not an event.
-
-At `normal`, the outcome line expands into the report's per-category counts, read
-out of the validated report.
-
-Stage 3, and the only one that runs **after** the work rather than before it. Its
-deterministic half is `bin/priest-report`, which extracts every issue and insight
-one run recorded as **one row per item** — the thing the run envelope could not
-carry, because `followups: 12` tells a reader how many issues a run produced and
-nothing about what any of them said.
-
-1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --repo <clone> --artifact report)"`
-   — one row per finding, validated against `lib/schema/report.schema.json` on the
-   way out. **Pass `--bundle "$(priest-dispatch --path <id> --repo <clone> --artifact bundle)"` when
-   `priest-lurker` ran.** The 2i context gaps are the one part of this report whose
-   evidence lives outside the run, and without the bundle the report can only say
-   that it could not see it. It cross-checks by count and never by matching gap
-   text against finding text — two prose lists fuzzily matched would be a
-   measurement priest invented rather than read. `--out` took whatever the caller chose before the dispatch store
-   existed, so a report survived only as long as whoever ran it remembered where
-   it went. **Step 1 is unconditional (R67)** — see below.
-2. **Spawn a subagent** (per *Every stage runs in a subagent* above) that invokes
-   `skill:priest-gleaner` to wrap and send it, if the user wants it sent.
-3. Record the outcome and close the run's transition — **one command**:
-
-   ```bash
-   bin/priest-dispatch --stage-done <id> --repo <clone> \
-     --stage gleaner=ok:<report> --to done --to-artifact <STATE.json> --run <branch>
-   ```
-
-   **It prints the `gleaner ok` event line. Do not retype it.**
-
-   `--to-artifact` is needed here and nowhere else: the crusher→done row carries
-   the run's own `STATE.json`, which is not the artifact this stage produced.
-
-   This is the third and last transition, and the only one whose artifact belongs
-   to the plugin — so it is **read**, never written to, exactly as everywhere else.
-   The command refuses a state that is not at `phase: "done"` rather than
-   recording a run as finished on priest's say-so; a run that stalled short of it
-   leaves no terminal row, which is the honest record of a run that did not
-   terminate.
-
-**Step 1 runs on every dispatched run; the `priest-gleaner` key governs steps 2 and 3
-only (R67).** So read the key in Phase 0b like the other two — `on` (the default)
-runs the stage at Phase 3 without asking, `ask` puts it in the one prompt, `off`
-skips it — and read `off` as *do not wrap and send*, never as *do not record*.
-With the key `off`, run step 1, record the artifact against the dispatch, and
-spawn nothing. Whether the report is **sent** is the `send` key, not this one.
-
-The asymmetry is not a carve-out for a favourite stage. It is what the two halves
-cost: step 1 writes a gitignored file that no `decisions.jsonl` row and no route
-depends on, so turning it off buys a person nothing and costs every later reader
-the only durable record of what the run found. Steps 2 and 3 spawn an agent and
-offer an outbound send, which is a thing a person can reasonably decline. `priest-lurker`
-and `priest-ripper` have no such split — both halves of each are the work — which is why
-`off` still means *skip entirely* for them.
-
-It writes no `decisions.jsonl` row and nothing may route on it, so it grants no
-authority and needs no gate — which is why `on` is a safe value here in a way it
-would not be for a gated stage.
-
-**This section is the whole reason the key works.** `SKILL.md` is the only reader
-of the three stage keys — nothing in `bin/` or `lib/` consults them at run time —
-so while this section did not exist, `priest-config set gleaner on` succeeded,
-changed nothing, and reported success. A key nobody reads is worse than a missing
-one.
-
-Neither `priest-lurker` nor `priest-ripper` writes a `decisions.jsonl` row, and neither does
-this — the defaults flipping to `on` changed nothing about that. A stage decides
-nothing in a human's place, and rows that were never decisions would inflate the denominator
-of every agreement rate priest publishes — including `ROADMAP` Step 1's exit
-criterion, which would then be met by arithmetic rather than by judgment.
+**MANDATORY READ before this step:** [`references/stage-gleaner.md`](references/stage-gleaner.md) — what it reads over the finished run, how the report is validated and recorded, and what it may and may not send. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
 
 ## Phase 1 — Hand the task over
 
@@ -2211,7 +1899,7 @@ published in [`docs/BLIND-SPOTS.md`](../../docs/BLIND-SPOTS.md) §1-§3.
 
 **The rule only ever tightens** (**R27**). Nothing here turns an escalation into a
 judgeable plan, which is why it is safe under miscalibration in the same way the
-design check at the bottom of this section is.
+design check in `references/plan-gate-judge.md` is.
 
 #### The order of operations, and why it is a precondition rather than advice
 
@@ -2239,147 +1927,9 @@ spawning anything. A judge's `approve` carried into an escalation payload is
 exactly the substitution DESIGN §48 forbids, and it does not stop being that
 because a human answered afterwards.
 
-#### Then: judge it in a separate context
+#### Then: judge it in a separate context — and check the design
 
-The plan-approval gate is the **one** judgment call you auto-decide. It has a hard
-requirement:
-
-> **Spawn a subagent to judge it. Do not judge it yourself.**
-
-You are the same model, in the same context, that just watched the plan being
-produced. LLM judges measurably favour their own generations, so approving it
-inline is a *self-signature*, not a gate — functionally identical to setting the
-plugin's own autonomous mode, which non-negotiable #4 forbids.
-
-*Debug store:* write the brief exactly as handed to the judge with
-`priest-dispatch --debug-write <id> --repo <clone> --name judge-brief`, and its answer exactly as
-returned with `--name judge-verdict`.
-
-Spawn the judge with:
-
-- **a different model** than this session (`model:` on the Agent call). Same-family
-  is the practical floor; the fresh context is what removes the direct
-  self-preference path, and a different model adds independence on top.
-- **and then say which model it was, in the escalation or the resume directive.**
-  This used to be a field on the logged row, and recording it was what made L7
-  ("never judge a plan in the context that produced it — subagent, different
-  model") *findable* rather than merely stated: the instruction is executed by the
-  very model it exists to exclude, so without the field no row could be checked
-  for compliance, ever.
-
-  **With the corpus retired, there is nowhere to record it, and L7 goes back to
-  being prose.** That is a real loss and is named rather than glossed: nothing now
-  makes a same-model judge findable after the fact. Naming the judge model in the
-  text a human reads is the weakest form of the same idea and the only one left.
-- **only** the plan, the workflow's own critique of it, the risk block, and the
-  repo's stated invariants (below). Not the conversation, not your opinion, not
-  what you expect it to say.
-- an explicit three-way output: `approve` / `reject` / `unsure`, with a reason,
-  **plus** the design verdict below.
-- **the classifier's own verdict, quoted verbatim as the brief's first line** —
-  `surface: plan-approval, exception_clauses: []`. This is the ordering above
-  turned into a data dependency: an exception plan cannot produce that line, so a
-  judge briefed before classification has nothing to put there and a judge briefed
-  on an exception plan is contradicted by its own brief. A brief whose first line
-  is missing, or reads `plan-approval-exception`, is a judge that should not have
-  been spawned — stop and escalate instead of reading its answer.
-
-**On a dispatched run this was got wrong**: the judge was spawned *before* the
-classifier ran, on a plan that then classified as `plan-approval-exception`. The
-route was identical either way — it escalated — but the judge's `approve` was
-carried into the escalation payload, which is the one thing the exception rule
-exists to prevent. Same route is not the same guarantee.
-
-Then:
-
-- `approve` **with no named reservation** → resume with approval, and record it
-  (Phase 2f)
-- `approve` **with a named reservation** → **escalate**, carrying the reservation
-  verbatim. This is not the same signal as a stated low confidence, and that is why
-  it is usable: a reservation is *content* — the judge naming something it could not
-  verify — where a confidence number is a self-report. It is also the only one of the
-  two that survives: the `confidence` field was written and never read, and schema 3
-  drops it, so the reservation is now the whole of the downgrade (DESIGN §101).
-  A verdict of "approve, but I could not check X" is a different verdict from a
-  clean approve, and collapsing the two throws away the judge's most specific
-  output. The one dispatched plan gate on record was exactly this shape: approved,
-  with an unverified claim named in the reservation, resumed anyway.
-- `reject` → **escalate to the user** with the judge's reason. Do not resume, and
-  do not argue with the judge.
-- `unsure` → **escalate.** The judge may only ever downgrade an approve into an
-  escalate, never promote a reject into an approve. That direction is safe under
-  miscalibration; the other is not.
-
-**These three bullets ARE the one-way downgrade — there is no number behind them.**
-`decisions.jsonl` used to carry a `confidence` field specified for exactly this rule,
-and it was read by nothing, ever. Schema 3 drops it. A verdict and a named reservation
-are content a human can check; a number is a self-report `DESIGN.md` §91 says may not
-be thresholded, so there was never a place for it to act even if something had been
-reading it.
-
-#### Does the plan contradict the design it is being built into?
-
-Nothing upstream asks this. The workflow's own critique pass has exactly four
-dimensions — `[AC]`, `[Blast]`, `[Edge]`, `[Rollback]` — and none of them is *does
-this fit the architecture*. So a plan that contradicts a written invariant is
-auto-fixed for AC coverage and arrives at this gate carrying no flag at all. This
-is the only place it can be caught before code changes.
-
-**The invariants, located deterministically — never improvised.** Tracked files
-only, read-only, from the run's worktree:
-
-```bash
-git -C <worktree> ls-files -z \
-  'CLAUDE.md' '*/CLAUDE.md' 'AGENTS.md' '*/AGENTS.md' \
-  'ARCHITECTURE.md' '*/ARCHITECTURE.md' \
-  'docs/INVARIANTS.md' 'docs/CONVENTIONS.md' 'docs/DESIGN.md' 'docs/RULES.md'
-```
-
-`*` crosses `/` in a git pathspec, so the starred entries reach nested files at any
-depth. That is load-bearing rather than incidental: the first version of this
-locator was rooted at `docs/` and returned **nothing** for `priest-crusher-plugin`,
-whose architecture lives at `skills/priest-crusher/ARCHITECTURE.md` — 37KB of stated
-design, scored `not-assessable`. R26 would have reported it honestly and the check
-would still have been useless on the repo it matters most for.
-
-Pass what that returns **whole**. Never summarise one — the same reasoning as
-**R14**: a summary launders the design through the thing being judged. If the set
-is too large to pass whole, pass the root `CLAUDE.md` and `AGENTS.md` whole and
-**name every file you omitted**, in the judge's brief and again in the report.
-Silent truncation reads as coverage.
-
-Measured, so nobody invents a threshold for "too large" (**R7**/**R8**): across
-four clones — this repo, the plugin, and two application repos — the locator returns
-**4KB–37KB**, 1–3 files. The truncation branch is a safety valve, not a routine
-path. If you find yourself using it, say so in the report — on this sample it
-should not be firing.
-
-**The extra output**, alongside the three-way verdict:
-
-| `design` | Meaning |
-|---|---|
-| `conforms` | read the invariants, found no contradiction |
-| `contradicts` | **quotes the specific invariant**, names its file, and says which step of the plan violates it |
-| `not-assessable` | the repo states no invariants — the locator returned nothing |
-
-**Quote the invariant, or do not raise the finding.** An objection that cannot cite
-a line someone wrote down is architectural taste, and taste is exactly the
-miscalibrated signal DESIGN §3 refuses to route on. Same shape as **R20**.
-
-Routing — and note it only ever tightens the gate:
-
-- `contradicts` → **escalate**, whatever the three-way verdict said. A quoted
-  contradiction outranks an `approve`; this is the one-way downgrade again, so it
-  is safe under miscalibration.
-- `not-assessable` → **changes no routing.** But it is reported, every time. A
-  clean gate on a repo with nothing written down must not read as "the design was
-  checked" (**R3**).
-
-Useful in the brief, but **not** a substitute for the above: `history[]` entries
-with `phase: "define-clarify"` carry `weight: {c, k}` and `watchlisted: true`. A
-watchlisted item is a call the run made itself on a thin cite with a high
-cost-if-wrong — which overlaps design contradictions without being the same set.
-Payload material for the judge, never the detector.
+**MANDATORY READ when the plan is yours to judge** — `plan-approval`, and you did not seed the run: [`references/plan-gate-judge.md`](references/plan-gate-judge.md). It carries the hard requirement that a **subagent** judges the plan and you do not, what the judge is handed, the three-way verdict, and the design check (`conforms` / `contradicts` / `not-assessable`), whose `contradicts` escalates whatever the verdict said. On an escalated plan, do not read it: nothing in it applies.
 
 ### 2f. Carry every decision you made into the run
 

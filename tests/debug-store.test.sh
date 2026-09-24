@@ -33,6 +33,11 @@ SKILL="$REPO/skills/priest/SKILL.md"
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 77; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# The protocol as ONE text: SKILL.md plus the references it sends the reader to.
+# This file asserts what the protocol says, not which file says it — see
+# tests/lib/priest-spec.sh.
+. "$REPO/tests/lib/priest-spec.sh"
+SKILL="$TMP/priest-spec.md"; priest_spec "$REPO" > "$SKILL"
 export PRIEST_CONFIG=/dev/null
 export PRIEST_ERROR_LOG="$TMP/errors.jsonl"
 export PRIEST_LOG="$TMP/decisions.jsonl"
