@@ -84,7 +84,10 @@ CRUSHER_CLOUDINARY_DEFAULT_CLOUD="${CRUSHER_CLOUDINARY_DEFAULT_CLOUD:-idy02pku}"
 CRUSHER_CLOUDINARY_DEFAULT_PRESET="${CRUSHER_CLOUDINARY_DEFAULT_PRESET:-ml_default}"
 
 # --- Built-in defaults (SINGLE SOURCE OF TRUTH) ------------------------------
-# Keep this list and the `defaults_json` object below in lockstep.
+# Keep this list and the `defaults_json` object below in lockstep — the two are
+# the only places a key is declared, and tests/registration-parity.test.sh fails
+# when they disagree on a key or on its value. The key LIST is not a third copy:
+# `keys` reads it off `defaults_json`.
 default_for() {
   case "${1:-}" in
     settings_schema_version)      printf '0' ;;
@@ -190,7 +193,6 @@ defaults_json() {
   }'
 }
 
-known_keys="settings_schema_version autonomy landing_model unattended_external docs_update_mode release_mode release_command risk_gate_threshold budget_blowout_factor test_integrity_guard review_in_subagent shadow_review qa_mode qa_fix_cycles analyzer_command analyzer_timeout_sec has_preview_deployment preview_autodetect preview_url preview_wait_mode preview_timeout_min preview_poll_interval_sec preview_bypass_header preview_post_verdict_comment bot_review_autofix bot_review_timeout_min bot_review_poll_interval_sec bot_review_bots external_actions_mode external_actions_timeout_min external_actions_poll_interval_sec visual_assets_enabled cloudinary_cloud_name cloudinary_upload_preset outcome_ledger telemetry_satisfaction_prompt history_reminder_enabled"
 
 # --- Path resolution ---------------------------------------------------------
 hash_str() {
@@ -309,7 +311,7 @@ merged_json() {
 # --- Subcommands -------------------------------------------------------------
 cmd_path() { resolve_file; printf '\n'; }
 
-cmd_keys() { printf '%s\n' "$known_keys" | tr ' ' '\n'; }
+cmd_keys() { defaults_json | jq -r 'keys_unsorted[]'; }
 
 # `present <key>` — has the key been EXPLICITLY set in a settings file (project or
 # global), as opposed to only resolving to a built-in default? Prints true/false.

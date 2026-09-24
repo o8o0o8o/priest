@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A hook or a setting added to the plugin is held the moment it exists
+
+Adding a hook or a setting to `priest-crusher` meant writing it down in more than one
+place, and each feature's own test checked only its own entry — so the next feature had
+to remember to copy that assertion. `plugins/priest-crusher/tests/registration-parity.test.sh`
+now checks the whole set: `hooks/hooks.json` against `settings-fragment.json` and against
+what `install.sh` prints, event by event and in order; and `hooks/settings.sh`'s two
+declaration sites against each other, key by key and value by value.
+
+Two copies went away rather than gaining a guard. `install.sh` **generates** its printed
+hook block from `hooks/hooks.json` (the JSON it prints is unchanged), and `settings.sh
+keys` reads the key list off `defaults_json` instead of a third hand-kept `known_keys`
+string. Three feature tests that grepped that string now read `settings.sh keys`, and
+the one that said `set` validates against it is corrected — `set` validates nothing.
+
+Writing the value check found that `get` never consults `default_for()` while `jq` is
+installed — it is the no-jq fallback — so a check through `get` compared
+`defaults_json` with itself. The test sources the function directly. It also found the
+one key that differs on purpose, `settings_schema_version` (`0` = unstamped in
+`default_for`, the current stamp in the `init` template); it is exempted by name.
+
 ### The run behind the boundary is found by looking, not by being told
 
 Phase 1 runs the workflow inside a subagent, which left priest a question it had never

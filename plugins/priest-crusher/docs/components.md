@@ -194,4 +194,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 31 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 32 other suites. Every measurement helper has a focused test under `tests/`.

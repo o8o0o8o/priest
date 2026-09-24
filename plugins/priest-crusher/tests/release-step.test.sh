@@ -839,7 +839,7 @@ expect "settings: release_mode default skip"   "$(bash "$SETTINGS" get release_m
 expect "settings: release_command default ''"  "$(bash "$SETTINGS" get release_command 2>/dev/null)"                     ""
 expect "settings: release_mode in defaults_json" "$(bash "$SETTINGS" all 2>/dev/null | jq -r '.release_mode')"            "skip"
 expect "settings: release_command in defaults_json" "$(bash "$SETTINGS" all 2>/dev/null | jq -r '.release_command')"       ""
-expect "settings: both in known_keys"          "$(grep -c 'release_mode release_command' "$SETTINGS")"                    "1"
+expect "settings: both listed by keys"         "$(bash "$SETTINGS" keys 2>/dev/null | grep -cxE 'release_mode|release_command')" "2"
 # The keys are additive and must NOT force a settings reset on existing users.
 expect "settings: schema version NOT bumped"   "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3}' "$SETTINGS")"           "1"
 expect "settings: not a first-run question"    "$(has "$SKILL" 'Not a First-run-setup question')"                         "yes"

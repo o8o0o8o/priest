@@ -234,12 +234,14 @@ _cycles_default="$(bash "$SETTINGS_SH" get qa_fix_cycles 2>/dev/null)"
 if [ "$_cycles_default" = "2" ]; then ok "qa_fix_cycles defaults to 2"
 else bad "qa_fix_cycles defaults to '$_cycles_default', not '2'"; fi
 
-# known_keys is what `set` validates against; a key absent from it is unsettable.
-_known="$(sed -n 's/^known_keys="\(.*\)"$/\1/p' "$SETTINGS_SH")"
+# `keys` is how the settings skill enumerates what a user can see and change; a key
+# it does not list is invisible there even though `get` still resolves it. (`set`
+# validates nothing, so this is about discoverability, not settability.)
+_known=" $(bash "$SETTINGS_SH" keys 2>/dev/null | tr '\n' ' ')"
 for _k in qa_mode qa_fix_cycles; do
-  case " $_known " in
-    *" $_k "*) ok "$_k is in known_keys, so it can be set" ;;
-    *) bad "$_k is missing from known_keys — the setting would be unsettable" ;;
+  case "$_known" in
+    *" $_k "*) ok "$_k is listed by settings.sh keys" ;;
+    *) bad "$_k is missing from settings.sh keys — the setting would be invisible to enumeration" ;;
   esac
 done
 

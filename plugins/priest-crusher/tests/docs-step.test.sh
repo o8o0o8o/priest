@@ -74,10 +74,10 @@ expect "skill: never commits"                "$(has "$DOCS" 'Never commit, never
 expect "skill: report precedes editing"      "$(has "$DOCS" 'Report before editing')"                 "yes"
 expect "skill: a no-op is a valid result"    "$(has "$DOCS" 'A no-op is a valid result')"              "yes"
 
-# --- the setting is registered in all three lockstep sites -------------------
+# --- the setting is registered at both declaration sites, and listed ---------
 expect "settings: default_for entry"         "$(grep -cE "docs_update_mode\) +printf 'skip'" "$SETTINGS")" "1"
 expect "settings: defaults_json entry"       "$(grep -c 'docs_update_mode: "skip"' "$SETTINGS")"                    "1"
-expect "settings: known_keys entry"          "$(grep -c 'unattended_external docs_update_mode' "$SETTINGS")"        "1"
+expect "settings: listed by keys"            "$(bash "$SETTINGS" keys 2>/dev/null | grep -cx docs_update_mode)"     "1"
 expect "settings: schema stamped 3"          "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3' "$SETTINGS")"        "1"
 
 # --- first-run setup asks FOUR questions, with no stale count phrasing -------

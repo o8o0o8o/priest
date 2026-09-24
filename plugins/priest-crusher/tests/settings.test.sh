@@ -427,9 +427,9 @@ expect "present global-scope: true" \
   "$(CRUSHER_SETTINGS_FILE="$RP" CRUSHER_GLOBAL_SETTINGS_FILE="$RG" bash "$SH" present --scope global telemetry_enabled)" "true"
 
 # --- analyzer keys (analyzer-delta.sh) ---------------------------------------
-# Both keys must be registered at all THREE lockstep sites — default_for(),
-# defaults_json() and known_keys — or they resolve inconsistently. `get` covers the
-# first, `all` the second, and the unknown-key path the third.
+# Both keys must be registered at BOTH declaration sites — default_for() and
+# defaults_json() — or they resolve inconsistently. `get` covers the first, `all`
+# the second; `keys` is read off defaults_json, so it is not a third site.
 expect "analyzer_command default is empty" \
   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" get analyzer_command)" ""
 expect "analyzer_timeout_sec default is 120" \
@@ -439,11 +439,9 @@ expect "analyzer_command override" \
   "$(CRUSHER_SETTINGS_FILE="$T/an.json" bash "$SH" get analyzer_command)" "eslint --format unix ."
 expect "analyzer_timeout_sec override" \
   "$(CRUSHER_SETTINGS_FILE="$T/an.json" bash "$SH" get analyzer_timeout_sec)" "45"
-# The THIRD lockstep site is `known_keys`, and it is read only by `cmd_keys()` — so
-# neither `get` nor `all` proves it. Assert it directly rather than claiming coverage
-# a comment cannot deliver: a key missing here is invisible to key enumeration while
-# still resolving through the other two sites.
-expect "both analyzer keys registered in known_keys" \
+# Key enumeration is derived from defaults_json, so this re-proves the second site
+# through a different reader. tests/registration-parity.test.sh holds the whole set.
+expect "both analyzer keys listed by keys" \
   "$(bash "$SH" keys 2>/dev/null | grep -c '^analyzer_')" "2"
 expect "analyzer_command in defaults_json (known key)" \
   "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" all | grep -c '"analyzer_command"')" "1"

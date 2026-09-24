@@ -145,6 +145,20 @@ uninstall() {
   echo "not modified. Remove them manually if you no longer want them."
 }
 
+# The hook block is GENERATED from hooks/hooks.json rather than written out here.
+# It used to be a hand copy — a third registration list beside hooks.json and
+# settings-fragment.json — so a hook added to the plugin was wired for a
+# marketplace install and silently missing from a fallback one. The only change
+# is the root: CLAUDE_PLUGIN_ROOT is expanded solely inside plugin-loaded hook
+# configs, so a pasted settings.json needs this clone's absolute path instead.
+# tests/registration-parity.test.sh holds all three against each other.
+hooks_for_this_clone() {
+  jq --arg root "$REPO_ROOT" '
+    { hooks: (.hooks | map_values(map(.hooks |= map(
+        .command |= sub("^\"\\$\\{CLAUDE_PLUGIN_ROOT\\}\""; $root))))) }
+  ' "$REPO_ROOT/hooks/hooks.json"
+}
+
 print_settings() {
   cat <<EOF
 
@@ -154,41 +168,9 @@ Do NOT replace the file — preserve your existing keys.
 Paths below are absolute and point at this clone ($REPO_ROOT).
 ────────────────────────────────────────────────────────────────────
 
-{
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          { "type": "command", "command": "$REPO_ROOT/hooks/stamp-run-clock.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/block-ai-attribution.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/validate-pr-diagram.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/enforce-gates.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/warn-checkout-drift.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/guard-dangerous-ops.sh" }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "matcher": "",
-        "hooks": [
-          { "type": "command", "command": "$REPO_ROOT/hooks/stamp-run-clock.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/prevent-mid-protocol-stall.sh" },
-          { "type": "command", "command": "$REPO_ROOT/hooks/record-outcome.sh" }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "matcher": "",
-        "hooks": [
-          { "type": "command", "command": "$REPO_ROOT/hooks/inject-history-reminder.sh" }
-        ]
-      }
-    ]
-  }
-}
+EOF
+  hooks_for_this_clone
+  cat <<EOF
 
 If you already have entries under "hooks.PreToolUse", "hooks.Stop",
 "hooks.SessionStart", or "hooks.UserPromptSubmit", append to the existing arrays
