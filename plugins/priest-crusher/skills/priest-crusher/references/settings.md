@@ -28,7 +28,7 @@ Per-project, per-user configuration for the pipeline. **Optional and fully defau
 
 | Key | Default | Meaning |
 |---|---|---|
-| `settings_schema_version` | `0` (unstamped) | Internal stamp of the settings model. `settings.sh schema-status` compares the project file's stamp against the current version; a missing/older stamp reports `unconfigured`/`stale`, which triggers the one-time **First-run setup** (with a backup + telemetry re-consent). Not a user preference — written by setup/`init`, read by the reset logic. See "Settings reset". |
+| `settings_schema_version` | `0` (unstamped) | Internal stamp of the settings model. `settings.sh schema-status` reports `current` when the project file's stamp is current **or** when no policy question is unanswered at either scope; otherwise a missing/older stamp reports `unconfigured`/`stale`, which triggers the one-time **First-run setup** for the questions `settings.sh unasked` prints. Not a user preference — written by `init`, read by `schema-status`. See "Settings reset". |
 | `autonomy` | `"supervised"` | The run's interaction model. `supervised` = today's behavior (stop at the Phase-1 plan-approval gate and the Phase-5 push prompt). `autonomous` = those procedural gates go silent; the run proceeds unattended and the **merge gate** is the sole mandatory human stop. Chosen once at First-run setup. Default `supervised` preserves the pre-feature behavior. |
 | `landing_model` | `"pr"` | How work lands, which fixes WHERE the merge gate sits. `pr` = open a PR the human merges (the merge gate is the PR merge, external to priest-crusher; a high-risk run still stops once before push — see "Merge gate"). `direct` = priest-crusher lands on the default branch itself, so the merge gate is an in-tool ack before the land. |
 | `unattended_external` | `false` | When `false` (default), the **dangerous-ops guard** (`guard-dangerous-ops.sh`) blocks out-of-envelope commands (destructive/irreversible/external side effects) during a run so the model must surface them. `true` grants the run authority to run them unattended (opts the whole run out of the guard). |
@@ -97,13 +97,13 @@ Unknown keys present in the file are preserved by `all` (forward-compatible) and
 
 On a NEW run, first and BEFORE branch setup, resolve `settings.sh schema-status`. If it returns `unconfigured` or `stale`, run the one-time setup (skipped on resume; fail-open — any error/headless → keep safe defaults and proceed):
 
-1. If `stale`, first `bash "$settings_sh" reset --backup` (see "Settings reset").
-2. Ask the user **four policy questions** in one pass (each recorded immediately via `settings.sh set`, project scope):
+1. Run `bash "$settings_sh" unasked`. It prints the policy keys answered at neither project nor global scope, one per line. Do NOT reset the file first, on `stale` or otherwise (see "Settings reset").
+2. Ask the user only those of the **four policy questions**, in one pass (each recorded immediately via `settings.sh set`, project scope, a default answer included):
    - **Autonomy** — `supervised` vs `autonomous` (`autonomy`).
    - **Landing model** — `pr` vs `direct` (`landing_model`).
    - **Unattended external** — may the run run deploy/migration/side-effect commands on its own? (`unattended_external`, default no).
    - **Docs update** — after a run, should the optional docs-update step refresh user-facing docs? (`docs_update_mode`) — three answers: **skip and never ask again** (`skip`, the default), **update every run and never ask again** (`always`), or **ask each run** (`ask`).
-3. Stamp `settings_schema_version` to the current value (via the first `set`, which also seeds it) so the setup does not re-fire next run.
+3. Recording the answers is what stops the setup re-firing: once `unasked` prints nothing, `schema-status` reads `current`. (`set` writes only the key it names; it never stamped `settings_schema_version`, and nothing now depends on the stamp being refreshed.)
 
 `bot_review_autofix` stays a quiet default-off opt-in (edited in the settings file), not a setup question. The four questions are the whole policy surface; every other key has a safe default.
 
@@ -142,7 +142,9 @@ Because `autonomous` mode removes the plan-approval gate, every decision the run
 
 ### Settings reset
 
-The settings model is version-stamped (`settings_schema_version`). When the plugin updates and the stamp is behind the current `SETTINGS_SCHEMA_VERSION`, the settings are reset from scratch rather than migrated: `settings.sh reset --backup` copies the PROJECT file to `settings.json.pre-<oldstamp>` (restore = copy it back) and clears the project file so First-run setup re-asks the four questions and re-stamps it. Reset touches ONLY the project file — the shared GLOBAL file (cross-project settings) is never clobbered. It is new-run-only (a resume keeps its STATE snapshot, so the rules never change under an in-flight run). A plugin downgrade re-reads the old file harmlessly (unknown newer keys are preserved).
+The settings model is version-stamped (`settings_schema_version`). When the plugin updates and the stamp is behind the current `SETTINGS_SCHEMA_VERSION`, nothing is reset: First-run setup asks only the questions `settings.sh unasked` prints — a question the release added — and every earlier answer, at either scope, keeps its value. It is new-run-only (a resume keeps its STATE snapshot, so the rules never change under an in-flight run). A plugin downgrade re-reads the old file harmlessly (unknown newer keys are preserved).
+
+**`settings.sh reset --backup` still exists, and only a person runs it.** It copies the PROJECT file to `settings.json.pre-<oldstamp>` (restore = copy it back) and clears it, so the next run asks every question the GLOBAL file does not answer. It never touches the global file. It used to run on every stale stamp, which re-asked all four questions after each bump; that is the repeat this rule removes. What no mechanism covers now is a bump that changes what an *existing* key means: none has happened, and one would need its own re-ask decision.
 
 ## settings-location-and-cli — relocated verbatim from SKILL.md
 
@@ -150,7 +152,7 @@ _The settings file's location and the `settings.sh` sub-command list, moved here
 
 **Where they live:** `${CRUSHER_HOME:-$HOME/.claude}/priest-crusher/<project-key>/settings.json`, keyed by the git **common dir** so every linked worktree of a clone resolves to the same file. Nothing is written inside the working tree, so a setting never shows in `git status`.
 
-**Locate** `hooks/settings.sh` with the three-probe pattern (`CLAUDE_PLUGIN_ROOT` is empty in the Bash-tool env), then: `get <key>` · `all` (merged JSON) · `present <key>` (explicitly decided?) · `set <key> <value>` · `path` · `init` · `schema-status` · `reset --backup`.
+**Locate** `hooks/settings.sh` with the three-probe pattern (`CLAUDE_PLUGIN_ROOT` is empty in the Bash-tool env), then: `get <key>` · `all` (merged JSON) · `present <key>` (explicitly decided?) · `set <key> <value>` · `path` · `init` · `schema-status` · `unasked` · `reset --backup`.
 
 ### Stop-hook registration (the yield-point contract's mechanical half)
 

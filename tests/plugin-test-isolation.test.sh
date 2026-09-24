@@ -117,7 +117,7 @@ bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 # "settings.sh, or a variable holding it, followed by one of its SUBCOMMANDS". That
 # is also what separates a call from a `grep -c … "$SETTINGS"`, where the path is the
 # last word on the line and no subcommand follows.
-SUBCMDS='path|get|present|set|all|init|keys|schema-status|reset'
+SUBCMDS='path|get|present|set|all|init|keys|schema-status|unasked|reset'
 #
 # Comments are stripped first, for the same reason `pins()` strips them: a call that
 # lives only in a comment is not a call. A removed invocation left as a historical note,

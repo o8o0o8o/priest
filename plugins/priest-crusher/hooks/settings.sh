@@ -41,6 +41,7 @@
 #   settings.sh all                       # print merged (defaults ⊔ file) JSON
 #   settings.sh init [--global]           # write a documented template if absent (project, or global)
 #   settings.sh keys                      # list known default keys
+#   settings.sh unasked                   # first-run policy keys answered at neither scope, one per line
 #
 # Test hooks (hermetic, no touching a real ~/.claude):
 #   CRUSHER_SETTINGS_FILE=<path>        # use this PROJECT file verbatim (skips key derivation)
@@ -50,12 +51,17 @@
 set -uo pipefail
 
 # --- Settings schema version -------------------------------------------------
-# Bumped whenever the settings model changes in a way that warrants re-running the
-# one-time setup (new policy keys, changed telemetry payload). A settings file
-# stamped below this value (or with no stamp) is treated as needing a reset +
-# re-setup by `schema-status` (skill-driven, new-runs-only). Kept out of band from
-# the plugin version so a docs/patch release need not force a settings reset.
+# Bumped whenever the settings model gains a first-run policy question. A project
+# file stamped below this value (or with no stamp) makes `schema-status` report
+# `stale`/`unconfigured` unless every key in SETUP_KEYS is already answered at
+# either scope; the setup then asks only what `unasked` prints. A bump never
+# clears the file. Kept out of band from the plugin version so a docs/patch
+# release need not re-open setup.
 SETTINGS_SCHEMA_VERSION="${CRUSHER_SETTINGS_SCHEMA_VERSION:-3}"
+
+# The first-run policy questions, in the order the setup asks them. The one
+# place the set is declared: `unasked` and `schema-status` both read it.
+SETUP_KEYS="autonomy landing_model unattended_external docs_update_mode"
 
 # --- Remote telemetry: RETIRED ----------------------------------------------
 # `hooks/send-telemetry.sh` and its three settings (`telemetry_enabled`,
@@ -322,11 +328,9 @@ cmd_keys() { defaults_json | jq -r 'keys_unsorted[]'; }
 # returns the default.
 #   present [--scope project|global] <key>
 # Default (no --scope) is either-scope, unchanged. `--scope project` checks ONLY
-# the project file, `--scope global` ONLY the global file. The project-only form is
-# load-bearing for post-reset telemetry re-consent: reset clears only the project
-# file, so an either-scope check would still report `true` from a lingering GLOBAL
-# opt-in and skip the re-ask — project-scope presence is what lets the setup re-ask
-# at project scope while surfacing (not silently inheriting) the global value.
+# the project file, `--scope global` ONLY the global file. The project-only form was
+# built for post-reset telemetry re-consent, which is retired. First-run setup does
+# not use it: it asks what `unasked` prints, which counts an answer at either scope.
 cmd_present() {
   local scope="either" key=""
   if [ "${1:-}" = "--scope" ]; then scope="${2:-either}"; shift 2 || true; fi
@@ -345,29 +349,53 @@ cmd_present() {
   esac
 }
 
-# `schema-status` — is the PROJECT settings file current with SETTINGS_SCHEMA_VERSION?
-# Prints one of: unconfigured (no project file, or no stamp) | stale (stamp <
-# current) | current (stamp >= current). Reads the project file's raw stamp
-# DIRECTLY (not the merged view, whose default would always mask an unstamped file
-# as current). Drives the skill's new-run-only reset + one-time re-setup. Fail-open:
-# no jq -> "unconfigured" (safe: triggers a setup pass rather than skipping).
+# `unasked` — the SETUP_KEYS nobody has answered, one per line, in setup order.
+# Answered means present and non-null in `global * project` — the built-in
+# defaults are not merged in: the rule `get` applies to the merged view, so a key
+# this calls answered is one `get` returns from a file. (`init --global` leaves
+# these keys out of its template for that reason.) A project `null` over a global value is therefore
+# unanswered, exactly as `get` falls back to the default for it. Read-only.
+# Fail-open: no jq -> every key (asking again is the safe side).
+unasked_keys() {
+  local g p answered key
+  if ! command -v jq >/dev/null 2>&1; then
+    for key in $SETUP_KEYS; do printf '%s\n' "$key"; done
+    return 0
+  fi
+  g="$(read_obj "$(resolve_global_file)")"
+  p="$(read_obj "$(resolve_file)")"
+  answered="$(jq -cn --argjson g "$g" --argjson p "$p" '$g * $p | with_entries(select(.value != null))' 2>/dev/null || printf '{}')"
+  for key in $SETUP_KEYS; do
+    printf '%s' "$answered" | jq -e --arg k "$key" 'has($k)' >/dev/null 2>&1 || printf '%s\n' "$key"
+  done
+}
+
+# `schema-status` — does first-run setup have anything to ask? Prints one of:
+#   current       the project stamp is >= SETTINGS_SCHEMA_VERSION, or no key in
+#                 SETUP_KEYS is unasked (answered at project OR global scope)
+#   stale         a project stamp older than the current version, and a key unasked
+#   unconfigured  no numeric project stamp, and a key unasked
+# The stamp is read from the project file DIRECTLY, never the merged view, whose
+# default would mask an unstamped file as current. Neither answer changes a file:
+# the setup asks only what `unasked` prints and never clears the project file.
+# Fail-open: no jq -> "unconfigured" (safe: triggers a setup pass rather than skipping).
 cmd_schema_status() {
   if ! command -v jq >/dev/null 2>&1; then printf 'unconfigured\n'; return 0; fi
   local p stamp
   p="$(read_obj "$(resolve_file)")"          # {} when the project file is absent/invalid
-  if [ "$p" = "{}" ]; then printf 'unconfigured\n'; return 0; fi
   stamp="$(printf '%s' "$p" | jq -r 'if has("settings_schema_version") then (.settings_schema_version|tostring) else "" end' 2>/dev/null || echo "")"
-  if [ -z "$stamp" ] || ! printf '%s' "$stamp" | grep -qE '^[0-9]+$'; then printf 'unconfigured\n'; return 0; fi
-  if [ "$stamp" -lt "$SETTINGS_SCHEMA_VERSION" ]; then printf 'stale\n'; else printf 'current\n'; fi
+  printf '%s' "$stamp" | grep -qE '^[0-9]+$' || stamp=""
+  if [ -n "$stamp" ] && [ "$stamp" -ge "$SETTINGS_SCHEMA_VERSION" ]; then printf 'current\n'; return 0; fi
+  if [ -z "$(unasked_keys)" ]; then printf 'current\n'; return 0; fi
+  if [ -n "$stamp" ]; then printf 'stale\n'; else printf 'unconfigured\n'; fi
 }
 
 # `reset [--backup]` — clear the PROJECT settings file so the one-time setup re-runs.
-# NEVER touches the GLOBAL file (cross-project settings like a global telemetry
-# opt-in must survive an update). With --backup (recommended, the skill always
-# passes it) the existing project file is copied to `<file>.pre-<oldstamp>` first,
-# so a user can restore prior values by copying the backup back. New-run-only is
-# enforced by the CALLER (the skill runs reset only when starting a new run, never
-# on resume). Fail-open: any error leaves the file untouched and exits 0.
+# A person runs it by hand; no run calls it, and a schema bump no longer does.
+# NEVER touches the GLOBAL file (cross-project settings must survive it). With
+# --backup (recommended) the existing project file is copied to
+# `<file>.pre-<oldstamp>` first, so a user can restore prior values by copying the
+# backup back. Fail-open: any error leaves the file untouched and exits 0.
 cmd_reset() {
   local do_backup=false
   [ "${1:-}" = "--backup" ] && do_backup=true
@@ -381,9 +409,9 @@ cmd_reset() {
     bak="${file}.pre-${stamp}"
     cp "$file" "$bak" 2>/dev/null && printf 'reset: backed up to %s\n' "$bak" || printf 'reset: backup failed (continuing)\n' >&2
   fi
-  # Clear to an empty object so schema-status reports "unconfigured" and the setup
-  # re-asks every policy question. rm would also work, but an empty {} keeps the
-  # path present and writable for the immediately-following `set` calls.
+  # Clear to an empty object so the setup re-asks every policy question the GLOBAL
+  # file does not answer. rm would also work, but an empty {} keeps the path
+  # present and writable for the `set` calls that follow.
   printf '{}\n' > "$file" 2>/dev/null || { echo "reset: write failed" >&2; exit 0; }
   printf '%s\n' "$file"
 }
@@ -467,8 +495,15 @@ cmd_init() {
     exit 0
   fi
   mkdir -p "$dir" 2>/dev/null || { echo "settings.sh init: could not create $dir" >&2; exit 0; }
+  # The GLOBAL template leaves the SETUP_KEYS out. `unasked` counts a global value
+  # as an answer, so seeding the defaults there would read as the user having
+  # answered all four setup questions in every repo on this machine.
+  local omit="[]"
+  if [ "$scope" = "global" ]; then
+    omit="$(jq -cn --arg keys "$SETUP_KEYS" '$keys | split(" ")')"
+  fi
   defaults_json \
-    | jq --arg c "$comment" '. + {"_comment":$c}' \
+    | jq --arg c "$comment" --argjson omit "$omit" 'delpaths($omit | map([.])) + {"_comment":$c}' \
     > "$file" 2>/dev/null || { echo "settings.sh init: write failed" >&2; exit 0; }
   printf '%s\n' "$file"
 }
@@ -485,7 +520,8 @@ case "$sub" in
   all)  cmd_all ;;
   init) cmd_init "${1:-}" ;;
   schema-status) cmd_schema_status ;;
+  unasked) unasked_keys ;;
   reset) cmd_reset "${1:-}" ;;
-  *)    echo "settings.sh: unknown subcommand '$sub' (use: path|get|present|set|all|init|keys|schema-status|reset)" >&2 ;;
+  *)    echo "settings.sh: unknown subcommand '$sub' (use: path|get|present|set|all|init|keys|schema-status|unasked|reset)" >&2 ;;
 esac
 exit 0

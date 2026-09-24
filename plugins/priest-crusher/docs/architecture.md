@@ -157,6 +157,6 @@ Once a pass has run, all three triggers are read **only on a pass that reopened 
 
 The settings file is version-stamped, and a release that adds a policy question bumps the stamp.
 
-On the first `/priest-crusher` after such an update, each project's settings are backed up (`settings.json.pre-<n>`) and cleared, so the one-time setup re-runs and telemetry is re-consented. Your shared **global** settings file is never touched — restore prior values by copying the backup back.
+On the first `/priest-crusher` after such an update, the one-time setup asks only the new question. Your earlier answers stay as they are, and an answer in your shared **global** settings file counts too, so a question you answered there is not asked again in each repo.
 
-This has happened twice so far: at 0.22 (the autonomy / landing / unattended questions), and again when `docs_update_mode` joined the set.
+This has happened twice so far: at 0.22 (the autonomy / landing / unattended questions), and again when `docs_update_mode` joined the set. Both of those bumps cleared each project's settings (keeping a `settings.json.pre-<n>` backup) and re-asked everything; bumps no longer do. To start a project's settings over by hand, run `settings.sh reset --backup`.

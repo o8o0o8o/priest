@@ -133,7 +133,7 @@ Any unrecognized value reads as `skip`.
 
 `docs_update_mode` is scoped to `README.md` and `docs/**` — never `CHANGELOG.md`, `CLAUDE.md`, or code comments.
 
-`release_mode` is deliberately **not** a first-run-setup question. Like `bot_review_autofix`, it's a quiet default-off opt-in you edit in the settings file, because most projects do not want a task runner touching their version numbers, and it shouldn't spend one of the setup prompts or force a settings reset.
+`release_mode` is deliberately **not** a first-run-setup question. Like `bot_review_autofix`, it's a quiet default-off opt-in you edit in the settings file, because most projects do not want a task runner touching their version numbers, and it shouldn't spend one of the setup prompts.
 
 **On `release_command`.** It must only **write files** — `scripts/release.sh`, or `npm version minor --no-git-tag-version`. A command that commits and tags by itself (bare `npm version`, `standard-version`, `semantic-release`) breaks the hand-off, because priest-crusher commits after its own re-gate; the step detects that in its dry-run report and refuses rather than running it.
 

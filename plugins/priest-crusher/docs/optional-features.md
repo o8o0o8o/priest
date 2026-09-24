@@ -46,7 +46,7 @@ It's a **quiet default-off opt-in** you set in the settings file:
 bash hooks/settings.sh set release_mode ask
 ```
 
-Deliberately *not* a first-run-setup question — most projects do not want a task runner touching their version numbers, so it doesn't spend one of the setup prompts or force a settings reset.
+Deliberately *not* a first-run-setup question — most projects do not want a task runner touching their version numbers, so it doesn't spend one of the setup prompts.
 
 | Value | Behavior |
 |---|---|

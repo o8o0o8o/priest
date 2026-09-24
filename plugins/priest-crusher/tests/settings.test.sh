@@ -426,6 +426,91 @@ expect "present either-scope: true via global" \
 expect "present global-scope: true" \
   "$(CRUSHER_SETTINGS_FILE="$RP" CRUSHER_GLOBAL_SETTINGS_FILE="$RG" bash "$SH" present --scope global telemetry_enabled)" "true"
 
+# --- a global answer counts: schema-status in a repo with no project file ----
+# Unpinned on purpose: a real scratch repo and a real CRUSHER_HOME, so the project
+# file is the one settings.sh derives and the global file is the one it layers.
+# Before this, schema-status read the project file alone, and every new repo
+# re-asked four questions the global file had already answered.
+GH="$T/ghome"; GREPO="$T/grepo"; mkdir -p "$GH/priest-crusher" "$GREPO"; git -C "$GREPO" init -q
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false,"docs_update_mode":"skip"}' > "$GH/priest-crusher/settings.json"
+GPROJ="$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" path)"
+expect "schema-status: fixture has no project file" "$([ -f "$GPROJ" ] && echo yes || echo no)" "no"
+expect "schema-status: global file answers all four, no project file -> current" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" schema-status)" "current"
+expect "unasked: nothing left when the global file answers all four" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" unasked)" ""
+expect "schema-status: reading the global file creates no project file" "$([ -f "$GPROJ" ] && echo yes || echo no)" "no"
+# The control: three global answers are not four, so the setup still has one to ask.
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false}' > "$GH/priest-crusher/settings.json"
+expect "schema-status: three global answers -> unconfigured" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" schema-status)" "unconfigured"
+expect "unasked: lists the one key the global file lacks" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" unasked)" "docs_update_mode"
+# A seeded template is not an answer: `init --global` must leave the setup
+# questions to be asked, or every repo on the machine silently takes the defaults.
+IH="$T/inithome"
+CRUSHER_HOME="$IH" bash "$SH" init --global >/dev/null
+expect "init --global: template seeds no setup key" \
+  "$(jq -c '[has("autonomy"),has("landing_model"),has("unattended_external"),has("docs_update_mode")]' "$IH/priest-crusher/settings.json")" "[false,false,false,false]"
+expect "init --global: schema-status still unconfigured" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$IH" bash "$SH" schema-status)" "unconfigured"
+expect "init --global: unasked still lists all four" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$IH" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external docs_update_mode "
+
+# --- a stale stamp asks only what is missing, and never clears the file -------
+# A schema bump used to run `reset --backup` and re-ask all four. Now the stamp
+# only says the setup may have something new; `unasked` says what.
+SP="$T/stale_proj.json"; SG="$T/stale_glob.json"
+printf '{"settings_schema_version":2,"autonomy":"autonomous","landing_model":"direct"}' > "$SP"
+printf '{"unattended_external":false}' > "$SG"
+cp "$SP" "$T/stale_before.json"
+expect "stale stamp: schema-status reports stale" \
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" schema-status)" "stale"
+expect "unasked: only keys absent at both scopes" \
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" unasked)" "docs_update_mode"
+expect "stale stamp: project file not cleared" \
+  "$(cmp -s "$SP" "$T/stale_before.json" && echo same || echo changed)" "same"
+expect "stale stamp: set keys keep their values" \
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" get autonomy) $(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" get landing_model)" "autonomous direct"
+# Answering the one listed key is what closes the setup — no stamp write needed.
+CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" set docs_update_mode skip >/dev/null
+expect "unasked: empty once the listed key is set" \
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" unasked)" ""
+expect "stale stamp, all four answered -> current" \
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" schema-status)" "current"
+expect "stale stamp: earlier answers survive the new one" \
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" get autonomy)" "autonomous"
+
+# --- what counts as answered: present and non-null, the rule `get` uses ------
+NP="$T/null_proj.json"; NG="$T/null_glob.json"
+printf '{"autonomy":null,"landing_model":"pr","unattended_external":false,"docs_update_mode":"skip"}' > "$NP"
+printf '{}' > "$NG"
+expect "unasked: a null value is not an answer" \
+  "$(CRUSHER_SETTINGS_FILE="$NP" CRUSHER_GLOBAL_SETTINGS_FILE="$NG" bash "$SH" unasked)" "autonomy"
+# A project null over a global value: `get` falls back to the default, so it is unanswered.
+printf '{"autonomy":"autonomous"}' > "$NG"
+expect "get: project null over a global value -> default" \
+  "$(CRUSHER_SETTINGS_FILE="$NP" CRUSHER_GLOBAL_SETTINGS_FILE="$NG" bash "$SH" get autonomy)" "supervised"
+expect "unasked: project null over a global value is unanswered" \
+  "$(CRUSHER_SETTINGS_FILE="$NP" CRUSHER_GLOBAL_SETTINGS_FILE="$NG" bash "$SH" unasked)" "autonomy"
+# Pinning the project file without a global stays hermetic: a real global is not read.
+mkdir -p "$T/priest-crusher"
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false,"docs_update_mode":"skip"}' > "$T/priest-crusher/settings.json"
+expect "unasked: pinned project file ignores an unpinned global" \
+  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external docs_update_mode "
+rm -f "$T/priest-crusher/settings.json"
+expect "unasked: exit 0"  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" unasked >/dev/null; echo $?)" "0"
+# Without jq nothing can be read, so every key is unasked — asking again is the safe side.
+# The PATH drops jq's directory only; the guard proves bash survived that and jq did not.
+JQDIR="$(dirname "$(command -v jq)")"
+NOJQ="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "^${JQDIR}$" | paste -sd: -)"
+if PATH="$NOJQ" command -v bash >/dev/null 2>&1 && ! PATH="$NOJQ" command -v jq >/dev/null 2>&1; then
+  expect "unasked: no jq -> every key" \
+    "$(PATH="$NOJQ" CRUSHER_SETTINGS_FILE="$SP" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external docs_update_mode "
+else
+  echo "  SKIP  unasked: no jq -> every key (cannot build a PATH with bash and without jq)"
+fi
+
 # --- analyzer keys (analyzer-delta.sh) ---------------------------------------
 # Both keys must be registered at BOTH declaration sites — default_for() and
 # defaults_json() — or they resolve inconsistently. `get` covers the first, `all`
