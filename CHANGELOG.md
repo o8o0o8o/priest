@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A stage's place in the pipeline is data, and the dispatch schema stops listing stages
+
+`PRIEST_STAGES` (`lib/priest-present.sh`) gains an eighth column, `side` — `before` or
+`after` the workflow — and `priest-dispatch --to` derives its hand-off seams from it:
+every `before` stage in order, then the workflow, then the handover. The derived seams
+are exactly the three the replaced case arms accepted (`ripper`, `crusher`, `done`), and
+the refusal now lists them from the same derivation instead of citing `docs/HANDOFF.md`,
+which does not exist.
+
+`lib/schema/dispatch.schema.json` no longer names `lurker`, `ripper` or `gleaner` in
+`stage_plan` or `stages`; both take any key, and the command already refused a key the
+registry lacks and required every one it has. `tests/attach.test.sh` used to check only
+that each stage the schema listed was accepted — a stage added to the registry and
+forgotten in the schema passed. It now checks the registry against the command in both
+directions, and that the schema lists no stage. One rule became explicit because opening
+the keys made it reachable: a stage **absent** from a recorded `stage_plan` was added
+after the plan was recorded, so nobody was asked and it does not run for that dispatch
+(`skills/priest/SKILL.md`, and the schema's description).
+
+What a fourth stage still costs is in `docs/PIPELINE.md`: one registry row, one settings
+key, one `artifact_file()` arm, and its own skill, command and artifact schema. A stage
+with behaviour of its own still carries it by name.
+
 ### A new commit check is a new file, not an edit inside the gate hook
 
 `plugins/priest-crusher/hooks/enforce-gates.sh` was 1,100 lines of one fail-closed

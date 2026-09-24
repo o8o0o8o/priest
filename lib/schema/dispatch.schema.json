@@ -36,13 +36,10 @@
     },
     "stage_plan": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["lurker", "ripper", "gleaner", "basis"],
-      "description": "WHICH STAGES THIS RUN IS DOING, and who said so (R65). Optional as a whole \u2014 absent means no plan was ever recorded, in which case the settings decide and every stage that resolves to `on` runs, which is the behaviour every dispatch had before this field. `basis` is what makes the field auditable: `human` means someone was asked and answered, `default` means nobody was asked and the settings applied. Without it a recorded plan cannot be told apart from an unconfirmed guess, which is the distinction R65 exists to keep. On resume this is READ, never recomputed \u2014 re-deriving would overwrite the answer with the default it was chosen instead of.",
+      "additionalProperties": { "enum": ["on", "off"] },
+      "required": ["basis"],
+      "description": "WHICH STAGES THIS RUN IS DOING, and who said so (R65). Optional as a whole \u2014 absent means no plan was ever recorded, in which case the settings decide and every stage that resolves to `on` runs, which is the behaviour every dispatch had before this field. `basis` is what makes the field auditable: `human` means someone was asked and answered, `default` means nobody was asked and the settings applied. Without it a recorded plan cannot be told apart from an unconfirmed guess, which is the distinction R65 exists to keep. On resume this is READ, never recomputed \u2014 re-deriving would overwrite the answer with the default it was chosen instead of.\n\nEvery key but `basis` and `reason` is a stage name from `PRIEST_STAGES` (lib/priest-present.sh), which this schema deliberately does not repeat; `priest-dispatch --stages` refuses a name the registry lacks and requires every one it has. A stage ABSENT from a recorded plan is one added after the plan was recorded: nobody was asked about it, so it is off for that dispatch rather than resolved from the settings (R65 \u2014 a stage is never applied unconfirmed).",
       "properties": {
-        "lurker":  { "enum": ["on", "off"] },
-        "ripper":  { "enum": ["on", "off"] },
-        "gleaner": { "enum": ["on", "off"] },
         "basis": {
           "enum": ["human", "default"],
           "description": "`human` \u2014 asked and answered, so this is a choice. `default` \u2014 nobody was asked; the settings resolved it. A proposal priest made and nobody confirmed is NOT `human`."
@@ -88,13 +85,9 @@
     },
     "stages": {
       "type": "object",
-      "additionalProperties": false,
-      "description": "One entry per optional stage that ran. ABSENT means the stage was never run, which is NOT the same claim as `skipped`. All three stages default to on, so an absent entry past phase 0c means the stage was turned off, not that it was never offered. A stage that ran and produced nothing is recorded, because \"looked and found nothing\" and \"never looked\" are the split flags_raised: null already draws elsewhere in priest.",
-      "properties": {
-        "lurker": { "$ref": "#/$defs/stage" },
-        "ripper": { "$ref": "#/$defs/stage" },
-        "gleaner": { "$ref": "#/$defs/stage" }
-      }
+      "additionalProperties": { "$ref": "#/$defs/stage" },
+      "description": "One entry per optional stage that ran, keyed by stage name. THE NAMES ARE NOT LISTED HERE: `PRIEST_STAGES` in lib/priest-present.sh is the one list, and bin/priest-dispatch refuses a key it does not name. A schema that listed them was a second copy a new stage had to find in three places. ABSENT means the stage was never run, which is NOT the same claim as `skipped`. Every stage defaults to on, so an absent entry past phase 0c means the stage was turned off, not that it was never offered. A stage that ran and produced nothing is recorded, because \"looked and found nothing\" and \"never looked\" are the split flags_raised: null already draws elsewhere in priest.",
+      "properties": {}
     },
     "notes": {
       "type": ["string", "null"],

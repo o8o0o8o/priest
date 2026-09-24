@@ -205,18 +205,24 @@ if [ "$EVENT" -eq 1 ]; then
   ev_status="${ev_rest%%:*}"
   ev_path=""
   case "$ev_rest" in *:*) ev_path="${ev_rest#*:}" ;; esac
-  # The three transitions HANDOFF.md declares, keyed by destination because the
-  # destination is what the caller knows here and the source is then fixed.
-  # Naming both would let a caller record `lurker → done`, which is not a seam
-  # that exists.
+  # The hand-off seams, keyed by destination because the destination is what the
+  # caller knows here and the source is then fixed: the step before it in the
+  # chain. Naming both would let a caller record `lurker → done`, which is not a
+  # seam that exists. The chain is DERIVED — every stage the registry places
+  # `before` the workflow, in order, then the workflow, then the handover — so a
+  # stage added before the workflow gets its seams without an arm here.
   ev_from=""
-  case "$TO" in
-    "")      ;;
-    ripper)  ev_from="lurker" ;;
-    crusher) ev_from="ripper" ;;
-    done)    ev_from="crusher" ;;
-    *) priest_die "--to must be one of: ripper, crusher, done (the three transitions in docs/HANDOFF.md), got: $TO" ;;
-  esac
+  if [ -n "$TO" ]; then
+    _ho_prev=""
+    for _ho_step in $(priest_stages_before_workflow) crusher done; do
+      if [ "$_ho_step" = "$TO" ]; then ev_from="$_ho_prev"; break; fi
+      _ho_prev="$_ho_step"
+    done
+    if [ -z "$ev_from" ]; then
+      _ho_valid="$( { priest_stages_before_workflow; printf 'crusher\ndone\n'; } | sed 1d | paste -sd, - | sed 's/,/, /g')"
+      priest_die "--to must be one of: $_ho_valid (each names the step a hand-off goes TO), got: $TO"
+    fi
+  fi
   ho_artifact="$TO_ARTIFACT"
   [ -n "$ho_artifact" ] || ho_artifact="$ev_path"
   [ -z "$TO" ] || [ -n "$ho_artifact" ] \

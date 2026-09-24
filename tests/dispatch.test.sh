@@ -999,12 +999,41 @@ case "$d" in
   *)  bad "an emoji swap produced a report naming neither stage: $d" ;;
 esac
 
-swapped_note="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/|reading, changing nothing$/|gathering what the run left/; 3s/|gathering what the run left$/|reading, changing nothing/')"
+swapped_note="$(printf '%s\n' "$PRIEST_STAGES" | sed '1s/|reading, changing nothing|/|gathering what the run left|/; 3s/|gathering what the run left|/|reading, changing nothing|/')"
 d="$(mark_mismatch "$swapped_note" 7 3)"
 case "$d" in
   *lurker*gleaner*|*gleaner*lurker*) ok "two stages with each other's note are caught ($d)" ;;
   "") bad "a row-wise note swap passed — the check is a vocabulary check, not an identity one" ;;
   *)  bad "a note swap produced a report naming neither stage: $d" ;;
+esac
+
+# COLUMN 8 (side) IS HELD HERE, and it is the first column with a consumer that
+# DECIDES something: `priest-dispatch --to` derives its hand-off seams from it.
+# So it gets both checks the others earned the hard way — vocabulary, and identity
+# against a reference outside the registry. The reference is the pipeline order
+# CLAUDE.md states: lurker -> ripper -> the split gate -> crusher per child ->
+# gleaner, so lurker and ripper are before the workflow and gleaner after it.
+side_bad="$(printf '%s\n' "$PRIEST_STAGES" | awk -F'|' '$1!="" && $8!="before" && $8!="after"{print $1"="$8}' | tr '\n' ' ')"
+[ -z "$side_bad" ] && ok "every stage's side is before or after" \
+                   || bad "a stage's side is outside before|after: $side_bad"
+before_seq="$(priest_stages_before_workflow | tr '\n' ' ')"
+[ "$before_seq" = "lurker ripper " ] && ok "the stages before the workflow are lurker then ripper, as the pipeline runs" \
+                                     || bad "the stages before the workflow read [$before_seq], not [lurker ripper ]"
+# A fourth stage placed before the workflow is picked up IN ORDER with nothing
+# else edited — the property the column exists for. Order 0 puts it first.
+_saved_stages="$PRIEST_STAGES"
+PRIEST_STAGES="$PRIEST_STAGES
+scout|0|notes|scout|◇|🧭|looking around|before"
+added_seq="$(priest_stages_before_workflow | tr '\n' ' ')"
+PRIEST_STAGES="$_saved_stages"
+[ "$added_seq" = "scout lurker ripper " ] && ok "a stage added before the workflow joins the seams in order ($added_seq)" \
+                                          || bad "a stage added before the workflow read [$added_seq], not [scout lurker ripper ]"
+# End to end, through the command: the derived seams are exactly the ones the
+# case arms it replaced accepted, and the first step is never a destination.
+_ho_err="$("$DISPATCH" --stage-done nope --stage lurker=ok:/dev/null --to lurker 2>&1 >/dev/null)"
+case "$_ho_err" in
+  *"--to must be one of: ripper, crusher, done "*) ok "--to lists the derived seams and refuses the first step as a destination" ;;
+  *) bad "--to did not refuse lurker with the derived seam list: $_ho_err" ;;
 esac
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"

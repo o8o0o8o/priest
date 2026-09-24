@@ -634,16 +634,30 @@ else
 fi
 
 # --- 9. the vocabularies are single-sourced ----------------------------------
-# The artifact names the command accepts and the stage names it accepts must not
-# drift from the schema's own stage properties. Three copies of a vocabulary is
-# the drift this repo is built to avoid.
-SCH_STAGES="$(jq -r '.properties.stages.properties | keys_unsorted | join(" ")' "$SCHEMA")"
-for st in $SCH_STAGES; do
+# The stage names the command accepts come from ONE list, `PRIEST_STAGES` in
+# lib/priest-present.sh. The schema used to carry a second copy in three places
+# and this section checked only one direction of it — a stage added to the
+# registry and forgotten in the schema passed. The schema now names no stage, so
+# there is nothing to forget: this checks that it stays that way, and that the
+# command agrees with the registry in both directions.
+REG_STAGES="$(bash -c '. "$1/lib/priest-present.sh"; priest_stage_names' _ "$REPO" | tr '\n' ' ')"
+if [ -n "${REG_STAGES// /}" ]; then ok "the stage registry was read ($REG_STAGES)"
+else bad "the stage registry read empty — the checks below are vacuous"; fi
+for st in $REG_STAGES; do
   case "$(D --record "$ID" --stage "$st=skipped" >/dev/null 2>&1; echo $?)" in
-    0) ok "the command accepts the schema's stage '$st'" ;;
-    *) bad "the schema declares stage '$st' and the command refuses it" ;;
+    0) ok "the command accepts the registry's stage '$st'" ;;
+    *) bad "the registry declares stage '$st' and the command refuses it" ;;
   esac
 done
+case "$(D --record "$ID" --stage "prowler=skipped" >/dev/null 2>&1; echo $?)" in
+  0) bad "the command accepted 'prowler', a stage the registry does not declare" ;;
+  *) ok "the command refuses a stage the registry does not declare" ;;
+esac
+_sch_names="$(jq -r '[(.properties.stages.properties // {} | keys[]),
+                      (.properties.stage_plan.properties // {} | keys[] | select(. != "basis" and . != "reason"))]
+                     | join(" ")' "$SCHEMA")"
+if [ -z "$_sch_names" ]; then ok "the schema names no stage, so the registry is the only list"
+else bad "the schema names stages again ($_sch_names) — a second list a new stage would have to find"; fi
 
 # --- the recorded order is RENDERED, not merely stored (t13) ---------------
 # The protocol sends a resuming session to `priest-attach`, not to `--show`, so

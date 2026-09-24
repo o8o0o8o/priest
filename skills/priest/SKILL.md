@@ -1123,7 +1123,9 @@ anything.** A second reading of the same ask would replace the recorded answer
 with the default it was chosen instead of, which is exactly the failure
 `priest-decompose --order` is recorded rather than recomputed to avoid. An absent
 `stage_plan` means no plan was ever recorded: the settings decide, as they did
-before the field existed.
+before the field existed. A stage absent from a recorded `stage_plan` is one added
+after the plan was recorded — nobody was asked about it, so it does not run for
+that dispatch.
 
 **Two consequences of running by default, both paid rather than waived:**
 

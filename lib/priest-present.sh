@@ -65,7 +65,10 @@ priest_short() {
 # THE STAGE SET, DECLARED ONCE. Everything that enumerates the three stages reads
 # this rather than spelling them: both functions below, `bin/priest-preflight`'s
 # two loops and its `stages=` clause, `bin/priest-attach`'s jq program, both of
-# `bin/priest-dispatch`'s allow-lists, and `hooks/priest-skill-banner.sh`.
+# `bin/priest-dispatch`'s allow-lists and its `--to` seams, and
+# `hooks/priest-skill-banner.sh`. `lib/schema/dispatch.schema.json` deliberately
+# does NOT list them — its stage-keyed objects take any key, and the command
+# refuses one this registry lacks.
 #
 # Shaped like `PRIEST_CONFIG_KEYS` in `bin/priest-config` — a newline-delimited
 # `field|field|…` string read by small awk accessors — because that registry has
@@ -83,13 +86,21 @@ priest_short() {
 # ORDER IS A COLUMN because the pipeline order is a fact about the stages, and
 # `bin/priest-preflight`'s `stages=` clause serialises them in it.
 #
+# SIDE IS A COLUMN because where a stage sits relative to the workflow is what
+# decides the hand-off seams: `bin/priest-dispatch --to` derives them as every
+# `before` stage in ORDER, then the workflow, then the handover. A stage that is
+# `after` the workflow runs past the handover and is not a seam — which is why
+# `gleaner` is never a `--to` destination and never has been. Before this column
+# the seams were a hand-written case in priest-dispatch that a fourth stage would
+# have had to find.
+#
 # `priest` and `crusher` are NOT here. They are components, not stages: nothing
 # dispatches them as a pipeline step, they have no artifact and no config key, and
 # putting them in a stage registry to save two case arms would make the registry
 # lie about what a stage is.
-PRIEST_STAGES='lurker|1|bundle|lurker|○|🔍|reading, changing nothing
-ripper|2|decomposition|ripper|△|🔪|splitting the work
-gleaner|3|report|gleaner|□|🌾|gathering what the run left'
+PRIEST_STAGES='lurker|1|bundle|lurker|○|🔍|reading, changing nothing|before
+ripper|2|decomposition|ripper|△|🔪|splitting the work|before
+gleaner|3|report|gleaner|□|🌾|gathering what the run left|after'
 
 # Field accessors. `priest_stage_field <name> <n>` returns column n, empty if the
 # name is not a stage — which is how every caller tests membership.
@@ -107,7 +118,7 @@ gleaner|3|report|gleaner|□|🌾|gathering what the run left'
 # would print `lurker|1|bundle|…` and every caller testing "is this empty" would
 # read it as a hit. Refusing outright is the only safe answer: there is no column
 # it could have meant.
-priest_stage_field() { # <stage> <column 1..7>
+priest_stage_field() { # <stage> <column 1..8>
   case "${2:-}" in
     [1-9]) ;;
     *) return 1 ;;
@@ -117,6 +128,12 @@ priest_stage_field() { # <stage> <column 1..7>
 }
 priest_stage_names() { printf '%s\n' "$PRIEST_STAGES" | awk -F'|' '{print $1}'; }
 priest_is_stage()   { [ -n "$(priest_stage_field "${1:-}" 1)" ]; }
+
+# The stages that run BEFORE the workflow, in pipeline order — the seams
+# `priest-dispatch --to` may name, less the workflow and the handover it appends.
+priest_stages_before_workflow() {
+  printf '%s\n' "$PRIEST_STAGES" | awk -F'|' '$8=="before"{print $2"|"$1}' | sort -n | cut -d'|' -f2
+}
 
 # The set as one prose list, for an error that tells a human what was allowed.
 # `paste -sd', '` is wrong here and was tried: the delimiter list is applied

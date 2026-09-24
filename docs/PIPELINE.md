@@ -296,9 +296,16 @@ and the arguments stayed with the skills where a reader is already looking.
 | sensitivity | `identified` unless every source is local | **inherited** from the bundle, never recomputed | `identified`, with no second value available |
 | scope | one profile per bundle | the bundle's | the run |
 | gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag. Two questions: approve the split, and **choose the run order** | none |
-| position | before the workflow | before the workflow | **after** it |
+| position (`side`, column 8 of `PRIEST_STAGES`) | before the workflow | before the workflow | **after** it |
 | writes a decision row | no | no | no |
 | egress | **NONE** — never committed, never sent. Its PATH is named in the workflow handover, which seeds the run (R52) | none | `priest-send` only |
+
+**`position` is data now, and it is the one row code reads to decide something.**
+`bin/priest-dispatch --to` derives its hand-off seams from it: every stage placed
+`before` the workflow, in order, then the workflow, then the handover. That is why
+`gleaner` is not a `--to` destination — it runs after the handover. The seams used
+to be hand-written case arms a new stage would have had to find;
+`tests/dispatch.test.sh` holds the column and the derivation.
 
 Two cells are load-bearing rather than descriptive. `priest-ripper`'s gate has no
 exception rule because it has been measured on nothing, and a bad split fails
@@ -393,6 +400,15 @@ stage bought:
   stated bound; a fourth and fifth stage spend it.
 - **The pipeline prose.** Every ordering statement that today says
   `priest-lurker → priest-ripper → workflow → priest-gleaner` becomes wrong rather than incomplete.
+- **What it no longer costs.** The dispatch schema names no stage — `stage_plan`
+  and `stages` take any key, and `priest-dispatch` refuses one `PRIEST_STAGES`
+  lacks — and the `--to` seams are derived from the registry's `side` column. So
+  the code side of a fourth stage is one `PRIEST_STAGES` row, one settings key,
+  one `artifact_file()` arm (held against the registry by `tests/dispatch.test.sh`)
+  and the stage's own skill, deterministic half and artifact schema. A stage with
+  behaviour of its own — `ripper`'s recorded order, `gleaner`'s place in the resume
+  hints `bin/priest-attach` prints — still carries that behaviour by name, because
+  a column cannot say it.
 
 ### And this is a decision taken under an open question
 
