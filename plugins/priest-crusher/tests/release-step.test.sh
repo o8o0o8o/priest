@@ -242,7 +242,7 @@ expect "re-gate: clean pass spends no budget"  "$(has "$SKILL" 'does **not** inc
 # Use the SAME targeted predicate as the per-hook sweep below, not a bare `release`
 # grep: the loose form fails spuriously the moment any comment says "released".
 expect "re-gate: enforce-gates.sh unaware of release" \
-  "$(grep -cE 'release_mode|phase.*"release"' "$ROOT/hooks/enforce-gates.sh")"                                         "0"
+  "$(cat "$ROOT/hooks/enforce-gates.sh" "$ROOT"/hooks/lib/gates/*.sh | grep -cE 'release_mode|phase.*"release"')"            "0"
 
 # --- WHO COMMITS: the contract the code review found contradictory -----------
 # The skill's `apply` used to end in commit+tag while the orchestrator ALSO specified
@@ -943,8 +943,9 @@ expect "hook: stats counts release as active"    \
 
 # No hook file may mention the release phase — the design's whole claim is that
 # a new phase string needs no hook change.
+# The gate modules enforce-gates.sh sources are hook code too.
 hookrefs=0
-for h in "$ROOT"/hooks/*.sh; do
+for h in "$ROOT"/hooks/*.sh "$ROOT"/hooks/lib/gates/*.sh; do
   case "$(basename "$h")" in settings.sh) continue ;; esac
   grep -q 'release_mode\|phase.*"release"' "$h" 2>/dev/null && hookrefs=$((hookrefs+1))
 done

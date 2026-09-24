@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A new commit check is a new file, not an edit inside the gate hook
+
+`plugins/priest-crusher/hooks/enforce-gates.sh` was 1,100 lines of one fail-closed
+script. It is now a driver of about 330: it detects the command, resolves the run, and
+sources its checks from `hooks/lib/gates/` — `merge.sh` on a push or merge, then
+`review`, `diff-hygiene`, `round-hygiene` and `fix-loop-budget` on a commit, in the order
+one list (`EG_COMMIT_GATES`) names. Each module's body is the old section byte for byte;
+the only lines that moved are the `base` and `tier` reads, which two gates each share
+and which now live in the driver so no module silently depends on another.
+
+**A module that cannot be read blocks the action it guards**, so a partial install
+cannot turn a gate off — and only that action: an ordinary command runs unaffected,
+because a hook that blocked every Bash call over a missing file would stop the session
+rather than the commit. `tests/registration-parity.test.sh` holds that end to end, plus
+that every module on disk is named in a list (none sits unrun) and every name has a
+module; both loader arms were mutation-tested.
+
+Tests that grepped the hook for a literal now read the driver and its modules together,
+including three negative checks — `code_review.security`, `review_in_subagent`, the
+release phase — that would otherwise have passed because the text had moved, not
+because it was absent. `docs/PIPELINE.md`'s line citation for the approval early-exit
+was already stale (it said `:349`, the line was 365) and now says `:285`.
+
 ### A hook or a setting added to the plugin is held the moment it exists
 
 Adding a hook or a setting to `priest-crusher` meant writing it down in more than one

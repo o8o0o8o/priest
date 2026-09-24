@@ -134,10 +134,10 @@ case "$_doc_sec" in
   *) bad "state-schema.md does not state that the field is unenforced" ;;
 esac
 
-# `enforce-gates.sh` must NOT read it. This is the other half of the same claim:
-# if a future edit wires it into the hook, the docs above become false and this
-# assertion is what says so.
-if grep -q 'code_review\.security' "$ROOT/hooks/enforce-gates.sh" 2>/dev/null; then
+# `enforce-gates.sh` must NOT read it — the hook or any gate module it sources. This
+# is the other half of the same claim: if a future edit wires it into the hook, the
+# docs above become false and this assertion is what says so.
+if cat "$ROOT/hooks/enforce-gates.sh" "$ROOT"/hooks/lib/gates/*.sh 2>/dev/null | grep -q 'code_review\.security'; then
   bad "enforce-gates.sh now reads code_review.security — the docs claiming it is unenforced are stale"
 else
   ok "enforce-gates.sh does not read the field, as the docs claim"

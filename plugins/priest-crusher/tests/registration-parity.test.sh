@@ -20,6 +20,10 @@
 #      is the typed table `get` and `all` read, default_for() the untyped fallback
 #      `get` uses when jq is absent. Both must name the same keys with the same
 #      value, or a machine without jq resolves a different setting.
+#   4. THE GATE MODULES. enforce-gates.sh sources its checks from hooks/lib/gates/
+#      by name, from one list. A module on disk that no list names never runs, and
+#      a named module that is missing must BLOCK the action it guards rather than
+#      be skipped — while an ordinary command stays unaffected.
 #
 # WHAT IT DOES NOT HOLD. That a hook in hooks/ is registered at all: hooks/ also
 # holds helpers the orchestrator calls directly (checks.sh, estimate.sh, …), so an
@@ -142,6 +146,46 @@ while IFS= read -r _k; do
 done < "$T/default_for.txt"
 if [ -z "$_mismatch" ]; then ok "every key has the same default in default_for() and defaults_json()"
 else bad "default_for() and defaults_json() disagree on a default — get answers differently without jq:$_mismatch"; fi
+
+# ------------------------------------------------------------- 4. gate modules
+EG="$ROOT/hooks/enforce-gates.sh"
+_listed="$(sed -n "s/^EG_COMMIT_GATES='\(.*\)'\$/\1/p" "$EG")"
+if [ -n "$_listed" ]; then ok "enforce-gates.sh names its commit gates: $_listed"
+else bad "EG_COMMIT_GATES not found in enforce-gates.sh — the checks below would be vacuous"; fi
+_named=" merge $_listed "
+_orphans=""; _absent=""
+for _f in "$ROOT"/hooks/lib/gates/*.sh; do
+  _n="$(basename "$_f" .sh)"
+  case "$_named" in *" $_n "*) ;; *) _orphans="$_orphans $_n" ;; esac
+done
+for _n in $_named; do [ -r "$ROOT/hooks/lib/gates/$_n.sh" ] || _absent="$_absent $_n"; done
+if [ -z "$_orphans" ]; then ok "every module under hooks/lib/gates/ is named, so none sits unrun"
+else bad "gate modules no list names — they never run:$_orphans"; fi
+if [ -z "$_absent" ]; then ok "every named gate has its module"
+else bad "named gates with no module:$_absent"; fi
+
+# A missing module, end to end: a real repo with an approved, active run.
+R="$T/repo"; H="$T/hooks-copy"
+mkdir -p "$R" && cp -R "$ROOT/hooks" "$H"
+( cd "$R" && git init -q && git config user.email t@t.t && git config user.name t \
+  && git checkout -q -b feat/x && printf 'a\n' > f && git add f && git commit -qm i ) >/dev/null 2>&1
+mkdir -p "$R/.priest/priest-crusher/feat/x"
+printf '%s' '{"phase":"execute","approved":true,"gates":{"code_review":{"passed":false}}}' \
+  > "$R/.priest/priest-crusher/feat/x/STATE.json"
+_run() { printf '{"tool_input":{"command":"%s"}}' "$1" | CLAUDE_PROJECT_DIR="$R" bash "$H/enforce-gates.sh" >/dev/null 2>"$T/err"; echo $?; }
+rm -f "$H/lib/gates/review.sh"
+_rc="$(_run 'git commit -m x')"
+if [ "$_rc" = "2" ] && grep -q 'review gate module is missing' "$T/err"; then
+  ok "a missing commit-gate module blocks the commit, naming the module"
+else bad "a missing commit-gate module did not block the commit (rc=$_rc: $(head -1 "$T/err"))"; fi
+rm -f "$H/lib/gates/merge.sh"
+_rc="$(_run 'git push origin HEAD')"
+if [ "$_rc" = "2" ] && grep -q 'merge gate module is missing' "$T/err"; then
+  ok "a missing merge-gate module blocks the push"
+else bad "a missing merge-gate module did not block the push (rc=$_rc: $(head -1 "$T/err"))"; fi
+_rc="$(_run 'ls -la')"
+if [ "$_rc" = "0" ]; then ok "an ordinary command is unaffected by missing gate modules"
+else bad "missing gate modules blocked an ordinary command (rc=$_rc) — a broken install would stop every Bash call"; fi
 
 printf '\nSUMMARY: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1

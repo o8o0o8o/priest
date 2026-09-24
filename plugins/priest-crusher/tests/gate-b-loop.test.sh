@@ -195,7 +195,9 @@ expect "new helpers never exit the shell" "$noexit2" "alive"
 # a run is refused a landing by enforce-gates.sh with no turn-end released by the
 # stall hook and no in-band warning -- the exact disagreement the `// 0` note in
 # prevent-mid-protocol-stall.sh was written about.
-for h in enforce-gates.sh prevent-mid-protocol-stall.sh; do
+# enforce-gates.sh reaches the cap through its fix-loop-budget gate module, so that
+# module is the file to read — the driver itself no longer names the cap.
+for h in lib/gates/fix-loop-budget.sh prevent-mid-protocol-stall.sh; do
   expect "$h resolves the cap via lb_cap_for_effort" \
     "$(grep -c 'lb_cap_for_effort "' "$HOOKS/$h" | tr -d ' ')" "1"
   expect "$h no longer calls lb_cap_for_tier directly" \
@@ -1649,13 +1651,14 @@ expect "step0: both rungs resolve to a line (anchor not degraded)" \
   "$([ -n "$_edit_ln" ] && [ -n "$_rept_ln" ] && echo both || echo missing)" "both"
 expect "step0: edit rung physically precedes the report rung" \
   "$([ "$_edit_ln" -lt "$_rept_ln" ] && echo yes || echo no)" "yes"
-# NEGATIVE CONTROL on the gate itself: `enforce-gates.sh` must be untouched by this
-# change. If a future edit teaches the hook about the call site, the contract's central
-# claim ("the commit gate needs no change") has silently stopped being true.
+# NEGATIVE CONTROL on the gate itself: `enforce-gates.sh` and the gate modules it
+# sources (hooks/lib/gates/) must be untouched by this change. If a future edit
+# teaches the hook about the call site, the contract's central claim ("the commit
+# gate needs no change") has silently stopped being true.
 expect "step0: enforce-gates.sh still pins only the tool literal" \
-  "$(grep -c 'review_in_subagent' "$ROOT/hooks/enforce-gates.sh" | tr -d ' ')"                    "0"
+  "$(cat "$ROOT/hooks/enforce-gates.sh" "$ROOT"/hooks/lib/gates/*.sh | grep -c 'review_in_subagent' | tr -d ' ')"  "0"
 expect "step0: ...and still requires the skill literal" \
-  "$([ "$(grep -c 'skill:priest-crusher-code-review' "$ROOT/hooks/enforce-gates.sh")" -ge 1 ] && echo yes || echo no)" "yes"
+  "$([ "$(cat "$ROOT/hooks/enforce-gates.sh" "$ROOT"/hooks/lib/gates/*.sh | grep -c 'skill:priest-crusher-code-review')" -ge 1 ] && echo yes || echo no)" "yes"
 # Spawn shape. Synchronous for the same reason every other spawn is; read-only for the
 # same reason the shadow pass is, and with the same absent mechanical backstop.
 expect "step0: ONE general-purpose Agent, synchronously" \

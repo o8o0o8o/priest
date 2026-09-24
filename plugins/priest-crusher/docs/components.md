@@ -148,6 +148,8 @@ Fallback only. The marketplace install wires the hooks for you; this snippet is 
 
 `enforce-gates.sh` blocks `git commit` during an priest-crusher run unless every one of these holds. It **fails closed**: with `jq` missing or `STATE.json` unparseable during an active run, it blocks rather than letting the commit through.
 
+Each check is its own module under `hooks/lib/gates/`, and `enforce-gates.sh` is the driver: it detects the command, resolves the run, then sources the modules in a fixed order named in one list, `EG_COMMIT_GATES` (`review`, `diff-hygiene`, `round-hygiene`, `fix-loop-budget`). The merge gate, `merge.sh`, is sourced earlier, on a push or merge. **A new check is a new module plus its name in that list** — not an edit in the middle of the hook. A named module that cannot be read blocks the action it guards, so a partial install cannot turn a gate off.
+
 ### 1. Review gates passed
 
 All of `gates.code_review.passed`, `gates.code_review.tool === "skill:priest-crusher-code-review"`, `gates.code_review.clean_pass_after_last_fix`, and Gate B's gate (or its skip reason).

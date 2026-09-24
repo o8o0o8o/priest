@@ -607,8 +607,8 @@ route may touch.
 
 **Middle-skipping is refused, and it is refused mechanically rather than by
 policy.** `hooks/enforce-gates.sh` early-exits unless `approved` is true
-(`enforce-gates.sh:349`) and then refuses the commit unless
-`gates.code_review.passed` is true — so a route cannot arrange for a run to reach
+(`enforce-gates.sh:285`) and then refuses the commit unless
+`gates.code_review.passed` is true (`hooks/lib/gates/review.sh`) — so a route cannot arrange for a run to reach
 a commit with the review gate unset. That is the load-bearing half, and it holds
 whatever a route does.
 
