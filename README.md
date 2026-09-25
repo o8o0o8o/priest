@@ -18,7 +18,44 @@ bundle       + HUMAN GATE    workflow           report
 
 All three default to `on`. `priest-config set lurker off` removes a step; all three `off` is straight to the workflow, which is what the defaults used to be. Handing the bundle over makes the run *seeded*, and priest pays for that by escalating the run's plan gate rather than judging it (**R52**) — context bought with authority, in that direction only.
 
-**The default flow, with every gate drawn, is [`docs/DEFAULT-FLOW.md`](docs/DEFAULT-FLOW.md).** There is one route through the workflow today, and the variations are these:
+**The default flow, with every gate drawn** — orange boxes are where a human acts:
+
+```mermaid
+flowchart TD
+    classDef stage fill:#e8f0fe,stroke:#4a6fd6,color:#111
+    classDef human fill:#fde2c8,stroke:#d9822b,color:#111,font-weight:bold
+    classDef end1 fill:#dff5e1,stroke:#3a9d4a,color:#111
+
+    T(["/priest &lt;task&gt;"]) --> P0
+
+    P0["⓪ SET-UP<br/>pre-flight checks, then ONE prompt:<br/>which stages to run, per-run settings"]:::human
+
+    P0 --> L["① priest-lurker · GATHER CONTEXT<br/>reads repo history, earlier runs, Slack/Jira…<br/>read-only → context bundle"]:::stage
+
+    L --> R["② priest-ripper · SIZE &amp; SPLIT<br/>one task (pass-through) or several child tasks,<br/>each with acceptance criteria + dependencies"]:::stage
+
+    R --> RG{{"👤 SPLIT GATE<br/>approve the split + pick the run order"}}:::human
+
+    RG --> C
+
+    subgraph C["③ priest-crusher · one run per child task, in the chosen order"]
+        direction TB
+        C1["Phase 1 · DEFINE<br/>clarifying questions + plan"]:::stage
+        C1G{{"👤 PLAN GATE<br/>priest escalates it to you when the lurker seeded the run"}}:::human
+        C2["Phase 2 · EXECUTE<br/>implement in a worktree"]:::stage
+        C3["Phase 3 · VERIFY<br/>Gate A completeness · Gate B adversarial"]:::stage
+        C4["Phase 4 · REVIEW<br/>code / security / QA passes"]:::stage
+        C5["Phase 5 · HANDOVER<br/>commit + PR body"]:::stage
+        C5G{{"👤 MERGE GATE<br/>always human, priest never approves it"}}:::human
+        C1 --> C1G --> C2 --> C3 --> C4 --> C5 --> C5G
+    end
+
+    C --> G["④ priest-gleaner · COLLECT FINDINGS<br/>follow-ups, deferred issues, assumptions<br/>→ issue report"]:::stage
+
+    G --> D(["📋 priest's final report"]):::end1
+```
+
+There is one route through the workflow today, and the variations are these:
 
 | Variation | What changes |
 |---|---|
