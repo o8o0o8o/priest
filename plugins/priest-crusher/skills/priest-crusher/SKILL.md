@@ -340,7 +340,7 @@ Every user-facing **comment** this pipeline drafts — the Phase-1 **ticket comm
 
 **MANDATORY READ (first action of Phase 1):** read `references/phase-1-preamble.md` before doing anything else in this phase. It is the authoritative contract for every step below; this list is an index, NOT a substitute.
 
-1. **First-run setup** (NEW runs only) — if `settings.sh schema-status` is `unconfigured`/`stale`, run the four-question policy setup on each `settings.sh unasked` key.
+1. **First-run setup** (NEW runs only) — if `settings.sh schema-status` is `unconfigured`/`stale`, run the three-question policy setup on each `settings.sh unasked` key.
 2. **Component preflight** — confirm the six **mandatory** composed skills + the `task-execution-verifier` agent exist. `priest-crusher-docs` and `priest-crusher-release` are **OPTIONAL and deliberately NOT hard-stops**: if either is absent, do NOT stop — degrade its step (Phase-5 docs / Phase-9 release) to `skip`, log the reason, and continue.
 3. **Branch setup** — derive `<type>/<slug>`, pull the default branch, create + enter an isolated worktree, append `.priest/priest-crusher/` and `.claude/worktrees/` to the git-common-dir exclude, create run folders, init `STATE.json` + `TRACE.md`, pin `state.base`.
 4. **Clarifying questions** (HUMAN GATE) — six stages: draft candidates → research each for a **cite** → triage into Resolved (cite) or Asked (no cite) → route via the two-step router (answer here vs forward a comment) → record → no mid-pipeline re-asking.
@@ -657,7 +657,7 @@ The honesty rung for tasks needing a change in an **external system** — a CMS 
 - **A partial failure is always reported**, with per-action rollback and an explicit flag for anything irreversible.
 
 ### Phase 9 — Release (auto, GATED, opt-in, ONE additional authored commit)
-The optional final rung: cut a release once the work has landed. Gated by `release_mode` (default `skip`, so a default run never enters this phase and `state.release` stays `null`).
+The optional final rung: cut a release once the work has landed. Gated by `release_mode` — priest-policy `release`, `skip` when priest is absent (a `skip` run never enters this phase and `state.release` stays `null`).
 
 **MANDATORY READ:** read `references/phase-9-release.md` before acting here. This summary is an index, NOT the contract.
 

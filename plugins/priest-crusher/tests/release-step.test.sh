@@ -841,14 +841,14 @@ expect "edge: verifies bump before tagging"    "$(has "$REL" 'Verify the bump ac
 expect "edge: annotated not lightweight"       "$(has "$SKILL" 'is `tag` (annotated, not lightweight)')"                 "yes"
 
 # --- the settings keys ----------------------------------------------------
-expect "settings: release_mode default skip"   "$(bash "$SETTINGS" get release_mode 2>/dev/null)"                        "skip"
+expect "settings: release_mode not a key"     "$(bash "$SETTINGS" get release_mode 2>/dev/null)"                        ""
 expect "settings: release_command default ''"  "$(bash "$SETTINGS" get release_command 2>/dev/null)"                     ""
-expect "settings: release_mode in defaults_json" "$(bash "$SETTINGS" all 2>/dev/null | jq -r '.release_mode')"            "skip"
+expect "settings: release_mode not in defaults_json" "$(bash "$SETTINGS" all 2>/dev/null | jq -r 'has("release_mode")')"   "false"
 expect "settings: release_command in defaults_json" "$(bash "$SETTINGS" all 2>/dev/null | jq -r '.release_command')"       ""
-expect "settings: both listed by keys"         "$(bash "$SETTINGS" keys 2>/dev/null | grep -cxE 'release_mode|release_command')" "2"
+expect "settings: only release_command listed" "$(bash "$SETTINGS" keys 2>/dev/null | grep -cxE 'release_mode|release_command')" "1"
 # The keys are additive and must NOT force a settings reset on existing users.
 expect "settings: schema version NOT bumped"   "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3}' "$SETTINGS")"           "1"
-expect "settings: not a first-run question"    "$(has "$SKILL" 'Not a First-run-setup question')"                         "yes"
+expect "settings: release is priest-policy's"   "$(has "$SKILL" 'priest-policy is the only store')"                          "yes"
 
 # --- install + docs surfaces --------------------------------------------
 expect "install: SKILLS array has the skill"   "$(grep -c '^SKILLS=(.*priest-crusher-release' "$INSTALL")"                    "1"
@@ -859,7 +859,7 @@ expect "readme: Release at handover section"   "$(grep -cE '^#+ Release at hando
 rel_props="$(awk '/properties worth knowing, because they are what stop an automated release/,/^#+ Post-PR/' "$README" | grep -c '^- \*\*')"
 expect "readme: release property count matches"  "$(awk '/properties worth knowing, because they are what stop an automated release/{print $1}' "$README")" "Five"
 expect "readme: release has five property bullets" "$rel_props"                                                          "5"
-expect "readme: release_mode settings row"     "$(grep -c '^| `release_mode` |' "$README")"                               "1"
+expect "readme: no release_mode settings row"  "$(grep -c '^| `release_mode` |' "$README")"                               "0"
 expect "readme: release_command settings row"  "$(grep -c '^| `release_command` |' "$README")"                            "1"
 expect "readme: skill count corrected"         "$(grep -c 'Seven namespaced' "$README")"                                  "0"
 expect "readme: documents the surfacing limit" \

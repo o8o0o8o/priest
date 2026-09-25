@@ -654,15 +654,16 @@ setting anywhere. Three reasons, in order of force:
 - [`SETTINGS.md`](SETTINGS.md) forbids the alternatives. Declaring
   `route_docs` / `route_release` as `priest` keys duplicates a default the plugin
   already owns, and that doc's own words for the shape are that "adding a proxy
-  would be a second copy of a vocabulary". Writing the plugin's
-  `docs_update_mode` / `release_mode` avoids the duplication and buys the
-  wrong-way dependency instead — `priest` writing settings the plugin owns.
+  would be a second copy of a vocabulary". The plugin's own
+  `docs_update_mode` / `release_mode` are gone (fog g1): the plugin reads
+  priest-policy's `docs_update` / `release` instead, so there is no plugin key
+  left to write.
 - A route is not sticky, and should not be. **R53** says the human names it, and
   a remembered route is one nobody named this time.
 
 **One overlap to resolve when it is built, not now.** `priest-policy` already
 carries `docs_update` and `release` with the vocabulary `ask,skip,always`. Those
-are not proxies of the plugin's `*_mode` keys and are not the same thing as a
+are now the only store for those two steps — the plugin reads them — and are not the same thing as a
 route toggle: they say *what `priest` answers when the workflow asks*, whereas a
 route says *whether the step is in this run at all*. They can still disagree — a
 docs route against a `docs_update: skip` policy — and whichever loses should lose

@@ -42,6 +42,7 @@
 #   settings.sh init [--global]           # write a documented template if absent (project, or global)
 #   settings.sh keys                      # list known default keys
 #   settings.sh unasked                   # first-run policy keys answered at neither scope, one per line
+#   settings.sh policy <docs|release>     # the docs/release mode, read from priest-policy (fail-open: skip)
 #
 # Test hooks (hermetic, no touching a real ~/.claude):
 #   CRUSHER_SETTINGS_FILE=<path>        # use this PROJECT file verbatim (skips key derivation)
@@ -61,7 +62,23 @@ SETTINGS_SCHEMA_VERSION="${CRUSHER_SETTINGS_SCHEMA_VERSION:-3}"
 
 # The first-run policy questions, in the order the setup asks them. The one
 # place the set is declared: `unasked` and `schema-status` both read it.
-SETUP_KEYS="autonomy landing_model unattended_external docs_update_mode"
+SETUP_KEYS="autonomy landing_model unattended_external"
+
+# --- Docs and release: NOT settings of this plugin --------------------------
+# `docs_update_mode` and `release_mode` used to be declared here, beside priest's
+# own `docs_update` and `release` policy keys — two stores for one answer, with
+# different defaults, that disagreed on a real clone. The user chose one store:
+# priest-policy. So this file declares neither, and `policy` below reads priest's.
+#
+# A settings file written before the change may still carry either key. It is
+# IGNORED, not migrated: nothing reads it (the Phase-1 snapshot is filled from
+# `policy`), `get` returns it verbatim like any unknown key, and `schema-status`
+# never looked at it because only `docs_update_mode` was a setup key and a removed
+# setup key cannot make the file look unanswered.
+#
+# The call is fail-open by name (AP3): a /priest-crusher with no priest-policy on
+# PATH gets the old default `skip`, and is told so on stderr.
+POLICY_FALLBACK="skip"
 
 # --- Remote telemetry: RETIRED ----------------------------------------------
 # `hooks/send-telemetry.sh` and its three settings (`telemetry_enabled`,
@@ -100,8 +117,6 @@ default_for() {
     autonomy)                     printf 'supervised' ;;
     landing_model)                printf 'pr' ;;
     unattended_external)          printf 'false' ;;
-    docs_update_mode)             printf 'skip' ;;
-    release_mode)                 printf 'skip' ;;
     release_command)              printf '' ;;
     risk_gate_threshold)          printf '6' ;;
     budget_blowout_factor)        printf '3' ;;
@@ -164,8 +179,6 @@ defaults_json() {
     autonomy: "supervised",
     landing_model: "pr",
     unattended_external: false,
-    docs_update_mode: "skip",
-    release_mode: "skip",
     release_command: "",
     risk_gate_threshold: 6,
     budget_blowout_factor: 3,
@@ -497,7 +510,7 @@ cmd_init() {
   mkdir -p "$dir" 2>/dev/null || { echo "settings.sh init: could not create $dir" >&2; exit 0; }
   # The GLOBAL template leaves the SETUP_KEYS out. `unasked` counts a global value
   # as an answer, so seeding the defaults there would read as the user having
-  # answered all four setup questions in every repo on this machine.
+  # answered every setup question in every repo on this machine.
   local omit="[]"
   if [ "$scope" = "global" ]; then
     omit="$(jq -cn --arg keys "$SETUP_KEYS" '$keys | split(" ")')"
@@ -506,6 +519,32 @@ cmd_init() {
     | jq --arg c "$comment" --argjson omit "$omit" 'delpaths($omit | map([.])) + {"_comment":$c}' \
     > "$file" 2>/dev/null || { echo "settings.sh init: write failed" >&2; exit 0; }
   printf '%s\n' "$file"
+}
+
+# `policy <docs|release>` — the run's docs/release mode, from priest-policy's
+# `docs_update`/`release` for this repo. Prints one of its values (ask|skip|always).
+# priest-policy absent, or dying on a value outside its vocabulary, prints
+# POLICY_FALLBACK and names the reason on stderr — never `ask` or `always`, since a
+# mode nobody could read is not an instruction to act.
+cmd_policy() {
+  local which="${1:-}" key v root
+  case "$which" in
+    docs)    key="docs_update" ;;
+    release) key="release" ;;
+    *) echo "settings.sh policy: expected docs|release" >&2; printf '%s\n' "$POLICY_FALLBACK"; return 0 ;;
+  esac
+  if ! command -v priest-policy >/dev/null 2>&1; then
+    echo "settings.sh policy: priest is not installed — $which mode is '$POLICY_FALLBACK'" >&2
+    printf '%s\n' "$POLICY_FALLBACK"; return 0
+  fi
+  # The CLONE, not this worktree: priest's Phase 0 reads `--repo <clone>`, and a
+  # linked worktree's toplevel holds no untracked `.priest.json` of the clone's.
+  root="$(canonical_repo_root)"
+  if v="$(priest-policy get "$key" --repo "$root" 2>/dev/null)" && [ -n "$v" ]; then
+    printf '%s\n' "$v"; return 0
+  fi
+  echo "settings.sh policy: priest could not read $key — $which mode is '$POLICY_FALLBACK'" >&2
+  printf '%s\n' "$POLICY_FALLBACK"
 }
 
 # --- Dispatch ----------------------------------------------------------------
@@ -522,6 +561,7 @@ case "$sub" in
   schema-status) cmd_schema_status ;;
   unasked) unasked_keys ;;
   reset) cmd_reset "${1:-}" ;;
-  *)    echo "settings.sh: unknown subcommand '$sub' (use: path|get|present|set|all|init|keys|schema-status|unasked|reset)" >&2 ;;
+  policy) cmd_policy "${1:-}" ;;
+  *)    echo "settings.sh: unknown subcommand '$sub' (use: path|get|present|set|all|init|keys|schema-status|unasked|reset|policy)" >&2 ;;
 esac
 exit 0

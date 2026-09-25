@@ -105,4 +105,4 @@ See [the commit gate in detail](components.md#the-commit-gate-in-detail).
 
 priest-crusher never auto-resumes, auto-retries, or auto-reverts a release — deliberately. The next run *surfaces* the state it died in (the version, the step, the current `git log` / `git tag` / `git status`, and the exact undo commands) rather than trying to finish the job.
 
-See [Release at handover](optional-features.md#release-at-handover-release_mode).
+See [Release at handover](optional-features.md#release-at-handover-release).

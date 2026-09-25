@@ -267,6 +267,19 @@ if [ "$RESOLVE" = "1" ]; then
   # nowhere is a question with one answer.
   if row_open send && [ "$endpoint_state" = "set" ]; then ask+=("send"); fi
   row_open apply_suggestions && ask+=("suggestions")
+  # The workflow's start-time keys nobody has answered, read from the workflow's
+  # own reader — `settings.sh unasked`, run INSIDE the clone because the reader
+  # keys its settings file off the cwd's git common dir. Each key is its own row,
+  # by its own name, so Phase 0b asks exactly these and writes each through the
+  # same reader. No reader (priest-crusher not resolvable) is no rows: fail-open,
+  # and the workflow's own first-run setup still asks them on a direct run.
+  crusher_settings="$(priest_workflow_settings 2>/dev/null || true)"
+  if [ -n "$crusher_settings" ]; then
+    while IFS= read -r k; do
+      [ -n "$k" ] && ask+=("$k")
+    done < <(cd "$REPO" && bash "$crusher_settings" unasked 2>/dev/null)
+  fi
+  RES_KEYS+=("crusher_settings"); RES_VALS+=("${crusher_settings:-none}")
 
   # `${a[@]}` on an EMPTY array is an unbound variable under `set -u` in bash
   # 3.2, which is what /bin/bash is on macOS — so the empty case is answered
@@ -370,6 +383,10 @@ if [ "$RESOLVE" = "1" ]; then
   parts+=("workflow=$PRIEST_WORKFLOW")
   parts+=("profiles=$(res_of profiles)")
   parts+=("ask=$(res_of ask)")
+  # Where Phase 0b writes a start-time answer: the workflow's own settings
+  # reader, or `none` when it did not resolve. On the line because the protocol
+  # runs `<this> set <key> <value>` and must not spell the plugin path itself.
+  parts+=("crusher_settings=$(res_of crusher_settings)")
   parts+=("root=$(res_of root)")
   # WHICH keys could not be read, named on the line. Exit 1 says that something
   # was unreadable; without this clause it does not say WHAT, and the keys that

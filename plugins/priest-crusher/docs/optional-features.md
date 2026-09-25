@@ -4,8 +4,8 @@ Most features here are off by default or conditional. Visual PR proof is enabled
 
 | Feature | Turned on by | Runs at |
 |---|---|---|
-| [Docs update at handover](#docs-update-at-handover-docs_update_mode) | `docs_update_mode` | Phase 5, before staging |
-| [Release at handover](#release-at-handover-release_mode) | `release_mode` | Phase 9, the last phase |
+| [Docs update at handover](#docs-update-at-handover-docs_update) | priest-policy `docs_update` | Phase 5, before staging |
+| [Release at handover](#release-at-handover-release) | priest-policy `release` | Phase 9, the last phase |
 | [Bot-comment review](#post-pr-bot-comment-review-opt-in) | `bot_review_autofix` | Phase 6, after the PR opens |
 | [Visual PR proof](#visual-pr-proof-opt-in) | `visual_assets_enabled` | Phase 5, on UI-scoped runs |
 | [Preview verification](#preview-verification-opt-in--auto-learn) | `has_preview_deployment`, or auto-learned | Phase 7, after the PR |
@@ -14,15 +14,15 @@ Most features here are off by default or conditional. Visual PR proof is enabled
 
 Configuration keys for all of these live in [Settings](settings.md).
 
-## Docs update at handover (`docs_update_mode`)
+## Docs update at handover (`docs_update`)
 
-A run changes behavior; the docs that describe that behavior go stale. `docs_update_mode` decides what priest-crusher does about it. It's one of the five questions asked once per repo at first-run setup.
+A run changes behavior; the docs that describe that behavior go stale. priest's policy key `docs_update` decides what priest-crusher does about it — set it with `priest-policy set docs_update <skip|always|ask> [--repo <clone>]`. It is not a setting of this plugin: priest-crusher reads it through `settings.sh policy docs`, and when priest is not installed the step is `skip`.
 
 | Value | Behavior |
 |---|---|
-| `skip` *(default)* | Never run the docs step, never ask again. |
+| `skip` | Never run the docs step, never ask again. The value used when priest is not installed. |
 | `always` | Refresh the docs on every run, no prompt. |
-| `ask` | Asked once at the start of the run (Phase 1) and never again. A yes applies any edits without showing them first, and lists every one at handover under **Docs applied without review**. |
+| `ask` *(priest-policy's default)* | Asked once at the start of the run (Phase 1) and never again — or not at all under `/priest`, whose opening prompt already asked. A yes applies any edits without showing them first, and lists every one at handover under **Docs applied without review**. |
 
 The step runs in **Phase 5, before staging**, which is the design decision that keeps it cheap: the docs edits join the run's **single handover commit** rather than needing a second one, and they re-pass the same gates as the code — re-verify → re-`priest-crusher-code-review` → refreshed review hash, plus a Gate B re-run on STANDARD/HEAVY.
 
@@ -36,23 +36,21 @@ Three properties stop an "optional step" from becoming an annoyance:
 
 Every edit is evidence-backed (each traces to a `file:line` staleness finding tied to the diff) and minimal (it corrects what the change falsified and leaves the rest alone), so the docs portion of the commit stays trivially separable from the real change at review time.
 
-## Release at handover (`release_mode`)
+## Release at handover (`release`)
 
-A run finishes and the work has landed — but cutting the release is still a separate session: bump the version, write the changelog entry, commit, tag. `release_mode` lets the run do that last mile.
-
-It's a **quiet default-off opt-in** you set in the settings file:
+A run finishes and the work has landed — but cutting the release is still a separate session: bump the version, write the changelog entry, commit, tag. priest's policy key `release` lets the run do that last mile:
 
 ```sh
-bash hooks/settings.sh set release_mode ask
+priest-policy set release ask --repo <clone>
 ```
 
-Deliberately *not* a first-run-setup question — most projects do not want a task runner touching their version numbers, so it doesn't spend one of the setup prompts.
+It is not a setting of this plugin: priest-crusher reads it through `settings.sh policy release`, and when priest is not installed the step is `skip`. priest-policy's own default is `ask`, so a clone that never set it is asked once at the start of each run.
 
 | Value | Behavior |
 |---|---|
-| `skip` *(default)* | Never run the release step, never ask. |
+| `skip` | Never run the release step, never ask. The value used when priest is not installed. |
 | `always` | Cut the release every run, applying the derived version bump with no prompt. |
-| `ask` | Asked once at the start of the run (Phase 1) and never again; a yes cuts the derived version when there is something to release. |
+| `ask` *(priest-policy's default)* | Asked once at the start of the run (Phase 1) and never again; a yes cuts the derived version when there is something to release. |
 
 It runs as **Phase 9, the last phase** — after the work has genuinely landed and after any external change has been applied, which is the point at which a version number means something. It composes the bundled **`priest-crusher-release`** skill, which you can also run on its own (`/priest-crusher-release`).
 

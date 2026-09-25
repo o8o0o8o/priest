@@ -879,6 +879,9 @@ def classify:
   # cannot be standing at either ask, and a user-approval stop there is something
   # else — it must reach the fail-closed branch below. Only a run started before
   # the change (no `run_answers`) can still be at one of these asks.
+  # `.settings.resolved.docs_update_mode` / `release_mode` are the run's SNAPSHOT of
+  # its resolved mode, not plugin settings: the plugin no longer has the pair and
+  # fills both names from priest-policy's `docs_update` / `release` (fog g1).
   elif (settings_known and $phase == "handover"
         and (.run_answers == null)
         and .settings.resolved.docs_update_mode == "ask") then

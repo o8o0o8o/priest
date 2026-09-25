@@ -688,6 +688,24 @@ priest_plugin_root() {
 }
 
 
+# The workflow's own settings reader — where its start-time keys (first-run
+# setup: autonomy, landing_model, unattended_external) are read and written.
+# Named here, beside PRIEST_WORKFLOW, because it is a plugin PATH and this file is
+# where priest declares the plugin's shape. Phase 0b asks those keys in its one
+# prompt and writes the answers through THIS file, never through a priest key: a
+# proxy key would be a second store for the plugin's own answer, which is the
+# docs/release duplication (fog g1) arriving from the other side.
+#
+# Prints the absolute path, or nothing (exit 1) when the plugin root does not
+# resolve or carries no reader — fail-open for callers, which then ask nothing.
+priest_workflow_settings() {
+  local root
+  root="$(priest_plugin_root)" || return 1
+  [ -f "$root/hooks/settings.sh" ] || return 1
+  printf '%s\n' "$root/hooks/settings.sh"
+}
+
+
 # Nested priest-crusher installs, newest version first, marketplaces before
 # cache. One path per line, no trailing slash.
 #

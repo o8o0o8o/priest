@@ -918,6 +918,28 @@ twelve-row block is how a phase whose output is one line became eight. The
 `show` form is what a *human* types to see their settings — the `settings`
 skill drives it — and this phase is not that.
 
+**The workflow's start-time keys are asked here, and written where the workflow
+reads them.** Phase 0 read the workflow's own reader (`settings.sh unasked`) and
+named each unanswered first-run key in `ask=`; `crusher_settings=` is that
+reader's path. Ask each named key as its own row, with the workflow's own
+choices — autonomy **Supervised `(default)`** · Autonomous; landing model **Open
+a PR `(default)`** · Land directly; unattended external **No `(default)`** · Yes
+— and write every answer, the default included, with `(cd <clone> &&
+"$crusher_settings" set <key> <value>)`. Nothing else: `priest-config` and
+`priest-policy` carry no copy of these keys, because a proxy would be a second
+store for the workflow's own answer, which is the docs/release duplication this
+table used to have. Once written, `settings.sh schema-status` reads `current`
+and the workflow's first-run setup has nothing left to ask. These rows have no
+*this run only* form — the workflow records every setup answer per repo, so
+the answer is the save. `crusher_settings=none` means no row: the workflow's
+own first-run setup asks them.
+
+**Docs and release are asked here once, and never again inside the run.**
+priest-policy's `docs_update` and `release` are the only store for them — the
+workflow reads the same keys (fog g1; it has no copy of its own). When this
+prompt asked either one, Phase 1 hands the answer down as a `Run answers:` line
+(below), and the workflow records it instead of asking.
+
 **Two rows are wider in the clause than in this table, and you narrow them.**
 This is the one place priest's reading is still required, so it is stated where
 the rows are:
@@ -949,6 +971,7 @@ column is how a user makes it stop being asked.
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
 | Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
+| The workflow's start-time keys — autonomy, landing model, unattended external | `ask=` names `autonomy`, `landing_model` or `unattended_external` | the workflow's own reader: `"$crusher_settings" set <key> <value>` |
 
 **If every row resolves, there is no prompt.** Go straight to Phase 0c/1 and say
 nothing. That silence is the deliverable, not an omission.
@@ -1355,7 +1378,15 @@ attributed.
 
 Hand the workflow the task, verbatim, **behind the boundary**: spawn a
 general-purpose subagent whose prompt invokes the skill pre-flight's `workflow=`
-clause names — today `priest-crusher` — with the user's task description. The same shape the three stages use, and for a reason
+clause names — today `priest-crusher` — with the user's task description.
+
+**When Phase 0b asked docs or release, append one line to that description:**
+`Run answers: docs=<apply|decline> release=<apply|decline>` — `apply` for
+*Update the docs* / *Cut a release*, `decline` for *Skip*, and only the halves
+that were asked. The workflow's Phase-1 per-run pass records a handed answer as
+`basis: "handed"` and does not ask it again, which is what keeps the question
+to one asking per run. Unasked halves are left off: the workflow then reads
+priest-policy itself, and a `skip` or `always` there needs no question. The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
 
 **Behind a subagent, where it used to be inline.** The workflow was the one

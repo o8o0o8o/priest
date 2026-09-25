@@ -369,6 +369,21 @@ uniform**: `docs_update` and `release` default to `ask`, and `push` defaults to
 both are undone by one human command and neither is where the irreversible step
 lives. The merge gate is still never acked.
 
+**They are the only store for docs and release (fog g1).** The plugin used to
+carry its own `docs_update_mode` / `release_mode` with a `skip` default, and the
+two stores disagreed on a real clone. The plugin's pair is gone: it reads
+`docs_update` and `release` from `priest-policy` through `settings.sh policy`,
+fail-open to `skip` when priest is not installed, and asks an `ask` once at its
+Phase 1 — or not at all under `/priest`, whose Phase 0b asked and hands the
+answer down. A plugin settings file still carrying the old keys is ignored.
+
+**The plugin's start-time keys are the plugin's, and Phase 0b writes them
+there.** `autonomy`, `landing_model` and `unattended_external` — its first-run
+setup — are asked in Phase 0b when `priest-preflight --resolve` names them in
+`ask=`, and written with the plugin's own `settings.sh set` at the path the
+`crusher_settings=` clause prints. Neither `priest-config` nor `priest-policy`
+has a copy.
+
 They keep their own table rather than joining the one above, because they are a
 different registry with a different command — but they are rows, not prose, and the
 same check binds them:
@@ -445,7 +460,6 @@ The ones that change the shape of the work:
 | **landing_model** | how the work lands |
 | **risk_gate_threshold** | the risk score at which the merge gate becomes required. `priest`'s plan-gate exception rule reads the run's own value here rather than a constant of its own — see `lib/classify.jq` |
 | **budget_blowout_factor** | how far past its own estimate a run may go before the budget clause fires |
-| **docs_update_mode**, **release_mode** | the plugin's side of the two gates `priest-policy` also has keys for. The `priest` key answers *the gate*; this one is the plugin's own behaviour |
 | **external_actions_mode** | how the run handles actions outside the repo |
 | **visual_assets_enabled**, **telemetry_enabled** | consent-shaped, and the two `phase-1-preamble` surfaces `priest` must let reach the user |
 

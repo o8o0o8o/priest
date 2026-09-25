@@ -270,5 +270,30 @@ for kv in push:push-and-pr docs_update:ask release:ask; do
                      || bad "$k's built-in default changed to '$V' during a settings rework"
 done
 
+# --- t3: the workflow's start-time keys, and docs/release asked once ---------
+# Phase 0b writes the workflow's first-run keys through the workflow's OWN reader,
+# and priest grows no proxy key for them — a proxy would be a second store for one
+# answer, which is exactly the docs/release duplication fog g1 removed.
+grep -qF '"$crusher_settings" set <key> <value>' "$TMP/prompt.md" \
+  && ok "t3: Phase 0b writes start-time keys through the workflow's settings.sh" \
+  || bad "t3: Phase 0b does not name the workflow's reader as the write path"
+for k in autonomy landing_model unattended_external; do
+  "$CONFIG" keys 2>/dev/null | grep -qw "$k" && bad "t3: priest-config proxies the workflow key $k"
+  "$POLICY" keys 2>/dev/null | grep -qw "$k" && bad "t3: priest-policy proxies the workflow key $k"
+done
+ok "t3: priest-config and priest-policy carry no workflow start-time key"
+# Docs and release: one store, one asking. No Phase 0b row may ask the workflow's
+# deleted pair, and Phase 1 hands the answer down so the run does not re-ask.
+grep -qE 'docs_update_mode|release_mode' "$TMP/prompt.md" \
+  && bad "t3: a Phase 0b row still names the workflow's docs/release keys" \
+  || ok "t3: no Phase 0b row duplicates a workflow docs/release question"
+awk '/^## Phase 1 — Hand the task over/{f=1} /^### 2·0/{f=0} f' "$SKILL" | grep -qF 'Run answers: docs=<apply|decline> release=<apply|decline>' \
+  && ok "t3: Phase 1 hands the Phase 0b docs/release answer to the workflow" \
+  || bad "t3: Phase 1 does not hand the docs/release answer down — the run would ask again"
+PRE="$REPO/plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md"
+grep -qF 'A handed answer is not asked again' "$PRE" \
+  && ok "t3: the workflow's per-run pass records a handed answer instead of asking" \
+  || bad "t3: the workflow does not honour a handed Run answers line"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

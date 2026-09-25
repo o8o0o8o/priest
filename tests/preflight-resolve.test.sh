@@ -100,6 +100,14 @@ printf '%s\n0.0.0\n' "$(date +%s)" > "$PRIEST_VERSION_CACHE"
 FIXTURE_REPO="$TMP/repo"
 mkdir -p "$FIXTURE_REPO"
 
+# The workflow's start-time keys are answered in a GLOBAL crusher settings file for
+# every group but the one that tests them, so a "fully resolved" fixture still
+# reads ask=none. Group 8 below moves CRUSHER_HOME to an empty root.
+export CRUSHER_HOME="$TMP/crusher-home"
+mkdir -p "$CRUSHER_HOME/priest-crusher"
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false}\n' \
+  > "$CRUSHER_HOME/priest-crusher/settings.json"
+
 cfg_write() { printf '%s\n' "$1" > "$TMP/config.json"; }
 run() { PRIEST_CONFIG="$TMP/config.json" "$PF" --repo "$FIXTURE_REPO" "$@" 2>/dev/null; }
 
@@ -428,6 +436,54 @@ else
   bad "--scan wrote a cache entry ($before -> $after)"
 fi
 
+
+# --- 8. the workflow's start-time keys --------------------------------------
+# t3: Phase 0b is the only settings picker of a dispatched run, so preflight names
+# the workflow's unanswered first-run keys in ask= — read from the workflow's own
+# reader, inside the clone — and drops each one once it is answered there.
+cfg_write '{"push":"hold","docs_update":"skip","release":"skip","apply_suggestions":"never","lurker":"on","ripper":"on","gleaner":"on"}'
+CH_SAVED="$CRUSHER_HOME"
+export CRUSHER_HOME="$TMP/crusher-empty"
+SETTINGS_SH="$REPO/plugins/priest-crusher/hooks/settings.sh"
+clause="$(ask_clause)"
+for k in autonomy landing_model unattended_external; do
+  clause_has "$clause" "$k" && ok "crusher key: unanswered $k is an ask row" \
+    || bad "crusher key: unanswered $k missing from ask= ($clause)"
+done
+line="$(run --resolve)"
+cs="$(printf '%s\n' "$line" | tr '·' '\n' | sed -n 's/^ *crusher_settings=//p' | sed 's/ *$//')"
+[ "$cs" = "$SETTINGS_SH" ] && ok "crusher_settings= names the workflow's reader" \
+  || bad "crusher_settings= is '$cs', not $SETTINGS_SH"
+# Answer one: it leaves ask=, the other two stay — the row set is the reader's.
+# Run FROM ANOTHER DIRECTORY, so a preflight that read the reader in its own cwd
+# instead of inside --repo would answer for the wrong clone.
+(cd "$FIXTURE_REPO" && bash "$SETTINGS_SH" set autonomy supervised >/dev/null)
+clause="$(cd "$TMP" && ask_clause)"
+clause_has "$clause" autonomy && bad "crusher key: answered autonomy still asked ($clause)" \
+  || ok "crusher key: answered autonomy leaves ask="
+clause_has "$clause" landing_model && ok "crusher key: landing_model still asked while unanswered" \
+  || bad "crusher key: landing_model dropped before it was answered ($clause)"
+# Phase 0b's writes: after all three, the workflow has nothing left to ask.
+(cd "$FIXTURE_REPO" && bash "$SETTINGS_SH" set landing_model pr >/dev/null \
+                    && bash "$SETTINGS_SH" set unattended_external false >/dev/null)
+st="$(cd "$FIXTURE_REPO" && bash "$SETTINGS_SH" schema-status)"
+[ "$st" = current ] && ok "crusher key: schema-status current after the writes" \
+  || bad "crusher key: schema-status is '$st' after the writes"
+allp=yes
+for k in autonomy landing_model unattended_external; do
+  [ "$(cd "$FIXTURE_REPO" && bash "$SETTINGS_SH" present "$k")" = true ] || allp=no
+done
+[ "$allp" = yes ] && ok "crusher key: present is true for every asked key" \
+  || bad "crusher key: a written key does not read as present"
+clause="$(ask_clause)"
+[ "$clause" = none ] && ok "crusher key: ask=none once every start-time key is answered" \
+  || bad "crusher key: ask= is '$clause' after every key was answered"
+# No reader resolvable: no rows, and the clause says none.
+line="$(PRIEST_PLUGIN_ROOT="$TMP/no-plugin" run --resolve)"
+cs="$(printf '%s\n' "$line" | tr '·' '\n' | sed -n 's/^ *crusher_settings=//p' | sed 's/ *$//')"
+[ "$cs" = none ] && ok "crusher_settings=none when the workflow does not resolve" \
+  || bad "crusher_settings= is '$cs' with no workflow"
+export CRUSHER_HOME="$CH_SAVED"
 
 echo
 printf '%d passed, %d failed\n' "$pass" "$fail"

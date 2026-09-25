@@ -113,27 +113,27 @@ The timeout applies only to an `auto`-run apply whose effect is asynchronous. A 
 
 ## Docs & release steps
 
-Full behavior: [Docs update](optional-features.md#docs-update-at-handover-docs_update_mode) · [Release step](optional-features.md#release-at-handover-release_mode).
+Full behavior: [Docs update](optional-features.md#docs-update-at-handover-docs_update) · [Release step](optional-features.md#release-at-handover-release).
+
+**Whether the two steps run is not a setting of this plugin.** It is priest's policy — `priest-policy set docs_update|release <skip|always|ask>` — read through `settings.sh policy docs|release`, and `skip` when priest is not installed. `docs_update_mode` and `release_mode` used to live here; a settings file that still carries them is ignored.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `docs_update_mode` | `"skip"` | Whether the optional docs-update step runs at handover. Chosen at first-run setup. |
-| `release_mode` | `"skip"` | Whether the optional release step (Phase 9) runs. **Local only — never pushes, never publishes.** |
 | `release_command` | `""` | Your project's own release command, which the release step runs to write the version bump. |
 
-Both mode keys take `skip` / `always` / `ask`, with the same meanings:
+Both policy keys take `skip` / `always` / `ask`, with the same meanings:
 
 | Value | Behavior |
 |---|---|
-| `skip` *(default)* | Never run the step, never ask. Exactly the pre-feature behavior. |
+| `skip` | Never run the step, never ask. The value used when priest is not installed. |
 | `always` | Run it every run, with no prompt. |
-| `ask` | Ask each run — **but only when there is actually something to do**, so a docs-current or nothing-to-release run stays silent. |
+| `ask` *(priest-policy's default)* | Asked once, at the start of each run; a yes does nothing when there is nothing to do, so a docs-current or nothing-to-release run stays silent. |
 
-Any unrecognized value reads as `skip`.
+A value outside that vocabulary reads as `skip`.
 
-`docs_update_mode` is scoped to `README.md` and `docs/**` — never `CHANGELOG.md`, `CLAUDE.md`, or code comments.
+The docs step is scoped to `README.md` and `docs/**` — never `CHANGELOG.md`, `CLAUDE.md`, or code comments.
 
-`release_mode` is deliberately **not** a first-run-setup question. Like `bot_review_autofix`, it's a quiet default-off opt-in you edit in the settings file, because most projects do not want a task runner touching their version numbers, and it shouldn't spend one of the setup prompts.
+The release step is **local only — it never pushes and never publishes.**
 
 **On `release_command`.** It must only **write files** — `scripts/release.sh`, or `npm version minor --no-git-tag-version`. A command that commits and tags by itself (bare `npm version`, `standard-version`, `semantic-release`) breaks the hand-off, because priest-crusher commits after its own re-gate; the step detects that in its dry-run report and refuses rather than running it.
 

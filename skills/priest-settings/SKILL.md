@@ -40,10 +40,12 @@ from the directory `command -v priest-config` resolves to.
   AC, or a destructive-op confirmation; `priest-policy keys` says so in its
   footer, and that footer is shown, not paraphrased.
 - **The priest-crusher plugin's own keys are not here.** `autonomy`,
-  `landing_model`, `review_in_subagent`, `docs_update_mode` and the rest are
+  `landing_model`, `review_in_subagent` and the rest are
   read and written by `plugins/priest-crusher/hooks/settings.sh get|set|keys`. Point
   there; do not mirror them — a proxy key is a second copy of the plugin's
   vocabulary, which is the drift `docs/SETTINGS.md` argues against.
+  Docs and release are the exception, and not a mirror: the plugin has no key
+  for them any more, and reads `priest-policy`'s `docs_update` / `release`.
 - **Runs only when typed.** No hook, no poller, nothing ambient.
 
 ## View

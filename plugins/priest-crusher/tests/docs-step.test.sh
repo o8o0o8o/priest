@@ -74,10 +74,11 @@ expect "skill: never commits"                "$(has "$DOCS" 'Never commit, never
 expect "skill: report precedes editing"      "$(has "$DOCS" 'Report before editing')"                 "yes"
 expect "skill: a no-op is a valid result"    "$(has "$DOCS" 'A no-op is a valid result')"              "yes"
 
-# --- the setting is registered at both declaration sites --------------------
-# (`settings.sh keys` is read off defaults_json, so it is not a third site.)
-expect "settings: default_for entry"         "$(grep -cE "docs_update_mode\) +printf 'skip'" "$SETTINGS")" "1"
-expect "settings: defaults_json entry"       "$(grep -c 'docs_update_mode: "skip"' "$SETTINGS")"                    "1"
+# --- the mode is NOT a setting of this plugin (fog g1) ---------------------
+# priest-policy `docs_update` is the only store; settings.sh reads it via `policy`.
+expect "settings: no default_for entry"      "$(grep -cE "docs_update_mode\) +printf" "$SETTINGS")"                "0"
+expect "settings: no defaults_json entry"    "$(grep -c 'docs_update_mode: ' "$SETTINGS")"                          "0"
+expect "settings: policy reads docs_update"  "$(grep -c 'docs)    key="docs_update"' "$SETTINGS")"                  "1"
 expect "settings: schema stamped 3"          "$(grep -c 'CRUSHER_SETTINGS_SCHEMA_VERSION:-3' "$SETTINGS")"        "1"
 
 # --- first-run setup asks FOUR questions, with no stale count phrasing -------
@@ -85,10 +86,14 @@ expect "settings: schema stamped 3"          "$(grep -c 'CRUSHER_SETTINGS_SCHEMA
 # it consented to. The ratchet counts the current number in both directions for the
 # reason it always did: a count stated in prose at two sites drifts at one of them,
 # and the drifted copy is the one nothing holds.
-expect "spec: four policy questions (3 sites)"  "$(grep -cE 'four policy questions|four-question policy setup' "$SKILL")" "3"
+expect "spec: three policy questions (3 sites)" "$(grep -cE 'three policy questions|three-question policy setup' "$SKILL")" "3"
+expect "spec: no stale 'four' count phrasing"   "$(grep -cE 'four policy questions|four-question policy setup' "$SKILL")" "0"
 expect "spec: no stale 'five' count phrasing"   "$(grep -cE 'five (policy )?questions|five-question|question 1 of 5|question 1 of 4' "$SKILL")" "0"
-expect "spec: docs bullet in setup"            "$(has "$SKILL" '**Docs update** — after a run')" "yes"
-expect "spec: settings-table row"              "$(grep -c '^| `docs_update_mode` |' "$SKILL")"   "1"
+# fog g1: docs is no longer a setup question of this plugin — priest-policy owns it.
+expect "spec: no docs bullet in setup"         "$(has "$SKILL" '**Docs update** — after a run')" "no"
+expect "spec: settings-table row says not a setting" "$(grep -c '^| `docs_update_mode`, `release_mode` | — (not settings) |' "$SKILL")"   "1"
+expect "spec: per-run pass reads settings.sh policy" "$(has "$SKILL" 'policy docs` prints `ask`')" "yes"
+expect "spec: a handed answer is not asked again" "$(has "$SKILL" 'A handed answer is not asked again')" "yes"
 # Preflight must NAME the docs skill (so it is discoverable) while treating it as
 # optional (B3). Both halves matter: naming it satisfies R8; the optional framing
 # is what stops a missing symlink from hard-stopping every run.
@@ -394,7 +399,8 @@ expect "arch: own non-yielding rule reconciled"     "$(has "$ARCH" 'asked once a
 # --- packaging + user docs ---------------------------------------------------
 expect "install.sh SKILLS includes it"       "$(grep -c 'priest-crusher-fix priest-crusher-docs' "$INSTALL")"        "1"
 expect "install.sh syntax clean"             "$(bash -n "$INSTALL" 2>/dev/null && echo 0 || echo 1)"       "0"
-expect "README: settings-table row"          "$(grep -c '^| `docs_update_mode` |' "$README")"              "1"
+expect "README: no docs_update_mode row"     "$(grep -c '^| `docs_update_mode` |' "$README")"              "0"
+expect "README: names the priest-policy key" "$(grep -c 'priest-policy set docs_update' "$README")"           "2"
 expect "README: feature section"             "$(grep -cE '^#+ Docs update at handover' "$README")"         "1"
 expect "README: sibling count is current"    "$(grep -c 'Eight namespaced sibling skills' "$README")"      "1"
 expect "README: no stale count/banner"       "$(grep -cE 'Six namespaced sibling skills|the six bundled sibling|four questions|upgrading to 0.22' "$README")" "0"

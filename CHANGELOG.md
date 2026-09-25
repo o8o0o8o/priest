@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### One store for docs and release, and `/priest` asks crusher's setup questions
+
+**Crusher's `docs_update_mode` and `release_mode` are gone.** Whether a run updates
+docs and cuts a release is now priest-policy's `docs_update` / `release` and nothing
+else — the two stores had different defaults and disagreed on a real clone. Crusher
+reads them through a new `settings.sh policy docs|release`, which is **fail-open**:
+with priest not installed it answers `skip`, the old default, and says so on stderr.
+On a clone that never set them, priest-policy's own default `ask` applies, so the
+Phase-1 per-run pass asks both once at the start. A crusher settings file that still
+carries either key is ignored, not migrated; set the priest-policy key once instead.
+First-run setup now asks three questions, not four.
+
+**`/priest` asks it all up front.** `priest-preflight --resolve` names crusher's
+unanswered start-time keys (`autonomy`, `landing_model`, `unattended_external`) in
+`ask=` and prints the new `crusher_settings=` clause; Phase 0b asks them and writes
+the answers with crusher's own `settings.sh set`, so crusher's first-run setup has
+nothing left to ask. When Phase 0b asked docs or release, Phase 1 hands the answer
+down as a `Run answers:` line, which crusher records as `basis: "handed"` instead of
+asking again. `docs/CONTRACT.md` §6's plugin-to-priest figures are re-counted.
+
+**Spec accounting.** The always-loaded spine is a **122,559 B spine**, 39 B larger:
+first-run setup is now a three-question pass, and Phase 9 names where its mode comes from.
+
 ### Crusher asks its settings questions once, at the start
 
 The screenshot-consent question and, when their mode is `ask`, the docs-update and

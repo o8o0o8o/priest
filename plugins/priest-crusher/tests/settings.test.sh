@@ -281,30 +281,48 @@ expect "default risk_gate_threshold=6"    "$(CRUSHER_SETTINGS_FILE="$N" bash "$S
 expect "default budget_blowout_factor=3"  "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" get budget_blowout_factor)" "3"
 expect "default test_integrity_guard=true" "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" get test_integrity_guard)" "true"
 
-# --- docs_update_mode (the optional docs-update step) ------------------------
-# Default is `skip`, the backward-compatible reading: a project that never opted
-# in gets no docs step and no prompt.
-expect "default docs_update_mode=skip"    "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" get docs_update_mode)"       "skip"
-expect "keys lists docs_update_mode"      "$(bash "$SH" keys | grep -cx 'docs_update_mode')"                      "1"
-expect "all: docs_update_mode present"    "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r 'has("docs_update_mode")')" "true"
-expect "all: docs_update_mode=skip"       "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r '.docs_update_mode')" "skip"
-DUM="$T/docs_mode.json"; printf '{}' > "$DUM"
-for v in ask always skip; do
-  CRUSHER_SETTINGS_FILE="$DUM" bash "$SH" set docs_update_mode "$v" >/dev/null
-  expect "set/get docs_update_mode=$v"    "$(CRUSHER_SETTINGS_FILE="$DUM" bash "$SH" get docs_update_mode)"     "$v"
-done
-expect "present docs_update_mode: true after set" \
-  "$(CRUSHER_SETTINGS_FILE="$DUM" bash "$SH" present docs_update_mode)" "true"
-expect "present docs_update_mode: false when unset" \
-  "$(CRUSHER_SETTINGS_FILE="$N" CRUSHER_GLOBAL_SETTINGS_FILE="$T/noglob.json" bash "$SH" present docs_update_mode)" "false"
-# The reader does NO enum validation (it validates key presence, not value
-# domains), so a hand-edited bad value reaches the caller verbatim. This pins that
-# fact: the `-> skip` guard is the Phase-5 step's job, NOT the reader's.
-printf '{"docs_update_mode":"yes"}' > "$DUM"
-expect "reader does not validate the enum" "$(CRUSHER_SETTINGS_FILE="$DUM" bash "$SH" get docs_update_mode)"    "yes"
-# init template seeds the key so it is discoverable by hand-editing.
+# --- docs/release: priest-policy is the only store (fog g1) ------------------
+# `docs_update_mode` and `release_mode` are no longer settings of this plugin. The
+# run's docs/release mode is priest-policy's `docs_update`/`release`, read through
+# `settings.sh policy`, which fails open to `skip` when priest-policy is absent.
+echo "== docs/release via priest-policy =="
+expect "keys omits docs_update_mode"      "$(bash "$SH" keys | grep -cx 'docs_update_mode')"                      "0"
+expect "keys omits release_mode"          "$(bash "$SH" keys | grep -cx 'release_mode')"                          "0"
+expect "all: no docs_update_mode default" "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r 'has("docs_update_mode")')" "false"
+expect "all: no release_mode default"     "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r 'has("release_mode")')"     "false"
+expect "no non-comment line names the pair" \
+  "$(grep -vE '^[[:space:]]*#' "$SH" | grep -cE 'docs_update_mode|release_mode')"                                  "0"
+# A stub priest-policy on PATH: its answer is the mode, per key.
+PB="$T/pbin"; mkdir -p "$PB"
+cat > "$PB/priest-policy" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = get ] || exit 2
+case "$2" in docs_update) echo always ;; release) echo ask ;; *) exit 2 ;; esac
+STUB
+chmod +x "$PB/priest-policy"
+expect "policy docs reads priest-policy docs_update" "$(PATH="$PB:$PATH" bash "$SH" policy docs 2>/dev/null)"    "always"
+expect "policy release reads priest-policy release"  "$(PATH="$PB:$PATH" bash "$SH" policy release 2>/dev/null)" "ask"
+# Fail-open by name (AP3): no priest-policy -> skip, and stderr says why.
+NOPB="$T/nopbin"; mkdir -p "$NOPB"; for c in bash git jq dirname basename pwd; do ln -sf "$(command -v $c)" "$NOPB/$c"; done
+expect "policy docs without priest-policy -> skip"   "$(PATH="$NOPB" bash "$SH" policy docs 2>/dev/null)"         "skip"
+expect "policy says it fell back"   "$(PATH="$NOPB" bash "$SH" policy docs 2>&1 >/dev/null | grep -c 'not installed')" "1"
+# priest-policy present but dying (a value outside its vocabulary) -> skip, never ask/always.
+cat > "$PB/priest-policy" <<'STUB'
+#!/usr/bin/env bash
+echo "error: out of vocabulary" >&2; exit 1
+STUB
+expect "policy with a failing priest-policy -> skip" "$(PATH="$PB:$PATH" bash "$SH" policy release 2>/dev/null)" "skip"
+expect "policy with an unknown argument -> skip"     "$(PATH="$PB:$PATH" bash "$SH" policy nope 2>/dev/null)"    "skip"
+# Legacy: a settings file still carrying the deleted keys is ignored, not an error.
+LEG="$T/legacy.json"; printf '{"docs_update_mode":"always","release_mode":"always"}' > "$LEG"
+cat > "$PB/priest-policy" <<'STUB'
+#!/usr/bin/env bash
+echo skip
+STUB
+expect "legacy key does not steer policy docs"  "$(CRUSHER_SETTINGS_FILE="$LEG" PATH="$PB:$PATH" bash "$SH" policy docs 2>/dev/null)"    "skip"
+expect "legacy key does not steer policy release" "$(CRUSHER_SETTINGS_FILE="$LEG" PATH="$PB:$PATH" bash "$SH" policy release 2>/dev/null)" "skip"
 ID="$T/initdocs"; CRUSHER_SETTINGS_FILE="$ID/settings.json" bash "$SH" init >/dev/null 2>&1
-expect "init template seeds docs_update_mode" "$(jq -r '.docs_update_mode' "$ID/settings.json" 2>/dev/null)"      "skip"
+expect "init template seeds neither key" "$(jq -c '[has("docs_update_mode"),has("release_mode")]' "$ID/settings.json" 2>/dev/null)" "[false,false]"
 
 # --- review_in_subagent (where Phase 4's code review runs) -------------------
 # The ONLY key in this file that defaults ON, and the assertions have to say so
@@ -335,43 +353,20 @@ expect "present review_in_subagent: false when unset" \
 IRS="$T/initris"; CRUSHER_SETTINGS_FILE="$IRS/settings.json" bash "$SH" init >/dev/null 2>&1
 expect "init template seeds review_in_subagent" "$(jq -r '.review_in_subagent' "$IRS/settings.json" 2>/dev/null)"     "true"
 
-# --- release_mode / release_command (the optional release step, Phase 9) -----
-# Both default OFF, the backward-compatible reading: a project that never opted in
-# gets no release step and no prompt. Unlike docs_update_mode these are NOT
-# first-run-setup questions, which is exactly why the schema version must NOT have
-# moved for them — see the pin at the end of this block.
-expect "default release_mode=skip"        "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" get release_mode)"           "skip"
+# --- release_command (the optional release step, Phase 9) -------------------
 expect "default release_command=''"       "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" get release_command)"        ""
-expect "keys lists release_mode"          "$(bash "$SH" keys | grep -cx 'release_mode')"                          "1"
 expect "keys lists release_command"       "$(bash "$SH" keys | grep -cx 'release_command')"                       "1"
-expect "all: release_mode present"        "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r 'has("release_mode")')"    "true"
 expect "all: release_command present"     "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r 'has("release_command")')" "true"
-expect "all: release_mode=skip"           "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r '.release_mode')"          "skip"
-expect "all: release_command=''"          "$(CRUSHER_SETTINGS_FILE="$N" bash "$SH" all | jq -r '.release_command')"       ""
-RM="$T/release_mode.json"; printf '{}' > "$RM"
-for v in ask always skip; do
-  CRUSHER_SETTINGS_FILE="$RM" bash "$SH" set release_mode "$v" >/dev/null
-  expect "set/get release_mode=$v"        "$(CRUSHER_SETTINGS_FILE="$RM" bash "$SH" get release_mode)"          "$v"
-done
+RM="$T/release_cmd.json"; printf '{}' > "$RM"
 # A release command is free text and routinely contains spaces and flags — round-trip
 # one verbatim, since a mangled command is how a release step would run the wrong thing.
 CRUSHER_SETTINGS_FILE="$RM" bash "$SH" set release_command 'scripts/release.sh --yes' >/dev/null
 expect "set/get release_command verbatim" "$(CRUSHER_SETTINGS_FILE="$RM" bash "$SH" get release_command)"       "scripts/release.sh --yes"
-expect "present release_mode: true after set" \
-  "$(CRUSHER_SETTINGS_FILE="$RM" bash "$SH" present release_mode)" "true"
-expect "present release_mode: false when unset" \
-  "$(CRUSHER_SETTINGS_FILE="$N" CRUSHER_GLOBAL_SETTINGS_FILE="$T/noglob.json" bash "$SH" present release_mode)" "false"
-# Same no-enum-validation fact as docs_update_mode: the `-> skip` guard belongs to
-# the Phase-9 step, not the reader.
-printf '{"release_mode":"yes"}' > "$RM"
-expect "reader does not validate release enum" "$(CRUSHER_SETTINGS_FILE="$RM" bash "$SH" get release_mode)"     "yes"
 IR="$T/initrel"; CRUSHER_SETTINGS_FILE="$IR/settings.json" bash "$SH" init >/dev/null 2>&1
-expect "init template seeds release_mode"     "$(jq -r '.release_mode' "$IR/settings.json" 2>/dev/null)"          "skip"
 expect "init template seeds release_command"  "$(jq -r '.release_command' "$IR/settings.json" 2>/dev/null)"       ""
-# The release keys were added WITHOUT a schema bump, so no existing project's
-# settings are reset by them. If a later change does bump the stamp, this pin
-# fails and forces a deliberate decision rather than a silent mass reset.
-expect "release keys did not bump the schema"  "$(sed -n 's/^SETTINGS_SCHEMA_VERSION="\${CRUSHER_SETTINGS_SCHEMA_VERSION:-\([0-9]*\)}"$/\1/p' "$SH")" "3"
+# Removing a setup key does not bump the schema: it adds no question, and a file
+# stamped 3 already answered the three that remain.
+expect "removing the pair did not bump the schema"  "$(sed -n 's/^SETTINGS_SCHEMA_VERSION="\${CRUSHER_SETTINGS_SCHEMA_VERSION:-\([0-9]*\)}"$/\1/p' "$SH")" "3"
 
 # --- schema-status: unconfigured / stale / current ---------------------------
 SS="$T/schema.json"
@@ -432,51 +427,55 @@ expect "present global-scope: true" \
 # Before this, schema-status read the project file alone, and every new repo
 # re-asked four questions the global file had already answered.
 GH="$T/ghome"; GREPO="$T/grepo"; mkdir -p "$GH/priest-crusher" "$GREPO"; git -C "$GREPO" init -q
-printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false,"docs_update_mode":"skip"}' > "$GH/priest-crusher/settings.json"
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false}' > "$GH/priest-crusher/settings.json"
 GPROJ="$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" path)"
 expect "schema-status: fixture has no project file" "$([ -f "$GPROJ" ] && echo yes || echo no)" "no"
-expect "schema-status: global file answers all four, no project file -> current" \
+expect "schema-status: global file answers all three, no project file -> current" \
   "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" schema-status)" "current"
-expect "unasked: nothing left when the global file answers all four" \
+expect "unasked: nothing left when the global file answers all three" \
   "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" unasked)" ""
 expect "schema-status: reading the global file creates no project file" "$([ -f "$GPROJ" ] && echo yes || echo no)" "no"
-# The control: three global answers are not four, so the setup still has one to ask.
-printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false}' > "$GH/priest-crusher/settings.json"
-expect "schema-status: three global answers -> unconfigured" \
+# The control: two global answers are not three, so the setup still has one to ask.
+printf '{"autonomy":"supervised","landing_model":"pr"}' > "$GH/priest-crusher/settings.json"
+expect "schema-status: two global answers -> unconfigured" \
   "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" schema-status)" "unconfigured"
 expect "unasked: lists the one key the global file lacks" \
-  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" unasked)" "docs_update_mode"
+  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" unasked)" "unattended_external"
+# A legacy docs_update_mode answer is not a setup answer any more, and does no harm.
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false,"docs_update_mode":"ask"}' > "$GH/priest-crusher/settings.json"
+expect "schema-status: legacy docs_update_mode ignored -> current" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$GH" bash "$SH" schema-status)" "current"
 # A seeded template is not an answer: `init --global` must leave the setup
 # questions to be asked, or every repo on the machine silently takes the defaults.
 IH="$T/inithome"
 CRUSHER_HOME="$IH" bash "$SH" init --global >/dev/null
 expect "init --global: template seeds no setup key" \
-  "$(jq -c '[has("autonomy"),has("landing_model"),has("unattended_external"),has("docs_update_mode")]' "$IH/priest-crusher/settings.json")" "[false,false,false,false]"
+  "$(jq -c '[has("autonomy"),has("landing_model"),has("unattended_external")]' "$IH/priest-crusher/settings.json")" "[false,false,false]"
 expect "init --global: schema-status still unconfigured" \
   "$(cd "$GREPO" && CRUSHER_HOME="$IH" bash "$SH" schema-status)" "unconfigured"
-expect "init --global: unasked still lists all four" \
-  "$(cd "$GREPO" && CRUSHER_HOME="$IH" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external docs_update_mode "
+expect "init --global: unasked still lists all three" \
+  "$(cd "$GREPO" && CRUSHER_HOME="$IH" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external "
 
 # --- a stale stamp asks only what is missing, and never clears the file -------
 # A schema bump used to run `reset --backup` and re-ask all four. Now the stamp
 # only says the setup may have something new; `unasked` says what.
 SP="$T/stale_proj.json"; SG="$T/stale_glob.json"
 printf '{"settings_schema_version":2,"autonomy":"autonomous","landing_model":"direct"}' > "$SP"
-printf '{"unattended_external":false}' > "$SG"
+printf '{}' > "$SG"
 cp "$SP" "$T/stale_before.json"
 expect "stale stamp: schema-status reports stale" \
   "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" schema-status)" "stale"
 expect "unasked: only keys absent at both scopes" \
-  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" unasked)" "docs_update_mode"
+  "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" unasked)" "unattended_external"
 expect "stale stamp: project file not cleared" \
   "$(cmp -s "$SP" "$T/stale_before.json" && echo same || echo changed)" "same"
 expect "stale stamp: set keys keep their values" \
   "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" get autonomy) $(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" get landing_model)" "autonomous direct"
 # Answering the one listed key is what closes the setup — no stamp write needed.
-CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" set docs_update_mode skip >/dev/null
+CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" set unattended_external false >/dev/null
 expect "unasked: empty once the listed key is set" \
   "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" unasked)" ""
-expect "stale stamp, all four answered -> current" \
+expect "stale stamp, all three answered -> current" \
   "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" schema-status)" "current"
 expect "stale stamp: earlier answers survive the new one" \
   "$(CRUSHER_SETTINGS_FILE="$SP" CRUSHER_GLOBAL_SETTINGS_FILE="$SG" bash "$SH" get autonomy)" "autonomous"
@@ -495,9 +494,9 @@ expect "unasked: project null over a global value is unanswered" \
   "$(CRUSHER_SETTINGS_FILE="$NP" CRUSHER_GLOBAL_SETTINGS_FILE="$NG" bash "$SH" unasked)" "autonomy"
 # Pinning the project file without a global stays hermetic: a real global is not read.
 mkdir -p "$T/priest-crusher"
-printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false,"docs_update_mode":"skip"}' > "$T/priest-crusher/settings.json"
+printf '{"autonomy":"supervised","landing_model":"pr","unattended_external":false}' > "$T/priest-crusher/settings.json"
 expect "unasked: pinned project file ignores an unpinned global" \
-  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external docs_update_mode "
+  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external "
 rm -f "$T/priest-crusher/settings.json"
 expect "unasked: exit 0"  "$(CRUSHER_SETTINGS_FILE="$T/nope.json" bash "$SH" unasked >/dev/null; echo $?)" "0"
 # Without jq nothing can be read, so every key is unasked — asking again is the safe side.
@@ -506,7 +505,7 @@ JQDIR="$(dirname "$(command -v jq)")"
 NOJQ="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "^${JQDIR}$" | paste -sd: -)"
 if PATH="$NOJQ" command -v bash >/dev/null 2>&1 && ! PATH="$NOJQ" command -v jq >/dev/null 2>&1; then
   expect "unasked: no jq -> every key" \
-    "$(PATH="$NOJQ" CRUSHER_SETTINGS_FILE="$SP" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external docs_update_mode "
+    "$(PATH="$NOJQ" CRUSHER_SETTINGS_FILE="$SP" bash "$SH" unasked | tr '\n' ' ')" "autonomy landing_model unattended_external "
 else
   echo "  SKIP  unasked: no jq -> every key (cannot build a PATH with bash and without jq)"
 fi
