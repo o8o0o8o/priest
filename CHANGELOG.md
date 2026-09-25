@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `/priest` sends telemetry by default at the end of a run
+
+**`send` now defaults to `always`**, and the `priest-config` registry ships the
+project dashboard's endpoint and its public, write-only ingest token. `priest-send`
+reads `priest-config get telemetry_endpoint` once; `""` or `null` means off —
+nothing is sent and it exits 0. `--endpoint` overrides. The shipped token is only
+ever sent to the shipped endpoint, so a user token set without a user endpoint never
+reaches the shipped URL. `CLAUDE.md` and `GOALS.md` L8 admit the `/priest` closing
+send as the one automatic egress; triggers still may not transmit.
+
 ### One store for docs and release, and `/priest` asks crusher's setup questions
 
 **Crusher's `docs_update_mode` and `release_mode` are gone.** Whether a run updates
