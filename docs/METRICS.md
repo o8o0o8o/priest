@@ -188,7 +188,7 @@ with a named reason.
 | **Clean handover rate** | Share of runs with a handover mark where no span starts at or after the handover. An unpaired start after it counts as not clean. Runs with no handover mark are left out and counted on their own line | The existing marks: no span starts at or after `handover` | **built** — `priest-metrics report`, with `n` and the Clopper–Pearson interval; held by `tests/metrics-report.test.sh`. Covers dispatched runs only — see below |
 | **Rework after merge** | Share of handed-over runs whose commit was reverted or amended by a later commit within a fixed window | `git log` over the landed commit, computed rather than self-reported | unbuilt; re-opens what `priest-rework` (retired) measured |
 | **Cost per accepted change** | Seconds and tokens summed over runs that merged and weren't reworked, divided by their count | The existing marks, plus the row above | unbuilt |
-| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | **reported** — `priest-metrics report` counts the marks per run, held by `tests/metrics-report.test.sh`; nothing writes the mark yet, so every run reads 0 |
+| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | **reported** — `priest-metrics report` counts the marks per run, held by `tests/metrics-report.test.sh`; `/priest` writes a start where it escalates and an end where the human's answer arrives (`skills/priest/SKILL.md` §2d), held by `tests/escalate-mark.test.sh` |
 
 **What the clean handover rate covers today.** The rate covers dispatched runs only.
 Only `priest-dispatch` writes a handover mark, when a dispatched pipeline reaches
@@ -309,7 +309,7 @@ as unreworked.
 | Piece | File | Notes |
 |---|---|---|
 | Clean handover rate | `bin/priest-metrics report` | **Built.** Computed from the pairing at `group_by(.run_id)`; held by `tests/metrics-report.test.sh` |
-| Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | `priest-metrics mark --run <id> --step escalate --edge start`. `step` is free-shaped, so the schema needs no change. Ask whether an `end` mark belongs where the human answers |
+| Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | **Built.** Start before the payload and `--edge end` where the human's answer arrives, so the report pairs them into an `escalate` span. `step` is free-shaped, so the schema needs no change. Held by `tests/escalate-mark.test.sh` |
 | Rework | a new reader (see the first note) | Reads git history and `metrics.jsonl`. Writes nothing |
 | Cost per accepted change | the same reader | Uses the rework result and the existing marks |
 | Replay suite | a new replay suite under `tests/` (`replay.test.sh`, not yet written) plus fixtures | See below |
@@ -339,7 +339,7 @@ costs. Scope that before building it.
 **Suggested order,** cheapest and least contested first:
 
 1. Clean handover rate — **built**
-2. Escalate mark
+2. Escalate mark — **built**
 3. The deterministic half of Part 1
 4. Rework
 5. Cost per accepted change
