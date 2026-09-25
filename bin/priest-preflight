@@ -52,7 +52,10 @@
 #               three stage KEYS, while the table's row also covers R65, priest
 #               proposing a smaller set from its reading of the ask. No command
 #               can read an ask, so priest ADDS this row and its silence is
-#               never a bar to doing so.
+#               never a bar to doing so — unless `stage_proposal=off`, which is
+#               the user turning that addition off. The switch never CLOSES a row
+#               a stage key opened, so it is printed as its own clause and does
+#               not enter ask= at all.
 # One may be narrowed and the other must be extendable; a single rule covering
 # both would be wrong for one of them.
 #
@@ -181,6 +184,7 @@ if [ "$RESOLVE" = "1" ]; then
 
   res_enum verbosity cfg verbosity
   for k in $(priest_stage_names); do res_enum "$k" cfg "$k"; done
+  res_enum stage_proposal cfg stage_proposal
   for k in send apply_suggestions;  do res_enum "$k" cfg "$k"; done
   for k in push docs_update release; do res_enum "$k" pol "$k"; done
 
@@ -341,6 +345,11 @@ esac
 # would put the inputs and the conclusion in the same reading — a second copy
 # of a judgement the clause already carries, and the longest part of the line.
 # They are in --verbatim, which is where an investigation looks.
+#
+# `stage_proposal` is on the line anyway, and it is not an exception to that:
+# it is not an input to `ask=`. It tells priest whether to make the one
+# addition no command can make — the R65 stage proposal — so it is a value
+# priest carries, like `stages=`, not a conclusion printed twice.
 if [ "$RESOLVE" = "1" ]; then
   # The three stage keys are ONE clause rather than three: they are read
   # together, answered together in the one prompt, and a reader asking "what is
@@ -354,6 +363,7 @@ if [ "$RESOLVE" = "1" ]; then
   stages=""
   for k in $(priest_stage_names); do stages="${stages:+$stages,}$k:$(res_of "$k")"; done
   parts+=("stages=$stages")
+  parts+=("stage_proposal=$(res_of stage_proposal)")
   # The workflow Phase 1 starts — CONTRACT.md §6 row 1, from the one place it is
   # declared (PRIEST_WORKFLOW, lib/priest-paths.sh). On the line so the protocol
   # invokes what this says instead of a name it spells for itself.

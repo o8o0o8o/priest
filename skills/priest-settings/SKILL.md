@@ -73,7 +73,7 @@ Three pickers, asked with `AskUserQuestion`, one decision each:
 1. **Which key.** Options are the key names from `priest-config keys` and
    `priest-policy keys`, each described in that command's own words (the
    CONTROLS column). If more than four fit, ask which group first —
-   *stages* (`priest-lurker`, `priest-ripper`, `priest-gleaner`), *when you are asked* (`send`,
+   *stages* (`priest-lurker`, `priest-ripper`, `priest-gleaner`, `stage_proposal`), *when you are asked* (`send`,
    `apply_suggestions`, `auto_update`), *gate answers* (`push`,
    `docs_update`, `release`), *notifications*, *paths and thresholds* — then
    the key. The user typed a key name? Skip the picker and check it appears in

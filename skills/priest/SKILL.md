@@ -391,7 +391,7 @@ priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile> --resolve
 It prints **one line**, and that line is the whole phase:
 
 ```
-preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
+preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · stage_proposal=on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
 ```
 
 Read the clauses by **name**, never by position. Five of them are what you carry
@@ -401,6 +401,7 @@ for the rest of the run:
 |---|---|
 | `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a `priest-config get` of its own |
 | `stages=` | which of `priest-lurker`, `priest-ripper`, `priest-gleaner` are `on`, `off` or `ask` — Phase 0c's input |
+| `stage_proposal=` | whether you may add the **R65** stage question from your own reading of the ask. Only the exact word `off` turns that off; any other value, including one outside `on`/`off`, leaves it on. It never closes a stage row that `ask=` opened |
 | `workflow=` | the skill Phase 1 starts the run with. Invoke what this names, never a name you remember |
 | `ask=` | which of Phase 0b's rows are still open, or `none`. **`none` means there is no prompt** |
 | `profiles=` | how many `priest-lurker` source profiles exist — the input to Phase 0b's profile row |
@@ -931,7 +932,9 @@ the rows are:
   half is priest reading the ask and proposing a smaller set, which no command
   can do — so a stage question may be open when the clause says nothing, and
   that addition is yours. The clause is a floor, never a ceiling: you may drop
-  a row it names, and you may never treat its silence as a bar to R65.
+  a row it names, and you may never treat its silence as a bar to R65 — except
+  when `stage_proposal=off`. That is the user saying no to the proposal itself,
+  so you add no stage row of your own. A row `ask=stages` opened is still asked.
 
 Everything else in the clause is settled by a setting, and the table's third
 column is how a user makes it stop being asked.
@@ -940,7 +943,7 @@ column is how a user makes it stop being asked.
 |---|---|---|
 | Proceed on a drifted contract? | `priest-contract-drift` exited 3 on a **field** check | — |
 | Apply the priest update? | `priest-update --auto` exited 3 (`auto_update` = `ask`) | `priest-config set auto_update background\|never` |
-| **Which stages for this run?** — ONE question, with priest's reading as the default (**R65**, below) | any stage = `ask`, **or** the ask reads as needing fewer than the settings would run | `priest-config set lurker\|ripper\|gleaner on\|off` |
+| **Which stages for this run?** — ONE question, with priest's reading as the default when `stage_proposal=on` (**R65**, below) | any stage = `ask`, **or** `stage_proposal=on` and the ask reads as needing fewer than the settings would run | `priest-config set lurker\|ripper\|gleaner on\|off`, or `priest-config set stage_proposal off` |
 | Which profile? | `priest-lurker` is running and more than one profile exists | — |
 | Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
@@ -996,6 +999,17 @@ wrong silently means finding out at the gate that did not happen. So:
 - **When nothing was asked**, record `--stages-basis default` with the settings'
   own values, so the record still says what ran and on whose authority.
 
+**The proposal has an off switch, and the switch wins.** `stage_proposal=off` in
+Phase 0's line means: do not read the ask for a stage set at all. The stage row
+then opens only when a stage key is `ask`, as the clause says. With no row, the
+settings run as they stand and the plan is recorded with `--stages-basis
+default`. When a stage key is `ask`, the row asks about those keys only, with no
+reading of yours as an option. This beats your reading even when the ask plainly wants fewer stages.
+A standing answer from the human outranks an inference from their text, which is
+R65's own order. Only the word `off` is the switch: any other value keeps the
+proposal on. An empty read arrives in `unreadable=`, which is Phase 0's
+escalation, not a proposal and not a silence.
+
 **When in doubt, propose MORE rather than fewer.** A stage that ran and found
 nothing costs a report nobody needed; a stage that was skipped on a wrong reading
 costs the thing it would have caught, and nothing downstream is still holding the
@@ -1014,7 +1028,8 @@ Per question:
   here, not in a preamble.
 - **options** — the key's real values, nothing invented. Mark the conservative one
   **`(default)`** in its description and put it **first**, so dismissing the prompt
-  and choosing the default land in the same place.
+  and choosing the default land in the same place. Each answer also comes in a
+  save form — see *Saving an answer as the default* below.
 - Never offer an option the invariants forbid: no merge-gate option, no "always
   approve", no `apply_suggestions` = `always`.
 
@@ -1025,17 +1040,9 @@ two change whether the run should start at all and the others only matter if it
 does. A blocked run is **not** in this ordering, because it is not a question at
 all — it is reported in Phase 0 and gated on nowhere.
 
-**Say the stop-the-asking command in prose, not as an option.** A prompt that
-recurs identically every run is a preference nobody was told they could set — so
-after the picker resolves, name the command for each item that was asked:
-
-```bash
-priest-policy set push push-and-pr      # or --repo <dir> for just this repo
-priest-config set apply_suggestions never
-```
-
-It goes after the answers, not before them: an option the user can select must
-change *this* run, and a config write is a different act from an answer.
+**A prompt that recurs identically every run is a preference nobody was told they
+could set.** So a settable row carries its own way to stop being asked — the save
+form of each answer, in *Saving an answer as the default* below.
 
 **Play the blocked sound as you raise the prompt**, before you wait:
 
@@ -1059,6 +1066,67 @@ update, do not run a stage, do not push, do not send, apply nothing.
 A **yes** to the update item is applied with `priest-update` right there, before
 Phase 1 — the point of asking at Phase 0b is that nothing is in flight yet, and an
 install swapped mid-run is the hazard the re-read rule above exists for.
+
+### Saving an answer as the default
+
+**Every settable row lets the user answer once and never be asked again.** A row
+is settable when its `Settled by` cell names a command. Its save option applies
+the chosen value to this run and runs that row's `Settled by` command with the same
+value and `--repo <clone>`. So it still changes *this* run, which every option must.
+It also writes the standing answer that keeps the row out of the next prompt.
+`<clone>` is exactly the `--repo` Phase 0 passed to `priest-preflight`, so the next
+run's preflight reads the file this one wrote.
+
+**The shape is paired answers.** A row offers at most two answers — the
+conservative one first, marked `(default)`, then the other. Each answer comes in
+two forms: *this run only*, and *this run, and save for this repo*. That is four
+options, the tool's cap. A value the four slots leave out (`push` without a PR) is
+still a valid answer through the tool's free-text reply. If the user gives one and
+wants it kept, print its command after the picker.
+
+| Row | Answers, in order | Save form runs |
+|---|---|---|
+| Apply the priest update? | Not now `(default)` · Update now | `priest-config set auto_update never --repo <clone>` · `priest-config set auto_update background --repo <clone>` |
+| Which stages? — opened by R65 alone | Accept <reading> `(default)` · Run what the settings say | `priest-config set <stage> <on\|off> --repo <clone>` for each stage key · `priest-config set stage_proposal off --repo <clone>` |
+| Which stages? — a stage key at `ask`, `stage_proposal=on` | Accept <reading> `(default)` · Run the stages set to `ask` | `priest-config set <stage> <on\|off> --repo <clone>` for each stage key · `priest-config set <stage> on --repo <clone>` for each key that was `ask` |
+| Which stages? — a stage key at `ask`, `stage_proposal=off` | Run the stages set to `ask` `(default)` · Skip the stages set to `ask` | `priest-config set <stage> on --repo <clone>` for each key that was `ask` · `priest-config set <stage> off --repo <clone>` for each key that was `ask` |
+| Push / PR at the end? | Hold `(default)` · Push and open a PR | `priest-policy set push hold --repo <clone>` · `priest-policy set push push-and-pr --repo <clone>` |
+| Update docs? | Skip `(default)` · Update the docs | `priest-policy set docs_update skip --repo <clone>` · `priest-policy set docs_update always --repo <clone>` |
+| Cut a release? | Skip `(default)` · Cut a release | `priest-policy set release skip --repo <clone>` · `priest-policy set release always --repo <clone>` |
+| Apply Phase 3 suggestions? | No `(default)` · Yes, ask me which at the end | `priest-config set apply_suggestions never --repo <clone>` · `priest-config set apply_suggestions per-run --repo <clone>` |
+
+**A stage answer saves exactly what it applied.** "Run the stages set to `ask`" and
+"Skip the stages set to `ask`" decide only the keys that were `ask`; every other
+stage runs as its key says, and the save touches only those keys. Under
+`stage_proposal=off` the row offers no reading at all, so neither answer is one.
+
+**Saving a stage reading sets a standing default, and the option says so.** R65's
+reading is about one task. Its save form writes a stage set for every future run
+in this repo. That is the human's choice to make, never priest's, so the option's
+description states it in those words. "Run what the settings say, and stop
+proposing" is the save form of the R65-only row: the settings already say it, so
+the only thing left to save is not being asked.
+
+**What has no save option:**
+
+- A row whose `Settled by` is `—` has no save option — the drift row and the
+  profile row. There is no command to run.
+- Nothing on *What may never enter it* has a save option. There is no key for the
+  merge gate, a clarify Asked bucket, an INCONCLUSIVE AC, `priest-ripper`'s split or a
+  destructive-op confirmation, so there is nothing to save. A save form for any of
+  them would be a standing yes to a decision whose subject does not exist yet.
+- `apply_suggestions` has no `always`, so no answer saves it: L5 needs an explicit
+  yes per run.
+
+**Run the saves after the picker resolves, and only the ones the user chose.** An
+unanswered prompt saves nothing, the same way it applies nothing. If a save
+command fails or is refused, report that as a `note` — the answer still applies to
+this run. After each save, name the file it wrote and how to undo it:
+
+- a `priest-config` key: `priest-config unset <key> --repo <clone>`;
+- a gate key: remove it from `<clone>/.priest.json` by hand. `priest-policy` has no
+  `unset`, and `set <key> ask` would pin `ask` at repo level and shadow a later
+  user-wide answer.
 
 ### What may never enter it
 

@@ -208,6 +208,20 @@ is "and reads back" "on" "$("$CONFIG" get lurker)"
   && bad "apply_suggestions accepted 'always', pre-granting L5's explicit yes" \
   || ok "apply_suggestions has no 'always' — L5 keeps its explicit yes"
 
+# `stage_proposal` turns off priest's R65 stage proposal. `on` is the default
+# because the proposal is built and on today; the switch only ever removes a
+# question, so it needs no third value.
+printf '{}\n' > "$PRIEST_CONFIG"
+is "stage_proposal defaults to on" "on" "$("$CONFIG" get stage_proposal)"
+"$CONFIG" set stage_proposal off >/dev/null 2>&1 \
+  && [ "$("$CONFIG" get stage_proposal)" = "off" ] \
+  && ok "stage_proposal accepts off and reads it back" \
+  || bad "stage_proposal did not accept off, or did not read it back"
+"$CONFIG" set stage_proposal ask >/dev/null 2>&1 \
+  && bad "stage_proposal accepted 'ask' — its vocabulary is off,on" \
+  || ok "stage_proposal refuses a value outside off,on"
+printf '{}\n' > "$PRIEST_CONFIG"
+
 # --- 6. unset falls back rather than blanking -----------------------------
 "$CONFIG" set crash_stale_sec 900 >/dev/null 2>&1
 "$CONFIG" unset crash_stale_sec >/dev/null 2>&1

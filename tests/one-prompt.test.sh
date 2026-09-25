@@ -96,6 +96,100 @@ grep -q 'still stops at every one of these' "$TMP/prompt.md" \
   && ok "it states a fully-answered run still stops at all of them" \
   || bad "the 'still stops' guarantee is gone"
 
+# --- a settable row can be answered once and never asked again ------------
+# A row that recurs every run while its key stays `ask` was the mitigation-by-prose
+# problem: the stop-asking command was printed AFTER the picker, so the only way to
+# stop being asked was to copy a command out of the transcript. Each settable row now
+# carries a save form of each answer. The danger is the other direction: a save form
+# is a standing answer, and a standing answer to a gate is exactly what the
+# may-never-enter list forbids. Both halves are asserted, every line prefixed
+# `save rule:` so the acceptance check can name them.
+awk '/^### Saving an answer as the default/{f=1;print;next} /^### /{f=0} f' "$TMP/prompt.md" > "$TMP/save.md"
+NS="$(wc -l < "$TMP/save.md" | tr -d ' ')"
+if [ "$NS" -gt 10 ]; then
+  ok "save rule: section extracted ($NS lines)"
+else
+  bad "save rule: the save section did not extract — every save assertion is vacuous"
+fi
+
+tr '\n' ' ' < "$TMP/save.md" | grep -qF 'applies the chosen value to this run and runs' \
+  && ok "save rule: applies to this run and runs the set command" \
+  || bad "save rule: the section no longer says a save applies the value to this run AND runs the command"
+
+# THE BINDING, IN TWO DIRECTIONS. First, every key the Phase 0b table says is
+# `Settled by` a command must appear in a save command — so a row added to the table
+# without a save form goes red. The stage keys are named `<stage>` in the save
+# section, because one save covers all three.
+missing=""
+# The rows of the table headed `| Ask | Include when | Settled by |`, read whole: a
+# field split on `|` would cut the stage row at its escaped `\|` alternations.
+SETTLED="$(awk '/^\| Ask \| Include when \| Settled by \|/{f=1;next} f&&!/^\|/{f=0} f' "$TMP/prompt.md" \
+             | grep -oE 'priest-(config|policy) set [a-z_\\|]+' \
+             | sed -E 's/priest-(config|policy) set //' | tr '|' '\n' | tr -d '\\' | grep . | sort -u)"
+# Self-check: the table names nine settable keys today. Reading fewer means the
+# extraction broke, and the loop below would pass over nothing.
+NK="$(printf '%s\n' "$SETTLED" | grep -c .)"
+[ "$NK" -ge 9 ] || bad "save rule: read only $NK Settled-by keys from the Phase 0b table — the binding is vacuous"
+for k in $SETTLED; do
+  case "$k" in lurker|ripper|gleaner) want='set <stage>' ;; *) want="set $k " ;; esac
+  grep -qF "$want" "$TMP/save.md" || missing="$missing $k"
+done
+# Second, each row's two answers each have their own save form. One per KEY would
+# let a row lose the save form of its second answer and stay green.
+for cmd in 'priest-config set auto_update never' 'priest-config set auto_update background' \
+           'priest-config set <stage> <on\|off>' 'priest-config set stage_proposal off' \
+           'priest-config set <stage> on' 'priest-config set <stage> off' \
+           'priest-policy set push hold' 'priest-policy set push push-and-pr' \
+           'priest-policy set docs_update skip' 'priest-policy set docs_update always' \
+           'priest-policy set release skip' 'priest-policy set release always' \
+           'priest-config set apply_suggestions never' 'priest-config set apply_suggestions per-run'; do
+  grep -qF -- "$cmd --repo <clone>" "$TMP/save.md" || missing="$missing [$cmd]"
+done
+if [ -z "$missing" ]; then
+  ok "save rule: every settable key has a save command per answer"
+else
+  bad "save rule: missing save form(s):$missing"
+fi
+
+# L5: no standing yes to applying suggestions. The registry refuses the value (below);
+# this is the prompt never offering to write it.
+grep -qE 'set apply_suggestions always' "$TMP/save.md" \
+  && bad "save rule: the save section writes apply_suggestions always — L5's explicit yes is pre-grantable" \
+  || ok "save rule: no apply_suggestions always"
+
+# No save COMMAND for any subject on the may-never-enter list. The section names
+# them on purpose, to say they have none, so only a `set <subject>` counts.
+grep -qiE 'priest-(config|policy) set [a-z_]*(merge|clarify|asked|inconclusive|split|destructive|approve|escalat)' "$TMP/save.md" \
+  && bad "save rule: a never-enter subject has a save command" \
+  || ok "save rule: no save command for a never-enter subject"
+grep -qF 'Nothing on *What may never enter it* has a save option' "$TMP/save.md" \
+  && ok "save rule: the never-enter list is stated to have no save option" \
+  || bad "save rule: the section no longer says the never-enter list has no save option"
+
+grep -q 'is `—` has no save option' "$TMP/save.md" \
+  && ok "save rule: a row with no command has no save option" \
+  || bad "save rule: a row settled by nothing is not stated to have no save option"
+
+# Under the switch there is no reading to offer. The first version of the save table
+# still led the stage-key row with "Accept <reading>" when the proposal was off,
+# contradicting the paragraph that says priest reads nothing then.
+OFFROW="$(grep -E '^\| Which stages\? .*stage_proposal=off' "$TMP/save.md")"
+if [ -n "$OFFROW" ] && ! printf '%s' "$OFFROW" | grep -q 'reading'; then
+  ok "save rule: with stage_proposal=off the stage row offers no reading"
+else
+  bad "save rule: the stage_proposal=off stage row is missing or offers priest's reading"
+fi
+
+# The stage row's R65 half is gated on the switch. Priest's reading is the one
+# addition no command can make, so this prose is the only thing that turns it off.
+STAGEROW="$(grep -E '^\| \*\*Which stages for this run' "$TMP/prompt.md")"
+# Both halves: the R65 include test, and the claim that priest's reading is the
+# default. The second was left unconditional once while the off row offered none.
+printf '%s' "$STAGEROW" | grep -q 'or\*\* `stage_proposal=on`' \
+  && printf '%s' "$STAGEROW" | grep -q "reading as the default when \`stage_proposal=on\`" \
+  && ok "save rule: the stage row is gated on stage_proposal" \
+  || bad "save rule: the stage row's R65 addition or its reading-as-default claim is not gated on stage_proposal=on"
+
 # --- a timeout is still not consent ---------------------------------------
 grep -qi 'timeout is not consent' "$TMP/prompt.md" \
   && ok "non-negotiable #5 is restated at the prompt" \

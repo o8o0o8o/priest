@@ -135,7 +135,7 @@ esac
 # --- 2. every documented clause, by name ------------------------------------
 # SKILL.md tells the reader to read these BY NAME rather than by position, so a
 # renamed or dropped clause is a broken protocol, not a cosmetic change.
-for clause in "verbosity=" "stages=" "workflow=" "profiles=" "ask=" "root="; do
+for clause in "verbosity=" "stages=" "stage_proposal=" "workflow=" "profiles=" "ask=" "root="; do
   case "$base_line" in
     *"$clause"*) ok "clause present: $clause" ;;
     *)           bad "clause MISSING: $clause — SKILL.md reads it by name" ;;
@@ -201,6 +201,38 @@ check_row "push=ask → push"            '{"push":"ask"}'              "push"   
 check_row "docs_update=ask → docs"     '{"docs_update":"ask"}'       "docs"        present
 check_row "release=ask → release"      '{"release":"ask"}'           "release"     present
 check_row "apply_suggestions=ask"      '{"apply_suggestions":"ask"}' "suggestions" present
+
+# --- 3b. a SAVED answer closes its row --------------------------------------
+# The Phase 0b save form runs the row's own `priest-policy set … --repo <clone>`.
+# It is only worth offering if the next preflight actually reads what it wrote, so
+# this is the round trip rather than the two halves: the row fires, the save
+# command runs exactly as the skill spells it, and the row is gone. The user-level
+# config still says `ask` throughout — the repo file is what must win.
+cfg_write '{"push":"ask"}'
+if clause_has "$(ask_clause)" push; then ok "before the saved push answer, push=ask opens the push row"
+else bad "push=ask did not open the push row — the saved push check below is vacuous"; fi
+PRIEST_CONFIG="$TMP/config.json" "$BIN/priest-policy" set push push-and-pr --repo "$FIXTURE_REPO" >/dev/null 2>&1
+if clause_has "$(ask_clause)" push; then bad "after the saved push answer the push row still fires (ask=$(ask_clause))"
+else ok "after the saved push answer, the next --resolve omits push from ask="; fi
+# The fixture repo must be EMPTY again for every group below: level 2 outranks the
+# config file, and a leftover .priest.json is the exact failure the fixture exists
+# to prevent (see the FIXTURE_REPO note above).
+rm -f "$FIXTURE_REPO/.priest.json"
+
+# --- 3c. the R65 proposal's off switch ---------------------------------------
+# Whether priest PROPOSES is its own reading of the ask, which no command makes, so
+# preflight's job is only to carry the switch to it — by name, on the line.
+sp_clause() { run --resolve | tr '·' '\n' | sed -n 's/^ *stage_proposal=//p' | head -1 | sed 's/ *$//'; }
+cfg_write '{}'
+[ "$(sp_clause)" = "on" ] && ok "stage_proposal=on by default" \
+  || bad "stage_proposal is not on by default (got: $(sp_clause))"
+cfg_write '{"stage_proposal":"off"}'
+[ "$(sp_clause)" = "off" ] && ok "stage_proposal=off is reported" \
+  || bad "stage_proposal=off is not reported (got: $(sp_clause))"
+# The one ask= interaction that can fail. The switch turns off priest's ADDITION; a
+# row a stage key opened is the user's own `ask` and must still be asked.
+check_row "stage_proposal=off does not close a stage key at ask" \
+  '{"stage_proposal":"off","ripper":"ask"}' "stages" present
 
 # --- 4. the two halves that are easy to get wrong ---------------------------
 # `send` needs BOTH the key at `ask` and an endpoint. Asking someone whether to
@@ -300,7 +332,7 @@ run --resolve --verbatim "$TMP/v.txt" >/dev/null
 if [ -s "$TMP/v.txt" ]; then
   ok "--verbatim wrote a reading"
   block="$(sed -n '/=== resolution/,$p' "$TMP/v.txt")"
-  for k in verbosity lurker ripper gleaner send apply_suggestions push docs_update release telemetry_endpoint profiles root ask; do
+  for k in verbosity lurker ripper gleaner stage_proposal send apply_suggestions push docs_update release telemetry_endpoint profiles root ask; do
     case "$block" in
       *"$k="*) ok "verbatim keeps input: $k" ;;
       *)       bad "verbatim drops input: $k — the line's judgement becomes unauditable" ;;
