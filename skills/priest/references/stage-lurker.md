@@ -6,7 +6,14 @@ Stage 1 of the dispatched pipeline. The main protocol, `../SKILL.md` Phase 0c, s
 
 **Emit `summoning priest-lurker` before the spawn, and the recorded outcome after
 step 4.** Those two lines are this stage's entire appearance in the main thread
-— see *The transcript contract*.
+— see *The transcript contract*. Both are returned to you by a subagent step:
+this stage is three spawns, one outstanding at a time — the `lurker-start` step,
+the stage itself, and the `lurker-finish` step — and you run none of the
+commands below.
+
+The main thread's allowed actions here are Agent calls, AskUserQuestion and event
+lines, as everywhere (*Priest's own plumbing runs in subagent steps* in
+`../SKILL.md`).
 
 At `normal`, the outcome line expands into the bundle's source list and its
 `found` and `inferred` counts — read out of the validated bundle, never out of
@@ -18,10 +25,21 @@ Priest inspects the task and routes it to relevant sources — repos, boards, an
 The routing is deterministic and policy-driven, living in
 `.claude/sources-manifest.json`.
 
+<!-- subagent-step:begin lurker-start returns=one-summary-line -->
+*Subagent step `lurker-start`.* Handed: the dispatch id, the clone, the task
+verbatim, and any record or answers the previous gate left for it (the Phase 0b
+answers, when this is the first step after the prompt), which it runs first. Then:
+
 ```bash
 bin/priest-dispatch --stage-start lurker \
   --detail "$(bin/priest-route-sources "<task>" --quiet)"
 ```
+
+then `bin/priest-context --profiles --quiet` (step 2.1 below). It returns **one
+summary line**: the `summoning priest-lurker` line `--stage-start` printed,
+verbatim. The profile line and the routed sources and primary profile follow as
+its **hand-on payload**, which you hand to the stage and do not print.
+<!-- subagent-step:end -->
 
 `priest-route-sources` returns which sources are relevant (`main-repo`,
 `feedback-issues`, etc.), why (`pattern_matched`), and which profile they belong
@@ -33,24 +51,32 @@ is the routing the command computed, with nothing retyped between the two. That
 is §2i enforced by construction rather than by a rule: it reaches the transcript
 through `$(…)` and never through your keyboard.
 
-**It prints the event. Do not also write one.**
+**It prints the event, the step returns it, and you emit it exactly as returned.
+Do not also write one.**
 
-**Step 2: Invoke priest-lurker with the routed sources.**
+**Step 2: Spawn priest-lurker with the routed sources.**
 
-1. `bin/priest-context --profiles --quiet` — ensure the profile is available.
+1. The profile listing, run by `lurker-start` — ensure the profile is available.
    One line; the eight-line block that explains how to *create* a profile is for
    a human who ran it to find out, not for this step.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* in `../SKILL.md` Phase 0c) that
    invokes `skill:priest-lurker --sources <routed-sources> --profile <primary-profile>`,
-   telling it where to write:
-   `bin/priest-dispatch --path <id> --repo <clone> --artifact bundle` is the path, and it is the
+   telling it where to write: `priest-dispatch`'s bundle artifact path, which the
+   stage resolves itself with the dispatch id and clone you hand it. It is the
    only one an attach can find. The bundle used to go to either of two places
    `skills/priest-lurker/SKILL.md` offered, which is why nothing could locate it.
 
    Have it report the bundle path and nothing else. Its prose is not an input —
    step 3 validates the file, and a bundle the agent describes as complete but
-   which fails `--validate` is an `invalid` bundle, not a disagreement to settle.
-3. `bin/priest-context --validate <bundle> --require-profile <name>`.
+   which fails validation is an `invalid` bundle, not a disagreement to settle.
+
+   Steps 3 and 4 are one subagent step, spawned after the stage's notification:
+
+   <!-- subagent-step:begin lurker-finish returns=one-summary-line -->
+   *Subagent step `lurker-finish`.* Handed: the dispatch id, the clone, the
+   profile name, and the branch when there is one.
+3. `bin/priest-context --validate <bundle> --require-profile <name>`, resolving
+   `<bundle>` from the dispatch's artifact path — never from the stage's report.
    Exit 3 is a profile mismatch — re-gather, never override.
 4. Record the outcome, close the transition and emit the event — **one command**:
 
@@ -58,6 +84,12 @@ through `$(…)` and never through your keyboard.
    bin/priest-dispatch --stage-done <id> --repo <clone> \
      --stage lurker=ok:<bundle> --to ripper --next decomposition --run <branch>
    ```
+
+   It returns **one summary line**: the `lurker ok` (or `invalid` / `failed`)
+   line `--stage-done` printed, verbatim; at `normal`, the bundle's source list
+   and counts as its **hand-on payload** (the expanded stage outcome, printed
+   verbatim).
+   <!-- subagent-step:end -->
 
    The status is `lurker=ok:<bundle>` — or `lurker=invalid:<bundle>`,
    `lurker=skipped`, `lurker=failed`. An `invalid` bundle recorded as such is a
@@ -67,7 +99,8 @@ through `$(…)` and never through your keyboard.
    corpus exists to capture, and it records `readable: false` rather than
    refusing.
 
-   **It prints the `lurker ok` event line. Do not retype it.** The counts in it
+   **It prints the `lurker ok` event line, the step returns it, and you emit it as
+   returned. Do not retype it.** The counts in it
    are read out of the bundle by the command, which is the whole reason this is
    one command and not three — see *The transcript contract* in `../SKILL.md`.
 

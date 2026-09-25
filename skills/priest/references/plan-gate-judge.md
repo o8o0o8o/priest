@@ -14,9 +14,30 @@ produced. LLM judges measurably favour their own generations, so approving it
 inline is a *self-signature*, not a gate — functionally identical to setting the
 plugin's own autonomous mode, which non-negotiable #4 forbids.
 
-*Debug store:* write the brief exactly as handed to the judge with
-`priest-dispatch --debug-write <id> --repo <clone> --name judge-brief`, and its answer exactly as
-returned with `--name judge-verdict`.
+**The judge is itself the subagent step**, and it gathers its own brief — you
+hand it the classifier's verdict line, the worktree, the branch and the dispatch
+id, and you run nothing (*Priest's own plumbing runs in subagent steps* in
+`../SKILL.md`).
+
+<!-- subagent-step:begin plan-judge returns=one-summary-line -->
+*Subagent step `plan-judge`.* Before judging it runs, read-only:
+
+- the invariant locator — `git -C <worktree> ls-files -z …`, exactly as spelled in
+  *The invariants, located deterministically* below;
+- `priest-rules show define --repo <worktree>` and
+  `priest-rules show plan-judge --repo <worktree>`, whole;
+- the debug write of its brief, slug `judge-brief`, and after judging, of its
+  answer, slug `judge-verdict`.
+
+It returns **one summary line** — `verdict=<approve|reject|unsure> design=<…>
+model=<its model>`, plus ` · reservation` when it named one — and, as its **floor payload**,
+shown verbatim in the plan gate's escalation, the reason, the reservation verbatim, the design verdict's quoted invariant, and
+the name of every invariant file it omitted. You route on the line and forward
+the payload; you never re-judge.
+<!-- subagent-step:end -->
+
+*Debug store:* the brief exactly as the judge received it, slug `judge-brief`,
+and its answer exactly as returned, slug `judge-verdict` — filed by the step.
 
 Spawn the judge with:
 
@@ -37,9 +58,8 @@ Spawn the judge with:
 - **only** the plan, the workflow's own critique of it, the risk block, and the
   repo's stated invariants (below). Not the conversation, not your opinion, not
   what you expect it to say.
-- **the repository's custom rules, when it has them on**: what `priest-rules show
-  define --repo <worktree>` and `priest-rules show plan-judge --repo <worktree>`
-  print, whole. The first is what the plan was built under, so a plan that follows
+- **the repository's custom rules, when it has them on**: what `priest-rules`'
+  `define` and `plan-judge` listings print, whole — fetched by the step itself. The first is what the plan was built under, so a plan that follows
   it is not faulted for doing so; the second is the judge's own. Both come from the
   repository, never from you, so passing them is not a hint. A plan-judge rule can
   only turn an approve into an escalation — the block says so, and the one-way
@@ -63,7 +83,8 @@ exists to prevent. Same route is not the same guarantee.
 Then:
 
 - `approve` **with no named reservation** → resume with approval, and record it
-  (Phase 2f)
+  (Phase 2f) — the decision travels in the directive, and it is
+  recorded by the next subagent step
 - `approve` **with a named reservation** → **escalate**, carrying the reservation
   verbatim. This is not the same signal as a stated low confidence, and that is why
   it is usable: a reservation is *content* — the judge naming something it could not
@@ -96,7 +117,11 @@ auto-fixed for AC coverage and arrives at this gate carrying no flag at all. Thi
 is the only place it can be caught before code changes.
 
 **The invariants, located deterministically — never improvised.** Tracked files
-only, read-only, from the run's worktree:
+only, read-only, from the run's worktree, by the `plan-judge` step:
+
+<!-- subagent-step:begin plan-judge-invariants returns=one-summary-line -->
+*The locator — part of `plan-judge`, never spawned on its own; its result is folded
+into that step's one summary line.*
 
 ```bash
 git -C <worktree> ls-files -z \
@@ -104,6 +129,7 @@ git -C <worktree> ls-files -z \
   'ARCHITECTURE.md' '*/ARCHITECTURE.md' \
   'docs/INVARIANTS.md' 'docs/CONVENTIONS.md' 'docs/DESIGN.md' 'docs/RULES.md'
 ```
+<!-- subagent-step:end -->
 
 `*` crosses `/` in a git pathspec, so the starred entries reach nested files at any
 depth. That is load-bearing rather than incidental: the first version of this

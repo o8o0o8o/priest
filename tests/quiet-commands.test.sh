@@ -289,26 +289,27 @@ else
   ok "the foreground-spawn demand stays withdrawn"
 fi
 
-# PRIEST'S OWN PLUMBING IS ONE COMMAND, and this replaced a subagent boundary
-# that did not survive contact with a run. A flag governs what a command prints;
-# it cannot stop the command BLOCK from rendering, which is why eight quiet
-# commands still filled a screen. The first answer was to run them behind a
-# subagent writing a scratch file — which bought a spawn, a file and a TURN
-# BOUNDARY, because the Agent tool has no foreground form, and runs bridged that
-# boundary by hand with `until [ -f … ]` polls and waiting lines. The second
-# answer removes the parts: one command, one line, nothing to poll.
+# PRIEST'S OWN PLUMBING RUNS IN SUBAGENT STEPS. A flag governs what a command
+# prints; it cannot stop the command BLOCK from rendering, which is why eight quiet
+# commands still filled a screen. The first answer ran them behind a subagent
+# writing a scratch file — a spawn, a file and a TURN BOUNDARY between two things
+# priest meant to do (spawn, then read the file) — and runs bridged it by hand with
+# `until [ -f … ]` polls and waiting lines. The second answer put Phase 0 back
+# inline. The third keeps the boundary and removes what invited bridging it: a
+# step's result IS its return, so the spawn is the last tool call of its turn and
+# the notification is the only resume.
 #
-# THE MECHANISM MUST STAY GONE, not merely be discouraged. A file that still
-# describes the subagent hand-off leaves it available to re-adopt, which is the
-# same hazard as leaving the four-command pre-flight block in the file below.
+# THE SCRATCH-FILE HAND-OFF MUST STAY GONE, not merely be discouraged. A file that
+# still describes it leaves it available to re-adopt.
 for phrase in \
   "Phase 0 is one command and one line" \
-  "volume with no audience" \
+  "The main thread's allowed actions are three: Agent calls, AskUserQuestion and event lines" \
+  "writes no file for the main thread to read" \
   "run a command this file does not name"
 do
   case "$flat" in
-    *"$phrase"*) ok "the one-command rule states: $phrase" ;;
-    *)           bad "the one-command rule no longer states: $phrase" ;;
+    *"$phrase"*) ok "the subagent-step rule states: $phrase" ;;
+    *)           bad "the subagent-step rule no longer states: $phrase" ;;
   esac
 done
 
@@ -338,22 +339,22 @@ case "$P0" in
   *)             bad "Phase 0's command does not pass --resolve — the phase would need more commands" ;;
 esac
 
-# AND THE RULE MUST KEEP ITS LIMIT. Phase 2 records one decision per yield point,
-# beside a gate a human is answering: wrapping each in a subagent costs an agent
-# block plus a file read to save one bash block, so the count goes UP. A later
-# edit "finishing the job" by moving those too would be a regression wearing a
-# consistency argument — the same shape transcript.test.sh guards for priest-crusher.
+# AND THE RULE HAS NO PHASE 2 CARVE-OUT ANY MORE. Phase 2 used to keep its
+# recording commands inline, on the argument that a decision record beside a gate
+# should not be hidden. The record now travels in the next step's prompt, so the
+# carve-out must not come back as a quiet exception: the rule states where the
+# answers go instead.
 case "$flat" in
   *"Phase 2 keeps its commands inline"*)
-    ok "the plumbing rule keeps its Phase 2 limit" ;;
+    bad "the Phase 2 inline carve-out is back — the main thread would run commands again" ;;
   *)
-    bad "the plumbing rule no longer states its Phase 2 limit" ;;
+    ok "no Phase 2 inline carve-out" ;;
 esac
 case "$flat" in
-  *"volume with no audience"*)
-    ok "the limit names its reason (volume with no audience)" ;;
+  *"Gate answers are recorded by the next subagent step"*)
+    ok "the rule names where a gate answer is recorded" ;;
   *)
-    bad "the limit no longer names its reason" ;;
+    bad "the rule no longer says gate answers are recorded by the next subagent step" ;;
 esac
 
 # PHASE 0b RUNS NO COMMAND AT ALL. Its table is the `ask=` clause Phase 0

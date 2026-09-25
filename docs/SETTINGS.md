@@ -94,7 +94,7 @@ the one to fix.** The same pattern, and the same reasoning, holds the leak count
 | `error_log` | _free-form_ | `(claude)/priest/errors.jsonl` | Where a failing command records what broke. Local and unconditional; `/dev/null` records nothing. |
 | `auto_update` | background,ask,never | `background` | What `/priest` Phase 0 does with an update it has already found. It does **not** change when priest looks — see below. |
 | `notify_cmd` | _free-form_ | _(unset)_ | Command that priest-pending --notify pipes its summary into. |
-| `notify_sound` | off,on | `on` | Whether `/priest` plays a short sound when it stops. Two different sounds, so **finished** and **blocked on you** are told apart without looking. See [The sound, and the Stop hook you may already have](#the-sound-and-the-stop-hook-you-may-already-have). Distinct from `notify_cmd` above, which is a stdin-consuming command for `priest-pending --notify` and carries a different contract. |
+| `notify_sound` | off,on | `on` | Whether `bin/priest-sound` plays its short sound when typed. Two different sounds, so **done** and **blocked** are told apart without looking. The `/priest` protocol no longer calls it. See [The sound, and the Stop hook you may already have](#the-sound-and-the-stop-hook-you-may-already-have). Distinct from `notify_cmd` above, which is a stdin-consuming command for `priest-pending --notify` and carries a different contract. |
 | `trigger` | off,on | `on` | Whether the `SessionStart` notice — `hooks/priest-notify.sh` — surfaces runs blocked on you. It is one of four things in priest that run without being typed (the others are the skill banner, the worktree-cleanup nudge and the metrics marks), and **RULES.md R70** is its bound: it may notify, and may never decide, transmit, or write a run's state. `off` silences the notice while leaving the hook registered, which is the setting for when the notice is right and the moment is wrong; `install.sh --no-trigger` never registers it and `install.sh --uninstall` merges it back out of `settings.json`. This is the key that answers [`GOALS.md`](GOALS.md) §6 open question 6, which `notify_sound` above explicitly does not. |
 | `banner` | off,on | `on` | Whether the skill banner at hooks/priest-skill-banner.sh prints one line naming the skill that is starting. The second trigger priest installs, under the same bound as `trigger`: it may notify and nothing else — no decision row, no send, no write to a run state. It is further bounded than the notice in that it reads no run at all, so it can report on none. It used to add that its whole input is the hook payload, which was never true — this very setting is input it reads, and it reads it by running priest-config. Registered on TWO events because a skill starts by two routes and only one is a tool call: typing `/priest` makes no Skill tool call, so UserPromptSubmit catches the typed path and PreToolUse catches the ones a run invokes itself. `off` silences it without uninstalling; `install.sh --no-trigger` is how to not register it at all. |
 | `metrics_marks` | off,on | `on` | Whether hooks/priest-metrics-mark.sh timestamps priest and priest-crusher skills as they start and as each turn ends, so every run lands in metrics.jsonl and not only a dispatched one. The fourth trigger priest installs: it may not decide, may not transmit (egress stays priest-send, which a human runs) and writes no run state — its only write is the local metrics store, made through priest-metrics session. `off` stops the marks without uninstalling; `install.sh --no-trigger` is how to not register it at all. |
@@ -272,36 +272,30 @@ Those are queryable and they survive the session.
 
 ### The sound, and the Stop hook you may already have
 
-`notify_sound` is `on` by default, like the three stage keys above and for the same
-reason `CLAUDE.md` gives for those: a default a user can read, see named, and turn off
-with one command is a choice they make once. `priest-config set notify_sound off` ends it.
+`notify_sound` is `on` by default, and it governs only `bin/priest-sound` run by hand
+now. `priest-config set notify_sound off` silences the command.
 
-Three places play it, and there are two sounds rather than one because the useful
-distinction is not *did something happen* but *does it want me*:
+There are two sounds rather than one because the useful distinction is not *did
+something happen* but *does it want me*: `priest-sound done` plays `Hero.aiff`, and
+`priest-sound blocked` plays `Submarine.aiff`.
 
-| Where | Sound | Means |
-|---|---|---|
-| Phase 3, once the report and the open decisions are printed | `Hero.aiff` | the dispatch finished |
-| Phase 0b, the one prompt | `Submarine.aiff` | priest needs an answer before it starts |
-| Any hand-back — an escalation, a park, a cap, a drifted contract | `Submarine.aiff` | priest stopped and needs you |
+**`/priest` no longer plays either.** The protocol used to call it at three places —
+the Phase 0b prompt, the Phase 3 close, and every hand-back. It was dropped when the
+protocol moved every command it runs into subagent steps: a sound played from inside
+a step fires when the step returns, not when the human is asked, and the main thread
+runs no command of its own. `bin/priest-sound` stays as a standalone command, and this
+key still governs it. No hook replaces it.
 
-The finished sound fires **once per dispatch**, not once per child. A task priest-ripper split
-three ways plays one `Hero.aiff` at the end, not three.
-
-**If you already have a task-end sound from a Claude Code Stop hook, you will hear both.**
-A Stop hook fires on every turn end, including the turn priest finishes on, and priest
-cannot see it or suppress it — the two mechanisms are independent, so the sounds stack.
-That is why the pair is `Hero`/`Submarine` rather than something neutral: they need to be
-tellable apart from whatever your Stop hook already plays. If you would rather have one
-sound and not two, turn one of them off — `notify_sound off` here, or the hook on your
-side.
+**A Claude Code Stop hook's own sound is unaffected.** It fires on every turn end
+and priest cannot see or suppress it. Since `/priest` plays nothing, a dispatch no
+longer stacks a second sound on top of yours — both are heard only when you type
+`priest-sound` yourself.
 
 **It is output, not a trigger.** priest ships the bounded set of hooks in `install.sh`'s
 TRIGGERS table and no cron and no launch agent (GOALS L8, held by
-`tests/no-silent-invocation.test.sh`), and a sound emitted by a running protocol is not
-one of them. It also means the sound cannot reach you about a run that
-is *already* blocked and unattended, which is exactly the open question at `GOALS.md` §6 —
-so this setting narrows that weakness and does not close it.
+`tests/no-silent-invocation.test.sh`), and `priest-sound` is not one of them. It
+narrows nothing about the open question at `GOALS.md` §6 now that no protocol step
+plays it; `trigger` is the key that answers that question.
 
 ### Error capture
 

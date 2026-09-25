@@ -4,13 +4,25 @@ Stage 2 of the dispatched pipeline. The main protocol, `../SKILL.md` Phase 0c, s
 
 ### priest-ripper — sizing the task, and splitting it if it needs it
 
-**Emit `summoning priest-ripper` before the spawn** —
+**Emit `summoning priest-ripper` before the spawn, and the recorded outcome after
+step 5.** Both are returned to you by subagent steps. This stage is four spawns,
+one outstanding at a time — `ripper-start`, the stage itself, `ripper-gate`, and
+after the human has answered, `ripper-finish` — and you run none of the commands
+below (*Priest's own plumbing runs in subagent steps* in `../SKILL.md`).
+
+<!-- subagent-step:begin ripper-start returns=one-summary-line -->
+*Subagent step `ripper-start`.* Handed: the dispatch id, the clone, and any record
+or answers the previous gate left for it, which it runs first. Runs:
 
 ```bash
 bin/priest-dispatch --stage-start ripper --detail "handed the task verbatim plus the validated bundle"
 ```
 
-— **and the recorded outcome after step 5**, which step 5's own command prints.
+and returns **one summary line**: the `summoning priest-ripper` line, verbatim.
+With `priest-lurker` off, the decomposition path — `bin/priest-dispatch --path <id>
+--repo <clone> --artifact decomposition` — follows as its **hand-on payload**, for the stage.
+<!-- subagent-step:end -->
+
 The split itself is not an event: it goes to the human as the gate at step 3,
 which is floor output and shown at every verbosity level.
 
@@ -26,15 +38,26 @@ big, so its first job is to decide whether this one needs splitting at all.
    `skill:priest-ripper` with the task verbatim, and the bundle if there is one,
    writing to the decomposition path — which `--next decomposition` already
    printed when priest-lurker finished, so there is nothing to ask for here. With
-   priest-lurker off, `bin/priest-dispatch --path <id> --repo <clone> --artifact
-   decomposition` is where it comes from. The
+   priest-lurker off, `ripper-start`'s payload is where it comes from. The
    split it produces is an artifact, not an answer — the gate at step 3 is yours
    and comes after the file is on disk, so nothing about the subagent boundary
    moves that decision. Before
    the dispatch store existed, a decomposition had no prescribed location at all
    — the skill said "your output is a JSON file" and `--check` took whatever you
    handed it, so an interrupted session lost the split entirely.
-2. `bin/priest-decompose --gate <decomposition> [--bundle <bundle>]`.
+2. **The gate is prepared by a subagent step**, spawned after the stage's
+   notification:
+
+   <!-- subagent-step:begin ripper-gate returns=one-summary-line -->
+   *Subagent step `ripper-gate`.* Handed: the decomposition path, and the bundle
+   path when there is one. Runs `bin/priest-decompose --gate <decomposition> [--bundle <bundle>]`,
+   bare. It returns **one summary line** — the size verdict and its exit, verbatim
+   — and, as its **floor payload** between `--- payload ---` and `--- end payload ---`,
+   everything step 3 puts in front of the human, exactly as the command printed it.
+   A step whose payload is missing or malformed means the gate is not asked: hand
+   back (*A step that fails* in `../SKILL.md`).
+   <!-- subagent-step:end -->
+
    Exit 0 means **well-formed, not approved**. It prints the **size verdict**
    first: `already-standard-size` (a pass-through — one task, the ask restated
    with criteria) or `split-needed`, each with the reason it rests on. The
@@ -58,7 +81,7 @@ big, so its first job is to decide whether this one needs splitting at all.
    at all. A bad split fails green downstream: each child passes its own
    acceptance criteria while the whole is unfinished.
 
-   Put in front of them: the size verdict and its reason, the task count, each
+   Put in front of them — `ripper-gate`'s payload, verbatim: the size verdict and its reason, the task count, each
    title with its tier and criteria, the waves, what was rejected and why, the
    coverage claim, and the whole `STILL OPEN AT THIS GATE` block verbatim.
 
@@ -88,14 +111,25 @@ big, so its first job is to decide whether this one needs splitting at all.
    someone else, which one they want to see land before trusting the rest, which
    they would drop if the first two go badly. Offer the derived order as the
    default and let them reorder within what the dependencies allow.
-5. Record the outcome, the order and the transition — **one command**:
+5. **The answer is recorded by the next subagent step.** You hand both answers —
+   approval and the order — verbatim into `ripper-finish`, which records the
+   outcome, the order and the transition in **one command**:
+
+   <!-- subagent-step:begin ripper-finish returns=one-summary-line -->
+   *Subagent step `ripper-finish`.* Handed: the dispatch id, the clone, the
+   decomposition path, and the human's two answers verbatim. Runs:
 
    ```bash
    bin/priest-dispatch --stage-done <id> --repo <clone> \
      --stage ripper=ok:<decomposition> --order t1,t3,t2 --to crusher --run <branch>
    ```
 
-   **It prints the `ripper ok` event line. Do not retype it.**
+   and returns **one summary line**: the `ripper ok` line it printed, verbatim, or
+   the refusal it printed.
+   <!-- subagent-step:end -->
+
+   **It prints the `ripper ok` event line, the step returns it, and you emit it as
+   returned. Do not retype it.**
 
    The order must be a permutation of `tasks[]` — an unknown id, an omitted task
    or a repeat is refused — and it must also **respect `depends_on`**: an order
@@ -105,7 +139,7 @@ big, so its first job is to decide whether this one needs splitting at all.
    refuses a path naming no file, since `ok` claims a validator accepted one.
    The order is stored rather than recomputed because it is an
    **answer**: a resume that re-derived it would replace the user's choice with
-   the default they chose instead of. `priest-dispatch --show <id>` reads it back.
+   the default they chose instead of. `priest-dispatch`'s show form reads it back.
    The transition record, as after `priest-lurker`,
    derives the task count, the tier split, the coverage claim and the bundle
    this was decomposed from, so the corpus can answer *what crossed this seam*
