@@ -2095,6 +2095,54 @@ An escalation that requires opening the repo to answer is a bug in the escalatio
 not a hard question. The payload is the reading step's, forwarded verbatim; the
 human's answer is recorded by the next subagent step, never by you.
 
+#### Mark the escalation, and its answer
+
+Every escalation this phase raises passes through this section — 2c's `escalate`
+row, 2·0's escalating exit codes, every escalation 2e raises (the exception rule, a
+seeded run, and each of the plan judge's escalating verdicts), a `policy` key that
+was never asked, and a policy value that does not read. Write the start mark **before** the payload,
+never after it, because the question must stay the last thing on screen:
+
+```bash
+priest-metrics mark --run <id> --step escalate --edge start >/dev/null 2>&1 || true
+```
+
+When the human's answer to that escalation arrives, the end mark is the **first**
+thing you do with it, whatever the answer is — before 2f's directive and the
+re-entry, or before the park or stop the answer asks for:
+
+```bash
+priest-metrics mark --run <id> --step escalate --edge end >/dev/null 2>&1 || true
+```
+
+A mark that cannot be written never blocks, delays or alters the escalation or the
+resume. That is the trade `priest-dispatch --stage-done` makes: losing a timing
+row costs a figure, and failing the transition would cost the run.
+
+`<id>` is the dispatch id, re-read in the turn the mark is written — from the
+`dispatch` event line, or on a dispatch `/priest-resume` re-entered, from the
+dispatch it re-entered. It is never a remembered `$id`: the answer arrives in a
+later turn, where that variable is empty, and an empty `--run` is refused by a
+command whose refusal the suffix above swallows.
+
+An answer is a reply that decides the escalation — it picks an option, or tells
+you to stop or park. A follow-up question about the options is not an answer, and
+the span stays open. A re-surfaced ask (below) is the same escalation asked again,
+so it writes no new start; only a new escalation does.
+
+`priest-metrics report` pairs the two into one `escalate` span — how long the run
+waited on a human — and counts the starts as `escalations`.
+
+Known limits, each left as it is here:
+
+- Phase 0 and Phase 1 escalations are not marked; only this phase's stops are.
+- An escalation nobody answers — 2·0's shell `ESCALATE` arms included — stays an
+  unpaired start, which the report shows as unpaired rather than closing it.
+- A resumed dispatch that re-surfaces the same gate writes a second start, and the
+  first stays unpaired.
+- Two escalations open at once under one dispatch id may pair crosswise; the count
+  stays exact.
+
 #### The ask goes last, and nothing goes after it
 
 **Order every escalation so the question is the final thing on screen** — context

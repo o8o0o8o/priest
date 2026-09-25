@@ -315,7 +315,10 @@ SPANS="$(jq -sc --arg want "$RUN" '
   | map(. + {
       handover: ((.rows | map(select(.edge == "handover")) | .[0].at) // null),
       handovers: (.rows | map(select(.edge == "handover")) | length),
-      first_at: (.rows | .[0].at),
+      # An escalate mark is written by /priest mid-run, not by the work starting;
+      # when nothing marked the start, counting it would pass off the first
+      # escalation as the moment the task began.
+      first_at: (.rows | map(select(.step != "escalate")) | .[0].at),
       last_at:  (.rows | .[-1].at),
       escalations: (.rows | map(select(.edge == "start" and .step == "escalate")) | length)
     })
@@ -359,9 +362,10 @@ fi
 # `epoch` strips a fractional second before parsing, and yields null rather than
 # a guess for a timestamp it cannot read: an unreadable figure is withheld.
 #
-# Time-to-handover is measured from the run's FIRST mark, not from its first
-# span — a run whose first mark is a handover took no measured time, and that is
-# reported as such rather than as zero work.
+# Time-to-handover is measured from the run's FIRST mark that is not an escalate
+# mark (see `first_at` above), not from its first span — a run whose first mark is
+# a handover took no measured time, and that is reported as such rather than as
+# zero work.
 #
 # `_w` numbers every span that has a start, in document order. It is the index
 # of that span's window in the one token read below, and is deleted after.
