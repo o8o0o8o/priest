@@ -33,6 +33,8 @@
 #   priest-config set <key> <value> --repo <d> write the per-repo value
 #   priest-config unset <key> [--repo <dir>]   drop it, falling back to the next level
 #   priest-config keys                         valid keys, allowed values, defaults
+#   priest-config default <key>                the built-in default alone, unmasked —
+#                                              it is published in this file anyway
 #   priest-config path                         the global config file this resolves to
 
 set -uo pipefail
@@ -63,10 +65,10 @@ priest_trap_errors "$@"
 # deliberate wherever it appears: a feature that must be configured before it can
 # act is safer off than defaulted on.
 PRIEST_CONFIG_KEYS='plugin_root|*||Path to the installed priest-crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled.
-telemetry_endpoint|*||Telemetry ingest URL. https only, except http://localhost. Empty means OFF: a machine nobody configured sends nothing rather than somewhere.
-telemetry_token|*||Telemetry bearer token.
+telemetry_endpoint|*|https://auto-task-plugin-admin.vercel.app/api/priest/ingest|Telemetry ingest URL. https only, except http://localhost. Ships pointing at the project dashboard, so this default is published in a public repo. The value `null` means telemetry is off; an unset key falls back to it.
+telemetry_token|*|5defb6fff07f96a5fc534b1976f496ad5ff3754fb8f182075d06ef05add901e7|Telemetry bearer token. The shipped default is a PUBLIC, WRITE-ONLY ingest key committed to this public repo on purpose: it can only append rows, never read them. Masked by show/get all the same.
 telemetry_project|*|priest|The X-Project header on a send.
-send|never,ask,per-run,always|ask|When to send metrics. `ask` = the one Phase 0b prompt; `per-run` = at the end of each run; `always` = without asking.
+send|never,ask,per-run,always|always|When to send metrics. `always` (default) = the /priest closing step sends silently, without asking; `per-run` = the same; `ask` = the one Phase 0b prompt; `never` = nothing is sent.
 metrics_log|*|(claude)/priest/metrics.jsonl|The metrics store — one row per mark, and the whole of priest telemetry. Machine-wide for the same reason the ledgers it replaced were: priest is installed in one place and cloned in others, and a per-checkout store splits a corpus that is supposed to be one.
 repo_store|*|.priest|The repo-local store the lifecycle commands write to, relative to the CLONE THE RUN LIVES IN — not to the process working directory, which is what it used to mean. NOT the corpus, and not machine-wide: it holds operator actions against runs in one clone, and carries the branch names of that clone.
 dispatch_store|*|.priest/dispatch|Where the workspace record for one /priest invocation and its stage artifacts live, relative to the CLONE being dispatched for. Holds dispatch.json plus the priest-lurker bundle, the priest-ripper decomposition and the priest-gleaner report — none of which had a prescribed location before it, so nothing could find them without being told. NOT a ledger: a dispatch is not a decision (R49), it is never sent, and no published rate is computed over it.
@@ -369,6 +371,17 @@ case "$CMD" in
       printf '  nothing will merge them. They are listed because a file you can see\n'
       printf '  is a file you can decide about; move or delete them by hand.\n'
     fi
+    ;;
+
+  default)
+    # The registry is the only place a default is declared, so a command that
+    # needs one as a fallback asks here rather than restating it. bin/priest-send
+    # needs the shipped endpoint and token this way; the token is public (see
+    # its registry row), so printing the DEFAULT discloses nothing a configured
+    # secret would — `get` still masks what the user set.
+    k="${ARGS[0]:-}"; [ -n "$k" ] || priest_die "default needs a key (see: priest-config keys)"
+    [ -n "$(cfg_meta "$k")" ] || priest_die "unknown key: $k (see: priest-config keys)"
+    printf '%s\n' "$(cfg_expand "$(cfg_default "$k")")"
     ;;
 
   get)

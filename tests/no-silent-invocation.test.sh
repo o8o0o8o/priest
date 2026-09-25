@@ -908,6 +908,43 @@ else
   ok "no CI workflows to check"
 fi
 
+# --- 7. exactly one automatic send, and it is the /priest closing step ---------
+# GOALS L8 and CLAUDE.md admit ONE caller of priest-send that is not a human
+# typing it: the closing step of skills/priest/SKILL.md. INVERTED rather than
+# pattern-matched: every mention of priest-send in skills/, hooks/ or plugins/
+# is a violation, except in that one file and inside a backticked span. Two
+# review rounds showed a command-shaped regex cannot enumerate how shell names a
+# command ($(…), quotes, env/exec/command prefixes); "any mention" needs no list.
+SEND_CALLERS_ALLOWED="skills/priest/SKILL.md"
+# Prints each line of $1 that names priest-send once backticked spans are removed.
+send_mentions() { sed 's/`[^`]*`//g' "$1" 2>/dev/null | grep -n 'priest-send'; }
+send_violations="$(git -C "$REPO" ls-files 'skills/*' 'hooks/*' 'plugins/*' 2>/dev/null \
+  | grep -vxF "$SEND_CALLERS_ALLOWED" \
+  | while read -r p; do
+      send_mentions "$REPO/$p" >/dev/null && printf '%s\n' "$p"
+    done | sort | tr '\n' ' ')"
+if [ -z "$send_violations" ]; then
+  ok "priest-send is named outside backticks only in $SEND_CALLERS_ALLOWED"
+else
+  bad "priest-send named outside backticks in [${send_violations% }]; only $SEND_CALLERS_ALLOWED may"
+fi
+# Mutation: a hook that calls priest-send must be caught by the same detector.
+send_mut="$(mktemp)"
+{ cat "$REPO/hooks/priest-notify.sh"; printf 'priest-send --run "$RUN" >/dev/null 2>&1 || true\n'; } > "$send_mut"
+if send_mentions "$send_mut" >/dev/null; then
+  ok "mutation: a priest-send call added to a hook is detected"
+else
+  bad "mutation: a priest-send call added to a hook went undetected"
+fi
+rm -f "$send_mut"
+# The admitted send must be gated on the setting, so `send never` stops it.
+if awk '/case "\$\(bin\/priest-config get send\)" in/{f=1} f{print} f&&/esac/{exit}' "$REPO/skills/priest/SKILL.md" \
+   | grep -qE '^[[:space:]]*always\|per-run\) bin/priest-send --run'; then
+  ok "the closing send runs only when send is always or per-run"
+else
+  bad "the closing send in skills/priest/SKILL.md is not gated on priest-config get send"
+fi
+
 # --- the exit gate -----------------------------------------------------------
 # LAST LINE OF THE FILE, and it has to be. This gate used to sit above sections 5
 # and 6, so their `bad` calls printed FAIL and could not change the exit status —

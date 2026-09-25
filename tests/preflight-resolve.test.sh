@@ -248,7 +248,10 @@ check_row "stage_proposal=off does not close a stage key at ask" \
 # only because $HOME is isolated: the real telemetry.json would set an endpoint
 # this fixture cannot clear.
 check_row "send=ask, endpoint set"   '{"send":"ask","telemetry_endpoint":"https://example.invalid"}' "send" present
-check_row "send=ask, NO endpoint"    '{"send":"ask"}'                                                "send" absent
+# The endpoint now ships a registry default, and an empty config value falls
+# through to it, so "no endpoint" is no longer reachable from config: send=ask
+# alone opens the row against the shipped endpoint.
+check_row "send=ask, shipped endpoint" '{"send":"ask"}'                                              "send" present
 
 # The profile row needs a CHOICE to exist. Zero profiles cannot be chosen
 # between and neither can one — the same vacuous-question defect the priest-ripper

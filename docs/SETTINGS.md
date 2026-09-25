@@ -80,10 +80,10 @@ the one to fix.** The same pattern, and the same reasoning, holds the leak count
 | Key | Allowed | Default | Controls |
 |---|---|---|---|
 | `plugin_root` | _free-form_ | _(unset)_ | Path to the installed priest-crusher plugin. A PIN, not a hint — a wrong one is reported, never overruled. |
-| `telemetry_endpoint` | _free-form_ | _(unset)_ | Telemetry ingest URL. https only, except http://localhost. |
-| `telemetry_token` | _free-form_ | _(unset)_ | Telemetry bearer token. |
+| `telemetry_endpoint` | _free-form_ | `https://auto-task-plugin-admin.vercel.app/api/priest/ingest` | Telemetry ingest URL. https only, except http://localhost. The value `null` means telemetry is off; an unset key falls back to this default. |
+| `telemetry_token` | _free-form_ | `5defb6fff07f96a5fc534b1976f496ad5ff3754fb8f182075d06ef05add901e7` | Telemetry bearer token. **Committed to this public repo on purpose.** |
 | `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
-| `send` | never,ask,per-run,always | `ask` | When to send telemetry. `ask` = the one prompt before implementation; `per-run` = at Phase 3, as it used to be. |
+| `send` | never,ask,per-run,always | `always` | When to send telemetry. `always` = the /priest closing step sends silently; `per-run` = the same; `ask` = the one prompt before implementation; `never` = off. |
 | `metrics_log` | _free-form_ | `(claude)/priest/metrics.jsonl` | The metrics store — one row per mark, and the whole of priest telemetry. Machine-wide for the same reason the ledgers it replaced were: priest is installed in one place and cloned in others, and a per-checkout store splits a corpus that is supposed to be one. |
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
 | `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the priest-lurker bundle, the priest-ripper decomposition and the priest-gleaner report — and, when `debug` is on, a `debug/` directory of timestamped captures plus links to the run's own `TRACE.md` and `CONTEXT.md`. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
@@ -148,12 +148,25 @@ artifacts beside its record include a priest-lurker context bundle, which is the
 identified artifact in this repo's orbit — other people's message text, ticket
 titles, names. `.gitignore` already covers it through `.priest/`.
 
-### The two with no default, on purpose
+### The two shipped telemetry defaults, and that they are public
 
-`telemetry_endpoint` and `telemetry_token` are unset and stay unset. There is no
-default endpoint and no bundled token because a pseudonymised payload is still not
-a publishable one — see `CLAUDE.md`. `priest-send` exits 1 with an explanation
-rather than guessing, and `--dry-run` works without either.
+`telemetry_endpoint` and `telemetry_token` ship with defaults: the project
+dashboard's priest ingest URL and its ingest token. **Both are committed to this
+public repo.** The token is a write-only key by design — it can append rows and
+read nothing — so publishing it permits junk rows at worst; cutting that off
+means rotating it server-side, since deleting it from git does not un-publish it.
+With `send` defaulting to `always`, every `/priest` run sends its pseudonymised
+step timings there silently at the close. `priest-config set send never` stops
+that. So does `priest-config set telemetry_endpoint null`: `priest-send` asks
+`priest-config get telemetry_endpoint` once, and a result of `""` or `null` means
+nothing is sent. An empty string in a config file counts as unset and falls back
+to the shipped default, so `null` is the way to say off.
+
+**The shipped token goes only to the shipped endpoint, and only the shipped token
+goes there.** If the endpoint resolves to the shipped default, `priest-send` uses
+the shipped token whatever else is configured. For any other endpoint it uses the
+configured token, and refuses to send if that is still the shipped one. A token
+you set without also setting an endpoint therefore never reaches the shipped URL.
 
 These three keys — plus `telemetry_project` — have a **fifth level** no other key
 has: `~/.claude/priest/telemetry.json`, sitting below `config.json` and above the

@@ -8,10 +8,9 @@
 #
 # WHY THIS IS A COMMAND AND NOT A HOOK. priest-crusher's equivalent is a Stop hook,
 # and priest may not have one: a trigger may notify and may never transmit
-# (GOALS L8, enforced by tests/no-silent-invocation.test.sh). Telemetry is exactly
-# the convenience that gets quietly wired to an automatic trigger, so it is worth
-# saying plainly — a dispatcher whose telemetry "just happens" has stopped being
-# something anybody chose at the moment it sent.
+# (GOALS L8, enforced by tests/no-silent-invocation.test.sh). The one automatic
+# caller admitted is the /priest closing step in skills/priest/SKILL.md, which
+# runs this silently when `send` is `always` (the default) or `per-run`.
 #
 # THIS IS A SMALLER COMMAND THAN THE ONE IT REPLACES, because the corpus it used
 # to carry is gone. The old sender posted `decisions[]` and per-run envelopes
@@ -46,13 +45,22 @@
 #   priest-send --identified         skip the anonymiser
 #   priest-send --endpoint <url>     override the configured endpoint
 #
-# Config, in precedence order: the environment
-# (PRIEST_TELEMETRY_ENDPOINT / _TOKEN / _PROJECT), then config.json, then
-# ~/.claude/priest/telemetry.json:
-#   { "endpoint": "https://…/api/priest/ingest", "token": "…", "project": "priest" }
+# Config: the endpoint is asked of `priest-config get telemetry_endpoint`, once,
+# and that command alone resolves it (environment, config files, telemetry.json,
+# then the shipped default). A result of "" or `null` means telemetry is off:
+# nothing is sent, exit 0. Turn it off with
+# `priest-config set telemetry_endpoint null`. `--endpoint` overrides.
 #
-# Off unless configured: there is no default endpoint and no bundled token, so a
-# machine nobody set up sends nothing rather than somewhere.
+# TOKEN RULE: the shipped token goes only to the shipped endpoint, and only the
+# shipped token goes there. Endpoint == shipped default -> the shipped token is
+# used, whatever else is configured. Any other endpoint -> the configured token,
+# and if that is still the shipped one the send is refused. So a user token
+# never reaches the shipped URL, and the shipped token never leaves it.
+#
+# On by default: the registry in bin/priest-config ships the project dashboard's
+# endpoint and its public, write-only ingest token, so an unconfigured machine
+# sends there. `priest-config set send never` stops the /priest closing send;
+# a human running this command directly still posts.
 #
 # Exit: 0 sent (or --dry-run rendered), 1 on a usage, config or transport error,
 # 2 when the store holds nothing to send.
@@ -78,7 +86,9 @@ case "${1:-}" in -h|--help) usage 0 ;; esac
 
 priest_require jq
 
-ENDPOINT="$(priest_setting telemetry_endpoint "")"
+ENDPOINT="$("$HERE/priest-config" get telemetry_endpoint 2>/dev/null)"
+SHIPPED_ENDPOINT="$("$HERE/priest-config" default telemetry_endpoint 2>/dev/null)"
+SHIPPED_TOKEN="$("$HERE/priest-config" default telemetry_token 2>/dev/null)"
 TOKEN="$(priest_setting telemetry_token "")"
 PROJECT="$(priest_setting telemetry_project "priest")"
 RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0
@@ -97,6 +107,19 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+case "$ENDPOINT" in
+  ""|null)
+    printf 'priest-send: telemetry is off — telemetry_endpoint resolves to empty. Nothing was sent.\n' >&2
+    exit 0 ;;
+esac
+
+# The token rule in the header.
+if [ "$ENDPOINT" = "$SHIPPED_ENDPOINT" ]; then
+  TOKEN="$SHIPPED_TOKEN"
+elif [ "$TOKEN" = "$SHIPPED_TOKEN" ]; then
+  TOKEN=""
+fi
 
 # --- the reading ---------------------------------------------------------------
 #

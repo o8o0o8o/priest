@@ -320,7 +320,8 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
     itself: its only write is the local metrics store, through `priest-metrics session`,
     and `tests/no-silent-invocation.test.sh` names it as the one trigger that may call
     that command. Silenced by `priest-config set metrics_marks off`. Egress is still
-    `priest-send`, typed by a human.
+    `priest-send` — typed by a human, or run silently by the `/priest` closing step
+    (the one admitted automatic send; `priest-config set send never` stops it).
 
   **The nudge was the plugin's, and moving it was the point rather than a tidy-up.** The
   nine `worktree_stale_days_*` keys became priest's when `priest-gc` did, so the plugin's
@@ -365,7 +366,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   | A trigger may | A trigger may never | Because |
   |---|---|---|
   | notify | **decide** | A gate answered by a hook has no human in the loop, so its row is unlabellable — **R28** needs a blind view taken when someone was asked, and nobody was — while the row still lands in the denominator of every rate priest publishes (**R49**) |
-  | | **transmit** | Egress stays a command a human runs. That is the whole of the telemetry consent story, and a hook that sent would end it silently |
+  | | **transmit** | Egress is `priest-send`, run by a human or by exactly one automatic caller: the `/priest` closing step in `skills/priest/SKILL.md`, which sends silently while `send` is `always` (the default) or `per-run`. That step is part of a run a human started, not a trigger; a hook that sent would still be forbidden |
   | | **write a run's state** | **L3** did not move and was never in question. The mechanism for changing a run is still to resume it with a directive |
 
   **Cron, launch agents and shell-profile edits stay forbidden**, and that is not an
