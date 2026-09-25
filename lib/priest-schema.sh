@@ -192,6 +192,13 @@ PRIEST_CI_JQ=$(cat <<'PRIEST_CI_JQ_EOF'
 # will reach. 200 bisection steps is far past double precision; it is cheap and
 # the loop bound is what makes it obviously terminating.
 #
+# The terms are carried as LOGARITHMS and exponentiated only when summed. The
+# seed (1-p)^n underflows to 0 once n is large or p is near 1 — about n=1075 at
+# p=0.5, and far sooner as p nears 1, which is where the upper bound of a rate
+# near 100% is sought — and a zero seed zeroes every later term, so the CDF read 0 and the bisection converged
+# on a false edge: 199/200 printed [97.2%, 97.6%], an interval excluding its
+# own rate. In log space only the terms that are genuinely negligible vanish.
+#
 # `p` is clamped away from 0 and 1 inside the CDF so the iterative ratio never
 # divides by zero; the bisection brackets are what carry the exact endpoints
 # (k=0 ⇒ lower is 0, k=n ⇒ upper is 1), which are returned directly rather than
@@ -201,10 +208,11 @@ def _binom_cdf(k; n; p):
   | if $p <= 0 then (if $k >= 0 then 1 else 0 end)
   elif $p >= 1 then (if $k >= $n then 1 else 0 end)
   else
-    ($p / (1 - $p)) as $r
+    (($p / (1 - $p)) | log) as $log_r
     | reduce range(0; $k + 1) as $i
-        ({ t: (pow(1 - $p; $n)), s: 0 };
-         { t: (.t * ($r * ($n - $i) / ($i + 1))), s: (.s + .t) })
+        ({ log_t: ($n * ((1 - $p) | log)), s: 0 };
+         { log_t: (.log_t + $log_r + ((($n - $i) / ($i + 1)) | log)),
+           s: (.s + (.log_t | exp)) })
     | .s
   end;
 

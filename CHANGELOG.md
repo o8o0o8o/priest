@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `priest-metrics report` prints the clean handover rate and escalations per run
+
+`report` now prints the **clean handover rate** — runs with a handover mark where
+no span starts at or after the handover, over all runs with one — with its `n` and
+the Clopper–Pearson interval, and `n=0 — no interval` when no run has a handover.
+Runs with no handover mark are counted on their own line. Each run also shows its
+count of `step: "escalate"` starts. `--json` stays an array; each run gains
+`clean`, `clean_withheld`, `escalations` and the store-wide `clean_handover_rate`.
+Only dispatched runs write a handover mark today, so the rate covers them alone.
+Held by `tests/metrics-report.test.sh`.
+
 ### `priest-send` delivers the metrics feed, once per span
 
 A bare `priest-send` now sends every closed span not yet sent, across every run —
