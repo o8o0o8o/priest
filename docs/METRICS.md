@@ -150,3 +150,85 @@ silently ages is worse than one nobody looks at.
   bundle cannot reach the sender, and that exactly one file in the repo opens a
   socket.
 - It does not record a decision. Priest no longer records decisions anywhere.
+
+## Proposed: outcome metrics and a replay benchmark
+
+> **Status: `open`.** Nothing in this section is built, nothing records it, and no
+> test holds it. Everything above is what priest measures today; this is what it
+> could measure next, and the first line of this file stays true until one of these
+> lands in the same commit as the code that records it.
+
+**Why anything is missing.** Both figures above measure effort: how long it took
+and how many tokens it cost. Neither says whether the change held. The retired
+corpus measured that, and nothing has measured it since. Industry guidance lands
+in the same place: DORA's June 2026 response argues that raw token counts are a
+vanity metric unless they are paired with an outcome.
+
+### Recommended metrics
+
+Each metric keeps the rules this file already follows: `n` and an interval next
+to every rate, `n=0` reported as `n=0`, and a figure that can't be read withheld
+with a named reason.
+
+| Metric | Definition | Source | Status |
+|---|---|---|---|
+| **Clean handover rate** | Share of runs whose extra time is zero | The existing marks: no span starts after `handover` | derivable today, unreported |
+| **Rework after merge** | Share of handed-over runs whose commit was reverted or amended by a later commit within a fixed window | `git log` over the landed commit, computed rather than self-reported | unbuilt; re-opens what `priest-rework` (retired) measured |
+| **Cost per accepted change** | Seconds and tokens summed over runs that merged and weren't reworked, divided by their count | The existing marks, plus the row above | unbuilt |
+| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | unbuilt; nothing writes the mark |
+
+**Cost per accepted change doesn't break [`COST.md`](COST.md)'s rule.** It is a
+cost reading over the runs a human accepted. The human merge is the judgement, and
+the metric only counts what it cost. It never ranks a run by how cheap it was.
+
+### A small benchmark, in two parts
+
+**Part 1 — a replay suite for what only priest does.** Take 20–30 frozen tasks,
+drawn from **this repo's own history**. That way the fixtures can be committed
+without breaking the rule against committing another project's identity. Each
+fixture records five things:
+
+- the base commit
+- the task text
+- the stage set a human chose for it
+- the correct route for each stop it reached (`answer`, `escalate` or `park`)
+- the acceptance criteria the landed change met
+
+The suite scores four things:
+
+| Score | Question it answers |
+|---|---|
+| **Route agreement per stop class** | Would priest route this stop the way the label says? |
+| **Split verdict match** | Did `priest-ripper` call pass-through or split the way the landed history did? |
+| **Time to handover, tokens** | Did a workflow change make the same tasks slower or dearer? |
+| **Failed green** | Did every child pass while the whole was unfinished? |
+
+Replays run in a disposable clone and never against a real run's state. The route
+labels **are the agreement corpus again**, the same labels the local-classifier
+track in [`ROADMAP.md`](ROADMAP.md) waits on. So this re-opens a store the
+retirement closed, and it should do that on purpose rather than by accident.
+
+**Part 2 — a one-off public A/B.** Take a fixed subset of 30–50 tasks from
+SWE-bench Pro or Terminal-Bench 4.0 and run each at least three times. Run plain
+Claude Code against `/priest-crusher` on the same model, and compare solve rate
+with its interval, cost per solved task, and wall-clock time. Don't use SWE-bench
+Verified: it saturated at 97% and Vals.ai archived it on 2026-09-01.
+
+Three limits apply to Part 2, and each one is stated rather than waived:
+
+- **It measures the workflow without its gates.** A benchmark has no human, so a
+  scripted policy answers every stop from the task text. That waives the rule
+  never to auto-answer a clarify bucket, for the benchmark harness only. The result
+  therefore says nothing about priest's gate behaviour. Part 1 measures that.
+- **A passing test isn't a correct patch.** [`RESEARCH.md`](RESEARCH.md) has the
+  figures: patches that pass and are wrong, lucky passes, and solution leakage in
+  the task text. Holding the backend fixed controls for the spread between
+  backends. It doesn't remove the floor.
+- **It is a check, not a monitor.** Run it again after a large workflow change,
+  not on a schedule. This repo has no CI and no scheduled job, on purpose.
+
+Sources for the external figures:
+[tbench.ai via Morph, 2026-09](https://www.morphllm.com/best-ai-coding-agents-2026),
+[SWE-bench Pro leaderboard](https://labs.scale.com/leaderboard/swe_bench_pro),
+[SWE-bench status via CodeAnt](https://codeant.ai/blogs/swe-bench-scores),
+[DORA, "Finding balance in the era of tokenmaxxing"](https://dora.dev/insights/finding-balance-in-the-era-of-tokenmaxxing/).
