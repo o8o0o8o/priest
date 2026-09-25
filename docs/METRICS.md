@@ -296,7 +296,7 @@ as unreworked.
 | Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | `priest-metrics mark --run <id> --step escalate --edge start`. `step` is free-shaped, so the schema needs no change. Ask whether an `end` mark belongs where the human answers |
 | Rework | a new reader (see the first note) | Reads git history and `metrics.jsonl`. Writes nothing |
 | Cost per accepted change | the same reader | Uses the rework result and the existing marks |
-| Replay suite | a new `tests/replay.test.sh` plus fixtures | See below |
+| Replay suite | a new replay suite under `tests/` (`replay.test.sh`, not yet written) plus fixtures | See below |
 
 Each one needs a test in the same commit. `tests/metrics-marks.test.sh` is the
 existing suite for marks, and `tests/run-all.sh` runs every suite. This repo has
