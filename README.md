@@ -18,6 +18,59 @@ bundle       + HUMAN GATE    workflow           report
 
 All three default to `on`. `priest-config set lurker off` removes a step; all three `off` is straight to the workflow, which is what the defaults used to be. Handing the bundle over makes the run *seeded*, and priest pays for that by escalating the run's plan gate rather than judging it (**R52**) — context bought with authority, in that direction only.
 
+**The default flow, with every gate drawn** — orange boxes are where a human acts:
+
+```mermaid
+flowchart TD
+    classDef stage fill:#e8f0fe,stroke:#4a6fd6,color:#111
+    classDef human fill:#fde2c8,stroke:#d9822b,color:#111,font-weight:bold
+    classDef end1 fill:#dff5e1,stroke:#3a9d4a,color:#111
+
+    T(["/priest &lt;task&gt;"]) --> P0
+
+    P0["⓪ SET-UP<br/>pre-flight checks, then ONE prompt:<br/>which stages to run, per-run settings"]:::human
+
+    P0 --> L["① priest-lurker · GATHER CONTEXT<br/>reads repo history, earlier runs, Slack/Jira…<br/>read-only → context bundle"]:::stage
+
+    L --> R["② priest-ripper · SIZE &amp; SPLIT<br/>one task (pass-through) or several child tasks,<br/>each with acceptance criteria + dependencies"]:::stage
+
+    R --> RG{{"👤 SPLIT GATE<br/>approve the split + pick the run order"}}:::human
+
+    RG --> C
+
+    subgraph C["③ priest-crusher · one run per child task, in the chosen order"]
+        direction TB
+        C1["Phase 1 · DEFINE<br/>clarifying questions + plan"]:::stage
+        C1G{{"👤 PLAN GATE<br/>priest escalates it to you when the lurker seeded the run"}}:::human
+        C2["Phase 2 · EXECUTE<br/>implement in a worktree"]:::stage
+        C3["Phase 3 · VERIFY<br/>Gate A completeness · Gate B adversarial"]:::stage
+        C4["Phase 4 · REVIEW<br/>code / security / QA passes"]:::stage
+        C5["Phase 5 · HANDOVER<br/>commit + PR body"]:::stage
+        C5G{{"👤 MERGE GATE<br/>always human, priest never approves it"}}:::human
+        C1 --> C1G --> C2 --> C3 --> C4 --> C5 --> C5G
+    end
+
+    C --> G["④ priest-gleaner · COLLECT FINDINGS<br/>follow-ups, deferred issues, assumptions<br/>→ issue report"]:::stage
+
+    G --> D(["📋 priest's final report"]):::end1
+```
+
+There is one route through the workflow today, and the variations are these:
+
+| Variation | What changes |
+|---|---|
+| `lurker` off | Nothing seeds the run, so priest may judge the plan gate itself rather than escalate it (**R52**) |
+| `ripper` off | No split gate; the task goes to a single `priest-crusher` run |
+| `gleaner` off | The flow ends at the merge gate, with no issue report |
+| All three off | `/priest` drives one `priest-crusher` run, which is what the defaults used to be |
+| Ripper pass-through | The ask is one unit: one child task, and the split gate asks only whether that is right |
+| `/priest-crusher` typed directly | No priest and no stages; every gate is yours (**AP3**) |
+| A stage typed alone | `/priest-lurker`, `/priest-ripper` or `/priest-gleaner`, with no dispatcher in the loop |
+| Resume | `/priest-resume`, or a bare `/priest`, re-enters a stopped run where it stopped |
+| Scenario routes — **unbuilt** | Code-review-only, docs, refactor ([`docs/PIPELINE.md`](docs/PIPELINE.md), V3): you name the route (**R53**), and it may switch only the tail steps — docs, push, release |
+
+Each stage key takes `on`, `off` or `ask`, and with `stage_proposal` on priest suggests a stage set in its one prompt for you to confirm (**R65**) — it never applies one on its own reading.
+
 It drives **one** workflow, `priest-crusher`, and names it openly. Plugin-shaped logic lives in five `lib/*.jq` modules; the `adapters/<name>/` layer that used to wrap them was collapsed, because it charged a boundary's price for half a boundary's value. Core still knows the plugin by name in **seven** commands, and nothing holds that set — the ratchet that did was deleted, so it can grow quietly. It was fifteen, then fourteen, then sixteen as `bin/priest-run-list` and `bin/priest-gc` moved in from the plugin, and **halved to eight when the telemetry corpus was retired** — twenty-one commands went with it, and most of them named the plugin because reading a run's state is what they did. A count that falls by deletion is not the same achievement as one that falls by design, and that one was the first kind. The last move, from nine to seven, was the second: `bin/priest-pending` and `bin/priest-plan-summary` stopped spelling the run layout (V3a).
 
 **The state-path leak went down rather than up in the rename, and the mechanism is worth more than the number.** Giving the run root an ordered *list* of layouts, instead of a current-plus-legacy pair, removed the last hand-rolled two-clause `-path A -o -path B` from `bin/priest-inquest` — so the set that spells the layout at all is **five**, and the set that spells it on a NON-COMMENT line, which is the only figure that measures the leak, is **zero** — `bin/priest-pending` reads every layout from `PRIEST_RUN_LAYOUTS`, and `bin/priest-plan-summary` no longer defaults to a path that never existed. The other five name it in prose. Each is published with the command that reproduces it, and `tests/leak-counts.test.sh` now pins every published copy to that command — so a figure that drifts fails the suite instead of waiting for a reader to notice. **What is still held by nobody is the SET**: the test compares numbers, never membership, so a new command that names the plugin raises the count without anyone declaring the file. That is the half V3a is about, and the half a test cannot honestly take over:
