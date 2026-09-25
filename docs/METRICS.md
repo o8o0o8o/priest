@@ -5,8 +5,11 @@
 - **how long a task took to reach handover**, and **how long it went on afterwards**
 - **how many tokens that cost**
 
-Both are broken down per step where a step can be measured cheaply. Nothing here
-ranks a run, and nothing here leaves the machine.
+Both are broken down per step where a step can be measured cheaply. Two readings
+are derived from the same marks: the **clean handover rate** (the share of runs
+with a handover mark that had nothing start at or after it) and **escalations
+per run** (how many `step: "escalate"` starts a run has). Nothing here ranks a
+run, and nothing here leaves the machine.
 
 ## What replaced what
 
@@ -162,10 +165,11 @@ silently ages is worse than one nobody looks at.
 
 ## Proposed: outcome metrics and a replay benchmark
 
-> **Status: `open`.** Nothing in this section is built, nothing records it, and no
-> test holds it. Everything above is what priest measures today; this is what it
-> could measure next, and the first line of this file stays true until one of these
-> lands in the same commit as the code that records it.
+> **Status: `open`, except two rows.** The clean handover rate and the escalation
+> count are **built**: `priest-metrics report` prints both, and
+> `tests/metrics-report.test.sh` holds them. Nothing else in this section is built,
+> records anything, or has a test. Everything above is what priest measures today;
+> the rest of this section is what it could measure next.
 
 **Why anything is missing.** Both figures above measure effort: how long it took
 and how many tokens it cost. Neither says whether the change held. The retired
@@ -181,10 +185,22 @@ with a named reason.
 
 | Metric | Definition | Source | Status |
 |---|---|---|---|
-| **Clean handover rate** | Share of runs whose extra time is zero | The existing marks: no span starts after `handover` | derivable today, unreported |
+| **Clean handover rate** | Share of runs with a handover mark where no span starts at or after the handover. An unpaired start after it counts as not clean. Runs with no handover mark are left out and counted on their own line | The existing marks: no span starts at or after `handover` | **built** — `priest-metrics report`, with `n` and the Clopper–Pearson interval; held by `tests/metrics-report.test.sh`. Covers dispatched runs only — see below |
 | **Rework after merge** | Share of handed-over runs whose commit was reverted or amended by a later commit within a fixed window | `git log` over the landed commit, computed rather than self-reported | unbuilt; re-opens what `priest-rework` (retired) measured |
 | **Cost per accepted change** | Seconds and tokens summed over runs that merged and weren't reworked, divided by their count | The existing marks, plus the row above | unbuilt |
-| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | unbuilt; nothing writes the mark |
+| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | **reported** — `priest-metrics report` counts the marks per run, held by `tests/metrics-report.test.sh`; nothing writes the mark yet, so every run reads 0 |
+
+**What the clean handover rate covers today.** The rate covers dispatched runs only.
+Only `priest-dispatch` writes a handover mark, when a dispatched pipeline reaches
+`done`. A direct `/priest-crusher` run writes none, so every direct run lands on
+the no-handover line and stays out of the denominator. A dispatched run rarely
+has a step start after `done`, so on today's data the rate reads close to 100%
+and says little about any individual run.
+Handover marks for direct runs are future work and are not built.
+The rate is a reading of when marks fell relative to the handover, the same kind
+of figure as the time readings above. It is not a verdict on whether a run's work
+was good, and [`COST.md`](COST.md)'s rule holds for it unchanged:
+it is never read as a quality signal.
 
 **Cost per accepted change doesn't break [`COST.md`](COST.md)'s rule.** It is a
 cost reading over the runs a human accepted. The human merge is the judgement, and
@@ -292,7 +308,7 @@ as unreworked.
 
 | Piece | File | Notes |
 |---|---|---|
-| Clean handover rate | `bin/priest-metrics report` | The pairing logic sits near the `group_by(.run_id)` at around line 312. Needs no new data |
+| Clean handover rate | `bin/priest-metrics report` | **Built.** Computed from the pairing at `group_by(.run_id)`; held by `tests/metrics-report.test.sh` |
 | Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | `priest-metrics mark --run <id> --step escalate --edge start`. `step` is free-shaped, so the schema needs no change. Ask whether an `end` mark belongs where the human answers |
 | Rework | a new reader (see the first note) | Reads git history and `metrics.jsonl`. Writes nothing |
 | Cost per accepted change | the same reader | Uses the rework result and the existing marks |
@@ -322,7 +338,7 @@ costs. Scope that before building it.
 
 **Suggested order,** cheapest and least contested first:
 
-1. Clean handover rate
+1. Clean handover rate — **built**
 2. Escalate mark
 3. The deterministic half of Part 1
 4. Rework

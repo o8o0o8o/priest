@@ -4,14 +4,28 @@ Stage 3 of the dispatched pipeline, after the handover. The main protocol, `../S
 
 ### priest-gleaner — if the issues a finished run recorded are wanted
 
-**Emit `summoning priest-gleaner` before the spawn** —
+**Emit `summoning priest-gleaner` before the spawn, and the recorded outcome after
+step 3.** Both are returned to you by subagent steps, one outstanding at a time —
+`gleaner-start`, the stage itself, then `gleaner-finish` — and you run none of the
+commands below (*Priest's own plumbing runs in subagent steps* in `../SKILL.md`).
+The report itself is floor output, not an event.
+
+<!-- subagent-step:begin gleaner-start returns=one-summary-line -->
+*Subagent step `gleaner-start`.* Handed: the dispatch id, the clone, the branch,
+whether `priest-lurker` ran, and any record the previous gate left for it, which it
+runs first. It runs step 1 below — unconditionally (R67) — as
+`bin/priest-report --repo <clone> --run <branch> --out <the report path>`, with
+`--bundle <the bundle path>` when `priest-lurker` ran, both paths resolved from the
+dispatch's artifact paths; then:
 
 ```bash
 bin/priest-dispatch --stage-start gleaner --detail "over the finished run <branch>"
 ```
 
-— **and the recorded outcome after step 3**, which step 3's own command prints.
-The report itself is floor output, not an event.
+It returns **one summary line**: the `summoning priest-gleaner` line, verbatim —
+or, with the key `off`, the step-1 record's line and no summoning. The report
+path follows as its **hand-on payload**, for the next step.
+<!-- subagent-step:end -->
 
 At `normal`, the outcome line expands into the report's per-category counts, read
 out of the validated report.
@@ -22,10 +36,10 @@ one run recorded as **one row per item** — the thing the run envelope could no
 carry, because `followups: 12` tells a reader how many issues a run produced and
 nothing about what any of them said.
 
-1. `bin/priest-report --repo <clone> --run <branch> --out "$(priest-dispatch --path <id> --repo <clone> --artifact report)"`
-   — one row per finding, validated against `lib/schema/report.schema.json` on the
-   way out. **Pass `--bundle "$(priest-dispatch --path <id> --repo <clone> --artifact bundle)"` when
-   `priest-lurker` ran.** The 2i context gaps are the one part of this report whose
+1. `priest-report` over the run, written to the dispatch's `report` artifact path —
+   run by `gleaner-start`, whose region above is where the command lives — one row per finding, validated against `lib/schema/report.schema.json` on the
+   way out. **The step passes the dispatch's `bundle` artifact path as `--bundle`
+   when `priest-lurker` ran.** The 2i context gaps are the one part of this report whose
    evidence lives outside the run, and without the bundle the report can only say
    that it could not see it. It cross-checks by count and never by matching gap
    text against finding text — two prose lists fuzzily matched would be a
@@ -34,14 +48,23 @@ nothing about what any of them said.
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* in `../SKILL.md` Phase 0c) that invokes
    `skill:priest-gleaner` to wrap and send it, if the user wants it sent.
-3. Record the outcome and close the run's transition — **one command**:
+3. Record the outcome and close the run's transition — **one command**, run by a
+   subagent step after the stage's notification:
+
+   <!-- subagent-step:begin gleaner-finish returns=one-summary-line -->
+   *Subagent step `gleaner-finish`.* Handed: the dispatch id, the clone, the
+   branch and the run's `STATE.json` path. Runs:
 
    ```bash
    bin/priest-dispatch --stage-done <id> --repo <clone> \
      --stage gleaner=ok:<report> --to done --to-artifact <STATE.json> --run <branch>
    ```
 
-   **It prints the `gleaner ok` event line. Do not retype it.**
+   and returns **one summary line**: the `gleaner ok` line it printed, verbatim.
+   <!-- subagent-step:end -->
+
+   **It prints the `gleaner ok` event line, the step returns it, and you emit it as
+   returned. Do not retype it.**
 
    `--to-artifact` is needed here and nowhere else: the crusher→done row carries
    the run's own `STATE.json`, which is not the artifact this stage produced.
@@ -74,7 +97,7 @@ would not be for a gated stage.
 
 **This section is the whole reason the key works.** `SKILL.md` is the only reader
 of the three stage keys — nothing in `bin/` or `lib/` consults them at run time —
-so while this section did not exist, `priest-config set gleaner on` succeeded,
+so while this section did not exist, setting `gleaner` to `on` succeeded,
 changed nothing, and reported success. A key nobody reads is worse than a missing
 one.
 
