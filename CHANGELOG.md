@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `/priest` runs its plumbing in subagent steps
+
+The `/priest` main thread now takes only three kinds of action: Agent calls,
+AskUserQuestion, and event lines. Every command it used to run sits inside a
+marked subagent-step region, and each region says what it returns: a summary line
+plus, where it has one, a floor payload or a hand-on payload. Gate answers are
+recorded by the step that comes next. The protocol no longer calls `priest-sound`;
+`bin/priest-sound` stays as a command you run yourself, and no hook calls it.
+
 ### `priest-metrics report` prints the clean handover rate and escalations per run
 
 `report` now prints the **clean handover rate** — runs with a handover mark where
