@@ -391,8 +391,9 @@ fi
 # absent module that silently produced `findings: []` is indistinguishable from a
 # run whose detectors had nothing to read.
 # There is no env override for the module directory — there never was; this case
-# always printed `skip`, and tests/send.test.sh (deleted) — which exercised the real absence
-# path against a COPIED tree — is retired with the sender. So the guard's own
+# always printed `skip`, and the old sender's suite — which exercised the real absence
+# path against a COPIED tree — is retired with that sender (the suite now at
+# tests/send.test.sh is the metrics sender's, and never read findings.jq). So the guard's own
 # message is asserted here instead, which is a claim this block can actually
 # check, and nothing now exercises the absence path itself.
 case "$(grep -c 'lib/findings.jq is missing' "$REPO/bin/priest-report")" in

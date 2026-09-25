@@ -38,7 +38,9 @@ export PRIEST_ERROR_LOG="$TMP/errors.jsonl"
 
 run() {  # run <config-json-or-empty> [env...]
   local cfg="$1"; shift
-  rm -f "$D/config.json" "$TMP/curl.log"
+  # Every case sends the same span; the sent-marker would make all but the first
+  # "nothing new". Each case is a fresh machine, so it starts with none.
+  rm -f "$D/config.json" "$TMP/curl.log" "$D/metrics.sent"
   [ -z "$cfg" ] || printf '%s' "$cfg" > "$D/config.json"
   ( cd "$TMP/cwd" && env -u PRIEST_TELEMETRY_ENDPOINT -u PRIEST_TELEMETRY_TOKEN -u PRIEST_CONFIG \
       HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" PRIEST_METRICS_LOG="$D/metrics.jsonl" \

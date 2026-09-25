@@ -77,7 +77,7 @@ report on runs taking minutes. So:
 | | cost | when |
 |---|---|---|
 | `priest-metrics mark` | one appended line, one clock read | inside the run |
-| `priest-metrics report` | one hook call per span (~2.7s each) | when a human asks |
+| `priest-metrics report` | one hook call for all spans (`--windows`) | when a human asks |
 
 `mark` spawns nothing and reads no transcript. `report` derives every token
 figure from the span's own wall-clock window, off the run's clock, and

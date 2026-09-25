@@ -32,7 +32,7 @@
 #   `mark` reads no tokens, spawns nothing, and touches no transcript. It
 #   appends one line. That is its entire cost.
 #   `report` derives tokens from each span's own wall-clock window, one hook
-#   call per span, only when a human asks — outside the run, on time nobody
+#   call for all spans, only when a human asks — outside the run, on time nobody
 #   is waiting on. `--no-tokens` skips even that and reports time alone.
 #
 # NO NUMBER IS INVENTED. A span whose figure cannot be read is WITHHELD with a
@@ -54,8 +54,9 @@
 #   priest-metrics --validate [file]      check every row against the schema
 #
 # Exit: 0 on success, including a report with nothing to report (n=0 is an
-# answer). 1 if --run names a run with no marks, or a file is unreadable.
-# 2 on bad usage or an invalid row.
+# answer). 1 if a file is unreadable. 2 on bad usage or an invalid row.
+# 3 if --run names a run with no marks — distinct from 1, so a caller can tell
+# "nothing for that run" from "the store could not be read".
 
 set -uo pipefail
 
@@ -73,7 +74,7 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-usage() { sed -n '2,57p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,59p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 case "${1:-}" in -h|--help) usage 0 ;; esac
 
 priest_require jq
@@ -272,32 +273,21 @@ fi
 # The hook is reached exactly as priest-tokens reaches it: names out of
 # lib/tokens.jq, root out of priest_plugin_root, joined here. No plugin path is
 # spelled in this file — that is the rule lib/*.jq exists to hold.
-HOOK=""; SINCE_FLAG=""; UNTIL_FLAG=""; FIGURE_PATH=""
+HOOK=""; WINDOWS_FLAG=""; FIGURE_PATH=""
 if [ "$NO_TOKENS" -eq 0 ]; then
-  if LIBDIR="$(priest_jq_module tokens tokens_hook_dir tokens_hook_name tokens_since_flag \
-                 tokens_until_flag tokens_figure_path 2>/dev/null)" \
+  if LIBDIR="$(priest_jq_module tokens tokens_hook_dir tokens_hook_name tokens_windows_flag \
+                 tokens_window_figure_path 2>/dev/null)" \
      && root="$(priest_plugin_root 2>/dev/null)"; then
     seg="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_hook_dir')"
     name="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_hook_name')"
-    SINCE_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_since_flag')"
-    UNTIL_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_until_flag')"
-    FIGURE_PATH="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_figure_path | join(".")')"
+    WINDOWS_FLAG="$(jq -L "$LIBDIR" -rn 'include "tokens"; tokens_windows_flag')"
+    FIGURE_PATH="$(jq -L "$LIBDIR" -c -n 'include "tokens"; tokens_window_figure_path')"
     [ -x "$root/$seg/$name" ] && HOOK="$root/$seg/$name"
   fi
   # A missing hook is not fatal and not a zero. The time half of the report is
   # still worth printing, and every token cell says WHY it is empty.
   [ -n "$HOOK" ] || NO_TOKENS=2
 fi
-
-# One span's token figure, or a named withheld reason. The window is the span's
-# own wall clock, which is why this is a read-time cost and not a run-time one.
-span_tokens() {
-  local from="$1" to="$2" raw n
-  [ "$NO_TOKENS" -eq 0 ] || { printf '%s\n' "null"; return 0; }
-  raw="$(bash "$HOOK" "$SINCE_FLAG" "$from" "$UNTIL_FLAG" "$to" 2>/dev/null)" || { printf 'null\n'; return 0; }
-  n="$(printf '%s' "$raw" | jq -r --arg p "$FIGURE_PATH" '($p|split(".")) as $k | getpath($k) // "null"' 2>/dev/null)"
-  case "$n" in ''|null) printf 'null\n' ;; *) printf '%s\n' "$n" ;; esac
-}
 
 # Pair the marks. jq does the grouping and the ordering; the shell does the
 # hook calls, because the hook is a process and jq cannot spawn one.
@@ -349,52 +339,64 @@ SPANS="$(jq -sc --arg want "$RUN" '
 
 COUNT="$(printf '%s' "$SPANS" | jq 'length')"
 if [ "$COUNT" -eq 0 ]; then
-  if [ -n "$RUN" ]; then printf 'priest-metrics: no marks recorded for run %s\n' "$RUN" >&2; exit 1; fi
+  if [ -n "$RUN" ]; then printf 'priest-metrics: no marks recorded for run %s\n' "$RUN" >&2; exit 3; fi
   printf 'No metrics recorded yet (0 rows).\n'; exit 0
 fi
 
-# Walk each run, attach a token figure per span, and emit one enriched object.
-ENRICHED="[]"
-for i in $(seq 0 $((COUNT-1))); do
-  run_obj="$(printf '%s' "$SPANS" | jq -c ".[$i]")"
-  handover="$(printf '%s' "$run_obj" | jq -r '.handover // ""')"
-  ho_epoch=""; [ -n "$handover" ] && ho_epoch="$(to_epoch "$handover" || true)"
+# The time figures, in ONE jq pass. This used to be a shell loop forking half a
+# dozen jq per span and re-parsing a growing array on every append — quadratic,
+# and most of a minute on a store of a few hundred spans.
+#
+# `epoch` strips a fractional second before parsing, and yields null rather than
+# a guess for a timestamp it cannot read: an unreadable figure is withheld.
+#
+# Time-to-handover is measured from the run's FIRST mark, not from its first
+# span — a run whose first mark is a handover took no measured time, and that is
+# reported as such rather than as zero work.
+#
+# `_w` numbers every span that has a start, in document order. It is the index
+# of that span's window in the one token read below, and is deleted after.
+ENRICHED="$(printf '%s' "$SPANS" | jq -c '
+  def epoch: if type == "string" then (sub("\\.[0-9]+"; "") | fromdateiso8601? // null) else null end;
+  map(
+    (.handover | epoch) as $ho
+    | (.first_at | epoch) as $fe
+    | (.last_at  | epoch) as $le
+    | .spans |= map(
+        if .from == null then
+          # An `end` with no `start`. Reported, never guessed at.
+          . + {seconds: null, extra: null, tokens: null, note: "end with no start"}
+        else
+          (.from | epoch) as $f | (.to | epoch) as $t
+          | . + {seconds: (if $f != null and $t != null then $t - $f else null end),
+                 extra:   ($ho != null and $f != null and $f >= $ho),
+                 tokens:  null, note: null}
+        end)
+    | . + {seconds_to_handover: (if $ho != null and $fe != null then $ho - $fe else null end),
+           seconds_extra:       (if $ho != null and $le != null then $le - $ho else null end)}
+  )
+  | reduce range(0; length) as $i ({r: ., n: 0};
+      reduce range(0; (.r[$i].spans | length)) as $j (.;
+        if .r[$i].spans[$j].from != null then .r[$i].spans[$j]._w = .n | .n += 1 else . end))
+  | .r
+')" || priest_die "could not compute the span figures"
 
-  nspans="$(printf '%s' "$run_obj" | jq '.spans | length')"
-  spans_out="[]"
-  for j in $(seq 0 $((nspans>0?nspans-1:0)) ); do
-    [ "$nspans" -gt 0 ] || break
-    sp="$(printf '%s' "$run_obj" | jq -c ".spans[$j]")"
-    from="$(printf '%s' "$sp" | jq -r '.from // ""')"
-    to="$(printf '%s' "$sp" | jq -r '.to')"
-    if [ -z "$from" ]; then
-      # An `end` with no `start`. Reported, never guessed at.
-      spans_out="$(printf '%s' "$spans_out" | jq -c --argjson s "$sp" '. + [$s + {seconds:null, extra:null, tokens:null, note:"end with no start"}]')"
-      continue
-    fi
-    fe="$(to_epoch "$from" || echo "")"; te="$(to_epoch "$to" || echo "")"
-    secs=null; [ -n "$fe" ] && [ -n "$te" ] && secs=$((te-fe))
-    extra=false
-    if [ -n "$ho_epoch" ] && [ -n "$fe" ] && [ "$fe" -ge "$ho_epoch" ]; then extra=true; fi
-    tok="$(span_tokens "$from" "$to")"
-    spans_out="$(printf '%s' "$spans_out" | jq -c --argjson s "$sp" --argjson sec "$secs" \
-      --argjson ex "$extra" --argjson tk "$tok" '. + [$s + {seconds:$sec, extra:$ex, tokens:$tk, note:null}]')"
-  done
-
-  # The two headline figures. Time-to-handover is measured from the run's FIRST
-  # mark, not from its first span — a run whose first mark is a handover took no
-  # measured time, and that is reported as such rather than as zero work.
-  first_at="$(printf '%s' "$run_obj" | jq -r '.first_at')"
-  last_at="$(printf '%s' "$run_obj" | jq -r '.last_at')"
-  fe="$(to_epoch "$first_at" || echo "")"; le="$(to_epoch "$last_at" || echo "")"
-  to_ho=null; extra_t=null
-  if [ -n "$ho_epoch" ] && [ -n "$fe" ]; then to_ho=$((ho_epoch-fe)); fi
-  if [ -n "$ho_epoch" ] && [ -n "$le" ]; then extra_t=$((le-ho_epoch)); fi
-
-  ENRICHED="$(printf '%s' "$ENRICHED" | jq -c --argjson r "$run_obj" --argjson sp "$spans_out" \
-    --argjson th "$to_ho" --argjson ex "$extra_t" \
-    '. + [$r + {spans:$sp, seconds_to_handover:$th, seconds_extra:$ex}]')"
-done
+# The token figures, in ONE hook call. The hook rescans every transcript on the
+# machine per call, so one call per span cost ~0.75s × every span — five minutes
+# on a real store. `--windows` takes every span's window at once and answers in
+# the same order, each window with the same null-not-zero contract. A failed or
+# malformed read leaves every figure null, which the renderer names.
+if [ "$NO_TOKENS" -eq 0 ]; then
+  WINDOWS="$(printf '%s' "$ENRICHED" | jq -c '[.[].spans[] | select(._w != null) | [.from, .to]]')"
+  FIGURES="$(bash "$HOOK" "$WINDOWS_FLAG" "$WINDOWS" 2>/dev/null \
+    | jq -c --argjson p "$FIGURE_PATH" '[(.windows // [])[] | getpath($p) | if type == "number" then . else null end]' 2>/dev/null)" \
+    || FIGURES="[]"
+  [ -n "$FIGURES" ] || FIGURES="[]"
+  ENRICHED="$(printf '%s' "$ENRICHED" | jq -c --argjson T "$FIGURES" \
+    'map(.spans |= map(if ._w != null then .tokens = ($T[._w] // null) else . end))')" \
+    || priest_die "could not attach the token figures"
+fi
+ENRICHED="$(printf '%s' "$ENRICHED" | jq -c 'map(.spans |= map(del(._w)))')"
 
 if [ "$AS_JSON" -eq 1 ]; then printf '%s\n' "$ENRICHED" | jq .; exit 0; fi
 

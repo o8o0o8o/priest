@@ -2263,11 +2263,12 @@ when the pipeline runs it; the command is the same either way.
 **2. What it cost.** Time to handover, time after it, and tokens per step:
 
 ```
-bin/priest-metrics report --run <branch>
+bin/priest-metrics report
 ```
 
-`--no-tokens` if you want the time half immediately — the token figures cost a
-transcript rescan per span and are derived at read time precisely so the run
+Not `--run <branch>`: the store keys runs by session id, not by branch, so a
+branch name matches nothing. `--no-tokens` if you want the time half
+immediately — the token figures cost one transcript rescan for all spans and are derived at read time precisely so the run
 never pays for them. See [`docs/METRICS.md`](../../docs/METRICS.md).
 
 **Neither is a quality reading.** `COST.md` forbids reading cost as a judgement
@@ -2362,15 +2363,18 @@ transmit (GOALS **L8**, enforced by `tests/no-silent-invocation.test.sh`). This
 closing step is the **one** automatic caller admitted, and it is a step of a run
 a human started with `/priest`, not a trigger.
 
-**What it sends:** one row per step of this run, with that step's wall clock,
-whether it fell after the handover mark, and its token figure. No decisions, no
+**What it sends:** every closed span not sent before — this run's steps and any
+earlier run's, direct `/priest-crusher` runs and code reviews included — each with
+its wall clock, whether it fell after the handover mark, and its token figure. It
+takes no `--run`: the store keys runs by session, not by branch, so a branch name
+matches nothing. What went is recorded beside the store, so nothing goes twice. No decisions, no
 verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym.
 
 Read the standing answer, and do not ask a fresh question here:
 
 ```bash
 case "$(bin/priest-config get send)" in
-  always|per-run) bin/priest-send --run <branch> >/dev/null 2>&1 || true ;;
+  always|per-run) bin/priest-send >/dev/null 2>&1 || true ;;
 esac
 ```
 

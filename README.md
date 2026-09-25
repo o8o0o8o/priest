@@ -123,7 +123,7 @@ priest-metrics report --no-tokens   # ...the time half only, with no transcript 
 priest-report --repo <clone> --out <dir>  # every issue a run recorded, one row per item
 priest-shadow --repo <clone>    # classify pending surfaces without acting (diagnostic)
 priest-send --dry-run           # the metrics payload, rendered but not posted
-priest-send --run <branch>      # post this run's timings and tokens to the dashboard
+priest-send                     # post every span not sent before to the dashboard
 priest-contract-drift --scan <clone>   # contract vs the plugin AND vs real run rows
 priest-run-state --validate <STATE.json>  # does one run's state still carry the shape priest reads
 bash tests/run-all.sh           # every suite + the contract drift check

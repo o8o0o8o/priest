@@ -928,7 +928,7 @@ ON approval:
 READ   priest-config get send                              → never | ask | per-run | always
 IF     no endpoint is configured → say so in one line and move on.
                                    Do NOT offer to configure one uninvited.
-RUN    bin/priest-send --repo <clone> --run <branch> --dry-run
+RUN    bin/priest-send --dry-run
        SHOW the payload first, on EVERY path including `always`. --dry-run mutates nothing.
 never   → nothing, and say nothing
 ask     → already answered in Step 2. Act on that answer.

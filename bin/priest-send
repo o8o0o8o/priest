@@ -39,8 +39,8 @@
 # it — tests/pipeline.test.sh holds that the bundle cannot reach this command.
 #
 # Usage:
-#   priest-send                      send every run in the metrics store
-#   priest-send --run <run-id>       just that run
+#   priest-send                      send every closed span not sent before
+#   priest-send --run <run-id>       just that run's unsent spans
 #   priest-send --dry-run            print the payload, post nothing
 #   priest-send --identified         skip the anonymiser
 #   priest-send --endpoint <url>     override the configured endpoint
@@ -62,8 +62,16 @@
 # sends there. `priest-config set send never` stops the /priest closing send;
 # a human running this command directly still posts.
 #
+# WHAT WAS SENT IS RECORDED, beside the store, in `metrics.sent`: one line per
+# span, `<run_id>\t<step>\t<span_from>` with the run id in clear — it never leaves
+# this machine. A send posts only spans not listed there and appends to it only
+# after a 2xx, so a refused or failed send, and --dry-run, change nothing. The
+# key is the span's own identity, the same one the dashboard upserts on, and not
+# a row offset: an `end` row can land after later rows were already sent.
+# Deleting the file re-sends everything once, which the upsert absorbs.
+#
 # Exit: 0 sent (or --dry-run rendered), 1 on a usage, config or transport error,
-# 2 when the store holds nothing to send.
+# 2 when there is nothing (new) to send.
 
 set -uo pipefail
 
@@ -95,7 +103,7 @@ RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --run)        shift; [ -n "${1:-}" ] || priest_die "--run needs a branch name"; RUN="$1" ;;
+    --run)        shift; [ -n "${1:-}" ] || priest_die "--run needs a run id"; RUN="$1" ;;
     --dry-run)    DRY=1 ;;
     --identified) IDENTIFIED=1 ;;
     --no-tokens)  NO_TOKENS=1 ;;
@@ -131,11 +139,17 @@ metrics_args=(report --json)
 [ -z "$RUN" ]        || metrics_args+=(--run "$RUN")
 [ "$NO_TOKENS" -eq 0 ] || metrics_args+=(--no-tokens)
 
-READING="$("$HERE/priest-metrics" "${metrics_args[@]}" 2>/dev/null)" \
-  || priest_die "could not read the metrics store — run: priest-metrics report"
-case "$(printf '%s' "$READING" | jq 'length' 2>/dev/null)" in
-  ''|0) printf 'priest-send: nothing to send — the metrics store holds no runs%s\n' \
-          "$([ -n "$RUN" ] && printf ' for %s' "$RUN")" >&2; exit 2 ;;
+# priest-metrics exits 3 for a --run with no marks and 1 for a store it could
+# not read. Those are different facts and are reported as such.
+READING="$("$HERE/priest-metrics" "${metrics_args[@]}" 2>/dev/null)"; mrc=$?
+case "$mrc" in
+  0) ;;
+  3) printf 'priest-send: nothing to send — no marks for run %s\n' "$RUN" >&2; exit 2 ;;
+  *) priest_die "could not read the metrics store — run: priest-metrics report" ;;
+esac
+# A store that does not exist yet reports in prose, not JSON; that is empty.
+case "$(printf '%s' "$READING" | jq 'if type == "array" then length else 0 end' 2>/dev/null)" in
+  ''|0) printf 'priest-send: nothing to send — the metrics store holds no runs\n' >&2; exit 2 ;;
 esac
 
 # --- the pseudonyms ------------------------------------------------------------
@@ -172,27 +186,24 @@ build_pseudonym_map() { # <prefix> ; values on stdin, one per line
 
 # Fails CLOSED. A transform that half-applied would ship the identified half of a
 # payload the caller believes is anonymous, so every step either succeeds or dies.
-anonymize() { # <runs-json> -> anonymized on stdout
-  local runs="$1" names nmap out
+anonymize() { # <rows-json> -> anonymized on stdout
+  local rows="$1" names nmap out
   priest_require openssl
   SALT="$(telemetry_salt)"; export SALT
-  names="$(printf '%s' "$runs" | jq -r '.[].run_id // empty' | sort -u)"
+  names="$(printf '%s' "$rows" | jq -r '.[].run // empty' | sort -u)"
   nmap="$(printf '%s\n' "$names" | build_pseudonym_map run)" \
     || priest_die "could not build the run pseudonym map — refusing to send"
-  out="$(printf '%s' "$runs" | jq -c --argjson nmap "$nmap" '
+  out="$(printf '%s' "$rows" | jq -c --argjson nmap "$nmap" '
     map(
-      .run_id as $r
-      | .run_id = ($nmap[$r] // ("run-unmapped"))
+      .run as $r
+      | .run = ($nmap[$r] // ("run-unmapped"))
     )')" || priest_die "the anonymiser failed — refusing to send"
   # A value that reached the payload without a mapping is a leak the caller
   # believes cannot happen, so it is fatal rather than rendered.
-  printf '%s' "$out" | jq -e 'all(.[]; .run_id != "run-unmapped")' >/dev/null 2>&1 \
+  printf '%s' "$out" | jq -e 'all(.[]; .run != "run-unmapped")' >/dev/null 2>&1 \
     || priest_die "a run reached the payload with no pseudonym — refusing to send"
   printf '%s' "$out"
 }
-
-RUNS="$READING"
-[ "$IDENTIFIED" -eq 1 ] || RUNS="$(anonymize "$RUNS")"
 
 CLIENT_ID_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/client-id"
 CLIENT_ID=""
@@ -208,7 +219,7 @@ CLIENT_ID=""
 # A SPAN WITH NO START IS DROPPED rather than sent with a null key. That row is
 # an `end` with no `start`; it has no duration, no identity the upsert can use,
 # and sending it would create a row that every later send duplicates.
-METRICS="$(printf '%s' "$RUNS" | jq -c '
+METRICS="$(printf '%s' "$READING" | jq -c '
   [ .[]
     | . as $r
     | ($r.spans // [])[]
@@ -228,6 +239,26 @@ METRICS="$(printf '%s' "$RUNS" | jq -c '
 case "$(printf '%s' "$METRICS" | jq 'length')" in
   0) printf 'priest-send: nothing to send — no run has a closed span yet\n' >&2; exit 2 ;;
 esac
+
+# The spans already sent, as the header describes. Filtered on the raw run id,
+# before the anonymiser, because the marker is keyed the way the store is.
+SENT_FILE="$(dirname "$("$HERE/priest-metrics" --path)")/metrics.sent"
+SENT="[]"
+if [ -s "$SENT_FILE" ]; then
+  SENT="$(jq -Rsc 'split("\n") | map(select(length > 0))' "$SENT_FILE")" \
+    || priest_die "cannot read $SENT_FILE"
+fi
+METRICS="$(printf '%s' "$METRICS" | jq -c --argjson sent "$SENT" '
+  ($sent | map({key: ., value: true}) | from_entries) as $s
+  | map(. + {_key: "\(.run)\t\(.step)\t\(.span_from)"} | select($s[._key] | not))')" \
+  || priest_die "could not filter the spans already sent"
+case "$(printf '%s' "$METRICS" | jq 'length')" in
+  0) printf 'priest-send: nothing new to send — every closed span has been sent already\n' >&2; exit 2 ;;
+esac
+KEYS="$(printf '%s' "$METRICS" | jq -r '.[]._key')"
+NRUNS="$(printf '%s' "$METRICS" | jq '[.[].run] | unique | length')"
+METRICS="$(printf '%s' "$METRICS" | jq -c 'map(del(._key))')"
+[ "$IDENTIFIED" -eq 1 ] || METRICS="$(anonymize "$METRICS")"
 
 PAYLOAD="$(jq -n \
   --arg project "$PROJECT" \
@@ -269,9 +300,11 @@ code="$(printf '%s' "$PAYLOAD" | curl -sS -o "$BODY" -w '%{http_code}' \
   --data-binary @- 2>/dev/null)" || code=""
 
 case "$code" in
-  2??) printf 'sent: %s span(s) across %s run(s) → %s\n' \
-         "$(printf '%s' "$METRICS" | jq 'length')" \
-         "$(printf '%s' "$RUNS" | jq 'length')" "$ENDPOINT" ;;
+  2??) mkdir -p "$(dirname "$SENT_FILE")" 2>/dev/null || true
+       printf '%s\n' "$KEYS" >> "$SENT_FILE" \
+         || printf 'priest-send: sent, but could not record it in %s — the next send repeats these spans\n' "$SENT_FILE" >&2
+       printf 'sent: %s span(s) across %s run(s) → %s\n' \
+         "$(printf '%s' "$METRICS" | jq 'length')" "$NRUNS" "$ENDPOINT" ;;
   # NOT FAIL-OPEN. A send that did not land must say so and exit non-zero: a
   # dashboard that silently ages is worse than one nobody is looking at, because
   # the numbers on it read as current.

@@ -61,6 +61,14 @@ def tokens_since_flag: "--since";
 # makes a ratio meaningful.
 def tokens_figure_path: ["tokens_breakdown", "output"];
 
+# Many windows in ONE transcript scan: a JSON array of `[since, until]` pairs in,
+# `{windows: [...]}` out, in the same order. The per-window object carries the
+# breakdown fields at its top level, so the figure's path there is not
+# `tokens_figure_path` — it is that path's last segment. The hook rescans every
+# transcript per call, so a reader asking for N spans one call each pays N scans.
+def tokens_windows_flag: "--windows";
+def tokens_window_figure_path: [tokens_figure_path[-1]];
+
 # Read out of the hook's own JSON. `counting_rule` travels WITH the figure
 # because a main-loop-only count and a subagent-inclusive one are two different
 # measurements, and pooling them under one name is the defect this field
