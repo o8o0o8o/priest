@@ -512,5 +512,49 @@ for f in priest-contract-drift priest-route-sources priest-context priest-dispat
   fi
 done
 
+# --- 7. A SUGGESTION IS RECORDED APPLIED ONLY WHEN ITS APPLY STEP SAYS SO -------
+# The apply step used to be one unmarked sentence: no inputs, no return, and no
+# way for `close` — handed only the suggestions and the answer — to learn whether
+# a change landed. So a failed apply still produced a `suggestion-applied` row.
+# Held here: the apply step is a real region with an applied|failed return, it
+# sits before `close`, and `close` is handed those lines and gates the row on them.
+APPLY="$(awk '/<!-- subagent-step:begin apply /{f=1} f; /<!-- subagent-step:end -->/{if(f)exit}' "$SKILL")"
+CLOSE="$(awk '/<!-- subagent-step:begin close /{f=1} f; /<!-- subagent-step:end -->/{if(f)exit}' "$SKILL")"
+[ -n "$APPLY" ] && ok "the apply step is a marked subagent-step region" \
+                || bad "the apply step has no subagent-step region"
+[ -n "$CLOSE" ] && ok "self-check: the close region extracted" \
+                || bad "self-check: the close region did not extract — the checks below are vacuous"
+a_line="$(grep -n 'subagent-step:begin apply ' "$SKILL" | head -1 | cut -d: -f1)"
+c_line="$(grep -n 'subagent-step:begin close ' "$SKILL" | head -1 | cut -d: -f1)"
+if [ -n "$a_line" ] && [ -n "$c_line" ] && [ "$a_line" -lt "$c_line" ]; then
+  ok "the apply step is declared before close"
+else
+  bad "the apply step is not declared before close"
+fi
+for want in 'Handed:' 'target repo' '`applied <label>:' '`failed <label>:' \
+            'git hash-object' '**before** the edit' 'never `git diff`' \
+            'only when **every** named file' 'half-landed change is never'; do
+  case "$APPLY" in
+    *"$want"*) ok "the apply step states: $want" ;;
+    *)         bad "the apply step no longer states: $want" ;;
+  esac
+done
+for want in "each \`apply\`" "step's returned line verbatim" "only for a suggestion" "whose \`apply\` line begins \`applied\`" '<f> failed'; do
+  case "$CLOSE" in
+    *"$want"*) ok "close states: $want" ;;
+    *)         bad "close no longer states: $want" ;;
+  esac
+done
+# The read-back must not be a diff against HEAD: that misses a created file and
+# credits a pre-existing dirty one — both measured by review, round 7.
+case "$APPLY" in
+  *'diff --stat'*) bad "the apply step reads back with diff --stat again (misses new files, credits dirty ones)" ;;
+  *)               ok "the apply step does not read back with a diff against HEAD" ;;
+esac
+case "$CLOSE" in
+  *'approved by the user at Phase 3'*) bad "close records applied on approval alone again" ;;
+  *)                                   ok "close no longer records applied on approval alone" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

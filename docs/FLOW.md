@@ -1239,7 +1239,7 @@ reads as dead weight whether or not it is.
 | Command | What it is for |
 |---|---|
 | `priest-migrate-stores` (retired) | Gathers ledgers left in old per-checkout locations into the machine-wide store. Run once, after upgrading past the change that moved them. Reported by `priest-config show` when it has something to do. |
-| `priest-op` | Records one operator action — including the Phase-3 `suggestion-offered` / `suggestion-applied` pair, which Step 12d writes. |
+| `priest-op` | Records one operator action — including the Phase-3 `suggestion-offered` row, and the `suggestion-applied` row only for a suggestion whose `apply` step returned `applied`; Step 12d writes both. |
 | `priest-harvest` (retired) | Backfills the findings ledger. `docs/LEDGER-PLAN.md` is the build order. |
 | `priest-census` (retired) | A global tally across the corpus. |
 | `priest-purge` (retired) | Removes corpus entries. |

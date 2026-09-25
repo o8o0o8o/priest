@@ -2588,24 +2588,65 @@ find" is that yes handed over in advance. `priest-config` refuses it.
 its label restated in the approval question, so nobody agrees to one by momentum.
 
 **Record what you offered, and record what they took.** One row each — written
-by the `close` step below, which is handed the suggestions as offered and the
-user's answer verbatim:
+by the `close` step below, which is handed the suggestions as offered, the
+user's answer verbatim, and the line each `apply` step returned.
+
+Applying an approved suggestion is its own subagent step per suggestion (AP4 —
+one suggestion, one change, one approval), spawned before `close`. A suggestion
+the user did not approve gets no `apply` step at all.
+
+<!-- subagent-step:begin apply returns=one-summary-line -->
+*Subagent step `apply` — one per approved suggestion, before `close`.* Handed: the
+target repo (the path the suggestion changes, which is not necessarily the clone),
+the suggestion's own-merits label, the change text exactly as offered and approved,
+and the file or files it names. It makes that one change and nothing else — no
+adjacent edit, no second suggestion folded in — and runs no command this region
+does not name beyond the edit itself and the two readings around it — one
+**before** the edit and one **after**, per named file:
+
+```bash
+( cd <target repo> && for f in <the named files>; do
+    [ -e "$f" ] && git hash-object -- "$f" || echo absent; done )
+```
+
+The evidence is the difference between the two readings, never `git diff`
+against HEAD: a file the edit creates is untracked and a diff would not show it,
+and a file that was already dirty would show a diff this step never made.
+
+It returns **one summary line**, and only one of two shapes:
+
+- `applied <label>: <the named files>` only when **every** named file's
+  after-reading differs from its before-reading;
+- `failed <label>: <why> — <what was left, or "tree unchanged">` for anything
+  else: the change did not apply cleanly, any reading is unchanged, or the step
+  stopped partway. A change that landed in some named files and not others is
+  `failed`, and its line names which ones moved, so a half-landed change is never
+  recorded as applied.
+
+An edit whose readings are all unchanged is `failed`, never `applied`: the
+evidence is the before/after difference, not the step's belief that it wrote
+something.
+<!-- subagent-step:end -->
 
 <!-- subagent-step:begin close returns=one-summary-line -->
 *Subagent step `close` — the last one a dispatch spawns.* Handed: the clone, the
-branch, the suggestions as offered and the answer as given. It runs the two
-`priest-op` rows per suggestion, then the send below, and returns **one summary
-line**: `recorded <n> offered, <m> applied` — and nothing about the send.
+branch, the suggestions as offered, the answer as given, and **each `apply`
+step's returned line verbatim**. It writes one `suggestion-offered` row per
+suggestion offered, and one `suggestion-applied` row **only for a suggestion
+whose `apply` line begins `applied`** — a `failed` line, a missing line, or any
+other shape writes no `applied` row, because the row records what landed, not
+what was approved. Then it runs the send below, and returns **one summary
+line**: `recorded <n> offered, <m> applied, <f> failed` — and nothing about the send.
 
 ```bash
 bin/priest-op --repo <clone> --run <branch> --op suggestion-offered \
   --reason "<own-merits label>: <the change>" --note "<what it prevents>"
 bin/priest-op --repo <clone> --run <branch> --op suggestion-applied \
-  --reason "<the same change>" --note "approved by the user at Phase 3"
+  --reason "<the same change>" --note "<the apply step's applied line>"
 ```
 
-This is the only step in the flow whose output is a change to **another
-repository**, and until these rows existed it was also the only step that wrote
+The step before this one, `apply`, is the only step in the flow whose output is a
+change to **another repository**, and until these rows existed it was also the only step that wrote
 nothing at all. So the question a reviewer would most want to ask — *were
 priest's suggestions any good* — had no data behind it, and GOALS' own
 own-merits discipline could not be audited after the fact. `offered` without a
@@ -2639,10 +2680,6 @@ case "$(bin/priest-config get send)" in
 esac
 ```
 <!-- subagent-step:end -->
-
-Applying an approved suggestion is its own subagent step per suggestion (AP4 —
-one suggestion, one change, one approval), spawned before `close` so the
-`applied` row records what actually landed.
 
 - **`always` (the default) / `per-run` — send, and say nothing about it.** No
   report line, no dry-run, no confirmation. A failed send never fails or delays

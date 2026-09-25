@@ -22,6 +22,14 @@
 # handed over in 20 minutes and then spent an hour being fixed is not a 20-minute
 # run, and it is not an 80-minute run either. It is both numbers.
 #
+# WHAT `clean` MEANS. A run is clean when it has a handover mark and no span
+# starts at or after it, so no span is marked `extra`. An unpaired start after
+# the handover is not clean: the run went on, closed or not. The clean handover rate
+# is the clean runs over the runs that have a handover, printed with its exact
+# interval. A run with no handover is outside that denominator and is counted on
+# its own line. The rate is a reading over the same marks, not a third question,
+# and it ranks no run. `escalations` counts a run's `step: "escalate"` starts.
+#
 # THE MEASUREMENT MUST NOT CHANGE WHAT IT MEASURES, and that rule shaped this
 # command more than anything else. Reading tokens means rescanning every session
 # transcript on the machine — 2.7s measured here, and it grows with the
@@ -74,7 +82,7 @@ HERE="$(priest_self)"
 . "$HERE/../lib/priest-lib.sh"
 priest_trap_errors "$@"
 
-usage() { sed -n '2,59p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 case "${1:-}" in -h|--help) usage 0 ;; esac
 
 priest_require jq
@@ -308,7 +316,8 @@ SPANS="$(jq -sc --arg want "$RUN" '
       handover: ((.rows | map(select(.edge == "handover")) | .[0].at) // null),
       handovers: (.rows | map(select(.edge == "handover")) | length),
       first_at: (.rows | .[0].at),
-      last_at:  (.rows | .[-1].at)
+      last_at:  (.rows | .[-1].at),
+      escalations: (.rows | map(select(.edge == "start" and .step == "escalate")) | length)
     })
   | map(. + {
       spans: (
@@ -374,6 +383,16 @@ ENRICHED="$(printf '%s' "$SPANS" | jq -c '
         end)
     | . + {seconds_to_handover: (if $ho != null and $fe != null then $ho - $fe else null end),
            seconds_extra:       (if $ho != null and $le != null then $le - $ho else null end)}
+    # Clean: no start at or after the handover, paired or not. A start whose time
+    # cannot be read could fall on either side, so the verdict is withheld.
+    | ([.spans[] | select(.from != null) | .from] + [.unpaired[].from] | map(epoch)) as $starts
+    | . + (if .handover == null then
+             {clean: null, clean_withheld: "no handover mark"}
+           elif $ho == null or ($starts | any(. == null)) then
+             {clean: null, clean_withheld: "unreadable timestamp"}
+           else
+             {clean: ($starts | all(. < $ho)), clean_withheld: null}
+           end)
   )
   | reduce range(0; length) as $i ({r: ., n: 0};
       reduce range(0; (.r[$i].spans | length)) as $j (.;
@@ -397,6 +416,21 @@ if [ "$NO_TOKENS" -eq 0 ]; then
     || priest_die "could not attach the token figures"
 fi
 ENRICHED="$(printf '%s' "$ENRICHED" | jq -c 'map(.spans |= map(del(._w)))')"
+
+# The clean handover rate, over the runs this report shows. It is repeated on
+# every run object because `--json` must stay an array: priest-send refuses any
+# other shape, and every reader iterates `.[].spans`.
+ENRICHED="$(printf '%s' "$ENRICHED" | jq -c "$PRIEST_CI_JQ"'
+  ([.[] | select(.clean != null)] | length) as $n
+  | ([.[] | select(.clean == true)] | length) as $k
+  | {clean:       $k,
+     n:           $n,
+     rate:        (if $n > 0 then $k / $n else null end),
+     interval:    cp_ci($k; $n),
+     no_handover: ([.[] | select(.clean_withheld == "no handover mark")] | length),
+     unreadable:  ([.[] | select(.clean_withheld == "unreadable timestamp")] | length)} as $rate
+  | map(. + {clean_handover_rate: $rate})
+')" || priest_die "could not compute the clean handover rate"
 
 if [ "$AS_JSON" -eq 1 ]; then printf '%s\n' "$ENRICHED" | jq .; exit 0; fi
 
@@ -436,6 +470,11 @@ for i in $(seq 0 $((n-1))); do
                    *) printf '  to handover     : %s\n' "$(human_dur "$th")" ;; esac
   case "$ex" in null) ;; *) printf '  extra time      : %s%s\n' "$(human_dur "$ex")" \
                    "$([ "$ex" -eq 0 ] && printf ' (nothing after handover)')" ;; esac
+  printf '  clean handover  : %s\n' "$(printf '%s' "$r" | jq -r '
+    if .clean == null then "—(\(.clean_withheld))"
+    elif .clean then "yes"
+    else "no (a span started at or after handover)" end')"
+  printf '  escalations     : %s\n' "$(printf '%s' "$r" | jq -r '.escalations')"
 
   ns="$(printf '%s' "$r" | jq '.spans | length')"
   if [ "$ns" -gt 0 ]; then
@@ -462,6 +501,16 @@ for i in $(seq 0 $((n-1))); do
     printf '%s' "$r" | jq -r '.unpaired[] | "    \(.step) started \(.from)"'
   fi
 done
+
+# n=0 prints the interval's own "n=0 — no interval" and no percentage: a rate
+# over nothing is not 0%.
+rate="$(printf '%s' "$ENRICHED" | jq -c '.[0].clean_handover_rate')"
+printf '\n%s\n' "$(printf '%s' "$rate" | jq -r '
+  if .n == 0 then "clean handover rate        : \(.interval)"
+  else "clean handover rate        : \(.clean)/\(.n) = \((.rate * 1000 | round) / 10)% \(.interval) (n=\(.n))" end')"
+printf 'runs with no handover mark : %s (not in the rate)\n' "$(printf '%s' "$rate" | jq -r '.no_handover')"
+unreadable="$(printf '%s' "$rate" | jq -r '.unreadable')"
+[ "$unreadable" -eq 0 ] || printf 'runs withheld, unreadable  : %s (not in the rate)\n' "$unreadable"
 
 # Said once, at the end, because it qualifies every token cell above.
 if [ "$NO_TOKENS" -eq 0 ]; then
