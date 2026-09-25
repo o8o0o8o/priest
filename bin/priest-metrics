@@ -119,7 +119,7 @@ esac
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --run)       shift; [ -n "${1:-}" ] || usage_die "--run needs a branch name"; RUN="$1" ;;
+    --run)       shift; [ -n "${1:-}" ] || usage_die "--run needs a run id"; RUN="$1" ;;
     --step)      shift; [ -n "${1:-}" ] || usage_die "--step needs a name"; STEP="$1" ;;
     --edge)      shift; [ -n "${1:-}" ] || usage_die "--edge needs start or end"; EDGE="$1" ;;
     --handover)  EDGE="handover"; STEP="${STEP:-task}" ;;

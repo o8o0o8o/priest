@@ -113,10 +113,19 @@ the failure this store exists to prevent.
 runs**, never a hook: a trigger may notify and may never transmit (GOALS **L8**).
 
 ```bash
+priest-send                    # every unsent closed span, across all runs
 priest-send --dry-run          # render the payload, post nothing
-priest-send --run <run-id>     # one run
+priest-send --run <run-id>     # just that run's unsent spans
 priest-send --identified       # skip the pseudonymiser
 ```
+
+**Each span is sent once.** What was sent is recorded beside the store in
+`metrics.sent`, one line per span — `<run_id>\t<step>\t<span_from>`, the run id
+in clear, and the file never leaves the machine. A send posts only spans not
+listed there and appends to it only after a 2xx, so a refused or failed send,
+and `--dry-run`, change nothing. When nothing is left to send it says so and
+exits 2. Deleting the file re-sends everything once, which the upsert below
+absorbs.
 
 **One row per span**, with the run-level figures repeated on each:
 
