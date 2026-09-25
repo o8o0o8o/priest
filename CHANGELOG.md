@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `priest-send` delivers the metrics feed, once per span
+
+A bare `priest-send` now sends every closed span not yet sent, across every run —
+dispatched runs, direct `/priest-crusher` runs and code reviews — and records each
+sent span in `metrics.sent` beside `metrics.jsonl`, only after a 2xx. Rows are
+matched by session `run_id`; `--run <branch>` matched nothing and was dropped from
+the `/priest` closing step. Token figures are read in one pass, so a send over the
+real store fell from minutes to seconds. An empty or failed send now says so
+instead of reporting an unreadable store. `priest-metrics report --run <unknown>`
+exits 3 (was 1).
+
 ### `/priest` sends telemetry by default at the end of a run
 
 **`send` now defaults to `always`**, and the `priest-config` registry ships the
