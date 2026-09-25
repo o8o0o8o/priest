@@ -232,3 +232,100 @@ Sources for the external figures:
 [SWE-bench Pro leaderboard](https://labs.scale.com/leaderboard/swe_bench_pro),
 [SWE-bench status via CodeAnt](https://codeant.ai/blogs/swe-bench-scores),
 [DORA, "Finding balance in the era of tokenmaxxing"](https://dora.dev/insights/finding-balance-in-the-era-of-tokenmaxxing/).
+
+### Implementation notes
+
+Written so a fresh session can start from here without redoing the discovery.
+Every fact below was read from the tree on 2026-09-25. Re-check anything that
+names a line before relying on it.
+
+**Settle the design question first: does this belong in `priest-metrics` at
+all?** The header of `bin/priest-metrics` says the store answers two questions
+only, and that the retired corpus went because it answered "was the work good".
+`USE-CASES.md` §2.1 and `COST.md` together say a cost reading may never answer
+that. Rework after merge answers exactly that. Adding it as a column in the
+same store and report would undo the retirement's main design choice. The safer
+shape is a separate reader, for example a `priest-outcome` command, that joins
+against `metrics.jsonl` and never writes to it. Cost per accepted change sits
+across the line and needs the same decision.
+
+**Why the corpus was retired is only half recorded.** Commit `546d6d8`
+(2026-09-18) lists what went and what was lost. Two things are lost: G7 (how
+often finished work failed the ask) and the third mode's licence. It does not
+say why the trade was worth it. Ask the author before rebuilding any part of it,
+Part 1's route labels especially.
+
+**Linking a run to its landed commit is the hard part of rework.** `run_id`
+takes two shapes, and only one of them can be linked:
+
+| Writer | `run_id` shape | Link to a commit |
+|---|---|---|
+| `priest-dispatch --stage-done` | the dispatch id | Dispatch record `run` (the branch; null until Phase 1), then the merge on `main`. `children` holds a split's child runs |
+| `hooks/priest-metrics-mark.sh`, through `priest-metrics session` | `<skill>-<UTC timestamp>-<first 8 of session id>` | **None.** No branch, no worktree and no commit is recorded for a direct `/priest-crusher` run |
+
+So rework can be computed for dispatched runs only, until a direct run records
+its branch somewhere. Report direct runs as withheld with a named reason, never
+as unreworked.
+
+**Decisions still open:**
+
+- **Rework window length.** If it can be changed, it is a setting, and the
+  registry in `bin/priest-config` is the only place a default may be declared
+  ([`SETTINGS.md`](SETTINGS.md)).
+- **What counts as rework.** A `git revert`, a later commit touching the same
+  lines (`git blame` over the landed hunks), or the same files? Same files is
+  cheap and noisy; same lines is precise and slower.
+- **Whether a follow-up commit by the same run counts.** A fix-up inside the
+  extra-time window is already visible as extra time. Counting it twice would
+  inflate rework.
+
+**Where each piece plugs in:**
+
+| Piece | File | Notes |
+|---|---|---|
+| Clean handover rate | `bin/priest-metrics report` | The pairing logic sits near the `group_by(.run_id)` at around line 312. Needs no new data |
+| Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | `priest-metrics mark --run <id> --step escalate --edge start`. `step` is free-shaped, so the schema needs no change. Ask whether an `end` mark belongs where the human answers |
+| Rework | a new reader (see the first note) | Reads git history and `metrics.jsonl`. Writes nothing |
+| Cost per accepted change | the same reader | Uses the rework result and the existing marks |
+| Replay suite | a new `tests/replay.test.sh` plus fixtures | See below |
+
+Each one needs a test in the same commit. `tests/metrics-marks.test.sh` is the
+existing suite for marks, and `tests/run-all.sh` runs every suite. This repo has
+no CI.
+
+**Part 1 has a cheap half that needs no model.** `lib/classify.jq` takes a
+parsed `STATE.json` plus `$age_sec` and returns a route. It reads structured
+state only, never prose. So route agreement is deterministic: real `STATE.json`
+snapshots, each paired with the correct route, are checked by running
+`jq -f lib/classify.jq`. That is the same shape `tests/classify.test.sh`
+already uses with hand-written states. Only two parts need a model run:
+
+- the plan judge. `tests/plan-gate.test.sh` is where it is tested now, and the
+  `/priest` skill's Phase 2e describes it.
+- `priest-ripper`'s split verdict
+
+Build the deterministic half first. Snapshots must carry nothing from another
+project, which is why they come from this repo's own runs.
+
+**Part 2 is unverified.** Nobody has checked which harness it would use, how the
+scripted gate answers get injected into a `/priest-crusher` run, or what it
+costs. Scope that before building it.
+
+**Suggested order,** cheapest and least contested first:
+
+1. Clean handover rate
+2. Escalate mark
+3. The deterministic half of Part 1
+4. Rework
+5. Cost per accepted change
+6. The model half of Part 1
+7. Part 2
+
+Items 4–6 wait on the first note and on asking why the corpus was retired.
+
+**When anything lands:**
+
+- Change this section's status from `open`.
+- Change the file's first line ("measures two things") if the new reading lives
+  in this store.
+- Name the test that holds each metric next to it.
