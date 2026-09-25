@@ -872,13 +872,22 @@ def classify:
   # A null or unrecognised phase fails the comparison and falls through to the
   # fail-closed branch, which is the safe direction: the cost is asking a human
   # too often, never answering in their place.
+  #
+  # RE-KEYED TO LEGACY RUNS. The workflow now asks both questions once, in the
+  # Phase-1 Per-run settings pass, and records them in `run_answers`; Phase 5 and
+  # Phase 9 read that and never yield for them. So a run carrying `run_answers`
+  # cannot be standing at either ask, and a user-approval stop there is something
+  # else — it must reach the fail-closed branch below. Only a run started before
+  # the change (no `run_answers`) can still be at one of these asks.
   elif (settings_known and $phase == "handover"
+        and (.run_answers == null)
         and .settings.resolved.docs_update_mode == "ask") then
       out("docs-ask"; "policy";
           "Phase-5 docs-update ask. Cheaper to settle as a standing policy (always/skip) than to answer per run.";
           { docs_update_mode: .settings.resolved.docs_update_mode })
 
   elif (settings_known and $phase == "release"
+        and (.run_answers == null)
         and .settings.resolved.release_mode == "ask") then
       out("release-ask"; "policy";
           "Phase-9 release ask. Same reasoning as the docs ask.";

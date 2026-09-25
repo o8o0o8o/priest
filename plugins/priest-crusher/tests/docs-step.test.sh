@@ -120,16 +120,19 @@ expect "phase5 1b: Gate B reset on STANDARD/HEAVY" \
 expect "1b: unknown value reads as skip"     "$(has "$SKILL" 'Any unrecognized value')"                    "yes"
 expect "1b: staleness resolved before prompt" "$(has "$SKILL" 'Resolve staleness FIRST, before any prompt')" "yes"
 expect "1b: empty report yields nothing"      "$(has "$SKILL" 'a real no-op, with NO yield')"               "yes"
-expect "1b: degrades under autonomous/headless" "$(has "$SKILL" 'degrade to `always`, without yielding')"   "yes"
+# The degrade moved to Phase 1: it is recorded as run_answers.basis "degraded".
+expect "1b: degrades under autonomous/headless" "$(has "$SKILL" 'run_answers.basis == "degraded"')"   "yes"
 expect "1b: records an assumption"            "$(has "$SKILL" 'state.assumptions[]` entry `{ kind: "auto-approved-ambiguity"')" "yes"
 expect "1b: clean re-review spends no budget" "$(has "$SKILL" 'does **not** increment `iteration.review`')"  "yes"
 expect "1b: real finding does count"          "$(has "$SKILL" 'that is a genuine fix round')"                "yes"
 
 # --- the yield contract is reconciled, not merely mentioned ------------------
-expect "yield: user-approval row cites the docs ask" \
-  "$(grep -c '^| `"user-approval"` |.*docs-update ask' "$SKILL")" "1"
-expect "yield: per-transition docs row -> user-approval" \
-  "$(grep -c '^| Phase 5 docs-update ask .* | `"user-approval"` |' "$SKILL")" "1"
+# The docs ask moved to the Phase-1 Per-run settings pass, so it is no longer
+# a yield: both rows must be GONE, or a model reads a stop that never happens.
+expect "yield: user-approval row no longer cites the docs ask" \
+  "$(grep -c '^| `"user-approval"` |.*docs-update ask' "$SKILL")" "0"
+expect "yield: per-transition docs row retired" \
+  "$(grep -c '^| Phase 5 docs-update ask .* | `"user-approval"` |' "$SKILL")" "0"
 
 # Each of the six absolutes a new Phase-5 yield would falsify must now admit it.
 # Losing any one of these leaves the spec self-contradicting.
@@ -168,9 +171,9 @@ expect "opening clause names the autonomous carve-out" \
 # unqualified claim would still pass. A true class guard needs sentence segmentation,
 # which this file's single-line-paragraph format does not support — so the scope is
 # "the sentences this feature touched", pinned exactly.
-expect "absolute 2 (no other stopping points)"       "$(has "$SKILL" 'within Phase 5 only the two documented *procedural* prompts')" "yes"
-expect "absolute 3 (only sub-skill return)"          "$(has "$SKILL" 'the `priest-crusher-docs` staleness report in `ask` mode')" "yes"
-expect "absolute 4 (single Phase-5 exception)"       "$(has "$SKILL" 'Phase 5 has exactly two permitted **procedural** prompts')" "yes"
+expect "absolute 2 (no other stopping points)"       "$(has "$SKILL" 'within Phase 5 only the one documented *procedural* prompt (push/PR)')" "yes"
+expect "absolute 3 (only sub-skill return)"          "$(has "$SKILL" 'the `priest-crusher-docs` staleness report and the `priest-crusher-release` plan are INPUT')" "yes"
+expect "absolute 4 (single Phase-5 exception)"       "$(has "$SKILL" 'Phase 5 has exactly one permitted **procedural** prompt')" "yes"
 # Code review caught the first version of this over-claiming: "exactly two
 # permitted prompts … and no others" is FALSE, because step 7b's merge gate and a
 # fix-loop budget ack are both Phase-5 user-approval surfaces. A model trusting the
@@ -184,14 +187,14 @@ expect "prompt enumeration admits the budget ack"    "$(has "$SKILL" 'fix-loop b
 # matched a neighbouring sentence, so the falsified one stayed unreconciled and
 # the guard passed anyway. Assert BOTH the new phrasing and the absence of the old.
 expect "absolute 5 (supervised gates + push) reconciled" \
-  "$(has "$SKILL" 'The mid-run exceptions remain the Phase 5 push/PR prompt, the Phase-5 docs-update ask')" "yes"
+  "$(has "$SKILL" 'The mid-run exceptions remain the Phase 5 push/PR prompt and the single Phase-8 apply prompt')" "yes"
 expect "absolute 5: old single-exception phrasing gone" \
   "$(grep -c 'The single mid-run exception remains' "$SKILL")" "0"
 # Two further single-prompt absolutes the original six-site list missed.
 expect "absolute 7 (Phase-5 step 8 operative prose)" \
   "$(grep -c 'this is the single allowed Phase 5 interaction surface' "$SKILL")" "0"
-expect "absolute 7: replaced with the two-surface phrasing" \
-  "$(has "$SKILL" "at-most-two *procedural* interaction surfaces")" "yes"
+expect "absolute 7: replaced with the one-surface phrasing" \
+  "$(has "$SKILL" "Phase 5's only *procedural* interaction surface")" "yes"
 expect "absolute 8 (ARCHITECTURE pipeline mermaid)" \
   "$(grep -c 'only allowed prompt mid-run' "$ARCH")" "0"
 # Branch targets inside step 1b's nested list must name the OUTER Phase-5 step,
@@ -201,7 +204,7 @@ expect "1b: no ambiguous bare 'go to step 2'" "$(grep -c 'go to step 2' "$SKILL"
 expect "1b: branch targets name Phase 5 step 2" \
   "$([ "$(grep -c 'go to Phase 5 step 2 ("Build the change diagram")' "$SKILL")" -ge 3 ] && echo ok || echo no)" "ok"
 expect "yield table enumerates step 1b" "$(has "$SKILL" 'Phase 5 steps 1, 1b, 2–4')" "yes"
-expect "absolute 6 (run-label banner enumeration)"   "$(has "$SKILL" 'the Phase-5 docs-update ask (`ask` mode, non-empty staleness report), the Phase-5 push/PR prompt')" "yes"
+expect "absolute 6 (run-label banner enumeration)"   "$(has "$SKILL" 'the Phase-1 Per-run settings pass, the Phase-5 push/PR prompt')" "yes"
 
 # --- fixes from code review round 1 -----------------------------------------
 # B1: `$settings_sh` is bound only in the Phase-1 pre-run cluster, and every Bash
@@ -252,7 +255,9 @@ expect "docs skill: apply step is mode-guarded"  "$(has "$DOCS" '**`apply` mode 
 expect "1b invokes report-only first"            "$(has "$SKILL" 'explicitly in `report-only` mode')"   "yes"
 p5_region="$(awk '/^1\. \*\*Verify gates\*\*/,/^2\. \*\*Build the change diagram/' "$P5REF")"
 apply_sites="$(printf '%s' "$p5_region" | grep -o 'in \*\*`apply`\*\* mode' | grep -c .)"
-expect "1b re-invokes apply at all 3 sites"      "$apply_sites"                                         "3"
+# Two sites now: `always`, and `ask` reading the Phase-1 answer. The third was
+# the autonomous/headless degrade, which Phase 1 now records as an `apply` answer.
+expect "1b re-invokes apply at both sites"       "$apply_sites"                                         "2"
 # Gate B #2: a plain diff hides untracked files — the new-capability staleness
 # class is unreachable without the untracked set, and a CREATED doc file escapes
 # the review-staleness hash unless intent-to-added.
@@ -276,7 +281,7 @@ expect "step 1 recovers an interrupted re-gate"   "$(has "$SKILL" 'One recovery 
 # lines the user never saw — which defeats ask mode, whose only job is consent.
 expect "apply is bound to the approved set"       "$(has "$DOCS" 'that set is authoritative AND complete')"          "yes"
 expect "apply set is a ceiling, not a start"      "$(has "$DOCS" 'An approved set is a ceiling, not a starting point')" "yes"
-expect "1b hands the approved report to apply"    "$(has "$SKILL" 'passing the approved report **verbatim as the finding set**')" "yes"
+expect "1b hands the approved report to apply"    "$(has "$SKILL" 'passing the report **verbatim as the finding set**')" "yes"
 # #2: the window between "edits on disk" and authorization needs a resume anchor,
 # or a resumed run gets an empty report, exits at sub-step 3, and silently drops
 # the docs work while reporting success.
@@ -370,7 +375,9 @@ expect "preflight cross-ref points upward"      "$(grep -c 'Every OTHER componen
 # floor, "at most two AskUserQuestion calls" in the Phase-1 clarify router).
 p5_claims="$(grep -nE 'only the two|exactly two|at-most-two|at most 2' "$SKILL" \
   | grep -E 'Phase 5|Phase-5' | grep -iE 'prompt|interaction surface' || true)"
-expect "Phase-5 prompt-count sentences found"        "$([ "$(printf '%s' "$p5_claims" | grep -c .)" -ge 3 ] && echo ok || echo no)" "ok"
+# The docs ask moved to Phase 1, so Phase 5 has ONE procedural prompt and no
+# sentence may still count two. The class guard is now "none left".
+expect "no Phase-5 two-prompt sentence survives"     "$(printf '%s' "$p5_claims" | grep -c .)" "0"
 bad_claims="$(printf '%s' "$p5_claims" | grep -v 'procedural' || true)"
 expect "no exhaustive prompt claim omits 'procedural'" "$(printf '%s' "$bad_claims" | grep -c . )" "0"
 [ -n "$bad_claims" ] && printf '        offending line(s):\n%s\n' "$bad_claims"
@@ -382,7 +389,7 @@ expect "arch: phases-at-a-glance Phase-5 row"       "$(grep -c '^| 5 Handover | 
 expect "arch: composed-skills mermaid node"         "$(has "$ARCH" 'AT --> Docs[skill: priest-crusher-docs')"  "yes"
 expect "arch: composed-skills bullet"               "$(grep -c '^- \*\*`priest-crusher-docs`\*\*' "$ARCH")"    "1"
 expect "arch: related-files row"                    "$(has "$ARCH" 'priest-crusher-docs/SKILL.md')"            "yes"
-expect "arch: own non-yielding rule reconciled"     "$(has "$ARCH" 'the Phase 5 docs-update ask')"        "yes"
+expect "arch: own non-yielding rule reconciled"     "$(has "$ARCH" 'asked once at Phase 1 (`state.run_answers`) and never stop a later phase')"        "yes"
 
 # --- packaging + user docs ---------------------------------------------------
 expect "install.sh SKILLS includes it"       "$(grep -c 'priest-crusher-fix priest-crusher-docs' "$INSTALL")"        "1"

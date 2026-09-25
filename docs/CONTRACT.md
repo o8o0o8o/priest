@@ -206,8 +206,8 @@ budget_blowout_factor  visual_assets_enabled
 
 | Surface | Gated on |
 |---|---|
-| Phase-5 docs-update ask | `docs_update_mode == "ask"` |
-| Phase-9 release ask | `release_mode == "ask"` |
+| Phase-5 docs-update ask (legacy runs only — no `run_answers`) | `docs_update_mode == "ask"` |
+| Phase-9 release ask (legacy runs only — no `run_answers`) | `release_mode == "ask"` |
 | Merge gate (risk path) | `risk_gate_threshold` |
 
 Treat a missing key as **unknown, never as the default**: `settings.source == null` means the run itself could not resolve settings, so `priest` inferring a default there would be inventing the very value the run declined to assume.
@@ -347,8 +347,8 @@ The authoritative table lives in the plugin's SKILL.md ("Yield-point contract").
 | Destructive-op confirmation | `guard-dangerous-ops.sh` |
 | Fix-loop budget ack | `max(iteration.*)` over the tier budget |
 | Merge gate (Phase 5 step 7b) | `autonomous`+`direct`, or `risk >= risk_gate_threshold` |
-| Phase-5 docs-update ask | `docs_update_mode == "ask"` **and** a non-empty staleness report |
-| Phase-9 release ask | `release_mode == "ask"` **and** something to release |
+| Phase-5 docs-update ask — **retired**: asked once at Phase 1 (`run_answers.docs`); only a run with no `run_answers` can still stop here | `docs_update_mode == "ask"` **and** a non-empty staleness report |
+| Phase-9 release ask — **retired**: asked once at Phase 1 (`run_answers.release`); only a run with no `run_answers` can still stop here | `release_mode == "ask"` **and** something to release |
 | Phase-8 `awaiting-external` / `declared` | external change handed to a human |
 
 And `user-push-prompt`: the single Phase-5 push / PR / hold ask.

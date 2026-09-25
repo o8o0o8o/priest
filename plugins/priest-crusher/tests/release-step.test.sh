@@ -106,7 +106,9 @@ expect "bump: proposal not applied silently" "$(has "$REL" 'treat it as a *propo
 expect "bump: signal recorded with level"    "$(has "$REL" 'never present a bump without the evidence behind it')"  "yes"
 expect "bump: major signal"                  "$(has "$REL" 'BREAKING CHANGE:')"                                     "yes"
 expect "bump: pre-1.0 caveat"                "$(has "$REL" 'Pre-1.0 caveat')"                                       "yes"
-expect "orchestrator surfaces bump + signal" "$(has "$SKILL" 'the derived bump AND the signal that decided it')"    "yes"
+# No release prompt any more (asked once at Phase 1), so nothing is surfaced; the
+# derived bump is applied as-is and bump_signal still records why.
+expect "ask mode applies the derived bump" "$(has "$SKILL" 'the derived bump stands')"    "yes"
 
 # --- never push / never publish, and the boundary scoped HONESTLY -----------
 # The honesty clause matters: a delegated release_command CAN push or publish and
@@ -155,9 +157,10 @@ expect "ordering: guard is a no-op on skip"   "$(has "$SKILL" 'this guard is a n
 
 # --- the yield point + the reconciled absolutes -----------------------------
 at_least "yield: phase 9 rows in the table"   "$(grep -c '^| Phase 9 ' "$SKILL")"                                    3
-expect "yield: release ask row is user-approval" "$(grep -c '^| Phase 9 release ask (step 4 .*| `"user-approval"` |$' "$SKILL")" "1"
-expect "yield: release ask in user-approval semantics" "$(has "$SKILL" 'The Phase-9 release ask, when `release_mode` is `ask`')" "yes"
-expect "yield: ask only when something to release" "$(has "$SKILL" 'AND there is actually something to release')"     "yes"
+# The release ask moved to the Phase-1 Per-run settings pass: the yield rows are gone.
+expect "yield: release ask row retired" "$(grep -c '^| Phase 9 release ask (step 4 .*| `"user-approval"` |$' "$SKILL")" "0"
+expect "yield: release ask gone from user-approval semantics" "$(grep -c 'The Phase-9 release ask, when `release_mode` is `ask`' "$SKILL")" "0"
+expect "yield: ask mode reads the Phase-1 answer" "$(has "$SKILL" 'recorded as `state.run_answers.release`')"     "yes"
 expect "yield: degrades under autonomous/headless" "$(has "$SKILL" 'release_mode=ask degraded to always')"            "yes"
 # The contract's own absolutes had to be reconciled: a bare "only ONE prompt" or
 # "at most 2 prompts" claim is now false.
@@ -177,8 +180,10 @@ expect "yield: degrades under autonomous/headless" "$(has "$SKILL" 'release_mode
 # Phase-5-scoped. Same fail-closed contract; finer granularity.
 promptmax_lines="$(grep -nE 'exactly two|at most 2|at-most-two|only the two' "$SKILL" "$ARCH" \
   | grep -iE 'prompt|interaction surface' || true)"
-expect "absolutes: prompt-max claims exist to check" \
-  "$([ "$(printf '%s' "$promptmax_lines" | grep -c .)" -ge 2 ] && echo ok || echo no)" "ok"
+# Phase 5 now has ONE procedural prompt (docs moved to Phase 1), so the two-prompt
+# claims this used to require are gone; any that remain are still scope-checked below.
+expect "absolutes: no two-prompt claim survives" \
+  "$(printf '%s' "$promptmax_lines" | grep -c .)" "0"
 # Split every matched line into sentences, keep only the sentences that actually
 # carry a prompt-max claim, then require each of those to name Phase 5.
 unscoped="$(printf '%s\n' "$promptmax_lines" \
@@ -191,10 +196,10 @@ unscoped="$(printf '%s\n' "$promptmax_lines" \
 expect "absolutes: every prompt-max claim is Phase-5-scoped (sentence-scoped)" \
   "$(printf '%s' "$unscoped" | grep -c .)" "0"
 [ -n "$unscoped" ] && printf '        offending sentence(s):\n%s\n' "$unscoped"
-expect "absolutes: release ask named in contract" "$(has "$SKILL" 'and in Phase 9 the release ask')"                  "yes"
-expect "absolutes: two report-only exceptions"  "$(has "$SKILL" 'There are two further exceptions, and only these two')" "yes"
+expect "absolutes: release ask moved to Phase 1" "$(has "$SKILL" 'asked once in the Phase-1 Per-run settings pass')"                  "yes"
+expect "absolutes: no report-only exceptions"  "$(has "$SKILL" 'There are no further exceptions')" "yes"
 expect "absolutes: post-PR range is 6-9"        "$(has "$SKILL" 'The post-PR surfaces of Phases 6-9')"                "yes"
-expect "absolutes: arch non-yielding updated"   "$(has "$ARCH" 'the Phase 9 release ask')"                            "yes"
+expect "absolutes: arch non-yielding updated" "$(has "$ARCH" 'asked once at Phase 1 (`state.run_answers`) and never stop a later phase')" "yes"
 
 # --- R10: the "how many authored commits" absolutes Phase 9 falsifies -------
 # Gate A found all four of these still claiming TWO exceptions while Exception 3
@@ -229,7 +234,7 @@ expect "re-gate: no hook change required"      "$(has "$SKILL" 'No hook change i
 # Gate A note: narrowing the docs guard's counters to a Phase-5 region left Phase
 # 9's own interrupt markers guarded only by presence. Pin their counts in the
 # Phase-9 region, the same discipline the docs guard uses for step 1b.
-expect "re-gate: p9 apply sites"               "$(printf '%s' "$p9_region" | grep -o 'in \*\*`apply`\*\* mode' | grep -c .)" "3"
+expect "re-gate: p9 apply sites"               "$(printf '%s' "$p9_region" | grep -o 'in \*\*`apply`\*\* mode' | grep -c .)" "2"
 # Structural pins, not a raw count — same reason as the re-gating pins below: the marker
 # is legitimately *referenced* in the lead-in enumeration and the fall-through note, so an
 # occurrence count drifts on correct prose. Pin the branch and the write instead.
@@ -535,8 +540,9 @@ expect "transcript: stale two-count is gone" \
   "$(grep -c 'two of these statuses can be reached without the command having run' "$SKILL")"                          "0"
 
 # GB7#5: the amendment path must act on a corrected-report blocker.
-expect "amendment: acts on a corrected-report blocker" \
-  "$(has "$SKILL" 'act on its Blockers line exactly as step 3 does')"                                                  "yes"
+# The "use a different version" amendment path is retired with the prompt.
+expect "amendment path retired" \
+  "$(grep -c 'Use a different version number' "$SKILL")"                                                  "0"
 
 # GB5#6b: the flowchart routes report-only/apply blockers from P9Run, not P9Cut.
 expect "flowchart: P9Run has a surfaced edge" \

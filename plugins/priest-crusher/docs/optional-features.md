@@ -22,7 +22,7 @@ A run changes behavior; the docs that describe that behavior go stale. `docs_upd
 |---|---|
 | `skip` *(default)* | Never run the docs step, never ask again. |
 | `always` | Refresh the docs on every run, no prompt. |
-| `ask` | Ask once per run — **but only when there is actually something to update.** |
+| `ask` | Asked once at the start of the run (Phase 1) and never again. A yes applies any edits without showing them first, and lists every one at handover under **Docs applied without review**. |
 
 The step runs in **Phase 5, before staging**, which is the design decision that keeps it cheap: the docs edits join the run's **single handover commit** rather than needing a second one, and they re-pass the same gates as the code — re-verify → re-`priest-crusher-code-review` → refreshed review hash, plus a Gate B re-run on STANDARD/HEAVY.
 
@@ -31,7 +31,7 @@ It composes the bundled **`priest-crusher-docs`** skill, which you can also run 
 Three properties stop an "optional step" from becoming an annoyance:
 
 - **Scoped narrowly.** It edits `README.md` and `docs/**` only. Never `CHANGELOG.md` (the release flow owns that), never `CLAUDE.md` or skill/agent instructions (those change *behavior*, not documentation), never code comments (they belong to the code diff). Staleness found outside that set is reported as a follow-up, not edited.
-- **Staleness is resolved before the prompt.** The skill produces a `file:line`-cited report first, so `ask` never interrupts you about a change that does not exist. A repo with no `README.md` and no `docs/` directory, or docs that are already current, is a silent no-op in every mode.
+- **Staleness is resolved before the prompt.** The skill produces a `file:line`-cited report first, so a yes never applies a change that does not exist. A repo with no `README.md` and no `docs/` directory, or docs that are already current, is a silent no-op in every mode.
 - **It never blocks an unattended run.** Under `autonomy: autonomous` — or headless, where there is nobody to ask — `ask` applies the edits without yielding and records the decision in the run's assumptions ledger, surfaced at the merge gate. A clean docs re-review does not consume the fix-loop budget, since no finding drove it.
 
 Every edit is evidence-backed (each traces to a `file:line` staleness finding tied to the diff) and minimal (it corrects what the change falsified and leaves the rest alone), so the docs portion of the commit stays trivially separable from the real change at review time.
@@ -52,7 +52,7 @@ Deliberately *not* a first-run-setup question — most projects do not want a ta
 |---|---|
 | `skip` *(default)* | Never run the release step, never ask. |
 | `always` | Cut the release every run, applying the derived version bump with no prompt. |
-| `ask` | Ask once per run — **but only when there is actually something to release.** |
+| `ask` | Asked once at the start of the run (Phase 1) and never again; a yes cuts the derived version when there is something to release. |
 
 It runs as **Phase 9, the last phase** — after the work has genuinely landed and after any external change has been applied, which is the point at which a version number means something. It composes the bundled **`priest-crusher-release`** skill, which you can also run on its own (`/priest-crusher-release`).
 
@@ -106,7 +106,7 @@ A UI it can't reach even after improvising is recorded **INCONCLUSIVE**, never a
 
 ### Embedded screenshots (enabled by default)
 
-Set `visual_assets_enabled: false` to disable; on by default, `/priest-crusher` asks once per repo, only on UI-scoped runs — and embeds a **before/after screenshot pair** in the PR.
+Set `visual_assets_enabled: false` to disable; on by default, `/priest-crusher` asks once per repo, at the start of the first run that has not answered — and embeds a **before/after screenshot pair** in the PR.
 
 "UI-scoped" is about the rendered outcome, not the file types in the diff. A cascade bug fixed by forwarding a prop ships as a JavaScript-only change and still moves every heading on the page; the pair is embedded whenever the run captured rendered before/after proof.
 

@@ -762,6 +762,18 @@ assert "docs ask is policy" docs-ask policy \
 assert "release ask is policy" release-ask policy \
   '{"phase":"release","approved":true,"expected_next_action":"user-approval",
     "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask"}}}'
+# == a run with Phase-1 answers is never standing at either ask =============
+# The workflow asks docs/release once at Phase 1 and records `run_answers`, so a
+# user-approval stop at handover/release on such a run is some other surface and
+# must fail closed rather than be settled as a docs or release policy.
+assert "docs ask not matched once run_answers is recorded" unclassified escalate \
+  '{"phase":"handover","approved":true,"expected_next_action":"user-approval",
+    "run_answers":{"docs":"apply","release":null,"basis":"asked"},
+    "settings":{"source":"/x/settings.sh","resolved":{"docs_update_mode":"ask"}}}'
+assert "release ask not matched once run_answers is recorded" unclassified escalate \
+  '{"phase":"release","approved":true,"expected_next_action":"user-approval",
+    "run_answers":{"docs":null,"release":"apply","basis":"asked"},
+    "settings":{"source":"/x/settings.sh","resolved":{"release_mode":"ask"}}}'
 # == the ask arms are bound to their own phase ==============================
 # Both arms sit ABOVE the fail-closed `unclassified -> escalate` branch and used
 # to test only their setting, so on a repo with either at `ask` that branch was

@@ -203,6 +203,8 @@ def observations_ided: [
   (if .phase == "done"
       and ((.settings.resolved.release_mode // null) | IN("always", "ask"))
       and (.release == null)
+      # A Phase-1 decline recorded in `run_answers` is a decision, not a skip.
+      and ((.run_answers.release // null) != "decline")
    then { id: "release-guard-skipped", text: "Run reached `done` with `release_mode: \(.settings.resolved.release_mode)` and no release recorded. The plugin's release terminal guard says a run in this state should have gone to `phase: \"release\"` and Phase 9 instead, so a configured release step was skipped rather than declined." }
    else empty end)
 ];

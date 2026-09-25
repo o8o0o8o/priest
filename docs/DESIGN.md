@@ -135,7 +135,7 @@ So the primary router is **deterministic on surface class**, reading fields the 
 | Unresolved **INCONCLUSIVE** AC | **escalate, always** | never auto-answered |
 | Destructive-op confirmation | **escalate, always** | `guard-dangerous-ops.sh` |
 | Merge gate | **escalate, always** | `gates.merge.required` |
-| Phase-5 docs ask | policy (`always`/`skip` is cheaper than asking) | `docs_update_mode` |
+| Phase-5 docs ask (legacy runs only; now asked at Phase 1 into `run_answers`) | policy (`always`/`skip` is cheaper than asking) | `docs_update_mode` |
 | Phase-5 push prompt | policy | `landing` |
 | Phase-8 `awaiting-external`, Phase-9 `partial-failure`/`failed` | **park** — by design not auto-resumed | phase objects |
 

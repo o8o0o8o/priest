@@ -815,6 +815,20 @@ RETIRED_PREFIXES = {
   # there is nothing left here to reword and still nothing to retire. The rule
   # they illustrate is the durable part: a line that mentions priest is probably
   # fork-local, so check upstream before adding a key for one.
+  # --- docs/release asks moved to the Phase-1 Per-run settings pass --------
+  # Both questions are asked once at Phase 1 and recorded in state.run_answers;
+  # Phase 5 step 1b and Phase 9 step 4 read the answer and never yield. Every
+  # line below named the docs or release ask as a later surface and was reworded.
+  "Phase 1 contains the pipeline's only **unconditional** human gate: in the default": 1,
+  'There are NO other legitimate stopping points between plan approval and Phase 5 —': 1,
+  "**The only sub-skill/sub-agent return that's allowed to end your turn is": 1,
+  'Phase 5 has exactly two permitted **procedural** prompts, in this order': 1,
+  '- **Human gates depend on the autonomy mode (see "Autonomy modes & the merge gate").**': 1,
+  '| `"user-approval"` | A legitimate human gate. Stop hook allows. |': 1,
+  '| Phase 5 steps 1, 1b, 2–4 (gates verify, docs update, diagram, artifacts, CONTEXT.md)': 1,
+  '| Phase 5 docs-update ask (step 1b': 1,
+  '- **No mid-pipeline *clarifying* questions.**': 1,
+  '8. **Push/PR prompt** — the `user-push-prompt` yield,': 1,
 }
 
 bc = collections.Counter(l for l in base if l.strip())

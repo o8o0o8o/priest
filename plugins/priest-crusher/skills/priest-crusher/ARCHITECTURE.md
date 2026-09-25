@@ -66,13 +66,13 @@ flowchart TD
     P5Docs -- "skip / invalid value" --> P5Stage
     P5Docs -- "always / ask" --> P5DocsRun[skill: priest-crusher-docs<br/>staleness report first<br/>README.md + docs/** only]
     P5DocsRun -- "empty report" --> P5Stage
-    P5DocsRun -- "ask + findings" --> P5DocsAsk{apply docs edits?<br/>degrades to always under<br/>autonomous / headless}
-    P5DocsAsk -- no --> P5Stage
-    P5DocsAsk -- yes --> P5DocsGate[re-verify + re-priest-crusher-code-review<br/>refresh reviewed_diff_sha<br/>reset + re-run Gate B on STANDARD/HEAVY]
+    P5DocsRun -- "ask + findings" --> P5DocsAsk{run_answers.docs?<br/>asked once at Phase 1<br/>missing = decline}
+    P5DocsAsk -- decline --> P5Stage
+    P5DocsAsk -- "apply (listed at handover)" --> P5DocsGate[re-verify + re-priest-crusher-code-review<br/>refresh reviewed_diff_sha<br/>reset + re-run Gate B on STANDARD/HEAVY]
     P5DocsRun -- "always + findings" --> P5DocsGate
     P5DocsGate --> P5Stage[git restore --staged .priest/priest-crusher/<br/>git add &lt;planned files only&gt;<br/>confirm no .priest/priest-crusher/ in index]
     P5Stage --> P5Commit[skill: priest-crusher-commit<br/>pre-commit hook validates gates]
-    P5Commit --> P5Push{push?<br/>2nd of at most 2 Phase-5 prompts}
+    P5Commit --> P5Push{push?<br/>the one Phase-5 procedural prompt}
     P5Push -- yes --> P5PR[git push -u origin HEAD<br/>gh pr create]
     P5Push -- hold --> P9
     P5PR --> P6{bot_review_autofix<br/>enabled?}
@@ -263,7 +263,7 @@ a phase contract that ships in this repo:
 
 - **Commit messages — no AI-attribution markers.** No `Co-Authored-By: Claude`, no `🤖 Generated with [Claude Code]`. Enforced both by the skill's Phase 5 instructions and by a global `PreToolUse` Bash hook that blocks any `git commit -m`/`gh pr create --body` containing those strings.
 - **Code review — always the skill.** Never a `code-reviewer` agent or a hand-rolled review prompt, whether the skill is invoked inline or from the spawned reviewer agent (`review_in_subagent`). Re-invoke after every fix. Mirrored by the pre-commit hook check on `gates.code_review.tool === "skill:priest-crusher-code-review"`.
-- **Mid-protocol non-yielding.** A sub-skill/sub-agent report is **input** to the next step, not an end-of-turn. The only legitimate stops between Phase 1 approval and Phase 5 are: a Loop-rule trigger, the Phase 5 push prompt, the Phase 5 docs-update ask (`docs_update_mode: ask`, and only when the docs step proposes a change), or a destructive-action confirmation per "Executing actions with care". Past Phase 5 the post-PR phases add their own documented surfaces, including the Phase 9 release ask (`release_mode: ask`, and only when there is something to release).
+- **Mid-protocol non-yielding.** A sub-skill/sub-agent report is **input** to the next step, not an end-of-turn. The only legitimate stops between Phase 1 approval and Phase 5 are: a Loop-rule trigger, the Phase 5 push prompt, or a destructive-action confirmation per "Executing actions with care". Past Phase 5 the post-PR phases add their own documented surfaces. The docs-update and release questions are asked once at Phase 1 (`state.run_answers`) and never stop a later phase.
 - **Task Execution Protocol — Define → Execute → Verify.** Mirrored 1:1 by priest-crusher's phase structure.
 
 ---

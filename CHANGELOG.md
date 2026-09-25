@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Crusher asks its settings questions once, at the start
+
+The screenshot-consent question and, when their mode is `ask`, the docs-update and
+release questions are now asked together in one Phase-1 pass, right after branch
+setup and before recon, in at most one `AskUserQuestion` per four rows. The docs and
+release answers are per-run and recorded in `state.run_answers`; Phase 5 and Phase 9
+read them and no longer stop to ask. A docs "yes" applies a non-empty staleness
+report without showing it first, and every edit applied that way is listed under
+**Docs applied without review** in `CONTEXT.md` and the PR body, so it is reviewed at
+the merge gate. The release "use a different version" option is gone. A run with no
+recorded answer is treated as declining and says so. `lib/classify.jq`'s `docs-ask`
+and `release-ask` routes now match only such legacy runs.
+
+**Spec accounting.** The always-loaded spine is a **122,520 B spine**, 1,445 B smaller
+than before, because the two later asks no longer need describing in it.
+
 ### Any step can be given its own rules, and `/priest-rules` sets them up
 
 A repository can now give any step extra instructions: one Markdown file per step in
