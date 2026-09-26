@@ -420,9 +420,9 @@ grep -q 'Step 1 is unconditional (R67)' "$SKILL" \
   && ok "SKILL.md marks the report write unconditional at the step itself (R67)" \
   || bad "step 1 of priest-gleaner no longer states it is unconditional (R67)"
 
-grep -q 'the `priest-gleaner` key governs steps 2 and 3' "$SKILL" \
-  && ok "SKILL.md scopes the priest-gleaner key to the send half, not the write (R67)" \
-  || bad "the priest-gleaner key is no longer scoped away from the report write (R67)"
+grep -q 'the `gleaner` key governs steps 2 and 3' "$SKILL" \
+  && ok "SKILL.md scopes the gleaner key to the send half, not the write (R67)" \
+  || bad "the gleaner key is no longer scoped away from the report write (R67)"
 
 # `off` is the value the rule turns on. A reader who takes it as "skip the whole
 # stage" loses the artifact, so the doc must say which of the two it means.

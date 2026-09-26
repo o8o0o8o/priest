@@ -76,7 +76,7 @@ nothing about what any of them said.
    leaves no terminal row, which is the honest record of a run that did not
    terminate.
 
-**Step 1 runs on every dispatched run; the `priest-gleaner` key governs steps 2 and 3
+**Step 1 runs on every dispatched run; the `gleaner` key governs steps 2 and 3
 only (R67).** So read the key in Phase 0b like the other two — `on` (the default)
 runs the stage at Phase 3 without asking, `ask` puts it in the one prompt, `off`
 skips it — and read `off` as *do not wrap and send*, never as *do not record*.
