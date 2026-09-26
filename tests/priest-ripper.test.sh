@@ -1229,6 +1229,246 @@ check_contains "$ROOT/docs/RULES.md" 'R61' 'RULES.md points at R61'
 check_contains "$RIPPER_SKILL" 'writes' 'priest-ripper documents the field it must emit'
 
 # ==========================================================================
+# The parallel suggestion at the split gate. --order names every wave of two or
+# more tasks that all declare writes[] and share no path. It is ADVICE for the
+# human choosing the order and never a claim of concurrent execution: priest
+# still dispatches one child at a time, and that sentence must survive beside it.
+#
+# Each absence case has a presence control on its own fixture shape — P1/P2 for
+# mkchain, P1b for mkiso — so an --order that never printed a suggestion for a
+# shape could not pass that shape's absences.
+# ==========================================================================
+echo
+echo "=== the parallel suggestion (--order) ==="
+PAR='could run in parallel: no dependency path, disjoint writes'
+QUAL='Parallelisable means independent, not concurrent: priest still dispatches one child at a time.'
+
+par_case() {
+  # par_case <label> <want-count> <json-file> [exact-line]
+  local label="$1" want="$2" f="$3" line="${4:-}" out rc n
+  out="$("$DECOMPOSE" --order "$f" 2>&1)"; rc=$?
+  n="$(printf '%s\n' "$out" | grep -c 'could run in parallel')"
+  if [ "$rc" -eq 0 ] && [ "$n" -eq "$want" ] \
+     && { [ -z "$line" ] || printf '%s\n' "$out" | grep -qxF "$line"; }; then
+    printf 'ok   %s\n' "$label"; pass=$((pass+1))
+  else
+    printf 'FAIL %s (exit=%s, suggestions=%s, wanted %s)\n' "$label" "$rc" "$n" "$want"; fail=$((fail+1))
+  fi
+}
+
+# r59-parallel: two independent tasks, distinct paths. r59-hub: t1, then three spokes.
+par_case 'P1 a two-task write-disjoint wave is named as parallelisable' \
+         1 "$W/r59-parallel.json" "t1, t2 $PAR"
+par_case 'P2 a three-task hub wave of disjoint spokes is named in full' \
+         1 "$W/r59-hub.json" "t2, t3, t4 $PAR"
+par_case 'P1b the mkiso shape with disjoint writes is named in full' \
+         1 "$W/r61-disjoint.json" "t1, t2, t3 $PAR"
+par_case 'P3 a wave sharing a literal write path prints no parallel suggestion' \
+         0 "$W/r61-literal.json"
+mkiso '["./bin//first.sh"]' > "$W/par-spelled.json"
+par_case 'P4 a wave sharing a path spelled differently prints no parallel suggestion' \
+         0 "$W/par-spelled.json"
+mkiso '["bin/*"]' > "$W/par-glob.json"
+par_case 'P5 a glob overlap prints no parallel suggestion' \
+         0 "$W/par-glob.json"
+par_case 'P6 single-task waves print no parallel suggestion' \
+         0 "$W/r59-serial.json"
+
+# Undeclared, empty and blank write sets: disjointness nobody disclosed is never
+# claimed. The zero-width space is the entry R61's declaration check also refuses.
+# Each variant must still exit 0 with its waves: silence from a crash is not the
+# silence this asserts.
+p7=0
+for w in 'del(.tasks[1].writes)' '.tasks[1].writes = []' '.tasks[1].writes = ["\u200b"]'; do
+  jq "$w" "$W/r59-parallel.json" > "$W/par-undeclared.json"
+  out="$("$DECOMPOSE" --order "$W/par-undeclared.json" 2>&1)"; rc=$?
+  n="$(printf '%s\n' "$out" | grep -c 'could run in parallel')"
+  if [ "$rc" -ne 0 ] || [ "$n" -ne 0 ] || ! printf '%s\n' "$out" | grep -q '^wave 1'; then
+    p7=1
+  fi
+done
+if [ "$p7" -eq 0 ]; then
+  printf 'ok   P7 a wave with an undeclared or blank write set prints no parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P7 an undeclared or blank write set was suggested, or --order lost its waves\n'; fail=$((fail+1))
+fi
+
+# A malformed entry must not cost the human the order itself.
+jq '.tasks[1].writes = [3]' "$W/r59-parallel.json" > "$W/par-nonstring.json"
+out="$("$DECOMPOSE" --order "$W/par-nonstring.json" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^wave 1' \
+   && ! printf '%s\n' "$out" | grep -q 'could run in parallel'; then
+  printf 'ok   P7b a non-string writes entry leaves the order intact\n'; pass=$((pass+1))
+else
+  printf 'FAIL P7b a non-string writes entry broke --order (exit=%s)\n' "$rc"; fail=$((fail+1))
+fi
+
+out="$("$DECOMPOSE" --order "$W/r59-parallel.json" 2>&1)"
+if printf '%s\n' "$out" | grep -qF 'are dispatched one at a time whatever wave they sit in'; then
+  printf 'ok   P8 the one-at-a-time sentence is still printed beside a suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P8 the one-at-a-time sentence is gone — the suggestion would read as concurrency\n'; fail=$((fail+1))
+fi
+# Placement and qualifier: after the last wave line, immediately followed by the
+# qualifier, and before the FREE TO ORDER paragraph.
+at_wave="$(printf '%s\n' "$out" | grep -n '^wave ' | tail -1 | cut -d: -f1)"
+at_par="$(printf '%s\n' "$out" | grep -n 'could run in parallel' | head -1 | cut -d: -f1)"
+at_qual="$(printf '%s\n' "$out" | grep -nxF "$QUAL" | cut -d: -f1)"
+at_free="$(printf '%s\n' "$out" | grep -n 'FREE TO ORDER' | cut -d: -f1)"
+if [ -n "$at_wave" ] && [ -n "$at_par" ] && [ -n "$at_qual" ] && [ -n "$at_free" ] \
+   && [ "$at_wave" -lt "$at_par" ] && [ "$at_qual" -eq $((at_par + 1)) ] && [ "$at_qual" -lt "$at_free" ]; then
+  printf 'ok   P9 the suggestion is followed by its not-concurrency qualifier\n'; pass=$((pass+1))
+else
+  printf 'FAIL P9 suggestion/qualifier missing or misplaced (wave=%s par=%s qual=%s free=%s)\n' \
+    "${at_wave:-}" "${at_par:-}" "${at_qual:-}" "${at_free:-}"; fail=$((fail+1))
+fi
+
+# Captured to a file, not piped: `grep -q` exits on the first match and under
+# pipefail the SIGPIPE it leaves --gate reads as a missing line.
+"$DECOMPOSE" --gate "$W/r59-hub.json" > "$W/gate.out" 2>&1
+if grep -qxF "t2, t3, t4 $PAR" "$W/gate.out"; then
+  printf 'ok   P10 --gate carries the parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P10 --gate does not carry the parallel suggestion\n'; fail=$((fail+1))
+fi
+
+step5b="$(awk '/^\*\*5b\./,/^\*\*6\./' "$RIPPER_SKILL")"
+if printf '%s\n' "$step5b" | grep -q 'could run in parallel'; then
+  printf 'ok   P11 step 5b tells the ripper to present the parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P11 step 5b does not mention the parallel suggestion\n'; fail=$((fail+1))
+fi
+
+# A cycle: t1 and t2 depend on each other, t3 is free. --order exits 2 before any
+# suggestion, so an unschedulable graph is never advertised as parallelisable.
+jq '.tasks[0].depends_on = ["t2"] | .tasks[1].depends_on = ["t1"]
+    | .tasks += [{"id":"t4","title":"fourth","tier":"light","difficulty":1,"risk":1,
+                  "acceptance":["x"],"depends_on":[],"writes":["bin/fourth.sh"]}]' \
+   "$W/r61-disjoint.json" > "$W/par-cycle.json"
+out="$("$DECOMPOSE" --order "$W/par-cycle.json" 2>&1)"; rc=$?
+if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q '^UNSCHEDULABLE' \
+   && ! printf '%s\n' "$out" | grep -q 'could run in parallel'; then
+  printf 'ok   P12 a cycle prints no parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P12 a cycle printed a suggestion or did not exit 2 (exit=%s)\n' "$rc"; fail=$((fail+1))
+fi
+
+# Case: R61 leaves it alone for a refusal; the suggestion is a positive claim and
+# must not call `BIN/FIRST.SH` and `bin/first.sh` disjoint on a case-insensitive disk.
+mkiso '["BIN/FIRST.SH"]' > "$W/par-case.json"
+par_case 'P13 paths differing only in case print no parallel suggestion' \
+         0 "$W/par-case.json"
+
+# A directory entry covers every path beneath it, as a git pathspec does.
+jq '.tasks[0].writes = ["docs/"] | .tasks[1].writes = ["docs/USE-CASES.md"]' \
+   "$W/r61-disjoint.json" > "$W/par-dir.json"
+par_case 'P14 a directory entry and a file beneath it print no parallel suggestion' \
+         0 "$W/par-dir.json"
+# The control for P14: a sibling directory whose name merely starts the same way.
+jq '.tasks[0].writes = ["docs/a.md"] | .tasks[1].writes = ["docs2/b.md"]' \
+   "$W/r61-disjoint.json" > "$W/par-dir-sibling.json"
+par_case 'P14b a sibling directory sharing a name prefix is still named' \
+         1 "$W/par-dir-sibling.json" "t1, t2, t3 $PAR"
+
+# Entries the comparison cannot read soundly keep the wave silent: a bracket class
+# (matched literally by the glob translation) and any non-ASCII character (jq folds
+# only ASCII case and cannot normalise NFC against NFD).
+p15=0
+for pair in '["bin/[ab].sh"]|["bin/a.sh"]' \
+            '["docs/Émile.md"]|["docs/émile.md"]' \
+            '["café.md"]|["café.md"]'; do
+  jq --argjson a "${pair%%|*}" --argjson b "${pair#*|}" \
+     '.tasks[0].writes = $a | .tasks[1].writes = $b' "$W/r61-disjoint.json" > "$W/par-unreadable.json"
+  out="$("$DECOMPOSE" --order "$W/par-unreadable.json" 2>&1)"; rc=$?
+  n="$(printf '%s\n' "$out" | grep -c 'could run in parallel')"
+  if [ "$rc" -ne 0 ] || [ "$n" -ne 0 ]; then p15=1; fi
+done
+if [ "$p15" -eq 0 ]; then
+  printf 'ok   P15 bracket-class and non-ASCII entries print no parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P15 an entry the comparison cannot read soundly was announced as disjoint\n'; fail=$((fail+1))
+fi
+
+# A jq failure part-way through the stream: wave 1 (t1, t4) is disjoint and would
+# print a suggestion before wave 2's non-string id breaks the join. Nothing from
+# the partial stream may reach the screen, and the order itself must survive.
+jq '.tasks[1].depends_on = ["t1"] | .tasks[2].depends_on = ["t1"] | .tasks[2].id = {"x": 1}
+    | .tasks += [{"id":"t4","title":"fourth","tier":"light","difficulty":1,"risk":1,
+                  "acceptance":["x"],"depends_on":[],"writes":["bin/fourth.sh"]}]' \
+   "$W/r61-disjoint.json" > "$W/par-midstream.json"
+# The control: the same graph with a string id does print wave 1's suggestion, so
+# P16's silence comes from the failure path.
+jq '.tasks[2].id = "t3"' "$W/par-midstream.json" > "$W/par-midstream-ok.json"
+par_case 'P16b the same graph with string ids names both waves' \
+         2 "$W/par-midstream-ok.json" "t1, t4 $PAR"
+out="$("$DECOMPOSE" --order "$W/par-midstream.json" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^wave 1' \
+   && printf '%s\n' "$out" | grep -q 'No parallel suggestion: the check itself failed to run' \
+   && ! printf '%s\n' "$out" | grep -q 'could run in parallel'; then
+  printf 'ok   P16 a mid-stream check failure shows no partial suggestion and keeps the order\n'; pass=$((pass+1))
+else
+  printf 'FAIL P16 a mid-stream check failure leaked a suggestion or lost the order (exit=%s)\n' "$rc"; fail=$((fail+1))
+fi
+
+# An entry that normalises to the repository root (or above it) covers every path
+# but is a prefix of none, so the directory test cannot see the overlap: the wave
+# stays silent. The control keeps a `..` that stays inside the tree comparable.
+p17=0
+for w in '["bin/.."]' '["."]' '["bin/../.."]'; do
+  jq --argjson a "$w" '.tasks[0].writes = $a | .tasks[1].writes = ["docs/a.md"]' \
+     "$W/r61-disjoint.json" > "$W/par-root.json"
+  out="$("$DECOMPOSE" --order "$W/par-root.json" 2>&1)"; rc=$?
+  n="$(printf '%s\n' "$out" | grep -c 'could run in parallel')"
+  if [ "$rc" -ne 0 ] || [ "$n" -ne 0 ]; then p17=1; fi
+done
+if [ "$p17" -eq 0 ]; then
+  printf 'ok   P17 an entry normalising to the repository root prints no parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P17 an entry normalising to the repository root was announced as disjoint\n'; fail=$((fail+1))
+fi
+jq '.tasks[0].writes = ["lib/x/../y.sh"] | .tasks[1].writes = ["docs/a.md"]' \
+   "$W/r61-disjoint.json" > "$W/par-root-inside.json"
+par_case 'P17b a .. that stays inside the tree is still compared and named' \
+         1 "$W/par-root-inside.json" "t1, t2, t3 $PAR"
+
+# A glob is never compared at all: each entry's text is tested only against the
+# other's pattern, so globs whose matches overlap (bin/ab matches both bin/a* and
+# bin/*b) would read as disjoint, and so would a glob against a directory holding
+# its matches (*.sh matches lib/x.sh, not the text lib/). Any pair with a glob in
+# it keeps its wave silent.
+p18=0
+while IFS='|' read -r ga gb; do
+  jq --arg a "$ga" --arg b "$gb" '.tasks[0].writes = [$a] | .tasks[1].writes = [$b]' \
+     "$W/r61-disjoint.json" > "$W/par-globs.json"
+  out="$("$DECOMPOSE" --order "$W/par-globs.json" 2>&1)"; rc=$?
+  n="$(printf '%s\n' "$out" | grep -c 'could run in parallel')"
+  if [ "$rc" -ne 0 ] || [ "$n" -ne 0 ] || ! printf '%s\n' "$out" | grep -q '^wave 1'; then p18=1; fi
+done <<'PAIRS'
+tests/priest-*|tests/*.test.sh
+bin/a*|bin/*b
+bin/?x|bin/y?
+*.sh|lib/
+bin/*/x.sh|bin/a
+PAIRS
+if [ "$p18" -eq 0 ]; then
+  printf 'ok   P18 a pair with a glob entry prints no parallel suggestion\n'; pass=$((pass+1))
+else
+  printf 'FAIL P18 a pair with a glob entry was announced as disjoint\n'; fail=$((fail+1))
+fi
+# P18b: a single glob keeps the wave silent even against a literal it cannot
+# match, because whether it can is exactly what is not attempted.
+jq '.tasks[0].writes = ["bin/a*"] | .tasks[1].writes = ["docs/a.md"]' \
+   "$W/r61-disjoint.json" > "$W/par-one-glob.json"
+par_case 'P18b a single glob against a disjoint literal prints no parallel suggestion' \
+         0 "$W/par-one-glob.json"
+# The control for P18/P18b: the same pair spelled as literals is still named, so
+# the silence above comes from the glob and not from the fixture.
+jq '.tasks[0].writes = ["bin/ab"] | .tasks[1].writes = ["docs/a.md"]' \
+   "$W/r61-disjoint.json" > "$W/par-no-glob.json"
+par_case 'P18c the same pair without a glob is still compared and named' \
+         1 "$W/par-no-glob.json" "t1, t2, t3 $PAR"
+
+# ==========================================================================
 # R58 — the child's approved acceptance[] IS the run's Acceptance Criteria.
 #
 # priest-decompose validates acceptance[] hard and the human approves THOSE

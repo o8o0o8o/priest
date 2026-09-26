@@ -282,6 +282,9 @@ IF     exit == 0                    → WELL-FORMED, **not approved**
 RUN    bin/priest-decompose --order <decomposition>
                                     → the dependency-derived order, in WAVES.
                                       A DEFAULT, not the order.
+                                      Plus, per write-disjoint wave, a
+                                      PARALLELISABLE line — advice, not
+                                      concurrency (one child at a time).
 STOP   → present the split and wait. This gate has no exception rule, no
          confidence threshold, no timeout path; it is not a surface, is never
          classified, and never reaches classify.jq. priest does not decide it at all.

@@ -316,6 +316,17 @@ two go badly. Present the waves and ask which order they want the children run i
 Accepting silence here would be choosing for them under the cover of a
 derivation.
 
+Below the waves, `--order` may print lines like *"t2, t3 could run in parallel: no
+dependency path, disjoint writes"* — one per wave whose tasks all declare
+`writes[]` and share no path. **Present each one with the waves, at the order
+question**, followed by the qualifier line printed under it: it tells the human
+which children are independent, so no ordering among them is forced by the work
+itself. It does **not** change dispatch — priest still starts one child at a
+time — so never present it as concurrency. A wave with no such line has one
+task, shares a write path, or has a task whose writes the check could not compare
+(none declared, any glob, a non-ASCII path); say nothing about it rather
+than guess.
+
 Record the answer rather than recomputing it:
 
 ```

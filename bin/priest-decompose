@@ -79,6 +79,9 @@
 # boundary at a time, because its run-discovery names the run by diffing branches
 # across the spawn and two boundaries in flight produce two branches it cannot
 # attribute. This comment said "may run in parallel" until that became false.
+# Below the waves it names each wave whose tasks all declare writes[] and share no
+# path as parallelisable — independent work the human may weigh when choosing the
+# order. That is advice, not concurrency: dispatch is still one child at a time.
 #
 # The order is a DEFAULT, not the order: the graph
 # fixes only what cannot start before what, and the human at the gate chooses
@@ -159,6 +162,33 @@ done
 [ -f "$DEC" ] || priest_die "no such decomposition: $DEC"
 jq -e . "$DEC" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$DEC"; exit 2; }
 
+# --- what counts as the same write path ----------------------------------------
+# One definition, read by two questions: R61's refusal (an unordered pair that
+# shares a path) and --order's parallel suggestion (a wave that shares none). Two
+# copies would let the suggestion call a pair disjoint that R61 calls colliding.
+# The reasons for each piece — pathspec globs, normalisation, the invisible
+# characters, whitespace kept, case left alone — are argued at the R61 check below.
+WRITE_MATCH_JQ='
+def blank: (gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "") | test("[\\p{L}\\p{N}]") | not);
+def gl2re:
+  gsub("(?<c>[\\\\^$.|?*+()\\[\\]{}])"; "\\\(.c)")
+  | gsub("\\\\\\*"; ".*")
+  | gsub("\\\\\\?"; ".");
+def norm:
+  gsub("[\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")
+  | split("/")
+  | reduce .[] as $seg ([];
+      if $seg == "" or $seg == "." then .
+      elif $seg == ".." then (if (length > 0) and (.[length-1] != "..") then .[0:length-1] else . + [$seg] end)
+      else . + [$seg] end)
+  | join("/");
+def hits($a; $b):
+  ($a | norm) as $x | ($b | norm) as $y
+  | ($x == $y)
+    or ($y | test("^" + ($x | gl2re) + "$"))
+    or ($x | test("^" + ($y | gl2re) + "$"));
+'
+
 # --- the dependency-derived order --------------------------------------------
 # Kahn's algorithm, one wave per round: tasks whose every dependency is already
 # done. A wave is a PARALLEL set, and saying so is the point — presenting a flat
@@ -173,17 +203,21 @@ jq -e . "$DEC" >/dev/null 2>&1 || { printf 'INVALID — not JSON: %s\n' "$DEC"; 
 if [ "$MODE" = "order" ]; then
   jq -e '.tasks | type == "array" and length > 0' "$DEC" >/dev/null 2>&1 \
     || { printf 'CANNOT ORDER — tasks[] is missing, empty, or not an array.\n'; exit 2; }
-  waves="$(jq -r '
+  KAHN_JQ='
     def wave($left; $done):
       [ $left[] | select(((.depends_on // []) - $done) | length == 0) ];
-    [ .tasks[] ] as $ts
-    | reduce range(0; ($ts | length)) as $_ ({left: $ts, done: [], out: []};
-        (wave(.left; .done)) as $w
-        | if ($w | length) == 0 then .
-          else {left: [ .left[] | . as $t | select(([$w[].id] | index($t.id)) == null) ],
-                done: (.done + [$w[].id]),
-                out:  (.out + [$w])}
-          end)
+    def kahn:
+      [ .tasks[] ] as $ts
+      | reduce range(0; ($ts | length)) as $_ ({left: $ts, done: [], out: []};
+          (wave(.left; .done)) as $w
+          | if ($w | length) == 0 then .
+            else {left: [ .left[] | . as $t | select(([$w[].id] | index($t.id)) == null) ],
+                  done: (.done + [$w[].id]),
+                  out:  (.out + [$w])}
+            end);
+  '
+  waves="$(jq -r "$KAHN_JQ"'
+    kahn
     | (.out | to_entries[] | "wave \(.key + 1)\t" + ([.value[] | "\(.id) [\(.tier)] \(.title)"] | join("\n\t"))),
       (if (.left | length) > 0 then "UNSCHEDULABLE\t" + ([.left[].id] | join(", ")) else empty end)
     ' "$DEC" 2>&1)"
@@ -197,6 +231,68 @@ if [ "$MODE" = "order" ]; then
     printf '\nThose tasks are in a dependency cycle: no order starts them. Run --check.\n'
     exit 2
   fi
+
+  # The parallel suggestion: a wave of two or more tasks is named when every task
+  # in it declares what it writes and no two of them write the same path. Tasks
+  # in one wave already have no dependency path between them, so the write sets
+  # are the whole remaining question. A task that declares no usable writes[]
+  # keeps its wave silent — disjointness it never disclosed cannot be claimed.
+  #
+  # THIS IS A POSITIVE CLAIM, so it is stricter than R61, which only refuses on a
+  # match and must not refuse honest pairs. Three widenings, all here and only here:
+  #  - case is folded, so `BIN/X.SH` and `bin/x.sh` are not announced as disjoint
+  #    on a case-insensitive filesystem;
+  #  - an entry covers every path beneath it, as a git pathspec does, so `docs/`
+  #    and `docs/USE-CASES.md` share a write;
+  #  - an entry this comparison cannot read soundly — any non-ASCII character
+  #    (jq folds only ASCII case and has no Unicode normalisation), a bracket
+  #    class (`gl2re` matches `[ab]` literally), or a path that normalises to the
+  #    repository root or above it (`bin/..` covers every path yet is a prefix of
+  #    none) — keeps its wave silent rather than risk calling one file two;
+  #  - a pair where EITHER entry is a glob (`*` or `?`) counts as a clash without
+  #    being compared: `hits` only tests each entry's text against the other's
+  #    pattern, so `bin/a*` and `bin/*b` both match `bin/ab` and neither matches
+  #    the other, and `*.sh` matches `lib/x.sh` beneath the directory `lib/` yet
+  #    not the text `lib`. Deciding whether a glob shares a match is not attempted.
+  #
+  # Its own jq call, after the cycle exit: the order above is already printed and
+  # valid, and a malformed task must not turn it into CANNOT ORDER. On a failure
+  # nothing jq printed is shown — a partial stream could carry a suggestion with
+  # no qualifier — only that the check could not run, and no exit code changes.
+  #
+  # Advice for the human choosing the order, never a change to dispatch: priest
+  # still dispatches one child at a time, and the qualifier line says so beside it.
+  PARALLEL_JQ="$WRITE_MATCH_JQ$KAHN_JQ"'
+    def unreadable: test("[^\\x{0000}-\\x{007F}]") or test("\\[") or (norm | test("^(\\.\\.(/|$)|$)"));
+    def declared:
+      (.writes | type) == "array" and (.writes | length) > 0
+      and all(.writes[]; type == "string" and (blank | not) and (unreadable | not));
+    def covers($a; $b): ($a | norm) as $x | ($b | norm) | startswith($x + "/");
+    def glob: test("[*?]");
+    def clash($a; $b):
+      ($a | ascii_downcase) as $x | ($b | ascii_downcase) as $y
+      | ($a | glob) or ($b | glob)
+        or hits($a; $b) or hits($x; $y) or covers($x; $y) or covers($y; $x);
+    def disjoint($w):
+      all($w[]; declared)
+      and ([ range(0; $w | length) as $i | range($i + 1; $w | length) as $j
+             | $w[$i].writes[] as $x | $w[$j].writes[] as $y
+             | select(clash($x; $y)) ] | length == 0);
+    kahn | .out[]
+    | select(length >= 2 and disjoint(.))
+    | "\([.[].id] | join(", ")) could run in parallel: no dependency path, disjoint writes"
+  '
+  if parallel="$(jq -r "$PARALLEL_JQ" "$DEC" 2>/dev/null)"; then
+    if [ -n "$parallel" ]; then
+      printf '\n%s\n' "$parallel"
+      printf 'Parallelisable means independent, not concurrent: priest still dispatches one child at a time.\n'
+    fi
+  else
+    # Run again only for the reason: the first run's stdout is discarded whole.
+    reason="$(jq -r "$PARALLEL_JQ" "$DEC" 2>&1 >/dev/null | head -n 1)"
+    printf '\nNo parallel suggestion: the check itself failed to run (%s).\n' "$reason"
+  fi
+
   printf '\nA wave is what the graph leaves FREE TO ORDER, not what runs at once:\n'
   printf 'nothing in a wave may be reordered ahead of an earlier wave, and children\n'
   printf 'are dispatched one at a time whatever wave they sit in.\n\n'
@@ -755,8 +851,7 @@ if [ "$(jq -r '.tasks | type' "$DEC" 2>/dev/null)" = "array" ]; then
     # and the same stated bound: it refuses a NON-path, not a crafted one.
     # `or` short-circuits, so a non-string entry is caught before `blank` could
     # error on it.
-    nowrites="$(jq -r '
-      def blank: (gsub("[\\s\\p{Z}\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "") | test("[\\p{L}\\p{N}]") | not);
+    nowrites="$(jq -r "$WRITE_MATCH_JQ"'
       [ .tasks[]
         | select((.writes | type) != "array"
                  or (.writes | length) == 0
@@ -777,24 +872,7 @@ if [ "$(jq -r '.tasks | type' "$DEC" 2>/dev/null)" = "array" ]; then
   # Fails CLOSED. A pair check that errored and printed nothing would report perfect
   # isolation for a decomposition it never examined, which is the one outcome this
   # rule exists to prevent.
-  overlaps="$(jq -r '
-    def gl2re:
-      gsub("(?<c>[\\\\^$.|?*+()\\[\\]{}])"; "\\\(.c)")
-      | gsub("\\\\\\*"; ".*")
-      | gsub("\\\\\\?"; ".");
-    def norm:
-      gsub("[\\p{Cf}\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}]"; "")
-      | split("/")
-      | reduce .[] as $seg ([];
-          if $seg == "" or $seg == "." then .
-          elif $seg == ".." then (if (length > 0) and (.[length-1] != "..") then .[0:length-1] else . + [$seg] end)
-          else . + [$seg] end)
-      | join("/");
-    def hits($a; $b):
-      ($a | norm) as $x | ($b | norm) as $y
-      | ($x == $y)
-        or ($y | test("^" + ($x | gl2re) + "$"))
-        or ($x | test("^" + ($y | gl2re) + "$"));
+  overlaps="$(jq -r "$WRITE_MATCH_JQ"'
     ([ .tasks[] | { key: .id, value: (.depends_on // []) } ] | from_entries) as $e
     | def reach($from):
         { seen: [], front: ($e[$from] // []) }
