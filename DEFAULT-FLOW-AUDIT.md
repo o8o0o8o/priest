@@ -476,7 +476,7 @@ The same class as H1: text a model follows verbatim.
 
 | Claim | Where | Reality | Status |
 |---|---|---|---|
-| Stages named `priest-lurker`, `priest-ripper`, `priest-gleaner` | `skills/priest-settings/SKILL.md:78` | Registry names are `lurker`, `ripper`, `gleaner`. A model running `priest-config set priest-lurker off` from this text gets "unknown key" | re-checked |
+| Stages named `priest-lurker`, `priest-ripper`, `priest-gleaner` | `skills/priest-settings/SKILL.md:78` | Registry names are `lurker`, `ripper`, `gleaner`. A model running `priest-config set priest-lurker off` from this text gets "unknown key" | fixed |
 | A `findings` setting: "`on` creates the log…" | SETTINGS:518-527 | `priest-config get findings` returns "unknown key". `cfg_findings_apply` (`bin/priest-config:198`) is dead code that depends on missing `lib/findings-log.json` | re-checked |
 | `promotion_max_disagreement` "documented in SETTINGS"; "Four numeric thresholds — … sample floor, promotion tolerance, rework file cap"; "**Which adapter** the run is driven through" | RULES:308 · SETTINGS:450, 454 | Those keys don't exist, and the adapter layer is gone | verified |
 | README: `gleaner` off means "no issue report" | README:64 | R67: `report.json` is always written. Off only skips the wrap-and-send | verified |
