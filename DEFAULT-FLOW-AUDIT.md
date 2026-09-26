@@ -342,10 +342,10 @@ Each is low on its own. As a class they matter: an autonomous system is steered 
 | L1 | The priest skill contradicts itself on the decision log. §2e says "Log the would-be decision first, exactly as 2f requires", while §2f says "There is no would-be-decision log". CLAUDE.md Design principles still says "Log the would-be decision before escalating". `bin/priest-inquest` reads `decisions.jsonl` and exits if it is missing. | `skills/priest/SKILL.md:1941` vs `:2049`; `CLAUDE.md:469`; `bin/priest-inquest:82-86` | A model executing the skill gets opposite instructions on every escalated plan gate. **Resolve toward §2e, not §2f**: A1 needs that log back. Re-point `priest-inquest` at the restored log, or retire it. | re-checked |
 | L2 | VISION V1 says "Status: **built**" and cites `bin/priest-intervene` (retired) as the mechanism, while CLAUDE.md says the third mode is withdrawn. RULES R55 is marked "**live** (V1 built)" and cites the same missing command. ROADMAP A0 is defined in terms of retired `priest-decide`. R33/R46/R47/R48 cite nonexistent `bin/priest-{decide,analyze,estimator,rework}`. R52 cites `handoff.jsonl`, which is no longer written. | `docs/VISION.md:80-83`; `docs/RULES.md:556` and `:187, 234, 283, 285, 553`; `docs/ROADMAP.md:164` | The docs that define the autonomy goal and its ladder describe a mechanism that doesn't exist, so anyone planning autonomy work starts from a false picture. | VISION, R55, A0 re-checked; others audit-only |
 | L3 | FLOW Step 12e: "SHOW the payload first, on EVERY path including `always`" and "priest-send is NOT fail-open". The skill says send **silently** and "never fatal". | `docs/FLOW.md:925-938` vs `skills/priest/SKILL.md:2359-2383` | On the egress step, FLOW describes the opposite of current behaviour, and it would reassure the reader H3 is about. | re-checked |
-| L4 | The Phase 0b table has no Send row, yet pre-flight emits `ask=send` and the skill says `send=ask` is asked in 0b. | `bin/priest-preflight:268`; `skills/priest/SKILL.md:960-978, 2384-2385` | A user who sets `send=ask` gets a question with no row to ask it. | table re-checked; preflight audit-only |
-| L5 | The trigger count is stated as one, two, three and four across the docs. CLAUDE.md:15 says three; README:137 says "Three things run"; README:271 says "Exactly one thing"; VISION says "one `SessionStart` notice" and "two today"; GOALS:272, 489, 563, ROADMAP:587 and WAY-OF-WORK:30 say one or two. Four ship, and GOALS:264 says so. | as listed | The same fact stated with four different values. The invariant itself says the *set* is what matters, and README:271 is the section a new user reads to learn what runs without being typed. | README re-checked; others verified |
+| L4 | The Phase 0b table has no Send row, yet pre-flight emits `ask=send` and the skill says `send=ask` is asked in 0b. | `bin/priest-preflight:268`; `skills/priest/SKILL.md:960-978, 2384-2385` | A user who sets `send=ask` gets a question with no row to ask it. | fixed |
+| L5 | The trigger count is stated as one, two, three and four across the docs. CLAUDE.md:15 says three; README:137 says "Three things run"; README:271 says "Exactly one thing"; VISION says "one `SessionStart` notice" and "two today"; GOALS:272, 489, 563, ROADMAP:587 and WAY-OF-WORK:30 say one or two. Four ship, and GOALS:264 says so. | as listed | The same fact stated with four different values. The invariant itself says the *set* is what matters, and README:271 is the section a new user reads to learn what runs without being typed. | fixed |
 | L6 | Gleaner is described as collecting the G7 verdict and the 2i context gaps. Both inputs are permanently null. PIPELINE still shows "+ send" on gleaner. | `skills/priest-gleaner/SKILL.md:3, 29, 110`; `bin/priest-report:245-250`; `docs/PIPELINE.md:530-538` | An empty section reads as "nothing found" rather than "not collected", in the report that is the human's main oversight channel (H2). | audit-only |
-| L7 | Deleted tests are described in the present tense ("`tests/prior-art.test.sh` (deleted) holds that…"). `cited-tests-exist` checks only that the marker is present. R45 is held by nothing. | `skills/priest/SKILL.md:1577-1579`; `references/stage-lurker.md:92-93` | "(deleted) holds" is self-contradictory. A skimming reader takes away "held". | audit-only |
+| L7 | Deleted tests are described in the present tense ("`tests/prior-art.test.sh` (deleted) holds that…"). `cited-tests-exist` checks only that the marker is present. R45 is held by nothing. | `skills/priest/SKILL.md:1577-1579`; `references/stage-lurker.md:92-93` | "(deleted) holds" is self-contradictory. A skimming reader takes away "held". | fixed |
 | L8 | CONTRACT §3.1's rule omits `plan-approval-exception`. Its line citations into crusher `SKILL.md` point to unrelated text. CONTRACT and DESIGN never mention R52. | `docs/CONTRACT.md:377-386` | The load-bearing interface doc misses the rule that decides the most common escalation (H4). | audit-only |
 | L9 | Stage references still describe transitions that "derive task count…", record `readable:false`, and mention `decisions.jsonl`. R58 lives in RULES, while CLAUDE.md says R56–R61 live in USE-CASES. | `references/stage-ripper.md:110, 155`; `references/stage-lurker.md:65-68`; `references/stage-gleaner.md:64, 71, 81`; `docs/RULES.md:135` | Executed instructions that cost tokens and point the model at stores that don't exist. | audit-only |
 
@@ -439,16 +439,16 @@ This is the largest cluster, and it is the one A1 depends on.
 | Claim | Where | Reality | Status |
 |---|---|---|---|
 | `priest-shadow --stats` / `--licence` computes coverage, agreement, the Step 1 exit criterion | RULES:83 (R19), :287 (R50) · GOALS:470-473 · ROADMAP:48, 63, 566, 575 · VISION:126 · DESIGN:231, 288 · WAY-OF-WORK:103-121 · FLOW:1303 · COST:154 | The flags were removed (`bin/priest-shadow:7-8`), and `--stats` exits "unknown argument" | re-checked |
-| `priest-shadow --dry-run --json` | FLOW:359, 1076 | `--dry-run` is refused | verified |
+| `priest-shadow --dry-run --json` | FLOW:359, 1076 | `--dry-run` is refused | fixed |
 | A3 "**BUILT**"; R0/R1/R2 "**BUILT**" | ROADMAP:106-108, 167, 173, 186 | They rest on retired `priest-rework`, `priest-void-floor`, `priest-retro` and `priest-prior-art`, and `lib/schema/retro.schema.json` is missing | re-checked (schema) |
 | A4 entry "Step 1's criterion met"; Step 2 caps "need `decisions.jsonl` as state" | ROADMAP:168, 430 | The criterion can't be computed | verified |
-| R45 "still the enforced behaviour … what the guard holds" | RULES:144, 176 | The guard test and `priest-prior-art` are gone. CLAUDE.md:16 says "nothing enforces it" | verified |
-| R17 (`decisions.jsonl` schema), R63 (abstain), R68 (`priest-reversal`), R69 (`priest-leakage`) | RULES:81, 654, 664, 666 | None exists, and none is marked retired | verified |
+| R45 "still the enforced behaviour … what the guard holds" | RULES:144, 176 | The guard test and `priest-prior-art` are gone. CLAUDE.md:16 says "nothing enforces it" | fixed |
+| R17 (`decisions.jsonl` schema), R63 (abstain), R68 (`priest-reversal`), R69 (`priest-leakage`) | RULES:81, 654, 664, 666 | None exists, and none is marked retired | fixed |
 | V4 "Built already … harvest, distil and serve"; `docs/LEDGER-PLAN.md`; `lib/findings-log.json`; "`priest-reversal` and `priest-leakage` are both in it" | VISION:153, 318-325, 683, 685 · ROADMAP:544 | All retired or missing | re-checked (LEDGER-PLAN) |
 | G2 via `priest-analyze`; G6 and D12 via `decisions.jsonl`; D6b "✅ built — `bin/priest-estimator`" | GOALS:156, 160, 183, 188 | Retired, so these checks are unheld | verified |
 | "Parking writes the same `decisions.jsonl` row"; `bin/priest-migrate-stores` | DESIGN:113, 276 · PIPELINE:36 | Store retired; command missing | verified |
 | Four-stores table, including decisions.jsonl "Sent? yes, pseudonymised"; FLOW pinned "by `lib/schema/decisions.schema.json`" | FLOW:670, 1163-1165, 1194-1206, 1257-1259 | Retired stores described as live, and the schema file is absent | verified |
-| Gleaner: "423… frozen corpus"; "Write no `decisions.jsonl` row"; "260+ values across the corpus" | `skills/priest-gleaner/SKILL.md:10, 25, 38-41, 116` | Present tense for retired stores, **in an executed skill** | verified |
+| Gleaner: "423… frozen corpus"; "Write no `decisions.jsonl` row"; "260+ values across the corpus" | `skills/priest-gleaner/SKILL.md:10, 25, 38-41, 116` | Present tense for retired stores, **in an executed skill** | fixed |
 | BLIND-SPOTS R39 reproducers read `~/.claude/priest/corpus/state/*.STATE.json` | BLIND-SPOTS:35, 98, 165, 320 | Directory gone, so these reproducers can't run (the `classify.test.sh` ones still do) | verified |
 | README: "Every escalation logs what `priest` _would_ have decided" | README:184, 267 | Nothing logs this now. This is the capture A1 wants back | verified |
 
@@ -460,12 +460,12 @@ This is the documentation half of H3.
 
 | Claim | Where | Reality | Status |
 |---|---|---|---|
-| "no default endpoint, no bundled token" | README:167 | The registry ships both | re-checked |
+| "no default endpoint, no bundled token" | README:167 | The registry ships both | fixed |
 | "It never calls `priest-send`; egress stays a command a human runs"; "a **command a human runs**" | README:278 · METRICS:110-111 | The `/priest` closing step runs it silently by default | verified |
-| "cannot send telemetry… neither exists any more" | `skills/priest-settings/SKILL.md:129-130` | False: `send` and `telemetry_*` exist, and `priest-send` calls curl | re-checked |
-| "nothing in this repo opens a socket"; "the `send` setting is retired"; "then send it"; "send is anonymous… Use `--dry-run`" | `skills/priest-gleaner/SKILL.md:3, 53-55, 120-129, 132` | Contradicts itself. The report is **never** sent (`priest-send:36-37`), and `priest-report --dry-run` is refused | re-checked |
+| "cannot send telemetry… neither exists any more" | `skills/priest-settings/SKILL.md:129-130` | False: `send` and `telemetry_*` exist, and `priest-send` calls curl | fixed |
+| "nothing in this repo opens a socket"; "the `send` setting is retired"; "then send it"; "send is anonymous… Use `--dry-run`" | `skills/priest-gleaner/SKILL.md:3, 53-55, 120-129, 132` | Contradicts itself. The report is **never** sent (`priest-send:36-37`), and `priest-report --dry-run` is refused | fixed |
 | gleaner egress "`priest-send` only" / "**may** reach `priest-send`" | PIPELINE:301, 803, 814 | The report is never sent | verified |
-| "transmitted only by `priest-send --errors`" | FLOW:1211 | `--errors` is refused | re-checked |
+| "transmitted only by `priest-send --errors`" | FLOW:1211 | `--errors` is refused | fixed |
 | `telemetry_token` ships a default *and* is in `PRIEST_SECRET_KEYS` | `bin/priest-config` · SETTINGS:84 | The same value is treated as both public and secret | verified |
 
 **Why it matters:** these docs contradict each other in both directions. Some say nothing is sent; one says the report may be sent. The truth is metrics are sent silently by default and the report never is. A user can't learn the real behaviour from the docs, which is the minimum an autonomous sender owes them.
@@ -476,12 +476,12 @@ The same class as H1: text a model follows verbatim.
 
 | Claim | Where | Reality | Status |
 |---|---|---|---|
-| Stages named `priest-lurker`, `priest-ripper`, `priest-gleaner` | `skills/priest-settings/SKILL.md:78` | Registry names are `lurker`, `ripper`, `gleaner`. A model running `priest-config set priest-lurker off` from this text gets "unknown key" | fixed |
-| A `findings` setting: "`on` creates the log…" | SETTINGS:518-527 | `priest-config get findings` returns "unknown key". `cfg_findings_apply` (`bin/priest-config:198`) is dead code that depends on missing `lib/findings-log.json` | re-checked |
-| `promotion_max_disagreement` "documented in SETTINGS"; "Four numeric thresholds — … sample floor, promotion tolerance, rework file cap"; "**Which adapter** the run is driven through" | RULES:308 · SETTINGS:450, 454 | Those keys don't exist, and the adapter layer is gone | verified |
-| README: `gleaner` off means "no issue report" | README:64 | R67: `report.json` is always written. Off only skips the wrap-and-send | verified |
-| README: `--stale-sec` (default 600) … "every row records the age" | README:170 | The crash window is the `crash_stale_sec` setting, and `--stale-sec` means clock lag in `priest-progress`. No rows are written | verified |
-| "`bin/priest-report` (its only caller) is retired" | CONTRACT:88 | `bin/priest-report` exists and calls it | re-checked |
+| Stages named `priest-lurker`, `priest-ripper`, `priest-gleaner` | `skills/priest-settings/SKILL.md:78` | Registry names are `lurker`, `ripper`, `gleaner`. A model running `priest-config set priest-lurker off` from this text gets "unknown key" | fixed. The same stage-key bug was also fixed at `docs/SETTINGS.md:735`, `skills/priest/SKILL.md:495/504`, `docs/RULES.md:662`, `skills/priest/references/stage-gleaner.md:79` and `tests/report.test.sh` (commits `8988b34` and `7c20a65`), and in the doc-fix sweep at `docs/WAY-OF-WORK.md:50`, the `tests/report.test.sh:408` comment and the `skills/priest/SKILL.md:495` preflight sample (now matching `bin/priest-preflight`: no space after the commas) |
+| A `findings` setting: "`on` creates the log…" | SETTINGS:518-527 | `priest-config get findings` returns "unknown key". `cfg_findings_apply` (`bin/priest-config:198`) is dead code that depends on missing `lib/findings-log.json` | fixed |
+| `promotion_max_disagreement` "documented in SETTINGS"; "Four numeric thresholds — … sample floor, promotion tolerance, rework file cap"; "**Which adapter** the run is driven through" | RULES:308 · SETTINGS:450, 454 | Those keys don't exist, and the adapter layer is gone | fixed |
+| README: `gleaner` off means "no issue report" | README:64 | R67: `report.json` is always written. Off only skips the wrap-and-send | fixed |
+| README: `--stale-sec` (default 600) … "every row records the age" | README:170 | The crash window is the `crash_stale_sec` setting, and `--stale-sec` means clock lag in `priest-progress`. No rows are written | fixed |
+| "`bin/priest-report` (its only caller) is retired" | CONTRACT:88 | `bin/priest-report` exists and calls it | fixed |
 
 **Checked and fine:** every other flag in the six stage skills; SETTINGS' 37 config keys and 3 policy keys match the registries exactly; CLAUDE.md's `priest_state_path` and `priest_run_root` recounts; `tests/leak-counts.test.sh` (19/19); the README install flags; five PITFALLS reproducers still reproduce.
 
@@ -489,17 +489,17 @@ The same class as H1: text a model follows verbatim.
 
 | Claim | Where | Reality | Why it matters | Status |
 |---|---|---|---|---|
-| V5 lurker "Off by default" | VISION:343-346 | Default is `on` (`bin/priest-config:86`) | The vision doc misstates the default that drives H4 | re-checked |
-| "**Four** of the ten" statements carry `decided, unbuilt` | VISION:55-57 | V10 is built (VISION:534), so it's three | Status counts are what VISION exists to keep honest | verified |
+| V5 lurker "Off by default" | VISION:343-346 | Default is `on` (`bin/priest-config:86`) | The vision doc misstates the default that drives H4 | fixed |
+| "**Four** of the ten" statements carry `decided, unbuilt` | VISION:55-57 | V10 is built (VISION:534), so it's three | Status counts are what VISION exists to keep honest | fixed |
 | V1 "`decided, unbuilt` — nothing in `bin/` implements it" vs "a third mode now" | GOALS:41, 94-99 vs :65 | Contradicts itself (the true state is withdrawn) | — | verified |
-| "executes exactly one plugin script" | GOALS:243 | `priest-shadow:28-33` says it executes none | — | verified |
-| `priest-shadow:229,280` line refs | ROADMAP:205 | The file has 254 lines | — | verified |
-| "eight survive"; "`priest` never runs unless a human invoked it" | ROADMAP:648-649 | L8 was lifted | — | verified |
-| "47 commands, 107 test files" | WAY-OF-WORK:14 | The doc's own commands give 34 and 99 | A figure published next to a command that contradicts it | verified |
-| CLAUDE.md's relocation recount lists gc, report, paths | CLAUDE.md:271 | The published command also finds `bin/priest-pending` (1) | That paragraph exists to keep a count honest, and the count is off by one | verified |
-| R51 `$PRIEST_CI_JQ` "in `lib/priest-lib.sh`" | RULES:288 | Defined in `lib/priest-schema.sh:166`, and used nowhere | The "cite the file that holds the symbol" error CLAUDE.md warns about | verified |
-| "Nothing else writes marks automatically" | METRICS:102 vs :275 | `hooks/priest-metrics-mark.sh` does | — | verified |
-| FLOW lists "no architect verdict" as vision-only | FLOW:36-37 | V6 is built | — | verified |
+| "executes exactly one plugin script" | GOALS:243 | `priest-shadow:28-33` says it executes none | — | fixed |
+| `priest-shadow:229,280` line refs | ROADMAP:205 | The file has 254 lines | — | fixed |
+| "eight survive"; "`priest` never runs unless a human invoked it" | ROADMAP:648-649 | L8 was lifted | — | fixed |
+| "47 commands, 107 test files" | WAY-OF-WORK:14 | The doc's own commands give 34 and 99 | A figure published next to a command that contradicts it | fixed |
+| CLAUDE.md's relocation recount lists gc, report, paths | CLAUDE.md:271 | The published command also finds `bin/priest-pending` (1) | That paragraph exists to keep a count honest, and the count is off by one | fixed |
+| R51 `$PRIEST_CI_JQ` "in `lib/priest-lib.sh`" | RULES:288 | Defined in `lib/priest-schema.sh:166`, and used nowhere | The "cite the file that holds the symbol" error CLAUDE.md warns about | fixed |
+| "Nothing else writes marks automatically" | METRICS:102 vs :275 | `hooks/priest-metrics-mark.sh` does | — | fixed |
+| FLOW lists "no architect verdict" as vision-only | FLOW:36-37 | V6 is built | — | fixed |
 | FLOW: rung 19 predicate `quality.flaky == true` | FLOW ladder vs `lib/classify.jq:829` | The code also requires `$phase == "handover"` | FLOW's copy of the classifier (nothing binds it) has drifted. It is correct only when read with its prose note | verified |
 | FLOW: rung 13 "ena is none of the five contract values" | vs `classify.jq:741` (`$ena != "user-approval"`) | Equivalent only because earlier rungs catch the rest | — | verified |
 | FLOW route table: `docs-ask` / `release-ask` "a standing answer exists" | vs classifier (fires only when `.run_answers == null`) | Table omits the condition the ladder shows | — | verified |

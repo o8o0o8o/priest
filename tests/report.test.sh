@@ -405,7 +405,7 @@ esac
 # Nothing in bin/ or lib/ reads the three stage keys — SKILL.md is their only
 # reader — so R67 has no code path to exercise and lives in prose. Asserted in
 # prose for the reason tests/one-prompt.test.sh gives for the same shape: the
-# failure it catches is someone folding step 1 back under the `priest-gleaner` key, a
+# failure it catches is someone folding step 1 back under the `gleaner` key, a
 # one-line edit that reads as harmless and takes the only durable record of what
 # a run found with it. All four assertions below were confirmed to go red under
 # mutation, one at a time, against a clean baseline.

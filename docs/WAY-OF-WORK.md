@@ -11,8 +11,8 @@
 How to actually use this repository, and why each item is shaped the way it is.
 
 **This document exists because of a measurement, not a preference.** As this
-change lands, the project holds 47 commands, 107 test files and roughly
-23,500 lines of shell and jq, built over 91 releases — against a calibration
+change was written (the first three figures re-counted since), the project holds 34 commands, 103 test files and roughly
+16,500 lines of shell and jq, built over 91 releases — against a calibration
 corpus holding **one decision row and zero labels**. The supervision apparatus
 exceeds the volume of work being supervised by orders of magnitude.
 
@@ -26,8 +26,9 @@ through priest and labelling what comes back. So this file is about the practice
 and it is the one place in the repo where the answer to "what should I do next"
 is a habit rather than a command.
 
-**Nothing here is enforced.** No test asserts any of it, and no hook can — R70
-bounds both triggers to notifying. It is held by a person reading it, which is
+**Nothing here is enforced.** No test asserts any of it, and no hook can — priest's
+four triggers may only notify (three of them) or record local timing marks (the
+fourth), never decide. It is held by a person reading it, which is
 stated plainly rather than implied, in keeping with the rest of the repo.
 
 ---
@@ -47,7 +48,7 @@ recorded and a mandatory `basis` distinguishing *asked and answered* from *nobod
 was asked*. For most tasks that proposal is:
 
 ```
-priest-lurker off · priest-ripper off · priest-gleaner on
+lurker off · ripper off · gleaner on
 ```
 
 — which is straight to the workflow, with the issue report at the end.

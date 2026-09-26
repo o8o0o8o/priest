@@ -441,12 +441,14 @@ they are kept apart rather than pooled into one list:
   line above **is** what `/priest <task>` does out of the box. Setting a key to
   `off` removes that step; the shortest run is all three `off`, which is straight
   to the workflow and is what the defaults used to be.
-- **Which adapter** the run is driven through, and where its plugin lives.
+- **Where the plugin lives** — `plugin_root`. (There is no adapter to choose; that
+  layer was removed.)
 - **When you are asked** anything answerable — the five ask-timing keys.
 - **Where every artefact lands** — the store paths.
 - **Three gate answers** — push, docs, release, via `priest-policy`.
-- **Four numeric thresholds** — the staleness window, the reporting sample floor,
-  the promotion tolerance, and the rework file cap.
+- **Numeric thresholds** — the staleness window (`crash_stale_sec`) and the
+  worktree-cleanup thresholds (`worktree_stale_days_*`,
+  `worktree_cleanup_throttle_hours`).
 
 ### What the plugin owns, and why it is not mirrored here
 
@@ -509,16 +511,6 @@ and `tests/one-prompt.test.sh` assert them by name:**
   nothing.
 - Whether `priest`'s own judge and reviewer are subagents on a different model —
   see the asymmetry above.
-- **Deleting a non-empty findings log.** `findings` is symmetric in name and
-  deliberately asymmetric in effect: `on` creates the log, `off` removes it only
-  when it holds no rows, and on a populated one it **refuses** — printing the path
-  and the row count and leaving the file byte-identical. If existence is the
-  opt-in, a true `off` would mean deleting reviewer prose about someone else's
-  code on a config change, and a `set` is not consent to destroy a corpus. So the
-  value is recorded, the file is not touched, and the human is told which file to
-  move. The symmetric alternative reads better in this table and is wrong for the
-  same reason the two-file split exists (`hooks/lib/clone-scope.sh`,
-  `cs_findings_path`). Asserted by `tests/harvest.test.sh` (deleted).
 
 **Merely hardcoded. These are not commitments; nobody has parameterised them, and
 each is a candidate:**

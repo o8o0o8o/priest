@@ -492,7 +492,7 @@ the debug store; the step never summarises it.
 The command prints **one line**, and that line is the whole phase:
 
 ```
-preflight: priest current · contract in sync · verbosity=quiet · stages=lurker:on, ripper:on, gleaner:on · stage_proposal=on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
+preflight: priest current · contract in sync · verbosity=quiet · stages=lurker:on,ripper:on,gleaner:on · stage_proposal=on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
 ```
 
 Read the clauses by **name**, never by position. Five of them are what you carry
@@ -1136,6 +1136,7 @@ answers (below), as a save, and folded into its one summary line.*
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
 | Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
+| Send metrics at the close? | `send` = `ask` and an endpoint is set (pre-flight's `ask=` names `send`) | `priest-config set send …` |
 | The workflow's start-time keys — autonomy, landing model, unattended external | `ask=` names `autonomy`, `landing_model` or `unattended_external` | the workflow's own reader: `"$crusher_settings" set <key> <value>` |
 <!-- subagent-step:end -->
 
@@ -1298,6 +1299,7 @@ summary line with the file each wrote.*
 | Update docs? | Skip `(default)` · Update the docs | `priest-policy set docs_update skip --repo <clone>` · `priest-policy set docs_update always --repo <clone>` |
 | Cut a release? | Skip `(default)` · Cut a release | `priest-policy set release skip --repo <clone>` · `priest-policy set release always --repo <clone>` |
 | Apply Phase 3 suggestions? | No `(default)` · Yes, ask me which at the end | `priest-config set apply_suggestions never --repo <clone>` · `priest-config set apply_suggestions per-run --repo <clone>` |
+| Send metrics at the close? | Don't send `(default)` · Send | `priest-config set send never --repo <clone>` · `priest-config set send always --repo <clone>` |
 <!-- subagent-step:end -->
 
 **A stage answer saves exactly what it applied.** "Run the stages set to `ask`" and
@@ -1784,9 +1786,10 @@ all* — now has a second way to answer no.
 1. **Prior art still travels the R45 route.** What earlier *runs* recorded reaches
    a run through the plugin's own Phase 1, reading the plugin's own directory, or
    through the human — never through this handover, and nothing in this protocol
-   reads the findings store. `tests/prior-art.test.sh` (deleted) holds that as a sweep over
-   this file, so the guard is tripped by *naming* the reader here at all, not only
-   by calling it — which is why this paragraph does not name it. R45's subject is
+   reads the findings store. `tests/prior-art.test.sh` (deleted) held that as a sweep over
+   this file until it was deleted, and nothing enforces it now. The guard was tripped
+   by *naming* the reader here at all, not only by calling it — which is why this
+   paragraph still does not name it. R45's subject is
    the findings corpus; a priest-lurker bundle is a different artifact with a different
    provenance discipline, and conflating them would spend R45's guard on something
    it was not built for.

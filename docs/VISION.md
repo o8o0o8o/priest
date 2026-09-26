@@ -52,9 +52,9 @@ relax:** a status with no subject, or a subject with no status, is still a
 defect. Splitting is for a statement whose parts genuinely have different
 answers, never a way to avoid picking one.
 
-**`open` is a first-class value, not an omission.** **Four** of the ten statements
-below rest on a genuinely undecided question — V2's usage half, V8 entirely,
-V9's unit of adjustment, and V10's *mechanism* — and writing a decision into any
+**`open` is a first-class value, not an omission.** **Three** of the ten statements
+below rest on a genuinely undecided question — V2's usage half, V8 entirely, and
+V9's unit of adjustment (V10's *mechanism* was the fourth until V10 was built) — and writing a decision into any
 of them to make this document look finished would be the worst available outcome.
 V8 in particular was *asked* as a question, and a default answer is the one result
 worth avoiding. (This said "two of the nine" before V10, and **it was already
@@ -80,7 +80,8 @@ make and the easier one to see.
 **Status: `built`.** This was a change of purpose, and it is the statement the
 other seven follow from. `bin/priest-intervene` (retired) is the third mode;
 `priest-shadow --licence <class>` is the licence reading that R55 requires;
-`tests/intervene.test.sh` (deleted) holds the four things it may not become.
+`tests/intervene.test.sh` (deleted) held the four things it may not become until it was
+deleted, and nothing enforces them now.
 
 **It left this document's `decided, unbuilt` column by being built, not by being
 re-scoped**, so per the exit rule below this section keeps one line pointing at
@@ -324,11 +325,11 @@ because `kind` is unassigned on nearly all of them. `docs/LEDGER-PLAN.md` Steps 
 and 7 are blocked on exactly that, and manufacturing rows to clear it would
 corrupt the one corpus that measures it.
 
-**The gate to change deliberately:** `tests/prior-art.test.sh` (deleted) asserts that the
-`priest` protocol does **not** reference the prior-art reader, and its own comment
-says the assertion has to be changed deliberately when the route is decided. That
-assertion is the mechanism behind R45 and it is still passing. It stays passing
-until V4 is built — a rule reversed in prose while its guard still holds the old
+**The gate that was to be changed deliberately:** `tests/prior-art.test.sh` (deleted) asserted
+that the `priest` protocol does **not** reference the prior-art reader, and its own
+comment said the assertion had to be changed deliberately when the route was
+decided. That assertion was the mechanism behind R45 until it was deleted, and
+nothing enforces R45 now. The intent stands until V4 is built — a rule reversed in prose while its guard still holds the old
 behaviour is the honest intermediate state, and it is why V4 reads `decided,
 unbuilt` rather than `built`.
 
@@ -342,7 +343,7 @@ unbuilt` rather than `built`.
 
 The reading half is close to finished: the skill, the stage descriptor, the bundle
 schema, the validator with a distinct exit code for a profile mismatch, the
-deterministic source router, and two test suites. Off by default, one profile per
+deterministic source router, and two test suites. On by default, one profile per
 bundle, provenance required on every finding, and `unconfigured` / `unreachable` /
 `denied` kept distinct from `empty` — because only `empty` is evidence.
 
@@ -653,7 +654,7 @@ results", and V1 is exactly the pressure that would trade them. So, explicitly:
 | Never let a timeout stand for an approval | **yes, permanently** |
 | Never disable or route around a plugin hook | **yes, permanently** |
 | Never judge a plan in the context that produced it | **yes** — and V4 adds a case that escalates rather than judging |
-| Never run unless a human invoked it | **lifted, and bounded.** priest ships one `SessionStart` notice that may only NOTIFY — never decide, transmit, or write a run. Cron and launch agents stay forbidden: an owner you did not invoke *on a machine nobody is sitting at* is still a poller, and that is the half the bound keeps |
+| Never run unless a human invoked it | **lifted, and bounded.** priest ships four triggers — three that may only NOTIFY (the `SessionStart` notice, the skill banner, the worktree-cleanup nudge) and one that may only RECORD local timing marks (`hooks/priest-metrics-mark.sh`) — and none may decide, transmit, or write a run. Cron and launch agents stay forbidden: an owner you did not invoke *on a machine nobody is sitting at* is still a poller, and that is the half the bound keeps |
 | Never change code during a run, and never without explicit approval | **half spent.** *During a run* is what V1 bought, at R55's price. *Without explicit approval* is permanent — an unlicensed intervention needs `--force --reason` and is recorded as unlicensed |
 
 **Two rows moved, and they moved for different reasons — that difference is the
@@ -662,7 +663,7 @@ measured agreement per class, then a licence, checked at the moment of use. L8
 was *lifted*, because it was answering a question priest no longer asks — it
 assumed priest was something you might not run, and the whole of V1 is that work
 goes through it. What replaced L8 is not a weaker version of it but a different
-shape: a bounded set of triggers — two today — and three refusals, asserted rather than promised. The refusals are the bound; the count is not, which is why adding one costs an amendment to the invariant and its guard rather than a principle.
+shape: a bounded set of triggers — four today: three that may only speak and one that may only record local marks — and three refusals, asserted rather than promised. The refusals are the bound; the count is not, which is why adding one costs an amendment to the invariant and its guard rather than a principle.
 
 The seven other rows did not move, and `bin/priest-intervene` (retired) enforces the two
 that would otherwise have been easiest to lose — it refuses the merge gate and

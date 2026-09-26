@@ -126,8 +126,10 @@ richly, as `(set, N chars — hidden)`.
 
 - It does not edit the priest-crusher plugin's settings. Say where they live
   (`plugins/priest-crusher/hooks/settings.sh`) and stop.
-- It does not read a run. That is `priest-progress`. It cannot send telemetry or
-  migrate a store, because neither exists any more.
+- It does not read a run. That is `priest-progress`. It does not migrate a store,
+  because no store migration exists any more. It does not send telemetry either —
+  `bin/priest-send` does — but it does show and edit the settings that govern that
+  send: `send` and the `telemetry_*` keys.
 - It does not decide anything in a human's place, and priest records no decisions
   at all now, so nothing it writes is routed on.
 
