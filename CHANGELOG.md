@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A split dispatch is released once, after its last child (R71)
+
+`/priest` now hands every child of a split `Run answers: release=decline`, and
+cuts the one release in Phase 3 after the last child lands, by the `release`
+policy. The workflow honours a handed release decline under `release: always`
+as well as `ask`, so the line works the same when a human types it. Held by
+`tests/release-once.test.sh`.
+
+### The workflow's gate hooks follow a run into its worktree
+
+A run whose session could not `EnterWorktree` — every run `/priest` starts behind
+a subagent boundary from the repo root — prefixes each command with
+`cd <worktree> &&`. The hooks only read the payload's `.cwd`, so `enforce-gates`,
+the ops guard, step entry and the drift warning resolved to the primary checkout
+and were inert for those runs. They now follow a literal leading `cd <dir>` or
+`git -C <dir>` into a linked worktree of the same repo. Phase 1 records that path
+as `worktree-cd-prefix`. The Stop hook still cannot see such a run. Held by
+`plugins/priest-crusher/tests/enforcement-spine.test.sh`.
+
 ### `/priest` runs its plumbing in subagent steps
 
 The `/priest` main thread now takes only three kinds of action: Agent calls,
