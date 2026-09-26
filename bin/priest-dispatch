@@ -30,7 +30,8 @@
 # the invariants forbid outright.
 #
 # Usage:
-#   priest-dispatch --open <task> [--repo <clone>]     mint an id, write the record
+#   priest-dispatch --open <task> [--repo <clone>] [--title <one line>]
+#                                                      mint an id, write the record
 #   priest-dispatch --list [--repo <clone>]            every dispatch, newest first
 #   priest-dispatch --seam [--repo <clone>]            how much of the forward link is recorded
 #   priest-dispatch --show <id>                        one record, plus what exists
@@ -52,12 +53,19 @@
 #
 #   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
 #   it did: the file parses, every field in the schema's `required` is present,
-#   the enums and patterns named below, and no top-level key the schema does not
-#   declare. It does NOT execute the schema — nested constraints, types and
-#   patterns beyond those named are unchecked, because no JSON-Schema validator is
-#   reachable here. Held by tests/schema-enforcement.test.sh.
+#   the enums and patterns named below, a present `title` against the schema's
+#   pattern and length, and no top-level key the schema does not declare. It
+#   does NOT execute the schema — nested constraints, types and patterns beyond
+#   those named are unchecked, because no JSON-Schema validator is reachable
+#   here. Held by tests/schema-enforcement.test.sh.
 #
 # --artifact is one of: bundle (priest-lurker), decomposition (priest-ripper), report (priest-gleaner).
+#
+# --title is the dispatch's one-line name, distilled by the caller the way the
+# workflow names a run. It is --open only: nothing else takes it, and it is refused
+# elsewhere rather than dropped, because a flag that is accepted and ignored looks
+# exactly like one that worked. One line of at most 60 characters, as the schema
+# declares; with no --title the record stores the id's slug instead.
 #
 # THE DEBUG STORE is the one thing here that is gated by a setting. With `debug`
 # off (the default) --debug-write consumes its input and writes nothing, so a run
@@ -109,6 +117,7 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 [ -f "$SCHEMA" ] || priest_die "missing schema: $SCHEMA"
 
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""; CHILD=""; QUIET=0
+TITLE=""; TITLE_GIVEN=0
 ROUTE=""; STAGES_PLAN=""; STAGES_BASIS=""; STAGES_REASON=""
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 # --stage-done is --record with the event line attached: EVENT says to emit it,
@@ -151,6 +160,7 @@ while [ $# -gt 0 ]; do
     --child)    shift; [ -n "${1:-}" ] || priest_die "--child needs a task id"; CHILD="$1" ;;
     --worktree) shift; [ -n "${1:-}" ] || priest_die "--worktree needs a path"; WORKTREE="$1" ;;
     --note)     shift; [ -n "${1:-}" ] || priest_die "--note needs text"; NOTE="$1" ;;
+    --title)    shift; [ -n "${1:-}" ] || priest_die "--title needs text — omit it and the id's slug is used"; TITLE="$1"; TITLE_GIVEN=1 ;;
     --route)    shift; [ -n "${1:-}" ] || priest_die "--route needs a value"; ROUTE="$1" ;;
     --stages)   shift; [ -n "${1:-}" ] || priest_die "--stages needs a <stage>=on|off pair per stage: $(priest_stage_list)"; STAGES_PLAN="$1" ;;
     --stages-basis)  shift; [ -n "${1:-}" ] || priest_die "--stages-basis needs human|default"; STAGES_BASIS="$1" ;;
@@ -177,6 +187,40 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$MODE" ] || { sed -n '2,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+[ "$TITLE_GIVEN" -eq 0 ] || [ "$MODE" = "open" ] \
+  || priest_die "--title applies to --open only — a dispatch is named once, when it is opened"
+
+# The title rule, as a jq program over `$t` (the candidate) and `$s` (the schema).
+# The limits are the schema's own `maxLength` and `pattern`, read rather than
+# restated, so --open and --validate cannot hold a different rule from the one the
+# schema publishes. jq counts characters, which is what the limit is in; the
+# shell's ${#…} counts whatever the locale says.
+#
+# The pattern is tested against `$t + "x"`, and the suffix is load-bearing: jq's
+# regex engine lets `$` match before a FINAL newline, so `"abc\n"` would pass a
+# pattern JSON Schema readers take to refuse it. With a plain character after it
+# the newline is no longer final, and the pattern sees it. Any non-control
+# character would do.
+#
+# $only is "pattern" to judge the line-break rule alone — what --open checks
+# before trimming, so a line break at either end is refused rather than trimmed.
+TITLE_RULE='
+  $s[0].properties.title as $d
+  | if (($t + "x") | test($d.pattern) | not) then "contains a line break, tab or other control character — a title is one line"
+    elif $only == "pattern" then empty
+    elif ($t | length) < $d.minLength then "is empty"
+    elif ($t | length) > $d.maxLength then "is \($t | length) characters — the limit is \($d.maxLength)"
+    else empty end'
+
+# title_problem <text> [pattern]
+#
+# What is wrong with <text> as a title, or nothing when it is fine. Taken as an
+# argument, never through $(…), which would strip the trailing newlines the rule
+# exists to refuse.
+title_problem() {
+  jq -rn --arg t "$1" --arg only "${2:-}" --slurpfile s "$SCHEMA" "$TITLE_RULE"
+}
 
 # The artifact vocabulary is CLOSED, and it lives in one place. A fourth stage
 # artifact means a value here, a default path in that stage's SKILL.md and a case
@@ -309,6 +353,20 @@ if [ "$MODE" = "validate" ]; then
   NOART="$(jq -r '[(.stages // {}) | to_entries[] | select(.value.status == "ok" and ((.value.artifact // "") == "")) | .key] | join(", ")' "$F")"
   [ -z "$NOART" ] || say_bad "stages recorded ok with no artifact path: $NOART"
 
+  # `title` is optional — a record from before it existed has none and is valid —
+  # but one that is present is held to the same rule --open applies.
+  if jq -e 'has("title")' "$F" >/dev/null 2>&1; then
+    if jq -e '.title | type == "string"' "$F" >/dev/null 2>&1; then
+      # Judged inside jq against the file: the stored value never passes through
+      # $(…), which would strip a trailing newline before the rule could see it.
+      why="$(jq -r --arg only "" --slurpfile s "$SCHEMA" ".title as \$t | $TITLE_RULE" "$F")" \
+        || priest_die "cannot read the title rule from $SCHEMA"
+      [ -z "$why" ] || say_bad "title $why"
+    else
+      say_bad "title must be a string, got: $(jq -r '.title | type' "$F")"
+    fi
+  fi
+
   if [ "$fail" -eq 0 ]; then
     printf 'VALID   %s (%s, phase %s)\n' "$F" "$ID" "$(jq -r '.phase' "$F")"
     exit 0
@@ -434,6 +492,21 @@ fi
 # --- open ---------------------------------------------------------------------
 if [ "$MODE" = "open" ]; then
   TASK="$ARG"
+  if [ "$TITLE_GIVEN" -eq 1 ]; then
+    # The line-break rule is judged before trimming, so a line break at either
+    # end is refused rather than quietly trimmed away. Everything else is judged
+    # after, so padding neither counts against the limit nor becomes a second
+    # spelling of the same name.
+    why="$(title_problem "$TITLE" pattern)" || priest_die "cannot read the title rule from $SCHEMA"
+    [ -z "$why" ] || priest_die "--title $why"
+    TITLE="${TITLE#"${TITLE%%[![:space:]]*}"}"
+    TITLE="${TITLE%"${TITLE##*[![:space:]]}"}"
+    [ -n "$TITLE" ] || priest_die "--title must not be whitespace-only — omit it and the id's slug is used"
+    why="$(title_problem "$TITLE")" || priest_die "cannot read the title rule from $SCHEMA"
+    [ -z "$why" ] || priest_die "--title $why"
+  else
+    TITLE="$(priest_dispatch_slug "$TASK")"
+  fi
   ID="$(priest_dispatch_id "$TASK")"
   DIR="$(priest_dispatch_dir "$ID" "$REPO")" || priest_die "cannot resolve a dispatch directory for id '$ID'"
   # Refuse rather than overwrite, the property bin/priest-decide gives a
@@ -451,9 +524,9 @@ if [ "$MODE" = "open" ]; then
 
   jq -n \
     --arg id "$ID" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-    --arg task "$TASK" --arg repo "$RREPO" \
+    --arg task "$TASK" --arg repo "$RREPO" --arg title "$TITLE" \
     '{schema: 1, id: $id, opened_at: $at, updated_at: null,
-      task: $task, phase: "0",
+      task: $task, title: $title, phase: "0",
       repo: (if ($repo | length) > 0 then $repo else null end),
       run: null, worktree: null, stages: {}, notes: null}' > "$DIR/dispatch.json" \
     || priest_die "cannot write $DIR/dispatch.json"
@@ -507,8 +580,15 @@ if [ "$MODE" = "debug-write" ]; then
 fi
 
 if [ "$MODE" = "show" ]; then
-  jq -r '
+  # The fallback is computed here rather than in jq so it is the same function the
+  # id was built from. A stored title that is not a usable string reads as absent,
+  # and any control character in a hand-edited one prints as a space: this line
+  # is one row of a fixed-width block, and --validate is what reports the record.
+  SHOW_TITLE="$(jq -r 'if (.title | type) == "string" then .title | gsub("[\\p{Cc}\\p{Zl}\\p{Zp}]"; " ") else "" end' "$REC")"
+  [ -n "${SHOW_TITLE// /}" ] || SHOW_TITLE="$(priest_dispatch_slug_of_id "$(jq -r '.id // ""' "$REC")")"
+  jq -r --arg title "$SHOW_TITLE" '
     "dispatch : \(.id)",
+    "title    : \($title)",
     "opened   : \(.opened_at)",
     "updated  : \(.updated_at // "never — opened and not yet advanced")",
     "phase    : \(.phase)",

@@ -1036,5 +1036,98 @@ case "$_ho_err" in
   *) bad "--to did not refuse lurker with the derived seam list: $_ho_err" ;;
 esac
 
+# --- `title` — the dispatch's one-line name ---------------------------------
+# A list of dispatches is scanned by a human, and the id's slug is the first 40
+# characters of the raw ask cut mid-word. So --open takes a distilled one-line
+# title. What makes it worth a field is that it is ALWAYS there and ALWAYS one
+# line — a row it breaks is worse than the slug it replaced — so every refusal is
+# checked for writing nothing, and the fallback is checked against the id itself.
+TCLONE="$TMP/title-clone"; mkdir -p "$TCLONE"; git -C "$TCLONE" init -q
+dirs_in() { find "$TCLONE/.priest/dispatch" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' '; }
+open_t()  { "$DISPATCH" --open "$1" --repo "$TCLONE" --quiet "${@:2}"; }
+title_of() { jq -r '.title // "(absent)"' "$TCLONE/.priest/dispatch/$1/dispatch.json"; }
+refused_title() { # <label> <title>
+  local before err
+  before="$(dirs_in)"
+  if err="$(open_t "task for: $1" --title "$2" 2>&1 >/dev/null)"; then
+    bad "$1 — accepted"
+  elif [ "$(dirs_in)" != "$before" ]; then
+    bad "$1 — refused, but a dispatch directory was left behind"
+  else
+    case "$err" in
+      *title*) ok "$1" ;;
+      *) bad "$1 — refused for another reason: $err" ;;
+    esac
+  fi
+}
+
+T1="$(open_t "open the thing" --title "Short parent title")"
+[ "$(title_of "$T1")" = "Short parent title" ] && ok "--title is stored as .title" \
+                                               || bad "--title stored as [$(title_of "$T1")]"
+
+refused_title "title with a newline is refused" "$(printf 'line one\nline two')"
+# A TRAILING newline is its own case, and the one that got through first: jq's
+# `$` matches before a final newline, and trimming would then have removed it.
+refused_title "title ending in a newline is refused, not trimmed" "Trailing nl
+"
+refused_title "title with a carriage return is refused" "$(printf 'line one\rline two')"
+refused_title "title with a tab is refused" "$(printf 'tab\there')"
+# Written as UTF-8 bytes so the probe does not depend on the shell's locale.
+refused_title "title with U+2028 is refused" "$(printf 'line\342\200\250sep')"
+refused_title "title with U+0085 is refused" "$(printf 'next\302\205line')"
+refused_title "title over 60 characters is refused" "$(printf 'x%.0s' $(seq 61))"
+refused_title "whitespace-only title is refused" "   "
+
+T60="$(open_t "sixty" --title "$(printf 'x%.0s' $(seq 60))")"
+[ "$(title_of "$T60" | awk '{print length}')" = 60 ] && ok "a 60-character title is accepted" \
+                                                    || bad "a 60-character title was not stored"
+TU="$(open_t "unicode" --title "$(for _ in $(seq 60); do printf '\303\251'; done)")"
+[ "$(jq -r '.title | length' "$TCLONE/.priest/dispatch/$TU/dispatch.json" 2>/dev/null)" = 60 ] \
+  && ok "the limit counts characters, not bytes (60 two-byte characters accepted)" \
+  || bad "60 non-ASCII characters were refused or mangled"
+TP="$(open_t "padded" --title "  Padded title  ")"
+[ "$(title_of "$TP")" = "Padded title" ] && ok "a padded title is trimmed" \
+                                         || bad "a padded title was stored as [$(title_of "$TP")]"
+
+TP59="$(open_t "padded long" --title "   $(printf 'x%.0s' $(seq 59))")"
+[ "$(title_of "$TP59" | awk '{print length}')" = 59 ] && ok "padding does not count against the limit" \
+                                                     || bad "a padded 59-character title was refused or mangled"
+
+TF="$(open_t "Fix The Login  Page!")"
+[ "$(title_of "$TF")" = "fix-the-login-page" ] && [ "${TF%-*}" = "fix-the-login-page" ] \
+  && ok "no --title stores the slug fallback, and it is the id's own slug" \
+  || bad "no --title stored [$(title_of "$TF")] for id $TF"
+
+err="$("$DISPATCH" --record "$TF" --repo "$TCLONE" --phase 1 --title "late" 2>&1 >/dev/null)" \
+  && bad "--title with --record was accepted and would have been dropped" \
+  || case "$err" in *"--open only"*) ok "--title outside --open is refused, not dropped" ;;
+                    *) bad "--title with --record refused for another reason: $err" ;; esac
+
+# Captured before grepping: under pipefail, `grep -q` closing the pipe early would
+# fail the producer and read as a missing line.
+show_t1="$("$DISPATCH" --show "$T1" --repo "$TCLONE")"
+printf '%s\n' "$show_t1" | grep -qE '^title +: Short parent title$' \
+  && ok "--show prints the title line" || bad "--show has no title line for a titled record"
+
+OLD="old-task-slug-here-20250101T000000Z"; mkdir -p "$TCLONE/.priest/dispatch/$OLD"
+jq -n --arg id "$OLD" '{schema:1,id:$id,opened_at:"2025-01-01T00:00:00Z",updated_at:null,task:"Old Task slug here",phase:"0",repo:null,run:null,worktree:null,stages:{},notes:null}' \
+  > "$TCLONE/.priest/dispatch/$OLD/dispatch.json"
+"$DISPATCH" --validate "$TCLONE/.priest/dispatch/$OLD/dispatch.json" >/dev/null \
+  && ok "a record from before the title field still validates" \
+  || bad "a record with no title no longer validates"
+show_old="$("$DISPATCH" --show "$OLD" --repo "$TCLONE")"
+printf '%s\n' "$show_old" | grep -qE '^title +: old-task-slug-here$' \
+  && ok "--show gives an untitled record the slug fallback, timestamp stripped" \
+  || bad "--show on an untitled record: $(printf '%s\n' "$show_old" | grep '^title')"
+
+VBASE='{schema:1,id:"a-20250101T000000Z",opened_at:"2025-01-01T00:00:00Z",task:"a",phase:"0"}'
+jq -n "$VBASE + {title: \"two\nlines\"}" > "$TMP/title-nl.json"
+jq -n "$VBASE + {title: \"trailing\n\"}" > "$TMP/title-trailing-nl.json"
+jq -n --arg t "$(printf 'y%.0s' $(seq 61))" "$VBASE + {title: \$t}" > "$TMP/title-long.json"
+for f in title-nl title-trailing-nl title-long; do
+  "$DISPATCH" --validate "$TMP/$f.json" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 2 ] && ok "--validate refuses a stored $f" || bad "--validate on a stored $f exited $rc, not 2"
+done
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

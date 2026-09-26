@@ -908,17 +908,36 @@ knowingly.
 - **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
   identical to no dispatch at all and means something quite different.
 
-**If you are not attaching, open a dispatch now**, with one subagent step:
+**If you are not attaching, open a dispatch now**, with one subagent step.
+
+**Name it first, in the main thread.** A dispatch carries a one-line title
+beside the verbatim task: it is what a list of dispatches shows a human, where
+the id's slug is only the ask's first 40 characters. Derive it with the rule
+the workflow uses for a run's `state.title` and its branch slug
+(`plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md`,
+branch-setup steps 1 and 4): a concise human-readable summary of **at most 60
+characters** — the command refuses a 61st — **distilled from the ask, not
+copied from it**, on one line. It goes into a shell word, so leave out `'`, `"`, `$`, backticks and
+backslashes, as the slug does. Hand it to the step as `<title>`. If nothing
+usable comes out, hand none: the step drops `--title` and the record stores the
+slug instead. The title is a name only — `task` stays verbatim and is still what
+every handover reads.
 
 <!-- subagent-step:begin open returns=one-summary-line -->
-*Subagent step `open`.* Handed: the task verbatim, the clone, and the
+*Subagent step `open`.* Handed: the task verbatim, the title, the clone, and the
 `preflight` step's `--verbatim` file. Runs:
 
 ```bash
-priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet   # prints the id, nothing else
+priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet --title '<title>'   # prints the id, nothing else
 ```
 
-then files the pre-flight reading with the debug-store command below under the
+Handed no title, it runs the same command without `--title`. **If `--open`
+refuses the title, it runs the command once more without `--title`** and
+appends ` · note: title refused — <the error>` to its line: a name the main
+thread got wrong is never a reason the dispatch does not open, and the record
+then carries the slug instead.
+
+It then files the pre-flight reading with the debug-store command below under the
 slug `preflight`. Returns **one summary line**: the id the command printed, and
 nothing else. A failed debug write is appended as ` · note: <its error>`.
 <!-- subagent-step:end -->

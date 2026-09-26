@@ -30,6 +30,13 @@
       "minLength": 1,
       "description": "The user's task text VERBATIM. Not rewritten and not summarised, the rule skills/priest-ripper/SKILL.md already applies to the same string for the same reason: an attach that hands the run a paraphrase has silently changed the ask, and nothing downstream could tell."
     },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$",
+      "description": "A ONE-LINE SUMMARY of the ask, for a human scanning a list of dispatches: the same kind of label the workflow derives for a run's `title` and its branch slug, distilled rather than copied. `task` stays the verbatim text and is what every handover reads; this is a name, never an input. `priest-dispatch --open --title` stores it trimmed; with no `--title` the record stores the id's slug, so the field is never empty on a record that has it. SINGLE LINE is enforced by `pattern`, which refuses every control character (tab and line breaks included) and the two Unicode line and paragraph separators, because a title is printed inside fixed-width rows. 60 counts characters, not bytes. Optional, and absent on every record written before it existed; read it as `.title // <the id with its timestamp stripped>`."
+    },
     "route": {
       "type": ["string", "null"],
       "description": "The scenario the human named at intake \u2014 code-review-only, docs, refactor \u2014 or null when none was named. The dispatch-record twin of the field on the decisions row, and it carries the same three properties for the same reasons. RECORDED, NEVER READ: nothing branches on this value, so an unrecognised one cannot misroute anything (R38). DECLARED, NOT CLOSED: no value set is enforced, because no intake surface defines one yet, and an enum here would fix a vocabulary against nothing (R53 puts the name in the human hands). Empty and whitespace-only are refused at the boundary, and the value is trimmed, so `absent`, `empty` and `  docs` never become several spellings of one fact on the axis the field exists to partition on. WHY BOTH PLACES: a decisions row exists only where priest stood at a gate, and a dispatch that never reached one would carry no route at all \u2014 so the ledger alone cannot answer what kind of work a run was. Optional, and absent on every record written before it existed; read it as `.route // null`."
