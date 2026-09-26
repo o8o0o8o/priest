@@ -492,7 +492,7 @@ the debug store; the step never summarises it.
 The command prints **one line**, and that line is the whole phase:
 
 ```
-preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · stage_proposal=on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
+preflight: priest current · contract in sync · verbosity=quiet · stages=lurker:on, ripper:on, gleaner:on · stage_proposal=on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
 ```
 
 Read the clauses by **name**, never by position. Five of them are what you carry
@@ -501,7 +501,7 @@ for the rest of the run:
 | Clause | What it settles |
 |---|---|
 | `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a settings read of its own |
-| `stages=` | which of `priest-lurker`, `priest-ripper`, `priest-gleaner` are `on`, `off` or `ask` — Phase 0c's input |
+| `stages=` | which of `lurker`, `ripper`, `gleaner` are `on`, `off` or `ask` — Phase 0c's input |
 | `stage_proposal=` | whether you may add the **R65** stage question from your own reading of the ask. Only the exact word `off` turns that off; any other value, including one outside `on`/`off`, leaves it on. It never closes a stage row that `ask=` opened |
 | `workflow=` | the skill Phase 1 starts the run with. Invoke what this names, never a name you remember |
 | `ask=` | which of Phase 0b's rows are still open, or `none`. **`none` means there is no prompt** |
