@@ -1,0 +1,675 @@
+{
+  "phase": "done",
+  "expected_next_action": null,
+  "approved": true,
+  "title": "[prose removed]",
+  "description": "[prose removed]",
+  "branch": "run-06",
+  "base": "54f1548ae0dd1a2a40b1499369a10800a14ff3d7",
+  "autonomy": "supervised",
+  "landing": "direct",
+  "effort": {
+    "tier": "standard",
+    "difficulty": 4,
+    "risk": 4,
+    "history": []
+  },
+  "estimate": {
+    "duration_min": 110,
+    "tokens_output": 461000,
+    "basis": "[prose removed]",
+    "at": "2026-09-19T08:20:00Z"
+  },
+  "actuals": {
+    "duration_min": 96,
+    "tokens_total": 161566523,
+    "tokens_breakdown": {
+      "input": 1042,
+      "output": 180986,
+      "cache_read": 159714264,
+      "cache_creation": 1670231
+    },
+    "tokens_by_skill": {
+      "base": 180986
+    },
+    "model": "claude-sonnet-5",
+    "claude_code_version": "2.1.276",
+    "at": "2026-09-19T09:55:17Z"
+  },
+  "quality": {
+    "defects": {
+      "early": 1,
+      "late": 2,
+      "by_severity": {
+        "blocker": 0,
+        "required": 3,
+        "follow-up": 1
+      }
+    },
+    "tests_added": false,
+    "flaky": false,
+    "diff": {
+      "files": 9,
+      "loc_added": 91,
+      "loc_removed": 31
+    },
+    "planning": {
+      "est_time_ratio": 0.87,
+      "est_token_ratio": 0.39,
+      "drift": 1,
+      "escalations": 0,
+      "first_pass_ac": false
+    },
+    "maintainability_note": "[prose removed]",
+    "not_measured": [
+      "business impact",
+      "collaboration",
+      "long-term maintainability"
+    ],
+    "satisfaction": null,
+    "correctness": null,
+    "comment": null
+  },
+  "checks": [
+    {
+      "name": "leak-counts",
+      "category": "tests",
+      "command": "[prose removed]",
+      "gate": "self-verify",
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T08:32:50Z"
+    },
+    {
+      "name": "no-silent-invocation",
+      "category": "tests",
+      "command": "[prose removed]",
+      "gate": "self-verify",
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T08:32:50Z"
+    },
+    {
+      "name": "checks-manifest",
+      "category": "integrity",
+      "command": "[prose removed]",
+      "gate": "self-verify",
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T08:32:50Z"
+    },
+    {
+      "name": "suite",
+      "category": "tests",
+      "command": "[prose removed]",
+      "gate": "handover",
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:55:17Z"
+    },
+    {
+      "name": "checks-manifest",
+      "category": "integrity",
+      "command": "[prose removed]",
+      "gate": "handover",
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:55:17Z"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        1
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R2",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        2
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R3",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        3
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R4",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        4
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R5",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        5
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R6",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        6
+      ],
+      "status": "done"
+    }
+  ],
+  "iteration": {
+    "review": 1,
+    "fix": 3
+  },
+  "clarify_forward_pending": {
+    "pending": false,
+    "kind": null,
+    "questions": [],
+    "at": null
+  },
+  "history": [
+    {
+      "phase": "define-setup",
+      "result": "ok",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:18:00Z"
+    },
+    {
+      "phase": "define-recon",
+      "result": "ok",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-requirements",
+      "count": 6,
+      "all_covered": true,
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-preflight",
+      "ac": 1,
+      "polarity": "change",
+      "result": "pinned",
+      "baseline": "[prose removed]",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-preflight",
+      "ac": 3,
+      "polarity": "change",
+      "result": "pinned",
+      "baseline": "[prose removed]",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-preflight",
+      "ac": 4,
+      "polarity": "change",
+      "result": "pinned",
+      "baseline": "[prose removed]",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-preflight",
+      "ac": 6,
+      "polarity": "invariant",
+      "result": "pinned",
+      "baseline": "[prose removed]",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-estimate",
+      "result": "110min/461000tok",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-visual-assets-consent",
+      "decision": "skipped-no-ui-scope",
+      "at": "2026-09-19T08:20:00Z"
+    },
+    {
+      "phase": "define-critique",
+      "result": "amended",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:18:25Z"
+    },
+    {
+      "phase": "define-critique",
+      "result": "amended",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:18:25Z"
+    },
+    {
+      "phase": "define-disclaimer",
+      "result": "not-required",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:18:25Z"
+    },
+    {
+      "phase": "define",
+      "result": "approved",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:20:04Z"
+    },
+    {
+      "phase": "execute",
+      "result": "ok",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:31:45Z"
+    },
+    {
+      "phase": "self-verify-ac",
+      "ac": 3,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T08:32:50Z"
+    },
+    {
+      "phase": "self-verify",
+      "result": "partial",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:32:50Z"
+    },
+    {
+      "phase": "self-verify",
+      "result": "fail",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:45:21Z"
+    },
+    {
+      "phase": "self-verify",
+      "result": "fix",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:45:21Z"
+    },
+    {
+      "phase": "self-verify",
+      "result": "info",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T08:45:21Z"
+    },
+    {
+      "phase": "self-verify-ac",
+      "ac": 6,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:03:40Z"
+    },
+    {
+      "phase": "self-verify",
+      "result": "pass",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:03:40Z"
+    },
+    {
+      "phase": "define-preflight",
+      "ac": 5,
+      "result": "re-gated",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:03:40Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 1,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:04:00Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 2,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:04:00Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 4,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:04:00Z"
+    },
+    {
+      "phase": "gate-a",
+      "result": "fail",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:06:43Z"
+    },
+    {
+      "phase": "self-verify",
+      "result": "fix",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:06:43Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 5,
+      "result": "info",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:06:43Z"
+    },
+    {
+      "phase": "self-verify-ac",
+      "ac": 6,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:17:08Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 2,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-19T09:17:08Z"
+    },
+    {
+      "phase": "execute-checkpoint",
+      "result": "adjacent",
+      "files": [
+        "[prose removed]",
+        "[prose removed]"
+      ],
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:22:29Z"
+    },
+    {
+      "phase": "gate-a",
+      "result": "pass",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:22:29Z"
+    },
+    {
+      "phase": "review",
+      "result": "batch",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:27:53Z"
+    },
+    {
+      "phase": "review",
+      "result": "security",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:30:08Z"
+    },
+    {
+      "phase": "review",
+      "result": "pass",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:30:25Z"
+    },
+    {
+      "phase": "gate-b",
+      "result": "reopen",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:38:39Z"
+    },
+    {
+      "phase": "gate-b",
+      "result": "correction",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:38:39Z"
+    },
+    {
+      "phase": "review",
+      "result": "fix",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:38:39Z"
+    },
+    {
+      "phase": "review",
+      "result": "pass",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:41:05Z"
+    },
+    {
+      "phase": "review",
+      "result": "security",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:42:38Z"
+    },
+    {
+      "phase": "gate-b",
+      "result": "pass",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:48:30Z"
+    },
+    {
+      "phase": "handover-docs",
+      "result": "skipped-disabled",
+      "at": "2026-09-19T09:55:17Z"
+    },
+    {
+      "phase": "handover",
+      "result": "ok",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:55:17Z"
+    },
+    {
+      "phase": "handover",
+      "result": "surfaced",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:57:45Z"
+    },
+    {
+      "phase": "handover",
+      "result": "correction",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:57:45Z"
+    },
+    {
+      "phase": "review",
+      "result": "fix",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:57:45Z"
+    },
+    {
+      "phase": "handover",
+      "result": "ok",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:58:45Z"
+    },
+    {
+      "phase": "handover",
+      "result": "ok",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:58:45Z"
+    },
+    {
+      "phase": "handover",
+      "result": "surfaced",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:59:08Z"
+    },
+    {
+      "phase": "handover",
+      "result": "landed",
+      "summary": "[prose removed]",
+      "at": "2026-09-19T09:59:59Z"
+    }
+  ],
+  "gates": {
+    "self_verify": {
+      "passed": true,
+      "at": "2026-09-19T09:03:40Z",
+      "evidence": "[prose removed]"
+    },
+    "gate_a": {
+      "passed": true,
+      "at": "2026-09-19T09:22:29Z",
+      "evidence": "[prose removed]"
+    },
+    "code_review": {
+      "passed": true,
+      "tool": "skill:priest-crusher-code-review",
+      "clean_pass_after_last_fix": true,
+      "reviewed_diff_sha": "015b863a0a051e7a40385320530816aa42856e97",
+      "at": "2026-09-19T09:58:27Z",
+      "evidence": "[prose removed]",
+      "rounds": [
+        {
+          "n": 1,
+          "blockers": 0,
+          "required": 1,
+          "reopened": 0,
+          "deferred": 1,
+          "followups": 1,
+          "batch": true,
+          "via": "subagent",
+          "scope": "full",
+          "analyzer": "skill:priest-crusher-code-review",
+          "diff_sha": "abf46fcea849b86a13639795e09e6c117583fc56",
+          "at": "2026-09-19T09:27:53Z"
+        },
+        {
+          "n": 2,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": false,
+          "via": "subagent",
+          "scope": "delta",
+          "analyzer": "skill:priest-crusher-code-review",
+          "diff_sha": "abf46fcea849b86a13639795e09e6c117583fc56",
+          "at": "2026-09-19T09:30:25Z"
+        },
+        {
+          "n": 3,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": false,
+          "via": "subagent",
+          "scope": "delta",
+          "analyzer": "skill:priest-crusher-code-review",
+          "diff_sha": "6f201ce040f265193997e63bf47847ad0f9ffa85",
+          "at": "2026-09-19T09:41:05Z"
+        },
+        {
+          "n": 4,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": false,
+          "via": "subagent",
+          "scope": "delta",
+          "analyzer": "skill:priest-crusher-code-review",
+          "diff_sha": "015b863a0a051e7a40385320530816aa42856e97",
+          "at": "2026-09-19T09:58:27Z"
+        }
+      ],
+      "deferred": [
+        {
+          "finding": "[prose removed]",
+          "ac": "3",
+          "reachable": "docs-only",
+          "graded": "[prose removed]",
+          "at": "2026-09-19T09:27:53Z"
+        }
+      ],
+      "subagent_disabled": false,
+      "security": {
+        "ran": true,
+        "tool": "skill:priest-crusher-security-review",
+        "surface": "NO-SURFACE",
+        "blockers": 0,
+        "required": 0,
+        "at": "2026-09-19T09:42:38Z"
+      }
+    },
+    "gate_b": {
+      "passed": true,
+      "at": "2026-09-19T09:48:30Z",
+      "evidence": "[prose removed]",
+      "skipped_reason": null,
+      "verified_diff_sha": "6f201ce040f265193997e63bf47847ad0f9ffa85",
+      "allowance_acked": {},
+      "passes": [
+        {
+          "n": 1,
+          "scope": "main",
+          "blockers": 0,
+          "required": 1,
+          "followups": 0,
+          "reopened": 1,
+          "self_inflicted": true,
+          "fixed_lines": [],
+          "diff_sha": "abf46fcea849b86a13639795e09e6c117583fc56",
+          "at": "2026-09-19T09:38:39Z"
+        },
+        {
+          "n": 2,
+          "scope": "main",
+          "blockers": 0,
+          "required": 0,
+          "followups": 0,
+          "reopened": 0,
+          "self_inflicted": false,
+          "fixed_lines": [],
+          "diff_sha": "6f201ce040f265193997e63bf47847ad0f9ffa85",
+          "at": "2026-09-19T09:48:30Z"
+        }
+      ]
+    },
+    "merge": {
+      "required": true,
+      "acked": true,
+      "acked_at": "2026-09-19T09:59:44Z",
+      "reason": "[prose removed]",
+      "disclaimer": null
+    },
+    "loop_budget": {
+      "acked_through": 0,
+      "acked_at": null,
+      "reason": null,
+      "park_non_blocking": false
+    }
+  },
+  "assumptions": [],
+  "followups": [
+    {
+      "source": "[prose removed]",
+      "severity": "follow-up",
+      "note": "[prose removed]",
+      "at": "2026-09-19T09:27:53Z"
+    }
+  ],
+  "pr_url": null,
+  "settings": {
+    "source": "[prose removed]",
+    "resolved": {
+      "autonomy": "supervised",
+      "landing_model": "direct",
+      "risk_gate_threshold": 6,
+      "unattended_external": false,
+      "test_integrity_guard": true,
+      "budget_blowout_factor": 3,
+      "docs_update_mode": "skip",
+      "release_mode": "skip",
+      "has_preview_deployment": false,
+      "preview_autodetect": true,
+      "qa_mode": "off",
+      "bot_review_autofix": false,
+      "review_in_subagent": true,
+      "visual_assets_enabled": true,
+      "telemetry_satisfaction_prompt": true,
+      "outcome_ledger": true
+    },
+    "at": "2026-09-19T08:18:00Z"
+  }
+}

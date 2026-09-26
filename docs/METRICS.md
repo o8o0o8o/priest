@@ -165,10 +165,11 @@ silently ages is worse than one nobody looks at.
 
 ## Proposed: outcome metrics and a replay benchmark
 
-> **Status: `open`, except two rows.** The clean handover rate and the escalation
+> **Status: `open`, except three pieces.** The clean handover rate and the escalation
 > count are **built**: `priest-metrics report` prints both, and
-> `tests/metrics-report.test.sh` holds them. Nothing else in this section is built,
-> records anything, or has a test. Everything above is what priest measures today;
+> `tests/metrics-report.test.sh` holds them. Part 1's route agreement per stop
+> class is **built** too, as `tests/replay.test.sh`. Nothing else in this section is
+> built, records anything, or has a test. Everything above is what priest measures today;
 > the rest of this section is what it could measure next.
 
 **Why anything is missing.** Both figures above measure effort: how long it took
@@ -312,7 +313,7 @@ as unreworked.
 | Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | **Built.** Start before the payload and `--edge end` where the human's answer arrives, so the report pairs them into an `escalate` span. `step` is free-shaped, so the schema needs no change. Held by `tests/escalate-mark.test.sh` |
 | Rework | a new reader (see the first note) | Reads git history and `metrics.jsonl`. Writes nothing |
 | Cost per accepted change | the same reader | Uses the rework result and the existing marks |
-| Replay suite | a new replay suite under `tests/` (`replay.test.sh`, not yet written) plus fixtures | See below |
+| Replay suite | `tests/replay.test.sh` plus `tests/fixtures/replay/` | **Built** for route agreement per stop class only: 34 `STATE.json` snapshots from this repo's own runs, prose blanked. The other three scores are unbuilt. See below |
 
 Each one needs a test in the same commit. `tests/metrics-marks.test.sh` is the
 existing suite for marks, and `tests/run-all.sh` runs every suite. This repo has
@@ -340,7 +341,7 @@ costs. Scope that before building it.
 
 1. Clean handover rate — **built**
 2. Escalate mark — **built**
-3. The deterministic half of Part 1
+3. The deterministic half of Part 1 — **built** (`tests/replay.test.sh`)
 4. Rework
 5. Cost per accepted change
 6. The model half of Part 1

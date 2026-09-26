@@ -1,0 +1,46 @@
+{
+  "phase": "define",
+  "expected_next_action": "user-approval",
+  "approved": false,
+  "title": "[prose removed]",
+  "description": "[prose removed]",
+  "branch": "run-17",
+  "base": "b969d3dc5a65a2c57186f8eca4fcf6224365c185",
+  "autonomy": "supervised",
+  "landing": "pr",
+  "effort": {
+    "tier": null,
+    "difficulty": null,
+    "risk": null,
+    "history": []
+  },
+  "requirements": [],
+  "iteration": {
+    "review": 0,
+    "fix": 0
+  },
+  "clarify_forward_pending": {
+    "pending": false,
+    "kind": null,
+    "questions": [],
+    "at": null
+  },
+  "history": [
+    {
+      "phase": "define-setup",
+      "result": "worktree-created-enter-failed",
+      "reason": "[prose removed]",
+      "at": "2026-09-25T08:52:24Z"
+    },
+    {
+      "phase": "define-clarify",
+      "result": "asked-bucket-non-empty",
+      "count": 2,
+      "at": "2026-09-25T08:52:24Z"
+    }
+  ],
+  "gates": {},
+  "assumptions": [],
+  "followups": [],
+  "pr_url": null
+}
