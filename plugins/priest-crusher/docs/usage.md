@@ -51,7 +51,7 @@ Voice shapes only the free prose. It never overrides hard rules: the no-AI-attri
 
 ### Every run has a title
 
-Phase 1 derives a concise **run title** from your task and surfaces it so you can tell sessions apart at a glance. It prefixes every sub-agent's status label (the running-agent line reads `<title> · Gate B adversarial verify`) and leads each phase message with a `▶ priest-crusher: <title> — Phase N` banner.
+Phase 1 derives a concise **run title** from your task and surfaces it so you can tell sessions apart at a glance. If your task has a line starting `Run title:`, that value is used exactly as written, never shortened, instead of a derived one (priest's split handover uses this so each child keeps its `<parent title> · ` prefix). It prefixes every sub-agent's status label (the running-agent line reads `<title> · Gate B adversarial verify`) and leads each phase message with a `▶ priest-crusher: <title> — Phase N` banner.
 
 It's purely cosmetic — derived locally, no tracker integration, and it changes no gate or control flow.
 
