@@ -996,3 +996,18 @@ priest_dispatch_slug_of_id() {
   [ -n "$slug" ] || slug="dispatch"
   printf '%s' "$slug"
 }
+
+# priest_dispatch_title_of <record-file>
+#
+# The one-line name a dispatch record is shown by, for every reader that shows one
+# — `priest-dispatch --show` and `priest-attach` — so two views of one record cannot
+# name it differently. A stored title that is not a usable string reads as absent,
+# a control character in a hand-edited one prints as a space (it is one row of a
+# fixed-width block; `--validate` is what reports the record), and a record from
+# before the field existed falls back to the id's slug.
+priest_dispatch_title_of() {
+  local rec="${1:-}" title
+  title="$(jq -r 'if (.title | type) == "string" then .title | gsub("[\\p{Cc}\\p{Zl}\\p{Zp}]"; " ") else "" end' "$rec")"
+  [ -n "${title// /}" ] || title="$(priest_dispatch_slug_of_id "$(jq -r '.id // ""' "$rec")")"
+  printf '%s' "$title"
+}

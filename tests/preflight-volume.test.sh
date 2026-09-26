@@ -204,8 +204,14 @@ if [ -n "$PRE_REF" ]; then
   # from the comparison — a property the comment above explicitly claims stays
   # pinned. `del()` preserves order on its own, so `-S` bought nothing the
   # narrowing needed and cost the one thing the narrowing promised to keep.
+  #
+  # `title` AND `child_status` ARE DROPPED TOO, for the same reason and no wider.
+  # They are the two fields the one-row-per-parent change ADDED on purpose — the
+  # dispatch's one-line name and the per-child state list — so the pre-change
+  # file cannot emit them and comparing them would fail on the change itself.
+  # Adding is all it did: every field that existed before is still compared.
   strip_next() { jq 'if type=="object" and has("dispatches")
-                     then .dispatches |= map(del(.next, .reason)) else . end' "$1" 2>/dev/null || cat "$1"; }
+                     then .dispatches |= map(del(.next, .reason, .title, .child_status)) else . end' "$1" 2>/dev/null || cat "$1"; }
   "$TMP/pre/bin/priest-attach" --repo "$CLONE" --json > "$TMP/json-pre.txt" 2>&1
   A --json > "$TMP/json-now.txt" 2>&1
   strip_next "$TMP/json-pre.txt" > "$TMP/json-pre-cmp.txt"

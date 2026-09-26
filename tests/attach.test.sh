@@ -699,5 +699,92 @@ case "$first_attached" in
   *) bad "priest-attach led with [$first_attached], expected alpha-last-*" ;;
 esac
 
+# --- one row per parent: the title, and a state per child --------------------
+# The summary row used to be labelled by the NEXT CHILD's title, or by
+# `(no split recorded)` for a leaf, so no row named the dispatch itself. It is now
+# labelled by the record's one-line `.title`, and a split carries one state per
+# child in the recorded order. Each of the four states is built from real state
+# files here, plus the fifth word for a child whose state cannot be read.
+# The decomposition goes where the protocol writes it — beside the record, at the
+# path `--path --artifact decomposition` names — because that is the one place
+# attach reads child titles from.
+PT_ID="$(D --open "a long ask whose text must never reach the summary row" --title "One row per parent" 2>/dev/null)"
+PT_DEC="$(D --path "$PT_ID" --artifact decomposition)"
+cat > "$PT_DEC" <<'JSON'
+{"schema":1,"assessment":{"verdict":"split-needed"},
+ "tasks":[{"id":"t1","title":"the finished one","tier":"standard","difficulty":3,"risk":3,"acceptance":["a"],"depends_on":[]},
+          {"id":"t2","title":"the paused one","tier":"standard","difficulty":3,"risk":3,"acceptance":["b"],"depends_on":[]},
+          {"id":"t3","title":"the running one","tier":"standard","difficulty":3,"risk":3,"acceptance":["c"],"depends_on":[]},
+          {"id":"t4","title":"the lost one","tier":"standard","difficulty":3,"risk":3,"acceptance":["d"],"depends_on":[]},
+          {"id":"t5","title":"the unstarted one","tier":"standard","difficulty":3,"risk":3,"acceptance":["e"],"depends_on":[]}]}
+JSON
+D --record "$PT_ID" --stage "ripper=ok:$PT_DEC" --order t2,t1,t3,t4,t5 >/dev/null 2>&1
+pt_child() {  # <id> <phase> <expected_next_action as JSON>
+  local wt="$TMP/pt-$1" run="feat/pt-$1"
+  mkdir -p "$wt/.priest/priest-crusher/$run"
+  printf '{"phase":"%s","expected_next_action":%s,"title":"a child"}\n' "$2" "$3" \
+    > "$wt/.priest/priest-crusher/$run/STATE.json"
+  D --record "$PT_ID" --child "$1" --run "$run" --worktree "$wt" >/dev/null 2>&1
+}
+pt_child t1 "done" null
+pt_child t2 execute '"user-approval"'
+pt_child t3 review null
+D --record "$PT_ID" --child t4 --run "feat/pt-t4" --worktree "$TMP/pt-gone" >/dev/null 2>&1
+PT_J="$(A --json 2>/dev/null | jq -c --arg i "$PT_ID" '.dispatches[] | select(.id == $i)')"
+check "attach --json: a dispatch row carries its recorded title" \
+  "$(jq -r '.title' <<<"$PT_J")" "One row per parent"
+check "attach --json: child_status follows the recorded order, not the record order" \
+  "$(jq -r '[.child_status[].id] | join(",")' <<<"$PT_J")" "t2,t1,t3,t4,t5"
+check "attach --json: each child carries its decomposition title" \
+  "$(jq -r '.child_status[] | select(.id == "t3") | .title' <<<"$PT_J")" "the running one"
+check "attach --json: a child whose run wrote phase done reads done" \
+  "$(jq -r '.child_status[] | select(.id == "t1") | .state' <<<"$PT_J")" "done"
+check "attach --json: a child with a non-null expected_next_action reads paused" \
+  "$(jq -r '.child_status[] | select(.id == "t2") | .state' <<<"$PT_J")" "paused"
+check "attach --json: a started child neither paused nor done reads running" \
+  "$(jq -r '.child_status[] | select(.id == "t3") | .state' <<<"$PT_J")" "running"
+check "attach --json: a child whose state cannot be read reads unknown, not a guess" \
+  "$(jq -r '.child_status[] | select(.id == "t4") | .state' <<<"$PT_J")" "unknown"
+check "attach --json: an ordered child with no run recorded reads unstarted" \
+  "$(jq -r '.child_status[] | select(.id == "t5") | .state' <<<"$PT_J")" "unstarted"
+check "attach --json: a single-run row carries no child_status" \
+  "$(A --json 2>/dev/null | jq -r --arg i "$ID" '.dispatches[] | select(.id == $i) | .child_status')" "null"
+
+pt_row="$(A 2>/dev/null | grep -F "$PT_ID")"
+case "$pt_row" in
+  "  One row per parent "*) ok "attach: the summary row leads with the dispatch title" ;;
+  *) bad "attach: the summary row does not lead with the title: [$pt_row]" ;;
+esac
+case "$pt_row" in
+  *"the paused one"*|*"(no split recorded)"*) bad "attach: the row still names the next child: [$pt_row]" ;;
+  *) ok "attach: the row no longer names the next child" ;;
+esac
+case "$pt_row" in
+  *"a long ask whose text"*) bad "attach: the summary row prints task text" ;;
+  *) ok "attach: the summary row carries no task text" ;;
+esac
+case "$pt_row" in
+  *"children t2 paused, t1 done, t3 running, t4 unknown, t5 unstarted"*)
+    ok "attach: the row summarises each child's state in the recorded order" ;;
+  *) bad "attach: no compact child summary on the row: [$pt_row]" ;;
+esac
+case "$pt_row" in
+  *"order t2 -> t1 -> t3 -> t4 -> t5") ok "attach: the recorded order still ends the row" ;;
+  *) bad "attach: the recorded order was lost from the row: [$pt_row]" ;;
+esac
+
+# A record from before `title` existed names itself by its id's slug — the same
+# fallback `priest-dispatch --show` prints, so the two views agree.
+OLD_ID="$(D --open "a record older than the title field" 2>/dev/null)"
+OLD_REC="$(D --path "$OLD_ID")/dispatch.json"
+jq 'del(.title)' "$OLD_REC" > "$OLD_REC.tmp" && mv "$OLD_REC.tmp" "$OLD_REC"
+check "attach --json: a pre-title record falls back to the id slug" \
+  "$(A --json 2>/dev/null | jq -r --arg i "$OLD_ID" '.dispatches[] | select(.id == $i) | .title')" \
+  "a-record-older-than-the-title-field"
+case "$(A 2>/dev/null | grep -F "$OLD_ID")" in
+  "  a-record-older-than-the-title-field "*) ok "attach: and the summary row leads with that slug" ;;
+  *) bad "attach: the pre-title row does not lead with the slug" ;;
+esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
