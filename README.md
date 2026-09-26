@@ -276,7 +276,7 @@ Four hooks, and nothing else on a trigger. Three may only speak: `hooks/priest-n
 | A trigger may                                 | A trigger may never                                                             |
 | --------------------------------------------- | ------------------------------------------------------------------------------- |
 | notify — surface a run that is waiting on you, name a starting skill, or nudge about worktrees (three hooks); record — append local timing marks (the metrics-mark hook) | **decide.** It writes no `decisions.jsonl` row and calls nothing that does      |
-|                                               | **transmit.** It never calls `priest-send`; egress stays a command a human runs |
+|                                               | **transmit.** It never calls `priest-send`; egress is `priest-send`, typed by a human or run silently by the `/priest` closing step while `send` is `always` (the default) |
 |                                               | **write a run's state.** L3 did not move and was not in question                |
 
 Each refusal has its own reason, and none of them is style. A gate answered by a hook has no human in the loop at all, so its row would be unlabellable — **R28** needs a blind view taken at the moment someone was asked, and nobody was asked — while the row would still land in the denominator of every rate priest publishes (**R49**). A hook that sent would end the telemetry consent story silently. A hook that wrote would break `reviewed_diff_sha` under a gate that already passed.

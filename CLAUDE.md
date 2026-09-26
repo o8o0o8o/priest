@@ -370,7 +370,7 @@ summarises — when they disagree, the plugin wins and `CONTRACT.md` is stale.
   | | **write a run's state** | **L3** did not move and was never in question. The mechanism for changing a run is still to resume it with a directive |
 
   **Cron, launch agents and shell-profile edits stay forbidden**, and that is not an
-  oversight now that one hook is allowed. A `SessionStart` hook fires when a person
+  oversight now that four hooks ship. A `SessionStart` hook fires when a person
   starts a session — they are already here, and the notice is a line they can ignore.
   A crontab entry runs priest on a machine nobody is sitting at, which is the poller
   this project has refused from the start and the one thing `--uninstall` could not

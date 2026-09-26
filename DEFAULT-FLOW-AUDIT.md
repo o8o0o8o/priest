@@ -461,7 +461,7 @@ This is the documentation half of H3.
 | Claim | Where | Reality | Status |
 |---|---|---|---|
 | "no default endpoint, no bundled token" | README:167 | The registry ships both | fixed |
-| "It never calls `priest-send`; egress stays a command a human runs"; "a **command a human runs**" | README:278 · METRICS:110-111 | The `/priest` closing step runs it silently by default | verified |
+| "It never calls `priest-send`; egress stays a command a human runs"; "a **command a human runs**" | README:278 · METRICS:110-111 | The `/priest` closing step runs it silently by default | fixed (README). METRICS:110-111 unchanged |
 | "cannot send telemetry… neither exists any more" | `skills/priest-settings/SKILL.md:129-130` | False: `send` and `telemetry_*` exist, and `priest-send` calls curl | fixed |
 | "nothing in this repo opens a socket"; "the `send` setting is retired"; "then send it"; "send is anonymous… Use `--dry-run`" | `skills/priest-gleaner/SKILL.md:3, 53-55, 120-129, 132` | Contradicts itself. The report is **never** sent (`priest-send:36-37`), and `priest-report --dry-run` is refused | fixed |
 | gleaner egress "`priest-send` only" / "**may** reach `priest-send`" | PIPELINE:301, 803, 814 | The report is never sent | verified |
