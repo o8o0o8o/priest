@@ -47,7 +47,7 @@ nothing about what any of them said.
    existed, so a report survived only as long as whoever ran it remembered where
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* in `../SKILL.md` Phase 0c) that invokes
-   `skill:priest-gleaner` to wrap and send it, if the user wants it sent.
+   `skill:priest-gleaner` to wrap it. The report stays on disk; nothing sends it.
 3. Record the outcome and close the run's transition — **one command**, run by a
    subagent step after the stage's notification:
 
@@ -79,15 +79,20 @@ nothing about what any of them said.
 **Step 1 runs on every dispatched run; the `gleaner` key governs steps 2 and 3
 only (R67).** So read the key in Phase 0b like the other two — `on` (the default)
 runs the stage at Phase 3 without asking, `ask` puts it in the one prompt, `off`
-skips it — and read `off` as *do not wrap and send*, never as *do not record*.
+skips it — and read `off` as *do not wrap*, never as *do not record*.
 With the key `off`, run step 1, record the artifact against the dispatch, and
-spawn nothing. Whether the report is **sent** is the `send` key, not this one.
+spawn nothing. No key sends the report: `send` governs metrics spans only.
 
 The asymmetry is not a carve-out for a favourite stage. It is what the two halves
 cost: step 1 writes a gitignored file that no `decisions.jsonl` row and no route
 depends on, so turning it off buys a person nothing and costs every later reader
-the only durable record of what the run found. Steps 2 and 3 spawn an agent and
-offer an outbound send, which is a thing a person can reasonably decline. `priest-lurker`
+the only durable record of what the run found. Steps 2 and 3 are different: step 2
+spends a whole agent only to present a report that is already on disk, and step 3
+closes the dispatch's crusher→done transition, which is also where
+`priest-dispatch` writes the handover mark. So declining them saves an agent's
+tokens and time, and costs the dispatch its terminal row and its time-to-handover
+mark — a price a person can reasonably choose to pay, stated so it is chosen
+knowingly. `priest-lurker`
 and `priest-ripper` have no such split — both halves of each are the work — which is why
 `off` still means *skip entirely* for them.
 

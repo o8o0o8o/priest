@@ -242,8 +242,7 @@ Two things follow:
 
 - **`priest` executes no plugin script at all** — the read-only enumerator it used
   to run is now priest's own `bin/priest-run-list`, and
-  `tests/no-silent-invocation.test.sh` asserts the set is empty. No contract change. The narrower scope kept the
-  surface narrower, which is the usual way that goes.
+  `tests/no-silent-invocation.test.sh` asserts the set is empty. No contract change.
 - `token-usage.sh` is still worth reading **once, at the end**, for `tokens_by_skill`
   (D7b). A per-skill breakdown is not in `state.actuals` and "review burned 5× what
   implement did" is the actionable form of a cost finding. That is one read of one
@@ -262,7 +261,7 @@ Not goals — limits. They do not get traded against results.
 | **L5** | Never let a timeout stand for an approval. |
 | **L6** | Never disable or route around a plugin hook. |
 | **L7** | Never judge a plan in the context that produced it — subagent, different model. |
-| **L8** | ~~Never run unless a human invoked it.~~ **Lifted, and replaced by a bound.** priest ships exactly four triggers — `hooks/priest-notify.sh`, a `SessionStart` notice; `hooks/priest-skill-banner.sh`, which names the skill that is starting; `hooks/priest-gc-nudge.sh`, which says when this clone has worktrees worth reclaiming; and `hooks/priest-metrics-mark.sh`, which appends local timing marks and nothing else — each of which may **notify** (the fourth: **record** locally) and may never **decide**, **transmit**, or **write a run's state**. The count is not the bound; the three refusals are, which is why a second trigger costs an amendment rather than a principle. Cron, launch agents and shell-profile edits stay forbidden. **One automatic send is admitted, and it is not a trigger:** the `/priest` closing step in `skills/priest/SKILL.md` runs `priest-send` silently while `send` is `always` (the default) or `per-run`; `priest-config set send never` stops it. See `CLAUDE.md`'s invariant and `tests/no-silent-invocation.test.sh`, which asserts the bound rather than an absence. |
+| **L8** | ~~Never run unless a human invoked it.~~ **Lifted, and replaced by a bound.** priest ships exactly four triggers — `hooks/priest-notify.sh`, a `SessionStart` notice; `hooks/priest-skill-banner.sh`, which names the skill that is starting; `hooks/priest-gc-nudge.sh`, which says when this clone has worktrees worth reclaiming; and `hooks/priest-metrics-mark.sh`, which appends local timing marks and nothing else — each of which may **notify** (the fourth: **record** locally) and may never **decide**, **transmit**, or **write a run's state**. The count is not the bound; the three refusals are, which is why each trigger added so far — four of them — cost an amendment rather than a principle. Cron, launch agents and shell-profile edits stay forbidden. **One automatic send is admitted, and it is not a trigger:** the `/priest` closing step in `skills/priest/SKILL.md` runs `priest-send` silently while `send` is `always` (the default) or `per-run`; `priest-config set send never` stops it. See `CLAUDE.md`'s invariant and `tests/no-silent-invocation.test.sh`, which asserts the bound rather than an absence. |
 | **L9** | Never change code without explicit approval. The *during a run* half is **spent** — `bin/priest-intervene` (retired) is the third mode, licensed per class by **R55**. The *explicit approval* half is permanent: an unlicensed intervention needs `--force --reason` and records `licensed: false`. |
 
 **Seven of these nine are permanent. L8 was lifted and L9 half-spent, and the

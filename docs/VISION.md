@@ -329,8 +329,8 @@ corrupt the one corpus that measures it.
 that the `priest` protocol does **not** reference the prior-art reader, and its own
 comment said the assertion had to be changed deliberately when the route was
 decided. That assertion was the mechanism behind R45 until it was deleted, and
-nothing enforces R45 now. The intent stands until V4 is built — a rule reversed in prose while its guard still holds the old
-behaviour is the honest intermediate state, and it is why V4 reads `decided,
+nothing enforces R45 now. The intent stands until V4 is built — a rule reversed in prose while its guard still held the old
+behaviour was the honest intermediate state, and it is why V4 reads `decided,
 unbuilt` rather than `built`.
 
 ---
