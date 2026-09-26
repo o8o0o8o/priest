@@ -580,12 +580,9 @@ if [ "$MODE" = "debug-write" ]; then
 fi
 
 if [ "$MODE" = "show" ]; then
-  # The fallback is computed here rather than in jq so it is the same function the
-  # id was built from. A stored title that is not a usable string reads as absent,
-  # and any control character in a hand-edited one prints as a space: this line
-  # is one row of a fixed-width block, and --validate is what reports the record.
-  SHOW_TITLE="$(jq -r 'if (.title | type) == "string" then .title | gsub("[\\p{Cc}\\p{Zl}\\p{Zp}]"; " ") else "" end' "$REC")"
-  [ -n "${SHOW_TITLE// /}" ] || SHOW_TITLE="$(priest_dispatch_slug_of_id "$(jq -r '.id // ""' "$REC")")"
+  # Resolved in shell rather than in jq so the fallback is the same function the id
+  # was built from, and shared with priest-attach so the two views agree.
+  SHOW_TITLE="$(priest_dispatch_title_of "$REC")"
   jq -r --arg title "$SHOW_TITLE" '
     "dispatch : \(.id)",
     "title    : \($title)",

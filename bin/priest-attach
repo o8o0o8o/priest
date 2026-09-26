@@ -134,15 +134,19 @@ read_one() {
     # unreadable is the state an attach must not silently miss — it looks
     # identical to "no dispatch" and means something quite different.
     jq -n --arg id "$(basename "$dir")" --arg dir "$dir" \
-      '{id: $id, dir: $dir, readable: false, phase: null, run: null,
+      '{id: $id, title: null, dir: $dir, readable: false, phase: null, run: null,
         resumable: false, reason: "dispatch record is missing or unreadable",
         stages: {}, state: null, decisions: null, next: null}'
     return
   fi
 
-  local run worktree statejson decisions childrenjson cid crun cwt
+  local run worktree statejson decisions childrenjson cid crun cwt title
   run="$(jq -r '.run // ""' "$rec")"
   worktree="$(jq -r '.worktree // ""' "$rec")"
+
+  # The dispatch's one-line name, by the rule `priest-dispatch --show` shares. Never
+  # `.task` — see the summary render below for why that is a hard rule.
+  title="$(priest_dispatch_title_of "$rec")"
 
   # --- the run's own state, through the POINTER the record holds --------------
   # Never a copy. A run's own state file belongs to the plugin and stays in the
@@ -210,14 +214,35 @@ read_one() {
     --argjson children "$childrenjson" \
     --argjson titles "$titles" \
     --arg dir "$dir" \
+    --arg title "$title" \
     '($rec[0]) as $r
-     | {id: $r.id, dir: $dir, readable: true,
+     # ONE STATUS PER CHILD, in the order the human chose at the split gate, then
+     # any recorded child the order does not name — appended, never dropped, for
+     # the reason the paused ranking below gives. `done` is read only from the run
+     # writing `phase: "done"`, never from `expected_next_action` being null, which
+     # this file refuses to read as finished. `running` therefore means started,
+     # not paused and not written done — a run that crashed mid-turn reads the
+     # same. `unknown` is a child whose state could not be read: a fifth word
+     # rather than a guessed one of the four.
+     | (($r.stages.ripper.order // []) as $ord
+        | ($ord + (($children | keys) - $ord))
+        | map(. as $id | ($children[$id] // null) as $c
+              | {id: $id,
+                 title: (($titles[$id] // "") | if length > 0 then . else null end),
+                 state: (if $c == null or $c.run == null then "unstarted"
+                         elif $c.state == null or ($c.state.present | not) then "unknown"
+                         elif $c.state.phase == "done" then "done"
+                         elif $c.state.expected_next_action != null then "paused"
+                         else "running" end)})
+        | if length > 0 then . else null end) as $child_status
+     | {id: $r.id, title: $title, dir: $dir, readable: true,
         task: $r.task, phase: $r.phase, run: $r.run, worktree: $r.worktree,
         repo: $r.repo, opened_at: $r.opened_at, updated_at: $r.updated_at,
         stages: ($r.stages // {}),
         order: ($r.stages.ripper.order // null),
         titles: $titles,
         children: $children,
+        child_status: $child_status,
         state: $state,
         decisions: $decisions}
      # RESUMABILITY IS DERIVED, NEVER STORED. A stored flag would be a claim about
@@ -567,36 +592,28 @@ if [ -z "$ID" ]; then
 
     # --- what the row says, and why each piece is derived rather than stored ---
     #
-    # NEXT_LABEL is the answer to "what happens if I resume this". For a split it
-    # is the first task in the human-chosen order with no child recorded yet,
-    # named by its TITLE from the decomposition; if every task has a child it is
-    # the first PAUSED one, because that is where the run actually stands. For a
-    # leaf, and for a split whose priest-ripper stage never ran, it falls back to the ask
-    # itself. Every branch names work; none of them prints a bare task id.
+    # THE LABEL IS THE DISPATCH ITSELF — its one-line `.title`, which `read_one`
+    # resolves (a pre-title record falls back to its id slug). It used to name the
+    # NEXT CHILD, so a split was listed under whichever piece happened to be next
+    # and a leaf with no run under `(no split recorded)`: every row said what the
+    # work was about to do and none said what it was. Where the split stands is
+    # the child summary further along the same line.
     def clip($n): if (. | length) > $n then (.[0:$n-1] + "\u2026") else . end;
     def oneline: (. // "") | gsub("\\s+"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "");
-    def title_of($id): (.titles // {})[$id] // null;
-    def unstarted: ((.order // []) - ((.children // {}) | keys));
     # NEVER `.task`, and that is a hard rule rather than a preference: the ask runs
     # to ~2000 characters per record, and printing it is what made this summary
     # 96KB over 25 records — the exact regression tests/preflight-volume.test.sh
-    # exists to prevent. The titles come from the decomposition, which is where a
-    # task id maps to a sentence someone wrote, and they are short by
-    # construction. With no decomposition the branch name is the next most
-    # human-readable name for the work, and it is already in the record.
-    def next_label:
-      (paused_children | map(.key)) as $paused
-      | (if (unstarted | length) > 0 then
-           (unstarted[0] as $id | (title_of($id) // "task \($id)"))
-         elif ($paused | length) > 0 then
-           ($paused[0] as $id | (title_of($id) // "task \($id)"))
-         elif (.run // null) != null then .run
-         else "(no split recorded)" end)
-        | oneline | clip(52);
+    # exists to prevent. A title is one line of at most 60 characters by schema.
+    def row_label: (.title // .id) | oneline | clip(52);
+    # One word per child, in the recorded order, clipped so a many-child split
+    # cannot widen the one line this summary is allowed per record.
+    def children_label:
+      if (.child_status // null) == null then ""
+      else "  children " + ([.child_status[] | "\(.id) \(.state)"] | join(", ") | clip(60)) end;
     # Padded so the columns after it line up. Computed rather than printf-ed
     # because this is jq: a `%-52s` would need the value back in shell, and the
     # round trip is what broke the alignment in priest-dispatch --list.
-    def pad_to: (52 - (next_label | length)) as $g
+    def pad_to: (52 - (row_label | length)) as $g
       | if $g > 0 then ("                                                      "[0:$g]) else "" end;
     # The phase NAMED. `Phase 2` is a number whose meaning lives in a document
     # the reader does not have open; the words are what the ladder is called.
@@ -690,7 +707,7 @@ if [ -z "$ID" ]; then
           # dispatcher that floods the main thread is the noise complaint that
           # produced the bound. So this spends the same line differently rather
           # than spending more lines.
-          "  \(next_label)\(pad_to)  \(phase_label)\(progress)\(age_label)  \(if .resumable then "RESUMABLE" else "-        " end)  \(.id)"
+          "  \(row_label)\(pad_to)  \(phase_label)\(progress)\(age_label)  \(if .resumable then "RESUMABLE" else "-        " end)  \(.id)\(children_label)"
           # THE ORDER THE HUMAN CHOSE AT THE SPLIT GATE, kept. A first draft of
           # this row dropped it in favour of the next task title, which is the
           # more useful field — and tests/attach.test.sh caught it, correctly: the

@@ -222,7 +222,7 @@ has "  the order-recovery row has a re-entry"      "$SK" 'a split whose children
 has "  the unreadable record is reported, not offered" "$SK" '**reported, never offered.**'
 has "  and says why it cannot be a row"            "$SK" 'there is nothing to re-enter, so it'
 has "  each row kind is labelled from its own fields"          "$SK" \
-    '| a dispatch (`.dispatches[]`) | `.task` | `.next` — **verbatim** |'
+    '| a dispatch (`.dispatches[]`) | `.title` — its one-line name, never `.task` | `.next` — **verbatim**'
 has "  and the run row from .title and .phase"                 "$SK" \
     '| a run (`priest-run-list`) | `.title` | `.phase`'
 has "  the promoted question carries the cap it inherited"     "$SK" \
@@ -726,6 +726,156 @@ rc_norepo=$?
 [ "$mode_norepo" = "none" ] && [ "$rc_norepo" = "0" ] \
   && ok "outside a git repo the enumerator answers 'none' and exits 0, rather than erroring" \
   || bad "outside a git repo the enumerator gave '$mode_norepo' rc=$rc_norepo, want 'none' rc=0"
+
+echo "== behaviour: the one list, lifted out of the skill and driven =="
+
+# THE JOIN IS A PROGRAM NOW, so it is run rather than grepped. It is lifted from the
+# skill's own `jq picker` fence — exactly one, or the extraction could validate a copy
+# while the shipped one drifts — and driven over REAL readings: `priest-attach --json`
+# over a real dispatch store and `priest-run-list --json` over real worktrees.
+is "the skill carries exactly one jq picker block" \
+   "$(grep -c '^```jq picker$' "$SKILL")" "1"
+PICKER="$TMP/picker.jq"
+awk '/^```jq picker$/{f=1;next} f&&/^```$/{exit} f' "$SKILL" > "$PICKER"
+[ -s "$PICKER" ] && ok "the picker program was lifted" \
+                 || bad "the picker program is empty — every assertion below would be vacuous"
+pick() { jq -n --argjson attach "$1" --argjson runs "$2" -f "$PICKER" 2>/dev/null; }
+
+# A split with TWO child runs: t1 recorded with --child and paused, t2 never recorded
+# but named the way a child is handed over — `<parent title> · <child title>`. Plus a
+# run that carries a child title and no parent link (the stale record), and one that is
+# unrelated. The human's answer to g2: fold by name, else own row with the warning.
+SPL="$TMP/split-clone"; mkdir -p "$SPL"
+( cd "$SPL" && git init -q -b main . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m x ) 2>/dev/null
+SPL_ID="$("$DISPATCH" --open 'a long ask that is split in two' --title 'Split into two children' --repo "$SPL" --quiet 2>/dev/null)"
+SPL_DEC="$("$DISPATCH" --repo "$SPL" --path "$SPL_ID" --artifact decomposition)"
+cat > "$SPL_DEC" <<'JSON'
+{"schema":1,"assessment":{"verdict":"split-needed"},
+ "tasks":[{"id":"t1","title":"the recorded child","tier":"standard","difficulty":3,"risk":3,"acceptance":["a"],"depends_on":[]},
+          {"id":"t2","title":"the named child","tier":"standard","difficulty":3,"risk":3,"acceptance":["b"],"depends_on":[]},
+          {"id":"t3","title":"the stale child","tier":"standard","difficulty":3,"risk":3,"acceptance":["c"],"depends_on":[]}]}
+JSON
+"$DISPATCH" --repo "$SPL" --record "$SPL_ID" --stage "ripper=ok:$SPL_DEC" --order t1,t2,t3 >/dev/null 2>&1
+mkrun() {  # <branch> <title> <expected_next_action as JSON>
+  local wt="$TMP/spl-wt-${1//\//-}"
+  ( cd "$SPL" && git worktree add -q "$wt" -b "$1" ) 2>/dev/null
+  mkdir -p "$wt/.priest/priest-crusher/$1"
+  printf '{"phase":"execute","expected_next_action":%s,"title":"%s","branch":"%s","effort":{"tier":"standard"},"history":[{"phase":"execute","at":"2026-09-26T10:00:00Z"}]}\n' \
+    "$3" "$2" "$1" > "$wt/.priest/priest-crusher/$1/STATE.json"
+  printf '%s' "$wt"
+}
+WT1="$(mkrun feat/recorded-child 'the recorded child' '"user-approval"')"
+mkrun feat/named-child 'Split into two children · the named child' '"user-approval"' >/dev/null
+mkrun feat/stale-child 'the stale child' '"user-approval"' >/dev/null
+mkrun feat/unrelated 'something else entirely' '"user-approval"' >/dev/null
+"$DISPATCH" --repo "$SPL" --record "$SPL_ID" --child t1 --run feat/recorded-child --worktree "$WT1" >/dev/null 2>&1
+
+SPL_A="$("$ATTACH" --repo "$SPL" --json 2>/dev/null)"
+SPL_R="$(cd "$SPL" && bash "$REPO/bin/priest-run-list" --json 2>/dev/null)"
+is "self-check: the run reading offers all four runs" \
+   "$(jq '[.[] | select(.resumable == true and (.is_current | not))] | length' <<<"$SPL_R")" "4"
+LIST="$(pick "$SPL_A" "$SPL_R")"
+is "a split with two child runs yields exactly one row for the split" \
+   "$(jq '[.[] | select(.kind == "dispatch" or (.branch == "feat/recorded-child") or (.branch == "feat/named-child"))] | length' <<<"$LIST")" "1"
+is "  and that row is the dispatch, labelled by its title" \
+   "$(jq -r '[.[] | select(.kind == "dispatch")][0].label' <<<"$LIST")" "Split into two children"
+is "  the recorded child is never its own row" \
+   "$(jq '[.[] | select(.branch == "feat/recorded-child")] | length' <<<"$LIST")" "0"
+is "  the name-linked child is folded under the parent" \
+   "$(jq -r '[.[] | select(.kind == "dispatch")][0].folded | map(.branch) | join(",")' <<<"$LIST")" "feat/named-child"
+has "  and the fold warns before .next re-plans it, naming the record command" \
+    "$(jq -r '[.[] | select(.kind == "dispatch")][0].folded[0].warning' <<<"$LIST")" \
+    "priest-dispatch --repo $SPL --record $SPL_ID --child t2 --run feat/named-child"
+is "an unlinked child-looking run keeps its own row, flagged stale" \
+   "$(jq -r '.[] | select(.branch == "feat/stale-child") | .stale_record' <<<"$LIST")" "true"
+has "  with the stale-record warning" \
+    "$(jq -r '.[] | select(.branch == "feat/stale-child") | .warning' <<<"$LIST")" "the record is stale"
+is "an unrelated run keeps its own row with no warning" \
+   "$(jq -r '.[] | select(.branch == "feat/unrelated") | "\(.stale_record) \(.warning)"' <<<"$LIST")" "false null"
+is "the row count is the dispatch plus the two unlinked runs" "$(jq length <<<"$LIST")" "3"
+is "choosing the parent row re-enters at .next exactly as priest-attach computed it" \
+   "$(jq -r '[.[] | select(.kind == "dispatch")][0].next' <<<"$LIST")" \
+   "$(jq -r --arg i "$SPL_ID" '.dispatches[] | select(.id == $i) | .next' <<<"$SPL_A")"
+
+# The rest of the link rule, over synthetic readings in the two commands' shapes —
+# each branch of it, because a rule tested on one path is a rule tested once.
+d() { local kids="${3:-}"; [ -n "$kids" ] || kids='{}'
+      printf '{"id":"%s","title":"%s","readable":true,"resumable":true,"run":null,"children":%s,"next":"n","child_status":[]}' "$1" "$2" "$kids"; }
+r() { printf '{"branch":"%s","title":"%s","resumable":true,"is_current":false}' "$1" "$2"; }
+foldof() { jq -r --arg b "$1" '[.[] | select(.kind == "dispatch") | select(.folded | map(.branch) | index($b) != null) | .id] | join(",")'; }
+L="$(pick "{\"dispatches\":[$(d P 'Resume one row per parent')]}" "[$(r feat/resume-one-row-per-parent-dispatch 'x')]")"
+is "the branch-prefix form folds" "$(foldof feat/resume-one-row-per-parent-dispatch <<<"$L")" "P"
+L="$(pick "{\"dispatches\":[$(d P 'Fix it')]}" "[$(r fix/fix-it-now 'x')]")"
+is "a parent title under 12 characters does not fold by branch — the run stays its own row" \
+   "$(foldof fix/fix-it-now <<<"$L") $(jq '[.[] | select(.branch == "fix/fix-it-now")] | length' <<<"$L")" " 1"
+L="$(pick "{\"dispatches\":[$(d X 'Something unrelated here' '{"t1":{"run":"feat/both"}}'),$(d Y 'Both ways linked')]}" "[$(r feat/both 'Both ways linked · a child')]")"
+is "a recorded link wins: the run is covered by its record and folded nowhere" \
+   "$(jq '[.[] | select(.branch == "feat/both")] | length' <<<"$L") $(foldof feat/both <<<"$L")" "0 "
+L="$(pick "{\"dispatches\":[$(d S 'Resume picker'),$(d T 'Resume picker rows per parent')]}" "[$(r feat/w 'Resume picker rows per parent · Resume picker · c')]")"
+is "a run matching two parents folds under the longer title" "$(foldof feat/w <<<"$L")" "T"
+L="$(pick "{\"dispatches\":[$(d S 'Same title here'),$(d T 'Same title here')]}" "[$(r feat/tie 'Same title here · c')]")"
+is "an exact tie does not fold" "$(foldof feat/tie <<<"$L") $(jq '[.[] | select(.branch == "feat/tie")] | length' <<<"$L")" " 1"
+
+# REVIEW ROUND 1's three reachable findings, each reproduced before it was fixed.
+# A split whose children are recorded with NO order is a row (the prose above says so),
+# and the child it recorded is covered by it — never folded under another dispatch by
+# name, which would print a record command writing the wrong link.
+L="$(pick '{"dispatches":[{"id":"X","title":"Order lost split parent","readable":true,"resumable":false,"run":null,"children":{"t1":{"run":"feat/c1"}},"next":"recover the order: priest-decompose --order d","child_status":null},{"id":"Y","title":"split parent here","readable":true,"resumable":true,"run":null,"children":{},"next":"n","child_status":[]}]}' \
+           "[$(r feat/c1 'split parent here · first')]")"
+is "a split recorded with no order is a row, and covers its own child" \
+   "$(jq -r '[.[] | .id // .branch] | join(",")' <<<"$L") $(foldof feat/c1 <<<"$L")" "X,Y "
+# A run recorded under a dispatch that is NOT on the list is not folded elsewhere by name.
+L="$(pick '{"dispatches":[{"id":"X","title":"a finished split","readable":true,"resumable":false,"run":null,"children":{"t1":{"run":"feat/c1"}},"next":null,"child_status":null},{"id":"Y","title":"split parent here","readable":true,"resumable":true,"run":null,"children":{},"next":"n","child_status":[]}]}' \
+           "[$(r feat/c1 'split parent here · first')]")"
+is "a run recorded under an unlisted dispatch keeps its own row rather than folding by name" \
+   "$(foldof feat/c1 <<<"$L") $(jq '[.[] | select(.branch == "feat/c1")] | length' <<<"$L")" " 1"
+# The folded child is the one the title NAMES, not the first title that is a substring.
+L="$(pick '{"dispatches":[{"id":"D","title":"Rework auth module","readable":true,"resumable":true,"run":null,"children":{},"next":"n","child_status":[{"id":"t1","title":"auth","state":"unstarted"},{"id":"t2","title":"auth tests","state":"unstarted"}]}]}' \
+           "[$(r feat/x 'Rework auth module · auth tests')]")"
+is "a fold names the child the title names, not a shorter substring" \
+   "$(jq -r '.[0].folded[0].child' <<<"$L")" "t2"
+# Stale only when the matched child is still unrecorded, and never on a short title
+# that merely occurs inside an unrelated one.
+L="$(pick '{"dispatches":[{"id":"D","title":"Parent title here","readable":true,"resumable":true,"run":null,"children":{"t1":{"run":"feat/other"}},"next":"n","child_status":[{"id":"t1","title":"the recorded child","state":"paused"},{"id":"t2","title":"Docs","state":"unstarted"}]}]}' \
+           "[$(r feat/a 'the recorded child'),$(r feat/b 'Docs refresh for CLI')]")"
+is "no stale warning for a run matching an already-recorded child, or a short title inside another" \
+   "$(jq -r '[.[] | select(.kind == "run") | .stale_record] | join(",")' <<<"$L")" "false,false"
+
+# REVIEW ROUND 2. A run recorded under an unlisted dispatch is not a stale child of a
+# listed one just because its title carries that dispatch's unstarted child title — it
+# is recorded, only elsewhere. And two equally long child titles name no child.
+L="$(pick '{"dispatches":[{"id":"X","title":"old split","readable":true,"resumable":false,"run":null,"children":{"t1":{"run":"feat/c1"}},"next":null,"child_status":null},{"id":"Y","title":"new split parent","readable":true,"resumable":true,"run":null,"children":{},"next":"n","child_status":[{"id":"t4","title":"update the documentation","state":"unstarted"}]}]}' \
+           "[$(r feat/c1 'old split · update the documentation')]")"
+is "no stale warning for a run recorded under another dispatch" \
+   "$(jq -r '.[] | select(.branch == "feat/c1") | .stale_record' <<<"$L")" "false"
+L="$(pick '{"dispatches":[{"id":"D","title":"Parent title here","readable":true,"resumable":true,"run":null,"children":{},"next":"n","child_status":[{"id":"t1","title":"alpha feature one","state":"unstarted"},{"id":"t2","title":"gamma feature two","state":"unstarted"}]}]}' \
+           "[$(r feat/z 'Parent title here · alpha feature one and gamma feature two')]")"
+is "two equally long child titles name no child, so no --child is guessed" \
+   "$(jq -r '.[0].folded[0].child' <<<"$L")" "null"
+
+# GATE B PASS 1. A leaf dispatch has no children, so a run name-linked to it is not
+# folded — it keeps its own row, as it did before this change, instead of hiding
+# under a `.next` that re-enters the task from the top.
+L="$(pick '{"dispatches":[{"id":"LEAF","title":"Resume one row per parent","readable":true,"resumable":true,"run":null,"children":{},"next":"re-enter Phase 0c/1 with the task verbatim","child_status":null}]}' \
+           "[$(r feat/resume-one-row-per-parent-dispatch 'Resume one row per parent · work')]")"
+is "a run name-linked to a leaf dispatch keeps its own row" \
+   "$(foldof feat/resume-one-row-per-parent-dispatch <<<"$L") $(jq '[.[] | select(.branch == "feat/resume-one-row-per-parent-dispatch")] | length' <<<"$L")" " 1"
+
+# GATE B PASS 2. The leaf still takes part in the title match: when it holds the longest
+# title, the run stays its own row — it must not fold under the shorter-titled split that
+# lost, whose `--child` suggestion would then write the wrong link. A split that wins
+# over a shorter leaf still folds.
+LEAFD='{"id":"LEAF","title":"Resume one row per parent dispatch","readable":true,"resumable":true,"run":null,"children":{},"next":"re-enter Phase 0c/1 with the task verbatim","child_status":null}'
+SPLD='{"id":"SPL","title":"Resume one row","readable":true,"resumable":true,"run":null,"children":{},"next":"n","child_status":[{"id":"t1","title":"work item","state":"unstarted"}]}'
+L="$(pick "{\"dispatches\":[$LEAFD,$SPLD]}" \
+           "[$(r feat/leafwins 'Resume one row per parent dispatch · Resume one row · work item')]")"
+is "a never-split dispatch with the longest title leaves the run unfolded, never folded under the shorter split" \
+   "$(foldof feat/leafwins <<<"$L") $(jq '[.[] | select(.branch == "feat/leafwins")] | length' <<<"$L")" " 1"
+is "  and the unfolded run is not flagged stale against the split that lost the title match" \
+   "$(jq -r '.[] | select(.branch == "feat/leafwins") | "\(.stale_record) \(.warning)"' <<<"$L")" "false null"
+L="$(pick "{\"dispatches\":[$(d P 'Resume one row per parent dispatch'),$(jq -c '.title = "Resume one row"' <<<"$LEAFD")]}" \
+           "[$(r feat/splitwins 'Resume one row per parent dispatch · Resume one row · c')]")"
+is "a split with the longer title still folds over a shorter leaf" "$(foldof feat/splitwins <<<"$L")" "P"
 
 echo "== instruction: priest's own bare branch =="
 

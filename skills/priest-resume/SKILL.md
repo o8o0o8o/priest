@@ -99,9 +99,40 @@ dispatches, and a resumable run no record knows about.
   --child <t> --run <branch>`). A child that was *started* without that record is an id in
   `.order` with no entry — so its run is **not covered**, gets its own row, and the sibling
   dispatch row will be saying `hand over child <t> — its Phase 1`. Two rows, one piece of
-  work, and one of them re-plans a run that is half done. When a run's branch looks like a
-  child of a dispatch on the list, **prefer the run row and say the record is stale**; the
-  fix is to record the child, not to re-plan it.
+  work, and one of them re-plans a run that is half done.
+
+  **A run linked to a listed split by name is folded under it instead** — the second
+  way a run is covered, and the human's answer to how an unrecorded child is shown. Only
+  a split folds: a dispatch with no `child_status` has no children to fold, and hiding a
+  run under a leaf would send the human to a `.next` that restarts the task. A leaf
+  still takes part in the title match below — when it wins, the run keeps its own row
+  rather than folding under the shorter-titled split that lost. The
+  link is the dispatch's `.title` carried in the run's own name, which is how a child
+  handed over as `<parent title> · <child title>` is named: the run's `.title` contains
+  `<parent title> · `, or its branch slug (after `<type>/`, lower-cased, every run of
+  non-alphanumerics as `-`) starts with the parent title normalised the same way and at
+  least 12 characters long — shorter titles are too generic to fold on. A recorded link
+  wins over a name link, **whichever dispatch holds it**: a run recorded under a dispatch
+  that is not on the list keeps its own row rather than being folded under another one by
+  name. A run name-linked to two listed dispatches folds under the longer title, and on a
+  tie is not folded at all. A folded run is not its own row: it
+  appears in the parent row's `folded[]` with a warning, because the record still does not
+  know it, and when it looks like the very child `.next` would hand over, acting on
+  `.next` would re-plan it — the warning names the `priest-dispatch --record … --child …
+  --run …` that fixes the record first. Which child it looks like is read from the part of
+  the run's title after `<parent title> · `: the child whose title that remainder *is*,
+  or failing that the longest child title of at least 12 characters it contains — never
+  the first title that happens to be a substring, which is how `auth` would claim a run
+  named for `auth tests`. Two equally long candidates name no child at all, and the
+  warning then asks for the child id rather than guessing one.
+
+  **With neither link, the run keeps its own row.** When a run's branch looks like a
+  child of a dispatch on the list — its title is, or contains, one of that dispatch's
+  child titles by the same rule, that child is still unrecorded, the run is not
+  recorded under some other dispatch, and no other dispatch won its title match —
+  **prefer the run row and say the record is stale**; the fix is to record the
+  child, not to re-plan it. The program below flags exactly that case as
+  `stale_record: true`.
 
   **One more reading is on the list that `resumable` alone would hide**: a split whose
   children are recorded with **no order** reads `resumable: false` with `.next` =
@@ -132,8 +163,85 @@ them uniform:
 
 | Row kind | Label | Where it stopped |
 |---|---|---|
-| a dispatch (`.dispatches[]`) | `.task` | `.next` — **verbatim** |
+| a dispatch (`.dispatches[]`) | `.title` — its one-line name, never `.task` | `.next` — **verbatim**, then `.child_status` as one word per child, then each `folded[]` warning |
 | a run (`priest-run-list`) | `.title` | `.phase`, with `· orphan` when `worktree_present` is false |
+
+### The one list, as a program
+
+The union, the `covers` reduction and the name-link fold are one jq program, so the
+list a human is shown is computed rather than assembled by reading this page. Run it
+from the clone you mean, with both readings — on the `picker` route pass
+`{"dispatches": []}` as `$attach`, since that route lists runs only:
+
+```bash
+jq -n --argjson attach "$(priest-attach --repo <clone> --json)" \
+      --argjson runs "$(priest-run-list --json)" -f <this block, saved>
+```
+
+```jq picker
+def norm: ascii_downcase | gsub("[^a-z0-9]+"; "-") | sub("^-+"; "") | sub("-+$"; "");
+def recorded_in($d; $r):
+  $d.run == $r.branch or ([(($d.children // {})[]) | .run] | index($r.branch) != null);
+def link_len($d; $r):
+  ($d.title // "") as $t
+  | if ($t | length) == 0 then 0
+    elif (($r.title // "") | contains($t + " · ")) then ($t | length)
+    elif ($t | norm | length) >= 12
+         and (($r.branch // "") | sub("^[^/]*/"; "") | norm | startswith($t | norm))
+      then ($t | length)
+    else 0 end;
+def child_of($d; $r):
+  (($r.title // "") | if contains(($d.title // "") + " · ") and (($d.title // "") | length) > 0
+                        then split(($d.title) + " · ")[1:] | join(($d.title) + " · ")
+                      else . end) as $rest
+  | [($d.child_status // [])[] | .title as $ct
+     | select($ct != null and ($rest == $ct or (($ct | length) >= 12 and ($rest | contains($ct)))))]
+  | sort_by(.title | length)
+  | if length > 1 and (.[-1].title | length) == (.[-2].title | length) then null else last end;
+[$attach.dispatches[]? | select(.readable)] as $readable
+| [$readable[] | select(.resumable
+                        or ((.next // "") | test("gleaner"))
+                        or ((.next // "") | startswith("recover the order")))] as $listed
+| [$runs[] | select(.resumable == true and (.is_current | not))] as $offerable
+| [$offerable[] | . as $r
+   | select([$listed[] | select(recorded_in(.; $r))] | length == 0)
+   | ([$readable[] | select(recorded_in(.; $r))] | length > 0) as $recorded_elsewhere
+   | ([$listed[] | {id, split: (.child_status != null), len: link_len(.; $r)}
+       | select(.len > 0)]) as $m
+   | ([$m[].len] | max) as $top
+   | ([$m[] | select(.len == $top)]) as $won
+   | (if ($won | length) == 1 then $won[0].id else null end) as $winner
+   | if $winner != null and ($recorded_elsewhere | not) and $won[0].split
+       then {fold: $winner, run: $r, recorded: false, winner: $winner}
+     else {fold: null, run: $r, recorded: $recorded_elsewhere, winner: $winner} end
+  ] as $placed
+| [ $listed[] | . as $d
+    | [$placed[] | select(.fold == $d.id) | .run] as $mine
+    | {kind: "dispatch", id: $d.id, label: $d.title, next: $d.next, reason: $d.reason,
+       updated_at: $d.updated_at, child_status: $d.child_status,
+       folded: [$mine[] | . as $r | child_of($d; $r) as $c
+                | {branch: $r.branch, title: $r.title, child: ($c.id // null),
+                   warning: ("run \($r.branch) is linked to this dispatch by name only"
+                     + (if $c != null and $c.state == "unstarted"
+                          then ", and looks like child \($c.id), which the record calls unstarted: record it first with `priest-dispatch --repo \($d.repo // "<clone>") --record \($d.id) --child \($c.id) --run \($r.branch)`, or `.next` re-plans work that is half done"
+                        else "; record it with `priest-dispatch --repo \($d.repo // "<clone>") --record \($d.id) --child <id> --run \($r.branch)`" end))}]} ]
+  + [ $placed[] | select(.fold == null) | .recorded as $recorded | .winner as $winner | .run as $r
+      | (if $recorded then null
+         else [$listed[] | select($winner == null or .id == $winner)
+               | . as $d | child_of($d; $r) | select(. != null and .state == "unstarted")
+               | {dispatch: $d.id, child: .id}][0] // null end) as $s
+      | {kind: "run", branch: $r.branch, label: $r.title, phase: $r.phase,
+         worktree_present: $r.worktree_present, last_activity_ts: $r.last_activity_ts,
+         stale_record: ($s != null),
+         warning: (if $s != null
+                     then "looks like child \($s.child) of \($s.dispatch), but the dispatch record does not link it — the record is stale; record it rather than re-plan it"
+                   else null end)} ]
+```
+
+It emits dispatch rows first, then run rows, each with `kind`, `label` and the field its
+row kind is described by below. It **ranks and caps nothing** — that is the next
+paragraph's — and it **does not rewrite `.next`**: a dispatch row's `next` is the
+string `priest-attach` computed, byte for byte.
 
 **Cap at about four**, most-recent activity first — `.updated_at` for a dispatch,
 `.last_activity_ts` for a run. Beyond four, add a *Show all / pick by number* option,
@@ -167,7 +275,9 @@ One block per dispatch on the list, and **every field comes from the JSON**:
 
 | What the user sees | Where it comes from |
 |---|---|
-| the task, in their own words | `.task` |
+| what the dispatch is, in one line | `.title` |
+| the task, in their own words, when they ask for it | `.task` |
+| where each child stands | `.child_status` — one of `unstarted`, `running`, `paused`, `done`, or `unknown` when its state could not be read; `running` means started, not paused and not written done, which a crashed run also reads as |
 | where it stopped | `.next` — **verbatim**, not re-worded |
 | why it stopped there | `.reason` |
 | how far it got | `.phase`, and `.children` when it is a split |
@@ -476,10 +586,10 @@ first**, then:
 - **Read, do not re-derive.** Every position, order and verdict comes from
   `priest-attach --json` or `priest-run-list --json`, and none of them is recomputed here.
   **What this skill does assemble is the one list**: the union of the two readings, the
-  `covers` reduction, and the ranking. That is a derivation, it is the only one, and it is
-  held by prose rather than by a command — which is a real weakness, recorded as a
-  follow-up rather than hidden: a grep can check that a sentence is present and cannot
-  execute it.
+  `covers` reduction with its name-link fold, and the ranking. That is a derivation, it
+  is the only one, and all of it but the ranking is the `jq picker` program above —
+  which `tests/resume.test.sh` lifts out of this file and runs over real readings. The
+  ranking and the cap are still held by prose.
 - **Never offer a done or current run.** The offerable set is
   `resumable && !is_current` from the JSON, minus the runs a dispatch on the list already
   covers.
