@@ -560,6 +560,27 @@ cat > "$WISD/STATE.json" <<JSON
  "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
 JSON
 expect "WT-iso-cwd-gate: .cwd retarget BLOCKS ungated (hook \$PWD neutral)"      "$(wigateCwd)" "2"
+# (C2) A session that could not enter the worktree: .cwd is MAIN and the command
+# carries a leading `cd <worktree> &&` / `git -C <worktree>`. The prefix is the only
+# signal. Pre-fix both resolved to MAIN and the active sibling run blocked the
+# gates-met commit as drift (2), so an ALLOW here proves the prefix retargets.
+cdpay(){ jq -nc --arg c "$WI" --arg k "$1" '{tool_input:{command:$k}, cwd:$c}'; }
+wigateCmd(){ printf '%s' "$(cdpay "$1")" | ( cd "$NEUTRAL" && CLAUDE_PROJECT_DIR="$WI" bash "$GATE" ) >/dev/null 2>&1; echo $?; }
+cat > "$WISD/STATE.json" <<JSON
+{"approved":true,"phase":"gate-b","expected_next_action":"auto-continue","branch":"feat/iso","base":"$WIB","effort":{"tier":"standard"},
+ "gates":{"code_review":{"passed":true,"tool":"skill:priest-crusher-code-review","clean_pass_after_last_fix":true,"reviewed_diff_sha":"$RWISHA"},
+          "gate_b":{"passed":true}}}
+JSON
+expect "WT-iso-cd-allow: leading cd retargets, gates-met commit ALLOWED"        "$(wigateCmd "cd $WIWT && git commit -m wip")" "0"
+expect "WT-iso-gitC-allow: git -C retargets, gates-met commit ALLOWED"          "$(wigateCmd "git -C $WIWT commit -m wip")" "0"
+expect "WT-iso-cdvar: an unexpanded \$VAR is not followed (stays MAIN, drift)"  "$(wigateCmd 'cd $WT && git commit -m wip')" "2"
+OTHER="$WI/../other-repo"; ( mkdir -p "$OTHER" && cd "$OTHER" && git init -q ) >/dev/null 2>&1
+expect "WT-iso-cdother: cd into ANOTHER repo is not a retarget (drift)"        "$(wigateCmd "cd $OTHER && git commit -m wip")" "2"
+cat > "$WISD/STATE.json" <<JSON
+{"approved":true,"phase":"execute","expected_next_action":"auto-continue","branch":"feat/iso","base":"$WIB","effort":{"tier":"standard"},
+ "gates":{"code_review":{"passed":false},"gate_b":{"passed":false}}}
+JSON
+expect "WT-iso-cd-gate: leading cd retargets, ungated commit BLOCKED"           "$(wigateCmd "cd $WIWT && git commit -m wip")" "2"
 # (D) warn/stop/inject on an ACTIVE worktree run (approved, not done). State from (C) is active.
 wiwarn(){ local o; o="$( cd "$WIWT" && CLAUDE_PROJECT_DIR="$WI" bash "$WARN" </dev/null 2>&1 )"; [ -n "$o" ] && echo warn || echo silent; }
 wistop(){ local o; o="$( cd "$WIWT" && CLAUDE_PROJECT_DIR="$WI" bash "$STOP" </dev/null 2>/dev/null )"; [ -z "$o" ] && { echo allow; return; }; printf '%s' "$o" | jq -r '.decision // "allow"' 2>/dev/null; }

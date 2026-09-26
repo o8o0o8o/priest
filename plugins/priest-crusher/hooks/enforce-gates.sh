@@ -200,6 +200,12 @@ if [ "$has_jq" -eq 1 ]; then
   op_cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null || true)"
 fi
 [ -n "$op_cwd" ] || op_cwd="$PWD"
+# A leading `cd <worktree> &&` / `git -C <worktree>` is where the command really
+# runs when the session could not enter the worktree (see rrs_command_dir).
+if [ "$cmd_is_raw" -eq 0 ] && command -v rrs_command_dir >/dev/null 2>&1; then
+  cmd_dir="$(rrs_command_dir "$cmd" "$op_cwd")"
+  [ -n "$cmd_dir" ] && op_cwd="$cmd_dir"
+fi
 if [ -d "$op_cwd" ]; then
   cwd_top="$(cd "$op_cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null || true)"
   if [ -n "$cwd_top" ] && [ "$cwd_top" != "$project_dir" ]; then
