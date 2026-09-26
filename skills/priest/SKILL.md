@@ -908,17 +908,36 @@ knowingly.
 - **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
   identical to no dispatch at all and means something quite different.
 
-**If you are not attaching, open a dispatch now**, with one subagent step:
+**If you are not attaching, open a dispatch now**, with one subagent step.
+
+**Name it first, in the main thread.** A dispatch carries a one-line title
+beside the verbatim task: it is what a list of dispatches shows a human, where
+the id's slug is only the ask's first 40 characters. Derive it with the rule
+the workflow uses for a run's `state.title` and its branch slug
+(`plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md`,
+branch-setup steps 1 and 4): a concise human-readable summary of **at most 60
+characters** — the command refuses a 61st — **distilled from the ask, not
+copied from it**, on one line. It goes into a shell word, so leave out `'`, `"`, `$`, backticks and
+backslashes, as the slug does. Hand it to the step as `<title>`. If nothing
+usable comes out, hand none: the step drops `--title` and the record stores the
+slug instead. The title is a name only — `task` stays verbatim and is still what
+every handover reads.
 
 <!-- subagent-step:begin open returns=one-summary-line -->
-*Subagent step `open`.* Handed: the task verbatim, the clone, and the
+*Subagent step `open`.* Handed: the task verbatim, the title, the clone, and the
 `preflight` step's `--verbatim` file. Runs:
 
 ```bash
-priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet   # prints the id, nothing else
+priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet --title '<title>'   # prints the id, nothing else
 ```
 
-then files the pre-flight reading with the debug-store command below under the
+Handed no title, it runs the same command without `--title`. **If `--open`
+refuses the title, it runs the command once more without `--title`** and
+appends ` · note: title refused — <the error>` to its line: a name the main
+thread got wrong is never a reason the dispatch does not open, and the record
+then carries the slug instead.
+
+It then files the pre-flight reading with the debug-store command below under the
 slug `preflight`. Returns **one summary line**: the id the command printed, and
 nothing else. A failed debug write is appended as ` · note: <its error>`.
 <!-- subagent-step:end -->
@@ -1552,6 +1571,15 @@ that were asked. The workflow's Phase-1 per-run pass records a handed answer as
 to one asking per run. Unasked halves are left off: the workflow then reads
 priest-policy itself, and a `skip` or `always` there needs no question. The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
+
+**A child of a split always carries `release=decline`, whatever the policy or
+the Phase 0b answer says (R71).** The ask is the unit a release describes, and
+a child is a step inside it: releasing per child cuts N versions for one piece
+of work, each changelog entry describing a fragment. So every child's handover
+line carries `release=decline`, and the workflow honours a handed decline under
+`always` as well as `ask`. The release the dispatch owes is cut **once**, in
+Phase 3, after the last child lands — *One release per dispatch*, below. A
+dispatch with no split hands release down as before: its one run *is* the ask.
 
 **Behind a subagent, where it used to be inline.** The workflow was the one
 exception until a spike falsified the argument for it. What changed is not the
@@ -2578,6 +2606,26 @@ half. Report the numbers; do not rank the run.
 
 **The numbers are sent at the close**, silently, by the send step below —
 unless `send` is `never`.
+
+### One release per dispatch — after the last child of a split (R71)
+
+**A split dispatch owes one release, and this is where it is cut.** Every child
+was handed `release=decline` at Phase 1, so none of them released. Once the last
+child in the recorded order has landed, act on `priest-policy get release --repo
+<clone>`:
+
+| `release` | What happens |
+|---|---|
+| `skip` | nothing |
+| `always` | spawn a subagent that invokes `priest-crusher:priest-crusher-release` on the default branch, over everything the children landed |
+| `ask` | the Phase 0b answer decides: *Cut a release* → as `always`; *Skip* → nothing |
+| a non-zero exit | escalate, as §2c says for any unreadable policy key |
+
+The release skill's own rules still apply: all local, and a `release_command`
+that is unset gets a runbook rather than a guess. **Pushing the release commit
+and tag is `push`'s question, not this step's.** Report the outcome — the version,
+or the runbook — in the closing block. A dispatch with no split released inside
+its one run, and this step does nothing for it.
 
 
 ### Then offer them — do not stop at the report

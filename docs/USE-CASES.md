@@ -31,8 +31,9 @@ measurement they specified is not being taken.
 `priest-void-floor` (retired) quoted these sections by number in their own output. None of
 them ships now, so nothing cites §1–§9 any more.
 
-**What priest measures today is two numbers — time to handover, extra time after
-it, and the tokens each step cost.** See [`METRICS.md`](METRICS.md).
+**What priest measures today is three numbers — time to handover and extra time
+after it, the tokens each step cost, and how often a run stopped for a human.**
+See [`METRICS.md`](METRICS.md).
 
 
 ## 10. Task size — what one standard-size unit is

@@ -5,7 +5,7 @@
 > below that name those commands or stores describe machinery that no longer exists;
 > they are kept because the reasoning still explains why things are shaped as they are.
 > What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
-> after it, and tokens per step.
+> after it, tokens per step, and escalations per run.
 
 
 What happens between a human typing `/priest <task>` and the report at the end:
@@ -1297,8 +1297,9 @@ the blame.
 This doc publishes none of them on purpose. **Most of the commands that did are
 retired** — they went with the telemetry corpus, and the readings they produced are
 no longer taken. `docs/METRICS.md` records what priest measures now: time to
-handover, extra time after it, and tokens per step. The table is kept as the record
-of where each number used to come from, and every retired row says so.
+handover, extra time after it, tokens per step, and escalations per run. The table
+is kept as the record of where each number used to come from, and every retired
+row says so.
 
 | Reading | Command | Owner doc |
 |---|---|---|

@@ -72,6 +72,33 @@ rrs_decode_command() {
   fi
 }
 
+# rrs_command_dir <command> <base_dir>
+#   Prints the directory a Bash command switches into before doing anything else,
+#   or nothing. Only two literal prefixes count: `cd <dir> &&|;` and `git -C <dir>`.
+#
+#   Why this exists: a `cd` inside a command never reaches the payload's `.cwd`, and
+#   a run whose session could not `EnterWorktree` (a workflow started behind a
+#   subagent boundary from the repo root) prefixes every command with one instead.
+#   Without this, every gate resolves to the primary checkout, finds no state there,
+#   and is inert for that run. The result is only a CANDIDATE: callers still require
+#   it to be a linked worktree of the same repo, exactly as they do for `.cwd`.
+#   A variable, `~` or a substitution in the path is not expanded — it prints
+#   nothing, so the caller behaves as it did before.
+rrs_command_dir() {
+  local cmd="${1:-}" base="${2:-$PWD}" dir=""
+  local word='"([^"$`]+)"|'"'"'([^'"'"']+)'"'"'|([^[:space:];&|"'"'"'$`~]+)'
+  cmd="${cmd#"${cmd%%[![:space:]]*}"}"
+  if [[ "$cmd" =~ ^cd[[:space:]]+($word)[[:space:]]*(\&\&|\;) ]] \
+     || [[ "$cmd" =~ ^git[[:space:]]+-C[[:space:]]+($word)[[:space:]] ]]; then
+    dir="${BASH_REMATCH[2]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+  fi
+  [ -n "$dir" ] || return 0
+  case "$dir" in /*) ;; *) dir="$base/$dir" ;; esac
+  # Always status 0: callers run under `set -e`, and "no directory" is an answer.
+  if [ -d "$dir" ]; then (cd "$dir" 2>/dev/null && pwd) || true; fi
+  return 0
+}
+
 # rrs_resolve_state <input>
 #   RRS_PROJECT_DIR    the git worktree root that owns .priest/priest-crusher/<branch>/
 #   RRS_BRANCH         `git branch --show-current` in RRS_PROJECT_DIR ("" if detached/none)
@@ -102,6 +129,11 @@ rrs_resolve_state() {
     op_cwd="$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null || true)"
   fi
   [ -n "$op_cwd" ] || op_cwd="$PWD"
+  if [ "$has_jq" -eq 1 ]; then
+    local cmd_dir
+    cmd_dir="$(rrs_command_dir "$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)" "$op_cwd")"
+    [ -n "$cmd_dir" ] && op_cwd="$cmd_dir"
+  fi
   if [ -d "$op_cwd" ]; then
     local cwd_top cwd_common base_common
     cwd_top="$(cd "$op_cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null || true)"

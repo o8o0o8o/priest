@@ -956,6 +956,15 @@ priest_dispatch_dir() {
 # reading `ls`; the task itself is stored verbatim in the record and nothing
 # reconstructs it from here.
 priest_dispatch_id() {
+  printf '%s-%s' "$(priest_dispatch_slug "${1:-}")" "$(date -u +'%Y%m%dT%H%M%SZ')"
+}
+
+# priest_dispatch_slug <task>
+#
+# The slug half of a dispatch id. It is also the record's title when the caller
+# gives none, so it lives in one function: a fallback derived a second way could
+# drift from the id it is meant to echo.
+priest_dispatch_slug() {
   local task="${1:-}" slug
   # NEWLINES ARE FLATTENED FIRST, and that is a correctness fix rather than
   # tidying. `sed` and `cut` are line-oriented, so a multi-line task produced a
@@ -973,5 +982,17 @@ priest_dispatch_id() {
     | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-*//' -e 's/-*$//' \
     | cut -c1-40 | sed -e 's/-*$//')"
   [ -n "$slug" ] || slug="dispatch"
-  printf '%s-%s' "$slug" "$(date -u +'%Y%m%dT%H%M%SZ')"
+  printf '%s' "$slug"
+}
+
+# priest_dispatch_slug_of_id <id>
+#
+# The slug back out of an id, for a record written before `title` existed. An id
+# without the trailing stamp — hand-written, or from somewhere else — is returned
+# as it is, since there is nothing to strip.
+priest_dispatch_slug_of_id() {
+  local slug
+  slug="$(printf '%s' "${1:-}" | sed -E 's/-[0-9]{8}T[0-9]{6}Z$//')"
+  [ -n "$slug" ] || slug="dispatch"
+  printf '%s' "$slug"
 }

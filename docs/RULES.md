@@ -5,7 +5,7 @@
 > below that name those commands or stores describe machinery that no longer exists;
 > they are kept because the reasoning still explains why things are shaped as they are.
 > What priest measures now is in [`METRICS.md`](METRICS.md): time to handover, extra time
-> after it, and tokens per step.
+> after it, tokens per step, and escalations per run.
 
 
 How `priest` behaves. [`GOALS.md`](GOALS.md) says what it is for; this says what it
@@ -664,6 +664,8 @@ on disk.
 | **R68** | **Q2 is negative evidence only, and its three legs never pool into one rate.** A reversal found is evidence something was wrong; a reversal *absent* is not evidence anything was right. Reverts cover roughly 13% of the defect pool and the claim that a revert is a reliable defect anchor was refuted 0-3 in verification, so the leg's own precision comes from triage nobody here performs. A hand-reimplemented undo writes no `This reverts commit <sha>` trailer at all, which biases the rate DOWNWARD — the direction that flatters. The three legs — revert, `CHANGES_REQUESTED`, labelled merge-gate rejection — are defined over three different populations (landed runs, PRs `gh` could read, labelled rows), and no population all three share exists, so a pooled rate would carry a denominator nobody can name: **R8** deletes that rather than debating it. | `bin/priest-reversal`; `tests/reversal.test.sh` (deleted) |
 
 | **R69** | **Whether the input already contained the fix is COMPUTED against the artifact, never declared by the run.** A boolean a run sets about itself is the self-report `USE-CASES.md` §2.1 disqualifies, and it is gameable in exactly the direction that matters. So the reading is a content-addressed overlap between the lines the run added and the `priest-lurker` bundle it was handed — the same move **R48** makes for Q1. It **conditions** a quality reading and is never one: a run handed the fix and a run that found the fix produce the same green, and without this nothing tells them apart. **R52** already conceded that a seeded run is a different object at the plan gate; this is the same concession at the measurement stage, which R52 did not reach. Its line floor is a stated limit and never a threshold (**R7**) — the unfloored reading prints beside it so the floor is visible rather than applied invisibly. | `bin/priest-leakage`; `tests/leakage.test.sh` (deleted) |
+
+| **R71** | **A dispatch is released once, after its last child — never once per child.** The ask is the unit a release describes; a child of a split is a step inside it, so releasing per child cuts N versions for one piece of work, each changelog entry describing a fragment of it. So `/priest` hands every child `Run answers: release=decline`, the workflow honours a handed decline under `release: always` as well as `ask` (an explicit per-run answer outranks a standing default, whoever typed it — which is what keeps it clean under **AP3**), and priest's Phase 3 cuts the one release over what the children landed, by the same `release` policy. A dispatch with no split is unchanged: its one run is the ask. | `tests/release-once.test.sh` |
 
 ### R62 is the rule the attach reading was built for, not the one it shipped with
 

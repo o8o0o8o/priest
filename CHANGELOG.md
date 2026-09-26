@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Every dispatch records a one-line parent title
+
+`priest-dispatch --open` takes `--title`, a one-line name for the dispatch of at
+most 60 characters, and stores it as `.title`. With no `--title` the record stores
+the id's slug, so the field is never empty. `--show` prints it, deriving the slug
+for records written before the field existed. `/priest` derives the title the way
+the workflow names a run, and a title `--open` refuses never stops a dispatch
+opening. Reverting this needs `jq 'del(.title)'` on dispatches opened meanwhile.
+Held by `tests/dispatch.test.sh`.
+
+### A split dispatch is released once, after its last child (R71)
+
+`/priest` now hands every child of a split `Run answers: release=decline`, and
+cuts the one release in Phase 3 after the last child lands, by the `release`
+policy. The workflow honours a handed release decline under `release: always`
+as well as `ask`, so the line works the same when a human types it. Held by
+`tests/release-once.test.sh`.
+
+### The workflow's gate hooks follow a run into its worktree
+
+A run whose session could not `EnterWorktree` — every run `/priest` starts behind
+a subagent boundary from the repo root — prefixes each command with
+`cd <worktree> &&`. The hooks only read the payload's `.cwd`, so `enforce-gates`,
+the ops guard, step entry and the drift warning resolved to the primary checkout
+and were inert for those runs. They now follow a literal leading `cd <dir>` or
+`git -C <dir>` into a linked worktree of the same repo. Phase 1 records that path
+as `worktree-cd-prefix`. The Stop hook still cannot see such a run. Held by
+`plugins/priest-crusher/tests/enforcement-spine.test.sh`.
+
 ### `/priest` runs its plumbing in subagent steps
 
 The `/priest` main thread now takes only three kinds of action: Agent calls,
@@ -25,6 +54,29 @@ count of `step: "escalate"` starts. `--json` stays an array; each run gains
 `clean`, `clean_withheld`, `escalations` and the store-wide `clean_handover_rate`.
 Only dispatched runs write a handover mark today, so the rate covers them alone.
 Held by `tests/metrics-report.test.sh`.
+
+### `/priest` marks each escalation in the metrics store
+
+`/priest` now writes a start mark in §2d just before it hands an escalation to the
+human, and an end mark as the first thing it does when the answer arrives. Both
+are keyed on the dispatch id and fail-open: a mark that cannot be written never
+blocks or changes the escalation. `priest-metrics report` pairs them into an
+`escalate` span. Time to handover now starts at the run's first mark that is not
+an escalate mark, so a run that opens on an escalation does not count the wait as
+work. Held by `tests/escalate-mark.test.sh`, which lifts both commands from the
+skill and runs them against a scratch store.
+
+### A route replay suite over this repo's own runs
+
+The new suite classifies 34 `STATE.json` snapshots from this repo's own runs with
+`lib/classify.jq`. It reports route agreement per stop class with its `n` and the
+Clopper–Pearson interval; a class with no fixture prints `n=0`, never a rate.
+Finished runs get a line of their own. It fails on a mislabelled fixture, or on one
+whose class is not in its declared list. Each label is the route the classifier
+returned when the fixture was captured, so the suite is a regression guard, not
+an agreement corpus. The fixtures have the home path scrubbed, prose blanked and
+branch names replaced with `run-NN` labels. This is the deterministic half of Part 1 in
+`docs/METRICS.md`; the other three scores are unbuilt. Held by `tests/replay.test.sh`.
 
 ### `priest-send` delivers the metrics feed, once per span
 
