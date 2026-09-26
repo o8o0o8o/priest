@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Every dispatch records a one-line parent title
+
+`priest-dispatch --open` takes `--title`, a one-line name for the dispatch of at
+most 60 characters, and stores it as `.title`. With no `--title` the record stores
+the id's slug, so the field is never empty. `--show` prints it, deriving the slug
+for records written before the field existed. `/priest` derives the title the way
+the workflow names a run, and a title `--open` refuses never stops a dispatch
+opening. Reverting this needs `jq 'del(.title)'` on dispatches opened meanwhile.
+Held by `tests/dispatch.test.sh`.
+
 ### A split dispatch is released once, after its last child (R71)
 
 `/priest` now hands every child of a split `Run answers: release=decline`, and
