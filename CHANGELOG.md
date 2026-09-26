@@ -26,6 +26,29 @@ count of `step: "escalate"` starts. `--json` stays an array; each run gains
 Only dispatched runs write a handover mark today, so the rate covers them alone.
 Held by `tests/metrics-report.test.sh`.
 
+### `/priest` marks each escalation in the metrics store
+
+`/priest` now writes a start mark in §2d just before it hands an escalation to the
+human, and an end mark as the first thing it does when the answer arrives. Both
+are keyed on the dispatch id and fail-open: a mark that cannot be written never
+blocks or changes the escalation. `priest-metrics report` pairs them into an
+`escalate` span. Time to handover now starts at the run's first mark that is not
+an escalate mark, so a run that opens on an escalation does not count the wait as
+work. Held by `tests/escalate-mark.test.sh`, which lifts both commands from the
+skill and runs them against a scratch store.
+
+### A route replay suite over this repo's own runs
+
+The new suite classifies 34 `STATE.json` snapshots from this repo's own runs with
+`lib/classify.jq`. It reports route agreement per stop class with its `n` and the
+Clopper–Pearson interval; a class with no fixture prints `n=0`, never a rate.
+Finished runs get a line of their own. It fails on a mislabelled fixture, or on one
+whose class is not in its declared list. Each label is the route the classifier
+returned when the fixture was captured, so the suite is a regression guard, not
+an agreement corpus. The fixtures have the home path scrubbed, prose blanked and
+branch names replaced with `run-NN` labels. This is the deterministic half of Part 1 in
+`docs/METRICS.md`; the other three scores are unbuilt. Held by `tests/replay.test.sh`.
+
 ### `priest-send` delivers the metrics feed, once per span
 
 A bare `priest-send` now sends every closed span not yet sent, across every run —
