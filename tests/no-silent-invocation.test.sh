@@ -198,8 +198,9 @@ else bad "plugin manifest present: $found"; fi
 #            unlabellable: R28 needs a blind view taken when somebody was asked,
 #            and nobody was. Such a row would still land in the denominator of
 #            every rate priest publishes (R49).
-#   send   — egress stays a command a human runs. That is the entire telemetry
-#            consent story, and a hook that sent would end it silently.
+#   send   — egress stays priest-send, typed by a human or run by the /priest
+#            closing step while `send` is `always` or `per-run` — part of a run a
+#            human started. A hook that sent would transmit with nobody present.
 #   write  — L3 did not move. The user lifted L8; L3 was not in the question.
 # ITERATED FROM $TRIGGERS_REL, not from a hand-written pair. This loop and the one
 # below listed the triggers again, so the set grew to three and the bound stayed at two

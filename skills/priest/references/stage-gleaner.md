@@ -86,8 +86,13 @@ spawn nothing. No key sends the report: `send` governs metrics spans only.
 The asymmetry is not a carve-out for a favourite stage. It is what the two halves
 cost: step 1 writes a gitignored file that no `decisions.jsonl` row and no route
 depends on, so turning it off buys a person nothing and costs every later reader
-the only durable record of what the run found. Steps 2 and 3 spawn an agent and
-close the run's transition, which is a thing a person can reasonably decline. `priest-lurker`
+the only durable record of what the run found. Steps 2 and 3 are different: step 2
+spends a whole agent only to present a report that is already on disk, and step 3
+closes the dispatch's crusher→done transition, which is also where
+`priest-dispatch` writes the handover mark. So declining them saves an agent's
+tokens and time, and costs the dispatch its terminal row and its time-to-handover
+mark — a price a person can reasonably choose to pay, stated so it is chosen
+knowingly. `priest-lurker`
 and `priest-ripper` have no such split — both halves of each are the work — which is why
 `off` still means *skip entirely* for them.
 

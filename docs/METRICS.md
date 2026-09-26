@@ -114,8 +114,11 @@ the failure this store exists to prevent.
 
 ## Sending it
 
-`bin/priest-send` posts the reading to a dashboard. It is a **command a human
-runs**, never a hook: a trigger may notify and may never transmit (GOALS **L8**).
+`bin/priest-send` posts the reading to a dashboard. It is a command, never a hook:
+a trigger may notify and may never transmit (GOALS **L8**). A human may type it, and
+the `/priest` closing step runs it **silently** while `send` is `always` (the
+default) or `per-run` — part of a run a human started, not a trigger.
+`priest-config set send never` stops it.
 
 ```bash
 priest-send                    # every unsent closed span, across all runs

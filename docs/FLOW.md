@@ -60,9 +60,10 @@ permits, escalates the rest, records both halves of every decision so agreement
 can be measured later, and reads the work itself once before it leaves the
 worktree.
 
-It **never** runs except when a human runs it — no hook, no poller, no cron
-(enforced by `tests/no-silent-invocation.test.sh`), and it **never** writes into a
-run: fixes are applied by resuming the run with a directive.
+It runs unasked only through its fixed set of hooks, which notify or record and
+never decide; its one automatic send is the `/priest` closing step. No poller, no
+cron (`tests/no-silent-invocation.test.sh`), and it **never** writes a run's state:
+fixes are applied by resuming the run with a directive.
 
 ---
 
@@ -324,7 +325,7 @@ Runs AFTER the work, unlike 3a and 3b. Reached from Step 12c.
 RUN    bin/priest-report --repo <clone> --run <branch>
                                     → one row per issue or insight the run recorded,
                                       validated against lib/schema/report.schema.json
-RUN    skill:priest-gleaner                → wraps it; sending is the `send` key, not this one
+RUN    skill:priest-gleaner                → wraps it; the report stays on disk and is never sent
 WRITE  nothing — no decision row, and nothing may route on it (R49). It grants no
        authority, so it needs no gate.
 ```
@@ -1155,7 +1156,7 @@ flowchart TD
 | **2a–2g** The loop | read state → classify → route → **log** → resume | `decisions.jsonl` + the run's `assumptions[]` via the directive | run terminal, parked, or escalated | a cap, a park class, or `unclassified` ⇒ hand back |
 | **2h** Final review (G7) | one independent read of the **work** | `final-review.jsonl` | a verdict in the closed vocabulary | it has no veto; a `shortfall` is recorded and reported anyway |
 | **2i** Retrospective | why the loop ran as long as it did | `retro.jsonl` | a row with a cause | no cause ⇒ refused, not guessed |
-| **3** Analysis | report, then offer approvable suggestions; offer to send | `operations.jsonl` for operator actions | the open-decisions block | without an explicit yes, apply nothing |
+| **3** Analysis | report, then offer approvable suggestions; send metrics per `send` (silent at `always`/`per-run`; the issue report is never sent) | `operations.jsonl` for operator actions | the open-decisions block | without an explicit yes, apply nothing |
 
 **Nothing in this table commits, pushes, edits a file in a run, or writes a run's
 state.** The adapter's workflow does all of that; priest answers at its gates.
