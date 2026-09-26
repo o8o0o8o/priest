@@ -1,13 +1,13 @@
 ---
 name: priest-gleaner
-description: Collect every issue and insight a finished run recorded — parked followups, deferred review findings, standing assumptions, failed checks, self-inflicted regressions, priest's own detector flags, the 2i context gaps and the G7 verdict — into one validated report, then send it. Use when asked to "report the issues", "what did this run find", "wrap up the run", "send the findings", or as the closing stage of a `/priest` pipeline.
+description: Collect every issue and insight a finished run recorded — parked followups, deferred review findings, standing assumptions, failed checks, self-inflicted regressions, priest's own detector flags, the 2i context gaps and the G7 verdict — into one validated report, written to disk and never sent. Use when asked to "report the issues", "what did this run find", "wrap up the run", or as the closing stage of a `/priest` pipeline.
 ---
 
 # priest-gleaner — gather what the run left in the field, and decide nothing
 
 **Why `priest-gleaner`.** Gleaning is collecting what the main harvest left behind, which
 is precisely what a parked followup is: a defect a reviewer wrote down and the run
-declined to act on. 423 of them sit in the frozen corpus with 0 reads. The name
+declined to act on. 423 of them sat in the frozen corpus, now retired, with 0 reads. The name
 also carries the limit — a priest-gleaner gathers and does not judge, which is this
 stage's central rule (*never retype a number, never reword a finding*). Two
 rejected drafts, because the reason is the useful part: `coroner` establishes a
@@ -22,12 +22,12 @@ and the stores are not shared.
 A run's own passes write down more than the run acts on. A reviewer parks a defect
 as out of scope, Gate B finds a fix that broke an earlier fix, a check fails and is
 noted, priest records an assumption it made in your absence. All of it lands in
-`STATE.json` and then nobody reads it: 423 parked followups sit in the frozen
-corpus with **0 reads**, every one written by a reviewer who had just read that
-code.
+`STATE.json` and then nobody reads it: 423 parked followups sat in the frozen
+corpus, now retired, with **0 reads**, every one written by a reviewer who had just
+read that code.
 
-This stage is the read. It produces one artifact per run, sends it through the one
-send boundary, and tells you what it could not read.
+This stage is the read. It produces one artifact per run, writes it to disk, and
+tells you what it could not read. The report is never sent.
 
 **It has no veto and makes no judgement about the run.** A row records that a pass
 wrote something down. Nothing here is scored, ranked or routed on — the same
@@ -35,10 +35,11 @@ suggest-only rule the detectors carry (`GOALS.md` §F, **R10**).
 
 ## Non-negotiables
 
-- **Write no `decisions.jsonl` row.** A stage decides nothing in a human's place,
-  and rows that were never decisions inflate the denominator of every agreement
-  rate priest publishes (`docs/PIPELINE.md`). This is not a style preference — it
-  moves `ROADMAP` Step 1's exit criterion without producing a single judgment.
+- **Decide nothing in a human's place.** This used to be stated as "write no
+  `decisions.jsonl` row", because rows that were never decisions inflated the
+  denominator of every agreement rate priest published (`docs/PIPELINE.md`). That
+  store is retired and priest records no decisions now, so the rule holds as a
+  design rule rather than a guard.
 - **Never edit the run.** Not `STATE.json`, not its source files, not to "tidy" a
   malformed followup. It breaks `gates.code_review.reviewed_diff_sha` and Gate B's
   boundary, and fixes are applied by resuming the run with a directive — the only
@@ -50,12 +51,10 @@ suggest-only rule the detectors carry (`GOALS.md` §F, **R10**).
 - **Never drop a gap.** `gaps[]` is derived, not authored, precisely so it cannot
   be trimmed for readability. A report listing only what it found reads as
   complete coverage — and for `history[]` that is false by construction.
-- **Never post from here, or anywhere.** There is no send boundary any more:
-  the sender is retired with the telemetry corpus, and nothing in this repo
-  opens a socket. The report is written to disk, outside git, and read by a human.
-  Adding a sender here would make this stage the first thing in priest that
-  transmits — which is a decision for a human to take deliberately, not a
-  convenience for a stage to add.
+- **Never post the report.** It is written to disk, outside git, and read by a
+  human. `bin/priest-send` sends metrics spans only and names a report among what
+  it never sends. Adding a sender for the report would be a decision for a human
+  to take deliberately, not a convenience for a stage to add.
 - **Never turn a shortfall into a decision.** If the G7 verdict is `shortfall`,
   say so and stop. What to do about it is the human's, and the merge gate is
   still theirs.
@@ -113,23 +112,15 @@ count cannot carry:
 
 **4. Report the gaps as prominently as the findings.** Quote `gaps[]`. The
 `history` line in particular is a published readability rate (**R39**), not an
-apology: `history[].result` carries 260+ distinct values across the corpus, three
+apology: `history[].result` carried 260+ distinct values across the retired corpus, three
 of which name a finding, so a partial enumeration would be the defect `COST.md` §5
 records — it passed its own review and the next round caught it.
 
-**5. Say where the artifact is.** There is no send step: nothing transmits, and
-the `send` setting is retired along with the sender. Name the path you wrote and
-stop there — the report is for the human who asked for it.
-
-The send is **anonymous by default**: repo and run leave as salted-HMAC
-pseudonyms, titles and state paths are dropped, and an issue's anchor is
-pseudonymised. The text stays, because a reviewer's own words about their own run
-are the only record of *why* — the same reasoning that keeps `reason` and
-`human_reason` (**R28**). Use `--dry-run` first if you want to see the payload;
-it prints byte-for-byte what would be sent.
+**5. Say where the artifact is.** There is no send step for the report. Name the
+path you wrote and stop there — the report is for the human who asked for it.
 
 **6. Hand it back.** State the artifact path, the totals as the artifact computed
-them, the gaps, and whether it was sent. That is the whole deliverable.
+them, and the gaps. That is the whole deliverable.
 
 ## Stage obligations (`docs/PIPELINE.md`)
 

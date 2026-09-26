@@ -107,7 +107,7 @@ a named reason** — `—(no hook)`, `—(unreadable)`, `—(--no-tokens)` — a
 
 `bin/priest-dispatch --stage-done` writes two per transition: the outgoing stage's
 `end`, and either the incoming stage's `start` or — for `--to done` — the
-`handover`. Nothing else writes marks automatically. A human or a skill may mark
+`handover`. The one other automatic writer is the `hooks/priest-metrics-mark.sh` trigger, which marks a priest or plugin skill starting and each turn ending, through `priest-metrics session`. A human or a skill may mark
 any step by name; `step` is free-shaped on purpose, because a closed list would
 have to be edited before a new step could be measured, and an unmeasured step is
 the failure this store exists to prevent.

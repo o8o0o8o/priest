@@ -85,7 +85,7 @@ held by a test rather than by this sentence:
 `tests/run-root.test.sh` pins the two resolvers' precedence, and
 `tests/run-root-fallback.test.sh` pins the consumers — `enforce-gates.sh` and
 `prevent-mid-protocol-stall.sh` — against both layouts, and `priest_run_root_of`
-directly, now that `bin/priest-report` (its only caller) is retired.
+directly, because `bin/priest-report` is its only caller.
 The first three of those spelled the literal until they were fixed, and the two
 hooks' version of the bug was a silent fail-open: no state found on a legacy
 clone meant the gate allowed the commit and the anti-stall guard stayed off.

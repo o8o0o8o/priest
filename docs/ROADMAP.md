@@ -202,7 +202,7 @@ it was built to find — and this one nearly did.
 
 **The sequencing problem, said out loud — do not re-diagnose this as a design
 gap.** `priest-shadow` writes `snapshot: null` on every row
-(`priest-shadow:229,280`) and `priest-label --next` (retired) selects only rows carrying a
+(`priest-shadow:168,230`) and `priest-label --next` (retired) selects only rows carrying a
 snapshot, because **R28** says a row with no gate-time snapshot has no blind view.
 **Polling cannot produce labels.** Only dispatched runs calling
 `priest-decide --snapshot` (retired) could. A0–A3 are worth doing regardless — they are about the rule and
@@ -544,9 +544,9 @@ already built in three pieces and wired into nothing. The blocker is the corpus 
 nearly every entry, which is the same input `LEDGER-PLAN.md` Steps 6 and 7 wait on.
 Manufacturing rows to clear it would corrupt the one corpus that measures it.
 
-There is also a guard to change **deliberately**: `tests/prior-art.test.sh` (deleted) asserts
-that no path in the protocol feeds prior art into a handover. It stays passing
-until this lands. That is the intended sequence, not an oversight — its own comment
+There was also a guard to change **deliberately**: `tests/prior-art.test.sh` (deleted) asserted
+that no path in the protocol feeds prior art into a handover, until it was deleted
+with the findings corpus. Nothing enforces that now. That is the intended sequence, not an oversight — its own comment
 says the assertion has to be changed deliberately so that adding the route becomes
 a decision about which route.
 
@@ -584,8 +584,10 @@ itself, proved by checksum in `tests/intervene.test.sh` (deleted) rather than by
 the source.
 
 **L8 was lifted in the same change**, which was not on this track at all and is
-recorded here so the two are not confused. priest now ships one `SessionStart`
-notice, bounded to notifying — `RULES.md` **R70**. That bought a notifier for
+recorded here so the two are not confused. L8's lift admitted one `SessionStart`
+notice, bounded to notifying — `RULES.md` **R70**; priest now ships four bounded
+triggers (the notice, the skill banner and the worktree-cleanup nudge, which may
+only speak, and the metrics-mark hook, which may only record local marks). That bought a notifier for
 the escalations `GOALS.md` §6 said reached nobody; it bought no deciding power,
 and the bound is what keeps those separate.
 
@@ -644,9 +646,12 @@ so V3 and V9 should be decided together rather than in sequence.
 **The merge gate.** Irreversibility stays human. This is not a later step.
 
 **And two more the vision does not touch.** `VISION.md` V1 stages exactly one limit
-(`GOALS.md` L9) and eight survive permanently — a clarify Asked bucket and an
-unresolved inconclusive AC are never auto-answered, and `priest` never runs unless
-a human invoked it. An owner you did not invoke is a poller.
+(`GOALS.md` L9), and **L8** — `priest` never runs unless a human invoked it — has
+been lifted: priest ships four bounded triggers that may only speak or record
+(`CLAUDE.md`, the triggers invariant). The other seven (L1–L7) survive permanently —
+among them, a clarify Asked bucket and an unresolved inconclusive AC are never
+auto-answered. Cron and launch agents stay forbidden: an owner you did not invoke,
+on a machine nobody is sitting at, is a poller.
 
 ---
 

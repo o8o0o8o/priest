@@ -240,8 +240,9 @@ thing we are not doing.
 
 Two things follow:
 
-- **`priest` still executes exactly one plugin script** — the read-only enumerator.
-  No contract change, no invocation-guard change. The narrower scope kept the
+- **`priest` executes no plugin script at all** — the read-only enumerator it used
+  to run is now priest's own `bin/priest-run-list`, and
+  `tests/no-silent-invocation.test.sh` asserts the set is empty. No contract change. The narrower scope kept the
   surface narrower, which is the usual way that goes.
 - `token-usage.sh` is still worth reading **once, at the end**, for `tokens_by_skill`
   (D7b). A per-skill breakdown is not in `state.actuals` and "review burned 5× what
@@ -269,8 +270,9 @@ distinction between the two is worth keeping.**
 
 L8 did not fall to an argument about convenience — it fell because priest became
 the main program and the thing it could not do was tell you a run was waiting.
-What replaced it is narrower than the old rule was broad: one hook, three
-refusals, a test that asserts the bound. L9's first half was *bought*, on the
+What replaced it is narrower than the old rule was broad: four hooks — three
+that may only notify and one that may only record local timing marks — three
+refusals that bind all four, and a test that asserts the bound. L9's first half was *bought*, on the
 ladder R55 describes, and its second half was not for sale.
 
 `VISION.md`'s *What the vision does not change* table is the authority for which
@@ -485,8 +487,9 @@ the moment someone wants to claim progress is a metric chosen to be flattering.
 **Dispatch coverage is the one with a real methodological problem, and it is worth
 naming rather than leaving as a to-do.** V2 claims every task runs through
 `priest`. The numerator is easy — rows in the ledgers. The denominator is *all the
-work*, which `priest` by construction cannot see: its one hook reports priest's
-own blocked runs and nothing else, and it ships no poller,
+work*, which `priest` by construction cannot see: its one notifier reports priest's
+own blocked runs and nothing else (the other three hooks name a starting skill,
+nudge about worktrees, and mark skills that start), and it ships no poller,
 so a task nobody dispatched leaves no trace anywhere `priest` can read. Comparing
 ledger rows against a repo's commit count is the obvious proxy and it is a bad
 one — commits are not tasks, one dispatched run can produce several, and a clone
@@ -535,8 +538,8 @@ labellable as agreed/disagreed, the same way decisions are.
 ## Open questions for review
 
 1. ~~**D6/D7 mid-run.**~~ **Moot.** Post-mortem-only means `state.actuals` is read
-   exactly when it is populated. `priest` keeps executing one plugin script, not
-   two. Reading `token-usage.sh` once at the end for `tokens_by_skill` is optional
+   exactly when it is populated. `priest` executes no plugin script at all (see
+   above). Reading `token-usage.sh` once at the end for `tokens_by_skill` is optional
    and cheap.
 2. ~~**Do abnormalities block or annotate?**~~ **Answered:** annotate. Nothing in
    section B stops a run. D1/D2's `park` survives only because it answers a gate the
@@ -560,7 +563,8 @@ labellable as agreed/disagreed, the same way decisions are.
 6. **What does an owner do about a run it may not touch?** Open. V1 gives `priest`
    responsibility for the outcome; L1, L2 and L9-until-licensed mean there are
    outcomes it can see going wrong and may not change. Escalating is the current
-   answer, and it is **less weak than it was**: priest now ships one notifier —
+   answer, and it is **less weak than it was**: of priest's four bounded
+   triggers, the one that matters here is the run notifier —
    the `SessionStart` hook at `hooks/priest-notify.sh`, bounded by **R70** to
    notifying and nothing else — so an escalation raised after the user walked
    away reaches them at their next session rather than only when they next think

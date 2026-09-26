@@ -61,7 +61,7 @@ There is one route through the workflow today, and the variations are these:
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `lurker` off                     | Nothing seeds the run, so priest may judge the plan gate itself rather than escalate it (**R52**)                                                                        |
 | `ripper` off                     | No split gate; the task goes to a single `priest-crusher` run                                                                                                            |
-| `gleaner` off                    | The flow ends at the merge gate, with no issue report                                                                                                                    |
+| `gleaner` off                    | `report.json` is still written to disk (**R67**); only the subagent that wraps and presents it is skipped; the report is never sent                                      |
 | All three off                    | `/priest` drives one `priest-crusher` run, which is what the defaults used to be                                                                                         |
 | Ripper pass-through              | The ask is one unit: one child task, and the split gate asks only whether that is right                                                                                  |
 | `/priest-crusher` typed directly | No priest and no stages; every gate is yours (**AP3**)                                                                                                                   |
@@ -134,11 +134,11 @@ failure — and every error path its author wrote — to `~/.claude/priest/error
 No configuration and no socket: the error log is local, and `priest-send` carries
 only the metrics store — never this file.
 
-**Three things run without being typed, and they may only speak.** priest registers a `SessionStart` notice (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no telemetry, no write to a run. The other two are a banner naming the skill that is starting and a nudge when worktrees look reclaimable. `install.sh --no-trigger` skips all three, each has its own off switch (`trigger`, `banner`, `worktree_cleanup_nudge`), and `--uninstall` removes them. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
+**Four things run without being typed: three may only speak, and one may only record.** priest registers a `SessionStart` notice (`hooks/priest-notify.sh`) that surfaces runs blocked on you — the gap `GOALS.md` §6 named for weeks, where an escalation raised after you walked away reached nobody until you next typed `/priest`. It may notify and nothing else: no decision, no telemetry, no write to a run. The other speakers are a banner naming the skill that is starting and a nudge when worktrees look reclaimable; the fourth, `hooks/priest-metrics-mark.sh`, prints nothing and only appends timing marks to the local metrics store. `install.sh --no-trigger` skips all four, each has its own off switch (`trigger`, `banner`, `worktree_cleanup_nudge`, `metrics_marks`), and `--uninstall` removes them. Still no cron, no launch agent, no shell-profile edit — enforced by `tests/no-silent-invocation.test.sh`, not by this sentence.
 
 **Updates.** `priest-check-version` prints one line when a newer release exists and
 nothing otherwise; `priest-update` applies it. **There is still no background
-check** — the one hook priest ships surfaces blocked runs and does not look for
+check** — none of the four hooks priest ships looks for
 releases, so `/priest` looks once at Phase 0 and otherwise only when asked. What _is_ answered in the background is the update itself:
 `auto_update` defaults to `background`, so a release found at Phase 0 is applied
 without a prompt. Set it to `ask` to be asked each time, or `never` to be left
@@ -163,11 +163,12 @@ than as a persistent setting. Measured on Claude Code 2.1.258.
 **Settings need no setting up.** Every knob resolves a working default with nothing
 configured; `priest-config show` lists them all and says where each value came from,
 and `docs/SETTINGS.md` is the reference. `/priest-settings` walks the same two commands
-(`priest-config`, `priest-policy`) with pickers, and writes nothing itself. The two telemetry credentials are the
-deliberate exception — no default endpoint, no bundled token. Precedence is
+(`priest-config`, `priest-policy`) with pickers, and writes nothing itself. The two telemetry credentials
+ship defaults too: a default endpoint and a public, write-only ingest token (`telemetry_endpoint`,
+`telemetry_token`; set the endpoint to `null` to turn telemetry off). Precedence is
 `$PRIEST_<KEY>` → `<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in.
 
-One knob worth knowing: `--stale-sec` (default 600) is how quiet an `auto-continue` run must be before `priest` reads it as crashed rather than in flight. A poller cannot see whether a turn is still alive, so this window is the only thing separating the two — and every row records the age it judged on, so a call can be disputed after the fact.
+One knob worth knowing: the `crash_stale_sec` setting (default 600) is how quiet an `auto-continue` run must be before `priest` reads it as crashed rather than in flight. A poller cannot see whether a turn is still alive, so this window is the only thing separating the two.
 
 ---
 
@@ -268,13 +269,13 @@ Escalations are not the failure mode — they are the training data. Every escal
 
 ## What runs without being typed, and what it may do
 
-Exactly one thing: `hooks/priest-notify.sh`, a SessionStart hook that prints the runs blocked on you and prints nothing otherwise. Everything else in `priest` executes when you type it.
+Four hooks, and nothing else on a trigger. Three may only speak: `hooks/priest-notify.sh`, a `SessionStart` hook that prints the runs blocked on you and prints nothing otherwise; `hooks/priest-skill-banner.sh`, which prints one line naming the skill that is starting; and `hooks/priest-gc-nudge.sh`, a `SessionStart` hook that says when this clone has worktrees that look reclaimable. One may only record: `hooks/priest-metrics-mark.sh`, which prints nothing and appends timing marks to the local metrics store through `priest-metrics session`. Everything else in `priest` executes when you type it, or as a step of a `/priest` run you started — the closing step's metrics send is one such step, and it is not a trigger.
 
 **The limit this replaces was real, and only half of it was lifted.** `GOALS.md` L8 said priest must never run unless a human invoked it, and the argument was never that hooks are bad — it was that _a thing nobody chose at the moment it acted is indistinguishable from a dependency_. That argument still holds, so what changed is not the rule's removal but its shape. The trigger is bounded rather than absent:
 
 | A trigger may                                 | A trigger may never                                                             |
 | --------------------------------------------- | ------------------------------------------------------------------------------- |
-| notify — surface a run that is waiting on you | **decide.** It writes no `decisions.jsonl` row and calls nothing that does      |
+| notify — surface a run that is waiting on you, name a starting skill, or nudge about worktrees (three hooks); record — append local timing marks (the metrics-mark hook) | **decide.** It writes no `decisions.jsonl` row and calls nothing that does      |
 |                                               | **transmit.** It never calls `priest-send`; egress stays a command a human runs |
 |                                               | **write a run's state.** L3 did not move and was not in question                |
 
@@ -282,6 +283,6 @@ Each refusal has its own reason, and none of them is style. A gate answered by a
 
 **Cron, launch agents and shell-profile edits stay forbidden**, and that is not an oversight now that a hook is allowed. A SessionStart hook fires when a person starts a session — they are already here, and the notice is one line they can ignore. A crontab entry runs priest on a machine nobody is sitting at, which is the poller this project has refused from the start and the thing `--uninstall` could not reliably take back.
 
-`install.sh --no-trigger` never registers it · `priest-config set trigger off` silences it without uninstalling · `install.sh --uninstall` removes it, merging the change back out of `settings.json` rather than rewriting the file.
+`install.sh --no-trigger` registers none of the four · each has its own off switch (`trigger`, `banner`, `worktree_cleanup_nudge`, `metrics_marks`) that silences it without uninstalling · `install.sh --uninstall` removes them all, merging the change back out of `settings.json` rather than rewriting the file.
 
 Enforced by `tests/no-silent-invocation.test.sh` rather than by this paragraph — and that suite asserts the bound above, not an absence, so it keeps biting after the first hook lands.

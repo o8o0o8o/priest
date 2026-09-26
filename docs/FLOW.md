@@ -36,7 +36,8 @@ reason it is allowed to exist:
 
 4. **It describes only what runs.** [`VISION.md`](VISION.md) states where `priest`
    is going, and **none of it is in this map** — no third mode, no scenario route,
-   no insight handover, no architect verdict, no emissary emission. That is the
+   no insight handover, no emissary emission. (The architect verdict was on this
+   list until V6 was built; it is `priest-ripper`'s now and belongs to the map.) That is the
    fourth constraint and it is the same argument as the first three: a map that
    drew an unbuilt branch would send a reader looking for a step that does not
    exist. Where a vision item will eventually change a step, the step's own doc
@@ -359,7 +360,7 @@ NEVER  the transcript · a status message · a summary you just read.
 ### Step 6 — Classify: the precedence ladder
 
 ```
-RUN    bin/priest-shadow --repo <clone> --dry-run --json      (the easier path)
+RUN    bin/priest-shadow --repo <clone> --json                (the easier path)
    or  jq --argjson cap <tier-cap> --argjson age_sec <state-file-age> \
           --argjson stale_sec 600 -f lib/classify.jq <state-file>
 →      { surface, outcome, cause, reason, evidence }
@@ -1076,7 +1077,7 @@ flowchart TD
 
     subgraph LOOP["Phase 2 — the loop, once per yield point"]
       L2a["2a. Read STRUCTURED state<br/>expected_next_action · gates.* · iteration.* · assumptions[]<br/>never the transcript, never a summary"]
-      L2a --> L2b[2b. Classify<br/>priest-shadow --dry-run --json wraps it<br/>→ surface · outcome · reason · evidence · cause]
+      L2a --> L2b[2b. Classify<br/>priest-shadow --json wraps it<br/>→ surface · outcome · reason · evidence · cause]
       L2b --> L2c{2c. Route on SURFACE<br/>never on a confidence number<br/>never on your own read over the classifier's}
       L2c -- "landing surface: merge-gate / push-prompt" --> L2h
       L2c -- answer --> L2Ans[resume with the decision<br/>apply the run-wide caps]
@@ -1211,7 +1212,7 @@ Merging any two inflates a published rate.
 | `retro.jsonl` | one row per run: why the loop ran as long as it did | `priest-retro` (retired) | ids only; the quoted findings stay local |
 | `operations.jsonl` | **operator actions** — an amendment directive emitted, a hold recorded, a Phase-3 suggestion offered or applied. No absent human, no counterfactual answer, so unscoreable | `priest-amend`, `priest-withhold`, `priest-op` | **never** — a test asserts `priest-send` cannot learn to read it |
 
-Plus: `error_log` (local capture, transmitted only by `priest-send --errors`),
+Plus: `error_log` (local capture, never transmitted — `priest-send` has no `--errors` flag and names the error log among what it never sends),
 context bundles and decompositions (gitignored, identified, never sent).
 
 **Where they live: one place per machine, not one per checkout.** The three
