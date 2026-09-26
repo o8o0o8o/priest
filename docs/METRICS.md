@@ -1,14 +1,16 @@
 # METRICS — the whole of priest's telemetry
 
-`priest` measures two things and publishes nothing else:
+`priest` measures three things and publishes nothing else:
 
 - **how long a task took to reach handover**, and **how long it went on afterwards**
 - **how many tokens that cost**
+- **how often a run stopped for a human**: `/priest` writes a `step: "escalate"`
+  mark in the same store where it escalates at Phase 2, and `priest-metrics report`
+  counts them per run. Earlier escalations and direct `/priest-crusher` runs write none
 
-Both are broken down per step where a step can be measured cheaply. Two readings
-are derived from the same marks: the **clean handover rate** (the share of runs
-with a handover mark that had nothing start at or after it) and **escalations
-per run** (how many `step: "escalate"` starts a run has). Nothing here ranks a
+The first two are broken down per step where a step can be measured cheaply. One
+reading is derived from the same marks: the **clean handover rate** (the share of
+runs with a handover mark that had nothing start at or after it). Nothing here ranks a
 run, and nothing here leaves the machine.
 
 ## What replaced what
@@ -189,7 +191,7 @@ with a named reason.
 | **Clean handover rate** | Share of runs with a handover mark where no span starts at or after the handover. An unpaired start after it counts as not clean. Runs with no handover mark are left out and counted on their own line | The existing marks: no span starts at or after `handover` | **built** — `priest-metrics report`, with `n` and the Clopper–Pearson interval; held by `tests/metrics-report.test.sh`. Covers dispatched runs only — see below |
 | **Rework after merge** | Share of handed-over runs whose commit was reverted or amended by a later commit within a fixed window | `git log` over the landed commit, computed rather than self-reported | unbuilt; re-opens what `priest-rework` (retired) measured |
 | **Cost per accepted change** | Seconds and tokens summed over runs that merged and weren't reworked, divided by their count | The existing marks, plus the row above | unbuilt |
-| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | **reported** — `priest-metrics report` counts the marks per run, held by `tests/metrics-report.test.sh`; `/priest` writes a start where it escalates and an end where the human's answer arrives (`skills/priest/SKILL.md` §2d), held by `tests/escalate-mark.test.sh` |
+| **Escalations per run** | How many times a run stopped for a human | A mark with `step: "escalate"`, which the free-shaped `step` already allows | **built** — `priest-metrics report` counts the marks per run, held by `tests/metrics-report.test.sh`; `/priest` writes a start where it escalates and an end where the human's answer arrives (`skills/priest/SKILL.md` §2d), held by `tests/escalate-mark.test.sh` |
 
 **What the clean handover rate covers today.** The rate covers dispatched runs only.
 Only `priest-dispatch` writes a handover mark, when a dispatched pipeline reaches
@@ -355,6 +357,6 @@ Items 4–6 wait on the first note and on asking why the corpus was retired.
 **When anything lands:**
 
 - Change this section's status from `open`.
-- Change the file's first line ("measures two things") if the new reading lives
+- Change the file's first line ("measures three things") if the new reading lives
   in this store.
 - Name the test that holds each metric next to it.

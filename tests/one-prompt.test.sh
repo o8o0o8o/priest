@@ -287,7 +287,7 @@ ok "t3: priest-config and priest-policy carry no workflow start-time key"
 grep -qE 'docs_update_mode|release_mode' "$TMP/prompt.md" \
   && bad "t3: a Phase 0b row still names the workflow's docs/release keys" \
   || ok "t3: no Phase 0b row duplicates a workflow docs/release question"
-awk '/^## Phase 1 — Hand the task over/{f=1} /^### 2·0/{f=0} f' "$SKILL" | grep -qF 'Run answers: docs=<apply|decline> release=<apply|decline>' \
+awk '/^## Phase 1 — Hand the task over/{f=1} /^### 2·0/{f=0} f' "$SKILL" | grep -F 'Run answers: docs=<apply|decline> release=<apply|decline>' >/dev/null \
   && ok "t3: Phase 1 hands the Phase 0b docs/release answer to the workflow" \
   || bad "t3: Phase 1 does not hand the docs/release answer down — the run would ask again"
 PRE="$REPO/plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md"

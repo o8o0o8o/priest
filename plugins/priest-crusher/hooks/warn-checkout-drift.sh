@@ -50,6 +50,16 @@ if [ -n "$_input" ] && command -v jq >/dev/null 2>&1; then
   op_cwd="$(printf '%s' "$_input" | jq -r '.cwd // ""' 2>/dev/null || true)"
 fi
 [ -n "$op_cwd" ] || op_cwd="$PWD"
+# A leading `cd <worktree> &&` / `git -C <worktree>` is where the command really
+# runs when the session could not enter the worktree (see rrs_command_dir).
+if [ -n "$_input" ] && command -v jq >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  . "${BASH_SOURCE[0]%/*}/lib/resolve-run-state.sh" 2>/dev/null || true
+fi
+if [ -n "$_input" ] && command -v jq >/dev/null 2>&1 && command -v rrs_command_dir >/dev/null 2>&1; then
+  cmd_dir="$(rrs_command_dir "$(printf '%s' "$_input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)" "$op_cwd")"
+  [ -n "$cmd_dir" ] && op_cwd="$cmd_dir"
+fi
 # Retarget only for a same-repo linked worktree (shared git common-dir, different
 # toplevel; common-dirs normalised via cd-into + `pwd -P`). Nested/embedded repos
 # have their own common-dir and are left alone.
