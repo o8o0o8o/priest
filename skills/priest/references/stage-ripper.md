@@ -192,18 +192,20 @@ big, so its first job is to decide whether this one needs splitting at all.
    ` · ` (a space, a middle dot, a space). This applies at every child's Phase 1,
    including an unstarted child entered on resume.
 
-   It needs nothing new from the workflow, because crusher derives its
-   `state.title` and its `<type>/<slug>` branch slug from the task description
-   it is handed (`plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md`,
-   branch-setup steps 1 and 4). A description that opens with the name gives the
-   child run label and branch the parent reference. The handover adds no field:
-   none to `STATE.json`, none to `plugins/priest-crusher`. It requires nothing of a
+   Crusher derives its `state.title` and its `<type>/<slug>` branch slug from
+   the task description it is handed
+   (`plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md`,
+   branch-setup steps 1 and 4), and step 4 keeps a handed `Run title:` line
+   verbatim as `state.title` instead of distilling one
+   (`plugins/priest-crusher/hooks/run-title.sh`). A description that opens with
+   the name gives the child run label and branch the parent reference. The
+   handover adds no field: none to `STATE.json`, none to `plugins/priest-crusher`. It requires nothing of a
    direct `/priest-crusher` run, which has no parent and simply names itself from
    its own task (**AP3**). The link is text, and it is priest's to write.
 
    **Keep the `<parent .title> · ` prefix whole.** The combined name can run past
-   the workflow's ~60-character title target. If the run shortens it, the child
-   half is the one that gives. The prefix is the link `priest-resume` reads: its
+   the workflow's ~60-character title target, and the workflow does not shorten a
+   handed title for it. The prefix is the link `priest-resume` reads: its
    picker folds a run under a split when the run's title contains
    `<parent title> · ` (`skills/priest-resume/SKILL.md`). The branch half is only
    best-effort. The slug drops stop words and cuts at about 40 characters, so a

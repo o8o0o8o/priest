@@ -111,6 +111,7 @@ Pure, deterministic scripts the orchestrator calls directly. No hook event, no `
 | `rules.sh` | Every phase entry, and the two hand-offs above | The custom-rules reader. `show <step>` prints the block a step receives — `.claude/step-rules/all.md` then `<step>.md`, under a header saying a rule adds to the step and cannot relax a gate — and nothing while `custom_rules_enabled` is false. `check` flags a file no step reads; `steps`, `dir`, `enable`, `disable`. priest's `priest-rules` runs this file. |
 | `requirements-coverage.sh` | Phase 1 and Phase 5 | Reports whether every dissected requirement is covered by an AC and satisfied at the end. |
 | `estimate.sh` | Phase 1 | Pre-execution duration/token estimate from tier, D/R, AC count and file count. |
+| `run-title.sh` | Phase 1, branch-setup step 4 | Reads the task description and the stored title from the run's `STATE.json` (`--state`, so the task text never enters a command line) and returns the title the task hands down on a `Run title:` line, verbatim and never shortened, or else the stored distilled title, unchanged. This is what keeps a split child's `<parent title> · ` prefix, which `priest-resume` folds on. |
 
 ### The analyzer-delta layer
 
@@ -200,4 +201,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 34 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 35 other suites. Every measurement helper has a focused test under `tests/`.
