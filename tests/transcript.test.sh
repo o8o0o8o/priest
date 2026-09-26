@@ -136,31 +136,41 @@ grep -qi 'does not let a reader tell a working stage from a hung one' "$TMP/cont
   && ok "the contract is honest that silence carries no liveness signal" \
   || bad "the limitation is unstated, which invites inventing a liveness line priest cannot observe"
 
-# --- priest's own plumbing has no turn boundary to bridge -------------------
+# --- priest's own plumbing runs in subagent steps, with nothing to bridge ----
 # THIS BLOCK REPLACED EIGHT PROSE GREPS, and the replacement is the point. The
 # defect was a run bridging the gap between a plumbing subagent and the file it
-# wrote — `until [ -f … ]` polls and waiting lines — and it was forbidden in
-# five places before it happened, once in a sentence the run then wrote almost
-# verbatim. The sixth attempt was eight more greps asserting a seventh
-# paragraph. It would have been green during the flood, like the other 70.
-#
-# What is asserted now is that the MECHANISM is gone: no subagent, no scratch
-# file, and therefore no boundary a run can bridge. A rule needs a reader; a
-# missing gap does not.
-awk '/^## Priest.s own plumbing is one command/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' \
+# wrote — `until [ -f … ]` polls and waiting lines — forbidden in five places
+# before it happened. The gap existed because priest had a next command of its
+# own to run after the spawn (read the file). The section now keeps the subagent
+# boundary and removes that next command: a step's result IS its return, the
+# spawn is the last tool call of its turn, and the notification is the only
+# resume. What is asserted is that structure, not a rule against polling.
+awk '/^## Priest.s own plumbing runs in subagent steps/{f=1} /^## Phase 0 — Pre-flight/{f=0} f' \
   "$SKILL" > "$TMP/plumbing.md"
 PL="$(wc -l < "$TMP/plumbing.md" | tr -d ' ')"
 if [ "$PL" -gt 20 ]; then
-  ok "self-check: the one-command section extracted ($PL lines)"
+  ok "self-check: the subagent-step section extracted ($PL lines)"
 else
-  bad "self-check: the one-command section did not extract — the assertions below are vacuous"
+  bad "self-check: the subagent-step section did not extract — the assertions below are vacuous"
   printf '\n%d passed, %d failed\n' "$pass" "$fail"; exit 1
 fi
 flat "$TMP/plumbing.md" > "$TMP/plumbing.flat"
 
-grep -qi 'one command and one line' "$TMP/plumbing.flat" \
-  && ok "priest's own plumbing is one command and one line" \
-  || bad "the one-command contract is gone — the phase can grow blocks again"
+grep -qi 'last tool call of its turn' "$TMP/plumbing.flat" \
+  && ok "a subagent step is the last tool call of its turn" \
+  || bad "nothing says a spawn ends the turn — a run can plan a next command after it"
+grep -qi 'names no command to run between a spawn and its notification' "$TMP/plumbing.flat" \
+  && ok "the protocol names no command between a spawn and its notification" \
+  || bad "the section no longer rules out a command between spawn and notification"
+grep -qi 'nothing to poll' "$TMP/plumbing.flat" \
+  && ok "the section states there is nothing to poll" \
+  || bad "the no-poll consequence is gone from the section"
+grep -qi 'at most one subagent step is outstanding' "$TMP/plumbing.flat" \
+  && ok "one step outstanding at a time" \
+  || bad "concurrent steps are no longer ruled out — notifications could arrive out of order"
+grep -qiE 'synchronous|foreground' "$TMP/plumbing.flat" \
+  && bad "the section mentions a synchronous/foreground spawn — the Agent tool has neither" \
+  || ok "the section claims no synchronous or foreground spawn"
 
 # The parts that produced the defect must be absent, not merely deprecated.
 for part in 'scratch path' 'phase0-plumbing' 'Read` the file'; do
@@ -225,8 +235,8 @@ awk '/^## Phase 1 — Hand the task over/{f=1} /^## Phase 2/{f=0} f' "$SKILL" \
   || bad "Phase 1 no longer names the prefix — the two halves have drifted apart"
 
 # --- counts are read, never narrated ---------------------------------------
-grep -q 'priest-progress --line' "$TMP/contract.md" \
-  && ok "the progress row is delegated to priest-progress --line" \
+grep -qF "priest-progress\`'s line form" "$TMP/contract.md" \
+  && ok "the progress row is delegated to priest-progress's line form" \
   || bad "the contract no longer names the command that prints the progress row"
 
 grep -qi 'printed by a command, never typed by you' "$TMP/contract.flat" \
@@ -245,8 +255,10 @@ grep -q 'res_enum verbosity' "$PREFLIGHT" \
   && ok "priest-preflight resolves the verbosity key" \
   || bad "nothing resolves verbosity — the key would be unsettable in effect"
 
-awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL" \
-  | grep -q 'verbosity=' \
+# Captured first: under pipefail, `grep -q` exiting on an early match SIGPIPEs
+# the awk feeding it, and the pipeline then reads as a miss.
+P0_TEXT="$(awk '/^## Phase 0 — Pre-flight/{f=1} /^## Phase 0a/{f=0} f' "$SKILL")"
+printf '%s\n' "$P0_TEXT" | grep 'verbosity=' >/dev/null \
   && ok "Phase 0 reads the value off the one line, before anything is printed" \
   || bad "Phase 0 does not read verbosity — it would be consulted after output began"
 
@@ -331,7 +343,7 @@ summoning <stage>|summoning priest-lurker|source list and its
 handing over|handing over|names the bundle path and how many
 the workflow rule|workflow rule|the debug store captures it verbatim
 stopped at <surface>|stopped at|print with it on `answer`
-the progress row|priest-progress --line|block** form instead of `--line`
+the progress row|when you hand it `progress=line`|block** form instead of its line
 note|as a `note`|name the failing command alongside it'
 
 # Everything OUTSIDE the contract section: the protocol steps that would emit.

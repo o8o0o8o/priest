@@ -77,8 +77,8 @@ suppress, and §2d already says why that is a property: the run's own gates and
 clarifying questions must reach the person, so the part of the transcript that
 carries them stays visible.
 
-Governed by `priest-config get verbosity` — `quiet` (the default), `normal`, or
-`verbose`. Read it once, in Phase 0, and carry it. At `verbose` this contract is
+Governed by the `verbosity` setting — `quiet` (the default), `normal`, or
+`verbose`. Phase 0's step returns it in its one line; read it once and carry it. At `verbose` this contract is
 off and you narrate freely; that value exists for working *on* priest, not with
 it. Everything below describes `quiet`, and `normal` differs only by summarising
 each stage artifact inline instead of in one line.
@@ -89,11 +89,11 @@ each stage artifact inline instead of in one line.
 |---|---|---|
 | `dispatch` | Phase 0a, once | the dispatch id, the task title **verbatim**, the clone, and which stages are on |
 | `summoning <stage>` | before each stage runs | the stage name, what it was handed, and that **no further line will appear until the outcome** |
-| `<stage> ok` / `<stage> invalid` / `<stage> failed` | after each stage | the outcome as `priest-dispatch --record` recorded it, and the artifact path |
+| `<stage> ok` / `<stage> invalid` / `<stage> failed` | after each stage | the outcome as the stage's step recorded it, and the artifact path |
 | `handing over` | Phase 1, per child | which child of how many, and its title |
 | the workflow rule | Phase 1, per child | one line marking where you stop writing and the workflow starts |
 | `stopped at <surface>` | each yield point | the classifier's `surface`, and the route taken — `answer`, `escalate` or `park` |
-| the progress row | when a run resumes after a long pass, or on request | whatever `priest-progress --line` printed |
+| the progress row | when a run resumes after a long pass, or on request | whatever `priest-progress`'s line form printed, returned by a step |
 | `note` | a command failed in a way the protocol says to carry on from | the command's own error output, forwarded verbatim — never summarised |
 
 **`normal` is wired at each site; `verbose` is not, and deliberately.** Each
@@ -130,10 +130,11 @@ is for a failure the protocol has already decided is non-fatal, and never a
 substitute for an escalation.
 
 **Most event lines are PRINTED BY A COMMAND, and those you must not retype.**
-`priest-dispatch --stage-start` prints the `summoning` line; `--stage-done`
-prints the stage outcome. Run them and let their output stand. Copying what they
-printed into a line of your own puts two copies of one fact on the screen, and
-the copy is the one no command computed.
+`priest-dispatch`'s stage-start form prints the `summoning` line and its
+stage-done form prints the stage outcome. Both run inside the stage's subagent
+step, which returns the printed line as its summary line; you emit that line
+exactly as returned. Retyping it into a line of your own puts two copies of one
+fact on the screen, and the copy is the one no command computed.
 
 This is the "forward the command's bytes, never type a count" rule with the
 forwarding step removed. That step was where a wrong count or a tidied task title
@@ -225,11 +226,13 @@ nothing can check.
 contract rather than a tip.** The rule above — *never type a count, forward the
 command's bytes* — means every event line costs a command, and a command whose
 reading is forty lines has just put forty lines where the event wanted one. The
-two halves only work together. So at `quiet`, every `priest-*` command you run
-for your **own** bookkeeping is invoked in the form that prints **one line or
-nothing**: `priest-contract-drift --quiet`, `priest-route-sources --quiet`,
-`priest-context --profiles --quiet`, `priest-dispatch --open --quiet` and
-`--record --quiet`. Each call site below names its flag;
+two halves only work together. So every `priest-*` command a subagent step runs
+for priest's **own** bookkeeping is invoked in the form that prints **one line or
+nothing** — the `--quiet` form of `priest-contract-drift`, `priest-route-sources`,
+`priest-context`'s profile listing, and `priest-dispatch`'s open and record. The
+step returns one summary line whatever it ran, and a quiet command is what keeps
+that line a reading rather than a digest the step composed. Each step's region
+names its flag;
 `tests/quiet-commands.test.sh` binds the two together, in both directions, so a
 site that drops its flag and a command that loses its quiet form both fail.
 
@@ -247,8 +250,10 @@ theirs and prints in full.
 **The commands you run are a closed set too, and this is the rule the flags could
 not carry.** Everything above governs the *named* call sites. It left the gap that
 actually filled the screen: a command the protocol never mentions has no flag to
-pass, so no amount of `--quiet` reaches it. During a dispatch you run the commands
-**this file names**, and nothing else.
+pass, so no amount of `--quiet` reaches it. During a dispatch the commands that
+run are the ones **this file names**, each inside the subagent step whose region
+names it, and nothing else — the main thread itself runs none (*Priest's own
+plumbing runs in subagent steps*, below).
 
 **In particular, never diagnose your own installation.** Not `ls` over the priest
 install directory, not `sed`/`cat` over its `CHANGELOG.md`, not `grep` over this
@@ -285,16 +290,16 @@ blocks, three off-vocabulary prose lines and two self-inflicted error blocks.
   subagent works, puts a `bash` block on the screen that says *waiting* without
   using the word. One dispatch emitted three of them beside three waiting lines,
   which is six renderings of a fact the `summoning` line had already stated. There
-  is nothing to run: a backgrounded stage returns on its own, and the turn ends
-  with the spawn.
+  is nothing to run: a subagent step is the last tool call of its turn, and its
+  notification is what resumes you.
 - **No pre-flight conclusion.** Not *"Pre-flight is clean"*, not *"every Phase 0b
   row resolved from settings, so there is no prompt"*, not an account of what the
   checks meant. Their result reaches the human through the `dispatch` event
   and, at `normal`, through the readings printed with it. A prose summary of
   an exit code is a count you typed.
 - **No exploratory re-reading of an artifact you have already validated.** One
-  `priest-context --validate` (or `priest-decompose --check`, or the report
-  schema) is the reading. Dumping the bundle's JSON, then its key names, then
+  validation inside the stage's step — `priest-context`'s validate, or
+  `priest-decompose`'s check, or the report schema — is the reading. Dumping the bundle's JSON, then its key names, then
   re-validating, is four command blocks reaching the same verdict the first one
   gave — and it is how a transcript came to show `BUNDLE REJECTED` a few lines
   above `ok bundle is valid`, which is worse than noise: the noisiest block in
@@ -314,9 +319,10 @@ they tell the reader something the transcript does not already carry.
 by you.** §2i states the general form — *a count you narrate is a different
 measurement from a count you read* — and the transcript is where the two are
 easiest to confuse, because a narrated number looks exactly like a read one. So
-the progress row is whatever `priest-progress --line` emitted, the stage outcome
-is what `priest-dispatch --record` recorded, and the size verdict is what
-`priest-decompose --check` printed. Forward those bytes. Do not recompute them
+the progress row is whatever `priest-progress`'s line form emitted, the stage
+outcome is what `priest-dispatch`'s record recorded, and the size verdict is what
+`priest-decompose`'s check printed — each returned by the step that ran it.
+Forward those bytes. Do not recompute them
 into a nicer sentence.
 
 **This is §2d generalised from one moment to the whole run.** That section already
@@ -327,68 +333,163 @@ gate: output that lands between the gates is output the human scrolls past on th
 way to the one that matters. A quiet run is not a tidier run, it is a run whose
 gates are findable.
 
-## Priest's own plumbing is one command
+## Priest's own plumbing runs in subagent steps
 
-**Phase 0 is one command and one line.** Everything the phase resolves — am I
-current, is the contract in sync, what is configured, where is the install root,
-which of the one prompt's rows are still open — is `priest-preflight --resolve`,
-whose reading is a single line. There is nothing to hide, because there is only
-one block.
+**The main thread's allowed actions are three: Agent calls, AskUserQuestion and
+event lines.** Nothing else runs there — no `bash` block, no `priest-*` command, no
+`jq`, no read of a file priest wrote. Every command this protocol runs lives inside
+a **subagent step**, and the main thread only ever sees what that step returns.
+The one hand-off that is none of the three is a bare `/priest` going to the
+`priest-resume` skill (Phase 0a): that ends this protocol rather than acting
+inside it.
 
-**This replaced a subagent, and the replacement is the point.** The phase used to
-be eight command blocks — a substitution over `command -v priest-shadow`, a
-`priest-config get verbosity`, the pre-flight, a twelve-row `priest-config show`,
-and the rest — and the fix for that was to run them behind a **subagent** writing
-a scratch file, which priest then read back. It worked on paper and cost three
-parts that a protocol cannot afford: a spawn, a file, and a **turn boundary**,
-because the `Agent` tool has no foreground form.
+### What a subagent step is
 
-That boundary is what actually reached the user. Runs bridged it by hand —
-`until [ -f … ]` in the background, a second poll grepping the file for a block
-name, and waiting lines between them — which was **forbidden in five places by
-then**, including one that quoted the sentence a run then wrote almost verbatim.
-Five attempts to forbid it were five attempts at the wrong half: the gap was in
-the mechanism, and a mechanism with no gap needs no rule.
+A subagent step is one region of this file, opened by a marker and closed by one:
 
-**So the rule is not "never run a command", and never was.** It is about volume
-with no audience: eight consecutive blocks nobody reads, before anything has
-happened. One command whose one line the human is already looking at is not
-that — and neither is one command beside a gate. Phase 2 keeps its commands
-inline for exactly this reason: each yield point records one decision
-(`priest-dispatch --record`, `priest-metrics mark`) interleaved with a gate a human is
-answering, and putting priest's own decision record behind a boundary at the
-moment the record is being made would be the worst place to hide anything. The
-same holds for `priest-sound blocked`, which prints nothing anyway.
+```text
+<!-- subagent-step:begin <name> returns=one-summary-line -->
+  …what the step is handed, the commands it runs, and the line it returns…
+<!-- subagent-step:end -->
+```
 
-**What you still never do is run a command this file does not name.** That rule
-outlived the boundary and is the one that filled the screen: a command the
-protocol never mentions has no flag to pass, so no amount of `--quiet` reaches
-it. In particular, never diagnose your own installation — not `ls` over the
-install directory, not `sed` over its `CHANGELOG.md`, not `grep` over this
-skill's own source, not a second bare invocation of a check the pre-flight
-already ran. Measured on one dispatch: ~170 lines before the first stage, ~150
-of them priest looking up its own version and rules. None of it was addressed to
-anyone.
+Everything between the markers is the step's **prompt contract**, and it is
+handed to a **general-purpose** subagent whole, with the inputs filled in:
+
+- **Inputs** — the values the step needs, written into its prompt by you: the
+  clone, the dispatch id, the child, the branch, and **any gate answer the human
+  just gave**. A step is never told to recover an input from the conversation; it
+  has none.
+- **Commands** — exactly the commands the region names, each in the quiet form the
+  region spells, each run bare so its exit status is the one the step branches on.
+- **Return** — **one summary line**, and optionally, when its region names one, a
+  **payload** after the line, between a `--- payload ---` and an
+  `--- end payload ---` marker. A payload is never an event (save the progress
+  row below) and never priest's own narration; it is one of two things, and the
+  region says which:
+  - a **floor payload** — the text a human gate or escalation must show at every
+    verbosity (D1). You pass it verbatim into `AskUserQuestion` or into the
+    escalation, and you never edit it;
+  - a **hand-on payload** — a value the next spawn needs (a routed source list, a
+    path, a reading for the `priest-resume` picker), or at `normal` the expanded
+    stage outcome. You hand it on verbatim, or print it at `normal`, and never edit it.
+    The one exception is the progress row `reread` returns (§2g): it is the one
+    event a payload may carry, and you print it verbatim at every verbosity.
+
+  A payload the region does not name, or a region's named payload missing, is the
+  wrong shape.
+
+Outside a region, a command is named **bare** — `priest-dispatch`, never with its
+flags. A flagged spelling outside a region reads as an instruction to run it, and
+the main thread runs nothing.
+
+**A subagent step is the last tool call of its turn.** You spawn it and your turn
+ends; its completion notification is what resumes you, and nothing else does. So
+there is nothing to poll, no waiting line to write and no waiting command to run —
+not `true`, not `sleep`, not an `until` loop. The protocol names no command to run
+between a spawn and its notification, and that absence is the guarantee.
+
+**At most one subagent step is outstanding at a time.** The next step is spawned
+only after the previous step's notification has arrived. A gate answer is
+therefore always handed to a step spawned after every earlier step has returned,
+and notifications cannot arrive out of order. That holds for the workflow's own
+boundary too: Phase 1 dispatches one boundary at a time.
+
+**Gate answers are recorded by the next subagent step.** When a human answers the
+one prompt, the split gate, the plan gate or an escalation, you write the answer
+into the prompt of the step that comes next, and that step runs the recording
+command — `priest-dispatch`'s record, the directive's debug write — **before** it
+does its own work. There is no step whose only job is recording; the answer
+travels with the work it unlocks.
+
+**A step that fails is reported, never repaired from here.** A step that errors,
+returns nothing, or returns a summary line or payload in the wrong shape is
+reported as a `note` event carrying the step's own returned text verbatim. You
+then do exactly what the protocol already says for that command failing: carry on
+where it says carry on, or hand back per *When to stop and hand back*. You never
+re-run the command yourself and never read its file to recover. **A malformed gate
+payload means the gate is NOT asked** — the run hands back, because a gate whose
+content did not survive is a gate nobody could answer. There is no timeout: silence
+is not a result, and the notification is the only resume.
+
+### Why the split, and why this is not the subagent that failed
+
+**Phase 0 is one command and one line, and it still is — inside a step.** The
+reading the phase resolves is `priest-preflight`'s single line; the step runs it
+and returns that line; the main thread forwards it.
+
+**An earlier version of this section argued the opposite, and it was right about
+the failure and wrong about the cause.** The phase used to be eight command
+blocks, and the first fix ran them behind a subagent writing a scratch file that
+priest then read back. Runs bridged that turn boundary by hand — `until [ -f … ]`
+in the background, a second poll grepping the file, waiting lines between them —
+forbidden in five places by then. The conclusion drawn was *remove the boundary*,
+and Phase 0 went back to one inline command.
+
+**The cause was that priest expected to wait.** It had spawned something and then
+had a *next command of its own* to run — read the file — so the turn boundary sat
+between two things priest meant to do, and a run naturally tried to join them. In
+this shape the step's result **is** its return: it writes no file for the main
+thread to read, and the main thread's next action needs nothing but the returned
+line. The spawn ends the turn, the notification resumes it, and there is no gap
+between two of priest's own actions for a poll to fill. The boundary survives; the
+thing that invited bridging it does not.
+
+**What it buys is the transcript contract, applied without exceptions.** A tool
+call renders as a block whatever it prints, so an inline command costs a block even
+when its output is one line; eight quiet commands still filled a screen. Behind a
+step, the human sees one collapsed spawn and one returned line. Phase 2's recording
+commands used to stay inline on the argument that a decision record beside a gate
+should not be hidden — that record now travels in the next step's prompt, and the
+debug store keeps it verbatim when `debug` is on.
+
+**What it costs, named rather than waived.** Every step is a spawn and a turn, and
+a turn is slower than a command. The spawn and its notification are the minimum
+the `Agent` tool allows, and a step that adds more than one returned line is the
+defect this section exists to prevent.
+
+**What you still never do is run a command this file does not name** — and inside
+a step, the step runs only what its region names. That rule outlived every version
+of this section and is the one that filled the screen: a command the protocol never
+mentions has no flag to pass, so no amount of `--quiet` reaches it. In particular,
+never diagnose your own installation — not `ls` over the install directory, not
+`sed` over its `CHANGELOG.md`, not `grep` over this skill's own source, not a
+second bare invocation of a check the pre-flight already ran. Measured on one
+dispatch: ~170 lines before the first stage, ~150 of them priest looking up its own
+version and rules. None of it was addressed to anyone.
 
 The question that motivates it — *am I current, is the contract in sync* — is
 `priest-preflight`'s, and it answers in one line. If the answer is genuinely
 needed and the pre-flight did not give it, say so in a `note` and carry on
 rather than going reading your own files in front of the user.
 
-**And nothing gets batched behind an `echo` separator.** One `bash` block running
-three commands with `echo '--- routing'` between them is three readings on the
-screen and a separator you typed to make them legible — which is the tell that
-they should not all have been there. One command per question.
+**And nothing gets batched behind an `echo` separator**, inside a step or out of
+one. One `bash` block running three commands with `echo '--- routing'` between them
+is three readings and a separator typed to make them legible — which is the tell
+that they should not all have been there. One command per question.
 
 ## Phase 0 — Pre-flight checks
 
-**One command, before anything else, and it is the only one this phase runs:**
+**One subagent step, before anything else, and it is the only one this phase
+spawns.** It runs one command:
+
+<!-- subagent-step:begin preflight returns=one-summary-line -->
+*Subagent step `preflight`.* Handed: the clone, the plugin root Claude Code
+loaded (`--loaded`, below), and a scratch file for `--verbatim`. It runs, bare,
+and branches on `$?`:
 
 ```bash
 priest-preflight --repo <clone> --loaded "<dir>" --verbatim <tmpfile> --resolve
 ```
 
-It prints **one line**, and that line is the whole phase:
+Then, only when that line names a newer release, `priest-update --auto` — the
+`auto_update` table below. It returns **one summary line**: the preflight line
+verbatim, then ` · exit=<n>`, then — only if `priest-update --auto` printed one —
+` · update: <its line>` and its exit. The `--verbatim` file stays where it is for
+the debug store; the step never summarises it.
+<!-- subagent-step:end -->
+
+The command prints **one line**, and that line is the whole phase:
 
 ```
 preflight: priest current · contract in sync · verbosity=quiet · stages=priest-lurker:on, ripper:on, gleaner:on · stage_proposal=on · workflow=priest-crusher · profiles=0 · ask=none · root=/Users/you/.claude/priest/src
@@ -399,7 +500,7 @@ for the rest of the run:
 
 | Clause | What it settles |
 |---|---|
-| `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a `priest-config get` of its own |
+| `verbosity=` | the contract every line you emit obeys — *The transcript contract* above. Read before anything you print, which is why it is in this line rather than a settings read of its own |
 | `stages=` | which of `priest-lurker`, `priest-ripper`, `priest-gleaner` are `on`, `off` or `ask` — Phase 0c's input |
 | `stage_proposal=` | whether you may add the **R65** stage question from your own reading of the ask. Only the exact word `off` turns that off; any other value, including one outside `on`/`off`, leaves it on. It never closes a stage row that `ask=` opened |
 | `workflow=` | the skill Phase 1 starts the run with. Invoke what this names, never a name you remember |
@@ -472,15 +573,15 @@ takes below. Nothing is hidden — it is written where an investigation looks
 instead of scrolled past where a gate is.
 
 **Never pipe it into `head`, `tail` or anything else.** A pipeline's exit status
-is the *last* command's, so `priest-preflight … | tail -5` reports `tail`'s
+is the *last* command's, so piping the pre-flight into `tail -5` reports `tail`'s
 success and discards the one thing this step reads. That is not a hypothetical: a
 run did exactly this to the old drift check, saw DRIFT lines scroll past an exit
 it read as `0`, and reported *"pre-flight is clean"* into the transcript. Run it
 bare and branch on `$?`.
 
-*Debug store:* once the dispatch is open (Phase 0a), hand the `--verbatim` file
-to `priest-dispatch --debug-write <id> --repo <clone> --name preflight`. The
-reading was already captured — this only files it.
+*Debug store:* once the dispatch is open (Phase 0a), the `open` step files the
+`--verbatim` file under the slug `preflight`. The reading was already captured —
+this only files it.
 
 **A pin-only drift is not a question for the user.** `exit 3` with every
 field-level check reading `ok` means the plugin released and the pin has not
@@ -533,8 +634,8 @@ because it is short of a question. **R66** is the drop.
 **What it cost, and what has since paid part of it back.** The old paragraph
 carried a real argument: an escalation raised after the user walked away reached
 nobody until they next engaged, and a dispatch was that moment. R66 gave that up.
-It is now **partly replaced**: `hooks/priest-notify.sh` runs `priest-pending
---quiet` at session start, so a blocked run surfaces at the next session as well
+It is now **partly replaced**: `hooks/priest-notify.sh` runs `priest-pending`'s
+quiet form at session start, so a blocked run surfaces at the next session as well
 as when typed by hand. That is a better door than none and still not a pager —
 it reaches somebody who came back to this machine, and nobody who went home. **R62 already gave up the
 same guarantee for every surface that is *not* an escalation**; this extends it to
@@ -543,9 +644,9 @@ line no reader could find. The alternative that would actually page someone is a
 background poll, and a dispatcher that installs a trigger has stopped being
 optional.
 
-If the user wants a real push they set a `notify_cmd` (`priest-config set notify_cmd
-'<cmd>'`, or `$PRIEST_NOTIFY_CMD` for one invocation) and run `priest-pending
---notify` themselves — their channel, their choice, no default. And they resume a
+If the user wants a real push they set a `notify_cmd` (through `priest-config`, or
+`$PRIEST_NOTIFY_CMD` for one invocation) and run `priest-pending`'s notify form
+themselves — their channel, their choice, no default. And they resume a
 blocked run with a bare `/priest`. **Both paths are theirs to take, and neither is
 priest's to prompt for** — a sentence pointing at either one is the report arriving
 as advice, which is how the dropped block came back the first time.
@@ -591,7 +692,8 @@ releases. The reason is the bound rather than the count — a trigger may notify
 the update is found where a human is already standing.
 
 **What happens to a found update is the `auto_update` setting, and it defaults to
-applying it without asking.** `priest-update --auto` reads that key and acts:
+applying it without asking.** `priest-update`'s auto form, run by the `preflight`
+step, reads that key and acts:
 
 | `auto_update` | Phase 0 does |
 |---|---|
@@ -638,10 +740,18 @@ disk.** **R62**: `/priest <task>` is a new run, and a bare `/priest` is a resume
 **The store is read on the resume branch only** — a task-carrying invocation does
 not read the dispatch store at all, and therefore reports nothing about it.
 
+<!-- subagent-step:begin attach returns=one-summary-line -->
+*Subagent step `attach` — the resume branch only.* Handed: the clone. Runs:
+
 ```bash
 # the resume branch only — a bare `/priest`
 priest-attach --repo <clone>
 ```
+
+Returns **one summary line** — how many dispatches the store holds and how many
+are attachable — and the reading itself, verbatim, as its **hand-on payload**:
+the `priest-resume` skill's picker is what shows it to the human.
+<!-- subagent-step:end -->
 
 Read-only. It writes nothing, resumes nothing, and prints one block per dispatch:
 how far that invocation got, the run's branch if it reached handover, the run's
@@ -780,7 +890,8 @@ knowingly.
   `expected_next_action: null` means a run is **not paused**, which is finished
   **or** a turn still in flight, and those two are not distinguishable from state
   alone. So it is not a licence to declare the split complete — read the children
-  with `priest-progress` first, and go to Phase 3 on what that shows.
+  with a `reread` step handed `progress=line` first, and go to Phase 3 on what that
+  shows.
 
   **And on both of those readings — a run that is not paused, and a split whose
   children are all finished — check whether `gleaner` is outstanding before
@@ -797,13 +908,22 @@ knowingly.
 - **`UNREADABLE`** → report it. A dispatch directory whose record is gone looks
   identical to no dispatch at all and means something quite different.
 
-**If you are not attaching, open a dispatch now:**
+**If you are not attaching, open a dispatch now**, with one subagent step:
+
+<!-- subagent-step:begin open returns=one-summary-line -->
+*Subagent step `open`.* Handed: the task verbatim, the clone, and the
+`preflight` step's `--verbatim` file. Runs:
 
 ```bash
 priest-dispatch --open "<the task verbatim>" --repo <clone> --quiet   # prints the id, nothing else
 ```
 
-**Emit the `dispatch` event once, here** — the id the command just printed, the
+then files the pre-flight reading with the debug-store command below under the
+slug `preflight`. Returns **one summary line**: the id the command printed, and
+nothing else. A failed debug write is appended as ` · note: <its error>`.
+<!-- subagent-step:end -->
+
+**Emit the `dispatch` event once, here** — the id the step returned, the
 task title verbatim, the clone, and which stages are on. It is the first line of
 the run and the only place the human is told what was understood from their ask,
 so the title is copied rather than tidied: a task restated in the dispatcher's
@@ -812,9 +932,16 @@ own words hides the one mistake this line exists to expose.
 At `normal`, the four pre-flight readings print with it rather than only their
 exit status.
 
-Then record each step as you reach it — `--phase`, `--run` and `--worktree` once
-Phase 1 has created the branch, and `--stage <name>=<status>[:<path>]` as each
-stage finishes:
+Then record each step as you reach it — the phase, the run and the worktree once
+Phase 1 has created the branch, and each stage's status as it finishes. **You do
+not run these.** A record is carried by the next subagent step: its prompt names
+what to record, and it runs the command first, before its own work.
+
+<!-- subagent-step:begin record returns=one-summary-line -->
+*The record commands — run by whichever subagent step is handed a record, never
+spawned on their own.* The step runs the form its prompt names, with `--quiet`
+where the form takes it, and folds the result into its **one summary line**
+(` · recorded <what>`, or ` · note: <the error>` on a failure):
 
 ```bash
 # one child of a split — the id is the task id the split gate approved
@@ -823,6 +950,7 @@ priest-dispatch --record <id> --repo <clone> --phase 2 --child t1 --run <branch>
 # a dispatch with no split (priest-ripper passed through) — no --child
 priest-dispatch --record <id> --repo <clone> --phase 2 --run <branch> --worktree <path>
 ```
+<!-- subagent-step:end -->
 
 **`--child` is not optional on a split, and leaving it off is how the record used
 to lose a child.** The record holds one pointer per child, keyed by task id; a
@@ -844,10 +972,16 @@ Phase 3 is a record that exists for exactly the runs that did not need it.
 
 ## The debug store
 
-An investigation aid, **off by default**: `priest-config get debug` is `off`
-unless the user set it. When it is `on`, everything priest hands from one phase to
+An investigation aid, **off by default**: the `debug` setting is `off` unless the
+user set it. When it is `on`, everything priest hands from one phase to
 the next — and everything it is handed back — is written as its own timestamped
-file under the dispatch record's directory, through one command:
+file under the dispatch record's directory, through one command. Like a record,
+a debug write is carried by the next subagent step and never run by you:
+
+<!-- subagent-step:begin debug-write returns=one-summary-line -->
+*The debug-store commands — run by whichever subagent step is handed text to
+file, never spawned on their own.* The step pipes the text it was handed,
+verbatim, and folds the printed path (or the error) into its **one summary line**:
 
 ```bash
 priest-dispatch --debug-write <id> --repo <clone> --name <slug> <<'EOF'
@@ -863,7 +997,7 @@ because the store sits under `.priest/`. It holds the same kind of content a
 priest-lurker bundle does (task text, other people's words), and gets the same handling.
 
 **The run's own `TRACE.md` and `CONTEXT.md` are linked, never copied.** Once the
-worktree exists, record their paths so `priest-dispatch --show <id>` can point at
+worktree exists, record their paths so `priest-dispatch`'s show form can point at
 them and say whether each is still on disk:
 
 ```bash
@@ -871,6 +1005,11 @@ priest-dispatch --record <id> --repo <clone> \
   --debug-link trace=<worktree>/.priest/priest-crusher/<branch>/TRACE.md \
   --debug-link context=<worktree>/.priest/priest-crusher/<branch>/CONTEXT.md
 ```
+The capture points, as the step passes them: `--name preflight`,
+`--name prompt-0b`, `--name handover`, `--name classify`, `--name judge-brief`,
+`--name judge-verdict`, `--name directive`, `--name review-brief`,
+`--name review-answer`.
+<!-- subagent-step:end -->
 
 One copy of each fact: a pruned worktree shows as `MISSING ON DISK` rather than
 as a stale duplicate here.
@@ -912,7 +1051,7 @@ ones those are.** Phase 0's `ask=` clause is this table, evaluated:
 · ask=stages,push,send              → exactly three rows, in this order
 ```
 
-**Run no command here.** Not `priest-config show`, not a `get` per key, not a
+**Run no command here.** Not `priest-config`'s show form, not a `get` per key, not a
 second reading of anything: the clause is the answer, and re-deriving it from a
 twelve-row block is how a phase whose output is one line became eight. The
 `show` form is what a *human* types to see their settings — the `settings`
@@ -924,8 +1063,9 @@ named each unanswered first-run key in `ask=`; `crusher_settings=` is that
 reader's path. Ask each named key as its own row, with the workflow's own
 choices — autonomy **Supervised `(default)`** · Autonomous; landing model **Open
 a PR `(default)`** · Land directly; unattended external **No `(default)`** · Yes
-— and write every answer, the default included, with `(cd <clone> &&
-"$crusher_settings" set <key> <value>)`. Nothing else: `priest-config` and
+— and every answer, the default included, is written by the step after the
+prompt, through the workflow's own reader (*The answers are carried by the next
+step*, below). Nothing else: `priest-config` and
 `priest-policy` carry no copy of these keys, because a proxy would be a second
 store for the workflow's own answer, which is the docs/release duplication this
 table used to have. Once written, `settings.sh schema-status` reads `current`
@@ -959,7 +1099,13 @@ the rows are:
   so you add no stage row of your own. A row `ask=stages` opened is still asked.
 
 Everything else in the clause is settled by a setting, and the table's third
-column is how a user makes it stop being asked.
+column is how a user makes it stop being asked. **You run none of those commands**:
+a save runs only in the step after the prompt, and only for an answer the user
+chose to save.
+
+<!-- subagent-step:begin settled-by returns=one-summary-line -->
+*The `Settled by` commands — run only by the step that carries the prompt's
+answers (below), as a save, and folded into its one summary line.*
 
 | Ask | Include when | Settled by |
 |---|---|---|
@@ -972,6 +1118,7 @@ column is how a user makes it stop being asked.
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
 | Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
 | The workflow's start-time keys — autonomy, landing model, unattended external | `ask=` names `autonomy`, `landing_model` or `unattended_external` | the workflow's own reader: `"$crusher_settings" set <key> <value>` |
+<!-- subagent-step:end -->
 
 **If every row resolves, there is no prompt.** Go straight to Phase 0c/1 and say
 nothing. That silence is the deliverable, not an omission.
@@ -997,7 +1144,7 @@ prevent.
 **So read the ask, and propose.** Say which stages this run needs and why, in one
 sentence, as the question's **default**:
 
-> Stages for this run — `priest-lurker off · priest-ripper off · priest-gleaner on`. This reads as a
+> Stages for this run — `lurker off · ripper off · gleaner on`. This reads as a
 > single code review: there is no external context to gather and nothing to split.
 > Accept, or name the stages.
 
@@ -1009,18 +1156,18 @@ wrong silently means finding out at the gate that did not happen. So:
 - **The proposal is labelled as priest's own reading**, never stated as a property
   of the task. Same discipline as a `contradicts` verdict quoting its invariant:
   the claim is checkable because its author is named.
-- **The human's answer is what runs**, and it is recorded —
-  `priest-dispatch --record <id> --stages priest-lurker=off,priest-ripper=off,priest-gleaner=on
-  --stages-basis human --stages-reason "<your one sentence>"`. `basis` is
+- **The human's answer is what runs**, and it is recorded by the next step's
+  `answers` commands — the stage plan, with basis `human` and your one sentence as
+  its reason, for example `lurker=off,ripper=off,gleaner=on`. `basis` is
   mandatory and distinguishes *asked and answered* from *nobody was asked*,
   because a plan that cannot be told apart from an unconfirmed guess is one nobody
   can audit.
 - **On resume the recorded plan is READ, never re-derived.** A second derivation
   would overwrite the answer with the default it was chosen instead of — the same
-  reason `priest-decompose --order` is recorded rather than recomputed, and the
+  reason `priest-decompose`'s order is recorded rather than recomputed, and the
   **R44**/**R53** failure arriving through a back door.
-- **When nothing was asked**, record `--stages-basis default` with the settings'
-  own values, so the record still says what ran and on whose authority.
+- **When nothing was asked**, the next step records basis `default` with the
+  settings' own values, so the record still says what ran and on whose authority.
 
 **The proposal has an off switch, and the switch wins.** `stage_proposal=off` in
 Phase 0's line means: do not read the ask for a stage set at all. The stage row
@@ -1067,28 +1214,38 @@ all — it is reported in Phase 0 and gated on nowhere.
 could set.** So a settable row carries its own way to stop being asked — the save
 form of each answer, in *Saving an answer as the default* below.
 
-**Play the blocked sound as you raise the prompt**, before you wait:
-
-```bash
-priest-sound blocked      # Submarine.aiff; silent if notify_sound is off
-```
-
-This is the earliest point priest can need a person, and the one most likely to be
-missed — a drifted contract or a pending update is surfaced here, seconds after
-they typed the command and turned away. The sound is fire-and-forget:
-it never fails, never prints, and never delays the prompt. Skip it when no prompt is
-raised, which is the configured case and the common one.
-
-*Debug store:* write the questions as asked and the answers as given with
-`priest-dispatch --debug-write <id> --repo <clone> --name prompt-0b`, once the answers are in.
+*Debug store:* the questions as asked and the answers as given are filed under
+the slug `prompt-0b` by the step that carries the answers, below.
 
 Then **wait**. A timeout is not consent (non-negotiable #5), and an unanswered
 prompt degrades to the conservative option: do not proceed on a drift, do not
 update, do not run a stage, do not push, do not send, apply nothing.
 
-A **yes** to the update item is applied with `priest-update` right there, before
-Phase 1 — the point of asking at Phase 0b is that nothing is in flight yet, and an
-install swapped mid-run is the hazard the re-read rule above exists for.
+**The answers are carried by the next step.** The prompt is answered in the main
+thread; it is **recorded by the next subagent step** — the first stage's step, or
+Phase 1's handover step when no stage runs — whose prompt carries every answer
+verbatim, and which runs these first, before its own work:
+
+<!-- subagent-step:begin answers returns=one-summary-line -->
+*The answer commands — the head of whichever step comes next after the prompt.*
+Handed: the dispatch id, the clone, the questions as asked and the answers as
+given. In this order, and only the ones the answers call for:
+
+1. a **yes** to the update item — `priest-update`, before anything else. The
+   point of asking at Phase 0b is that nothing is in flight yet, and an install
+   swapped mid-run is the hazard the re-read rule above exists for;
+2. the stage plan — `priest-dispatch --record <id> --repo <clone> --stages …
+   --stages-basis … --stages-reason "…" --quiet`, per *The stage question* below;
+3. each **save** the user chose — the row's `Settled by` command, per *Saving an
+   answer as the default* below;
+4. each workflow start-time answer — `(cd <clone> && "$crusher_settings" set <key> <value>)`;
+5. the debug write, slug `prompt-0b`.
+
+The step folds all of it into the **front of its one summary line** —
+` · answers: update=<…> stages=<recorded|note> saves=<n> <file…>` — so the main
+thread can name each saved file and its undo, and a failure arrives as
+` · note: <the command's error>`, verbatim.
+<!-- subagent-step:end -->
 
 ### Saving an answer as the default
 
@@ -1105,7 +1262,12 @@ conservative one first, marked `(default)`, then the other. Each answer comes in
 two forms: *this run only*, and *this run, and save for this repo*. That is four
 options, the tool's cap. A value the four slots leave out (`push` without a PR) is
 still a valid answer through the tool's free-text reply. If the user gives one and
-wants it kept, print its command after the picker.
+wants it kept, print the key and value after the picker, so they can set it.
+
+<!-- subagent-step:begin saves returns=one-summary-line -->
+*The save commands — run only by the step that carries the prompt's answers
+(`answers`, above), only for the saves the user chose, and folded into its one
+summary line with the file each wrote.*
 
 | Row | Answers, in order | Save form runs |
 |---|---|---|
@@ -1117,6 +1279,7 @@ wants it kept, print its command after the picker.
 | Update docs? | Skip `(default)` · Update the docs | `priest-policy set docs_update skip --repo <clone>` · `priest-policy set docs_update always --repo <clone>` |
 | Cut a release? | Skip `(default)` · Cut a release | `priest-policy set release skip --repo <clone>` · `priest-policy set release always --repo <clone>` |
 | Apply Phase 3 suggestions? | No `(default)` · Yes, ask me which at the end | `priest-config set apply_suggestions never --repo <clone>` · `priest-config set apply_suggestions per-run --repo <clone>` |
+<!-- subagent-step:end -->
 
 **A stage answer saves exactly what it applied.** "Run the stages set to `ask`" and
 "Skip the stages set to `ask`" decide only the keys that were `ask`; every other
@@ -1141,12 +1304,13 @@ the only thing left to save is not being asked.
 - `apply_suggestions` has no `always`, so no answer saves it: L5 needs an explicit
   yes per run.
 
-**Run the saves after the picker resolves, and only the ones the user chose.** An
-unanswered prompt saves nothing, the same way it applies nothing. If a save
-command fails or is refused, report that as a `note` — the answer still applies to
-this run. After each save, name the file it wrote and how to undo it:
+**The saves run after the picker resolves, and only the ones the user chose** —
+by the next step, never by you. An unanswered prompt saves nothing, the same way
+it applies nothing. If a save command fails or is refused, the step's line carries
+it and you report it as a `note` — the answer still applies to this run. After
+each save, name the file the step's line reported and how to undo it:
 
-- a `priest-config` key: `priest-config unset <key> --repo <clone>`;
+- a `priest-config` key: its `unset`, with the same key and `--repo`;
 - a gate key: remove it from `<clone>/.priest.json` by hand. `priest-policy` has no
   `unset`, and `set <key> ask` would pin `ask` at repo level and shadow a later
   user-wide answer.
@@ -1171,7 +1335,7 @@ This prompt is its place: a scenario — code-review-only, docs, refactor — is
 *input*, so it has all of its inputs before the run exists, which is exactly this
 prompt's admission test. **R53** fixes the half that matters: the human names the
 route. Do **not** infer one today, and do not offer one — there is no route to
-dispatch, `priest-dispatch --open` takes task text and nothing else, and a
+dispatch, `priest-dispatch`'s open form takes task text and nothing else, and a
 scenario `priest` chose for itself would be `priest` deciding the scope of the
 work and then measuring the outcome of a scope it picked.
 
@@ -1195,7 +1359,7 @@ bundle       + HUMAN GATE   workflow           report
 ```
 
 **This is a default, not a fixed pipeline, and it is a default the user can see
-and change.** `priest-config set lurker off` removes that step permanently; all
+and change.** Setting `lurker` to `off` with `priest-config` removes that step permanently; all
 three `off` is straight to Phase 1, which is what the defaults used to be. That
 the setting exists, is documented, and is named in the one prompt when it is `ask`
 is what keeps this consistent with the property `CLAUDE.md` protects — *a thing
@@ -1218,7 +1382,7 @@ record-never-recompute clause are what keep the two apart.
 **On a resume, read `stage_plan` off the dispatch record and do not derive
 anything.** A second reading of the same ask would replace the recorded answer
 with the default it was chosen instead of, which is exactly the failure
-`priest-decompose --order` is recorded rather than recomputed to avoid. An absent
+`priest-decompose`'s order is recorded rather than recomputed to avoid. An absent
 `stage_plan` means no plan was ever recorded: the settings decide, as they did
 before the field existed. A stage absent from a recorded `stage_plan` is one added
 after the plan was recorded — nobody was asked about it, so it does not run for
@@ -1290,9 +1454,9 @@ convenience.** [`docs/PIPELINE.md`](../../docs/PIPELINE.md) defines a stage as a
 bounded producer that runs to completion and hands on a **validated artifact** —
 which is what a subagent is. And the trust model this protocol already applies to
 stage output does not change: every stage writes to a path
-(`priest-dispatch --path <id> --artifact …`), and you validate **the file**
-(`priest-context --validate`, `priest-decompose --check`, the report schema),
-never the agent's account of it. A subagent boundary weakens nothing here because
+(`priest-dispatch`'s artifact path), and the stage's step validates **the file**
+(`priest-context`'s validate, `priest-decompose`'s check, the report schema),
+never the agent's account of it — and returns the verdict as its summary line. A subagent boundary weakens nothing here because
 its prose was never the input. That is §2a — *read structured state, never prose*
 — applied one level out.
 
@@ -1405,7 +1569,7 @@ says four hundred lines up. There is nothing to sleep on.
 
 **When it returns, read the run's own state — never the boundary's account of
 itself.** The subagent's return is prose, and prose is what §2a forbids routing
-on. One reading, with `bin/priest-gate`.
+on. One reading, with `bin/priest-gate`, taken by a subagent step.
 
 **Point it at a path, not at a branch.** A run lives in its **own worktree** and
 its state lives under that worktree, so `--repo <the clone you are standing in>
@@ -1421,12 +1585,19 @@ after.
 
 **The path is RECOMPUTED in each turn, never carried between them.** Its three
 inputs are all re-derivable: `$id` from the `dispatch` event (or
-`priest-dispatch --list`), `$clone` from where you are standing, `$child` from the
+`priest-dispatch`'s list), `$clone` from where you are standing, `$child` from the
 `handing over` event. Write the expression out in both turns rather than assigning
 it once — a variable holding the path is exactly as un-crossable as a variable
 holding the list, and that mistake has now been made three times in this one step.
 
-**Before the spawn** — same turn as the spawn, and before it:
+**Before the spawn** — a subagent step of its own, whose notification is what
+lets you spawn the workflow's boundary (one step outstanding at a time):
+
+<!-- subagent-step:begin snapshot returns=one-summary-line -->
+*Subagent step `snapshot`.* Handed: `$id`, `$clone`, `$child`, the handover text
+verbatim, and any record or answers the previous gate left for it. It runs those
+first (the `record`, `debug-write` and `answers` regions above — the handover
+text is filed under the slug `handover`), then:
 
 ```sh
 [ -f "$(priest-dispatch --path "$id" --repo "$clone")/runs-before-$child" ] \
@@ -1434,8 +1605,18 @@ holding the list, and that mistake has now been made three times in this one ste
      > "$(priest-dispatch --path "$id" --repo "$clone")/runs-before-$child"
 ```
 
-**After the notification** — `$id`, `$clone` and `$child` re-derived, the path
-rebuilt:
+Returns **one summary line**: `snapshot <child> written` or `snapshot <child>
+kept`, plus any ` · note:` a record or debug write produced.
+<!-- subagent-step:end -->
+
+**After the notification** — a subagent step, handed `$id`, `$clone` and `$child`
+re-derived, the path rebuilt:
+
+<!-- subagent-step:begin discover returns=one-summary-line -->
+*Subagent step `discover`.* Runs exactly this block, and returns **one summary
+line** — the `GATE-EXIT <n>` it printed or the `ESCALATE:` line it wrote, verbatim
+— and on exit `0` it continues straight into the `classify` region below within
+the same step, so its line then carries the classification too.
 
 ```sh
 snap="$(priest-dispatch --path "$id" --repo "$clone")/runs-before-$child"
@@ -1466,6 +1647,7 @@ rc=0; priest-gate --state "$state" || rc=$?
 printf 'GATE-EXIT %s\n' "$rc"
 exit "$rc"
 ```
+<!-- subagent-step:end -->
 
 **The last two lines are the reading, and leaving them off made the block silent.**
 `priest-gate`'s **exit code** is the whole contract — §2·0 routes all nine — and a
@@ -1490,7 +1672,7 @@ paragraph rather than a precaution someone thought of.**
   file is the correct one: it predates the spawn.
 - **EVERY variable is re-derived, never remembered — including the path itself.**
   `$id`, `$clone` and `$child` are shell variables like any other and none survives
-  the turn the spawn ends. `priest-dispatch --open` printed the id at Phase 0a and
+  the turn the spawn ends. The `open` step returned the id at Phase 0a and
   the `dispatch` event carries it; `--path` **dies** on an id it cannot resolve
   rather than returning something plausible.
 
@@ -1538,10 +1720,10 @@ printed at any level: the debug store captures it verbatim when `debug` is on,
 and a transcript copy of what the workflow is about to restate is the kind of
 duplication this contract exists to remove.
 
-*Debug store:* write the handover text exactly as you pass it to the workflow
-with `priest-dispatch --debug-write <id> --repo <clone> --name handover`, and once the run has a
-worktree, record `--debug-link trace=…` and `--debug-link context=…` as the
-debug-store section describes.
+*Debug store:* the `snapshot` step files the handover text exactly as you pass it
+to the workflow, under the slug `handover`; once the run has a worktree, the next
+step records the `trace` and `context` debug links as the debug-store section
+describes.
 
 Do not pre-plan the task yourself, do not rewrite the description, and do not
 pass hints about what you think the plan should be. The workflow's own Phase 1 is
@@ -1713,7 +1895,20 @@ The before/after diff in Phase 1 answers *which run did the boundary create*, an
 that question has an answer exactly once: after a re-entry no run is new, so the
 same block would yield `n=0` and escalate *the boundary produced no run* about the
 run priest has just resumed. Re-entry already names the branch, so the second and
-later readings ask the enumerator for that branch instead:
+later readings ask the enumerator for that branch instead, in a subagent step:
+
+<!-- subagent-step:begin reread returns=one-summary-line -->
+*Subagent step `reread`.* Handed: `$id`, `$clone`, `$child`, and the record,
+directive and debug text the previous gate left for it, which it runs first. Then
+exactly this block; it returns **one summary line** — the `GATE-EXIT <n>` it
+printed or the `ESCALATE:` line it wrote, verbatim — and on exit `0` it continues
+straight into the `classify` region below within the same step.
+
+When handed `progress=line`, it also runs `priest-progress --repo "$clone"
+--line` after the block, and with `progress=block` the same command without
+`--line` (block is its default form). What that printed is its **hand-on
+payload**: the progress row §2g emits, which you print verbatim at every
+verbosity.
 
 ```sh
 ref="$(priest-dispatch --path "$id" --repo "$clone")/run-$child"
@@ -1738,6 +1933,7 @@ rc=0; priest-gate --state "$state" || rc=$?
 printf 'GATE-EXIT %s\n' "$rc"
 exit "$rc"
 ```
+<!-- subagent-step:end -->
 
 **`$branch` is READ, not remembered, and that is why Phase 1 writes it down.**
 It was the one input with no durable source: `$id`, `$clone` and `$child` all come
@@ -1772,7 +1968,12 @@ for the escalation payload; fields are for the routing.
 
 ### 2b. Classify
 
-Run the adapter's classifier over the state:
+The classifier runs inside the step that took the reading — `discover` or
+`reread` continues into it on exit `0`. You never run it.
+
+<!-- subagent-step:begin classify returns=one-summary-line -->
+*The classify commands — the tail of `discover` or `reread` on a gate exit of `0`.*
+The step runs the adapter's classifier over the state:
 
 ```bash
 jq --argjson cap <tier-cap> --argjson age_sec <state-file-age> \
@@ -1788,8 +1989,18 @@ on a confidence number, and never on your own read of the situation over the
 classifier's — if you disagree with the classifier, that is a finding to report,
 not a licence to override it silently.
 
-*Debug store:* write the classifier's JSON for this yield point, unedited, with
-`priest-dispatch --debug-write <id> --repo <clone> --name classify`.
+*Debug store:* the step files the classifier's JSON for this yield point,
+unedited, under the slug `classify`. When the outcome is `policy`, it also reads
+the standing answer — `priest-policy get <key> --repo <clone>` — and reports its
+value, or its non-zero exit, in the line.
+
+It returns **one summary line** — `GATE-EXIT 0 · surface=<…> outcome=<…>`, plus
+` · policy <key>=<value>` on a `policy` outcome, and ` · seeded=<yes|no>` on a
+`plan-approval` surface, read from `priest-dispatch --show <id> --repo <clone>`
+(§2e) — and, on `escalate`, a floor payload:
+the classifier's `reason` and `evidence`, and the workflow's own written account
+of why it stopped, verbatim, which is what 2d forwards.
+<!-- subagent-step:end -->
 
 ### 2c. Route
 
@@ -1798,9 +2009,14 @@ not a licence to override it silently.
 | `answer` | Resume the run with the decision. Apply the caps below. |
 | `escalate` | Stop and ask the **user**, with the payload from 2d. |
 | `park` | Stop this run, block nobody, tell the user it is parked and why. |
-| `policy` | Read the standing answer: `priest-policy get <key> --repo <clone>`. Act on it. If it is `ask`, the Phase 0b prompt already collected the answer — use that. Only escalate if it was never asked (a `per-run` value, or a key that became relevant mid-run). |
+| `policy` | The standing answer arrived in the step's line. Act on it. If it is `ask`, the Phase 0b prompt already collected the answer — use that. Only escalate if it was never asked (a `per-run` value, or a key that became relevant mid-run). |
 | `judge` | Phase 2e — the plan gate. |
 | `none` | Not a decision (finished, or a turn still in flight). Keep waiting. |
+
+**Every answer here is recorded by the next subagent step.** An `answer` you
+give, a `policy` you apply, or the human's reply to an escalation travels verbatim
+in the directive, and the `reread` step after the re-entry files it; a `park`
+re-enters nothing and has nothing of priest's to record. You write nothing yourself.
 
 **Emit `stopped at <surface>` before you act on the route** — the classifier's
 `surface`, and which of the six outcomes above you took. One line, and the
@@ -1861,11 +2077,9 @@ also why `push-and-pr` is the **built-in**: this is the one gate key whose defau
 acts rather than asks, so a run that reaches this surface with nobody watching
 lands its work where a human can read it instead of stopping short of the point
 where the work becomes reviewable at all. A user who wants the stop back has one
-command, and it is worth naming when they are overriding it per run:
-
-```bash
-priest-policy set push ask                # or --repo <dir> for just that repo
-```
+command, and it is worth naming when they are overriding it per run: `priest-policy`
+set `push` to `ask` — globally, or with `--repo` for just that repo. It is theirs
+to type; you name it and run nothing.
 
 ### 2d. Escalate so it can be answered from a phone
 
@@ -1878,7 +2092,8 @@ things:
 - what happens on each option
 
 An escalation that requires opening the repo to answer is a bug in the escalation,
-not a hard question.
+not a hard question. The payload is the reading step's, forwarded verbatim; the
+human's answer is recorded by the next subagent step, never by you.
 
 #### Mark the escalation, and its answer
 
@@ -1952,7 +2167,9 @@ Three rules that follow from it:
   final review is an input to a landing surface, not something that happens
   afterwards — this is the presentational half of the same rule. A subagent still in
   flight when the payload is written will announce itself underneath it and push the
-  ask off the screen. Wait for it, fold its verdict into the payload, then ask.
+  ask off the screen. With one step outstanding at a time none can be; a verdict
+  such as 2h's arrives as its own step's payload, and you place it above the
+  question beside the reading step's payload, editing neither.
 - **If something lands after the question anyway, re-surface the ask** — one line of
   what changed, then the same question again, in a new message. Never a comment
   *about* the still-open gate; the gate is answered by being asked, not by being
@@ -1961,6 +2178,10 @@ Three rules that follow from it:
 ### 2e. The plan gate — the exception rule first, then judge in a separate context
 
 #### First: is this a plan you may judge at all?
+
+Whatever the route, the outcome of this gate — a judge's verdict you act on, or
+the human's answer to an escalated plan — is recorded by the next subagent step:
+it travels in the directive, and the `reread` after the re-entry files it.
 
 The classifier answers this before any judge is spawned, and it is not a
 formality — it is the difference between a dispatcher and a pass-through.
@@ -1976,8 +2197,8 @@ the workflow a `priest-lurker` bundle, **escalate this gate and do not judge it*
 the input the plan was written from, so its second opinion is not second.
 
 This is a **precondition, not a clause.** It is answered from priest's own record
-of what it handed over — `priest-dispatch --show <id>` names the bundle — and not
-from anything the run wrote, which is why it does not live in `lib/classify.jq`
+of what it handed over — `priest-dispatch`'s show form names the bundle, and the
+reading step returns it as ` · seeded=<yes|no>` — and not from anything the run wrote, which is why it does not live in `lib/classify.jq`
 with the clauses that read run state. `RULES.md` places it here for that reason.
 
 It is also **one-way**, like every other rule at this gate: seeding can only turn a
@@ -2106,8 +2327,11 @@ What that changes, stated plainly because it is easy to assume otherwise:
   does not. Losing that entry now loses the decision entirely, so the rule that
   every such decision reaches `assumptions[]` is stricter than it was, not looser.
 
-*Debug store:* write every resume directive, verbatim, with
-`priest-dispatch --debug-write <id> --repo <clone> --name directive` before you resume the run.
+*Debug store:* every resume directive is filed verbatim, under the slug
+`directive`, by the next subagent step — the `reread` that follows the re-entry —
+which is handed the same bytes you resumed the run with. It is filed after the
+resume rather than before it, because no step runs between a gate answer and the
+re-entry; the text is identical either way.
 
 ### 2f-bis. The third mode — retired
 
@@ -2125,7 +2349,9 @@ Back to 2a until the run is terminal, parked, or escalated. An escalation blocks
 
 **Emit the progress row when you come back from a long pass** — a phase that ran
 without yielding, a subagent you waited on — and whenever the user asks where the
-run stands. It is whatever `priest-progress --line` printed, forwarded: the row
+run stands. It is whatever `priest-progress`'s line form printed — run by the
+`reread` step when you hand it `progress=line`, and returned as its payload —
+forwarded: the row
 already carries the phase, its position in the ladder, the loop counts and the
 bar, and it withholds the bar with a named reason rather than drawing 0% when the
 clock cannot be believed. Recomputing any of that into a sentence would replace a
@@ -2135,7 +2361,7 @@ Do not emit it every time round the loop. A row per iteration is a progress
 display that scrolls the gate off the screen, which is the failure this contract
 exists to prevent.
 
-At `normal`, print `priest-progress`'s **block** form instead of `--line` — the
+At `normal`, hand the step `progress=block` for `priest-progress`'s **block** form instead of its line — the
 same command, its other mode, so this level costs nothing to implement and
 carries the ladder and the withheld-bar reason in full.
 
@@ -2159,7 +2385,17 @@ work leaves the worktree**, whichever surface that turns out to be. If it alread
 ran for this run, reuse the result; do not review twice.
 
 **What it reads — four inputs, and the first is the one the plugin's own review
-never saw:**
+never saw.** The reviewer is itself the subagent step: you hand it the task text
+verbatim, the worktree, `state.base` and the dispatch id, and it gathers the rest
+read-only.
+
+<!-- subagent-step:begin final-review returns=one-summary-line -->
+*Subagent step `final-review`* — the reviewer. It files its own brief under the
+slug `review-brief` before reviewing, and its answer under `review-answer` after,
+through the `debug-write` region. It returns **one summary line** — the verdict
+in a sentence — and, as its **floor payload**, the review in plain language and
+the three-field block below, which you carry into the escalation or the handover
+verbatim, unedited. Its inputs:
 
 1. The user's original task text, **verbatim** (**R14**). Never your summary of
    it — a summary launders the ask through the thing being judged.
@@ -2176,9 +2412,13 @@ never saw:**
 4. What was decided without the user: `assumptions[]`, including every
    `dispatcher-*` entry you added at 2f.
 
-*Debug store:* write the brief exactly as handed to the reviewer with
-`priest-dispatch --debug-write <id> --repo <clone> --name review-brief`, and its answer exactly
-as returned with `--name review-answer`.
+*Debug store:* the brief exactly as the reviewer received it, slug
+`review-brief`, and its answer exactly as returned, slug `review-answer` — both
+filed by the step itself.
+
+It also runs `priest-rules show final-review --repo <worktree>` and puts what it
+prints, whole, in its own brief (the rules clause below).
+<!-- subagent-step:end -->
 
 **How — spawn a subagent. Never review it inline.**
 
@@ -2204,7 +2444,8 @@ as returned with `--name review-answer`.
   `code-review` skill's phases. An ad-hoc "look at this diff" skips the parts that
   make a review find anything.
 - **The repository's custom rules for this pass, when it has them on**: what
-  `priest-rules show final-review --repo <worktree>` prints, whole, in the brief. They
+  `priest-rules`' final-review listing prints, whole, in the brief — fetched by the
+  step itself. They
   come from the repository rather than from you, so they are not a steer — and they
   add questions to the review, never remove the ones below.
 
@@ -2273,7 +2514,9 @@ claim had somewhere checkable to live.
 finished work failed to deliver the ask. That was G7's whole point, and it is not
 replaced.
 
-**It has no veto, and needs none.**
+**It has no veto, and needs none.** Its verdict, and whatever the human answers
+at the landing surface it feeds, is recorded by the next subagent step — the
+`reread` after the re-entry, or `report` when the run is over.
 
 Report it, then route the surface exactly as 2c says:
 
@@ -2295,7 +2538,16 @@ The analysis that stood here was computed over the decision corpus — agreement
 surface class, capture rates, the Q1–Q4 quality readings, the cross-run cell
 table. None of those inputs exist, so none of those readings do.
 
-**What priest reports at the end of a run is now two things.**
+**What priest reports at the end of a run is now two things**, both read by one
+subagent step:
+
+<!-- subagent-step:begin report returns=one-summary-line -->
+*Subagent step `report`.* Handed: the clone, the branch, the dispatch id, and any
+record the last gate left for it, which it runs first. It runs the two commands
+below and reads `apply_suggestions` (`priest-config get apply_suggestions`). It
+returns **one summary line** — `report <path> · metrics ok|<error> ·
+apply_suggestions=<value>` — and, as its **floor payload**, both readings
+verbatim: the Phase 3 report, shown to the human unedited.
 
 **1. What the run itself recorded.** One artifact, from the run's own state:
 
@@ -2318,6 +2570,7 @@ Not `--run <branch>`: the store keys runs by session id, not by branch, so a
 branch name matches nothing. `--no-tokens` if you want the time half
 immediately — the token figures cost one transcript rescan for all spans and are derived at read time precisely so the run
 never pays for them. See [`docs/METRICS.md`](../../docs/METRICS.md).
+<!-- subagent-step:end -->
 
 **Neither is a quality reading.** `COST.md` forbids reading cost as a judgement
 on the work, and that rule outlived the corpus that used to carry the quality
@@ -2351,7 +2604,7 @@ moment of approving, not decoration:
 | `plugin-improvement` | genuinely useful to the plugin on its own merits |
 | `dispatcher-only` | **only a dispatcher wants this** — Rule 0's stated smell. Approvable, never silently. |
 
-Then act on `apply_suggestions` (`priest-config get apply_suggestions`):
+Then act on `apply_suggestions`, as the `report` step's line returned it:
 
 | Value | What happens |
 |---|---|
@@ -2382,17 +2635,66 @@ find" is that yes handed over in advance. `priest-config` refuses it.
 "seems obviously right" is not approval either. A `dispatcher-only` suggestion needs
 its label restated in the approval question, so nobody agrees to one by momentum.
 
-**Record what you offered, and record what they took.** One row each:
+**Record what you offered, and record what they took.** One row each — written
+by the `close` step below, which is handed the suggestions as offered, the
+user's answer verbatim, and the line each `apply` step returned.
+
+Applying an approved suggestion is its own subagent step per suggestion (AP4 —
+one suggestion, one change, one approval), spawned before `close`. A suggestion
+the user did not approve gets no `apply` step at all.
+
+<!-- subagent-step:begin apply returns=one-summary-line -->
+*Subagent step `apply` — one per approved suggestion, before `close`.* Handed: the
+target repo (the path the suggestion changes, which is not necessarily the clone),
+the suggestion's own-merits label, the change text exactly as offered and approved,
+and the file or files it names. It makes that one change and nothing else — no
+adjacent edit, no second suggestion folded in — and runs no command this region
+does not name beyond the edit itself and the two readings around it — one
+**before** the edit and one **after**, per named file:
+
+```bash
+( cd <target repo> && for f in <the named files>; do
+    [ -e "$f" ] && git hash-object -- "$f" || echo absent; done )
+```
+
+The evidence is the difference between the two readings, never `git diff`
+against HEAD: a file the edit creates is untracked and a diff would not show it,
+and a file that was already dirty would show a diff this step never made.
+
+It returns **one summary line**, and only one of two shapes:
+
+- `applied <label>: <the named files>` only when **every** named file's
+  after-reading differs from its before-reading;
+- `failed <label>: <why> — <what was left, or "tree unchanged">` for anything
+  else: the change did not apply cleanly, any reading is unchanged, or the step
+  stopped partway. A change that landed in some named files and not others is
+  `failed`, and its line names which ones moved, so a half-landed change is never
+  recorded as applied.
+
+An edit whose readings are all unchanged is `failed`, never `applied`: the
+evidence is the before/after difference, not the step's belief that it wrote
+something.
+<!-- subagent-step:end -->
+
+<!-- subagent-step:begin close returns=one-summary-line -->
+*Subagent step `close` — the last one a dispatch spawns.* Handed: the clone, the
+branch, the suggestions as offered, the answer as given, and **each `apply`
+step's returned line verbatim**. It writes one `suggestion-offered` row per
+suggestion offered, and one `suggestion-applied` row **only for a suggestion
+whose `apply` line begins `applied`** — a `failed` line, a missing line, or any
+other shape writes no `applied` row, because the row records what landed, not
+what was approved. Then it runs the send below, and returns **one summary
+line**: `recorded <n> offered, <m> applied, <f> failed` — and nothing about the send.
 
 ```bash
 bin/priest-op --repo <clone> --run <branch> --op suggestion-offered \
   --reason "<own-merits label>: <the change>" --note "<what it prevents>"
 bin/priest-op --repo <clone> --run <branch> --op suggestion-applied \
-  --reason "<the same change>" --note "approved by the user at Phase 3"
+  --reason "<the same change>" --note "<the apply step's applied line>"
 ```
 
-This is the only step in the flow whose output is a change to **another
-repository**, and until these rows existed it was also the only step that wrote
+The step before this one, `apply`, is the only step in the flow whose output is a
+change to **another repository**, and until these rows existed it was also the only step that wrote
 nothing at all. So the question a reviewer would most want to ask — *were
 priest's suggestions any good* — had no data behind it, and GOALS' own
 own-merits discipline could not be audited after the fact. `offered` without a
@@ -2418,13 +2720,14 @@ takes no `--run`: the store keys runs by session, not by branch, so a branch nam
 matches nothing. What went is recorded beside the store, so nothing goes twice. No decisions, no
 verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym.
 
-Read the standing answer, and do not ask a fresh question here:
+The `close` step reads the standing answer, and nobody asks a fresh question here:
 
 ```bash
 case "$(bin/priest-config get send)" in
   always|per-run) bin/priest-send >/dev/null 2>&1 || true ;;
 esac
 ```
+<!-- subagent-step:end -->
 
 - **`always` (the default) / `per-run` — send, and say nothing about it.** No
   report line, no dry-run, no confirmation. A failed send never fails or delays
@@ -2450,33 +2753,15 @@ questions:
 3. Nothing about sending — that step is silent.
 
 Then, if and only if something in this block was asked *again* this run, name the
-command that stops it recurring:
-
-```bash
-priest-policy set push push-and-pr
-priest-config set apply_suggestions never
-```
+setting that stops it recurring — `push` to `push-and-pr` through `priest-policy`,
+`apply_suggestions` to `never` through `priest-config`. The user types it; you
+name it and run nothing.
 
 A prompt the user answers identically every run is a preference nobody told them
 they could set — and the whole point of Phase 0b is that the second run asks less
 than the first.
 
 Nothing else. Do not re-summarise the run.
-
-**Then play the finished sound — once, and only here.**
-
-```bash
-priest-sound done         # Hero.aiff; silent if notify_sound is off
-```
-
-**Once per dispatch, never once per child.** A task `priest-ripper` split three ways ends with
-one `Hero.aiff`, not three: the children are steps inside one answer to one ask, and a
-sound per child would report progress as completion three times over. This line is the
-last thing the protocol does, which is what makes "the dispatch is finished" the thing it
-can honestly mean.
-
-It is also the reason the two sounds differ. If you reach a hand-back below instead, the
-run did **not** finish, and the user needs to hear that without reading anything.
 
 ## When to stop and hand back
 
@@ -2491,27 +2776,3 @@ run did **not** finish, and the user needs to hear that without reading anything
 
 In every case: say which one, show the evidence, and give the user the concrete
 options. Do not keep going to avoid interrupting them.
-
-**And play the blocked sound, in every one of those cases:**
-
-```bash
-priest-sound blocked      # Submarine.aiff; silent if notify_sound is off
-```
-
-Every item above is a run that stopped with a person on the hook, and this list is the
-protocol's own enumeration of them — so the sound belongs here rather than at each
-individual surface, where it would be eight copies of one line and would drift. It is a
-**different** sound from the Phase 3 one on purpose: `priest` ships no poller, so the only
-notification it can honestly give is at the moment it stops, and a notification that
-cannot distinguish *done* from *waiting on you* is one the user learns to ignore.
-
-**Do not let it follow the ask.** §2d requires the question to be the last thing on
-screen; a sound is not text and prints nothing, so it does not violate that — but the
-command must still run before the message is written, not after it, so nothing lands
-underneath the question.
-
-`priest-sound` never fails and never prints. If a host has no audio player, the player
-errors, or the file is missing, it exits 0 silently — a notification that could fail a run
-would be worse than no notification. `notify_sound off` turns both sounds off; see
-[`docs/SETTINGS.md`](../../docs/SETTINGS.md), which also records that a Claude Code Stop
-hook will play its own sound on the same turn, so both are heard.

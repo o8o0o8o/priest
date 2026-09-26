@@ -10,7 +10,7 @@
 # of and it is not the only one that occurs.
 #
 # The one thing that IS loud is a usage error, and that asymmetry is deliberate: a
-# bad state name is a typo in skills/priest/SKILL.md, not a condition of the host,
+# bad state name is a typo in whoever calls it, not a condition of the host,
 # and swallowing it would make a broken instruction undetectable forever.
 #
 # Usage: bash tests/sound.test.sh
@@ -163,53 +163,16 @@ grep -q 'priest_trap_errors' "$CMD" \
   && ok "the error trap is installed (tests/error-capture.test.sh requires it)" \
   || bad "no priest_trap_errors — error-capture.test.sh will fail"
 
-# --- SKILL.md: three insertions, two distinct sounds, no Glass ------------
-# PLACEMENT, not mere presence. The first version of this loop grepped the whole
-# file and carried the section names only as labels — so it would have passed with
-# all three calls piled into one paragraph, which is exactly the failure it looked
-# like it was preventing. Each call is now required INSIDE its own section.
-#
-# `sect <start-heading> <end-heading>` prints the lines between two anchors.
-sect() { awk -v a="$1" -v b="$2" 'index($0,a){f=1} f{print} f&&index($0,b)&&!index($0,a){exit}' "$SKILL"; }
-
-# Phase 0b: from the "how to ask it" block to the start of Phase 0c. Anchored at
-# the heading rather than at the wait sentence, because the sound is raised WITH
-# the prompt and therefore sits above the wait, not below it.
-sect '### How to ask it' '## Phase 0c' > "$TMP/s-0b"
-# Phase 3 close: from its heading to the hand-back heading.
-sect '### Close with the open decisions' '## When to stop and hand back' > "$TMP/s-close"
-# Hand-back: from its heading to end of file.
-awk '/^## When to stop and hand back/{f=1} f{print}' "$SKILL" > "$TMP/s-hand"
-
-for f in s-0b s-close s-hand; do
-  [ -s "$TMP/$f" ] || bad "self-check: section extraction '$f' matched nothing — the placement checks below are vacuous"
-done
-
-grep -q '^priest-sound blocked' "$TMP/s-0b" \
-  && ok "SKILL.md: Phase 0b's prompt plays the BLOCKED sound" \
-  || bad "SKILL.md: Phase 0b raises a prompt with no blocked sound"
-grep -q '^priest-sound done' "$TMP/s-close" \
-  && ok "SKILL.md: the Phase 3 close plays the DONE sound" \
-  || bad "SKILL.md: the Phase 3 close does not play the done sound"
-grep -q '^priest-sound blocked' "$TMP/s-hand" \
-  && ok "SKILL.md: the hand-back list plays the BLOCKED sound" \
-  || bad "SKILL.md: the hand-back list does not play the blocked sound"
-
-# And the two must not be swapped: no `done` in a blocked section, and vice versa.
-grep -q '^priest-sound done' "$TMP/s-hand" \
-  && bad "SKILL.md: the hand-back list plays the DONE sound — a stop is not a finish" \
-  || ok "SKILL.md: the hand-back list does not play the done sound"
-grep -q '^priest-sound blocked' "$TMP/s-close" \
-  && bad "SKILL.md: the Phase 3 close plays the BLOCKED sound — a finish is not a stop" \
-  || ok "SKILL.md: the Phase 3 close does not play the blocked sound"
-
-# Three call sites, not two: Phase 0b, Phase 3 close, and the hand-back list.
-n_sites="$(grep -c '^priest-sound ' "$SKILL")"
-[ "$n_sites" -eq 3 ] && ok "SKILL.md carries exactly 3 sound call sites ($n_sites)" \
-                     || bad "SKILL.md carries $n_sites sound call sites, expected 3"
-
-[ "$(grep -c 'Glass.aiff' "$SKILL")" -eq 0 ] \
-  && ok "SKILL.md names no Glass.aiff" || bad "SKILL.md still names Glass.aiff"
+# --- the protocol no longer plays it --------------------------------------
+# The sound was dropped from /priest's protocol: the main thread runs no command
+# of its own any more (every command lives in a subagent step), and a sound played
+# from inside a subagent would fire at the wrong moment — when the step returns,
+# not when the human is asked. `bin/priest-sound` stays as a standalone command and
+# everything above still holds it; what is asserted here is that no protocol file
+# calls it, so a call site cannot creep back in without this test being edited.
+n_sites="$(cat "$SKILL" "$REPO"/skills/priest/references/*.md | grep -c 'priest-sound')"
+[ "$n_sites" -eq 0 ] && ok "the /priest protocol names no priest-sound call site ($n_sites)" \
+                     || bad "the /priest protocol names priest-sound $n_sites times, expected 0"
 
 grep -q 'Hero.aiff' "$CMD" && grep -q 'Submarine.aiff' "$CMD" \
   && ok "the two sounds are distinct and named in the command" \

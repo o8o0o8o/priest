@@ -289,26 +289,27 @@ else
   ok "the foreground-spawn demand stays withdrawn"
 fi
 
-# PRIEST'S OWN PLUMBING IS ONE COMMAND, and this replaced a subagent boundary
-# that did not survive contact with a run. A flag governs what a command prints;
-# it cannot stop the command BLOCK from rendering, which is why eight quiet
-# commands still filled a screen. The first answer was to run them behind a
-# subagent writing a scratch file — which bought a spawn, a file and a TURN
-# BOUNDARY, because the Agent tool has no foreground form, and runs bridged that
-# boundary by hand with `until [ -f … ]` polls and waiting lines. The second
-# answer removes the parts: one command, one line, nothing to poll.
+# PRIEST'S OWN PLUMBING RUNS IN SUBAGENT STEPS. A flag governs what a command
+# prints; it cannot stop the command BLOCK from rendering, which is why eight quiet
+# commands still filled a screen. The first answer ran them behind a subagent
+# writing a scratch file — a spawn, a file and a TURN BOUNDARY between two things
+# priest meant to do (spawn, then read the file) — and runs bridged it by hand with
+# `until [ -f … ]` polls and waiting lines. The second answer put Phase 0 back
+# inline. The third keeps the boundary and removes what invited bridging it: a
+# step's result IS its return, so the spawn is the last tool call of its turn and
+# the notification is the only resume.
 #
-# THE MECHANISM MUST STAY GONE, not merely be discouraged. A file that still
-# describes the subagent hand-off leaves it available to re-adopt, which is the
-# same hazard as leaving the four-command pre-flight block in the file below.
+# THE SCRATCH-FILE HAND-OFF MUST STAY GONE, not merely be discouraged. A file that
+# still describes it leaves it available to re-adopt.
 for phrase in \
   "Phase 0 is one command and one line" \
-  "volume with no audience" \
+  "The main thread's allowed actions are three: Agent calls, AskUserQuestion and event lines" \
+  "writes no file for the main thread to read" \
   "run a command this file does not name"
 do
   case "$flat" in
-    *"$phrase"*) ok "the one-command rule states: $phrase" ;;
-    *)           bad "the one-command rule no longer states: $phrase" ;;
+    *"$phrase"*) ok "the subagent-step rule states: $phrase" ;;
+    *)           bad "the subagent-step rule no longer states: $phrase" ;;
   esac
 done
 
@@ -338,22 +339,22 @@ case "$P0" in
   *)             bad "Phase 0's command does not pass --resolve — the phase would need more commands" ;;
 esac
 
-# AND THE RULE MUST KEEP ITS LIMIT. Phase 2 records one decision per yield point,
-# beside a gate a human is answering: wrapping each in a subagent costs an agent
-# block plus a file read to save one bash block, so the count goes UP. A later
-# edit "finishing the job" by moving those too would be a regression wearing a
-# consistency argument — the same shape transcript.test.sh guards for priest-crusher.
+# AND THE RULE HAS NO PHASE 2 CARVE-OUT ANY MORE. Phase 2 used to keep its
+# recording commands inline, on the argument that a decision record beside a gate
+# should not be hidden. The record now travels in the next step's prompt, so the
+# carve-out must not come back as a quiet exception: the rule states where the
+# answers go instead.
 case "$flat" in
   *"Phase 2 keeps its commands inline"*)
-    ok "the plumbing rule keeps its Phase 2 limit" ;;
+    bad "the Phase 2 inline carve-out is back — the main thread would run commands again" ;;
   *)
-    bad "the plumbing rule no longer states its Phase 2 limit" ;;
+    ok "no Phase 2 inline carve-out" ;;
 esac
 case "$flat" in
-  *"volume with no audience"*)
-    ok "the limit names its reason (volume with no audience)" ;;
+  *"Gate answers are recorded by the next subagent step"*)
+    ok "the rule names where a gate answer is recorded" ;;
   *)
-    bad "the limit no longer names its reason" ;;
+    bad "the rule no longer says gate answers are recorded by the next subagent step" ;;
 esac
 
 # PHASE 0b RUNS NO COMMAND AT ALL. Its table is the `ask=` clause Phase 0
@@ -510,6 +511,50 @@ for f in priest-contract-drift priest-route-sources priest-context priest-dispat
     ok "$f implements quiet by choosing what to print"
   fi
 done
+
+# --- 7. A SUGGESTION IS RECORDED APPLIED ONLY WHEN ITS APPLY STEP SAYS SO -------
+# The apply step used to be one unmarked sentence: no inputs, no return, and no
+# way for `close` — handed only the suggestions and the answer — to learn whether
+# a change landed. So a failed apply still produced a `suggestion-applied` row.
+# Held here: the apply step is a real region with an applied|failed return, it
+# sits before `close`, and `close` is handed those lines and gates the row on them.
+APPLY="$(awk '/<!-- subagent-step:begin apply /{f=1} f; /<!-- subagent-step:end -->/{if(f)exit}' "$SKILL")"
+CLOSE="$(awk '/<!-- subagent-step:begin close /{f=1} f; /<!-- subagent-step:end -->/{if(f)exit}' "$SKILL")"
+[ -n "$APPLY" ] && ok "the apply step is a marked subagent-step region" \
+                || bad "the apply step has no subagent-step region"
+[ -n "$CLOSE" ] && ok "self-check: the close region extracted" \
+                || bad "self-check: the close region did not extract — the checks below are vacuous"
+a_line="$(grep -n 'subagent-step:begin apply ' "$SKILL" | head -1 | cut -d: -f1)"
+c_line="$(grep -n 'subagent-step:begin close ' "$SKILL" | head -1 | cut -d: -f1)"
+if [ -n "$a_line" ] && [ -n "$c_line" ] && [ "$a_line" -lt "$c_line" ]; then
+  ok "the apply step is declared before close"
+else
+  bad "the apply step is not declared before close"
+fi
+for want in 'Handed:' 'target repo' '`applied <label>:' '`failed <label>:' \
+            'git hash-object' '**before** the edit' 'never `git diff`' \
+            'only when **every** named file' 'half-landed change is never'; do
+  case "$APPLY" in
+    *"$want"*) ok "the apply step states: $want" ;;
+    *)         bad "the apply step no longer states: $want" ;;
+  esac
+done
+for want in "each \`apply\`" "step's returned line verbatim" "only for a suggestion" "whose \`apply\` line begins \`applied\`" '<f> failed'; do
+  case "$CLOSE" in
+    *"$want"*) ok "close states: $want" ;;
+    *)         bad "close no longer states: $want" ;;
+  esac
+done
+# The read-back must not be a diff against HEAD: that misses a created file and
+# credits a pre-existing dirty one — both measured by review, round 7.
+case "$APPLY" in
+  *'diff --stat'*) bad "the apply step reads back with diff --stat again (misses new files, credits dirty ones)" ;;
+  *)               ok "the apply step does not read back with a diff against HEAD" ;;
+esac
+case "$CLOSE" in
+  *'approved by the user at Phase 3'*) bad "close records applied on approval alone again" ;;
+  *)                                   ok "close no longer records applied on approval alone" ;;
+esac
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
