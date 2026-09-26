@@ -1553,6 +1553,15 @@ to one asking per run. Unasked halves are left off: the workflow then reads
 priest-policy itself, and a `skip` or `always` there needs no question. The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
 
+**A child of a split always carries `release=decline`, whatever the policy or
+the Phase 0b answer says (R71).** The ask is the unit a release describes, and
+a child is a step inside it: releasing per child cuts N versions for one piece
+of work, each changelog entry describing a fragment. So every child's handover
+line carries `release=decline`, and the workflow honours a handed decline under
+`always` as well as `ask`. The release the dispatch owes is cut **once**, in
+Phase 3, after the last child lands — *One release per dispatch*, below. A
+dispatch with no split hands release down as before: its one run *is* the ask.
+
 **Behind a subagent, where it used to be inline.** The workflow was the one
 exception until a spike falsified the argument for it. What changed is not the
 guarantee — a gate still reaches a human — but *where the question is asked*: the
@@ -2578,6 +2587,26 @@ half. Report the numbers; do not rank the run.
 
 **The numbers are sent at the close**, silently, by the send step below —
 unless `send` is `never`.
+
+### One release per dispatch — after the last child of a split (R71)
+
+**A split dispatch owes one release, and this is where it is cut.** Every child
+was handed `release=decline` at Phase 1, so none of them released. Once the last
+child in the recorded order has landed, act on `priest-policy get release --repo
+<clone>`:
+
+| `release` | What happens |
+|---|---|
+| `skip` | nothing |
+| `always` | spawn a subagent that invokes `priest-crusher:priest-crusher-release` on the default branch, over everything the children landed |
+| `ask` | the Phase 0b answer decides: *Cut a release* → as `always`; *Skip* → nothing |
+| a non-zero exit | escalate, as §2c says for any unreadable policy key |
+
+The release skill's own rules still apply: all local, and a `release_command`
+that is unset gets a runbook rather than a guess. **Pushing the release commit
+and tag is `push`'s question, not this step's.** Report the outcome — the version,
+or the runbook — in the closing block. A dispatch with no split released inside
+its one run, and this step does nothing for it.
 
 
 ### Then offer them — do not stop at the report
