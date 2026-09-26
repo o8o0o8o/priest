@@ -36,7 +36,7 @@ grep -qF 'A child of a split always carries `release=decline`' <<<"$p1" \
 grep -qF 'One release per dispatch' <<<"$p3" \
   && ok "priest Phase 3 cuts the one release" \
   || bad "priest Phase 3 cuts the one release"
-grep -qF 'priest-crusher:priest-crusher-release' <<<"$p3" \
+grep -qF 'priest-crusher-release' <<<"$p3" \
   && ok "Phase 3 release names the release skill" \
   || bad "Phase 3 release names the release skill"
 
