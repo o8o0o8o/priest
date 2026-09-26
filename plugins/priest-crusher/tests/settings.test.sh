@@ -141,8 +141,9 @@ expect "repo tree untouched by settings" "$DIRTY" ""
 # --- telemetry keys: RETIRED, and the retirement is asserted -----------------
 # `telemetry_enabled`, `telemetry_endpoint` and `telemetry_ingest_token` went with
 # `hooks/send-telemetry.sh`. That hook POSTed from a `Stop` event, which is the one
-# thing priest's egress invariant forbids — egress is one command and a human runs
-# it — and the repo-wide socket sweep in tests/no-silent-invocation.test.sh is what
+# thing priest's egress invariant forbids — egress is `priest-send`, typed by a human
+# or run silently by the /priest closing step while `send` is `always` or `per-run`,
+# never by a hook — and the repo-wide socket sweep in tests/no-silent-invocation.test.sh is what
 # turned "exactly one" from a claim into a measurement that said two.
 #
 # ASSERTED AS ABSENCE, not merely deleted. `settings.sh` is fail-open by contract:

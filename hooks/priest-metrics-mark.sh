@@ -10,7 +10,9 @@
 # on a machine that had done plenty of work.
 #
 # THE BOUND. It may not decide and it may not transmit — it never calls
-# `priest-send`; egress stays a command a human runs. It writes no run's state.
+# `priest-send`; egress is `priest-send`, typed by a human or run silently by the
+# `/priest` closing step while `send` is `always` or `per-run`, and never by a
+# hook (`send=never` stops it). It writes no run's state.
 # What it does write is the local metrics store, and it writes nothing itself:
 # every write is `priest-metrics session`'s, which owns the pairing state. The
 # three events it hears:

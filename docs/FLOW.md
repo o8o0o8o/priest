@@ -61,7 +61,8 @@ can be measured later, and reads the work itself once before it leaves the
 worktree.
 
 It runs unasked only through its fixed set of hooks, which notify or record and
-never decide; its one automatic send is the `/priest` closing step. No poller, no
+never decide; its one automatic send is the `/priest` closing step, and only while
+`send` is `always` (the default) or `per-run` — `send=never` stops it. No poller, no
 cron (`tests/no-silent-invocation.test.sh`), and it **never** writes a run's state:
 fixes are applied by resuming the run with a directive.
 

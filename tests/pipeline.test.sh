@@ -200,7 +200,8 @@ expect "priest-send reads only the metrics store" "0" \
 # that "just validates" is one import away from being a helper that reads.
 expect "the sender does not source a stage validator" "0" \
   "$(grep -cE 'priest-decompose|priest-context' "$SEND")"
-# Exactly one file may open a socket, and it must be the sender a human runs.
+# Exactly one file may open a socket, and it must be the sender — typed by a human,
+# or run silently by the /priest closing step while `send` is `always` or `per-run`.
 expect "exactly one file reaches the network" "1" \
   "$(grep -lE '(^|[^[:alnum:]_])(curl|wget)([^[:alnum:]_]|$)' "$ROOT"/bin/* "$ROOT"/lib/*.sh 2>/dev/null | wc -l | tr -d ' ')"
 expect "...and it is priest-send" "bin/priest-send" \

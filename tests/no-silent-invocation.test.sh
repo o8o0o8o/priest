@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# no-silent-invocation.test.sh — priest runs only when a human runs it.
+# no-silent-invocation.test.sh — priest runs unasked only through its fixed set of triggers.
 #
-# The invariant: priest is invoked by someone typing a command, and by nothing
-# else. No hook, no cron, no launch agent, no shell-profile edit, no registration
+# The invariant: priest is invoked by someone typing a command, or by exactly the
+# set of hooks it ships, which may notify or record and never decide, transmit or
+# write a run's state. Egress is priest-send, typed by a human or run silently by
+# the /priest closing step while `send` is `always` or `per-run`; `send=never`
+# stops it. No cron, no launch agent, no shell-profile edit, no registration
 # inside an /priest-crusher run.
 #
 # WHY THIS IS A TEST AND NOT A COMMENT. "Optional" has two halves. The documented

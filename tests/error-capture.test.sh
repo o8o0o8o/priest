@@ -12,8 +12,9 @@
 #   - never change an exit code
 #   - never print anything
 #   - never recurse when it fails inside its own trap
-#   - never open a socket (it is a local log, and nothing transmits it at all
-#     thing that transmits, and a human runs that)
+#   - never open a socket (it is a local log, and nothing transmits it: the
+#     only egress is priest-send, which reads the metrics store alone, and the
+#     /priest closing step never sends the error log)
 #   - never fire for a failure the author already handled
 #
 # The one positive claim — that the rows are useful — is checked by asserting the
@@ -196,9 +197,10 @@ DR="$(row 1)"
 
 # --- no network, ever -----------------------------------------------------
 # The user's framing was "send a beacon". This is the half that says it does not:
-# capture is a local append, and nothing in priest transmits anything at all,
-# which a human runs. Asserted against the source, because a socket opened here
-# would be an outbound call from inside an ERR trap nobody invoked.
+# capture is a local append, and the only thing in priest that transmits is
+# priest-send — typed by a human, or run silently by the /priest closing step while
+# `send` is `always` or `per-run`. Asserted against the source, because a socket
+# opened here would be an outbound call from inside an ERR trap nobody invoked.
 BLOCK="$(awk '/^# ─+$/{n++} n>=1 && /^priest_trap_errors\(\)/{f=1} /^priest_die\(\)/{f=0} f' "$ERRLIB")"
 SRC="$(awk '/^priest_record_error\(\)/{f=1} /^# Install the ERR trap/{f=0} f' "$ERRLIB")"
 if [ -n "$SRC" ]; then ok "self-check: the recorder body extracted"
