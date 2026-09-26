@@ -1,0 +1,300 @@
+{
+  "phase": "handover",
+  "expected_next_action": "held-for-batch-landing",
+  "approved": true,
+  "title": "[prose removed]",
+  "description": "[prose removed]",
+  "branch": "run-18",
+  "base": "5a93886e8f81ad96962b203d66635455beabbc57",
+  "autonomy": "supervised",
+  "landing": "direct",
+  "effort": {
+    "tier": "light",
+    "difficulty": 2,
+    "risk": 2,
+    "history": []
+  },
+  "estimate": {
+    "duration_min": null,
+    "tokens_output": null,
+    "basis": null,
+    "at": null
+  },
+  "actuals": {
+    "duration_min": null,
+    "tokens_total": null,
+    "tokens_breakdown": {},
+    "tokens_by_skill": {},
+    "model": null,
+    "claude_code_version": null,
+    "at": null
+  },
+  "checks": [],
+  "requirements": [
+    {
+      "id": "R1",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        1
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R2",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        2
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R3",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        3
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R4",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        4
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R5",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        5
+      ],
+      "status": "done"
+    },
+    {
+      "id": "R6",
+      "text": "[prose removed]",
+      "covered_by_acs": [
+        6
+      ],
+      "status": "done"
+    }
+  ],
+  "iteration": {
+    "review": 4,
+    "fix": 4
+  },
+  "history": [
+    {
+      "phase": "define-preflight",
+      "result": "components-ok",
+      "at": "2026-09-08T13:42:05Z"
+    },
+    {
+      "phase": "define-note",
+      "result": "order",
+      "summary": "[prose removed]",
+      "at": "2026-09-08T13:42:05Z"
+    },
+    {
+      "phase": "self-verify-ac",
+      "ac": 1,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-08T13:51:39Z"
+    },
+    {
+      "phase": "self-verify-ac",
+      "ac": 2,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-08T13:51:39Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 3,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-08T13:51:39Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 4,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-08T13:51:39Z"
+    },
+    {
+      "phase": "gate-a-ac",
+      "ac": 5,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-08T13:51:39Z"
+    },
+    {
+      "phase": "execute-fix",
+      "result": "applied",
+      "summary": "[prose removed]",
+      "at": "2026-09-08T14:04:50Z"
+    },
+    {
+      "phase": "self-verify-ac",
+      "ac": 6,
+      "result": "pass",
+      "evidence": "[prose removed]",
+      "at": "2026-09-08T14:14:12Z"
+    },
+    {
+      "phase": "execute-fix",
+      "result": "applied",
+      "summary": "[prose removed]",
+      "at": "2026-09-08T14:17:52Z"
+    },
+    {
+      "phase": "execute-fix",
+      "result": "applied",
+      "summary": "[prose removed]",
+      "at": "2026-09-08T14:35:38Z"
+    },
+    {
+      "phase": "execute-fix",
+      "result": "applied",
+      "summary": "[prose removed]",
+      "at": "2026-09-08T14:51:17Z"
+    },
+    {
+      "phase": "review-note",
+      "result": "self-caught",
+      "summary": "[prose removed]",
+      "at": "2026-09-08T15:00:57Z"
+    },
+    {
+      "at": "2026-09-08T15:40:00Z",
+      "note": "[prose removed]"
+    }
+  ],
+  "gates": {
+    "self_verify": {
+      "passed": true,
+      "at": "2026-09-08T13:51:39Z",
+      "evidence": "[prose removed]"
+    },
+    "gate_a": {
+      "passed": true,
+      "at": "2026-09-08T14:04:50Z",
+      "evidence": "[prose removed]"
+    },
+    "code_review": {
+      "passed": true,
+      "tool": "skill:crusher-code-review",
+      "clean_pass_after_last_fix": true,
+      "reviewed_diff_sha": "8ad8ea1b19b29e48cb4065117dbbcf98ef794ac9",
+      "at": "2026-09-08T15:22:00Z",
+      "evidence": "[prose removed]",
+      "rounds": [
+        {
+          "n": 1,
+          "blockers": 0,
+          "required": 1,
+          "reopened": 1,
+          "deferred": 0,
+          "followups": 0,
+          "batch": false,
+          "via": "subagent",
+          "diff_sha": null,
+          "at": "2026-09-08T14:17:52Z"
+        },
+        {
+          "n": 2,
+          "blockers": 0,
+          "required": 1,
+          "reopened": 1,
+          "deferred": 0,
+          "followups": 0,
+          "batch": false,
+          "via": "subagent",
+          "diff_sha": null,
+          "at": "2026-09-08T14:30:26Z"
+        },
+        {
+          "n": 3,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": false,
+          "via": "subagent",
+          "diff_sha": "51b860e1461d943430559ef167b96ecfd4ff7b9c",
+          "at": "2026-09-08T14:47:16Z"
+        },
+        {
+          "n": 4,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 1,
+          "batch": false,
+          "via": "skill",
+          "diff_sha": "8ad8ea1b19b29e48cb4065117dbbcf98ef794ac9",
+          "at": "2026-09-08T15:22:00Z"
+        }
+      ]
+    },
+    "gate_b": {
+      "passed": true,
+      "at": "2026-09-08T14:51:17Z",
+      "evidence": "[prose removed]",
+      "skipped_reason": null,
+      "verified_diff_sha": "51b860e1461d943430559ef167b96ecfd4ff7b9c",
+      "allowance_acked": {},
+      "passes": [
+        {
+          "n": 1,
+          "scope": "main",
+          "blockers": 0,
+          "required": 0,
+          "followups": 1,
+          "reopened": 0,
+          "self_inflicted": false,
+          "fixed_lines": null,
+          "diff_sha": "51b860e1461d943430559ef167b96ecfd4ff7b9c",
+          "at": "2026-09-08T14:51:17Z"
+        }
+      ]
+    },
+    "merge": {
+      "passed": false,
+      "at": null,
+      "evidence": "[prose removed]"
+    },
+    "loop_budget": {
+      "acked_through": 4,
+      "acked_at": "2026-09-08T14:35:05Z",
+      "reason": "[prose removed]",
+      "park_non_blocking": false
+    }
+  },
+  "assumptions": [],
+  "followups": [
+    {
+      "source": "[prose removed]",
+      "note": "[prose removed]",
+      "at": "2026-09-08T14:04:50Z"
+    },
+    {
+      "source": "[prose removed]",
+      "note": "[prose removed]",
+      "at": "2026-09-08T14:35:38Z"
+    },
+    {
+      "source": "[prose removed]",
+      "note": "[prose removed]",
+      "at": "2026-09-08T14:35:38Z"
+    }
+  ],
+  "pr_url": null,
+  "status": "done",
+  "commit": "3757149"
+}

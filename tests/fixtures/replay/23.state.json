@@ -1,0 +1,549 @@
+{
+  "title": "[prose removed]",
+  "task": "[prose removed]",
+  "branch": "run-23",
+  "base": "a54f81a",
+  "phase": "done",
+  "approved": false,
+  "autonomy": "supervised",
+  "effort": {
+    "tier": "standard",
+    "difficulty": 3,
+    "risk": 3,
+    "history": []
+  },
+  "iteration": {
+    "fix": 12,
+    "review": 14
+  },
+  "gates": {
+    "gate_a": {
+      "result": "pass",
+      "passed": true,
+      "at": "2026-09-16T09:12:10Z",
+      "rounds": 2
+    },
+    "code_review": {
+      "rounds": [
+        {
+          "n": 1,
+          "blockers": 1,
+          "required": 1,
+          "reopened": 2,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 2,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 3,
+          "blockers": 0,
+          "required": 1,
+          "reopened": 1,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 4,
+          "blockers": 2,
+          "required": 4,
+          "reopened": 6,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 5,
+          "blockers": 2,
+          "required": 6,
+          "reopened": 8,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 6,
+          "blockers": 1,
+          "required": 1,
+          "reopened": 2,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 7,
+          "blockers": 1,
+          "required": 3,
+          "reopened": 4,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 8,
+          "blockers": 0,
+          "required": 6,
+          "reopened": 6,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 9,
+          "blockers": 1,
+          "required": 5,
+          "reopened": 6,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 10,
+          "blockers": 1,
+          "required": 3,
+          "reopened": 4,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 11,
+          "blockers": 1,
+          "required": 6,
+          "reopened": 7,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 12,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 13,
+          "blockers": 1,
+          "required": 0,
+          "reopened": 1,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        },
+        {
+          "n": 14,
+          "blockers": 0,
+          "required": 0,
+          "reopened": 0,
+          "deferred": 0,
+          "followups": 0,
+          "batch": 1,
+          "via": "skill:priest-crusher-code-review",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ]
+        }
+      ],
+      "tool": "skill:priest-crusher-code-review",
+      "passed": true,
+      "clean_pass_after_last_fix": true,
+      "reviewed_diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+      "at": "2026-09-16T15:12:34Z",
+      "note": "[prose removed]"
+    },
+    "security_station": {
+      "result": "findings-fixed",
+      "at": "2026-09-16T10:54:41Z",
+      "findings": [
+        {
+          "id": "S1",
+          "severity": "high",
+          "summary": "[prose removed]"
+        },
+        {
+          "id": "S2",
+          "severity": "medium",
+          "summary": "[prose removed]"
+        },
+        {
+          "id": "S3",
+          "severity": "low",
+          "summary": "[prose removed]"
+        }
+      ]
+    },
+    "loop_budget": {
+      "tier": "standard",
+      "cap": 4,
+      "acked_through": 12,
+      "at": "2026-09-16T13:43:07Z",
+      "acked_by": "user",
+      "basis": "[prose removed]",
+      "note": "[prose removed]"
+    },
+    "gate_b": {
+      "passes": [
+        {
+          "n": 1,
+          "blockers": 1,
+          "required": 2,
+          "reopened": 3,
+          "deferred": 0,
+          "followups": 1,
+          "batch": 1,
+          "via": "agent:task-execution-verifier",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": null,
+          "at": "2026-09-16T14:20:11Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ],
+          "self_inflicted": true
+        },
+        {
+          "n": 2,
+          "blockers": 1,
+          "required": 0,
+          "reopened": 1,
+          "deferred": 0,
+          "followups": 2,
+          "batch": 1,
+          "via": "agent:task-execution-verifier",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": null,
+          "at": "2026-09-16T14:20:11Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ],
+          "self_inflicted": true
+        },
+        {
+          "n": 3,
+          "blockers": 0,
+          "required": 1,
+          "reopened": 1,
+          "deferred": 0,
+          "followups": 4,
+          "batch": 1,
+          "via": "agent:task-execution-verifier",
+          "scope": "main",
+          "analyzer": "opus",
+          "diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+          "at": "2026-09-16T15:12:34Z",
+          "files": [
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]",
+            "[prose removed]"
+          ],
+          "self_inflicted": true
+        }
+      ],
+      "passed": true,
+      "at": "2026-09-16T14:20:11Z",
+      "verified_diff_sha": "ce1f5d5a6d74bbfd4041cf867d0893e3534c7350",
+      "note": "[prose removed]"
+    }
+  },
+  "expected_next_action": null,
+  "history": [
+    {
+      "phase": "define",
+      "result": "start",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T07:36:43Z"
+    },
+    {
+      "phase": "define-requirements",
+      "result": "recorded",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T07:36:43Z"
+    },
+    {
+      "phase": "define-disclaimer",
+      "result": "recorded",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T07:36:43Z"
+    },
+    {
+      "phase": "execute",
+      "result": "done",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T07:50:31Z"
+    },
+    {
+      "phase": "gate-a",
+      "result": "fail",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T08:23:57Z"
+    },
+    {
+      "phase": "execute",
+      "result": "fix-round-1",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T08:23:57Z"
+    },
+    {
+      "phase": "gate-a",
+      "result": "pass",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T09:12:10Z"
+    },
+    {
+      "phase": "execute",
+      "result": "fix-round-2",
+      "summary": "[prose removed]",
+      "at": "2026-09-16T09:12:10Z"
+    },
+    {
+      "phase": "review",
+      "result": "rounds-1-3",
+      "at": "2026-09-16T10:23:59Z",
+      "summary": "[prose removed]"
+    },
+    {
+      "phase": "review",
+      "result": "security-station",
+      "at": "2026-09-16T10:54:41Z",
+      "summary": "[prose removed]"
+    },
+    {
+      "phase": "review",
+      "result": "budget-acked",
+      "at": "2026-09-16T11:23:08Z",
+      "summary": "[prose removed]"
+    },
+    {
+      "phase": "gate-b",
+      "result": "two-passes-two-blockers",
+      "at": "2026-09-16T14:20:11Z",
+      "summary": "[prose removed]"
+    },
+    {
+      "phase": "handover",
+      "result": "committed",
+      "at": "2026-09-16T15:26:04Z",
+      "summary": "[prose removed]"
+    }
+  ],
+  "convergence": {
+    "fired": true,
+    "at": "2026-09-16T13:18:02Z",
+    "counts": [
+      1,
+      6,
+      8,
+      2,
+      4,
+      6,
+      6,
+      4,
+      7
+    ],
+    "note": "[prose removed]"
+  }
+}

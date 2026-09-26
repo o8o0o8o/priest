@@ -165,10 +165,11 @@ silently ages is worse than one nobody looks at.
 
 ## Proposed: outcome metrics and a replay benchmark
 
-> **Status: `open`, except two rows.** The clean handover rate and the escalation
+> **Status: `open`, except three pieces.** The clean handover rate and the escalation
 > count are **built**: `priest-metrics report` prints both, and
-> `tests/metrics-report.test.sh` holds them. Nothing else in this section is built,
-> records anything, or has a test. Everything above is what priest measures today;
+> `tests/metrics-report.test.sh` holds them. Part 1's route agreement per stop
+> class is **built** too, as `tests/replay.test.sh`. Nothing else in this section is
+> built, records anything, or has a test. Everything above is what priest measures today;
 > the rest of this section is what it could measure next.
 
 **Why anything is missing.** Both figures above measure effort: how long it took
@@ -216,22 +217,23 @@ fixture records five things:
 - the base commit
 - the task text
 - the stage set a human chose for it
-- the correct route for each stop it reached (`answer`, `escalate` or `park`)
+- the route the classifier returned for each stop it reached (`answer`, `escalate`
+  or `park`) when the fixture was captured — never a human's answer
 - the acceptance criteria the landed change met
 
 The suite scores four things:
 
 | Score | Question it answers |
 |---|---|
-| **Route agreement per stop class** | Would priest route this stop the way the label says? |
+| **Route agreement per stop class** | Does priest still route this stop the way it did when the fixture was captured? |
 | **Split verdict match** | Did `priest-ripper` call pass-through or split the way the landed history did? |
 | **Time to handover, tokens** | Did a workflow change make the same tasks slower or dearer? |
 | **Failed green** | Did every child pass while the whole was unfinished? |
 
 Replays run in a disposable clone and never against a real run's state. The route
-labels **are the agreement corpus again**, the same labels the local-classifier
-track in [`ROADMAP.md`](ROADMAP.md) waits on. So this re-opens a store the
-retirement closed, and it should do that on purpose rather than by accident.
+labels are a **regression guard** over the classifier's own captured output, not
+the agreement corpus: a label records what the classifier said, never whether it
+was right, so this does **not** re-open the store the retirement closed.
 
 **Part 2 — a one-off public A/B.** Take a fixed subset of 30–50 tasks from
 SWE-bench Pro or Terminal-Bench 4.0 and run each at least three times. Run plain
@@ -277,8 +279,9 @@ across the line and needs the same decision.
 **Why the corpus was retired is only half recorded.** Commit `546d6d8`
 (2026-09-18) lists what went and what was lost. Two things are lost: G7 (how
 often finished work failed the ask) and the third mode's licence. It does not
-say why the trade was worth it. Ask the author before rebuilding any part of it,
-Part 1's route labels especially.
+say why the trade was worth it. Ask the author before rebuilding any part of it.
+Part 1's route labels do not rebuild it: they record what the classifier
+returned, never whether it was right.
 
 **Linking a run to its landed commit is the hard part of rework.** `run_id`
 takes two shapes, and only one of them can be linked:
@@ -312,7 +315,7 @@ as unreworked.
 | Escalate mark | `skills/priest/SKILL.md`, at the point it escalates | **Built.** Start before the payload and `--edge end` where the human's answer arrives, so the report pairs them into an `escalate` span. `step` is free-shaped, so the schema needs no change. Held by `tests/escalate-mark.test.sh` |
 | Rework | a new reader (see the first note) | Reads git history and `metrics.jsonl`. Writes nothing |
 | Cost per accepted change | the same reader | Uses the rework result and the existing marks |
-| Replay suite | a new replay suite under `tests/` (`replay.test.sh`, not yet written) plus fixtures | See below |
+| Replay suite | `tests/replay.test.sh` plus `tests/fixtures/replay/` | **Built** for route agreement per stop class only: 34 `STATE.json` snapshots from this repo's own runs, prose blanked. The other three scores are unbuilt. See below |
 
 Each one needs a test in the same commit. `tests/metrics-marks.test.sh` is the
 existing suite for marks, and `tests/run-all.sh` runs every suite. This repo has
@@ -321,7 +324,8 @@ no CI.
 **Part 1 has a cheap half that needs no model.** `lib/classify.jq` takes a
 parsed `STATE.json` plus `$age_sec` and returns a route. It reads structured
 state only, never prose. So route agreement is deterministic: real `STATE.json`
-snapshots, each paired with the correct route, are checked by running
+snapshots, each paired with the route the classifier returned when it was
+captured, are checked by running
 `jq -f lib/classify.jq`. That is the same shape `tests/classify.test.sh`
 already uses with hand-written states. Only two parts need a model run:
 
@@ -340,7 +344,7 @@ costs. Scope that before building it.
 
 1. Clean handover rate — **built**
 2. Escalate mark — **built**
-3. The deterministic half of Part 1
+3. The deterministic half of Part 1 — **built** (`tests/replay.test.sh`)
 4. Rework
 5. Cost per accepted change
 6. The model half of Part 1
