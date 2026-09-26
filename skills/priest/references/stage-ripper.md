@@ -85,6 +85,13 @@ big, so its first job is to decide whether this one needs splitting at all.
    title with its tier and criteria, the waves, what was rejected and why, the
    coverage claim, and the whole `STILL OPEN AT THIS GATE` block verbatim.
 
+   The waves can be followed by a line saying which children
+   `could run in parallel: no dependency path, disjoint writes`. **That
+   suggestion is advisory, not concurrent.** It marks children that are
+   independent, so the human can weigh them when choosing the order. It does not
+   start them together: children still run one at a time (step 6), whatever the
+   suggestion says.
+
    **A pass-through goes to this gate too.** The gate is not a tax on big tasks
    that a small one is exempt from — a wrong size reading is exactly as
    unrecoverable downstream as a wrong split, and for the same reason: nothing
@@ -170,6 +177,40 @@ big, so its first job is to decide whether this one needs splitting at all.
    starting point the run refines, and not a paraphrase. It is handed over with the
    child's `title`, `tier`, `difficulty` and `risk`, and the run's Phase 1 records it
    as its AC contract rather than authoring one from the title. **R58.**
+
+   **The child's name carries its parent's.** The handover's first line names
+   the run, with the child title passed as `<parent .title> · <child title>`:
+
+   ```
+   Run title: <parent .title> · <child title>
+   ```
+
+   `<parent .title>` is the dispatch record's one-line title as
+   `priest-dispatch --show <id>` prints it on its `title` line — the id's slug
+   for a record written before the field existed, which is also what
+   `priest-attach` reads, so both sides use the same string. The separator is
+   ` · ` (a space, a middle dot, a space). This applies at every child's Phase 1,
+   including an unstarted child entered on resume.
+
+   It needs nothing new from the workflow, because crusher derives its
+   `state.title` and its `<type>/<slug>` branch slug from the task description
+   it is handed (`plugins/priest-crusher/skills/priest-crusher/references/phase-1-preamble.md`,
+   branch-setup steps 1 and 4). A description that opens with the name gives the
+   child run label and branch the parent reference. The handover adds no field:
+   none to `STATE.json`, none to `plugins/priest-crusher`. It requires nothing of a
+   direct `/priest-crusher` run, which has no parent and simply names itself from
+   its own task (**AP3**). The link is text, and it is priest's to write.
+
+   **Keep the `<parent .title> · ` prefix whole.** The combined name can run past
+   the workflow's ~60-character title target. If the run shortens it, the child
+   half is the one that gives. The prefix is the link `priest-resume` reads: its
+   picker folds a run under a split when the run's title contains
+   `<parent title> · ` (`skills/priest-resume/SKILL.md`). The branch half is only
+   best-effort. The slug drops stop words and cuts at about 40 characters, so a
+   branch starts with the parent title only when that title is short and has no
+   stop words. When a run does not keep the prefix, it is not folded. It keeps
+   its own row, which is flagged as a stale record when its title still contains
+   the child title. It is never folded under the wrong parent.
 
    This is stated because its absence was a live defect rather than a gap in the
    prose. `priest-decompose` validates `acceptance[]` hard — at least one criterion,

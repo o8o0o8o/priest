@@ -1249,7 +1249,7 @@ reads as dead weight whether or not it is.
 | `priest-inquest` | Ad-hoc querying over run state. |
 | `priest-release` | priest's **own** release tooling — bumps, tags, and pushes this repo. One of the three declared git-egress exceptions. |
 | `priest-sustain` | **Prints** the commands that would resume a run. It does not resume anything, and its header says so; priest does not control the run. |
-| `priest-dispatch` | Opens and updates the workspace record for one `/priest` invocation — phase reached, the run's branch and worktree **pointer**, one entry per stage artifact, and — when `debug` is on — the debug store's captures and links. Writes no decision row: a dispatch is not a decision (R49). |
+| `priest-dispatch` | Opens and updates the workspace record for one `/priest` invocation — its one-line title, phase reached, the run's branch and worktree **pointer** (one per child for a split), the recorded order the children run in, one entry per stage artifact, and — when `debug` is on — the debug store's captures and links. Writes no decision row: a dispatch is not a decision (R49). |
 | `priest-attach` | Reads that record, the run's own live state through the pointer, and the decision rows already logged, then names the phase to re-enter. Writes nothing and resumes nothing. |
 | `priest-reconcile` | `--list` works and tells the truth. Everything else **refuses**, deliberately: the reverting half was never written, and the version that existed appended a `decisions.jsonl` row asserting a revert at confidence 1.0 for work it had not done. A command that does nothing is harmless; one that does nothing and files a report is worse than absent. Kept, refusing, until someone needs it enough to build it. |
 

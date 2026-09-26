@@ -221,6 +221,32 @@ tr '\n' ' ' < "$REPO/skills/priest/references/stage-ripper.md" \
   && ok "the exception is scoped to the question, not the gate" \
   || bad "nothing stops the pass-through exception being read as skipping the gate"
 
+# --- a child's name carries its parent's ----------------------------------
+# The only link from a child run back to its split is text: priest-resume folds a run
+# under a dispatch when the run's title contains `<parent title> · `. So the handover
+# has to put that name in front of the workflow, and it has to do so without a field —
+# a plugin field read only by the dispatcher is the AP3 smell. Lifted from the
+# paragraph itself, so a sentence elsewhere in the file cannot satisfy it.
+awk '/\*\*The child.s name carries its parent.s\.\*\*/{f=1} /\*\*This gate writes no/{f=0} f' \
+    "$REPO/skills/priest/references/stage-ripper.md" | tr '\n' ' ' > "$TMP/handover-name.flat"
+grep -qF '<parent .title> · <child title>' "$TMP/handover-name.flat" \
+  && ok "the child handover names the run <parent .title> · <child title>" \
+  || bad "the child handover no longer names the run after its parent"
+grep -qF 'state.title' "$TMP/handover-name.flat" \
+  && grep -qi 'branch slug' "$TMP/handover-name.flat" \
+  && ok "the handover says crusher derives state.title and the branch slug from it" \
+  || bad "the handover no longer says where the run's name and branch come from"
+if grep -qi 'adds no field' "$TMP/handover-name.flat" \
+   && ! grep -qiE 'state\.[a-z_]*parent|parent_|dispatch_id|--parent' "$TMP/handover-name.flat"; then
+  ok "the handover names no new plugin or STATE.json field"
+else
+  bad "the handover asks the workflow for a field — the link must stay text (AP3)"
+fi
+awk '/could run in parallel/{f=1} f' "$REPO/skills/priest/references/stage-ripper.md" \
+  | head -n 6 | tr '\n' ' ' | grep -qi 'advisory, not concurrent' \
+  && ok "the split gate calls the parallel suggestion advisory, not concurrent" \
+  || bad "the parallel suggestion reads as a promise to run children at once"
+
 # --- the prefix that makes the workflow rule a real boundary ---------------
 # Phase 1 tells the reader "everything until the next `priest ·` line is the
 # workflow". That is only a boundary if the marker is defined somewhere, and the

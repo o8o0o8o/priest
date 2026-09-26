@@ -21,6 +21,8 @@
 #   * Human table: exactly one numbered data row per JSON entry + a header token.
 #   * --resume-mode truth table: none | direct | picker.
 #   * SKILL contracts: the picker skill + the core-skill no-args wiring.
+#   * Child naming: a split child titled `<parent .title> · <child title>` keeps
+#     that title in --json, and the priest-resume picker folds it by name alone.
 #
 # Exit 0 = all assertions passed.
 
@@ -278,6 +280,73 @@ contains "picker SKILL: option predicate" "$(cat "$SKILL")" "resumable == true a
 contains "core SKILL: references the picker" "$(cat "$CORE")" "priest-resume"
 contains "core SKILL: delegates to resume-mode" "$(cat "$CORE")" "resume-mode"
 contains "core SKILL: preserved-behavior sentinel" "$(cat "$CORE")" "single current-branch run"
+
+# ============================================================================
+# Fixture C — a split child named the way the handover names it
+# ============================================================================
+# skills/priest/references/stage-ripper.md hands a child over with the name
+# `<parent .title> · <child title>`, the parent title read off `priest-dispatch
+# --show`. The workflow derives its state.title from that, and nothing else links the
+# run back — no field, no --child record here, no .run pointer. So this shows the two
+# readings the link rests on: priest-run-list carries the title through, and t2's
+# picker (lifted from the priest-resume skill, exactly one fence) folds the run under
+# its dispatch on the name alone. Twice: a record with a title, and a record written
+# before the field existed, where both --show and priest-attach read the id's slug.
+# The dispatch store is resolved from the user's settings — the $PRIEST_DISPATCH_STORE
+# environment variable first, then the priest config — and an absolute value in either
+# would put these fixtures in the real store, outside $T, where the trap never removes
+# them, and the next run would see two same-titled splits and fold nothing. So both
+# routes are pinned: no config, and the store set to its default, which resolves
+# inside the fixture clone.
+export PRIEST_CONFIG=/dev/null
+export PRIEST_DISPATCH_STORE=.priest/dispatch
+DISPATCH="$REPO/bin/priest-dispatch"; ATTACH="$REPO/bin/priest-attach"
+PICKER="$T/picker.jq"
+awk '/^```jq picker$/{f=1;next} f&&/^```$/{exit} f' "$SKILL" > "$PICKER"
+ok "picker fence lifted from the priest-resume skill" "$(grep -c '^```jq picker$' "$SKILL") $([ -s "$PICKER" ] && echo nonempty)" "1 nonempty"
+C="$T/child-name"; mkbase "$C"
+mksplit(){  # <task> [title] -> dispatch id, with a recorded split of two children
+  local id dec
+  if [ -n "${2:-}" ]; then id="$("$DISPATCH" --open "$1" --title "$2" --repo "$C" --quiet 2>/dev/null)"
+  else id="$("$DISPATCH" --open "$1" --repo "$C" --quiet 2>/dev/null)"; fi
+  dec="$("$DISPATCH" --repo "$C" --path "$id" --artifact decomposition)"
+  printf '%s' '{"schema":1,"assessment":{"verdict":"split-needed"},"tasks":[
+    {"id":"t1","title":"Record the one line title","tier":"standard","difficulty":3,"risk":3,"acceptance":["a"],"depends_on":[]},
+    {"id":"t2","title":"Name each child after its parent","tier":"standard","difficulty":3,"risk":3,"acceptance":["b"],"depends_on":[]}]}' > "$dec"
+  "$DISPATCH" --repo "$C" --record "$id" --stage "ripper=ok:$dec" --order t1,t2 >/dev/null 2>&1
+  printf '%s' "$id"; }
+parent_title(){ "$DISPATCH" --show "$1" --repo "$C" 2>/dev/null | sed -n 's/^title *: //p'; }
+mkchild(){  # <branch> <title>: a resumable run in its own worktree, not the current one
+  git -C "$C" worktree add -q ".claude/worktrees/${1//\//-}" -b "$1" main >/dev/null 2>&1
+  mkstate "$C/.claude/worktrees/${1//\//-}/.priest/priest-crusher/$1" "execute" "$2" "$1" "standard" $((NOW-600)); }
+
+NEW_ID="$(mksplit 'every child should link to its parent task' 'Link split children to parents')"
+OLD_ID="$(mksplit 'an ask opened before dispatch titles existed')"
+tmp="$("$DISPATCH" --repo "$C" --path "$OLD_ID")/dispatch.json"
+jq 'del(.title)' "$tmp" > "$tmp.n" && mv "$tmp.n" "$tmp"
+NEW_T="$(parent_title "$NEW_ID")"; OLD_T="$(parent_title "$OLD_ID")"
+ok "self-check: --show reads the recorded title" "$NEW_T" "Link split children to parents"
+ok "self-check: the old record has no title field" "$(jq 'has("title")' "$tmp")" "false"
+ok "self-check: an old record's title is its id slug" "$OLD_T" "${OLD_ID%-*}"
+# The branches are what the workflow's slug rule makes — stop words gone, cut short —
+# so neither starts with its parent title: the fold below is the title link's alone.
+mkchild feat/name-each-child-after-parent "$NEW_T · Name each child after its parent"
+mkchild feat/record-one-line-title        "$OLD_T · Record the one line title"
+
+CJ="$(cd "$C" && bash "$SH" --json 2>/dev/null)"
+CT="$(printf '%s' "$CJ" | jq -r '.[] | select(.branch=="feat/name-each-child-after-parent") | .title')"
+case "$CT" in *"$NEW_T · "*) ok "child run title contains the parent title" yes yes ;;
+              *) ok "child run title contains the parent title" "[$CT]" "contains:$NEW_T · " ;; esac
+CA="$(bash "$ATTACH" --repo "$C" --json 2>/dev/null)"
+CL="$(jq -n --argjson attach "$CA" --argjson runs "$CJ" -f "$PICKER" 2>/dev/null)"
+ok "t2 picker folds the name-linked child under its dispatch" \
+   "$(printf '%s' "$CL" | jq -r --arg i "$NEW_ID" '.[] | select(.kind=="dispatch" and .id==$i) | .folded | map("\(.branch)=\(.child)") | join(",")')" \
+   "feat/name-each-child-after-parent=t2"
+ok "old record: handover title falls back to the id slug, and still folds" \
+   "$(printf '%s' "$CL" | jq -r --arg i "$OLD_ID" '.[] | select(.kind=="dispatch" and .id==$i) | .folded | map("\(.branch)=\(.child)") | join(",")')" \
+   "feat/record-one-line-title=t1"
+ok "neither child is left as its own row" \
+   "$(printf '%s' "$CL" | jq '[.[] | select(.kind=="run")] | length')" "0"
 
 # REACHED THROUGH A SYMLINK, which is the ONLY way a real install reaches it:
 # install.sh puts every command on PATH with `ln -s`. Nothing above catches this,
