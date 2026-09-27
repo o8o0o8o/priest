@@ -65,6 +65,8 @@ prod.
   against itself.
 - **Smoke** — do the declared critical paths in the smoke list still work, end to
   end? Only paths on the list; no list means `not-assessable`, never `pass`.
+  The list's format, where it lives, and how it is drafted and approved once are
+  [`references/smoke.md`](references/smoke.md); `priest-smoke check` says whether a committed list exists.
 
 Every mode ends in exactly one of `pass`, `fail`, `not-assessable`, and a
 `not-assessable` always says why.
