@@ -163,7 +163,7 @@ q "$N"
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] && grep -q 'no default branch' "$TMP/err" \
   && ok "no resolvable default branch: silent, said on stderr, exit 0" || bad "no default branch: rc $RC [$OUT]"
 ( cd "$REPO" && git diff --quiet HEAD -- hooks/ ) 2>/dev/null && [ -z "$(cd "$REPO" && git status --porcelain -- hooks/)" ] \
-  && ok "no hook was added or changed — the notice rides the existing SessionStart trigger" \
+  && ok "no hook was added or changed — the notice rides the existing session-start notice" \
   || bad "hooks/ changed"
 has "nothing polls, and the doc says so" "$PROD" "on a timer"
 
