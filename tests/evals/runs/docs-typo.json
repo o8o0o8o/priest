@@ -1,0 +1,1 @@
+{"phase":"done","approved":true,"autonomy":"autonomous","landing":"pr","gates":{"gate_b":{"passed":true,"passes":[{"n":1}],"allowance_acked":{}},"merge":{"required":false,"acked":false},"loop_budget":{"acked_through":0,"acked_at":null,"park_non_blocking":false}},"actuals":{"duration_min":6,"tokens_breakdown":{"output":18000}}}
