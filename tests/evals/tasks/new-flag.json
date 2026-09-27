@@ -1,0 +1,1 @@
+{"id":"new-flag","task":"Add a --json flag to a read-only bin/ command","tier":"standard","expected":{"touchpoints":1,"gate_b":"passed"}}

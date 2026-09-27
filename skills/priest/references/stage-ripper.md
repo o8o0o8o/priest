@@ -101,8 +101,11 @@ big, so its first job is to decide whether this one needs splitting at all.
    run the children in** is the second, and it is the user's — but a
    **pass-through has one task in one wave and therefore exactly one
    permutation**, so asking it there manufactures a choice that does not exist.
-   Ask the order question when `tasks[]` holds more than one task, and on a
-   pass-through ask approval alone. This is an exception to the *question*, never
+   Ask the order question only when `ripper-gate`'s payload carries
+   `order choice: multiple` — some wave holds two or more tasks, so more than one
+   legal order exists — and on `order choice: single` (every wave holds one task,
+   exactly one legal order; in practice the pass-through, since R59 refuses a
+   multi-task chain before this gate) ask approval alone and record the one order. This is an exception to the *question*, never
    to the gate: a pass-through still goes to the human, still shows everything
    below, and is still recorded with `--order t1`. Ripper now runs on every
    dispatched task, so the pass-through is the common case rather than the rare

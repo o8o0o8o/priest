@@ -400,26 +400,27 @@ cannot forget it (**R34**).
 3   terminal                 none      phase == "done"
 4   unclassified             escalate  history or requirements is present and is not a list of objects
 5   inconclusive-ac          escalate  an AC's latest verdict is INCONCLUSIVE
-6   unclassified             escalate  ena == "auto-continue" AND age_sec < 0
-7   live-turn                none      ena == "auto-continue" AND age_sec < stale_sec
-8   crash                    answer    ena == "auto-continue" AND age_sec >= stale_sec
-9   unclassified             escalate  ena == "awaiting-agent" AND age_sec < 0
-10  awaiting-agent           none      ena == "awaiting-agent" AND age_sec < stale_sec
-11  crash                    answer    ena == "awaiting-agent" AND age_sec >= stale_sec
-12  push-prompt              policy    ena == "user-push-prompt"
-13  unclassified             escalate  ena is none of the five contract values
-14  plan-approval-exception  escalate  phase=="define" AND NOT approved AND plan_assembled AND exception_clauses non-empty
-15  plan-approval            judge     phase=="define" AND NOT approved AND plan_assembled AND exception_clauses empty
-16  phase1-preapproval       escalate  phase=="define" AND NOT approved AND NOT plan_assembled
-17  gate-b-self-inflicted    park      self_inflicted_passes >= 2
-18  convergence              park      reopened count failed to DECREASE in either loop
-19  flakiness                answer    quality.flaky == true
-20  loop-budget-ack          answer    loop_count > effective_budget
-21  external-handoff         park      phase=="external" AND status in {awaiting-external, declared}
-22  release-failure          park      phase=="release" AND status in {partial-failure, failed}
-23  docs-ask                 policy    settings_known AND phase=="handover" AND (.run_answers == null) AND docs_update_mode == "ask"
-24  release-ask              policy    settings_known AND phase=="release" AND (.run_answers == null) AND release_mode == "ask"
-25  unclassified             escalate  FAIL CLOSED — a user-approval stop matching no branch
+6   inconclusive-check       escalate  a generic quality check's latest verdict is INCONCLUSIVE (a descope is never read: fail closed)
+7   unclassified             escalate  ena == "auto-continue" AND age_sec < 0
+8   live-turn                none      ena == "auto-continue" AND age_sec < stale_sec
+9   crash                    answer    ena == "auto-continue" AND age_sec >= stale_sec
+10  unclassified             escalate  ena == "awaiting-agent" AND age_sec < 0
+11  awaiting-agent           none      ena == "awaiting-agent" AND age_sec < stale_sec
+12  crash                    answer    ena == "awaiting-agent" AND age_sec >= stale_sec
+13  push-prompt              policy    ena == "user-push-prompt"
+14  unclassified             escalate  ena is none of the five contract values
+15  plan-approval-exception  escalate  phase=="define" AND NOT approved AND plan_assembled AND exception_clauses non-empty
+16  plan-approval            judge     phase=="define" AND NOT approved AND plan_assembled AND exception_clauses empty
+17  phase1-preapproval       escalate  phase=="define" AND NOT approved AND NOT plan_assembled
+18  gate-b-self-inflicted    park      self_inflicted_passes >= 2
+19  convergence              park      reopened count failed to DECREASE in either loop
+20  flakiness                answer    quality.flaky == true
+21  loop-budget-ack          answer    loop_count > effective_budget
+22  external-handoff         park      phase=="external" AND status in {awaiting-external, declared}
+23  release-failure          park      phase=="release" AND status in {partial-failure, failed}
+24  docs-ask                 policy    settings_known AND phase=="handover" AND (.run_answers == null) AND docs_update_mode == "ask"
+25  release-ask              policy    settings_known AND phase=="release" AND (.run_answers == null) AND release_mode == "ask"
+26  unclassified             escalate  FAIL CLOSED — a user-approval stop matching no branch
 ```
 
 Four of those predicates are worth stating as logic rather than as prose,
@@ -440,10 +441,10 @@ non_decreasing compares only the latest adjacent pair, over BOTH loops. An
                unevaluable series never fires: this class PARKS, so a false positive
                does not block a human — it silently ends a loop that had not
                converged and writes a wrong row into the corpus.
-quality.flaky  is assembled at Phase 5, so branch 19 fires only for a run already at
+quality.flaky  is assembled at Phase 5, so branch 20 fires only for a run already at
                handover. MID-LOOP FLAKINESS IS NOT STRUCTURALLY DETECTABLE — its
                clause lives in TRACE prose, which the classifier will not read. Such
-               a run correctly falls to 25 and escalates.
+               a run correctly falls to 26 and escalates.
 ```
 
 Then, and only then:
@@ -1186,6 +1187,7 @@ The **only** table copied out of code here, and nothing binds it to
 | `merge-gate` | `escalate` | irreversible. No key, no prompt, no pre-answer, ever |
 | `clarify-forwarded` | `escalate` | the Asked bucket is the user's, always |
 | `inconclusive-ac` | `escalate` | an unresolved INCONCLUSIVE AC is never auto-answered |
+| `inconclusive-check` | `escalate` | an unresolved INCONCLUSIVE generic quality check is never auto-answered |
 | `phase1-preapproval` | `escalate` | not *provably* plan approval ⇒ fail closed |
 | `gate-b-self-inflicted` | `park` | defects inside the last round's fixes ⇒ simplify or descope |
 | `convergence` | `park` | the count stopped falling |

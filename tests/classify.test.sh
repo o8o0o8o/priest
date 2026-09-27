@@ -257,6 +257,41 @@ assert "non-AC history entries are ignored" unclassified escalate \
   '{"phase":"gate-a","approved":true,"expected_next_action":"user-approval",
     "history":[{"phase":"define-preflight","ac":3,"result":"inconclusive"}]}'
 
+# The third hard stop: a generic quality check (typecheck, lint, build, …) that
+# could not run. The first case is the one that matters — over budget, the
+# `loop-budget-ack` arm routes `answer`, and without the hoisted arm it catches
+# this run first.
+assert "inconclusive generic check outranks the loop-budget ack" inconclusive-check escalate \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
+    "effort":{"tier":"standard"},"iteration":{"fix":2,"review":5},
+    "gates":{"loop_budget":{"acked_through":0}},
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive","evidence":"toolchain missing in worktree"}]}'
+assert "inconclusive generic check holds under auto-continue too" inconclusive-check escalate \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"auto-continue",
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"}]}'
+assert "re-run generic check is resolved (latest verdict wins)" unclassified escalate \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"},
+               {"phase":"self-verify-check","name":"build","result":"pass"}]}'
+# The plugin clears a descope only with BOTH a checks[] descoped-by-user row and a
+# CONTEXT.md Human-choices entry. The second is not a STATE field, so a
+# checks[]-only descope must still escalate — the arm is never looser than the plugin.
+assert "a checks[]-only descope still escalates (fail closed)" inconclusive-check escalate \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
+    "checks":[{"name":"build","result":"info","evidence":"inconclusive; descoped-by-user"}],
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"}]}'
+assert "descoping a DIFFERENT check does not resolve this one" inconclusive-check escalate \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
+    "checks":[{"name":"lint","result":"info","evidence":"inconclusive; descoped-by-user"}],
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"}]}'
+assert "a nameless checks[] row cannot descope a nameless verdict" inconclusive-check escalate \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
+    "checks":[{"result":"info","evidence":"descoped-by-user"}],
+    "history":[{"phase":"self-verify-check","result":"inconclusive"}]}'
+assert "an inconclusive generic check on a finished run is terminal" terminal none \
+  '{"phase":"done","expected_next_action":null,
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"}]}'
+
 echo
 echo "== CONTRACT 3.1 — the Asked-bucket discriminator =="
 assert "assembled plan is plan-approval" plan-approval judge \
@@ -862,6 +897,9 @@ assert_cause "merge gate is constitutional" constitutional \
 assert_cause "an unresolved INCONCLUSIVE AC is constitutional" constitutional \
   '{"phase":"gate-a","approved":true,"expected_next_action":"user-approval",
     "history":[{"phase":"gate-a-ac","ac":1,"result":"inconclusive"}]}'
+assert_cause "an unresolved INCONCLUSIVE generic check is constitutional" constitutional \
+  '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
+    "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"}]}'
 assert_cause "a forwarded clarify is constitutional" constitutional \
   '{"phase":"define","approved":false,"expected_next_action":"user-approval",
     "clarify_forward_pending":{"pending":true,"kind":"clarify"}}'

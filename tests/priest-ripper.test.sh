@@ -1353,6 +1353,61 @@ else
   printf 'FAIL P12 a cycle printed a suggestion or did not exit 2 (exit=%s)\n' "$rc"; fail=$((fail+1))
 fi
 
+# ==========================================================================
+# The order choice. The split gate asks WHICH ORDER only when the waves admit more
+# than one legal order — some wave of two or more tasks. When every wave holds one
+# task the graph is a chain with exactly one legal order, and --order says so
+# rather than leaving the gate to put a question with a single answer.
+#
+# A multi-task chain never reaches the gate — R59 refuses it as SEQUENCED — so at
+# the gate `single` is in practice a pass-through. --order is where a multi-task
+# single-order graph can be printed, and it is pinned there so the equivalence is
+# held on more than one task. The fork sits in wave 2 (t1 -> {t2, t3}) so the check
+# is shown to read every wave, not only the first.
+# ==========================================================================
+echo
+echo "=== the order choice (--order / --gate) ==="
+MULTI='order choice: multiple'
+SINGLE='order choice: single'
+oc_case() {
+  # oc_case <label> <mode> <json-file> <want-prefix> <must-not-prefix>
+  local label="$1" mode="$2" f="$3" want="$4" not="$5" out rc
+  out="$("$DECOMPOSE" "$mode" "$f" 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | grep -c "^$want")" -eq 1 ] \
+     && ! printf '%s\n' "$out" | grep -q "^$not"; then
+    printf 'ok   %s\n' "$label"; pass=$((pass+1))
+  else
+    printf 'FAIL %s (exit=%s)\n' "$label" "$rc"; fail=$((fail+1))
+  fi
+}
+oc_case 'O1 a three-task chain has exactly one legal order' \
+        --order "$W/r59-chain3.json" "$SINGLE" "$MULTI"
+oc_case 'O1b a two-task chain has exactly one legal order' \
+        --order "$W/r59-serial.json" "$SINGLE" "$MULTI"
+jq '.tasks += [{"id":"t3","title":"admin bypass","tier":"standard","difficulty":3,"risk":1,
+                "acceptance":["an admin token bypasses the limit"],"depends_on":["t1"], "serves_value": null,
+                "writes":["src/admin.ts"]}]' \
+   "$W/r59-serial.json" > "$W/oc-fork2.json"
+oc_case 'O2 a fork in wave 2 admits more than one order' \
+        --order "$W/oc-fork2.json" "$MULTI" "$SINGLE"
+oc_case 'O3 --gate carries the choice on an accepted split' \
+        --gate "$W/r59-hub.json" "$MULTI" "$SINGLE"
+oc_case 'O4 --gate on a pass-through reports a single order' \
+        --gate "$W/r59-one.json" "$SINGLE" "$MULTI"
+out="$("$DECOMPOSE" --order "$W/par-cycle.json" 2>&1)"
+if printf '%s\n' "$out" | grep -q '^order choice:'; then
+  printf 'FAIL O5 an unschedulable graph printed an order choice\n'; fail=$((fail+1))
+else
+  printf 'ok   O5 an unschedulable graph prints no order choice\n'; pass=$((pass+1))
+fi
+# The split gate stays unconditional: the choice line removes a QUESTION, never
+# the gate, and no flag answers the gate on the caller's behalf.
+if grep -qE -- '^[[:space:]]*--approve\)' "$DECOMPOSE"; then
+  printf 'FAIL O6 priest-decompose grew an --approve flag\n'; fail=$((fail+1))
+else
+  printf 'ok   O6 priest-decompose still has no --approve flag\n'; pass=$((pass+1))
+fi
+
 # Case: R61 leaves it alone for a refusal; the suggestion is a positive claim and
 # must not call `BIN/FIRST.SH` and `bin/first.sh` disjoint on a case-insensitive disk.
 mkiso '["BIN/FIRST.SH"]' > "$W/par-case.json"

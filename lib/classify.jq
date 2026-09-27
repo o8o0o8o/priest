@@ -80,7 +80,7 @@ def loop_count: [ num(.iteration.fix), num(.iteration.review) ] | max;
 # max(cap, acked_through) — mirrors lb_effective_budget(cap, acked).
 def effective_budget: [ num($cap), num(.gates.loop_budget.acked_through) ] | max;
 
-# Unresolved INCONCLUSIVE ACs — one of the two hard stops.
+# Unresolved INCONCLUSIVE ACs — one of the three hard stops.
 #
 # NOT read from checks[]. The plugin records an INCONCLUSIVE AC there as
 # `result: "info"` (SKILL.md:474), and `info` is ALSO used for ordinary
@@ -114,6 +114,32 @@ def inconclusive:
   | [ latest_ac_verdicts[]
       | select(.result == "inconclusive")
       | select((.ac as $a | $dropped | index($a)) == null) ];
+
+# Unresolved INCONCLUSIVE generic quality checks — the third hard stop.
+#
+# The plugin's floor covers typecheck/lint/build/unit/e2e as well as ACs
+# (phase-3-gates.md, "The INCONCLUSIVE floor covers the GENERIC quality checks
+# too"), and the structured verdict is again in history[], keyed by check name:
+#
+#   { phase: "self-verify-check", name, result: "pass|fail|inconclusive", … }
+#
+# Only ONE of an AC's two resolutions is readable here. Re-verification: the
+# latest verdict per name. Descope is NOT: the plugin clears a descoped generic
+# check only when it is recorded in TWO places — `descoped-by-user` in that
+# check's checks[] evidence AND an entry under CONTEXT.md `## Human choices`
+# (phase-3-gates.md, "How a descoped generic check is recorded"). The second is
+# prose in a file, not a STATE field, and this classifier routes on structured
+# state only. Clearing on the checks[] marker alone would be looser than the
+# plugin: a one-sided descope would turn a floor stop off. So this FAILS CLOSED —
+# an inconclusive check stays unresolved until a later verdict re-runs it, and a
+# descoped one escalates for the human to confirm. If the plugin ever writes the
+# second place as a structured field, read it here; do not invent one.
+def inconclusive_checks:
+  [ (.history | as_list_or_empty)[]
+      | select((type == "object") and .phase == "self-verify-check") ]
+  | group_by(.name) | map(last)
+  | [ .[]
+      | select(.result == "inconclusive") ];
 
 # ── the three hard stops, as predicates ──────────────────────────────────────
 #
@@ -564,6 +590,7 @@ def approval_snapshot:
 def cause_of($surface):
   if   $surface == "merge-gate"
     or $surface == "inconclusive-ac"
+    or $surface == "inconclusive-check"
     or $surface == "clarify-forwarded"        then "constitutional"
   elif $surface == "unclassified"
     or $surface == "phase1-preapproval"       then "blind"
@@ -678,6 +705,18 @@ def classify:
             acs: [ inconclusive[] | { ac, gate: .phase, evidence: .evidence } ],
             self_verify_passed: .gates.self_verify.passed,
             gate_a_passed: .gates.gate_a.passed,
+            phase: $phase, expected_next_action: $ena })
+
+  # --- hard stop: unresolved INCONCLUSIVE generic quality check -------------
+  # Beside the AC stop and for the same reasons: above the $ena dispatch, so no
+  # answer arm below — `loop-budget-ack` first among them — can reach a run that
+  # carries one; below `terminal`, so a finished run is not turned into a gate.
+  elif ((inconclusive_checks | length) > 0) then
+      out("inconclusive-check"; "escalate";
+          "A generic quality check could not be executed. Resolves only by re-running it to pass or fail, or an explicit descope — never by priest.";
+          { count: (inconclusive_checks | length),
+            checks: [ inconclusive_checks[] | { name, evidence: .evidence } ],
+            self_verify_passed: .gates.self_verify.passed,
             phase: $phase, expected_next_action: $ena })
 
   # --- auto-continue: a crash, or a turn still in flight? ------------------

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# priest-eval — score the fixed eval task set in tests/evals/ (M10).
+#
+# WHAT IT MEASURES. Each task in tests/evals/tasks/<id>.json names an expected
+# touchpoint count and an expected Gate B verdict. The observed side is a run's
+# STATE.json: tests/evals/runs/<id>.json by default, or <dir>/<id>.json with
+# --runs <dir> — which is how a before/after comparison of a
+# skill or rule change is taken: run the tasks, drop each run's STATE.json into a
+# directory, score it.
+#
+# THE DEFAULT SET IS FIXTURES, NOT RECORDED RUNS. tests/evals/runs/*.json are
+# hand-authored synthetic STATE files written to exercise the scorer; they were
+# built to match expected, so scoring them measures the scorer and nothing else.
+# Over the default dir the headline says so ("fixtures, not a measurement"); the
+# qualifier is dropped only when --runs points at real runs elsewhere.
+#
+# WHY IT SCORES RECORDED STATE AND LAUNCHES NOTHING. The same table must come back
+# twice over an unchanged tree, and a live run is not deterministic. Scoring is a
+# pure function of the files, so the tree is the whole input.
+#
+# A TOUCHPOINT is a human answer the run's state records:
+#   - the plan approved by a human (1): autonomy supervised, OR the plan gate was
+#     escalated and answered — an assumptions[] row of kind
+#     dispatcher-escalation-answer with gate "plan" (an R52 seeded run) — whatever
+#     the autonomy
+#   - gates.merge.acked (1)
+#   - gates.loop_budget.acked_at set (1)
+#   - gates.loop_budget.park_non_blocking granted (1)
+#   - one per key of gates.gate_b.allowance_acked
+# NOT counted, because STATE does not record them as answers: clarifying
+# questions answered in-turn, and the Phase-5 push prompt.
+#
+# THE HEADLINE is mean touchpoints per task over the n tasks that have an observed
+# run. With n=0 it prints n=0 and no figure — never 0, which would be a measurement.
+# Tokens (output) are printed when actuals records them. Time to handover is read
+# from the run's metrics marks (docs/METRICS.md: the handover mark minus the run's
+# first mark), carried in the run file as `marks[]`, metrics.jsonl rows; with no
+# handover mark it is `withheld`, never a substitute such as actuals.duration_min.
+#
+# Read-only. Writes nothing.
+#
+# Usage: priest-eval [--tasks <dir>] [--runs <dir>]
+# Exit: 0 scored (any n, including 0); 2 usage or an unreadable task file.
+
+set -uo pipefail
+# The table must be the same bytes on every machine: decimal point and glob order
+# both follow the locale otherwise.
+export LC_ALL=C
+
+HERE="$(cd -P "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")" && pwd)"
+EVALS="$HERE/../tests/evals"
+TASKS="$EVALS/tasks"
+DEFAULT_RUNS="$EVALS/runs"
+RUNS="$DEFAULT_RUNS"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tasks) [ $# -ge 2 ] || { echo "priest-eval: --tasks needs a dir" >&2; exit 2; }; TASKS="$2"; shift 2 ;;
+    --runs)  [ $# -ge 2 ] || { echo "priest-eval: --runs needs a dir" >&2; exit 2; }; RUNS="$2"; shift 2 ;;
+    -h|--help) sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "priest-eval: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+[ -d "$TASKS" ] || { echo "priest-eval: no task dir: $TASKS" >&2; exit 2; }
+
+# One observed row from a STATE.json: touchpoints, gate_b verdict, tokens, minutes.
+OBSERVE='
+  def n0: if . == null then "withheld" else tostring end;
+  {
+    touchpoints: (
+      (if .approved == true and (.autonomy == "supervised"
+          or any((.assumptions // [])[]; .kind == "dispatcher-escalation-answer" and .gate == "plan"))
+       then 1 else 0 end)
+      + (if .gates.merge.acked == true then 1 else 0 end)
+      + (if .gates.loop_budget.acked_at != null then 1 else 0 end)
+      + (if .gates.loop_budget.park_non_blocking == true then 1 else 0 end)
+      + ((.gates.gate_b.allowance_acked // {}) | length)
+    ),
+    gate_b: (
+      if .gates.gate_b.passed == true then "passed"
+      elif (.gates.gate_b.skipped_reason // null) != null then "skipped"
+      elif ((.gates.gate_b.passes // []) | length) > 0 then "failed"
+      else "absent" end
+    ),
+    tokens: (.actuals.tokens_breakdown.output | n0),
+    minutes: (
+      # A mark whose `at` is missing or unparseable withholds the minutes; it must
+      # not make the whole run unreadable and drop its touchpoints out of n.
+      def ts: (.at | tostring | sub("\\.[0-9]+"; "") | fromdateiso8601)? // null;
+      [(.marks // [])[] | ts] as $raw
+      | [(.marks // [])[] | select(.edge == "handover") | ts] as $h
+      | [$raw[] | select(. != null)] as $all
+      | if ($h | length) == 0 or ($raw | any(. == null)) then "withheld"
+        else ((($h | min) - ($all | min)) / 60 | round | tostring) end)
+  }'
+
+printf '%-24s %6s %6s %-8s %-8s %10s %8s %s\n' task tp.exp tp.obs gb.exp gb.obs tokens.out minutes match
+n=0; total=0; matched=0; tasks=0
+for tf in "$TASKS"/*.json; do
+  [ -f "$tf" ] || continue
+  tasks=$((tasks+1))
+  row="$(jq -er '[.id, (.expected.touchpoints|tostring), .expected.gate_b] | @tsv' "$tf" 2>/dev/null)" \
+    || { echo "priest-eval: unreadable task file: $tf" >&2; exit 2; }
+  IFS=$'\t' read -r id exp_tp exp_gb <<<"$row"
+  rf="$RUNS/$id.json"
+  if [ -f "$rf" ] && obs="$(jq -er "$OBSERVE"' | [.touchpoints, .gate_b, .tokens, .minutes] | @tsv' "$rf" 2>/dev/null)"; then
+    IFS=$'\t' read -r tp gb tok min <<<"$obs"
+    n=$((n+1)); total=$((total+tp))
+    if [ "$tp" = "$exp_tp" ] && [ "$gb" = "$exp_gb" ]; then m=yes; matched=$((matched+1)); else m=no; fi
+  elif [ -f "$rf" ]; then
+    # A run that exists but cannot be read is not the same fact as no run.
+    tp=-; gb=unreadable; tok=-; min=-; m=-
+  else
+    tp=-; gb=not-run; tok=-; min=-; m=-
+  fi
+  printf '%-24s %6s %6s %-8s %-8s %10s %8s %s\n' "$id" "$exp_tp" "$tp" "$exp_gb" "$gb" "$tok" "$min" "$m"
+done
+
+echo
+# Same directory as the default, however it was spelled, means the fixtures.
+QUAL=""
+if [ "$(cd -P "$RUNS" 2>/dev/null && pwd)" = "$(cd -P "$DEFAULT_RUNS" 2>/dev/null && pwd)" ]; then
+  QUAL=" (fixtures, not a measurement)"
+  echo "runs: tests/evals/runs — synthetic scorer fixtures, hand-authored to match expected"
+fi
+if [ "$n" -eq 0 ]; then
+  printf 'touchpoints per task%s: n=0 of %d tasks observed — no figure\n' "$QUAL" "$tasks"
+else
+  printf 'touchpoints per task%s: %s (n=%d of %d tasks observed)\n' "$QUAL" "$(awk -v t="$total" -v n="$n" 'BEGIN{printf "%.2f", t/n}')" "$n" "$tasks"
+  printf 'matched expected: %d of n=%d\n' "$matched" "$n"
+fi
