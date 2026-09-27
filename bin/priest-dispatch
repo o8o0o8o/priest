@@ -46,7 +46,7 @@
 #                                 [--debug-link trace=<path>] [--debug-link context=<path>]
 #   priest-dispatch --stage-start <stage> [--detail T]  the summoning line; writes nothing
 #   priest-dispatch --stage-done <id> --stage <name>=<status>[:<path>]
-#                                 [--to ripper|crusher|done] [--to-artifact <path>]
+#                                 [--to next|ripper|crusher|done] [--to-artifact <path>]
 #                                 [--next bundle|decomposition|report] [--run B]
 #                                 --record, plus the transition row and the event line
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
@@ -274,17 +274,15 @@ if [ "$EVENT" -eq 1 ]; then
   # seam that exists. The chain is DERIVED — every stage the registry places
   # `before` the workflow, in order, then the workflow, then the handover — so a
   # stage added before the workflow gets its seams without an arm here.
-  ev_from=""
-  if [ -n "$TO" ]; then
-    _ho_prev=""
-    for _ho_step in $(priest_stages_before_workflow) crusher done; do
-      if [ "$_ho_step" = "$TO" ]; then ev_from="$_ho_prev"; break; fi
-      _ho_prev="$_ho_step"
-    done
-    if [ -z "$ev_from" ]; then
-      _ho_valid="$( { priest_stages_before_workflow; printf 'crusher\ndone\n'; } | sed 1d | paste -sd, - | sed 's/,/, /g')"
-      priest_die "--to must be one of: $_ho_valid (each names the step a hand-off goes TO), got: $TO"
-    fi
+  # Only the destination's NAME is judged here; which step it is handed from is
+  # resolved below, once the record — and so the stage plan — can be read.
+  # `next` asks for that same resolution to pick the destination too.
+  if [ -n "$TO" ] && [ "$TO" != next ]; then
+    case " $(priest_stages_before_workflow | sed 1d | tr '\n' ' ')crusher done " in
+      *" $TO "*) ;;
+      *) _ho_valid="$( { priest_stages_before_workflow; printf 'crusher\ndone\n'; } | sed 1d | paste -sd, - | sed 's/,/, /g')"
+         priest_die "--to must be one of: $_ho_valid, or next (each names the step a hand-off goes TO), got: $TO" ;;
+    esac
   fi
   ho_artifact="$TO_ARTIFACT"
   [ -n "$ho_artifact" ] || ho_artifact="$ev_path"
@@ -571,6 +569,50 @@ REC="$DIR/dispatch.json"
 [ -d "$DIR" ] || priest_die "no such dispatch: $DIR"
 [ -f "$REC" ] || priest_die "dispatch has no record: $REC"
 jq -e . "$REC" >/dev/null 2>&1 || { printf 'INVALID — dispatch record is not JSON: %s\n' "$REC"; exit 2; }
+
+# --- the hand-off seam, read off the stage plan ---------------------------------
+# The chain is every stage the registry places `before` the workflow, in order,
+# then the workflow, then the handover — LESS every stage the recorded plan turned
+# `off` (R65). A seam through a stage that does not run would mark a start that no
+# end will ever pair: with ripper off, lurker hands to crusher, and a hard-coded
+# `--to ripper` opened a ripper span nothing closed. So the source of a seam is
+# the step before the destination in the plan's chain, `--to next` is the step
+# after the stage that finished (the handover, for a stage after the workflow),
+# and naming a stage the plan turned off is refused rather than marked. A record
+# with no plan runs every stage — the settings default, as `--show` reads it.
+ev_from=""
+if [ "$EVENT" -eq 1 ] && [ -n "$TO" ]; then
+  _ho_off=" $(jq -r '(.stage_plan // {}) | to_entries[] | select(.value == "off") | .key' "$REC" | tr '\n' ' ') "
+  case "$_ho_off" in
+    *" $TO "*) priest_die "--to $TO: the recorded stage plan turned $TO off, so nothing is handed to it — pass --to next" ;;
+  esac
+  _ho_chain=""
+  for _ho_step in $(priest_stages_before_workflow) crusher done; do
+    case "$_ho_off" in *" $_ho_step "*) continue ;; esac
+    _ho_chain="$_ho_chain $_ho_step"
+  done
+  if [ "$TO" = next ]; then
+    # A stage the plan turned off has no place in the chain to hand on FROM, and
+    # falling through to `done` would write a handover for a run still starting.
+    case "$_ho_off" in
+      *" $ev_name "*) priest_die "--to next: the recorded stage plan turned $ev_name off, so it has no step to hand on to" ;;
+    esac
+    TO=done
+    _ho_seen=0
+    for _ho_step in $_ho_chain; do
+      if [ "$_ho_seen" -eq 1 ]; then TO="$_ho_step"; break; fi
+      [ "$_ho_step" = "$ev_name" ] && _ho_seen=1
+    done
+    # The derived destination's artifact is the one the caller would have asked
+    # --next for, so it is printed unasked; the workflow and the handover have none.
+    [ -n "$NEXT" ] || { priest_is_stage "$TO" && NEXT="$(priest_stage_field "$TO" 3)"; } || true
+  fi
+  _ho_prev=""
+  for _ho_step in $_ho_chain; do
+    if [ "$_ho_step" = "$TO" ]; then ev_from="$_ho_prev"; break; fi
+    _ho_prev="$_ho_step"
+  done
+fi
 
 if [ "$MODE" = "path" ]; then
   if [ -z "$ARTIFACT" ]; then printf '%s\n' "$DIR"; exit 0; fi

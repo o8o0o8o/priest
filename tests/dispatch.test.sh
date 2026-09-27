@@ -1032,7 +1032,7 @@ PRIEST_STAGES="$_saved_stages"
 # case arms it replaced accepted, and the first step is never a destination.
 _ho_err="$("$DISPATCH" --stage-done nope --stage lurker=ok:/dev/null --to lurker 2>&1 >/dev/null)"
 case "$_ho_err" in
-  *"--to must be one of: ripper, crusher, done "*) ok "--to lists the derived seams and refuses the first step as a destination" ;;
+  *"--to must be one of: ripper, crusher, done, or next "*) ok "--to lists the derived seams and refuses the first step as a destination" ;;
   *) bad "--to did not refuse lurker with the derived seam list: $_ho_err" ;;
 esac
 
@@ -1128,6 +1128,70 @@ for f in title-nl title-trailing-nl title-long; do
   "$DISPATCH" --validate "$TMP/$f.json" >/dev/null 2>&1; rc=$?
   [ "$rc" -eq 2 ] && ok "--validate refuses a stored $f" || bad "--validate on a stored $f exited $rc, not 2"
 done
+
+# --- the seam follows the recorded stage plan (M1, M2) ----------------------
+# A hard-coded `--to ripper` opened a ripper span on a run whose plan turned
+# ripper off, which nothing ever closed; and with gleaner off the handover mark
+# had no writer at all. Both are held against the metrics store itself.
+PCLONE="$TMP/plan-clone"; mkdir -p "$PCLONE"; git -C "$PCLONE" init -q
+export PRIEST_METRICS_LOG="$TMP/plan-metrics.jsonl"
+plan_dispatch() { # <plan> <label>
+  local id
+  id="$("$DISPATCH" --open "plan $2: $1" --repo "$PCLONE" --quiet)"
+  "$DISPATCH" --record "$id" --repo "$PCLONE" --stages "$1" --stages-basis human --quiet >/dev/null
+  printf '%s' "$id"
+}
+PB="$TMP/plan-bundle.json"; printf '{}\n' > "$PB"
+marks() { jq -r '"\(.step):\(.edge)"' "$PRIEST_METRICS_LOG" 2>/dev/null | tr '\n' ' '; }
+
+rm -f "$PRIEST_METRICS_LOG"
+PR_OFF="$(plan_dispatch lurker=on,ripper=off,gleaner=on a)"
+out="$("$DISPATCH" --stage-done "$PR_OFF" --repo "$PCLONE" --stage lurker=ok:"$PB" --to next 2>&1)"
+[ "$(marks)" = "lurker:end crusher:start " ] \
+  && ok "ripper off: --to next hands lurker to crusher and opens no ripper mark" \
+  || bad "ripper off: --to next wrote [$(marks)], want [lurker:end crusher:start ]"
+case "$out" in *"next:"*) bad "ripper off: --to next printed a next artifact for the workflow: $out" ;;
+               *) ok "and prints no next artifact, since the workflow carries none" ;; esac
+
+rm -f "$PRIEST_METRICS_LOG"
+PR_ON="$(plan_dispatch lurker=on,ripper=on,gleaner=on b)"
+out="$("$DISPATCH" --stage-done "$PR_ON" --repo "$PCLONE" --stage lurker=ok:"$PB" --to next 2>&1)"
+[ "$(marks)" = "lurker:end ripper:start " ] \
+  && ok "ripper on: --to next hands lurker to ripper" \
+  || bad "ripper on: --to next wrote [$(marks)], want [lurker:end ripper:start ]"
+case "$out" in *"next: "*/decomposition.json*) ok "and prints ripper's artifact unasked" ;;
+               *) bad "ripper on: --to next did not print the decomposition path: $out" ;; esac
+
+rm -f "$PRIEST_METRICS_LOG"
+PR_X="$(plan_dispatch lurker=on,ripper=off,gleaner=on c)"
+if err="$("$DISPATCH" --stage-done "$PR_X" --repo "$PCLONE" --stage lurker=ok:"$PB" --to ripper 2>&1 >/dev/null)"; then
+  bad "an explicit --to ripper with ripper off was accepted"
+else
+  case "$err" in *"turned ripper off"*) ok "an explicit --to ripper with ripper off is refused" ;;
+                 *) bad "--to ripper with ripper off refused for another reason: $err" ;; esac
+fi
+[ ! -s "$PRIEST_METRICS_LOG" ] && ok "and the refusal writes no mark" || bad "the refused --to wrote marks: $(marks)"
+[ "$(jq -r '.stages.lurker.status // "none"' "$PCLONE/.priest/dispatch/$PR_X/dispatch.json")" = none ] \
+  && ok "and records no stage" || bad "the refused --to still recorded the stage"
+
+# Gleaner off: gleaner-start's off branch is the one command that closes
+# crusher->done, so it must write the handover — once.
+rm -f "$PRIEST_METRICS_LOG"
+PG_OFF="$(plan_dispatch lurker=on,ripper=on,gleaner=off d)"
+PS="$TMP/plan-state.json"; printf '{"phase":"done"}\n' > "$PS"
+"$DISPATCH" --stage-done "$PG_OFF" --repo "$PCLONE" --stage gleaner=ok:"$PB" --to done --to-artifact "$PS" >/dev/null 2>&1
+nh="$(jq -r 'select(.edge == "handover") | .edge' "$PRIEST_METRICS_LOG" 2>/dev/null | wc -l | tr -d ' ')"
+[ "$nh" = 1 ] && ok "gleaner off: the dispatch still writes exactly one handover mark" \
+              || bad "gleaner off: $nh handover marks written, want 1 ([$(marks)])"
+[ "$(marks)" = "crusher:end task:handover " ] && ok "and closes crusher without opening a step" \
+                                              || bad "gleaner off wrote [$(marks)]"
+rm -f "$PRIEST_METRICS_LOG"
+PL_OFF="$(plan_dispatch lurker=off,ripper=on,gleaner=on e)"
+"$DISPATCH" --stage-done "$PL_OFF" --repo "$PCLONE" --stage lurker=ok:"$PB" --to next >/dev/null 2>&1 \
+  && bad "--to next from a stage the plan turned off was accepted" \
+  || ok "--to next from a stage the plan turned off is refused"
+[ ! -s "$PRIEST_METRICS_LOG" ] && ok "and writes no handover for a run still starting" || bad "it wrote [$(marks)]"
+unset PRIEST_METRICS_LOG
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
