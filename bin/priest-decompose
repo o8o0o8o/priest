@@ -240,6 +240,22 @@ if [ "$MODE" = "order" ]; then
     exit 2
   fi
 
+  # Whether the human has an order to choose. The legal orders are the
+  # permutations respecting depends_on — what priest-dispatch --order accepts.
+  # There is more than one exactly when some wave holds two or more tasks: two
+  # tasks ready in the same round depend on neither each other, so swapping them
+  # is a second legal order; and when every wave holds one task, each task landed
+  # in its wave because it depends on the task one wave earlier, which is a chain
+  # with a single order. The gate asks the order question only on `multiple`.
+  # Fails toward asking: only a clean `false` (jq -e exit 1) reads as single, so
+  # a check that could not run never removes the question.
+  jq -e "$KAHN_JQ"'kahn | any(.out[]; length >= 2)' "$DEC" >/dev/null 2>&1; choice_rc=$?
+  if [ "$choice_rc" -ne 1 ]; then
+    printf '\norder choice: multiple — the waves admit more than one legal order; the order is the human'"'"'s to choose.\n'
+  else
+    printf '\norder choice: single — every wave holds one task, so exactly one legal order exists; record it, do not ask it.\n'
+  fi
+
   # The parallel suggestion: a wave of two or more tasks is named when every task
   # in it declares what it writes and no two of them write the same path. Tasks
   # in one wave already have no dependency path between them, so the write sets

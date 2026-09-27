@@ -296,7 +296,7 @@ task's criteria — `rejected[]` is optional here, because the verdict was a rea
 of a number rather than a choice among splits, and demanding the alternatives you
 never chose among asks you to justify a decision you did not make.
 
-**On a split — TWO questions: approve the split, and choose the order.**
+**On a split — approve the split, and choose the order when there is one to choose.**
 
 ```
 bin/priest-decompose --order <decomposition.json>
@@ -327,6 +327,15 @@ task, shares a write path, or has a task whose writes the check could not compar
 (none declared, any glob, a non-ASCII path); say nothing about it rather
 than guess.
 
+Under the waves `--order` prints one `order choice:` line. **Ask the order question
+only on `order choice: multiple`** — some wave holds two or more tasks, so more than
+one order respects `depends_on`. On `order choice: single` every wave holds one task
+and exactly one legal order exists: show it, do not ask it, and record it as the
+answer all the same (`--order t1` on a pass-through). A multi-task split with a
+single order is refused as SEQUENCED before it reaches this gate, so in practice
+`single` here is the pass-through; the line is what decides, not the task count.
+This drops a question, never the gate: approval is still asked, every time.
+
 Record the answer rather than recomputing it:
 
 ```
@@ -340,7 +349,9 @@ with the offending edge named. It is stored because
 it is an **answer**, and a resume that re-derived it would silently replace the
 human's choice with the default they chose instead of.
 
-Ask plainly whether to proceed.
+There is no separate *proceed?* question after this. Approving the split is the
+go-ahead; asking again would be a second question with the same answer, and the
+one most likely to be clicked through.
 
 **6. Never start a child run before that answer.** A timeout is not consent
 (`CLAUDE.md`), and silence at this gate is the most expensive silence available.
