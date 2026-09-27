@@ -1259,17 +1259,10 @@ given. In this order, and only the ones the answers call for:
 3. each **save** the user chose — the row's `Settled by` command, per *Saving an
    answer as the default* below;
 4. each workflow start-time answer — `(cd <clone> && "$crusher_settings" set <key> <value>)`;
-5. when the stage question was asked, its **shadow row** — the task text written
-   to a temp file, and one `choice` question per stage key with the options
-   `on`/`off`:
-   `priest-shadow-decide record --decision stages --run <id> --state-file <task file>
-   --questions <q.json> --answer '{"lurker":"<on|off>",…}' --priest '<R65 reading, or null>'`.
-   It routes nothing and always exits 0; fold its line in as ` shadow=<…>`
-   (*Shadow decisions*, §2f);
-6. the debug write, slug `prompt-0b`.
+5. the debug write, slug `prompt-0b`.
 
 The step folds all of it into the **front of its one summary line** —
-` · answers: update=<…> stages=<recorded|note> saves=<n> <file…> shadow=<…>` — so the main
+` · answers: update=<…> stages=<recorded|note> saves=<n> <file…>` — so the main
 thread can name each saved file and its undo, and a failure arrives as
 ` · note: <the command's error>`, verbatim.
 <!-- subagent-step:end -->
@@ -2353,10 +2346,9 @@ to act on a run in flight. All of it is retired.
 
 What that changes, stated plainly because it is easy to assume otherwise:
 
-- **There is no would-be-decision log of priest's own.** You escalate; you do not
-  record what you would have done. What *is* recorded is a local model's blind
-  guess beside the human's answer — *Shadow decisions*, below — which measures
-  the model, not priest, and routes nothing.
+- **There is no would-be-decision log.** "Log the would-be decision before
+  escalating" has nothing to log to. You escalate; you do not record what you
+  would have done.
 - **There is no agreement rate**, so there is no coverage that grows from one,
   and no licence. Priest answers exactly the surfaces policy already permits and
   escalates the rest — the same routing as before, with no corpus behind it.
@@ -2365,33 +2357,6 @@ What that changes, stated plainly because it is easy to assume otherwise:
   the merge gate — but it used to have a second copy in priest's own store. It
   does not. Losing that entry now loses the decision entirely, so the rule that
   every such decision reaches `assumptions[]` is stricter than it was, not looser.
-
-#### Shadow decisions
-
-At three human decisions — the stage question (Phase 0b), the priest-ripper split
-gate, and a plan gate you escalated — the step that records the human's answer
-also runs `priest-shadow-decide record`. It asks a **local** decision model
-(`shadow_cmd`, poorjev by default) what it would have answered, shown only what
-the human was shown and never the answer, and appends both to `shadow_log`.
-`priest-shadow-decide report` prints the agreement per decision with its
-interval, so whether any of these decisions could ever be delegated is a
-measured question rather than a claim.
-
-It is bounded the way a trigger is, and for the same reasons: it **decides
-nothing** — the human's answer runs whatever the model said, and nothing reads a
-prediction to route — it **transmits nothing**, since the model runs on this
-machine and `priest-send` does not read the store, and it **writes no run
-state**. It is fail-open: a model that is missing, slow or broken is a skipped or
-error line and the gate proceeds unchanged. `shadow=off` stops it.
-`tests/shadow-decide.test.sh` holds the blindness and every fail-open path.
-
-For the plan gate, the record handed to `reread` after the human answers an
-escalated plan carries the shadow command: the escalation payload as shown,
-written to a temp file, as the state; one question
-`{"plan":{"type":"choice","options":["approve","request changes"]}}`; and the
-human's answer reduced to one of those two words:
-`priest-shadow-decide record --decision plan --run <id> --state-file <payload file>
---questions <q.json> --answer '{"plan":"<approve|request changes>"}'`.
 
 *Debug store:* every resume directive is filed verbatim, under the slug
 `directive`, by the next subagent step — the `reread` that follows the re-entry —

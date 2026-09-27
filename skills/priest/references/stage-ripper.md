@@ -131,19 +131,8 @@ big, so its first job is to decide whether this one needs splitting at all.
      --stage ripper=ok:<decomposition> --order t1,t3,t2 --to crusher --run <branch>
    ```
 
-   then its shadow row (*Shadow decisions*, SKILL.md §2f) — the gate payload as
-   shown, written to a temp file, as the state, and the approval reduced to one
-   word:
-
-   ```bash
-   priest-shadow-decide record --decision split --run <id> --state-file <payload file> \
-     --questions <q.json> --answer '{"split":"<approve|reject>"}'
-   ```
-
-   with `<q.json>` = `{"split":{"type":"choice","options":["approve","reject"]}}`.
-   It always exits 0 and routes nothing, and its line is not part of the
-   return. The step returns **one summary line**: the `ripper ok` line it
-   printed, verbatim, or the refusal it printed.
+   and returns **one summary line**: the `ripper ok` line it printed, verbatim, or
+   the refusal it printed.
    <!-- subagent-step:end -->
 
    **It prints the `ripper ok` event line, the step returns it, and you emit it as
