@@ -28,9 +28,20 @@ priest_self() {
   done
   cd -P "$(dirname "$src")" && pwd
 }
-ROOT="$(cd -P "$(priest_self)/.." && pwd)"
-
 die() { printf 'priest-release: %s\n' "$*" >&2; exit 1; }
+
+# The checkout released is the one you are standing in, never the one this script
+# was installed from. The copy on PATH lives in the managed install clone
+# ($HOME/.claude/priest/src, detached at the last tag), so resolving from the
+# script's own path released — and ran the suite of — that clone instead of the
+# clone the maintainer was working in, and refused with a suite failure that did
+# not describe the repo in front of them. A directory that is not a priest
+# checkout is refused rather than defaulting to the install clone.
+is_priest_checkout() { [ -f "$1/VERSION" ] && [ -f "$1/bin/priest-release" ]; }
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$ROOT" ] || ! is_priest_checkout "$ROOT"; then
+  die "run this from inside a priest checkout (none found at ${ROOT:-$PWD}); the install at $(cd -P "$(priest_self)/.." && pwd) is not released from"
+fi
 say() { printf '%s\n' "$*"; }
 
 DRY=0; BUMP=""; EXPLICIT=""; NOTES_ONLY=0

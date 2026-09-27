@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `priest-release` releases the checkout you run it in
+
+The `priest-release` on `PATH` is the installed copy, and it found the repo from
+its own path, so running it from a dev clone ran the suite of, and would have
+tagged, the managed install clone instead. It now releases the checkout you are
+standing in and refuses anywhere that is not a priest checkout. Held by
+`tests/release-root.test.sh`.
+
 ### Every dispatch records a one-line parent title
 
 `priest-dispatch --open` takes `--title`, a one-line name for the dispatch of at
