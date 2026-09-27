@@ -145,9 +145,9 @@ A finding that plainly concerns no criterion is not in doubt, and grades by (b)
 and (c) alone — `none` when neither applies. There is no second severity path.
 
 Grading is not routing. The stage writes the grade; what happens next is the
-caller's. Under `/priest`, every reopen escalates to a human until agreement is
-measured, and a fix is a directive that resumes the workflow run — never an edit
-made from here.
+caller's. Under `/priest`, every reopen escalates to a human — nothing measures
+agreement that could license routing one without asking — and a fix is a
+directive that resumes the workflow run, never an edit made from here.
 
 ## What it writes — one artifact, and nothing else
 

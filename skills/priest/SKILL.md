@@ -1375,13 +1375,18 @@ that run to completion and hand on an artifact.
 [`docs/PIPELINE.md`](../../docs/PIPELINE.md) carries the contract and the reason it
 is a different one.
 
-**All three default to `on`, and that is the shape of a dispatched run:**
+**The three `on/off` stages default to `on`, `priest-prowler` to `local`, and that is the shape of a dispatched run:**
 
 ```
-priest-lurker  ──►  priest-ripper  ──►  priest-crusher (×N)  ──►  priest-gleaner
-context      split          the gated          issue
-bundle       + HUMAN GATE   workflow           report
+priest-lurker  ──►  priest-ripper  ──►  priest-crusher (×N)  ──►  priest-prowler  ──►  priest-gleaner
+context      split          the gated          QA, local →      issue
+bundle       + HUMAN GATE   workflow           preview          report
 ```
+
+**`priest-prowler` runs between the workflow and `priest-gleaner`**, once per
+child, at that child's landing surface. It is keyed by `prowler_rungs`
+(`off` / `local` / `preview` / `both`, default `local`) rather than by an
+`on/ask/off` stage key, and `off` skips it — see *priest-prowler* below.
 
 **This is a default, not a fixed pipeline, and it is a default the user can see
 and change.** Setting `lurker` to `off` with `priest-config` removes that step permanently; all
@@ -1595,6 +1600,10 @@ existed, stays absent. It is not asked after the fact.
 ### priest-ripper — sizing the task, and splitting it if it needs it
 
 **MANDATORY READ before this step:** [`references/stage-ripper.md`](references/stage-ripper.md) — sizing the ask, the split and its two-question human gate (approve, and choose the order), and how the chosen order is recorded rather than recomputed. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
+
+### priest-prowler — QA at each child's landing surface
+
+**MANDATORY READ before this step:** [`references/stage-prowler.md`](references/stage-prowler.md) — when it runs, how `prowler_rungs` is read (and `off` skips it), what it is handed and never handed, and how a reopen is routed: every reopen escalates, and a fix is a directive resuming the `priest-crusher` run, never a write to its state. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
 
 ### priest-gleaner — if the issues a finished run recorded are wanted
 
@@ -2112,6 +2121,10 @@ the human comparing two accounts of one stop.
 
 **On a landing surface — `merge-gate` or `push-prompt` — run 2h first.** The final
 review is an input to how you answer them, not something that happens afterwards.
+Then run `priest-prowler` for that child (`references/stage-prowler.md`) before
+acting on the surface — its **local** rung at the child's first landing surface,
+or its first after a directed fix, and its **preview** rung at the first stop the
+run reaches after the push. A reopen it returns escalates first.
 
 **Caps, counted across the whole run — the classifier emits the class default and
 cannot count:**

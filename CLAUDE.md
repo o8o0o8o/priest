@@ -6,7 +6,7 @@
 
 **The word *optional* is gone from priest's own description, and only from there.** It carried three unrelated meanings. *Priest as a thing you might not put in front of your work* is now false. *Optional plan-approval* — the plugin's term for a plan gate policy may answer — is untouched, and so is *the workflow must never require a dispatched run*. When you meet the word in this repo, check which one it is before editing it.
 
-**Where it is going is [`docs/VISION.md`](docs/VISION.md), and that is a different sentence: `priest` **owns the task**.** Nine statements, each with a status from a closed four-value vocabulary — `built` / `decided, unbuilt` / `blocked` / `open`. Read it before proposing a change to purpose; read the rest of this file for what actually runs.
+**Where it is going is [`docs/VISION.md`](docs/VISION.md), and that is a different sentence: `priest` **owns the task**.** Thirteen statements, each with a status from a closed four-value vocabulary — `built` / `decided, unbuilt` / `blocked` / `open`. Read it before proposing a change to purpose; read the rest of this file for what actually runs.
 
 **How autonomous it aims to be is V13** — as few human touchpoints as possible above a permanent floor, each removal earned per class by measured agreement.
 
@@ -31,6 +31,7 @@ skills/priest/references/     the steps only some runs reach — one file per st
 skills/priest-resume/SKILL.md        resume a stopped run — a dispatch, or the picker
 skills/priest-lurker/SKILL.md        stage 1 — read-only context gathering
 skills/priest-ripper/SKILL.md        stage 2 — decomposition, always a human gate
+skills/priest-prowler/SKILL.md       the QA stage — local, then preview, after the workflow
 skills/priest-gleaner/SKILL.md       stage 3 — the issue report over a finished run
 skills/priest-settings/SKILL.md      view and edit settings through priest-config / priest-policy
 skills/priest-gc/SKILL.md            reclaim worktrees this clone is done with
@@ -76,7 +77,7 @@ collapse untouched.** A workflow is gated and priest supervises it, standing at 
 stops (what it owes priest is [`docs/CONTRACT.md`](docs/CONTRACT.md) §6); a stage is
 a bounded producer that runs to completion and hands on a validated artifact (four
 obligations, [`docs/PIPELINE.md`](docs/PIPELINE.md), whose stage table replaced the
-three per-stage descriptors). `priest-crusher` is the first, `priest-lurker`, `priest-ripper` and
+three per-stage descriptors). `priest-crusher` is the first, `priest-lurker`, `priest-ripper`, `priest-prowler` and
 `priest-gleaner` the second. `PIPELINE.md` also specifies two further shapes, both
 unbuilt: the **emissary** (**R54**), for a component that writes to a system it
 read, and the **spike** (**R64**), for work whose output is knowledge rather than
@@ -88,10 +89,12 @@ stage decides nothing in a human's place. That used to be enforced against a
 `(claude)/priest/decisions.jsonl` at escalated gates and never from a stage, so it holds
 trivially and is kept as a design rule rather than a guard.
 
-**All three stages default to `on`, and the pipeline is what a dispatched run
+**The three `on/off` stages default to `on`, and the pipeline is what a dispatched run
 does.** `/priest <task>` runs `priest-lurker` → `priest-ripper` → the human split gate →
-`priest-crusher` per child → `priest-gleaner`. Each is still a key: `priest-config set lurker
-off` removes that step, and all three `off` is straight to the adapter, which is
+`priest-crusher` per child → `priest-prowler` (local → preview) → `priest-gleaner`. `priest-prowler` is keyed by
+`prowler_rungs` rather than `on/off` — `priest-config set prowler_rungs off` removes it — and every reopen it
+returns escalates, a fix being a directive resuming the `priest-crusher` run. The other three are each still a key: `priest-config set lurker
+off` removes that step, and all three `off` (with `prowler_rungs off`) is straight to the adapter, which is
 what the defaults used to be. That is consistent with *optional* rather than a
 retreat from it — a default a user can read, see named in the one prompt, and
 override with one command is a choice they make once. What did **not** change is
@@ -206,7 +209,7 @@ records the decision.
 
 ## Read before writing any code
 
-0. [`docs/VISION.md`](docs/VISION.md) — **the direction, and the only doc that speaks about the future.** Read it first when the question is *should this exist*; skip it entirely when the question is *what does this do today*, because it is deliberately not an authority for that. Nine statements, each stamped with a status.
+0. [`docs/VISION.md`](docs/VISION.md) — **the direction, and the only doc that speaks about the future.** Read it first when the question is *should this exist*; skip it entirely when the question is *what does this do today*, because it is deliberately not an authority for that. Thirteen statements, each stamped with a status.
 1. [`docs/CONTRACT.md`](docs/CONTRACT.md) — the `priest-crusher-plugin` interface. **Load-bearing.** If a field is not in it, do not depend on it.
 2. [`docs/GOALS.md`](docs/GOALS.md) — what `priest` is for: guarantees, detectors, limits, the final review.
 3. [`docs/RULES.md`](docs/RULES.md) — how it behaves. R1–R28 and R41+, each checkable; of the three files this line used to name as enforcing eight of them, only `tests/plan-gate.test.sh` survives — `tests/analyze.test.sh` (deleted) and `tests/final-review.test.sh` (deleted) went with the commands they tested, so the Checked column, not this sentence, is the authority for what holds what. **The R29–R40 block belongs to `USE-CASES.md`**, which the numbering deliberately leaves room for — with two exceptions that have landed here, **R33** and **R34**, and RULES.md says so at the point it jumps to R41. Anything else in R29–R40 is USE-CASES' to define.

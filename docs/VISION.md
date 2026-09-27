@@ -645,10 +645,13 @@ check would be doing the same thing from the other side.
 > is meant to deliver should be written down once, confirmed by a human, and
 > checked against at the end.
 
-**Status: `decided, unbuilt`.** Only the intake half is built: the draft, the
-question, the record with its `basis`, and the line every child is handed. The
-`priest-ripper` mapping, the plan-gate check and the verdict are not built, and
-no code may be read as if they are.
+**Status, split by subject:**
+
+- **Intake and the split mapping — `built`.** The draft, the question, the record
+  with its `basis`, the line every child is handed, and `priest-ripper`'s mapping
+  of each child to the value (`skills/priest-ripper/SKILL.md`, *The value mapping*).
+- **The plan-gate check and the verdict — `decided, unbuilt`.** Both were split
+  out and parked, not landed. No code may be read as if they exist.
 
 **What is decided.** At intake `priest-lurker` drafts a **value statement** — who
 benefits, what changes for them, and the observable signal that would show it.
@@ -682,8 +685,13 @@ quoted evidence under **R25**.
 > Exercising the change the way a person would should not live inside the
 > workflow that wrote it. It is a separate stage, with fresh eyes.
 
-**Status: `decided, unbuilt`.** The QA station inside `priest-crusher` is what
-runs today; `priest-prowler` does not exist.
+**Status: `built`.** `skills/priest-prowler/SKILL.md` is the stage, the QA
+station is gone from `priest-crusher`, the prod rung is
+`skills/priest-prowler/references/prod.md`, and `/priest` runs the stage between
+the workflow and `priest-gleaner` (`skills/priest/references/stage-prowler.md`,
+held by `tests/pipeline.test.sh`). **Every reopen escalates, and nothing
+measures agreement** — the agreement corpus is retired — so nothing is built that
+would ever let one route without asking, and none is promised.
 
 **What is decided.** The pipeline becomes `priest-lurker` → `priest-ripper` →
 split gate → `priest-crusher` per child → `priest-prowler` → `priest-gleaner`.
@@ -700,8 +708,8 @@ approved once by a human — no list is `not-assessable`, never a pass).
 **It is a stage, so it decides nothing.** It is a read-only producer: it grades
 each finding by the same (a)/(b)/(c) test the workflow uses
 (`plugins/priest-crusher/skills/priest-crusher/SKILL.md`, the Gate B
-non-negotiables) and `priest` routes. Until agreement is measured, every reopen
-escalates; a fix is a directive that resumes the `priest-crusher` run, never an
+non-negotiables) and `priest` routes. Every reopen escalates — nothing measures
+agreement that could license anything else; a fix is a directive that resumes the `priest-crusher` run, never an
 edit from outside it.
 
 **Clean tests without losing quality.** Everything it creates is tagged
@@ -813,8 +821,8 @@ This document is the intent. The mechanisms live where they are checked:
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |
 | V10 the gate relay | `PIPELINE.md` owns the requirement and the spike's finding. `skills/priest/SKILL.md` owns the mechanism and implements it — Phase 1 spawns the workflow into a subagent, reads the run's state with `bin/priest-gate`, and asks the gate question in the main thread. This row said the opposite until the boundary landed, **inside the same file whose status block had already been corrected**, which is the cheapest possible demonstration of why a status and a table that restates it both need moving. Held, and the row says which: `tests/transcript.test.sh` asserts each of the three mechanism claims — the spawn, the `priest-gate` state read, and the gate question asked in the main thread — and `tests/pipeline.test.sh` **executes** the discovery block rather than reading it, on all four inputs its escalation arms exist for. This row said *nothing holds any of it* until the boundary landed, and the same commit that made the claim false left it standing — the identical failure, one paragraph later, as the one the sentence before it describes |
-| V11 business value | The intake half: `skills/priest/SKILL.md` (*The value question*), `bin/priest-dispatch` (`--value`, `--value-line`), `lib/schema/dispatch.schema.json` and `lib/schema/context-bundle.schema.json`, held by `tests/value-intake.test.sh`. The rest is in `ROADMAP.md` only, under **R65** and **R53**, and nothing holds it yet |
-| V12 `priest-prowler` | `ROADMAP.md` only, until it is built; `PIPELINE.md` will own the stage table row. Nothing holds it yet |
+| V11 business value | The intake half: `skills/priest/SKILL.md` (*The value question*), `bin/priest-dispatch` (`--value`, `--value-line`), `lib/schema/dispatch.schema.json` and `lib/schema/context-bundle.schema.json`, held by `tests/value-intake.test.sh`. The split mapping: `skills/priest-ripper/SKILL.md` and `lib/schema/decomposition.schema.json`. The plan-gate check and the verdict are in `ROADMAP.md` only, under **R65** and **R53**, and nothing holds them yet |
+| V12 `priest-prowler` | `skills/priest-prowler/SKILL.md` and its references, `lib/schema/prowler-report.schema.json`, `bin/priest-smoke`, `bin/priest-config` (`prowler_rungs`, `prowler_prod_account`); the pipeline wiring in `skills/priest/references/stage-prowler.md`; `PIPELINE.md` owns the stage table row. Held by `tests/prowler.test.sh`, `tests/prowler-smoke.test.sh`, `tests/prowler-prod.test.sh` and `tests/pipeline.test.sh` |
 
 ## How this document stays honest
 
