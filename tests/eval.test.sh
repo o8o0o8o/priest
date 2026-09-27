@@ -33,8 +33,15 @@ done
 # 2. Headline with n.
 out="$("$EVAL")"; rc=$?
 [ "$rc" -eq 0 ] && ok "exit 0 over the recorded runs" || bad "exit 0 over the recorded runs (rc=$rc)"
-grep -qE '^touchpoints per task: [0-9]+\.[0-9]+ \(n=[0-9]+ of [0-9]+ tasks observed\)$' <<<"$out" \
-  && ok "headline is touchpoints per task with n" || bad "headline is touchpoints per task with n"
+grep -qE '^touchpoints per task \(fixtures, not a measurement\): [0-9]+\.[0-9]+ \(n=[0-9]+ of [0-9]+ tasks observed\)$' <<<"$out" \
+  && ok "default headline says fixtures, with n" || bad "default headline says fixtures, with n"
+grep -q 'synthetic scorer fixtures' <<<"$out" && ok "default output labels the runs synthetic" || bad "default output labels the runs synthetic"
+mkdir -p "$TMP/real"; cp "$REPO"/tests/evals/runs/*.json "$TMP/real/"
+r="$("$EVAL" --runs "$TMP/real")"
+grep -qE '^touchpoints per task: [0-9]+\.[0-9]+ \(n=[0-9]+ of [0-9]+ tasks observed\)$' <<<"$r" \
+  && ok "--runs elsewhere drops the fixtures qualifier" || bad "--runs elsewhere drops the fixtures qualifier"
+"$EVAL" --runs "$REPO/tests/evals/runs/." | grep -qF '(fixtures, not a measurement)' \
+  && ok "--runs naming the default dir keeps the qualifier" || bad "--runs naming the default dir keeps the qualifier"
 grep -qE '^task +tp\.exp +tp\.obs +gb\.exp +gb\.obs' <<<"$out" \
   && ok "table shows expected vs observed" || bad "table shows expected vs observed"
 
@@ -45,6 +52,27 @@ head="$(grep '^touchpoints per task:' <<<"$z")"
 [ "$head" = "touchpoints per task: n=0 of $count tasks observed — no figure" ] \
   && ok "n=0 headline carries no figure" || bad "n=0 headline carries no figure: $head"
 grep -q '^matched expected' <<<"$z" && bad "n=0 prints no match rate" || ok "n=0 prints no match rate"
+
+# 3b. Time to handover comes from the handover mark only.
+grep -qE '^docs-typo .* 6 yes$' <<<"$out" && ok "minutes = handover mark - first mark" || bad "minutes from marks"
+mkdir -p "$TMP/nomark"
+printf '%s' '{"approved":true,"autonomy":"autonomous","actuals":{"duration_min":9},"marks":[{"at":"2026-01-01T10:00:00Z","edge":"start"}],"gates":{"gate_b":{"passed":true}}}' > "$TMP/nomark/docs-typo.json"
+grep -qE '^docs-typo .* withheld +yes$' <<<"$("$EVAL" --runs "$TMP/nomark")" \
+  && ok "no handover mark -> withheld, not actuals.duration_min" || bad "no handover mark -> withheld"
+
+printf '%s' '{"approved":true,"autonomy":"supervised","marks":[{"edge":"start"},{"at":"2026-01-01T10:05:00.5Z","edge":"handover"}],"gates":{"gate_b":{"passed":true}}}' > "$TMP/nomark/docs-typo.json"
+grep -qE '^docs-typo +0 +1 +passed +passed .* withheld +no$' <<<"$("$EVAL" --runs "$TMP/nomark")" \
+  && ok "a bad mark timestamp withholds minutes, keeps the run" || bad "a bad mark timestamp withholds minutes, keeps the run"
+
+printf '%s' '{"approved":true,"autonomy":"supervised","marks":[{"at":"2026-01-01T10:00:00.250Z","edge":"start"},{"at":"2026-01-01T10:03:00Z","edge":"handover"}],"gates":{"gate_b":{"passed":true}}}' > "$TMP/nomark/docs-typo.json"
+grep -qE '^docs-typo .* 3 no$' <<<"$("$EVAL" --runs "$TMP/nomark")" \
+  && ok "fractional-second marks still yield minutes" || bad "fractional-second marks still yield minutes"
+
+# 3c. An escalated plan gate is a touchpoint whatever the autonomy.
+grep -qE '^seeded-plan +1 +1 ' <<<"$out" && ok "autonomous + escalated plan gate counts 1" || bad "autonomous + escalated plan gate counts 1"
+mkdir -p "$TMP/auto"
+printf '%s' '{"approved":true,"autonomy":"autonomous","gates":{"gate_b":{"passed":true}}}' > "$TMP/auto/seeded-plan.json"
+grep -qE '^seeded-plan +1 +0 ' <<<"$("$EVAL" --runs "$TMP/auto")" && ok "autonomous without escalation counts 0" || bad "autonomous without escalation counts 0"
 
 # 4. Unrecorded tokens/time are withheld, never 0; a mismatch is reported.
 id="$(jq -r .id "$(ls "$REPO"/tests/evals/tasks/*.json | head -1)")"
