@@ -31,18 +31,22 @@ PATH="$REPO/bin:$PATH"
 
 # --- lift the two commands out of the skill ---------------------------------
 section="$(sed -n '/^### 2d\./,/^### 2f-bis/p' "$SKILL")"
-wb_line="$(printf '%s\n' "$section" | grep -m1 '^priest-capture would-be ')"
-hu_line="$(printf '%s\n' "$section" | grep -m1 '^priest-capture human ')"
+# Each command is a line plus the quoted heredoc that carries the answer.
+lift() { printf '%s\n' "$section" | awk -v p="^priest-capture $1 " '$0 ~ p {on=1} on {print} on && /^PRIEST_ANSWER$/ {exit}'; }
+wb_line="$(lift would-be)"
+hu_line="$(lift human)"
 [ -n "$wb_line" ] && [ -n "$hu_line" ] && ok "§2d names both priest-capture commands" \
   || { bad "§2d does not name both priest-capture commands"; printf '%d passed, %d failed\n' "$pass" "$fail"; exit 1; }
 
 # Answers are multi-word on purpose: a verdict that names a reservation is the
 # common case, and the template must quote it or the call silently records nothing.
-fill() { # <line> <would-be|human answer>
-  printf '%s' "$1" \
-    | sed -e 's/<branch>/feat\/demo/' -e 's/<surface>/plan-approval-exception/' \
-          -e 's/<earnable|floor>/earnable/' \
-          -e "s/<would-be answer>/$2/" -e "s/<human answer>/$2/"
+# Filled by bash substitution, not sed, so the answer is inserted literally.
+fill() { # <block> <would-be|human answer>
+  local b="$1"
+  b="${b//<branch>/feat/demo}"; b="${b//<surface>/plan-approval-exception}"
+  b="${b//<earnable|floor>/earnable}"
+  b="${b//<would-be answer>/$2}"; b="${b//<human answer>/$2}"
+  printf '%s\n' "$b"
 }
 
 eval "$(fill "$wb_line" "approve with one reservation")"
@@ -82,6 +86,17 @@ case "$real_store" in
   *) ok "the default store is outside the clone ($real_store)" ;;
 esac
 
+# --- an answer carrying shell metacharacters is stored byte-for-byte ----------
+nasty='say "yes" for $HOME, `id` and $(touch '"$T"'/pwned) too'
+NASTY_CFG="$T/nasty-cfg"; mkdir -p "$NASTY_CFG"   # its own store, so later counts are untouched
+( export CLAUDE_CONFIG_DIR="$NASTY_CFG"
+  eval "$(fill "$wb_line" "$nasty")"; eval "$(fill "$hu_line" "$nasty")" )
+got_wb="$(jq -r '.would_be' "$NASTY_CFG/priest/decisions.jsonl" 2>/dev/null)"
+got_hu="$(jq -r '.human' "$NASTY_CFG/priest/decisions.jsonl" 2>/dev/null)"
+[ "$got_wb" = "$nasty" ] && [ "$got_hu" = "$nasty" ] && [ ! -e "$T/pwned" ] \
+  && ok "an answer with \" \$ backtick and \$(...) is stored byte-for-byte, unexpanded" \
+  || bad "metacharacter answer mangled: would_be=[$got_wb] human=[$got_hu]"
+
 # --- §2d-§2f agree -----------------------------------------------------------
 printf '%s\n' "$section" | grep -qE 'There is no would-be-decision log|LOGGING STEP IS GONE|That store is retired' \
   && bad "§2d-§2f still say the would-be log is gone" \
@@ -107,6 +122,17 @@ printf '%s' "$out" | grep -q 'Decision rows found (1 rows)' && [ "$rc" -eq 0 ] \
 printf '%s' "$out" | grep -q 'Unanswered captured escalations' \
   && ok "priest-inquest reports an unanswered capture" \
   || bad "priest-inquest did not report the open capture"
+
+# a fresh store holding only a pending would-be (no decisions.jsonl yet) is
+# still reported, and a missing decisions.jsonl is not fatal.
+fresh="$T/fresh"; mkdir -p "$fresh"
+( export CLAUDE_CONFIG_DIR="$fresh"
+  priest-capture would-be --run feat/demo --surface merge-gate --class floor --answer ack >/dev/null )
+fout="$(cd "$clone" && CLAUDE_CONFIG_DIR="$fresh" priest-inquest --all --verbose 2>&1)"; frc=$?
+[ ! -e "$fresh/priest/decisions.jsonl" ] && [ "$frc" -eq 0 ] \
+  && printf '%s' "$fout" | grep -q 'Unanswered captured escalations' \
+  && ok "a fresh store with only a pending would-be is reported, not fatal" \
+  || bad "fresh store with only a pending would-be (rc=$frc): $fout"
 
 # a run with nothing open must not trip priest's ERR trap: a count that exits
 # non-zero under pipefail filed a false defect row on every normal run.

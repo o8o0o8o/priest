@@ -84,7 +84,8 @@ a change — which is explicitly *not* a stage and may reuse none of the
 single-commit rule, `gates.merge` or Phase 5 handover. Nothing is either yet. Giving a stage gates would manufacture yield points that exist only so
 priest has somewhere to stand — and **no stage records a decision**, because a
 stage decides nothing in a human's place. That used to be enforced against a
-`decisions.jsonl` row; priest records no decisions anywhere now, so it holds
+`decisions.jsonl` row; priest records decisions only through `bin/priest-capture`, which writes
+`(claude)/priest/decisions.jsonl` at escalated gates and never from a stage, so it holds
 trivially and is kept as a design rule rather than a guard.
 
 **All three stages default to `on`, and the pipeline is what a dispatched run

@@ -17,6 +17,7 @@
 #
 #   priest-capture would-be --run <id> --surface <s> --class <c> --answer <a>
 #   priest-capture human    --run <id> --surface <s> --answer <a>
+#   (--answer - reads the answer from stdin)
 #
 # The row:  {run, surface, class, would_be, human, would_be_at, at}
 #
@@ -79,6 +80,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# `--answer -` reads the answer from stdin, so free text reaches the store
+# byte-for-byte with no shell quoting in between (skills/priest/SKILL.md §2d).
+# Trailing newlines are dropped, as a heredoc always adds one.
+if [ "$ANSWER" = "-" ]; then
+  ANSWER="$(cat)" || priest_die "cannot read --answer from stdin"
+fi
 
 [ -n "$RUN" ]     || priest_die "--run is required"
 [ -n "$SURFACE" ] || priest_die "--surface is required"

@@ -2203,14 +2203,24 @@ have answered — the verdict you formed (your own read on an exception, a seede
 run's plan, or any other escalating surface; the judge's verdict when one ran):
 
 ```bash
-priest-capture would-be --run "<branch>" --surface "<surface>" --class <earnable|floor> --answer "<would-be answer>" >/dev/null 2>&1 || true
+priest-capture would-be --run "<branch>" --surface "<surface>" --class <earnable|floor> --answer - >/dev/null 2>&1 <<'PRIEST_ANSWER' || true
+<would-be answer>
+PRIEST_ANSWER
 ```
 
 When the human's answer arrives, right after the end mark:
 
 ```bash
-priest-capture human --run "<branch>" --surface "<surface>" --answer "<human answer>" >/dev/null 2>&1 || true
+priest-capture human --run "<branch>" --surface "<surface>" --answer - >/dev/null 2>&1 <<'PRIEST_ANSWER' || true
+<human answer>
+PRIEST_ANSWER
 ```
+
+The answer goes on stdin through a **quoted** heredoc, never into a
+double-quoted argument: a human's answer is free text, and one holding `"`, `$`,
+a backtick or `$(...)` would otherwise break the command or be expanded, and the
+`|| true` would swallow the failure silently. Paste the answer verbatim between
+the markers; only a line that is exactly `PRIEST_ANSWER` cannot be carried.
 
 The second call joins the first into one local row — `{run, surface, class,
 would_be, human, would_be_at, at}` — in `(claude)/priest/decisions.jsonl`,

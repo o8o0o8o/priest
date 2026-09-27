@@ -88,7 +88,11 @@ DECISIONS_FILE="$CORPUS_DIR/decisions.jsonl"
 HANDOFF_FILE="$CORPUS_DIR/handoff.jsonl"
 HAVE_HANDOFF=0
 
-[ -f "$DECISIONS_FILE" ] || priest_die "decisions.jsonl not found: $DECISIONS_FILE"
+# A missing decisions.jsonl is an empty store, not an error: priest-capture only
+# appends a row once a human answers, so a fresh store holding nothing but a
+# pending would-be has no file yet — and that pending record is exactly what the
+# unanswered-escalations check below exists to report.
+[ -f "$DECISIONS_FILE" ] || DECISIONS_FILE=/dev/null
 [ -f "$HANDOFF_FILE" ] && HAVE_HANDOFF=1
 
 # Helper: report a check result
@@ -296,7 +300,13 @@ if [ "$ALL_RUNS" -eq 1 ]; then
   echo "=================================================================="
   echo ""
 
-  run_ids=$(jq -r '.run // empty' "$DECISIONS_FILE" | sort -u)
+  # Runs with only a pending capture have no row yet, so they are enumerated
+  # from capture-pending/ as well, or --all would never report them.
+  pending_runs=""
+  if [ -d "$CORPUS_DIR/capture-pending" ]; then
+    pending_runs="$(find "$CORPUS_DIR/capture-pending" -maxdepth 1 -name '*.json' -exec jq -r '.run // empty' {} + 2>/dev/null)"
+  fi
+  run_ids=$( { jq -r '.run // empty' "$DECISIONS_FILE"; printf '%s\n' "$pending_runs"; } | sed '/^$/d' | sort -u)
 
   while IFS= read -r rid; do
     [ -n "$rid" ] || continue
