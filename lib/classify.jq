@@ -115,6 +115,38 @@ def inconclusive:
       | select(.result == "inconclusive")
       | select((.ac as $a | $dropped | index($a)) == null) ];
 
+# Unresolved INCONCLUSIVE generic quality checks — the third hard stop.
+#
+# The plugin's floor covers typecheck/lint/build/unit/e2e as well as ACs
+# (phase-3-gates.md, "The INCONCLUSIVE floor covers the GENERIC quality checks
+# too"), and the structured verdict is again in history[], keyed by check name:
+#
+#   { phase: "self-verify-check", name, result: "pass|fail|inconclusive", … }
+#
+# Same two resolutions as an AC, read the same way. Re-verification: the latest
+# verdict per name. Descope: a generic check has no requirement to drop, so the
+# plugin marks it with the literal token `descoped-by-user` in that check's own
+# checks[] evidence. That is a fixed marker the plugin defines, not prose to
+# decompose. A checks[] container nobody can read descopes nothing, which is the
+# fail-closed direction. Only a NAMED checks[] row can descope: a nameless one
+# would descope every nameless verdict at once.
+def descoped_checks:
+  [ (.checks | as_list_or_empty)[]
+    | select((type == "object")
+             and ((.name | type) == "string")
+             and ((.evidence | type) == "string")
+             and (.evidence | contains("descoped-by-user")))
+    | .name ];
+
+def inconclusive_checks:
+  descoped_checks as $descoped
+  | [ (.history | as_list_or_empty)[]
+      | select((type == "object") and .phase == "self-verify-check") ]
+  | group_by(.name) | map(last)
+  | [ .[]
+      | select(.result == "inconclusive")
+      | select((.name as $n | $descoped | index($n)) == null) ];
+
 # ── the three hard stops, as predicates ──────────────────────────────────────
 #
 # THESE ARE THE INVARIANTS, so they are predicates rather than inline tests in one
@@ -564,6 +596,7 @@ def approval_snapshot:
 def cause_of($surface):
   if   $surface == "merge-gate"
     or $surface == "inconclusive-ac"
+    or $surface == "inconclusive-check"
     or $surface == "clarify-forwarded"        then "constitutional"
   elif $surface == "unclassified"
     or $surface == "phase1-preapproval"       then "blind"
@@ -678,6 +711,18 @@ def classify:
             acs: [ inconclusive[] | { ac, gate: .phase, evidence: .evidence } ],
             self_verify_passed: .gates.self_verify.passed,
             gate_a_passed: .gates.gate_a.passed,
+            phase: $phase, expected_next_action: $ena })
+
+  # --- hard stop: unresolved INCONCLUSIVE generic quality check -------------
+  # Beside the AC stop and for the same reasons: above the $ena dispatch, so no
+  # answer arm below — `loop-budget-ack` first among them — can reach a run that
+  # carries one; below `terminal`, so a finished run is not turned into a gate.
+  elif ((inconclusive_checks | length) > 0) then
+      out("inconclusive-check"; "escalate";
+          "A generic quality check could not be executed. Resolves only by re-running it to pass or fail, or an explicit descope — never by priest.";
+          { count: (inconclusive_checks | length),
+            checks: [ inconclusive_checks[] | { name, evidence: .evidence } ],
+            self_verify_passed: .gates.self_verify.passed,
             phase: $phase, expected_next_action: $ena })
 
   # --- auto-continue: a crash, or a turn still in flight? ------------------

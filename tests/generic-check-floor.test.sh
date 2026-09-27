@@ -218,10 +218,12 @@ has "$SPINE" 'two mandatory exceptions' \
 
 echo "================ the scope boundary (J2) ================"
 
-has "$GATES" 'priest` does not route on it' \
-  'J2: the intra-plugin boundary is stated, not left to inference'
-has "$GATES" 'by design' \
-  'J2: the boundary is marked deliberate rather than incidental'
+# The boundary moved: priest's classifier now routes on the stop (M5), so the
+# clause states that, and that the plugin still blocks its own gate (AP3).
+has "$GATES" 'A dispatcher routes on it too' \
+  'J2: the dispatcher boundary is stated, not left to inference'
+has "$GATES" 'The plugin still blocks its own gate' \
+  'J2: the plugin keeps its own stop without a dispatcher (AP3)'
 
 echo "================ R3 — the pin the design must not break ================"
 
