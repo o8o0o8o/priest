@@ -52,9 +52,9 @@ relax:** a status with no subject, or a subject with no status, is still a
 defect. Splitting is for a statement whose parts genuinely have different
 answers, never a way to avoid picking one.
 
-**`open` is a first-class value, not an omission.** **Three** of the ten statements
-below rest on a genuinely undecided question — V2's usage half, V8 entirely, and
-V9's unit of adjustment (V10's *mechanism* was the fourth until V10 was built) — and writing a decision into any
+**`open` is a first-class value, not an omission.** **Four** of the eleven statements
+below rest on a genuinely undecided question — V2's usage half, V8 entirely,
+V9's unit of adjustment, and V11's promotion threshold (V10's *mechanism* was the fourth until V10 was built) — and writing a decision into any
 of them to make this document look finished would be the worst available outcome.
 V8 in particular was *asked* as a question, and a default answer is the one result
 worth avoiding. (This said "two of the nine" before V10, and **it was already
@@ -636,6 +636,42 @@ no component a new caller. `docs/PIPELINE.md` answers V8's three constraints
 against it anyway rather than asserting irrelevance — because that document warns
 that adding to a flat list answers V8 in practice, and a decision that declined to
 check would be doing the same thing from the other side.
+
+---
+
+## V11 — as autonomous as possible, above a permanent floor
+
+> Every human touchpoint `priest` keeps should be one that must stay human, or one
+> nobody has yet earned the right to remove. Which is which?
+
+**Status, split by subject:**
+
+- **The floor — `built`.** These stay human permanently and are already enforced
+  or stated elsewhere: the merge gate (`gates.merge`), a non-empty clarify Asked
+  bucket, an unresolved INCONCLUSIVE AC, no timeout standing in for an approval,
+  no route around a plugin hook, no cron or unattended trigger. Two owner
+  decisions add to it: **destructive-op confirmation** and **every emissary
+  post** (V5's writing half) stay human. So does approving a **multi-child
+  split** from `priest-ripper`.
+- **The earnable classes — `decided, unbuilt`.** Clarify *suggestions*, the
+  approach-selection fold on a close call, and a **one-task pass-through
+  split** may each move from human to `priest`, one class at a time, on measured
+  agreement between `priest`'s would-be answer and the human's. Nothing measures
+  that agreement today — the corpus is retired — so no class has moved.
+  **The pass-through split reverses a rule and says so:** today `priest-ripper`'s
+  output is always a human gate with no exception rule, and `bin/priest-decompose`
+  ships no `--approve` flag, because a bad split fails *green*. That argument is
+  about a split into children, each verifying itself while the whole is
+  unfinished; a pass-through has one child whose criteria are the ask's own, so
+  there is no whole for it to leave unfinished. The rule stands until a class is
+  earned, and the multi-child split is floor.
+- **The promotion threshold — `open`.** How much agreement, over how many rows,
+  earns a class is undecided. No number is written here on purpose; a
+  default would be the decision this vocabulary exists to stop being made
+  silently.
+
+Above the floor the goal is fewer touchpoints; the floor itself is not traded
+against that goal, and a class earned is never one listed as floor.
 
 ---
 
