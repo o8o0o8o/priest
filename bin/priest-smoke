@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# priest-smoke — the checked-in smoke list the priest-prowler smoke mode reads.
+#
+# The format and the rules are skills/priest-prowler/references/smoke.md; this
+# command is what holds them. Three subcommands:
+#
+#   priest-smoke check   [--repo <dir>]
+#       Is there a committed, valid smoke list? Prints `smoke: ready (<n> paths)`,
+#       or `smoke: not-assessable (<reason>)`. Never prints `pass`: this command
+#       says whether the list can be used, not whether the paths work.
+#   priest-smoke draft   [--repo <dir>]
+#       Propose a list from git-tracked route files and README `## ` headings, on
+#       stdout. Writes nothing.
+#   priest-smoke approve --from <file> --answer yes --approved-by <name>
+#                        [--replace] [--repo <dir>]
+#       Stamp the approval and write priest-smoke.json. Writes nothing unless the
+#       answer is exactly `yes`, and refuses to replace an existing list without
+#       --replace. Commit the file afterwards; until then `check` says untracked.
+#
+# Exit: 0 ok; 2 malformed list or bad usage; 3 not-assessable (check: no committed
+# list; draft: nothing to propose); 1 approve declined or refused. Exit 3 here means
+# not-assessable — it is this command's code, not priest-context's profile mismatch.
+#
+# Untrusted text (README headings, route paths, the list itself) is only ever read
+# from files or stdin by jq as data; none of it reaches a shell command line.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+LIST_NAME="priest-smoke.json"
+
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage_die() { printf 'priest-smoke: %s\n' "$1" >&2; exit 2; }
+
+# The whole format, as one jq predicate. `$need_approval` is false only for a draft,
+# which by definition has not been approved yet. Prints the first problem, or nothing.
+VALIDATE='
+  def nonempty: type == "string" and length > 0;
+  def path_errs:
+    if (keys - ["id","name","entry","steps","expect"]) != [] then "path has unknown keys: \(keys - ["id","name","entry","steps","expect"] | join(","))"
+    elif (.id | nonempty and test("^[a-z0-9-]+$")) | not then "path id must be lowercase letters, digits and -"
+    elif (.name | nonempty) | not then "path \(.id): name must be a non-empty string"
+    elif (.entry | nonempty) | not then "path \(.id): entry must be a non-empty string"
+    elif (.steps | type == "array" and length > 0 and all(.[]; nonempty)) | not then "path \(.id): steps must be a non-empty array of non-empty strings"
+    elif (.expect | nonempty) | not then "path \(.id): expect must be a non-empty string"
+    else empty end;
+  if type != "object" then "the list must be a JSON object"
+  elif (keys - ["schema_version","approved","paths"]) != [] then "unknown top-level keys: \(keys - ["schema_version","approved","paths"] | join(","))"
+  elif .schema_version != 1 then "schema_version must be 1"
+  elif $need_approval and (.approved | type != "object") then "approved must be an object with by and at"
+  elif $need_approval and ((.approved.by | nonempty) and (.approved.at | nonempty) | not) then "approved.by and approved.at are required"
+  elif ($need_approval | not) and has("approved") then "a draft must not carry an approval"
+  elif (.paths | type == "array" and length > 0) | not then "paths must be a non-empty array"
+  elif ([.paths[] | type == "object"] | all | not) then "every path must be an object"
+  elif ([.paths[].id] | length) != ([.paths[].id] | unique | length) then "path ids must be unique"
+  elif $need_approval and ([.paths[] | .. | strings | select(startswith("TODO:"))] | length > 0) then "a TODO: placeholder from the draft is still in the list — write the real step or expectation first"
+  else first(.paths[] | path_errs) // empty end
+'
+
+# <file> <need_approval true|false> — prints the first problem, exit 0 when valid.
+validate_file() {
+  local why
+  if ! why="$(jq -r --argjson need_approval "$2" "$VALIDATE" "$1" 2>/dev/null)"; then
+    printf 'priest-smoke: invalid smoke list: not valid JSON\n' >&2; return 2
+  fi
+  if [ -n "$why" ]; then printf 'priest-smoke: invalid smoke list: %s\n' "$why" >&2; return 2; fi
+  return 0
+}
+
+repo_root() { # <dir>
+  priest_git -C "$1" rev-parse --show-toplevel 2>/dev/null || usage_die "not a git repository: $1"
+}
+
+not_assessable() { printf 'smoke: not-assessable (%s)\n' "$1"; exit 3; }
+
+cmd_check() {
+  local root list
+  root="$(repo_root "$REPO")" || exit 2; list="$root/$LIST_NAME"
+  [ -e "$list" ] || [ -L "$list" ] || not_assessable "no smoke list"
+  if priest_git -C "$root" check-ignore -q -- "$LIST_NAME"; then not_assessable "ignored"; fi
+  if ! priest_git -C "$root" ls-files --error-unmatch -- "$LIST_NAME" >/dev/null 2>&1; then not_assessable "untracked"; fi
+  # A committed symlink is committed as a pointer: git would vouch for the link while
+  # jq read whatever it points at, which nobody checked in.
+  if [ -L "$list" ] || [ "$(priest_git -C "$root" ls-files -s -- "$LIST_NAME" | cut -c1-6)" = 120000 ]; then not_assessable "symlink"; fi
+  # Tracked is not committed: an edit nobody checked in must not count. Compare the
+  # bytes on disk with the HEAD blob rather than asking `git diff`, which trusts the
+  # index — assume-unchanged, skip-worktree and a clean filter all hide an edit from it.
+  # --no-filters hashes the raw bytes, which is what jq will read.
+  local head_blob disk_blob
+  head_blob="$(priest_git -C "$root" rev-parse -q --verify "HEAD:$LIST_NAME" 2>/dev/null)" || not_assessable "uncommitted"
+  disk_blob="$(priest_git -C "$root" hash-object --no-filters -- "$list" 2>/dev/null)" || not_assessable "uncommitted"
+  [ "$head_blob" = "$disk_blob" ] || not_assessable "uncommitted"
+  validate_file "$list" true || exit 2
+  printf 'smoke: ready (%s paths)\n' "$(jq '.paths | length' "$list")"
+}
+
+cmd_draft() {
+  local root readme candidates
+  root="$(repo_root "$REPO")" || exit 2
+  readme="$root/README.md"; [ -f "$readme" ] || readme=/dev/null
+  # Route paths arrive NUL-delimited on stdin, so a name with spaces or newlines is
+  # one element and never a word on a command line.
+  candidates="$(priest_git -C "$root" ls-files -z -- 'app/**/page.*' 'app/page.*' 'pages/**' 'routes/**' \
+    | jq -Rs --rawfile readme "$readme" '
+      def slug: ascii_downcase | gsub("[^a-z0-9]+"; "-") | ltrimstr("-") | rtrimstr("-");
+      def route:
+        if test("^app/") then sub("^app"; "") | sub("/page\\.[^/]+$"; "")
+        else sub("^(pages|routes)"; "") | sub("\\.[^./]+$"; "") | sub("/index$"; "") end
+        | if . == "" then "/" else . end;
+      ( split("\u0000") | map(select(length > 0)) | map(route) | unique
+        | map({ id: ("route" + (if . == "/" then "-root" else "-" + slug end)),
+                name: ("Open " + .), entry: .,
+                steps: ["open " + ., "TODO: the action a person takes here"],
+                expect: "TODO: what must be true when it works" }) )
+      + ( $readme | split("\n") | map(select(test("^## "))) | map(sub("^## +"; "") | rtrimstr("\r"))
+          | map(select(slug != "")) | unique
+          | map({ id: ("readme-" + slug), name: ., entry: ("README.md#" + slug),
+                  steps: ["TODO: the steps README section \"" + . + "\" promises"],
+                  expect: "TODO: what must be true when it works" }) )
+      | unique_by(.id)')"
+  [ -n "$candidates" ] || { printf 'priest-smoke: could not read the routes or README\n' >&2; exit 2; }
+  [ "$(printf '%s' "$candidates" | jq 'length')" -gt 0 ] || not_assessable "nothing to draft: no tracked routes and no README headings"
+  printf '%s' "$candidates" | jq '{ schema_version: 1, paths: . }'
+}
+
+cmd_approve() {
+  local root list tmp
+  [ -n "$FROM" ] || usage_die "approve needs --from <file>"
+  [ -f "$FROM" ] || usage_die "no such file: $FROM"
+  if [ "$ANSWER" != "yes" ]; then
+    printf 'priest-smoke: not approved (answer: %s); nothing written\n' "${ANSWER:-none}" >&2; exit 1
+  fi
+  [ -n "$BY" ] || usage_die "approve needs --approved-by <name>"
+  root="$(repo_root "$REPO")" || exit 2; list="$root/$LIST_NAME"
+  if [ -e "$list" ] && [ "$REPLACE" != 1 ]; then
+    printf 'priest-smoke: %s already exists; approval is once — pass --replace to approve a new list\n' "$LIST_NAME" >&2; exit 1
+  fi
+  validate_file "$FROM" false || exit 2
+  tmp="$(mktemp "$root/.priest-smoke.XXXXXX")" || exit 1
+  if ! jq --arg by "$BY" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{ schema_version, approved: { by: $by, at: $at }, paths }' "$FROM" > "$tmp" \
+     || ! validate_file "$tmp" true; then
+    rm -f "$tmp"; exit 2
+  fi
+  mv "$tmp" "$list"
+  printf 'wrote %s — commit it; until then `priest-smoke check` reports untracked\n' "$LIST_NAME"
+}
+
+SUB="${1:-}"; [ $# -gt 0 ] && shift
+case "$SUB" in -h|--help|help) usage 0 ;; check|draft|approve) ;; "") usage 2 ;; *) usage_die "unknown subcommand: $SUB" ;; esac
+REPO="."; FROM=""; ANSWER=""; BY=""; REPLACE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) shift; [ -n "${1:-}" ] || usage_die "--repo needs a directory"; REPO="$1" ;;
+    --from) shift; [ -n "${1:-}" ] || usage_die "--from needs a file"; FROM="$1" ;;
+    --answer) shift; ANSWER="${1:-}" ;;
+    --approved-by) shift; BY="${1:-}" ;;
+    --replace) REPLACE=1 ;;
+    -h|--help) usage 0 ;;
+    *) usage_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+case "$SUB" in check) cmd_check ;; draft) cmd_draft ;; approve) cmd_approve ;; esac
