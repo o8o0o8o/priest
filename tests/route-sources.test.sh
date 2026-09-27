@@ -224,6 +224,35 @@ else
 fi
 rm -rf "$OTHER"
 
+# --- the lurker-start step survives the refusal --------------------------------
+# `--quiet` with no manifest must stay a refusal (non-zero, empty stdout), and the
+# stage step lifted verbatim from stage-lurker.md must still complete on it.
+NOMAN="$(mktemp -d)"; git -C "$NOMAN" init -q
+out=$(cd "$NOMAN" && "$BIN/priest-route-sources" "anything" --quiet 2>/dev/null); rc=$?
+if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
+  pass "--quiet with no manifest exits non-zero with empty stdout"
+else
+  fail "--quiet with no manifest: exit $rc, stdout '$out'"
+fi
+STAGE_DOC="$HERE/../skills/priest/references/stage-lurker.md"
+block=$(awk '/subagent-step:begin lurker-start/{f=1} f&&/^```bash$/{b=1;next} b&&/^```$/{exit} b' "$STAGE_DOC")
+block=${block//bin\//$BIN/}
+block=${block//<task>/anything}
+out=$(cd "$NOMAN" && bash -c "$block" 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [[ "$out" == *local-only* ]]; then
+  pass "the lurker-start block completes with no manifest and names local-only sources"
+else
+  fail "the lurker-start block failed with no manifest (exit $rc): $out"
+fi
+mkdir "$NOMAN/.claude"; printf '{bad' > "$NOMAN/.claude/sources-manifest.json"
+out=$(cd "$NOMAN" && bash -c "$block" 2>&1); rc=$?
+if [ "$rc" -ne 0 ] && [[ "$out" != *local-only* ]]; then
+  pass "the lurker-start block does not claim local-only for a malformed manifest"
+else
+  fail "a malformed manifest was reported as local-only (exit $rc): $out"
+fi
+rm -rf "$NOMAN"
+
 
 # --- the clone is its git root, not the process working directory -----------
 #

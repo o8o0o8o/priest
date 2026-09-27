@@ -33,9 +33,23 @@ verbatim, and any record or answers the previous gate left for it (the Phase 0b
 answers, when this is the first step after the prompt), which it runs first. Then:
 
 ```bash
-bin/priest-dispatch --stage-start lurker \
-  --detail "$(bin/priest-route-sources "<task>" --quiet)"
+err="$(mktemp)"
+if ! detail="$(bin/priest-route-sources "<task>" --quiet 2>"$err")"; then
+  if grep -q 'manifest not found' "$err"; then
+    detail="sources: local-only (no sources manifest in this clone)"
+  else
+    cat "$err" >&2; rm -f "$err"; exit 1
+  fi
+fi
+rm -f "$err"
+bin/priest-dispatch --stage-start lurker --detail "$detail"
 ```
+
+In a clone with no `.claude/sources-manifest.json` the router refuses — non-zero
+exit, empty stdout — rather than answer with priest's own sources, so the step
+names local-only sources instead of handing `--detail` an empty string. Any other
+router failure (a malformed manifest, a routing error) is not a missing manifest:
+the step prints the router's own error and stops rather than claim local-only.
 
 then `bin/priest-context --profiles --quiet` (step 2.1 below). It returns **one
 summary line**: the `summoning priest-lurker` line `--stage-start` printed,
