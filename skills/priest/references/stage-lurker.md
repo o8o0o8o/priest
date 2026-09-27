@@ -98,7 +98,7 @@ Do not also write one.**
 
    ```bash
    bin/priest-dispatch --stage-done <id> --repo <clone> \
-     --stage lurker=ok:<bundle> --to ripper --next decomposition --run <branch>
+     --stage lurker=ok:<bundle> --to next --run <branch>
    ```
 
    It returns **one summary line**: the `lurker ok` (or `invalid` / `failed`)
@@ -110,18 +110,19 @@ Do not also write one.**
    The status is `lurker=ok:<bundle>` — or `lurker=invalid:<bundle>`,
    `lurker=skipped`, `lurker=failed`. An `invalid` bundle recorded as such is a
    state an attach can see; a missing entry is indistinguishable from a stage
-   that never ran. Pass `--to ripper` even when the bundle is `invalid` — a
-   transition that handed on an unreadable artifact is exactly the event the
-   corpus exists to capture, and it records `readable: false` rather than
-   refusing.
+   that never ran. Pass `--to next` even when the bundle is `invalid`: the
+   transition still happened, and the next step is read off the recorded stage
+   plan — `priest-ripper`, or the workflow when the plan turned ripper `off`, so
+   no ripper span is opened on a run that never runs it. Naming ripper as the
+   destination on such a run is refused.
 
    **It prints the `lurker ok` event line, the step returns it, and you emit it as
    returned. Do not retype it.** The counts in it
    are read out of the bundle by the command, which is the whole reason this is
    one command and not three — see *The transcript contract* in `../SKILL.md`.
 
-   `--next decomposition` prints the path priest-ripper writes to, so asking for
-   it is not a second block.
+   With ripper on, `--to next` also prints the path priest-ripper writes to, so
+   asking for it is not a second block.
 
 **Step 3: Use the context.**
 

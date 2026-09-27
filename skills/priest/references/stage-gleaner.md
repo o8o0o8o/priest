@@ -26,7 +26,8 @@ bin/priest-dispatch --stage-start gleaner --detail "over the finished run <branc
 ```
 
 It returns **one summary line**: the `summoning priest-gleaner` line, verbatim —
-or, with the key `off`, the step-1 record's line and no summoning. The report
+or, with the key `off`, the line printed by the command that closes the
+transition in the stage's place (below) and no summoning. The report
 path follows as its **hand-on payload**, for the next step.
 <!-- subagent-step:end -->
 
@@ -69,22 +70,21 @@ nothing about what any of them said.
    **It prints the `gleaner ok` event line, the step returns it, and you emit it as
    returned. Do not retype it.**
 
-   `--to-artifact` is needed here and nowhere else: the crusher→done row carries
+   `--to-artifact` is needed on this transition and no other: the crusher→done row carries
    the run's own `STATE.json`, which is not the artifact this stage produced.
 
    This is the third and last transition, and the only one whose artifact belongs
    to the plugin — so it is **read**, never written to, exactly as everywhere else.
-   The command refuses a state that is not at `phase: "done"` rather than
-   recording a run as finished on priest's say-so; a run that stalled short of it
-   leaves no terminal row, which is the honest record of a run that did not
-   terminate.
 
 **Step 1 runs on every dispatched run; the `gleaner` key governs steps 2 and 3
 only (R67).** So read the key in Phase 0b like the other two — `on` (the default)
 runs the stage at Phase 3 without asking, `ask` puts it in the one prompt, `off`
 skips it — and read `off` as *do not wrap*, never as *do not record*.
-With the key `off`, run step 1, record the artifact against the dispatch, and
-spawn nothing. No key sends the report: `send` governs metrics spans only.
+With the key `off`, run step 1, then close the transition exactly as step 3
+does — `bin/priest-dispatch --stage-done <id> --repo <clone> --stage
+gleaner=ok:<report> --to done --to-artifact <STATE.json> --run <branch>` — in
+`gleaner-start`, and spawn nothing. That is what writes the handover mark, so a
+dispatch with the key `off` still has exactly one. No key sends the report: `send` governs metrics spans only.
 
 The asymmetry is not a carve-out for a favourite stage. It is what the two halves
 cost: step 1 writes a gitignored file that no `decisions.jsonl` row and no route
@@ -93,9 +93,8 @@ the only durable record of what the run found. Steps 2 and 3 are different: step
 spends a whole agent only to present a report that is already on disk, and step 3
 closes the dispatch's crusher→done transition, which is also where
 `priest-dispatch` writes the handover mark. So declining them saves an agent's
-tokens and time, and costs the dispatch its terminal row and its time-to-handover
-mark — a price a person can reasonably choose to pay, stated so it is chosen
-knowingly. `priest-lurker`
+tokens and time, and `gleaner-start` closes the transition in step 3's place, so
+the handover mark is kept either way. `priest-lurker`
 and `priest-ripper` have no such split — both halves of each are the work — which is why
 `off` still means *skip entirely* for them.
 
