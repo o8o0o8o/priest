@@ -82,8 +82,8 @@ enum() { jq -c "$1" "$SCHEMA"; }
   && ok "every finding carries an (a)/(b)/(c)/none grade" || bad "abc enum is $(enum '.["$defs"].finding.properties.abc.enum')"
 [ "$(enum '.["$defs"].rung.properties.modes.required')" = '["delivery","regression","smoke"]' ] \
   && ok "every rung carries the three modes" || bad "modes.required is $(enum '.["$defs"].rung.properties.modes.required')"
-[ "$(enum '.["$defs"].rung.properties.rung.enum')" = '["local","preview"]' ] \
-  && ok "rungs are local and preview" || bad "rung enum is $(enum '.["$defs"].rung.properties.rung.enum')"
+[ "$(enum '.["$defs"].rung.properties.rung.enum')" = '["local","preview","prod"]' ] \
+  && ok "rungs are local, preview and prod" || bad "rung enum is $(enum '.["$defs"].rung.properties.rung.enum')"
 jq -e '.properties.inputs.properties | has("plan") | not' "$SCHEMA" >/dev/null \
   && ok "the plan is not an input field" || bad "the schema accepts a plan input"
 jq -e '.properties.inputs.additionalProperties == false' "$SCHEMA" >/dev/null \

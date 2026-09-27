@@ -50,8 +50,11 @@ entry in the report. A rung that cannot be reached is still recorded, with
 one must read differently. Never substitute a code reading for an unreachable
 target; a proxy would launder "not observed" into a clean bill of health.
 
-The prod rung is not part of this stage yet (`docs/VISION.md` V12). Do not exercise
-prod.
+A third rung, **prod**, is not part of this pass: it runs after the change has
+merged, re-entered through `/priest-resume`, and without a test account it is
+public, logged out and read-only. Its contract — what it may touch, the
+once-per-repo account question, and how it is armed and re-entered — is
+[`references/prod.md`](references/prod.md). Never exercise prod outside it.
 
 ## Three modes, per rung
 

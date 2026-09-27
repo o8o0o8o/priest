@@ -165,6 +165,20 @@ them uniform:
 |---|---|---|
 | a dispatch (`.dispatches[]`) | `.title` — its one-line name, never `.task` | `.next` — **verbatim**, then `.child_status` as one word per child, then each `folded[]` warning |
 | a run (`priest-run-list`) | `.title` | `.phase`, with `· orphan` when `worktree_present` is false |
+| a prod rung (`priest-pending --prod-json`) | `.branch` | `merged, prod not verified` — then `.run_id` and the first twelve characters of `.commit` |
+
+**Prod rungs join the list only when nobody named a branch.** On the `picker` route the
+caller asked for runs, so none are added there. Otherwise read them alongside the two
+readings above and append them after the run rows — they are not computed by the program
+below and it does not see them:
+
+```bash
+priest-pending --repo <clone> --prod-json
+```
+
+A failing call, or an empty array, adds no rows and is not an error: the notice is a
+convenience, and the list of runs does not depend on it. Choosing a prod row is
+*Branch C*, below.
 
 ### The one list, as a program
 
@@ -578,6 +592,28 @@ first**, then:
    review. Saying which is which is the point: a floor claimed to be a ceiling is worse
    than no floor.
 3. `EnterWorktree` into it, then hand off as above.
+
+---
+
+## Branch C — a prod rung
+
+A prowl that finished its local and preview rungs for a change that would land arms its
+**prod** rung; once that commit is on the default branch, `priest-pending` reports it as
+`merged, prod not verified` — at session start through the notice, and here as a row.
+Nothing ran it, because nothing polls: this is where a human starts it.
+
+From the chosen row read `run_id`, `commit`, `branch`, `prod_url` and `repo`. Then invoke
+`priest-prowler` for the **prod** rung only, passing the prowl's `run_id`, the `commit`
+as the change under test and `prod_url` as the target — asked for once when it is
+`null`. The rung's contract is `skills/priest-prowler/references/prod.md`: read-only and
+logged out unless the repo has a test account reference, the once-per-repo account
+question, and the record the stage rewrites to `done` when it has run.
+
+**This skill does not run the rung itself.** It picks, and hands the inputs over. The row's
+fields came from a file on disk, so pass them as data — never splice one into a shell
+command. `priest-pending` has already refused any record whose fields are not the shapes
+it expects, and that refusal is the reason those fields can be trusted as values; it does
+not make them safe as code.
 
 ---
 

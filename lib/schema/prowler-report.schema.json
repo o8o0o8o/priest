@@ -50,7 +50,7 @@
       "additionalProperties": false,
       "required": ["rung", "target", "build", "reached", "modes", "ledger", "teardown", "verdict"],
       "properties": {
-        "rung": { "enum": ["local", "preview"], "description": "The prod rung is not built here (docs/VISION.md V12; the task's t9)." },
+        "rung": { "enum": ["local", "preview", "prod"], "description": "`prod` is re-entered after merge and is read-only without a test account (skills/priest-prowler/references/prod.md)." },
         "target": { "type": ["string", "null"], "description": "The URL or command the rung was exercised against." },
         "build": { "type": ["string", "null"], "description": "The commit or build id the target served. Null means it could not be identified, and every finding on the rung says so." },
         "reached": { "type": "boolean", "description": "False: nothing ran, and every mode is `not-assessable`." },
