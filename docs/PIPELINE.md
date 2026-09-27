@@ -294,7 +294,7 @@ and the arguments stayed with the skills where a reader is already looking.
 | validator | `priest-context --validate` | `priest-decompose --check` | `priest-report` (validates as it writes) |
 | provenance | `findings[].provenance`, cross-checked against `sources[].id` | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken and `fog[]` the decisions not yet phrasable | the field each row came from, plus `extracted` beside `seen` per source |
 | sensitivity | `identified` unless every source is local | **inherited** from the bundle, never recomputed | `identified`, with no second value available |
-| scope | one profile per bundle | the bundle's | the run |
+| scope | one profile per bundle | the bundle's | the run — or every child of a split, as one artifact (`--dispatch`) |
 | gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag. Two questions: approve the split, and **choose the run order** | none |
 | position (`side`, column 8 of `PRIEST_STAGES`) | before the workflow | before the workflow | **after** it |
 | writes a decision row | no | no | no |

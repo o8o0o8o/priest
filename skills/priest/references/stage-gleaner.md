@@ -16,7 +16,10 @@ whether `priest-lurker` ran, and any record the previous gate left for it, which
 runs first. It runs step 1 below — unconditionally (R67) — as
 `bin/priest-report --repo <clone> --run <branch> --out <the report path>`, with
 `--bundle <the bundle path>` when `priest-lurker` ran, both paths resolved from the
-dispatch's artifact paths; then:
+dispatch's artifact paths. **When the dispatch is a split** — its record carries
+`children` — it runs `bin/priest-report --dispatch <id> --repo <clone> --out <the
+report path>` instead (plus `--bundle` as above), which writes ONE report over
+every child, each row naming its child and branch; then:
 
 ```bash
 bin/priest-dispatch --stage-start gleaner --detail "over the finished run <branch>"
