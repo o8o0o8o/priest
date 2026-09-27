@@ -400,7 +400,7 @@ cannot forget it (**R34**).
 3   terminal                 none      phase == "done"
 4   unclassified             escalate  history or requirements is present and is not a list of objects
 5   inconclusive-ac          escalate  an AC's latest verdict is INCONCLUSIVE
-6   inconclusive-check       escalate  a generic quality check's latest verdict is INCONCLUSIVE and its checks[] row is not descoped-by-user
+6   inconclusive-check       escalate  a generic quality check's latest verdict is INCONCLUSIVE (a descope is never read: fail closed)
 7   unclassified             escalate  ena == "auto-continue" AND age_sec < 0
 8   live-turn                none      ena == "auto-continue" AND age_sec < stale_sec
 9   crash                    answer    ena == "auto-continue" AND age_sec >= stale_sec

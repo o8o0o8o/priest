@@ -80,7 +80,7 @@ def loop_count: [ num(.iteration.fix), num(.iteration.review) ] | max;
 # max(cap, acked_through) — mirrors lb_effective_budget(cap, acked).
 def effective_budget: [ num($cap), num(.gates.loop_budget.acked_through) ] | max;
 
-# Unresolved INCONCLUSIVE ACs — one of the two hard stops.
+# Unresolved INCONCLUSIVE ACs — one of the three hard stops.
 #
 # NOT read from checks[]. The plugin records an INCONCLUSIVE AC there as
 # `result: "info"` (SKILL.md:474), and `info` is ALSO used for ordinary
@@ -123,29 +123,23 @@ def inconclusive:
 #
 #   { phase: "self-verify-check", name, result: "pass|fail|inconclusive", … }
 #
-# Same two resolutions as an AC, read the same way. Re-verification: the latest
-# verdict per name. Descope: a generic check has no requirement to drop, so the
-# plugin marks it with the literal token `descoped-by-user` in that check's own
-# checks[] evidence. That is a fixed marker the plugin defines, not prose to
-# decompose. A checks[] container nobody can read descopes nothing, which is the
-# fail-closed direction. Only a NAMED checks[] row can descope: a nameless one
-# would descope every nameless verdict at once.
-def descoped_checks:
-  [ (.checks | as_list_or_empty)[]
-    | select((type == "object")
-             and ((.name | type) == "string")
-             and ((.evidence | type) == "string")
-             and (.evidence | contains("descoped-by-user")))
-    | .name ];
-
+# Only ONE of an AC's two resolutions is readable here. Re-verification: the
+# latest verdict per name. Descope is NOT: the plugin clears a descoped generic
+# check only when it is recorded in TWO places — `descoped-by-user` in that
+# check's checks[] evidence AND an entry under CONTEXT.md `## Human choices`
+# (phase-3-gates.md, "How a descoped generic check is recorded"). The second is
+# prose in a file, not a STATE field, and this classifier routes on structured
+# state only. Clearing on the checks[] marker alone would be looser than the
+# plugin: a one-sided descope would turn a floor stop off. So this FAILS CLOSED —
+# an inconclusive check stays unresolved until a later verdict re-runs it, and a
+# descoped one escalates for the human to confirm. If the plugin ever writes the
+# second place as a structured field, read it here; do not invent one.
 def inconclusive_checks:
-  descoped_checks as $descoped
-  | [ (.history | as_list_or_empty)[]
+  [ (.history | as_list_or_empty)[]
       | select((type == "object") and .phase == "self-verify-check") ]
   | group_by(.name) | map(last)
   | [ .[]
-      | select(.result == "inconclusive")
-      | select((.name as $n | $descoped | index($n)) == null) ];
+      | select(.result == "inconclusive") ];
 
 # ── the three hard stops, as predicates ──────────────────────────────────────
 #

@@ -273,7 +273,10 @@ assert "re-run generic check is resolved (latest verdict wins)" unclassified esc
   '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
     "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"},
                {"phase":"self-verify-check","name":"build","result":"pass"}]}'
-assert "descoped generic check is resolved (descoped-by-user on its checks[] row)" unclassified escalate \
+# The plugin clears a descope only with BOTH a checks[] descoped-by-user row and a
+# CONTEXT.md Human-choices entry. The second is not a STATE field, so a
+# checks[]-only descope must still escalate — the arm is never looser than the plugin.
+assert "a checks[]-only descope still escalates (fail closed)" inconclusive-check escalate \
   '{"phase":"self-verify","approved":true,"expected_next_action":"user-approval",
     "checks":[{"name":"build","result":"info","evidence":"inconclusive; descoped-by-user"}],
     "history":[{"phase":"self-verify-check","name":"build","result":"inconclusive"}]}'

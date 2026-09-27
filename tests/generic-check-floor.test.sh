@@ -218,7 +218,7 @@ has "$SPINE" 'two mandatory exceptions' \
 
 echo "================ the scope boundary (J2) ================"
 
-# The boundary moved: priest's classifier now routes on the stop (M5), so the
+# The boundary moved: priest's classifier now routes on the stop, so the
 # clause states that, and that the plugin still blocks its own gate (AP3).
 has "$GATES" 'A dispatcher routes on it too' \
   'J2: the dispatcher boundary is stated, not left to inference'
