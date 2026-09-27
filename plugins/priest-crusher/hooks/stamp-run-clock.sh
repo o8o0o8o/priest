@@ -28,6 +28,21 @@
 # The clock file, the sealing rule and the three-state duration verdict all live
 # in hooks/lib/run-clock.sh; this script is only the trigger.
 #
+# A RUN THAT NEVER ENTERED ITS WORKTREE. When EnterWorktree refuses (a session
+# started at the repo root, e.g. a dispatched subagent) the run reaches its worktree
+# with a `cd <worktree> &&` prefix on every command, and the payload's `.cwd` stays
+# the primary checkout. So this hook reads the prefix too, through the same
+# `rrs_command_dir` the Bash gates use, and applies the same same-repo check to it.
+# When the run was found that way it also records a session pointer
+# (hooks/lib/session-pointer.sh), which is how the command-less Agent/Task/Skill
+# hook finds the same run.
+#
+# EXPLICIT STAMP. `stamp-run-clock.sh --state <absolute STATE.json>` stamps that
+# run's clock with no payload at all. It is what seals the clock of a run whose
+# Stop event never fires — a dispatched child's turn-end is `SubagentStop`, which
+# this plugin does not register — so such a run calls it after writing
+# `phase: "done"`.
+#
 # Failure policy: FAIL OPEN, ALWAYS. Every path exits 0 and nothing is written to
 # stdout (a PreToolUse hook's stdout is not a free-form channel). A missing jq, a
 # missing run, an unreadable state file or a failed write all silently skip.
@@ -38,38 +53,63 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
-# --- Resolve the project root that owns .priest/priest-crusher/<branch>/ ------------------
-# Mirrors record-outcome.sh: start from CLAUDE_PROJECT_DIR (or $PWD), resolve to
-# the git toplevel, then retarget to a same-repo linked worktree when the event
-# actually fired in one (shared git-common-dir, different toplevel; common-dirs
-# normalised via cd-into + `pwd -P`). Nested/embedded repos have their own
-# common-dir and are deliberately left alone.
-project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
-project_dir="$(cd "$project_dir_base" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)"
-[ -n "$project_dir" ] || project_dir="$project_dir_base"
-
+# Either the run is named explicitly (`--state`) or it is resolved from the hook
+# payload. Both then pass the same gates below.
+from_command=0
+retargeted=0
 _input=""
-[ -t 0 ] || _input="$(cat 2>/dev/null || true)"
-op_cwd=""
-if [ -n "$_input" ] && command -v jq >/dev/null 2>&1; then
-  op_cwd="$(printf '%s' "$_input" | jq -r '.cwd // ""' 2>/dev/null || true)"
-fi
-[ -n "$op_cwd" ] || op_cwd="$PWD"
-if [ -d "$op_cwd" ]; then
-  cwd_top="$(cd "$op_cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null || true)"
-  if [ -n "$cwd_top" ] && [ "$cwd_top" != "$project_dir" ]; then
-    cwd_common="$(cd "$op_cwd" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
-    base_common="$(cd "$project_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
-    if [ -n "$cwd_common" ] && [ "$cwd_common" = "$base_common" ]; then
-      project_dir="$cwd_top"
-    fi
+if [ "${1:-}" = "--state" ]; then
+  state="${2:-}"
+  [ -n "$state" ] || exit 0
+else
+  # rrs_command_dir (the `cd`/`git -C` prefix) and the session pointer. Both are
+  # optional: without them the hook resolves from `.cwd` alone, as it always did.
+  # shellcheck source=lib/resolve-run-state.sh
+  . "$SCRIPT_DIR/lib/resolve-run-state.sh" 2>/dev/null || true
+  # shellcheck source=lib/session-pointer.sh
+  . "$SCRIPT_DIR/lib/session-pointer.sh" 2>/dev/null || true
+
+  # --- Resolve the project root that owns .priest/priest-crusher/<branch>/ ------------------
+  # Mirrors record-outcome.sh: start from CLAUDE_PROJECT_DIR (or $PWD), resolve to
+  # the git toplevel, then retarget to a same-repo linked worktree when the event
+  # actually fired in one (shared git-common-dir, different toplevel; common-dirs
+  # normalised via cd-into + `pwd -P`). Nested/embedded repos have their own
+  # common-dir and are deliberately left alone.
+  project_dir_base="${CLAUDE_PROJECT_DIR:-$PWD}"
+  project_dir="$(cd "$project_dir_base" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)"
+  [ -n "$project_dir" ] || project_dir="$project_dir_base"
+
+  [ -t 0 ] || _input="$(cat 2>/dev/null || true)"
+  op_cwd=""
+  if [ -n "$_input" ] && command -v jq >/dev/null 2>&1; then
+    op_cwd="$(printf '%s' "$_input" | jq -r '.cwd // ""' 2>/dev/null || true)"
+  fi
+  [ -n "$op_cwd" ] || op_cwd="$PWD"
+  if [ -n "$_input" ] && command -v jq >/dev/null 2>&1 && command -v rrs_command_dir >/dev/null 2>&1; then
+    cmd_dir="$(rrs_command_dir "$(printf '%s' "$_input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)" "$op_cwd")"
+    if [ -n "$cmd_dir" ]; then op_cwd="$cmd_dir"; from_command=1; fi
+  fi
+  target=""
+  if command -v _rrs_same_repo_target >/dev/null 2>&1; then
+    target="$(_rrs_same_repo_target "$project_dir" "$op_cwd")"
+  fi
+  if [ -n "$target" ] && [ "$target" != "$project_dir" ]; then
+    project_dir="$target"
+    retargeted=1
+  fi
+
+  branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
+  [ -n "$branch" ] || exit 0   # not a repo / detached HEAD → nothing to stamp
+
+  # Resolve the layout the way sp_read does, so a run under a legacy layout gets a
+  # clock and a pointer too. The literal is kept only for a missing library.
+  if command -v priest_crusher_run_root >/dev/null 2>&1; then
+    state="$(priest_crusher_run_root "$project_dir")/$branch/STATE.json"
+  else
+    state="$project_dir/.priest/priest-crusher/$branch/STATE.json"
   fi
 fi
 
-branch="$(cd "$project_dir" && git branch --show-current 2>/dev/null || true)"
-[ -n "$branch" ] || exit 0   # not a repo / detached HEAD → nothing to stamp
-
-state="$project_dir/.priest/priest-crusher/$branch/STATE.json"
 # No run for this branch → do NOT create a clock. The clock describes a run; a
 # stray file in a repo that never invoked priest-crusher would be noise, and its
 # absence is exactly what makes the `absent` verdict meaningful.
@@ -93,5 +133,11 @@ jq -e 'type == "object"' "$state" >/dev/null 2>&1 || exit 0
 command -v rc_stamp >/dev/null 2>&1 || exit 0
 
 rc_stamp "$(rc_clock_path "$state")" "$state" 2>/dev/null || true
+
+# Only a run reached through the command prefix gets a pointer: a session that
+# entered its worktree resolves from `.cwd` on every event and needs none.
+if [ "$from_command" -eq 1 ] && [ "$retargeted" -eq 1 ] && command -v sp_write >/dev/null 2>&1; then
+  sp_write "$project_dir" "$(sp_key "$_input")" "$project_dir" 2>/dev/null || true
+fi
 
 exit 0

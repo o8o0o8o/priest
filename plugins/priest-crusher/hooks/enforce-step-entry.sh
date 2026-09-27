@@ -61,7 +61,10 @@ ladder_index() { # <phase> → its 0-based position, or nothing when off the lad
 step="$(step_of_call "$input")"
 [ -n "$step" ] || exit 0
 
-rrs_resolve_state "$input"
+# --session-pointer: these payloads carry no command, so a run whose session never
+# entered its worktree (it `cd`s in on every Bash call) is found through the pointer
+# the clock hook recorded for this session (lib/session-pointer.sh).
+rrs_resolve_state "$input" --session-pointer
 state="$RRS_STATE"
 [ -f "$state" ] || exit 0
 jq -e 'type == "object" and .approved == true and (.phase // "") != "done"' "$state" >/dev/null 2>&1 || exit 0

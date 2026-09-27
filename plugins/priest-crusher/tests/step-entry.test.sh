@@ -150,6 +150,67 @@ expect "hooks.json registers it on Agent|Task|Skill" \
 expect "the hook is executable" "$([ -x "$HOOK" ] && echo yes)" "yes"
 expect "step.sh is executable"  "$([ -x "$STEP" ] && echo yes)" "yes"
 
+# --- cd-prefix fallback: a session that never entered its worktree ----------------
+# The run lives in a linked worktree; every payload's cwd is the primary checkout.
+# The clock hook reads the Bash `cd <worktree> &&` prefix and records a session
+# pointer; this hook, whose payloads carry no command, follows it for that session.
+echo "================ cd-prefix fallback ================"
+CLOCK="$ROOT/hooks/stamp-run-clock.sh"
+P="$T/primary"; W="$T/wt"
+git init -q -b main "$P" 2>/dev/null || git init -q "$P"
+git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$P" worktree add -q -b feat/wt "$W" 2>/dev/null
+P="$(cd "$P" && pwd -P)"; W="$(cd "$W" && pwd -P)"
+WS="$W/.priest/priest-crusher/feat/wt"; mkdir -p "$WS"
+wstate(){ jq -n --arg p "$1" '{approved:true, phase:$p, base:"b0", title:"t"}' > "$WS/STATE.json"; }
+bash_as(){ # <session> <agent> — a cd-prefixed Bash call from the primary checkout
+  jq -n --arg c "$P" --arg w "$W" --arg s "$1" --arg a "$2" \
+    '{tool_name:"Bash",tool_input:{command:("cd \"" + $w + "\" && git status")},cwd:$c,session_id:$s,agent_id:$a}
+     | if $a == "" then del(.agent_id) else . end | if $s == "" then del(.session_id) else . end'; }
+spawn_as(){ # <session> <agent> — a Gate A verifier spawn from the primary checkout
+  jq -n --arg c "$P" --arg s "$1" --arg a "$2" --arg v "$V" --arg g "$GA" \
+    '{tool_name:"Agent",tool_input:{subagent_type:$v,prompt:$g},cwd:$c,session_id:$s,agent_id:$a}
+     | if $a == "" then del(.agent_id) else . end | if $s == "" then del(.session_id) else . end'; }
+hp(){ "$@" | CLAUDE_PROJECT_DIR="$P" bash "$HOOK" >/dev/null 2>&1; echo $?; }
+resolved(){ # [--session-pointer] < payload — the project dir the resolver picks
+  CLAUDE_PROJECT_DIR="$P" bash -c '. "$1"; shift; rrs_resolve_state "$(cat)" "$@"; printf %s "$RRS_PROJECT_DIR"' \
+    _ "$ROOT/hooks/lib/resolve-run-state.sh" "$@"; }
+SPD="$P/.git/priest-crusher-sessions"
+
+wstate define
+bash_as S1 A1 | CLAUDE_PROJECT_DIR="$P" bash "$CLOCK" >/dev/null 2>&1
+wstate execute
+expect "pointer: recorded by the clock hook"          "$(cat "$SPD/S1.A1" 2>/dev/null)" "$W"
+expect "pointer: same session sees the run (blocked)" "$(hp spawn_as S1 A1)" "2"
+expect "pointer: other session unaffected"            "$(hp spawn_as S2 A1)" "0"
+expect "pointer: no session id unaffected"            "$(hp spawn_as "" A1)" "0"
+bash_as S3 "" | CLAUDE_PROJECT_DIR="$P" bash "$CLOCK" >/dev/null 2>&1
+expect "pointer: no agent id -> none recorded"        "$(ls "$SPD" | tr '\n' ' ')" "S1.A1 "
+expect "pointer: no agent id unaffected"              "$(hp spawn_as S3 "")" "0"
+# A Bash payload is never resolved through the pointer, even with the opt-in: an
+# unprefixed command from the primary checkout stays on the primary checkout.
+expect "pointer: Bash payload ignores pointer" \
+  "$(jq -n --arg c "$P" '{tool_name:"Bash",tool_input:{command:"ls"},cwd:$c,session_id:"S1",agent_id:"A1"}' | resolved --session-pointer)" "$P"
+# Without the opt-in the resolver never follows a pointer (every other caller).
+expect "pointer: not followed without the opt-in"     "$(spawn_as S1 A1 | resolved)" "$P"
+# A checkout that holds its own run wins over the pointer.
+PS="$P/.priest/priest-crusher/main"; mkdir -p "$PS"
+jq -n '{approved:true, phase:"execute"}' > "$PS/STATE.json"
+expect "pointer: own run wins"                        "$(spawn_as S1 A1 | resolved --session-pointer)" "$P"
+rm -rf "$P/.priest"
+# An entered session (cwd = the worktree) resolves exactly as before.
+expect "pointer: entered session unchanged" \
+  "$(jq -n --arg c "$W" --arg v "$V" --arg g "$GA" '{tool_name:"Agent",tool_input:{subagent_type:$v,prompt:$g},cwd:$c}' \
+     | CLAUDE_PROJECT_DIR="$P" bash "$HOOK" >/dev/null 2>&1; echo $?)" "2"
+# A pointer to a finished run, or to a worktree no longer on the run's branch, reads as nothing.
+wstate done
+expect "pointer: stale pointer ignored"               "$(spawn_as S1 A1 | resolved --session-pointer)" "$P"
+wstate execute
+git -C "$W" checkout -q -b other 2>/dev/null
+expect "pointer: switched branch ignored"             "$(spawn_as S1 A1 | resolved --session-pointer)" "$P"
+git -C "$W" checkout -q feat/wt 2>/dev/null
+expect "pointer: live again once back on the branch"  "$(spawn_as S1 A1 | resolved --session-pointer)" "$W"
+
 echo
 echo "SUMMARY: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

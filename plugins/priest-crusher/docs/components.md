@@ -84,7 +84,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 | `block-ai-attribution.sh` | Refuses commits and PR bodies containing `Co-Authored-By: Claude`, `🤖 Generated`, and similar. |
 | `validate-pr-diagram.sh` | Refuses a `gh pr create|edit|comment` (and the `gh issue` equivalents) whose body carries a Mermaid fence GitHub will not render. Lints the fence as the parser sees it — host entity-decode included — so an entity that decodes to a quote is caught rather than trusted. Also a CLI: `--check <file>`, which is what Phase 5 step 2 runs on the `.mmd` it writes. The PR body is not in the diff, so no gate in the run could see this; fails **open** on a body it cannot read. |
 | `guard-dangerous-ops.sh` | Fail-closed interrupt during an active run. Blocks commands outside the safe action envelope — destructive filesystem removals, force-push to a protected branch, destructive SQL, infrastructure delete/apply, migration-apply, deploy/publish — unless `unattended_external` is true, so the model must surface them instead of running them unattended. Raw-mode aware; benign build cleanup and own-branch force-push are allowed. |
-| `enforce-step-entry.sh` | *(PreToolUse on Agent / Task / Skill)* During an active run, blocks the call that starts a step while `phase` is still earlier on the ladder — the Gate A / Gate B verifier spawn (by its `mode`) and the code- and security-review skills — and names the `step.sh enter` command to run first. Also refuses a verifier spawn that names no mode. Fails **open** outside a readable, approved, in-flight run. |
+| `enforce-step-entry.sh` | *(PreToolUse on Agent / Task / Skill)* During an active run, blocks the call that starts a step while `phase` is still earlier on the ladder — the Gate A / Gate B verifier spawn (by its `mode`) and the code- and security-review skills — and names the `step.sh enter` command to run first. Also refuses a verifier spawn that names no mode. Fails **open** outside a readable, approved, in-flight run. A run that never entered its worktree is found through the session pointer `stamp-run-clock.sh` records; the pointer is never followed over a checkout that holds its own run. |
 | `prevent-mid-protocol-stall.sh` | *(Stop event)* Blocks turn-ends mid-pipeline by reading `expected_next_action` from `STATE.json`. The antidote to sub-skill output looking completion-shaped. |
 
 ### Non-blocking hooks
@@ -93,7 +93,7 @@ All wired automatically by the plugin install, via `hooks/hooks.json`.
 |---|---|---|
 | `warn-checkout-drift.sh` | PreToolUse | Warns on every command when an active run exists on a branch other than the one checked out — the proactive half of the checkout-drift guard. **Never blocks.** Silent and near-free in non-priest-crusher repos. |
 | `inject-step-rules.sh` | PreToolUse (Agent / Task / Skill) | **Off until `custom_rules_enabled` is true.** Hands a step's custom rules to the call that runs it where `step.sh` output cannot reach: appended to the Gate A / Gate B verifier's prompt (`updatedInput`, no approval decision), and added as context when the code- or security-review skill starts. Silent when there are no rules. |
-| `stamp-run-clock.sh` | PreToolUse + Stop | **Pure measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. [Details below](#the-run-clock). |
+| `stamp-run-clock.sh` | PreToolUse + Stop, or `--state <STATE.json>` | **Measurement.** Stamps `created_at` once and refreshes `updated_at` from `date -u`. On a run it found through a `cd <worktree> &&` prefix, it also records a session pointer (`hooks/lib/session-pointer.sh`) that `enforce-step-entry.sh` follows. [Details below](#the-run-clock). |
 | `record-outcome.sh` | Stop | **Opt-in.** Appends one derived JSON row to the clone's local ledger at `phase: done`. See [Telemetry](telemetry.md#local-run-ledger-opt-in). |
 | `inject-history-reminder.sh` | UserPromptSubmit | **Opt-in, off by default.** Tells non-bundled tools an `.priest/priest-crusher/<branch>/` history folder exists. See [Optional extras](install.md#optional--opt-in-extras). |
 
@@ -142,8 +142,9 @@ Findings reach Phase 4 as **advisory context**: severity comes from the tool, an
 - A negative or over-12h span is **rejected to `null`** rather than reported as a number — a run paused overnight is not a meaningful "how long did this take" figure. That rejection is deliberately distinguishable from "no clock", which still falls back to the old history formula for runs that predate this.
 - Derivation and bounds live once in `hooks/lib/run-clock.sh`, read by both duration consumers (`record-outcome.sh`, `priest-crusher-stats.sh`).
 - The two row writers stamp the clock themselves immediately before reading it, so the recorded row includes the final turn regardless of hook execution order. An event's hooks run in parallel, so registration order is not a contract.
+- A run that reached its worktree with a `cd <worktree> &&` prefix is found through that prefix. Stop hooks never fire for a dispatched child, so after writing `phase: done` such a run seals its clock with `stamp-run-clock.sh --state <STATE.json>`.
 
-It never writes `STATE.json`, and fails open and silent (`tests/run-clock.test.sh`).
+It never writes `STATE.json`; its only other write is the session pointer under the git common dir. It fails open and silent (`tests/run-clock.test.sh`).
 
 ### `settings-fragment.json`
 

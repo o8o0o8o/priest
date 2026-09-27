@@ -99,7 +99,34 @@ rrs_command_dir() {
   return 0
 }
 
-# rrs_resolve_state <input>
+# _rrs_same_repo_target <project_dir> <candidate_dir>
+#   Prints <candidate_dir>'s worktree root when it is a linked worktree OF THE SAME
+#   REPO as <project_dir> (shared common-dir, different toplevel), else
+#   <project_dir> unchanged. A nested/embedded repo has its own common-dir and
+#   never qualifies.
+_rrs_same_repo_target() {
+  local project_dir="${1:-}" cand="${2:-}" cwd_top cwd_common base_common
+  if [ -d "$cand" ]; then
+    cwd_top="$(cd "$cand" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null || true)"
+    if [ -n "$cwd_top" ] && [ "$cwd_top" != "$project_dir" ]; then
+      cwd_common="$(cd "$cand" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
+      base_common="$(cd "$project_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
+      if [ -n "$cwd_common" ] && [ "$cwd_common" = "$base_common" ]; then
+        printf '%s\n' "$cwd_top"
+        return 0
+      fi
+    fi
+  fi
+  printf '%s\n' "$project_dir"
+}
+
+# rrs_resolve_state <input> [--session-pointer]
+#   --session-pointer  OPT-IN. For a payload with no `.tool_input.command` whose
+#                      resolved checkout holds no run for its branch, follow this
+#                      session's pointer (lib/session-pointer.sh) and re-resolve
+#                      through the same same-repo linked-worktree check. Only the
+#                      command-less hook passes it (enforce-step-entry.sh); every
+#                      other caller resolves exactly as before.
 #   RRS_PROJECT_DIR    the git worktree root that owns .priest/priest-crusher/<branch>/
 #   RRS_BRANCH         `git branch --show-current` in RRS_PROJECT_DIR ("" if detached/none)
 #   RRS_STATE          path to the current-branch STATE.json (may not exist)
@@ -108,7 +135,8 @@ rrs_command_dir() {
 #                      cross-branch scan used to guard an on-main / drifted land.
 #                      Requires jq; empty when jq is absent (caller decides policy).
 rrs_resolve_state() {
-  local input="${1:-}"
+  local input="${1:-}" use_pointer=0
+  [ "${2:-}" = "--session-pointer" ] && use_pointer=1
   local has_jq=0
   command -v jq >/dev/null 2>&1 && has_jq=1
 
@@ -134,17 +162,7 @@ rrs_resolve_state() {
     cmd_dir="$(rrs_command_dir "$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)" "$op_cwd")"
     [ -n "$cmd_dir" ] && op_cwd="$cmd_dir"
   fi
-  if [ -d "$op_cwd" ]; then
-    local cwd_top cwd_common base_common
-    cwd_top="$(cd "$op_cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null || true)"
-    if [ -n "$cwd_top" ] && [ "$cwd_top" != "$project_dir" ]; then
-      cwd_common="$(cd "$op_cwd" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
-      base_common="$(cd "$project_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null || echo .)" 2>/dev/null && pwd -P || true)"
-      if [ -n "$cwd_common" ] && [ "$cwd_common" = "$base_common" ]; then
-        project_dir="$cwd_top"
-      fi
-    fi
-  fi
+  project_dir="$(_rrs_same_repo_target "$project_dir" "$op_cwd")"
 
   RRS_PROJECT_DIR="$project_dir"
   RRS_BRANCH="$(cd "$project_dir" 2>/dev/null && git branch --show-current 2>/dev/null || true)"
@@ -154,6 +172,29 @@ rrs_resolve_state() {
   # check the status themselves.
   run_root="$(rrs_run_root "$project_dir")" || true
   RRS_STATE="$run_root/$RRS_BRANCH/STATE.json"
+
+  # Session pointer: the fallback for a run whose session never entered its
+  # worktree. Never for a Bash payload (its command prefix is the better signal and
+  # is already read above), and never over a checkout that holds its own run.
+  if [ "$use_pointer" -eq 1 ] && [ "$has_jq" -eq 1 ] && [ ! -f "$RRS_STATE" ] \
+     && [ -z "$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null || true)" ]; then
+    local sp_lib pointed retarget
+    sp_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/session-pointer.sh"
+    # shellcheck source=/dev/null
+    if [ -f "$sp_lib" ] && . "$sp_lib" 2>/dev/null; then
+      pointed="$(sp_read "$project_dir" "$(sp_key "$input")")"
+      if [ -n "$pointed" ]; then
+        retarget="$(_rrs_same_repo_target "$project_dir" "$pointed")"
+        if [ "$retarget" != "$project_dir" ]; then
+          project_dir="$retarget"
+          RRS_PROJECT_DIR="$project_dir"
+          RRS_BRANCH="$(cd "$project_dir" 2>/dev/null && git branch --show-current 2>/dev/null || true)"
+          run_root="$(rrs_run_root "$project_dir")" || true
+          RRS_STATE="$run_root/$RRS_BRANCH/STATE.json"
+        fi
+      fi
+    fi
+  fi
 
   # Cross-branch active-run scan: approved, non-done runs on OTHER branches. Used
   # to guard a land performed while the checkout is on main / another branch.

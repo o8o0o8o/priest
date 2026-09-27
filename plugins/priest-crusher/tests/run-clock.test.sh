@@ -998,5 +998,56 @@ _rcb="$(sed -n '/^rc_stamp()/,/^}/p' "$LIB" | grep -vE '^[[:space:]]*#' | grep -
 expect "phases: rc_stamp jq invocations unchanged" "$_rcb" "6"
 
 echo ""
+echo "================ cd-prefixed run: a session that never entered its worktree ================"
+# EnterWorktree refused, so the run reaches its worktree with `cd <wt> &&` on every
+# command and the payload's cwd stays the primary checkout. The stamper must follow
+# the prefix exactly as the Bash gates do.
+CP="$T/cdp/primary"; CW="$T/cdp/wt"; mkdir -p "$T/cdp"
+git init -q -b main "$CP" 2>/dev/null || git init -q "$CP"
+git -C "$CP" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$CP" worktree add -q -b feat/cdp "$CW" 2>/dev/null
+CP="$(cd "$CP" && pwd -P)"; CW="$(cd "$CW" && pwd -P)"
+CWS="$CW/.priest/priest-crusher/feat/cdp"; mkdir -p "$CWS"
+jq -n '{approved:false, phase:"define", base:"cdp0"}' > "$CWS/STATE.json"
+cd_payload(){ jq -n --arg c "$CP" --arg w "$CW" \
+  '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:("cd \"" + $w + "\" && git status")},cwd:$c,session_id:"S",agent_id:"A"}'; }
+
+cd_payload | CLAUDE_PROJECT_DIR="$CP" bash "$HOOK" >/dev/null 2>&1
+expect "cd-prefix: clock seeded in the worktree run" "$(jq -r '.base' "$CWS/.run-clock.json" 2>/dev/null)" "cdp0"
+expect "cd-prefix: nothing written in the primary"  "$(find "$CP" -name '.run-clock.json' | wc -l | tr -d ' ')" "0"
+expect "cd-prefix: session pointer recorded"         "$(cat "$CP/.git/priest-crusher-sessions/S.A" 2>/dev/null)" "$CW"
+_cdp_before="$(jq -r .created_at "$CWS/.run-clock.json")"
+jq -n '{approved:true, phase:"execute", base:"cdp0"}' > "$CWS/STATE.json"
+cd_payload | CLAUDE_PROJECT_DIR="$CP" bash "$HOOK" >/dev/null 2>&1
+expect "cd-prefix: later stamp keeps created_at"     "$(jq -r .created_at "$CWS/.run-clock.json")" "$_cdp_before"
+# A Stop payload carries no command: it resolves from its cwd as before and so does
+# not reach the worktree run — the documented limitation, held here so a change to
+# it is deliberate.
+cp "$CWS/.run-clock.json" "$T/cdp-clock-before"
+jq -n '{approved:true, phase:"done", base:"cdp0"}' > "$CWS/STATE.json"
+jq -n --arg c "$CP" '{hook_event_name:"Stop",cwd:$c,session_id:"S"}' | CLAUDE_PROJECT_DIR="$CP" bash "$HOOK" >/dev/null 2>&1
+expect "cd-prefix: Stop payload unchanged"           "$(cmp -s "$CWS/.run-clock.json" "$T/cdp-clock-before" && echo same)" "same"
+# An unprefixed Bash command from the primary checkout is the primary's business.
+rm -rf "$CP/.git/priest-crusher-sessions"
+jq -n --arg c "$CP" '{tool_name:"Bash",tool_input:{command:"ls"},cwd:$c,session_id:"S",agent_id:"A"}' | CLAUDE_PROJECT_DIR="$CP" bash "$HOOK" >/dev/null 2>&1
+expect "cd-prefix: unprefixed command writes no pointer" "$([ -e "$CP/.git/priest-crusher-sessions" ] && echo yes || echo no)" "no"
+
+echo ""
+echo "================ --state: the explicit stamp ================"
+XS="$T/xstate"; mkdir -p "$XS"
+jq -n '{approved:false, phase:"define", base:"x0"}' > "$XS/STATE.json"
+bash "$HOOK" --state "$XS/STATE.json" </dev/null >"$T/x.out" 2>&1
+expect "--state: seeds a define-phase clock"         "$(jq -r '[.base, .sealed] | join(",")' "$XS/.run-clock.json" 2>/dev/null)" "x0,false"
+expect "--state: silent"                             "$(wc -c < "$T/x.out" | tr -d ' ')" "0"
+jq -n '{approved:true, phase:"done", base:"x0"}' > "$XS/STATE.json"
+bash "$HOOK" --state "$XS/STATE.json" </dev/null >/dev/null 2>&1
+expect "--state: seals a done run"                   "$(jq -r .sealed "$XS/.run-clock.json")" "true"
+rm -rf "$T/xnone"; mkdir -p "$T/xnone"
+bash "$HOOK" --state "$T/xnone/STATE.json" </dev/null >/dev/null 2>&1
+expect "--state: missing state -> exit 0, no clock"  "$?,$(ls "$T/xnone" | wc -l | tr -d ' ')" "0,0"
+bash "$HOOK" --state </dev/null >/dev/null 2>&1
+expect "--state with no path -> exit 0"              "$?" "0"
+
+echo ""
 echo "================ SUMMARY: $PASS passed, $FAIL failed ================"
 [ "$FAIL" -eq 0 ]

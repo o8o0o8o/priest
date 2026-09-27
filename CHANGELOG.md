@@ -24,6 +24,21 @@ policy. The workflow honours a handed release decline under `release: always`
 as well as `ask`, so the line works the same when a human types it. Held by
 `tests/release-once.test.sh`.
 
+### The run clock and step entry see a run that never entered its worktree
+
+For a run that reaches its worktree with a `cd <worktree> &&` prefix, the run
+clock was never started, so every such run recorded its duration as unknown, and
+`enforce-step-entry.sh` never saw the run, because an Agent, Task or Skill call has
+no command to read. The clock hook now follows the prefix. It also records a
+session pointer under the git common dir, keyed by `session_id` and `agent_id`,
+and step entry follows that pointer for the same session. The pointer is ignored
+for Bash payloads, for a finished run, and when the checkout holds its own run.
+`stamp-run-clock.sh --state <STATE.json>` stamps and seals the clock with no
+payload. Phase 1 tells such a run to call it after `done`, because Stop hooks
+still never fire for a dispatched child. Held by
+`plugins/priest-crusher/tests/run-clock.test.sh` and
+`plugins/priest-crusher/tests/step-entry.test.sh`.
+
 ### The workflow's gate hooks follow a run into its worktree
 
 A run whose session could not `EnterWorktree` — every run `/priest` starts behind
