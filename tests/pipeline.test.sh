@@ -107,9 +107,9 @@ good_dec() {
  "sensitivity":"identified","context_bundle":null,"profile":null,
  "assessment":{"verdict":"split-needed","reason":"three independent verification boundaries, counted","merged_max_dr":7},
  "design":{"verdict":"not-assessable","invariant_files":[],"findings":[]},
- "tasks":[{"id":"t1","title":"token bucket","tier":"standard","difficulty":4,"risk":2,"acceptance":["unit tests cover burst"],"depends_on":[],"writes":["src/bucket.ts"]},
-          {"id":"t2","title":"middleware","tier":"light","difficulty":2,"risk":1,"acceptance":["429 after limit, asserted in an integration test"],"depends_on":["t1"],"writes":["src/middleware.ts"]},
-          {"id":"t3","title":"throttle metrics","tier":"light","difficulty":2,"risk":1,"acceptance":["counter increments on a throttled request"],"depends_on":["t1"],"writes":["src/metrics.ts"]}],
+ "tasks":[{"id":"t1","title":"token bucket","tier":"standard","difficulty":4,"risk":2,"acceptance":["unit tests cover burst"],"depends_on":[], "serves_value": null,"writes":["src/bucket.ts"]},
+          {"id":"t2","title":"middleware","tier":"light","difficulty":2,"risk":1,"acceptance":["429 after limit, asserted in an integration test"],"depends_on":["t1"], "serves_value": null,"writes":["src/middleware.ts"]},
+          {"id":"t3","title":"throttle metrics","tier":"light","difficulty":2,"risk":1,"acceptance":["counter increments on a throttled request"],"depends_on":["t1"], "serves_value": null,"writes":["src/metrics.ts"]}],
  "rejected":[{"split":"per-route","reason":"duplicates the bucket"}],
  "coverage":{"claim":"complete","unaddressed":[]},
  "fog":[]}

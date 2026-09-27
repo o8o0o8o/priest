@@ -31,6 +31,16 @@
 #   priest-report --repo <clone> [--run <branch>]   report the runs in that clone
 #   priest-report --state <path>                    report one STATE.json directly
 #   priest-report --bundle <path>                   the priest-lurker bundle this run was seeded with
+#   priest-report --dispatch <id> [--repo <clone>]  ONE report over every child of a split
+#
+#   --dispatch reads the dispatch record's `children` and merges each child run's
+#   report into one artifact. Every row carries `child: {task, run}` — the children
+#   key and the branch — and its key is prefixed with the task id so two children's
+#   `followup:0` stay distinct. A child whose run cannot be read is a dedicated
+#   `origin: dispatch`, `kind: unreadable-run` row counted in the total, never an
+#   omission: a split whose third child is missing from its report reads as a
+#   split that had two children. The top-level `run` is the dispatch id, and the
+#   bundle, which the dispatch has one of, is stated once rather than per child.
 #
 #   --bundle closes the one thing the last stage of the pipeline could not see.
 #   priest-gleaner's scope is the run, so the report had no access to the pipeline's
@@ -79,6 +89,7 @@ SCHEMA="$HERE/../lib/schema/report.schema.json"
 MODE=emit
 REPOS=()
 RUN=""
+DISPATCH=""
 STATE=""
 OUT=""
 BUNDLE=""
@@ -103,11 +114,12 @@ while [ "$#" -gt 0 ]; do
                 REPOS+=("$PRIEST_RUN_REPO_VALUE"); shift 2 ;;
     --run)      RUN="${2:?--run needs a branch}"; shift 2 ;;
     --state)    STATE="${2:?--state needs a path}"; shift 2 ;;
+    --dispatch) DISPATCH="${2:?--dispatch needs a dispatch id}"; shift 2 ;;
     --bundle)   BUNDLE="${2:?--bundle needs a path}"; shift 2 ;;
     --validate) MODE=validate; ARTIFACT="${2:-}"; shift 2 ;;
     --out)      OUT="${2:?--out needs a path}"; shift 2 ;;
     --json)     AS_JSON=1; shift ;;
-    -h|--help)  sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)          priest_die "unknown argument: $1" ;;
   esac
 done
@@ -182,17 +194,29 @@ if [ "$MODE" = validate ]; then
   # enforces on its verdicts, and for the same reason: the free-text flag it
   # replaces is exactly why the thing could not be counted before.
   badorigin="$(jq -r '[ (.issues // [])[] | .origin
-                        | select(IN("followup","code-review","assumption","check","gate-b","history","detector","context-gap","final-review") | not) ]
+                        | select(IN("followup","code-review","assumption","check","gate-b","history","detector","context-gap","final-review","dispatch") | not) ]
                       | unique | join(", ")' "$ARTIFACT" 2>/dev/null)"
   [ -z "$badorigin" ] || say_bad "origins outside the vocabulary: $badorigin"
   badkind="$(jq -r '[ (.issues // [])[] | .kind
-                      | select(IN("defect","test-gap","drift","regression","check-failure","assumption","abnormality","context-gap","shortfall") | not) ]
+                      | select(IN("defect","test-gap","drift","regression","check-failure","assumption","abnormality","context-gap","shortfall","unreadable-run") | not) ]
                     | unique | join(", ")' "$ARTIFACT" 2>/dev/null)"
   [ -z "$badkind" ] || say_bad "kinds outside the vocabulary: $badkind"
   baddisp="$(jq -r '[ (.issues // [])[] | .disposition
                       | select(IN("parked","deferred","resolved","reopened","failed","open","unknown") | not) ]
                     | unique | join(", ")' "$ARTIFACT" 2>/dev/null)"
   [ -z "$baddisp" ] || say_bad "dispositions outside the vocabulary: $baddisp"
+
+  # A DISPATCH REPORT'S ROWS MUST EACH NAME THEIR CHILD. The merged artifact is
+  # only readable as "one report across a split" if every row says which child it
+  # came from; a row with no `child`, or one naming a task the record does not
+  # list, is a row whose run cannot be found again.
+  if jq -e 'has("dispatch")' "$ARTIFACT" >/dev/null 2>&1; then
+    orphan="$(jq -r '[ (.dispatch.children // []) | .[].task ] as $t
+                     | [ (.issues // [])[] | select((.child.task // null) as $c | $c == null or ($t | index([$c]) | not)) | .key ]
+                     | join(", ")' "$ARTIFACT" 2>/dev/null)" \
+      || orphan="(the dispatch rows could not be read)"
+    [ -z "$orphan" ] || say_bad "dispatch rows with no child, or a child the dispatch does not list: $orphan"
+  fi
 
   # Identity must be unique, or a resend silently overwrites one row with another.
   dupes="$(jq -r '[ (.issues // [])[] | .key ] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' "$ARTIFACT" 2>/dev/null)"
@@ -254,23 +278,52 @@ OBS_DIR="$(priest_jq_module observations observations_ided flags_raised)" || OBS
 # the half that never came from those stores: everything the RUN itself recorded,
 # read out of its state by lib/findings.jq.
 
-# One report for one STATE.json.
-build_report() { # <repo> <state-path>
-  local repo="$1" state="$2" run title obs='[]' retro='null' fr='null' bundle_json='null'
-  run="$(jq -r '.branch // .run // ""' "$state" 2>/dev/null)"
+# SHARED BY THE SINGLE-RUN AND THE DISPATCH EMITTER, so the two cannot disagree
+# about what a bundle line says or how a total is counted. `$ngaps` is the number
+# of 2i context-gap rows the lines are read against.
+BUNDLE_NOTES_JQ='def bundle_notes($bundle; $ngaps):
+  if $bundle == null
+  then (if $ngaps > 0
+        then ["this run recorded \($ngaps) context gap(s) and no priest-lurker bundle was supplied to read them against — pass --bundle <path> to state what context the run was actually given"]
+        else ["no priest-lurker bundle was supplied, so nothing here can say what context the run was given (pass --bundle <path>)"] end)
+  else ["the run was seeded with a bundle carrying \($bundle.findings // [] | length) finding(s) from \($bundle.sources // [] | length) source(s), and priest-lurker itself recorded \($bundle.gaps // [] | length) unanswered question(s) at gather time"]
+       + (if ($ngaps > 0 and (($bundle.findings // []) | length) > 0)
+          then ["\($ngaps) context gap(s) were paid for by this run DESPITE that bundle — whether any was already answered in it is not decidable from counts and is not claimed here"]
+          else [] end)
+       + (if (($bundle.gaps // []) | length) > 0
+          then ["priest-lurker had flagged \($bundle.gaps | length) question(s) as unanswered BEFORE the run started; a run dispatched over a known-open question is a scheduling choice, not a discovery"]
+          else [] end)
+  end;
+def report_summary:
+  { total: length,
+    by_origin:      (group_by(.origin)      | map({ key: .[0].origin,      value: length }) | from_entries),
+    by_disposition: (group_by(.disposition) | map({ key: .[0].disposition, value: length }) | from_entries),
+    by_kind:        (group_by(.kind)        | map({ key: .[0].kind,        value: length }) | from_entries),
+    dispatcher_assumptions: ([ .[] | select(.dispatcher) ] | length) };'
 
-  # The bundle is OPTIONAL and read-only, and an unreadable one is reported as
-  # absent rather than as an error: this command's job is to report what a run
-  # recorded, and it must not fail to do that because a separate artifact the
-  # caller pointed at happens to be malformed. `priest-context --validate` is
-  # where a bad bundle is a refusal.
+# The bundle, read once. The bundle is OPTIONAL and read-only, and an unreadable
+# one is reported as absent rather than as an error: this command's job is to
+# report what a run recorded, and it must not fail to do that because a separate
+# artifact the caller pointed at happens to be malformed. `priest-context
+# --validate` is where a bad bundle is a refusal.
+read_bundle() {
   if [ -n "$BUNDLE" ]; then
     if [ -f "$BUNDLE" ] && jq -e . "$BUNDLE" >/dev/null 2>&1; then
-      bundle_json="$(cat "$BUNDLE")"
-    else
-      printf 'priest-report: --bundle %s is missing or does not parse; reporting as if none was given\n' "$BUNDLE" >&2
+      cat "$BUNDLE"; return 0
     fi
+    printf 'priest-report: --bundle %s is missing or does not parse; reporting as if none was given\n' "$BUNDLE" >&2
   fi
+  printf 'null'
+}
+
+# One report for one STATE.json. `$3` = "no-bundle-notes" leaves the bundle lines
+# out, for a child of a dispatch whose one bundle is stated once at the top.
+build_report() { # <repo> <state-path> [no-bundle-notes]
+  local repo="$1" state="$2" notes=true run title obs='[]' retro='null' fr='null' bundle_json='null'
+  run="$(jq -r '.branch // .run // ""' "$state" 2>/dev/null)"
+
+  bundle_json="$(read_bundle)"
+  [ "${3:-}" = no-bundle-notes ] && notes=false
   [ -n "$run" ] || run="$(basename "$(dirname "$state")")"
   title="$(jq -r '.title // ""' "$state" 2>/dev/null)"
 
@@ -288,7 +341,7 @@ build_report() { # <repo> <state-path>
   fi
 
 
-  jq -n -L "$ADAPTER_DIR" 'include "findings";
+  jq -n -L "$ADAPTER_DIR" 'include "findings"; '"$BUNDLE_NOTES_JQ"'
       $state as $s
       | ($s | findings) as $rows
       | ($s | findings_sources) as $srcs
@@ -343,18 +396,7 @@ build_report() { # <repo> <state-path>
          # one is stated by COUNT. No text is matched between the two lists: a
          # gap and a finding are both prose, and a fuzzy match between them would
          # be a measurement this invented rather than read.
-         + (if $bundle == null
-            then (if (($gaps | length) > 0)
-                  then ["this run recorded \($gaps | length) context gap(s) and no priest-lurker bundle was supplied to read them against — pass --bundle <path> to state what context the run was actually given"]
-                  else ["no priest-lurker bundle was supplied, so nothing here can say what context the run was given (pass --bundle <path>)"] end)
-            else ["the run was seeded with a bundle carrying \($bundle.findings // [] | length) finding(s) from \($bundle.sources // [] | length) source(s), and priest-lurker itself recorded \($bundle.gaps // [] | length) unanswered question(s) at gather time"]
-                 + (if (($gaps | length) > 0 and (($bundle.findings // []) | length) > 0)
-                    then ["\($gaps | length) context gap(s) were paid for by this run DESPITE that bundle — whether any was already answered in it is not decidable from counts and is not claimed here"]
-                    else [] end)
-                 + (if (($bundle.gaps // []) | length) > 0
-                    then ["priest-lurker had flagged \($bundle.gaps | length) question(s) as unanswered BEFORE the run started; a run dispatched over a known-open question is a scheduling choice, not a discovery"]
-                    else [] end)
-            end)) as $gapnotes
+         + (if $notes then bundle_notes($bundle; $gaps | length) else [] end)) as $gapnotes
 
       | { schema: 1,
           at: $now,
@@ -371,18 +413,84 @@ build_report() { # <repo> <state-path>
           detector: { module: "findings", evaluable: $ev, sources: $srcs },
           issues: $issues,
           gaps: $gapnotes,
-          summary: {
-            total: ($issues | length),
-            by_origin:      ($issues | group_by(.origin)      | map({ key: .[0].origin,      value: length }) | from_entries),
-            by_disposition: ($issues | group_by(.disposition) | map({ key: .[0].disposition, value: length }) | from_entries),
-            by_kind:        ($issues | group_by(.kind)        | map({ key: .[0].kind,        value: length }) | from_entries),
-            dispatcher_assumptions: ([ $issues[] | select(.dispatcher) ] | length)
-          } }' \
+          summary: ($issues | report_summary) }' \
     --argjson state "$(cat "$state")" \
     --argjson obs "$obs" --argjson retro "$retro" --argjson fr "$fr" \
-    --argjson bundle "$bundle_json" \
+    --argjson bundle "$bundle_json" --argjson notes "$notes" \
     --arg repo "$repo" --arg run "$run" --arg title "$title" \
     --arg adapter "$ADAPTER" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null
+}
+
+# One report across every child of a split. Each readable child is built by the
+# same build_report a single run uses, then its rows are re-keyed under the
+# children key and stamped with `child`, so a merged row never needs the
+# single-run code to know it is being merged.
+build_dispatch_report() { # <clone> <dispatch.json>
+  local clone="$1" rec="$2" order task run wt state phase art children='[]' entry reason
+  # The recorded order when ripper's gate recorded one (keys it names that still
+  # exist, then any it left out), else a natural sort — t2 before t10.
+  order="$(jq -r '(.children | keys) as $k
+      | (def nat: capture("^(?<p>\\D*)(?<n>\\d*)") | [.p, ((.n | tonumber?) // -1)];
+         ($k | sort_by(nat))) as $nat
+      | (((.stages // {}).ripper.order // []) | if type == "array" then . else [] end
+         | map(select(. as $t | $k | index([$t])))) as $rec
+      | ($rec + ($nat - $rec))[]' "$rec" 2>/dev/null)" || return 1
+  while IFS= read -r task; do
+    [ -n "$task" ] || continue
+    run="$(jq -r --arg t "$task" '.children[$t].run // ""' "$rec")"
+    wt="$(jq -r --arg t "$task" '.children[$t].worktree // ""' "$rec")"
+    reason=""; phase=""; art="null"
+    if [ -z "$run" ] || [ -z "$wt" ]; then
+      reason="the dispatch record names no branch or worktree for it yet"
+    else
+      state="$(priest_state_path "$wt" "$run")"
+      if [ ! -f "$state" ]; then
+        reason="no STATE.json at $state"
+      elif ! jq -e 'type == "object"' "$state" >/dev/null 2>&1; then
+        reason="its STATE.json does not parse ($state)"
+      else
+        phase="$(jq -r '.phase // ""' "$state")"
+        art="$(build_report "$clone" "$state" no-bundle-notes)"
+        if [ -z "$art" ] || ! printf '%s' "$art" | jq -e 'type == "object"' >/dev/null 2>&1; then
+          reason="its extraction failed ($state)"; art="null"
+        fi
+      fi
+    fi
+    entry="$(jq -n --arg t "$task" --arg r "$run" --arg p "$phase" --arg why "$reason" --argjson art "$art" \
+      '{ task: $t, run: (if $r == "" then null else $r end), phase: (if $p == "" then null else $p end),
+         reason: (if $why == "" then null else $why end), art: $art }')"
+    children="$(printf '%s' "$children" | jq -c --argjson e "$entry" '. + [$e]')"
+  done <<< "$order"
+
+  jq -n "$BUNDLE_NOTES_JQ"'
+      [ $children[] | select(.art != null) ] as $ok
+      | ([ $children[]
+           | . as $c
+           | if $c.art != null then
+               $c.art.issues[] | .key = "\($c.task):\(.key)" | .child = { task: $c.task, run: $c.run }
+             else
+               { key: "\($c.task):dispatch:0", origin: "dispatch", ordinal: 0, kind: "unreadable-run",
+                 subkind: null, disposition: "open", label: null, dispatcher: false, phase: null,
+                 round: null, source: "dispatch", anchor: null, self_inflicted: null,
+                 text: "child \($c.task) (\($c.run // "no branch yet")) could not be read: \($c.reason)",
+                 at: null, child: { task: $c.task, run: $c.run } }
+             end ]) as $issues
+      # Summed per source across the readable children, so extracted <= seen holds
+      # for the whole exactly as it held for each part.
+      | (reduce ($ok[] | .art.detector.sources | to_entries[]) as $e ({};
+           .[$e.key].seen = ((.[$e.key].seen // 0) + $e.value.seen)
+           | .[$e.key].extracted = ((.[$e.key].extracted // 0) + $e.value.extracted))) as $srcs
+      | ([ $ok[] | . as $c | $c.art.gaps[] | "[\($c.task) \($c.run)] \(.)" ]
+         + bundle_notes($bundle; [ $issues[] | select(.origin == "context-gap") ] | length)) as $gaps
+      | { schema: 1, at: $now, repo: $clone, run: $id,
+          title: (if ($title | length) > 0 then $title else null end),
+          adapter: $adapter, sensitivity: "identified",
+          dispatch: { id: $id, children: [ $children[] | { task, run, readable: (.art != null), phase } ] },
+          detector: { module: "findings", evaluable: any($ok[]; .art.detector.evaluable), sources: $srcs },
+          issues: $issues, gaps: $gaps, summary: ($issues | report_summary) }' \
+    --argjson children "$children" --argjson bundle "$(read_bundle)" \
+    --arg clone "$clone" --arg id "$DISPATCH" --arg title "$(jq -r '.title // ""' "$rec")" \
+    --arg adapter "$ADAPTER" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
 # Human rendering. Deliberately NOT a second tally: every number below is read out
@@ -392,6 +500,7 @@ render() { # <artifact-json>
   printf '%s' "$1" | jq -r '
     "── \(.run)  ·  \(.repo)",
     (if .title then "   \(.title)" else empty end),
+    (if .dispatch then "   dispatch over \(.dispatch.children | length) child run(s): " + ([ .dispatch.children[] | "\(.task) \(.run // "no branch")\(if .readable then "" else " (UNREADABLE)" end)" ] | join(" · ")) else empty end),
     "",
     "   \(.summary.total) issue(s) · adapter \(.adapter) · detector \(if .detector.evaluable then "had inputs" else "HAD NO INPUTS — an empty list here is not measured, not clean" end)",
     "",
@@ -403,7 +512,7 @@ render() { # <artifact-json>
     ( .issues
       | group_by(.origin)[]
       | ("   ── \(.[0].origin) (\(length))"),
-        ( .[] | "      [\(.disposition)]\(if .label then "[\(.label)]" else "" end)\(if .round then "[r\(.round)]" else "" end) \(if .anchor then .anchor + " — " else "" end)\((.text | gsub("\\s+"; " ") | if length > 200 then .[0:197] + "..." else . end))" ),
+        ( .[] | "      \(if .child then "[\(.child.task) · \(.child.run // "no branch")]" else "" end)[\(.disposition)]\(if .label then "[\(.label)]" else "" end)\(if .round then "[r\(.round)]" else "" end) \(if .anchor then .anchor + " — " else "" end)\((.text | gsub("\\s+"; " ") | if length > 200 then .[0:197] + "..." else . end))" ),
         ""
     ),
     (if (.gaps | length) > 0 then
@@ -442,6 +551,11 @@ emit_one() { # <repo> <state>
   local art
   art="$(build_report "$1" "$2")" || { printf 'priest-report: extraction failed for %s\n' "$2" >&2; return 1; }
   [ -n "$art" ] || { printf 'priest-report: extraction produced nothing for %s\n' "$2" >&2; return 1; }
+  emit_art "$art"
+}
+
+emit_art() { # <artifact-json>
+  local art="$1"
   if [ -n "$OUT" ]; then
     local dest="$OUT"
     if [ -d "$OUT" ]; then
@@ -465,7 +579,21 @@ emit_one() { # <repo> <state>
 }
 
 rc=0
-if [ -n "$STATE" ]; then
+if [ -n "$DISPATCH" ]; then
+  { [ -z "$STATE" ] && [ -z "$RUN" ]; } \
+    || priest_die "--dispatch reports every child of a split; it cannot be combined with --state or --run"
+  [ "${#REPOS[@]}" -le 1 ] || priest_die "--dispatch takes at most one --repo"
+  clone="$(priest_run_repo_root "${REPOS[0]:-}")" || priest_die "cannot resolve the clone for --dispatch"
+  ddir="$(priest_dispatch_dir "$DISPATCH" "$clone")" || priest_die "not a dispatch id: $DISPATCH"
+  [ -f "$ddir/dispatch.json" ] || priest_die "no dispatch record at $ddir/dispatch.json"
+  jq -e 'type == "object"' "$ddir/dispatch.json" >/dev/null 2>&1 \
+    || priest_die "the dispatch record does not parse: $ddir/dispatch.json"
+  jq -e '(.children | type) == "object" and (.children | length) > 0' "$ddir/dispatch.json" >/dev/null 2>&1 \
+    || priest_die "dispatch $DISPATCH records no children — it is not a split; report its run with --repo <clone> --run <branch>"
+  art="$(build_dispatch_report "$clone" "$ddir/dispatch.json")" && [ -n "$art" ] \
+    || priest_die "could not build the dispatch report for $DISPATCH"
+  emit_art "$art" || rc=$?
+elif [ -n "$STATE" ]; then
   [ -f "$STATE" ] || priest_die "no such state file: $STATE"
   # DERIVED FROM THE PATH, because STATE.json does not carry the clone it lives in
   # — `jq .repo` returns empty on every real run, and an empty `repo` breaks the
@@ -507,6 +635,6 @@ elif [ "${#REPOS[@]}" -gt 0 ]; then
     [ "$n" -gt 0 ] || printf 'priest-report: no parseable runs in %s\n' "$repo" >&2
   done
 else
-  priest_die "nothing to report on — pass --repo <clone>, --state <path>, or --validate <file>"
+  priest_die "nothing to report on — pass --repo <clone>, --state <path>, --dispatch <id>, or --validate <file>"
 fi
 exit "$rc"

@@ -90,7 +90,7 @@ CMDS=(priest-amend priest-attach priest-backup priest-check-version priest-confi
 # when a human types its name. The one thing that runs unprompted is registered separately
 # below, is bounded to notifying, and is refusable with --no-trigger — see the header and
 # tests/no-silent-invocation.test.sh, which asserts the bound rather than an absence.
-SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleaner priest-settings priest-rules)
+SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleaner priest-prowler priest-settings priest-rules)
 
 # NAMES THESE SKILLS USED TO HAVE, kept so an UPDATE cleans up after itself.
 #

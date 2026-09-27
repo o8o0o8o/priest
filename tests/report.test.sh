@@ -472,5 +472,92 @@ report --state "$RUNDIR/STATE.json" --out "$TMP/outside.report.json" >/dev/null 
   && ok "--out still writes a destination outside the run" \
   || bad "--out no longer writes a legitimate destination"
 
+# --- --dispatch: one report across every child of a split -----------------------
+# Three children, each a real run under its own worktree, so the per-child numbers
+# the merge must reproduce are read from the same command run over each child
+# alone — the expected totals are measured, not typed.
+DC="$TMP/dclone"; mkdir -p "$DC"; git -C "$DC" init -q
+DID="split-20260101T000000Z"; mkdir -p "$DC/.priest/dispatch/$DID"
+for t in t1 t2 t3; do
+  mkdir -p "$TMP/wt-$t/.priest/priest-crusher/feat/$t"
+  jq --arg b "feat/$t" '.branch = $b' "$TMP/full.json" > "$TMP/wt-$t/.priest/priest-crusher/feat/$t/STATE.json"
+done
+write_dispatch() { # <children-json>
+  jq -n --argjson c "$1" '{ title: "a split", children: $c, stages: { ripper: { order: ["t2","t1","t3"] } } }' \
+    > "$DC/.priest/dispatch/$DID/dispatch.json"
+}
+child() { printf '{"run":"feat/%s","worktree":"%s"}' "$1" "$TMP/wt-$1"; }
+write_dispatch "{\"t1\":$(child t1),\"t2\":$(child t2),\"t3\":$(child t3)}"
+one="$(report --state "$TMP/wt-t1/.priest/priest-crusher/feat/t1/STATE.json" --json 2>/dev/null)"
+per_rows="$(printf '%s' "$one" | jq '.issues | length')"
+report --dispatch "$DID" --repo "$DC" --out "$TMP/three.json" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(jq '.dispatch.children | length' "$TMP/three.json")" = 3 ] \
+   && [ "$(jq '.issues | length' "$TMP/three.json")" = "$((per_rows * 3))" ] \
+   && [ "$(jq -r '[.issues[].child.task] | unique | join(",")' "$TMP/three.json")" = "t1,t2,t3" ]; then
+  ok "three-child dispatch: one validated artifact carrying every child's rows"
+else
+  bad "three-child dispatch: rc=$rc, children=$(jq '.dispatch.children|length' "$TMP/three.json" 2>/dev/null), rows=$(jq '.issues|length' "$TMP/three.json" 2>/dev/null) want $((per_rows*3))"
+fi
+[ "$(jq -r '[.dispatch.children[].task] | join(",")' "$TMP/three.json")" = "t2,t1,t3" ] \
+  && ok "three-child dispatch: children follow the recorded order, not key order" \
+  || bad "three-child dispatch: children not in the recorded order"
+[ "$(jq '[.issues[] | select(.child == null or .child.run == null)] | length' "$TMP/three.json")" = 0 ] \
+  && [ "$(jq '[.issues[].key] | unique | length' "$TMP/three.json")" = "$(jq '.issues | length' "$TMP/three.json")" ] \
+  && ok "three-child dispatch: every row names its child and branch, and keys stay unique" \
+  || bad "three-child dispatch: a row without child, or duplicate keys"
+rendered="$(report --dispatch "$DID" --repo "$DC" 2>/dev/null)"
+case "$rendered" in *"[t1 · feat/t1]"*) ok "three-child dispatch: the render labels rows with task id and branch" ;;
+  *) bad "three-child dispatch: the render does not show [t1 · feat/t1]" ;; esac
+# Per-source sums are exact, so extracted <= seen holds for the whole.
+want_src="$(printf '%s' "$one" | jq -c '.detector.sources | map_values({seen: (.seen*3), extracted: (.extracted*3)})')"
+[ "$(jq -c '.detector.sources' "$TMP/three.json")" = "$want_src" ] \
+  && ok "three-child dispatch: detector.sources is the exact per-source sum" \
+  || bad "three-child dispatch: detector.sources is not the per-source sum"
+# The bundle is stated once for the dispatch, never once per child.
+[ "$(jq '[.gaps[] | select(test("bundle"))] | length' "$TMP/three.json")" = 1 ] \
+  && ok "three-child dispatch: the bundle line appears once, not per child" \
+  || bad "three-child dispatch: bundle line count is $(jq '[.gaps[] | select(test("bundle"))] | length' "$TMP/three.json")"
+
+# The unreadable child: t3 has no branch yet, and it must be a counted row.
+write_dispatch "{\"t1\":$(child t1),\"t2\":$(child t2),\"t3\":{}}"
+report --dispatch "$DID" --repo "$DC" --out "$TMP/unreadable.json" >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 0 ] \
+   && [ "$(jq '[.issues[] | select(.origin == "dispatch" and .kind == "unreadable-run")] | length' "$TMP/unreadable.json")" = 1 ] \
+   && [ "$(jq '.summary.total' "$TMP/unreadable.json")" = "$((per_rows * 2 + 1))" ] \
+   && [ "$(jq -r '.dispatch.children[] | select(.task == "t3") | .readable' "$TMP/unreadable.json")" = false ]; then
+  ok "unreadable child: one origin:dispatch row, counted in summary.total"
+else
+  bad "unreadable child: rc=$rc total=$(jq '.summary.total' "$TMP/unreadable.json" 2>/dev/null) want $((per_rows*2+1))"
+fi
+want_src="$(printf '%s' "$one" | jq -c '.detector.sources | map_values({seen: (.seen*2), extracted: (.extracted*2)})')"
+[ "$(jq -c '.detector.sources' "$TMP/unreadable.json")" = "$want_src" ] \
+  && ok "unreadable child: detector.sources sums only the readable children" \
+  || bad "unreadable child: detector.sources is not the readable-children sum"
+# A missing STATE.json is unreadable too, not an omission.
+write_dispatch "{\"t1\":$(child t1),\"t9\":{\"run\":\"feat/t9\",\"worktree\":\"$TMP/nowhere\"}}"
+report --dispatch "$DID" --repo "$DC" --json 2>/dev/null \
+  | jq -e '[.issues[] | select(.kind == "unreadable-run" and .child.task == "t9")] | length == 1' >/dev/null \
+  && ok "unreadable child: a missing STATE.json is a row, not an omission" \
+  || bad "unreadable child: a missing STATE.json was not reported"
+
+# The validator refuses a dispatch row that does not name its child.
+jq 'del(.issues[0].child)' "$TMP/three.json" > "$TMP/orphan.json"
+report --validate "$TMP/orphan.json" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "--validate refuses a dispatch row with no child (exit 2)" \
+  || bad "--validate accepted a dispatch row with no child (rc=$rc)"
+jq '.issues[0].child.task = "t7"' "$TMP/three.json" > "$TMP/orphan2.json"
+report --validate "$TMP/orphan2.json" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "--validate refuses a row naming a child the dispatch does not list" \
+  || bad "--validate accepted a row naming an unlisted child (rc=$rc)"
+
+# Usage edges: a dispatch that is not a split, and --dispatch with --run.
+write_dispatch '{}'
+report --dispatch "$DID" --repo "$DC" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && ok "--dispatch over a record with no children exits 1" || bad "--dispatch with no children rc=$rc"
+report --dispatch "$DID" --repo "$DC" --run feat/t1 >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && ok "--dispatch with --run is a usage error" || bad "--dispatch with --run rc=$rc"
+report --dispatch "../x" --repo "$DC" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 1 ] && ok "--dispatch refuses a traversal id" || bad "--dispatch traversal id rc=$rc"
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

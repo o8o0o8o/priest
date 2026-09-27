@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/o8o0o8o/priest/lib/schema/report.schema.json",
-  "title": "priest issue report — one artifact per run",
-  "description": "The artifact the `priest-gleaner` stage emits: every issue and insight a finished run recorded, as ONE ROW PER ITEM rather than as a tally. It exists because the run envelope carries `followups: 12`, `deferred_findings: 3`, `reopened_total: 5` and `assumptions: 8` — every one a scalar — so a reader can learn how many issues a run produced and nothing whatever about what they were. 423 followups sit in the frozen corpus with 0 reads. WHY A STAGE AND NOT AN ADAPTER (docs/PIPELINE.md): this runs to completion over a finished run and hands on a document; it has no gates, because the moment to say no about a document is when you read it, and manufacturing a yield point so priest has somewhere to stand is the smell PIPELINE.md exists to prevent. WHY IT WRITES NO decisions.jsonl ROW: a stage decides nothing in a human's place, and rows that were never decisions inflate the denominator of every agreement rate priest publishes. THE REPORT DECIDES NOTHING AND HAS NO VETO. It is read-only over run state, it never routes, and no consumer may branch on it — the same suggest-only rule lib/observations.jq carries (GOALS §F, R10).",
+  "title": "priest issue report — one artifact per run, or one across every child of a split",
+  "description": "The artifact the `priest-gleaner` stage emits: every issue and insight a finished run recorded — or, under `priest-report --dispatch`, every child run of a split merged into one — as ONE ROW PER ITEM rather than as a tally. It exists because the run envelope carries `followups: 12`, `deferred_findings: 3`, `reopened_total: 5` and `assumptions: 8` — every one a scalar — so a reader can learn how many issues a run produced and nothing whatever about what they were. 423 followups sit in the frozen corpus with 0 reads. WHY A STAGE AND NOT AN ADAPTER (docs/PIPELINE.md): this runs to completion over a finished run and hands on a document; it has no gates, because the moment to say no about a document is when you read it, and manufacturing a yield point so priest has somewhere to stand is the smell PIPELINE.md exists to prevent. WHY IT WRITES NO decisions.jsonl ROW: a stage decides nothing in a human's place, and rows that were never decisions inflate the denominator of every agreement rate priest publishes. THE REPORT DECIDES NOTHING AND HAS NO VETO. It is read-only over run state, it never routes, and no consumer may branch on it — the same suggest-only rule lib/observations.jq carries (GOALS §F, R10).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "at", "repo", "run", "adapter", "sensitivity", "detector", "issues", "gaps"],
@@ -12,13 +12,36 @@
       "description": "Row schema version. Bump on any breaking shape change and never reshape in place — the rule decisions.schema.json, retro.schema.json and final-review.schema.json all carry, for the reason they all state: a reading over a store whose shape drifted mid-collection finds patterns that are artifacts of the drift."
     },
     "at": { "type": "string", "format": "date-time", "description": "When the report was produced. Not when the run ended — a report re-run over the same state a week later is a second reading of one run, and conflating the two makes `at` useless for ordering." },
-    "repo": { "type": "string", "description": "The clone the run lived in. Identity is (repo, run) and never run alone, because priest reads runs in other repositories and a branch name is not unique across clones." },
-    "run": { "type": "string", "description": "The run's branch — the stable run identity." },
+    "repo": { "type": "string", "description": "The clone the run lived in. Identity is (repo, run) and never run alone, because priest reads runs in other repositories and a branch name is not unique across clones. In a dispatch report, the clone the dispatch record lives in." },
+    "run": { "type": "string", "description": "The run's branch — the stable run identity. In a dispatch report (one carrying `dispatch`), the dispatch id, since the report covers several runs and each row names its own in `child.run`." },
     "title": { "type": ["string", "null"], "description": "The run's own title. Cosmetic, routed on by nothing, and dropped at the send boundary." },
     "adapter": { "type": "string", "description": "Which adapter's extraction produced this. The detector is plugin-shaped and lives in lib/findings.jq; a report that did not name it could not be reproduced, and two adapters' `origin` vocabularies are not required to agree." },
     "sensitivity": {
       "enum": ["identified", "local-only"],
       "description": "Stage obligation 4 (PIPELINE.md). An issue's text is a reviewer's own words about the run's own code and routinely quotes a repo-relative path, so a report is `identified` by construction and there is no `anonymous` value to choose. What that governs: the artifact is written outside git, and only `bin/priest-send` may transform it for transmission — anonymisation lives at that one boundary and nowhere else."
+    },
+    "dispatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "children"],
+      "description": "Present only in a dispatch report (`priest-report --dispatch <id>`): the split this artifact covers. Every child the dispatch record lists appears here, readable or not — a child missing from the list would read as a split that never had it.",
+      "properties": {
+        "id": { "type": "string", "description": "The dispatch id." },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["task", "run", "readable", "phase"],
+            "properties": {
+              "task": { "type": "string", "description": "The children key, e.g. `t1`." },
+              "run": { "type": ["string", "null"], "description": "The child's branch, or null when the record names none yet." },
+              "readable": { "type": "boolean", "description": "False when the child's run could not be read; it then contributes one `origin: dispatch`, `kind: unreadable-run` row, counted in the total." },
+              "phase": { "type": ["string", "null"], "description": "The child's own `phase` as its state recorded it — a child still running is reported, not treated as unreadable." }
+            }
+          }
+        }
+      }
     },
     "detector": {
       "type": "object",
@@ -54,15 +77,15 @@
         "additionalProperties": false,
         "required": ["key", "origin", "ordinal", "kind", "disposition", "text"],
         "properties": {
-          "key": { "type": "string", "description": "`<origin>:<ordinal>` — the row's identity within its run, so a resend updates rather than duplicates. Stable while the source arrays are append-only, which they are in every run measured; if that ever changes the failure is a visible duplicate rather than a silent overwrite, which is the direction worth failing in." },
+          "key": { "type": "string", "description": "`<origin>:<ordinal>` — the row's identity within its run, so a resend updates rather than duplicates. Stable while the source arrays are append-only, which they are in every run measured; if that ever changes the failure is a visible duplicate rather than a silent overwrite, which is the direction worth failing in. In a dispatch report the key is prefixed with the children key — `<task>:<origin>:<ordinal>` — so two children's rows stay distinct." },
           "origin": {
-            "enum": ["followup", "code-review", "assumption", "check", "gate-b", "history", "detector", "context-gap", "final-review"],
-            "description": "WHICH PASS FOUND IT. A closed vocabulary, because this is the axis a reader groups on. The first six come from run state via the adapter; `detector` is priest's own abnormality clauses; `context-gap` and `final-review` come from priest's own stores (retro.jsonl, final-review.jsonl) and are added by the emitter rather than by the adapter, because those are priest's readings and not the plugin's."
+            "enum": ["followup", "code-review", "assumption", "check", "gate-b", "history", "detector", "context-gap", "final-review", "dispatch"],
+            "description": "WHICH PASS FOUND IT. A closed vocabulary, because this is the axis a reader groups on. The first six come from run state via the adapter; `detector` is priest's own abnormality clauses; `context-gap` and `final-review` come from priest's own stores (retro.jsonl, final-review.jsonl) and are added by the emitter rather than by the adapter, because those are priest's readings and not the plugin's. `dispatch` is a row the dispatch emitter adds for a child whose run could not be read."
           },
           "ordinal": { "type": ["integer", "string"], "description": "Index within the source array, or a stable clause id for `origin: detector`. Part of `key`." },
           "kind": {
-            "enum": ["defect", "test-gap", "drift", "regression", "check-failure", "assumption", "abnormality", "context-gap", "shortfall"],
-            "description": "WHAT SORT OF THING IT IS, and CLOSED on purpose. It was open first and the corpus refuted that: 84 assumptions carry 14 distinct producer strings including `dispatcher-judgment-call-1`, `-2` and `-3`, which are instances rather than kinds — folded in, `kind` went from 6 values to 24 with 12 singletons, and grouping by it produced a bucket per judgment call. The producer's own string lives in `subkind`. Derived from a structured field or from a literal the producer writes, NEVER inferred from prose (LEDGER-SPEC §4.1: a derivable mapping beats a judgement wherever one exists)."
+            "enum": ["defect", "test-gap", "drift", "regression", "check-failure", "assumption", "abnormality", "context-gap", "shortfall", "unreadable-run"],
+            "description": "WHAT SORT OF THING IT IS, and CLOSED on purpose. It was open first and the corpus refuted that: 84 assumptions carry 14 distinct producer strings including `dispatcher-judgment-call-1`, `-2` and `-3`, which are instances rather than kinds — folded in, `kind` went from 6 values to 24 with 12 singletons, and grouping by it produced a bucket per judgment call. The producer's own string lives in `subkind`. Derived from a structured field or from a literal the producer writes, NEVER inferred from prose (LEDGER-SPEC §4.1: a derivable mapping beats a judgement wherever one exists). `unreadable-run` pairs with `origin: dispatch`."
           },
           "subkind": { "type": ["string", "null"], "description": "The producer's own classification string, verbatim — an assumption's `kind`, a history entry's `result`, a check's `category`. This is where an OPEN vocabulary is allowed to live, and it is never the axis a rate is computed over." },
           "disposition": {
@@ -77,7 +100,17 @@
           "anchor": { "type": ["string", "null"], "description": "A `path` or `path:line` reference, or null. Deliberately the FIRST match and not a list: a note quoting three files has no single anchor, and pretending otherwise invents precision. Pseudonymised at the send boundary, never here." },
           "self_inflicted": { "type": ["boolean", "null"], "description": "True where a pass found the defect inside an earlier pass's own fix. Read only from entries that CARRY the field — an entry without it is unmeasured, not a no, and reading it as a no is how a blind detector produced a confident zero." },
           "text": { "type": "string", "description": "The item as its author wrote it. Chosen by explicit length test across the producer's candidate fields, never by `//` — jq's only falsy values are `false` and `null`, so `.note // .finding` does not fall through when `.note` is `\"\"`, and the 4-of-407 followups that are bare strings carry their text as the element itself." },
-          "at": { "type": ["string", "null"], "description": "When the producer recorded it." }
+          "at": { "type": ["string", "null"], "description": "When the producer recorded it." },
+          "child": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["task", "run"],
+            "description": "Which child of a split this row came from — the children key and the child's branch. Required non-null on every row of a dispatch report (the validator refuses one without it); absent from a single-run report.",
+            "properties": {
+              "task": { "type": "string" },
+              "run": { "type": ["string", "null"] }
+            }
+          }
         }
       }
     },
