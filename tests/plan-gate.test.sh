@@ -149,15 +149,19 @@ hasre 'not the same signal as low confidence|is .*content' \
 # `assumptions[]` used to be one of two places a decision made in a human's place
 # was visible, and it is now the only one. So 2f must still say that every such
 # decision reaches the run, must still forbid writing the state file directly,
-# and must not quietly grow a replacement ledger.
+# and the only ledger it may grow is the named, capture-only one.
 BLOCK2F="$(sed -n '/^### 2f\./,/^### 2g\./p' "$SKILL")"
 FLAT2F="$(flatten "$BLOCK2F")"
 hasre 'assumptions\[\]'  "$FLAT2F" "2f: names the run's own record as the destination"
 hasre 'directive'       "$FLAT2F" "2f: the decision travels in the resume directive"
 hasre '[Nn]ever write the state file' \
                         "$FLAT2F" "2f: still forbids writing the state file directly"
-hasre 'records no decisions|no decisions of its own' \
-                        "$FLAT2F" "2f: says plainly that priest records no decisions"
+# The would-be log is back (ROADMAP A0), as capture only: 2f must name it, and
+# must say plainly that nothing is computed or licensed from it.
+hasre 'priest-capture would-be' \
+                        "$FLAT2F" "2f: logs the would-be decision through priest-capture"
+hasre 'no agreement rate, no coverage and no licence' \
+                        "$FLAT2F" "2f: says plainly that the capture licenses nothing"
 hasnt 'bin/priest-shadow --repo <clone>' \
                         "$FLAT2F" "2f: the after-the-fact poller instruction is gone"
 

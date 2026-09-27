@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# priest-capture — record priest's would-be answer beside the human's, at every
+# escalated gate. Local only; nothing sends it.
+#
+# WHY THIS EXISTS. The only sanctioned way to take a human out of a gate is
+# measured agreement per class, then a licence (ROADMAP A0-A4, R55). Agreement
+# needs two things side by side: what priest would have answered, and what the
+# human did answer. The store that held them was retired, so no touchpoint could
+# ever be removed on evidence. This is the minimal store brought back: capture
+# only. It computes no rate, grants no licence, and nothing reads it to decide.
+#
+# TWO STEPS, ONE ROW. The would-be answer is recorded BEFORE the escalation is
+# written (skills/priest/SKILL.md §2d-§2f), because a verdict formed after the
+# human answered is not a blind one. The human's answer arrives in a later turn,
+# so the first step parks a pending record and the second joins it into the one
+# row the store keeps:
+#
+#   priest-capture would-be --run <id> --surface <s> --class <c> --answer <a>
+#   priest-capture human    --run <id> --surface <s> --answer <a>
+#
+# The row:  {run, surface, class, would_be, human, would_be_at, at}
+#
+# Where:    (claude)/priest/decisions.jsonl — machine-wide, outside every clone,
+#           and named in .gitignore. Pending records sit beside it under
+#           capture-pending/, one flat file per open escalation, both key parts
+#           percent-encoded so a branch-shaped run id or a slash in a surface
+#           cannot build a path. The separator is `+`, which @uri always
+#           encodes inside a part, so no two run+surface pairs share a key.
+#
+# A second `would-be` for a run+surface that is already open is the same
+# escalation re-surfaced (§2d), and keeps the FIRST record: the blind view is the
+# one taken before anyone was asked. `human` with nothing open exits 3.
+#
+# NOT VALIDATED against a schema — `surface` and `class` are free text. That is a
+# known limit, not an oversight: no row schema exists, and capture-only data is
+# worth recording before anyone decides what a well-formed class is.
+#
+# Exit: 0 recorded (or re-surfaced), 1 usage/dependency error, 3 no open
+#       escalation to answer.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+priest_require jq
+
+usage() {
+  sed -n '/^#   priest-capture would-be/,/^#   priest-capture human/p' "$0" | sed 's/^#   //'
+}
+
+MODE="${1:-}"
+[ $# -gt 0 ] && shift
+case "$MODE" in
+  would-be|human) ;;
+  --help|-h) usage; exit 0 ;;
+  *) usage >&2; exit 1 ;;
+esac
+
+RUN="" SURFACE="" CLASS="" ANSWER=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --run)     RUN="${2:-}"; shift ;;
+    --surface) SURFACE="${2:-}"; shift ;;
+    --class)   CLASS="${2:-}"; shift ;;
+    --answer)  ANSWER="${2:-}"; shift ;;
+    *) priest_die "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+[ -n "$RUN" ]     || priest_die "--run is required"
+[ -n "$SURFACE" ] || priest_die "--surface is required"
+[ -n "$ANSWER" ]  || priest_die "--answer is required"
+[ "$MODE" = human ] || [ -n "$CLASS" ] || priest_die "--class is required for would-be"
+
+STORE_DIR="$(priest_store_root)"
+DECISIONS_LOG="$STORE_DIR/decisions.jsonl"
+PENDING_DIR="$STORE_DIR/capture-pending"
+
+pending_key="$(jq -rn --arg r "$RUN" --arg s "$SURFACE" '"\($r|@uri)+\($s|@uri)"')"
+PENDING="$PENDING_DIR/$pending_key.json"
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+if [ "$MODE" = would-be ]; then
+  if [ -f "$PENDING" ]; then
+    echo "priest-capture: already open for $RUN/$SURFACE — keeping the first would-be answer"
+    exit 0
+  fi
+  mkdir -p "$PENDING_DIR" || priest_die "cannot create $PENDING_DIR"
+  jq -cn --arg run "$RUN" --arg surface "$SURFACE" --arg class "$CLASS" \
+    --arg would_be "$ANSWER" --arg at "$now" \
+    '{run:$run, surface:$surface, class:$class, would_be:$would_be, would_be_at:$at}' \
+    > "$PENDING.tmp" || priest_die "cannot write $PENDING.tmp"
+  mv "$PENDING.tmp" "$PENDING" || priest_die "cannot write $PENDING"
+  exit 0
+fi
+
+if [ ! -f "$PENDING" ]; then
+  echo "priest-capture: no open escalation for $RUN/$SURFACE — nothing recorded" >&2
+  exit 3
+fi
+row="$(jq -c --arg human "$ANSWER" --arg at "$now" \
+  '{run, surface, class, would_be, human:$human, would_be_at, at:$at}' "$PENDING")" \
+  || priest_die "unreadable pending record: $PENDING"
+printf '%s\n' "$row" >> "$DECISIONS_LOG" || priest_die "cannot append to $DECISIONS_LOG"
+rm -f "$PENDING"

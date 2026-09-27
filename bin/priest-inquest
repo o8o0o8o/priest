@@ -11,6 +11,11 @@
 #   priest-inquest --corpus <dir>            use specific corpus
 #   priest-inquest --verbose                 detailed output per check
 #
+# The corpus defaults to priest's store root, (claude)/priest, where
+# bin/priest-capture appends decisions.jsonl — one row per escalated gate, the
+# would-be answer beside the human's. It used to default to `.`, which named a
+# store nothing wrote any more.
+#
 # Exit: 0 if all checks pass, 1 if any check fails, 2 if data unavailable.
 #
 # NO --json, and its absence is deliberate rather than pending. The flag used to
@@ -40,7 +45,7 @@ priest_require jq
 
 # Defaults
 RUN_ID=""
-CORPUS_DIR="."
+CORPUS_DIR="$(priest_store_root)"
 ALL_RUNS=0
 VERBOSE=0
 CHECKS_FAILED=0
@@ -228,6 +233,19 @@ check_run() {
     check_result "Decision rows found ($dec_count rows)" "pass"
   else
     check_result "Decision rows exist" "skip" "(no decisions logged yet)"
+  fi
+
+  # Check 5b: escalations captured but never answered. priest-capture parks the
+  # would-be answer before the escalation and joins it on the human's answer; a
+  # record still parked is an escalation nobody answered. Reported, not reclaimed.
+  local enc open_n
+  enc="$(jq -rn --arg r "$rid" '$r|@uri')"
+  open_n=0
+  if [ -d "$CORPUS_DIR/capture-pending" ]; then
+    open_n="$(find "$CORPUS_DIR/capture-pending" -maxdepth 1 -name "$enc+*.json" | wc -l | tr -d ' ')"
+  fi
+  if [ "$open_n" -gt 0 ]; then
+    check_result "Unanswered captured escalations" "skip" "($open_n still open)"
   fi
 
   # Check 6: the work landed but the record never finished.

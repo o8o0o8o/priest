@@ -23,7 +23,7 @@ whether a run's work was later reworked or reverted, whether its gates could hav
 failed at all.
 
 That corpus is not paused or archived-for-later. It is gone, and the readings
-computed over it are gone with it. What remains is one file:
+computed over it are gone with it. `decisions.jsonl` is back in minimal form, written by `bin/priest-capture` — capture only: nothing computes a rate over it yet (`ROADMAP.md` A0). What remains is one file:
 
 ```
 ~/.claude/priest/metrics.jsonl

@@ -1209,7 +1209,7 @@ Merging any two inflates a published rate.
 
 | File | Holds | Written by | Sent? |
 |---|---|---|---|
-| `decisions.jsonl` | one row per **decision made in a human's place**, with the verdict and the gate-time snapshot | `priest-decide` (retired) (at the surface), `priest-shadow` (sampling) — **and nothing else** | yes, pseudonymised |
+| `decisions.jsonl` | one row per **escalated gate**, priest's would-be answer beside the human's: `{run, surface, class, would_be, human, would_be_at, at}` | `priest-capture` — **and nothing else** | no |
 | `final-review.jsonl` | G7's verdict — hindsight, formed after reading the finished diff | `priest-final-review` (retired) | yes |
 | `retro.jsonl` | one row per run: why the loop ran as long as it did | `priest-retro` (retired) | ids only; the quoted findings stay local |
 | `operations.jsonl` | **operator actions** — an amendment directive emitted, a hold recorded, a Phase-3 suggestion offered or applied. No absent human, no counterfactual answer, so unscoreable | `priest-amend`, `priest-withhold`, `priest-op` | **never** — a test asserts `priest-send` cannot learn to read it |
@@ -1249,7 +1249,7 @@ reads as dead weight whether or not it is.
 | `priest-harvest` (retired) | Backfills the findings ledger. `docs/LEDGER-PLAN.md` is the build order. |
 | `priest-census` (retired) | A global tally across the corpus. |
 | `priest-purge` (retired) | Removes corpus entries. |
-| `priest-inquest` | Ad-hoc querying over run state. |
+| `priest-inquest` | Lifecycle checks over run state and the capture store at `(claude)/priest` (its default corpus), including escalations left unanswered in `capture-pending/`. |
 | `priest-release` | priest's **own** release tooling — bumps, tags, and pushes this repo. One of the three declared git-egress exceptions. |
 | `priest-sustain` | **Prints** the commands that would resume a run. It does not resume anything, and its header says so; priest does not control the run. |
 | `priest-dispatch` | Opens and updates the workspace record for one `/priest` invocation — its one-line title, phase reached, the run's branch and worktree **pointer** (one per child for a split), the recorded order the children run in, one entry per stage artifact, and — when `debug` is on — the debug store's captures and links. Writes no decision row: a dispatch is not a decision (R49). |

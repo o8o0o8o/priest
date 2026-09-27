@@ -16,7 +16,9 @@ Every one of them was computed over `decisions.jsonl`, `retro.jsonl`,
 `final-review.jsonl` or the findings ledger, and read by commands that no longer
 exist. All four stores are retired, so all nine sections describe machinery that
 is gone. They are not paused, not deferred, and not waiting on data — the
-measurement they specified is not being taken.
+measurement they specified is not being taken. `decisions.jsonl` has since been restored
+as capture only, via `bin/priest-capture`; nothing computes these sections' rates over it,
+so the sections stay retired.
 
 **Two things they said outlived them**, and both moved:
 

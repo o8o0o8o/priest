@@ -2196,7 +2196,41 @@ re-entry, or before the park or stop the answer asks for:
 priest-metrics mark --run <id> --step escalate --edge end >/dev/null 2>&1 || true
 ```
 
-A mark that cannot be written never blocks, delays or alters the escalation or the
+#### Capture the would-be answer, and then the human's
+
+Beside the start mark, and like it **before** the payload, record what you would
+have answered — the verdict you formed (your own read on an exception, a seeded
+run's plan, or any other escalating surface; the judge's verdict when one ran):
+
+```bash
+priest-capture would-be --run "<branch>" --surface "<surface>" --class <earnable|floor> --answer "<would-be answer>" >/dev/null 2>&1 || true
+```
+
+When the human's answer arrives, right after the end mark:
+
+```bash
+priest-capture human --run "<branch>" --surface "<surface>" --answer "<human answer>" >/dev/null 2>&1 || true
+```
+
+The second call joins the first into one local row — `{run, surface, class,
+would_be, human, would_be_at, at}` — in `(claude)/priest/decisions.jsonl`,
+outside every clone. That is **capture only**: nothing reads the store to answer
+a gate, no rate is computed from it, and no class is promoted by it. It exists so
+that one day a class *can* be licensed on measured agreement (ROADMAP A0-A4), and
+without it none ever could.
+
+`<surface>` is the classifier's `surface`, verbatim. `--class` names the owner's
+bucket for that surface: **`floor`** for the ones that always ask — the merge
+gate, a non-empty clarify Asked bucket, an unresolved INCONCLUSIVE AC, a
+destructive-op confirmation, an emissary post, a multi-child split — and
+**`earnable`** for the rest, which includes suggestions, the approach-selection
+fold and a one-task pass-through split. Floor surfaces are captured too: the
+row is data, never a licence. `<branch>` is the run's branch — the one the reading
+step read from `run-<child>` under the dispatch path, re-read in the turn the
+capture is written like `<id>` — because it is the key `priest-inquest` finds the
+run's `STATE.json` by.
+
+A mark or capture that cannot be written never blocks, delays or alters the escalation or the
 resume. That is the trade `priest-dispatch --stage-done` makes: losing a timing
 row costs a figure, and failing the transition would cost the run.
 
@@ -2288,9 +2322,10 @@ plan, so nothing about it is unsafe under miscalibration.
 
 **It is not a park.** The plan gate blocks a run and a human can answer it now;
 declining to answer would be `park`, and this is not that (design principle:
-`escalate` ≠ `park`). Log the would-be decision first, exactly as 2f requires — the
-would-be answer is still the label, and a seeded run is precisely the population
-whose agreement rate is worth measuring separately.
+`escalate` ≠ `park`). Log the would-be decision first, exactly as 2f requires —
+`priest-capture would-be` (§2d) before the escalation is written. The human's
+answer is still the label, and a seeded run is precisely the population whose
+agreement rate is worth measuring separately.
 
 The clauses live in the adapter (`lib/classify.jq`), each reading a
 value **the run wrote** — a declared risk disclaimer, a risk score at or over the
@@ -2352,29 +2387,23 @@ design check in `references/plan-gate-judge.md` is.
 
 #### The order of operations, and why it is a precondition rather than advice
 
-**THE LOGGING STEP IS GONE, and the order is now two steps rather than three:**
-
 ```
 1. classify   →  lib/classify.jq, giving `surface` + evidence
-2. then       →  judge (plan-approval)  |  escalate (plan-approval-exception)
+2. log        →  priest-capture would-be (§2d), your would-be answer
+3. then       →  judge (plan-approval)  |  escalate (plan-approval-exception)
 ```
 
-There used to be a LOG step between them, writing the would-be decision to
-`decisions.jsonl` before the judge ran and before the escalation was written —
-because a gate you have already left cannot be logged, the poller having re-read
-live state and found a different surface. That store is retired, so there is
-nothing to be too late for.
+The log step sits between them because a gate you have already left cannot be
+logged blind: once the human has answered, a verdict formed afterwards is not the
+would-be answer any more. On the judged route the judge's verdict is the
+would-be answer, and it is captured only if the gate then escalates.
 
-**What the removal does NOT relax is the rule below it.** Forming a verdict at an
-exception still does not license you to judge: the escalate verdict is what you
-*would* have decided, and it goes to the human, not into an answer.
-
-**Step 3 for an exception is `escalate`, and forming its verdict does not license
-a judge.** The escalate row's verdict is *what you would have decided had you been
-permitted to* — which on this surface is **your own read**, reached without
-spawning anything. A judge's `approve` carried into an escalation payload is
-exactly the substitution DESIGN §48 forbids, and it does not stop being that
-because a human answered afterwards.
+**Forming a verdict at an exception still does not license you to judge.** The
+escalate verdict is what you *would* have decided had you been permitted to —
+which on this surface is **your own read**, reached without spawning anything. A
+judge's `approve` carried into an escalation payload is exactly the substitution
+DESIGN §48 forbids, and it does not stop being that because a human answered
+afterwards.
 
 #### Then: judge it in a separate context — and check the design
 
@@ -2387,26 +2416,25 @@ record — for `priest-crusher`, `state.assumptions[]` with kind
 `dispatcher-<surface>` — **by including it in the directive you resume the run
 with.** Never write the state file yourself (non-negotiable #3).
 
-That is the whole of it, and it is less than it used to be. **priest records no
-decisions of its own any more.** There was a ledger here — `decisions.jsonl`, one
-row per surface priest answered or escalated, written before the resume so the
-human's later answer could label it — and a set of commands that read it to
-publish agreement rates, buy coverage from measured agreement, and license priest
-to act on a run in flight. All of it is retired.
+**And log the would-be decision before escalating.** Every escalation records
+priest's would-be answer with `priest-capture would-be` before the payload is
+written, and the human's answer with `priest-capture human` when it arrives
+(§2d). That is the would-be-decision log, restored as capture only.
 
-What that changes, stated plainly because it is easy to assume otherwise:
+What it does and does not change, stated plainly:
 
-- **There is no would-be-decision log.** "Log the would-be decision before
-  escalating" has nothing to log to. You escalate; you do not record what you
-  would have done.
-- **There is no agreement rate**, so there is no coverage that grows from one,
-  and no licence. Priest answers exactly the surfaces policy already permits and
-  escalates the rest — the same routing as before, with no corpus behind it.
-- **`assumptions[]` is now the only place a decision made in a human's place is
-  visible.** It was always the one that mattered — it is what the human sees at
-  the merge gate — but it used to have a second copy in priest's own store. It
-  does not. Losing that entry now loses the decision entirely, so the rule that
-  every such decision reaches `assumptions[]` is stricter than it was, not looser.
+- **There is a would-be-decision log again**, one local row per escalation in
+  `(claude)/priest/decisions.jsonl`. The earlier ledger, and the commands that
+  read it to publish agreement rates, buy coverage and license the third mode,
+  stay retired.
+- **There is still no agreement rate, no coverage and no licence.** Priest
+  answers exactly the surfaces policy already permits and escalates the rest.
+  The capture is what a future promotion would be measured from; nothing
+  promotes on it now.
+- **`assumptions[]` is still the only place a decision made in a human's place
+  is visible** to the human at the merge gate. The capture records escalations —
+  gates a human answered — not decisions priest took, so losing an
+  `assumptions[]` entry still loses the decision entirely.
 
 *Debug store:* every resume directive is filed verbatim, under the slug
 `directive`, by the next subagent step — the `reread` that follows the re-entry —

@@ -672,24 +672,22 @@ test_decisions_write_pattern_is_live() {
   [ "$rc" -eq 0 ] || { echo "the decisions-write pattern no longer recognises an append — the guard below is vacuous" >&2; return 1; }
 }
 
-# NOTHING may append to a decisions log, and that is stronger than what stood
-# here. This used to permit priest-decide and priest-shadow, exempt priest-purge
-# (which pruned rows rather than adding them), and carry a long argument for
-# admitting priest-intervene as a third writer under R49.
-#
-# The store is retired. No command records a decision anywhere, so the sanctioned
-# set is EMPTY — and an empty set is still checkable, which is what makes this
-# worth keeping rather than deleting: a command that starts writing a decision
-# ledger again fails here the moment it is added.
-test_nothing_appends_decisions() {
-  local f base bad=""
+# EXACTLY ONE command may append to the decisions log: bin/priest-capture. The
+# store was retired and this guard asserted an EMPTY set; the capture restored
+# the log (ROADMAP A0) as capture only, and the set moved from empty to one in the
+# same commit. It is asserted as a SET, both ways: priest-capture must be
+# POSITIVELY detected — or the pattern has gone blind to the real writer — and no
+# other file may write the log.
+test_only_capture_appends_decisions() {
+  local f base bad="" seen=0
   while read -r f; do
     base="$(basename "$f")"
     if decisions_writes_in "$f"; then
-      bad="$bad $base"
+      if [ "$base" = priest-capture ]; then seen=1; else bad="$bad $base"; fi
     fi
   done <<< "$(scanned_files)"
-  [ -z "$bad" ] || { echo "files writing decisions.jsonl:$bad" >&2; return 1; }
+  [ "$seen" -eq 1 ] || { echo "bin/priest-capture is not detected as the decisions writer" >&2; return 1; }
+  [ -z "$bad" ] || { echo "files writing decisions.jsonl besides priest-capture:$bad" >&2; return 1; }
 }
 
 # The scan list must actually include lib/, or extending it was cosmetic. Asserted
@@ -1195,7 +1193,7 @@ run_test "priest-withhold adds no .withhold field" test_withhold_adds_no_state_f
 
 echo ""
 echo "Invariant guards — decisions.jsonl holds only decisions:"
-run_test "nothing appends decisions — the sanctioned set is empty" test_nothing_appends_decisions
+run_test "only priest-capture appends decisions" test_only_capture_appends_decisions
 run_test "the sweeps scan lib/ too, not only bin/" test_scan_covers_lib
 
 echo ""
