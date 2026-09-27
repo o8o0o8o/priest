@@ -65,7 +65,7 @@ There is one route through the workflow today, and the variations are these:
 | All three off                    | `/priest` drives one `priest-crusher` run, which is what the defaults used to be                                                                                         |
 | Ripper pass-through              | The ask is one unit: one child task, and the split gate asks only whether that is right                                                                                  |
 | `/priest-crusher` typed directly | No priest and no stages; every gate is yours (**AP3**)                                                                                                                   |
-| A stage typed alone              | `/priest-lurker`, `/priest-ripper` or `/priest-gleaner`, with no dispatcher in the loop                                                                                  |
+| A stage typed alone              | `/priest-lurker`, `/priest-ripper`, `/priest-gleaner` or `/priest-prowler`, with no dispatcher in the loop                                                                                  |
 | Resume                           | `/priest-resume`, or a bare `/priest`, re-enters a stopped run where it stopped                                                                                          |
 | Scenario routes — **unbuilt**    | Code-review-only, docs, refactor ([`docs/PIPELINE.md`](docs/PIPELINE.md), V3): you name the route (**R53**), and it may switch only the tail steps — docs, push, release |
 

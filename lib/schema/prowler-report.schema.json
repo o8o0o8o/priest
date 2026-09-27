@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/o8o0o8o/priest/lib/schema/prowler-report.schema.json",
+  "title": "priest-prowler report — one artifact per prowl",
+  "description": "The one artifact the `priest-prowler` stage emits (docs/PIPELINE.md, stage obligation 2). One report covers one prowl over one change: a rung per target it reached (local, preview), and on each rung up to three modes — delivery, regression, smoke. THE STAGE DECIDES NOTHING AND HAS NO VETO: every finding carries its own (a)/(b)/(c) grade and whether it would reopen, and routing on that grade is the caller's (`/priest`), never this stage's. THE LEDGER IS WHAT MAKES A CLEAN TEST CHECKABLE: every item the prowl created is recorded with its `prowler-<run-id>` tag and its teardown, and a rung whose ledger holds a leftover — or a teardown nobody verified — cannot be `pass`. That rule is the `allOf` at the bottom of `$defs/rung`; no JSON-schema executor ships in this repo, so tests/prowler.test.sh holds it with an in-test predicate and says so.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "at", "run_id", "tag", "sensitivity", "inputs", "rungs"],
+  "properties": {
+    "schema": { "const": 1, "description": "Row schema version. Bump on any breaking change; never reshape in place." },
+    "at": { "type": "string", "format": "date-time", "description": "When the report was written." },
+    "run_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$", "description": "The prowl's identity. Handed in by the caller, or derived as `<branch-slug>-<UTC stamp>` when typed alone. Every created item is tagged from it." },
+    "tag": { "type": "string", "pattern": "^prowler-[A-Za-z0-9._-]{1,80}$", "description": "`prowler-<run_id>`, verbatim. The marker put on every item the prowl creates, so a leftover can be found by searching for it." },
+    "change": { "type": ["string", "null"], "description": "The branch or commit under test. Null only when the target could not name its build — which is then said again on every rung." },
+    "sensitivity": { "enum": ["identified"], "description": "Stage obligation 4. A prowl touches real screens with real data in them, so the report is identified by construction; it stays on the machine and is never sent." },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["acs", "value", "smoke"],
+      "description": "What the prowl was handed. The plan is NOT an input and has no field here on purpose: the stage is steered by what the change must do, not by how the run meant to build it.",
+      "properties": {
+        "acs": { "$ref": "#/$defs/input", "description": "The acceptance criteria, verbatim." },
+        "value": { "$ref": "#/$defs/input", "description": "The confirmed value statement (who benefits, what changes, observable signal)." },
+        "smoke": { "$ref": "#/$defs/input", "description": "The checked-in smoke list of critical paths." },
+        "baseline": { "$ref": "#/$defs/input", "description": "The regression baseline — captured on prod at run start and stored under `.priest/dispatch/<dispatch-id>/`, or on a rung still serving the old build." }
+      }
+    },
+    "rungs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rung" },
+      "description": "One entry per rung attempted, in order: local, then preview. An unreachable rung is still an entry, with every mode `not-assessable` — an absent rung and an unreached one must read differently."
+    }
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["given", "missing"], "description": "`missing` makes every mode that needs it `not-assessable` — never `pass`." },
+        "source": { "type": ["string", "null"], "description": "Where it came from: a path, or `task text`." }
+      }
+    },
+    "verdict": {
+      "enum": ["pass", "fail", "not-assessable"],
+      "description": "Three outcomes, not two. `not-assessable` is the honest resting state for a check that could not run — a missing input, an unreachable target, a flow that cannot be undone — and it is never a pass."
+    },
+    "rung": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rung", "target", "build", "reached", "modes", "ledger", "teardown", "verdict"],
+      "properties": {
+        "rung": { "enum": ["local", "preview"], "description": "The prod rung is not built here (docs/VISION.md V12; the task's t9)." },
+        "target": { "type": ["string", "null"], "description": "The URL or command the rung was exercised against." },
+        "build": { "type": ["string", "null"], "description": "The commit or build id the target served. Null means it could not be identified, and every finding on the rung says so." },
+        "reached": { "type": "boolean", "description": "False: nothing ran, and every mode is `not-assessable`." },
+        "modes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["delivery", "regression", "smoke"],
+          "properties": {
+            "delivery": { "$ref": "#/$defs/mode", "description": "Do the ACs and the value signal hold, observed in the running app?" },
+            "regression": { "$ref": "#/$defs/mode", "description": "Do the flows adjacent to the change still behave as the baseline did?" },
+            "smoke": { "$ref": "#/$defs/mode", "description": "Do the declared critical paths still work? No list → `not-assessable`, never `pass`." }
+          }
+        },
+        "ledger": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/created" },
+          "description": "Every item the prowl created on this rung, in creation order. Teardown walks it in reverse."
+        },
+        "teardown": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["verified", "leftovers"],
+          "properties": {
+            "verified": { "type": "boolean", "description": "True only once a search for the tag found nothing left. A teardown that ran but was not checked is `false`." },
+            "leftovers": { "type": "integer", "minimum": 0, "description": "Items the verification still found. Each is also a finding." },
+            "processes_stopped": { "type": "boolean", "description": "Servers the prowl started are stopped and browsers it opened are closed." }
+          }
+        },
+        "verdict": { "$ref": "#/$defs/verdict", "description": "`pass` only when every mode is `pass` AND the teardown is verified with zero leftovers." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "teardown": { "properties": { "leftovers": { "exclusiveMinimum": 0 } } } } },
+          "then": { "properties": { "verdict": { "const": "fail" } } },
+          "description": "A leftover is a finding and the rung cannot pass."
+        },
+        {
+          "if": { "properties": { "teardown": { "properties": { "verified": { "const": false } } } } },
+          "then": { "properties": { "verdict": { "enum": ["fail", "not-assessable"] } } },
+          "description": "An unverified teardown cannot pass either — cleaned-up is a claim until it has been searched for."
+        }
+      ]
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "findings"],
+      "properties": {
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "reason": { "type": ["string", "null"], "description": "Required in prose for `not-assessable`: what was missing or could not be undone." },
+        "flows": { "type": "array", "items": { "type": "string" }, "description": "The flows exercised, each as a sequence a person would perform." },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["did", "happened", "expected", "ac", "reachable", "class", "abc", "reopen", "evidence"],
+      "properties": {
+        "did": { "type": "string", "description": "What was done." },
+        "happened": { "type": "string", "description": "What happened." },
+        "expected": { "type": "string", "description": "What was expected." },
+        "ac": { "type": "string", "description": "The criterion it breaks, or `none`." },
+        "reachable": { "enum": ["yes", "no", "unknown"] },
+        "class": { "enum": ["regression", "security", "data-loss", "leftover", "cosmetic", "ux", "perf", "content"] },
+        "abc": { "enum": ["a", "b", "c", "none"], "description": "The (a)/(b)/(c) test at plugins/priest-crusher/skills/priest-crusher/SKILL.md: (a) breaks an approved AC, (b) runtime-reachable regression or bypass, (c) security or data-loss path. Fail closed on doubt: a finding that touches a criterion but cannot be told to break it or not grades `a`; one that plainly concerns no criterion grades by (b) and (c) alone." },
+        "reopen": { "type": "boolean", "description": "True iff `abc` is not `none`. What the caller does with it is the caller's." },
+        "evidence": { "type": "string", "description": "Path to evidence captured BEFORE teardown, under the prowl's own directory." }
+      }
+    },
+    "created": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "tag", "created_at", "torn_down"],
+      "properties": {
+        "id": { "type": "string", "description": "How the item is found again: a record id, a file path, a URL." },
+        "kind": { "type": "string", "description": "record, file, account, upload, process, …" },
+        "tag": { "type": "string", "pattern": "^prowler-", "description": "The prowl's tag as applied to this item." },
+        "created_at": { "type": "string", "format": "date-time" },
+        "torn_down": { "type": "boolean" }
+      }
+    }
+  }
+}

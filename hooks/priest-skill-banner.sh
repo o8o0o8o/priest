@@ -204,6 +204,7 @@ fi
   priest-gc)                      glyph='🧹'; note='reclaiming worktrees' ;;
   priest-settings)                glyph='🔧'; note='settings' ;;
   priest-rules)                   glyph='📜'; note='custom rules' ;;
+  priest-prowler)                 glyph='🐾'; note='exercising the running app' ;;
   priest-crusher)                 glyph='🔨'; note='the workflow' ;;
   priest-crusher-code-review)     glyph='👓'; note='reviewing the diff' ;;
   priest-crusher-commit)          glyph='📌'; note='committing' ;;
