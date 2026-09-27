@@ -133,14 +133,6 @@ default_for() {
     analyzer_command)             printf '' ;;
     analyzer_timeout_sec)         printf '120' ;;
     shadow_review)                printf 'false' ;;
-    # The QA station (pre-handover on local, and on the preview at Phase 7).
-    # OFF by default: it opens a browser and drives a real app, which is not a
-    # cost an unproven station gets to impose on every run. Vocabulary is
-    # off|local|preview|both; an UNRECOGNIZED value reads as `off` at the call
-    # site, deliberately the opposite of this file's fail-open default for an
-    # unknown KEY — a typo must not switch a station on.
-    qa_mode)                      printf 'off' ;;
-    qa_fix_cycles)                printf '2' ;;
     bot_review_autofix)           printf 'false' ;;
     bot_review_timeout_min)       printf '10' ;;
     bot_review_poll_interval_sec) printf '30' ;;
@@ -195,8 +187,6 @@ defaults_json() {
     analyzer_command: "",
     analyzer_timeout_sec: 120,
     shadow_review: false,
-    qa_mode: "off",
-    qa_fix_cycles: 2,
     bot_review_autofix: false,
     bot_review_timeout_min: 10,
     bot_review_poll_interval_sec: 30,

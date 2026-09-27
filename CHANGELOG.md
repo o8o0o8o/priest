@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### The QA station leaves priest-crusher
+
+The workflow no longer runs a QA station. The pre-handover station, the Phase 7
+QA carve-out, `gates.qa`, the extra single-commit exception, and the `qa_mode` and
+`qa_fix_cycles` settings are gone, and so is the `priest-crusher-qa` skill. QA is
+now the `priest-prowler` stage (`docs/VISION.md` V12). Its rung setting is
+`prowler_rungs` in `bin/priest-config` (`off`, `local`, `preview`, `both`;
+default `local`). `qa_fix_cycles` was not moved: the stage fixes nothing, so
+there is no fix loop to bound. Phase 7 still checks the acceptance criteria on the
+preview, and a direct `/priest-crusher` still runs every phase.
+
+**Spec accounting.** The always-loaded spine is a **120,019 B spine**, smaller by the
+removed station text.
+
 ### `priest-release` releases the checkout you run it in
 
 The `priest-release` on `PATH` is the installed copy, and it found the repo from

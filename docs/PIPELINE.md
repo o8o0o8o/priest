@@ -337,18 +337,25 @@ behaviour, what a library actually does versus what its README claims.
 | 3 | **Declare provenance** | Per claim, and this is the obligation research most needs: a URL, a file and line, or a command and its output. A synthesised claim with no source is the failure mode of the whole shape, because it is indistinguishable from a recollection |
 | 4 | **Declare sensitivity** | Same three-value axis as a context bundle. External pages are `local-only` by default: a fetched page may carry identity that nobody consented to commit, and the bundle rule below is the precedent |
 
-### QA — **built, and NOT as a stage**
+### QA — **built as stations, then moved to a stage**
 
 Exercising a change the way a person would, rather than the way its tests do:
 the running UI, the actual flow, the states the acceptance criteria did not name.
 
 **This section used to specify a fourth stage. It was built as a pair of stations
 inside the workflow instead, and the departure is the useful part of this entry.**
-What ships is the `priest-crusher-qa` skill plus two call sites in
+What shipped was the `priest-crusher-qa` skill plus two call sites in
 `plugins/priest-crusher/`: one **pre-handover** (after Gate B, before the Phase-5
 commit, against local dev) and one at **Phase 7** (against the deployed preview,
-where a finding may still be fixed under Exception 4 of the single-commit rule).
-Both are opt-in behind `qa_mode`, which defaults to `off`.
+where a finding could still be fixed under an extra exception to the
+single-commit rule). Both were opt-in behind a plugin setting that defaulted to
+`off`.
+
+**Both stations, the skill and their settings are now removed** (`docs/VISION.md`
+V12). QA is the `priest-prowler` stage (`skills/priest-prowler/SKILL.md`), and its
+rung setting is `prowler_rungs` in `bin/priest-config`, default `local`. The
+workflow keeps its Phase 7 preview check of the acceptance criteria. The rest of
+this entry is the history of the station build, kept for its reasoning.
 
 Three things that changed from the spec above, each with its reason:
 

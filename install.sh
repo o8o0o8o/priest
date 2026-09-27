@@ -116,7 +116,7 @@ SKILLS=(priest priest-resume priest-gc priest-lurker priest-ripper priest-gleane
 # can leave one behind. They are here because AC1 asked for them and because they cost
 # nothing, and they would catch a hand-made link into this checkout under an old name.
 # The cleanup that matters is the plugin's.
-RETIRED_SKILLS=(lurker ripper gleaner settings priest-crusher-resume priest-crusher-gc)
+RETIRED_SKILLS=(lurker ripper gleaner settings priest-crusher-resume priest-crusher-gc priest-crusher-qa)
 
 # THE TELEMETRY COMMANDS, retired with the corpus they read. Unlike the skills
 # above, priest DID ship every one of these, so an existing install certainly has
@@ -554,7 +554,11 @@ done
 # and it is the path across which the orphans appear.
 for sk in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
   if [ -L "$SKILL_DIR/$sk" ] && case "$(readlink "$SKILL_DIR/$sk")" in "$SELF/skills/"*) true ;; *) false ;; esac; then
-    rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (now /priest-${sk#priest-crusher-})"
+    if [ "$sk" = priest-crusher-qa ]; then
+      rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (the skill was removed; QA is now /priest-prowler)"
+    else
+      rm -f "$SKILL_DIR/$sk" && ok "removed the retired /$sk link (now /priest-${sk#priest-crusher-})"
+    fi
   fi
 done
 for c in ${RETIRED_CMDS[@]+"${RETIRED_CMDS[@]}"}; do

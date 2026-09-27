@@ -492,9 +492,9 @@ CRUSHER_HOME="$CLEAN_ROOT" bash "$SETTINGS_SH" all 2>/dev/null \
 # poisoned value under this root, every comparison below is between two identical clean
 # runs and passes while testing nothing — the vacuous-pass shape this whole file exists
 # to prevent.
-poisoned_value="$(CRUSHER_HOME="$POISON_ROOT" bash "$SETTINGS_SH" get qa_mode 2>/dev/null)"
+poisoned_value="$(CRUSHER_HOME="$POISON_ROOT" bash "$SETTINGS_SH" get preview_wait_mode 2>/dev/null)"
 if [ "$poisoned_value" = "ZZ-poison" ]; then
-  ok "control: the poisoned settings root is live (qa_mode resolves to ZZ-poison)"
+  ok "control: the poisoned settings root is live (preview_wait_mode resolves to ZZ-poison)"
 else
   bad "control: the poisoned root does not resolve — got [$poisoned_value], so every isolation check below would be vacuous"
 fi

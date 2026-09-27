@@ -76,7 +76,7 @@ jq -c '.paused_at = "2000-01-01T00:00:00Z"' "$SDIR/sessA.json" > "$T/s" && mv "$
 before="$(rows)"
 fire "$(typed sessA 'unrelated question')"
 [ "$(rows)" = "$before" ] && ok "a prompt after the idle window reopens nothing" || bad "stale pause was resumed"
-fire "$(skill sessA 'priest-crusher-qa')"
+fire "$(skill sessA 'priest-crusher-verify')"
 runs="$(jq -r .run_id "$STORE" | sort -u | wc -l | tr -d ' ')"
 [ "$runs" = 2 ] && ok "a skill after the idle window opens a new run" || bad "run ids: $runs"
 

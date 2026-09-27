@@ -27,7 +27,6 @@ There are NO other legitimate stopping points between plan approval and Phase 5 
 - A green check from `/priest-crusher-verify` advances to Gate A. Continue.
 - An `priest-crusher-code-review` round meeting Phase 4's advance condition advances to Gate B (Phase 5 at LIGHT). Continue.
 - A "No adversarial findings." from Gate B advances to Phase 5. Continue.
-- A `priest-crusher-qa` report is **INPUT**. Grade with the same (a)/(b)/(c) test, reopen on a match, park the rest, continue. A clean or `INCONCLUSIVE` verdict is never an end-of-turn.
 - Phase 5's gate-precheck passing advances to commit. Continue.
 - A successful commit advances to push. Continue.
 - Output-formatting cues that LOOK like end-of-turn — "Verdict:", "Summary:", a Markdown horizontal rule, a heading-shaped final line, a turn-final blank line, a checklist that has all items ticked — are **paragraph formatting**. They are not interaction points. Do not stop.
@@ -269,8 +268,6 @@ The Stop hook reads `STATE.json` on every Stop event:
 | Phase 4 code-review skill returns | `"auto-continue"` (the report is INPUT) |
 | Phase 4 fix applied | `"auto-continue"` |
 | Gate B pass | `"auto-continue"` |
-| QA station returns, reopens Phase 4, or a Phase-7 cycle fixes/re-gates/awaits redeploy | `"auto-continue"` (the report is INPUT) |
-| QA station (Phase 7) at `qa_fix_cycles` with a regression standing | `"user-approval"` |
 | Gate B at its cap with no pass run, or on a reopening pass: at its cap, a second `self_inflicted` pass, or a fired convergence test | `"user-approval"` |
 | Phase 4 fired convergence test | `"user-approval"` |
 | Phase 5 steps 1, 1b, 2–4 (gates verify, docs update, diagram, artifacts, CONTEXT.md) | `"auto-continue"` |
@@ -479,11 +476,9 @@ On approval: write `approved: true` to state, then run `step.sh enter execute` (
 
 Phase 5 produces exactly one **authored** commit (or, if the diff is very large, a small number of logically-grouped commits at the end) — only AFTER `gates.code_review.passed === true` and (for STANDARD/HEAVY tier) `gates.gate_b.passed === true`.
 
-**Four exceptions, each gate-reviewed before it can land** (full contracts in `references/phase-5-handover.md`):
+**Three exceptions, each gate-reviewed before it can land** (full contracts in `references/phase-5-handover.md`):
 1. **The handover main-sync merge commit** — integration, not authored work, so it does not violate the rule. A clean auto-merge never reaches `enforce-gates.sh`; a conflict finalize (`git commit --no-edit`) does, and the staleness check applies during a merge too, so a resolved tree is admitted only once re-reviewed and `reviewed_diff_sha` refreshed.
 2. **Phase-6 bot-fix commits** (opt-in) and 3. **the Phase-9 release commit** (opt-in) — authored commits after the Phase-5 one (the release commit is **Exception 3**, cited by that number from `references/phase-9-release.md`), permitted BECAUSE each re-passes the full machinery: re-verify, re-`priest-crusher-code-review` to a clean pass, refresh `reviewed_diff_sha`, **and on STANDARD/HEAVY reset `gates.gate_b.passed = false` and re-run Gate B**. The hook binds a freshness sha only to `code_review`, so without that reset a bot-fix would ship un-re-reviewed adversarially.
-
-4. **Phase-7 QA fix commits** (opt-in, `qa_mode` ∈ {`preview`, `both`}) — **Exception 4**, cited by that number from `references/phase-6-8-post-pr.md`. Permitted on exactly Exception 2's terms and for the same reason: it re-passes the full machinery first — re-verify, re-`priest-crusher-code-review` clean, refresh `reviewed_diff_sha`, **and on STANDARD/HEAVY reset `gates.gate_b.passed = false` and re-run Gate B**. Bounded by `qa_fix_cycles`. Phase 7's rule that a preview *verdict* FAIL is never auto-fixed is unchanged; the reference records why the two differ.
 
 The invariant therefore holds in its true form: **every authored commit in the run is individually gate-reviewed** — code-review always, Gate B on the tiers that mandate it.
 
@@ -586,7 +581,6 @@ A second `task-execution-verifier` pass with an **adversarial** stance — flip 
 - **Only follow-ups → park** in `state.followups` and set the gate. `No adversarial findings.` → set the gate. No finding meeting (a)/(b)/(c) → set the gate too.
 - **At the cap, SURFACE — never auto-continue and never self-grant.** Show the per-pass severity table; the user grants exactly one of one more pass (`gate_b.allowance_acked`), park-and-advance (`loop_budget.park_non_blocking`), or a recorded descope (`gate_b.skipped_reason`). A resumed run acts on the recorded grant. Same trigger on a second `self_inflicted` pass and on a fired convergence test. Post-pass all three are read only on a reopening pass, never a zero-reopening pass; the pre-spawn at-cap arrival always surfaces. **Nothing meeting (a)/(b)/(c) leaves this gate without a fix or a grant naming it** — `park_non_blocking` carves out (a)/(b)/(c), mandatorily.
 - **The bar is "you tried and failed", not "you didn't try."**
-- **QA station (opt-in, after this gate resolves, before Phase 5).** At `qa_mode` ∈ {`local`, `both`} (default `off`; an unrecognized value reads as `off`) invoke the `priest-crusher-qa` skill against **local dev** — the branch's preview does not exist until Phase 5 pushes. Stays under `phase: "gate-b"`. **A finding reopens Phase 4 only if it (a) breaks an approved AC, (b) is a runtime-reachable regression/bypass, or (c) is a security/data-loss path** — otherwise park to `state.followups[]`, whatever its class; same test as above, no second severity path, fail closed. `INCONCLUSIVE` does not block. Record `gates.qa` (not hook-enforced: an absent row and a clean row are different facts). Full contract — inputs, why `PLAN.md` is withheld, the row's shape — in `references/phase-3-gates.md` ("The QA station").
 - Trip-wire before ending the turn: did you write the gate-b resolution to state AND make the next tool call (a Phase-4 fix edit if blockers, the Phase-5 staging command if clean)? If not, you are about to stall.
 
 ### Phase 5 — Handover (auto, SINGLE COMMIT)
@@ -626,17 +620,13 @@ Review bots (Cursor, CodeRabbit, Sourcery, Copilot review, …) often comment a 
 - **When unsure, PARK.** Never "fix" something the user explicitly accepted at the risk disclaimer.
 - **Every poll cycle bumps `bot_review.polls`**, or the anti-stall backstop reads the wait as a frozen run.
 
-### Phase 7 — Preview verification & final verdict (auto, GATED, no authored commit unless the QA station reopens)
+### Phase 7 — Preview verification & final verdict (auto, GATED, NO new authored commit)
 The last verification rung: confirm the change works on the **deployed preview**, then record a verdict. Runs when a push happened AND either `has_preview_deployment === true`, or auto-learn is eligible (key unset, `preview_autodetect !== false`, a PR was opened).
-
-**At `qa_mode` ∈ {`preview`, `both`} this phase also runs the QA station** against the deployed preview — the first target serving the actual change on a real environment. A QA regression found here MAY be fixed in this run, under **Exception 4** and bounded by `qa_fix_cycles`.
 
 **MANDATORY READ:** read `references/phase-6-8-post-pr.md` before acting here. This summary is an index, NOT the contract.
 
 **Non-negotiables restated inline:**
 - **No new authored commit for the VERDICT.** A preview verdict FAIL is reported, never auto-fixed — that fix is a separate run. This is unchanged.
-- **The QA station is the one carve-out.** A finding meeting the same (a)/(b)/(c) test may be fixed here, and the commit is permitted ONLY by re-passing the full ladder first (Exception 4). Everything else parks. **Bounded by `qa_fix_cycles`; at the cap SURFACE — never self-grant.**
-- **The asymmetry with the verdict FAIL is deliberate and NOT settled** — the reference states the argument and the open question.
 - **Auto-learn persists ONLY a positive.** A non-detection is never written as `false` (a slow deploy bot looks identical to a genuine no-preview repo); the key stays unset and re-learns next run.
 - **A 401/403 is deployment protection, not a failure** — record `INCONCLUSIVE`; never mask a possible regression behind an auth wall and never call it a pass.
 - **Bind the deployment to the pushed SHA** — a `success` deployment for an older SHA is not ready for us.
