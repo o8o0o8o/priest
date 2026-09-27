@@ -57,6 +57,29 @@
         }
       }
     },
+    "value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["basis", "statement"],
+      "description": "THE TASK'S VALUE STATEMENT, and who said so. It follows R65's pattern: optional as a whole, and a record that carries it always carries a `basis`. Absent means nobody recorded one, which is what every dispatch written before this field reads as. priest-lurker's `value_draft` is only a proposal. It reaches this field only as the human confirmed or edited it, through `priest-dispatch --value … --value-basis human`, and priest-dispatch never infers one. On resume it is READ, never re-asked and never re-derived. A later `--record` that does not mention it leaves it alone, and `priest-dispatch --value-line` prints it unchanged into every child's handover.",
+      "properties": {
+        "statement": {
+          "type": ["string", "null"],
+          "maxLength": 500,
+          "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$",
+          "description": "The value as the human gave it: one line, trimmed. Null exactly when `basis` is `nobody-asked`."
+        },
+        "basis": {
+          "enum": ["human", "nobody-asked"],
+          "description": "`human`: asked and answered, so this is a choice. `nobody-asked`: no value was confirmed, either because the question was skipped or because nobody put it. A draft that nobody confirmed is NOT `human`."
+        },
+        "draft": {
+          "type": ["string", "null"],
+          "description": "The draft the human was shown, kept for the audit and never as an input. Null when there was none, for example when priest-lurker was off."
+        },
+        "at": { "type": "string", "description": "When the value was recorded." }
+      }
+    },
     "phase": {
       "enum": ["0", "0b", "0c", "1", "2", "3", "done", "abandoned"],
       "description": "The furthest phase of skills/priest/SKILL.md this dispatch reached. CLOSED vocabulary, and closed for the reason operations.schema.json's `op` is: an out-of-vocabulary value here would be an attach point nothing knows how to enter. It records how far the dispatch GOT, never what should happen next — the next step is derived by bin/priest-attach from this plus the run's own state, because a stored next-step goes stale the moment the run moves and priest does not control the run."

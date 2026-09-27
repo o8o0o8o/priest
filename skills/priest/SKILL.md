@@ -1048,6 +1048,10 @@ note; the slugs are `preflight`, `prompt-0b`, `handover`, `classify`,
 
 **Everything answerable before implementation is asked here, once, or not at all.**
 
+**One question is the exception: the value statement.** Its draft comes from
+priest-lurker, which runs after this prompt, so it is asked once as a follow-up
+right after that stage returns (*The value question*, in Phase 0c).
+
 The asks used to be scattered: a blocked run in Phase 0, a drifted contract a few
 paragraphs later, stage opt-in in Phase 0c, a profile inside `priest-lurker`, a push
 policy the first time a `policy` surface fired mid-run, and two more after the run
@@ -1551,6 +1555,43 @@ attributed.
 
 **MANDATORY READ before this step:** [`references/stage-lurker.md`](references/stage-lurker.md) — the events it emits, how it is spawned and handed its source profile, how its bundle is validated, and what the outcome records. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
 
+### The value question — right after priest-lurker returns
+
+**This is the one exception to *one prompt*, and it is one question.** Phase 0b
+runs before priest-lurker, so the draft does not exist when the prompt is
+asked. The value question is therefore asked once, as a follow-up, right after
+the lurker stage's outcome line and before priest-ripper. Ask nothing else with
+it.
+
+- **priest-lurker ran and drafted one** (`value_draft` in the validated bundle):
+  show the three fields (who benefits, what changes for them, the observable
+  signal), with **the draft as the default**. The human confirms it, edits it,
+  or skips.
+- **priest-lurker was off, or wrote `value_draft: null`:** still ask, with
+  **no draft**. The human writes one or skips.
+
+Record the answer through the next subagent step, as the Phase 0b answers are
+recorded, and only as given:
+
+```sh
+# confirmed or edited
+priest-dispatch --record <id> --repo <clone> --value "<the statement as given>" \
+  --value-basis human [--value-draft "<the draft shown>"] --quiet
+# skipped, or no answer
+priest-dispatch --record <id> --repo <clone> --value-basis nobody-asked \
+  [--value-draft "<the draft shown>"] --quiet
+```
+
+**A skip records no value, with basis `nobody-asked`.** So does an unanswered
+question: a timeout is not consent, and a draft nobody confirmed is never
+recorded as `human`. priest never writes a value the human did not give, and
+never derives one from the task text.
+
+**On a resume, read `value` off the dispatch record and do not ask again.** If
+the record already has a `value`, whatever its basis, the question was settled.
+An absent `value` on a dispatch past this point, written before the field
+existed, stays absent. It is not asked after the fact.
+
 ### priest-ripper — sizing the task, and splitting it if it needs it
 
 **MANDATORY READ before this step:** [`references/stage-ripper.md`](references/stage-ripper.md) — sizing the ask, the split and its two-question human gate (approve, and choose the order), and how the chosen order is recorded rather than recomputed. It is not optional reading: the steps, commands and refusals for this part of the protocol live there and nowhere else.
@@ -1573,6 +1614,15 @@ that were asked. The workflow's Phase-1 per-run pass records a handed answer as
 to one asking per run. Unasked halves are left off: the workflow then reads
 priest-policy itself, and a `skip` or `always` there needs no question. The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
+
+**Every handover carries the value line, read off the record, the same for
+every child.** Append the output of `priest-dispatch --value-line <id> --repo
+<clone>` to the description, verbatim, when it prints anything. It prints the
+value the human gave once for the whole dispatch (*The value question*, above),
+so child 1, child 2 and a resumed child all receive the same line. Never
+restate the value in your own words and never re-derive it for a child. When
+it prints nothing, no value was recorded, and the handover carries no value
+line.
 
 **A child of a split always carries `release=decline`, whatever the policy or
 the Phase 0b answer says (R71).** The ask is the unit a release describes, and
