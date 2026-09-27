@@ -4,6 +4,8 @@ Stage 1 of the dispatched pipeline. The main protocol, `../SKILL.md` Phase 0c, s
 
 ### priest-lurker — if context is wanted
 
+**After the outcome line, the value question follows** (`../SKILL.md`, *The value question*): the bundle's `value_draft` is its default. It is the one follow-up this stage adds to the main thread.
+
 **Emit `summoning priest-lurker` before the spawn, and the recorded outcome after
 step 4.** Those two lines are this stage's entire appearance in the main thread
 — see *The transcript contract*. Both are returned to you by a subagent step:

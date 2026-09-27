@@ -255,6 +255,20 @@ orphans="$(jq -r '[.sources[]?.id] as $s | [.findings[]? | select((.source_id //
 noprov="$(jq -r '[.findings[]? | select((.provenance // "") == "") | .id] | join(", ")' "$BUNDLE" 2>/dev/null)"
 [ -z "$noprov" ] || say_bad "findings with no provenance: $noprov"
 
+# The value draft is optional, and null is a legitimate "could not draft one".
+# A present object is held to its three named fields and nothing else, because
+# the value question shows exactly those three to the human as its default.
+if jq -e 'has("value_draft") and .value_draft != null' "$BUNDLE" >/dev/null 2>&1; then
+  jq -e '.value_draft | type == "object"' "$BUNDLE" >/dev/null 2>&1 \
+    || say_bad "value_draft must be an object or null"
+  vd_bad="$(jq -r '.value_draft | if type == "object" then
+      ([("who_benefits","what_changes","signal") as $k
+        | select((.[$k] | type) != "string" or (.[$k] | test("^\\s*$"))) | "missing or empty: \($k)"]
+       + [keys[] | select(IN("who_benefits","what_changes","signal") | not) | "undeclared key: \(.)"])
+      | join(", ") else "" end' "$BUNDLE" 2>/dev/null)"
+  [ -z "$vd_bad" ] || say_bad "value_draft $vd_bad"
+fi
+
 # The completeness trap. Both lists empty claims a full read that found nothing
 # AND had nothing it could not establish — almost always an unreported failure.
 if [ "$(jq '(.findings|length) + (.gaps|length)' "$BUNDLE")" = "0" ]; then

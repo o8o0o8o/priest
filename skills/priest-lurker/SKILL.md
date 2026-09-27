@@ -120,6 +120,15 @@ finding `quoted` only when the source says it, `inferred` when you concluded it.
 bundle with findings and no gaps is claiming a complete sweep, which is almost
 never true.
 
+**5a. Draft the value statement.** Put a `value_draft` in the bundle, with three
+one-line fields: `who_benefits`, `what_changes` (for them), and `signal` (what
+someone could observe once it landed). Take them from what you read, and
+nothing else. This is **your inference, not a finding**, and the human reads it
+as the default of the value question (`skills/priest/SKILL.md`, *The value
+question*). Only the value they confirm or edit is recorded. If nothing you read
+supports a draft, write `value_draft: null` and add a gap that says why. Never
+invent one to fill the field.
+
 **6. Emit and validate.**
 
 ```

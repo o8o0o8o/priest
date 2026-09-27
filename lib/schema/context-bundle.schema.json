@@ -55,6 +55,17 @@
         }
       }
     },
+    "value_draft": {
+      "type": ["object", "null"],
+      "required": ["who_benefits", "what_changes", "signal"],
+      "additionalProperties": false,
+      "description": "OPTIONAL. priest-lurker's DRAFT of the task's value statement — who benefits, what changes for them, the observable signal. A proposal, never a record: it is the default of the value question (skills/priest/SKILL.md, The value question) and reaches the dispatch record only as the human confirmed or edited it. Null when the stage could not draft one; the gaps say why. Absent on bundles written before it existed.",
+      "properties": {
+        "who_benefits": { "type": "string", "minLength": 1 },
+        "what_changes": { "type": "string", "minLength": 1 },
+        "signal": { "type": "string", "minLength": 1, "description": "What someone could observe once the change landed." }
+      }
+    },
     "gaps": {
       "type": "array",
       "description": "What could NOT be established, named. An empty findings list with an empty gaps list claims a complete read; one of the two is usually a lie.",

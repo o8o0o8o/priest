@@ -645,12 +645,15 @@ check would be doing the same thing from the other side.
 > is meant to deliver should be written down once, confirmed by a human, and
 > checked against at the end.
 
-**Status: `decided, unbuilt`.** Nothing implements any part of it. No code may be
-read as if it does.
+**Status: `decided, unbuilt`.** Only the intake half is built: the draft, the
+question, the record with its `basis`, and the line every child is handed. The
+`priest-ripper` mapping, the plan-gate check and the verdict are not built, and
+no code may be read as if they are.
 
 **What is decided.** At intake `priest-lurker` drafts a **value statement** — who
 benefits, what changes for them, and the observable signal that would show it.
-`priest` proposes it in the Phase 0b prompt and the human confirms or edits it,
+`priest` proposes it as one follow-up question right after `priest-lurker`
+returns, since the draft does not exist at Phase 0b, and the human confirms or edits it,
 the **R65** pattern: proposing is not applying, and the answer is recorded with a
 `basis` that tells *asked and answered* apart from *nobody was asked*. It is never
 inferred from the task text, for the reason **R53** gives for a route. The
@@ -810,7 +813,7 @@ This document is the intent. The mechanisms live where they are checked:
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |
 | V10 the gate relay | `PIPELINE.md` owns the requirement and the spike's finding. `skills/priest/SKILL.md` owns the mechanism and implements it — Phase 1 spawns the workflow into a subagent, reads the run's state with `bin/priest-gate`, and asks the gate question in the main thread. This row said the opposite until the boundary landed, **inside the same file whose status block had already been corrected**, which is the cheapest possible demonstration of why a status and a table that restates it both need moving. Held, and the row says which: `tests/transcript.test.sh` asserts each of the three mechanism claims — the spawn, the `priest-gate` state read, and the gate question asked in the main thread — and `tests/pipeline.test.sh` **executes** the discovery block rather than reading it, on all four inputs its escalation arms exist for. This row said *nothing holds any of it* until the boundary landed, and the same commit that made the claim false left it standing — the identical failure, one paragraph later, as the one the sentence before it describes |
-| V11 business value | `ROADMAP.md` only, until it is built — **R65** and **R53** are the rules it will be built under, and nothing holds it yet |
+| V11 business value | The intake half: `skills/priest/SKILL.md` (*The value question*), `bin/priest-dispatch` (`--value`, `--value-line`), `lib/schema/dispatch.schema.json` and `lib/schema/context-bundle.schema.json`, held by `tests/value-intake.test.sh`. The rest is in `ROADMAP.md` only, under **R65** and **R53**, and nothing holds it yet |
 | V12 `priest-prowler` | `ROADMAP.md` only, until it is built; `PIPELINE.md` will own the stage table row. Nothing holds it yet |
 
 ## How this document stays honest

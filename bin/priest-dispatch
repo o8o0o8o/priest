@@ -41,6 +41,8 @@
 #                                 [--route <scenario>]
 #                                 [--stages lurker=on|off,ripper=…,gleaner=… --stages-basis human|default [--stages-reason T]]
 #                                 [--order t1,t3,t2]
+#                                 [--value <one line> --value-basis human [--value-draft T]]
+#                                 [--value-basis nobody-asked [--value-draft T]]
 #                                 [--debug-link trace=<path>] [--debug-link context=<path>]
 #   priest-dispatch --stage-start <stage> [--detail T]  the summoning line; writes nothing
 #   priest-dispatch --stage-done <id> --stage <name>=<status>[:<path>]
@@ -49,6 +51,7 @@
 #                                 --record, plus the transition row and the event line
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
 #                                                      only when the `debug` setting is on
+#   priest-dispatch --value-line <id>                  the recorded value as one handover line
 #   priest-dispatch --validate <file>                  partial schema check, exit 2 if bad
 #
 #   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
@@ -93,6 +96,14 @@
 # by the same checks it passed the first time. So re-recording a corrected split
 # whose tasks the stored order no longer matches is refused, naming the order as
 # carried rather than given — the fix is to supply the order the new split needs.
+# --value records the task's value statement AS THE HUMAN GAVE IT, and only then.
+# priest-lurker's draft is a proposal: it arrives here as --value-draft for the
+# audit and never becomes the value by itself. --value-basis is mandatory and not
+# defaulted, the same rule --stages-basis carries (R65): `human` means someone was
+# asked and answered and needs a --value, `nobody-asked` means no value was
+# confirmed and refuses one. Like --route, a re-record that does not mention the
+# value keeps it, and --value-line prints it unchanged, so every child of a split
+# and every resume hands on the same line instead of a re-derived one.
 # Exit: 0 ok, 1 refusal, 2 malformed record or artifact.
 
 set -uo pipefail
@@ -119,13 +130,14 @@ SCHEMA="$HERE/../lib/schema/dispatch.schema.json"
 MODE=""; ARG=""; REPO=""; PHASE=""; RUN=""; WORKTREE=""; NOTE=""; ARTIFACT=""; CHILD=""; QUIET=0
 TITLE=""; TITLE_GIVEN=0
 ROUTE=""; STAGES_PLAN=""; STAGES_BASIS=""; STAGES_REASON=""
+VALUE=""; VALUE_GIVEN=0; VALUE_BASIS=""; VALUE_DRAFT=""; VALUE_DRAFT_GIVEN=0
 STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 # --stage-done is --record with the event line attached: EVENT says to emit it,
 # TO names the transition to close, NEXT the artifact the following stage writes.
 EVENT=0; TO=""; NEXT=""; DETAIL=""; TO_ARTIFACT=""
 
 set_mode() {
-  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --stage-start, --stage-done, --debug-write or --validate"
+  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --stage-start, --stage-done, --debug-write, --value-line or --validate"
   MODE="$1"; ARG="${2:-}"
 }
 
@@ -165,6 +177,10 @@ while [ $# -gt 0 ]; do
     --stages)   shift; [ -n "${1:-}" ] || priest_die "--stages needs a <stage>=on|off pair per stage: $(priest_stage_list)"; STAGES_PLAN="$1" ;;
     --stages-basis)  shift; [ -n "${1:-}" ] || priest_die "--stages-basis needs human|default"; STAGES_BASIS="$1" ;;
     --stages-reason) shift; [ -n "${1:-}" ] || priest_die "--stages-reason needs text"; STAGES_REASON="$1" ;;
+    --value)    shift; [ -n "${1:-}" ] || priest_die "--value needs the statement the human gave — for no value, pass --value-basis nobody-asked alone"; VALUE="$1"; VALUE_GIVEN=1 ;;
+    --value-basis) shift; [ -n "${1:-}" ] || priest_die "--value-basis needs human|nobody-asked"; VALUE_BASIS="$1" ;;
+    --value-draft) shift; [ -n "${1:-}" ] || priest_die "--value-draft needs the draft text the human was shown"; VALUE_DRAFT="$1"; VALUE_DRAFT_GIVEN=1 ;;
+    --value-line) shift; [ -n "${1:-}" ] || priest_die "--value-line needs a dispatch id"; set_mode value-line "$1" ;;
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
     --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
     --order)    shift; [ -n "${1:-}" ] || priest_die "--order needs a comma-separated list of task ids"; ORDER="$1" ;;
@@ -187,6 +203,9 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$MODE" ] || { sed -n '2,/^# Exit:/p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+[ "$VALUE_GIVEN$VALUE_DRAFT_GIVEN" = "00" ] && [ -z "$VALUE_BASIS" ] || [ "$MODE" = "record" ] \
+  || priest_die "--value, --value-basis and --value-draft apply to --record only"
 
 [ "$TITLE_GIVEN" -eq 0 ] || [ "$MODE" = "open" ] \
   || priest_die "--title applies to --open only — a dispatch is named once, when it is opened"
@@ -352,6 +371,16 @@ if [ "$MODE" = "validate" ]; then
   # two fields is wrong is exactly the confident-wrong reading priest avoids.
   NOART="$(jq -r '[(.stages // {}) | to_entries[] | select(.value.status == "ok" and ((.value.artifact // "") == "")) | .key] | join(", ")' "$F")"
   [ -z "$NOART" ] || say_bad "stages recorded ok with no artifact path: $NOART"
+
+  # `value` is optional; one that is present carries a basis from the schema's
+  # vocabulary, and a statement exactly when the basis is human.
+  if jq -e 'has("value")' "$F" >/dev/null 2>&1; then
+    VB_OK="$(jq -r --slurpfile s "$SCHEMA" \
+      '.value.basis as $b | if ($s[0].properties.value.properties.basis.enum | index($b)) == null then "no" else "yes" end' "$F" 2>/dev/null)"
+    [ "$VB_OK" = "yes" ] || say_bad "value.basis is not in the schema vocabulary: $(jq -r '.value.basis // "(absent)"' "$F" 2>/dev/null)"
+    jq -e '.value | (.basis == "human") == ((.statement | type) == "string" and (.statement | length) > 0)' "$F" >/dev/null 2>&1 \
+      || say_bad "value.statement must be present exactly when value.basis is human"
+  fi
 
   # `title` is optional — a record from before it existed has none and is valid —
   # but one that is present is held to the same rule --open applies.
@@ -633,9 +662,23 @@ if [ "$MODE" = "show" ]; then
   exit 0
 fi
 
+# --- value-line ---------------------------------------------------------------
+# The one line every child's handover carries, read off the record and never
+# composed: a value restated per child by whoever writes the handover is a value
+# that can drift between children, or be re-derived on resume. No value recorded
+# prints nothing and exits 0 — an older dispatch, or one nobody recorded a value
+# on, is not an error and is not asked again after the fact.
+if [ "$MODE" = "value-line" ]; then
+  jq -r 'if (.value // null) == null then empty
+         elif .value.basis == "human" then "Value: \(.value.statement) (basis: human)"
+         else "Value: none recorded (basis: \(.value.basis))" end' "$REC" \
+    || priest_die "cannot read $REC"
+  exit 0
+fi
+
 # --- record -------------------------------------------------------------------
-[ -n "$PHASE$RUN$WORKTREE$NOTE$ROUTE$STAGES_PLAN" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
-  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link, --note, --route or --stages"
+[ -n "$PHASE$RUN$WORKTREE$NOTE$ROUTE$STAGES_PLAN$VALUE_BASIS$VALUE$VALUE_DRAFT" ] || [ "${#STAGES[@]}" -gt 0 ] || [ "${#DEBUG_LINKS[@]}" -gt 0 ] \
+  || priest_die "--record needs at least one of --phase, --run, --worktree, --stage, --order, --debug-link, --note, --route, --stages or --value-basis"
 
 if [ -n "$PHASE" ]; then
   jq -e --arg v "$PHASE" '(.properties.phase.enum // []) | index($v) != null' "$SCHEMA" >/dev/null 2>&1 \
@@ -679,6 +722,41 @@ fi
 # the second write dropping it.
 if [ -n "$ROUTE" ]; then
   jq --arg v "$ROUTE" '.route = $v' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+fi
+
+# --- the value statement ------------------------------------------------------
+# Recorded only as passed. Every refusal keeps one distinction: a value the
+# human confirmed cannot be confused with one nobody confirmed.
+if [ "$VALUE_GIVEN$VALUE_DRAFT_GIVEN" != "00" ] && [ -z "$VALUE_BASIS" ]; then
+  priest_die "--value and --value-draft need --value-basis human|nobody-asked — a value whose basis is unknown cannot be told apart from an unconfirmed draft (R65)"
+fi
+if [ -n "$VALUE_BASIS" ]; then
+  case "$VALUE_BASIS" in
+    human)
+      [ "$VALUE_GIVEN" -eq 1 ] \
+        || priest_die "--value-basis human needs --value <the statement the human gave>. A draft nobody confirmed is not a human answer" ;;
+    nobody-asked)
+      [ "$VALUE_GIVEN" -eq 0 ] \
+        || priest_die "--value-basis nobody-asked records no value, so it refuses --value. If the human gave one, the basis is human" ;;
+    *) priest_die "--value-basis must be human or nobody-asked (got: $VALUE_BASIS)" ;;
+  esac
+  if [ "$VALUE_GIVEN" -eq 1 ]; then
+    case "$VALUE" in
+      *$'\n'*|*$'\r'*) priest_die "--value must be one line — it is printed inside one handover line" ;;
+    esac
+    VALUE="${VALUE#"${VALUE%%[![:space:]]*}"}"
+    VALUE="${VALUE%"${VALUE##*[![:space:]]}"}"
+    [ -n "$VALUE" ] || priest_die "--value must not be whitespace-only; for no value, pass --value-basis nobody-asked alone"
+    _v_max="$(jq -r '.properties.value.properties.statement.maxLength' "$SCHEMA")"
+    [ "$(jq -rn --arg v "$VALUE" '$v | length')" -le "$_v_max" ] \
+      || priest_die "--value is longer than $_v_max characters — a value statement is one line"
+  fi
+  jq --arg s "$VALUE" --argjson has "$VALUE_GIVEN" --arg b "$VALUE_BASIS" \
+     --arg d "$VALUE_DRAFT" --argjson hasd "$VALUE_DRAFT_GIVEN" \
+     --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+     '.value = {statement: (if $has == 1 then $s else null end), basis: $b,
+                draft: (if $hasd == 1 then $d else null end), at: $at}' \
+     "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
 fi
 
 # --- the stage plan (R65) -----------------------------------------------------
