@@ -28,7 +28,7 @@ the argument. This section is the authority for **how much of it is checkable
 today**, which is less, and the gap is stated rather than smoothed over.
 
 How many human touchpoints that ownership keeps is [`VISION.md`](VISION.md)
-**V11**: as few as possible above a permanent floor, each removal earned.
+**V13**: as few as possible above a permanent floor, each removal earned.
 
 **Today `priest` does not do the work — the workflow does.** What `priest` adds
 is three things, and every goal below is one of them:

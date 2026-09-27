@@ -52,9 +52,9 @@ relax:** a status with no subject, or a subject with no status, is still a
 defect. Splitting is for a statement whose parts genuinely have different
 answers, never a way to avoid picking one.
 
-**`open` is a first-class value, not an omission.** **Four** of the eleven statements
+**`open` is a first-class value, not an omission.** **Four** of the thirteen statements
 below rest on a genuinely undecided question — V2's usage half, V8 entirely,
-V9's unit of adjustment, and V11's promotion threshold (V10's *mechanism* was the fourth until V10 was built) — and writing a decision into any
+V9's unit of adjustment, and V13's promotion threshold (V10's *mechanism* was the fourth until V10 was built) — and writing a decision into any
 of them to make this document look finished would be the worst available outcome.
 V8 in particular was *asked* as a question, and a default answer is the one result
 worth avoiding. (This said "two of the nine" before V10, and **it was already
@@ -639,7 +639,91 @@ check would be doing the same thing from the other side.
 
 ---
 
-## V11 — as autonomous as possible, above a permanent floor
+## V11 — every task carries the business value it is for
+
+> A run can pass every gate and still not be what anyone wanted. The value a task
+> is meant to deliver should be written down once, confirmed by a human, and
+> checked against at the end.
+
+**Status: `decided, unbuilt`.** Nothing implements any part of it. No code may be
+read as if it does.
+
+**What is decided.** At intake `priest-lurker` drafts a **value statement** — who
+benefits, what changes for them, and the observable signal that would show it.
+`priest` proposes it in the Phase 0b prompt and the human confirms or edits it,
+the **R65** pattern: proposing is not applying, and the answer is recorded with a
+`basis` that tells *asked and answered* apart from *nobody was asked*. It is never
+inferred from the task text, for the reason **R53** gives for a route. The
+confirmed statement rides the dispatch record to every child. `priest-ripper`
+maps each child to it and flags a child that serves none. The plan gate checks
+that at least one acceptance criterion observes the value signal.
+
+**The verdict, and the two limits on it.** At the end of the run the value is
+graded `delivered` / `partial` / `not-delivered` / `not-assessable`, each with
+quoted evidence under **R25**.
+
+- **The in-run verdict is "capability delivered", never "value realised".** A
+  run can show that the thing now exists and behaves as the signal says. Whether
+  anyone benefits is observed after release, by people, over time — no run is
+  in a position to see it, and a verdict that claimed it would be the most
+  confident sentence priest could write with the least evidence behind it.
+- **The verdict is report-only, with no veto.** It routes nothing, blocks no gate
+  and reopens no child. A value check that could stop a run would be a new
+  deciding power over the least measurable judgement in the pipeline, which is
+  the ordering argument V1 was built against.
+
+---
+
+## V12 — QA is a stage of its own, `priest-prowler`
+
+> Exercising the change the way a person would should not live inside the
+> workflow that wrote it. It is a separate stage, with fresh eyes.
+
+**Status: `decided, unbuilt`.** The QA station inside `priest-crusher` is what
+runs today; `priest-prowler` does not exist.
+
+**What is decided.** The pipeline becomes `priest-lurker` → `priest-ripper` →
+split gate → `priest-crusher` per child → `priest-prowler` → `priest-gleaner`.
+The stage runs **local**, then **preview/staging**; the **prod** rung is
+re-entered after merge and deploy through `/priest-resume` — a `SessionStart`
+notice may say *merged, prod not verified*, and nothing polls. It runs in a fresh
+context that sees the acceptance criteria, the value statement (V11) and the
+smoke list, and **never the plan**. Each rung runs three modes: **delivery** (the
+ACs and the value signal), **regression** (adjacent flows against a baseline
+captured on prod at run start, stored under `.priest/dispatch/<dispatch-id>/`),
+and **smoke** (the critical paths in a checked-in list, drafted by `priest` and
+approved once by a human — no list is `not-assessable`, never a pass).
+
+**It is a stage, so it decides nothing.** It is a read-only producer: it grades
+each finding by the same (a)/(b)/(c) test the workflow uses
+(`plugins/priest-crusher/skills/priest-crusher/SKILL.md`, the Gate B
+non-negotiables) and `priest` routes. Until agreement is measured, every reopen
+escalates; a fix is a directive that resumes the `priest-crusher` run, never an
+edit from outside it.
+
+**Clean tests without losing quality.** Everything it creates is tagged
+`prowler-<run-id>` and written to a ledger; evidence is captured before teardown;
+teardown runs in reverse and is verified, and a leftover is a finding that stops
+the rung from passing. No mocks for tidiness. Locally it prefers a sandbox,
+rollback or disposable database; an irreversible flow is `not-assessable`.
+Servers are stopped and browsers closed.
+
+**Prod is read-only by default.** Public and logged out; a check needing a login
+or a write is `not-assessable: needs test account`. `priest` asks once per repo
+for a test account and records a decline (`priest-config set prowler_prod_account
+ask` re-asks). A configured account unlocks reversible actions only, under the
+full tag / ledger / teardown / verify discipline, and its credentials are stored
+only as an env-var or keychain reference.
+
+**What leaves the workflow.** The QA station — the local station, the Phase 7
+carve-out, `gates.qa`, Exception 4, `qa_mode`, `qa_fix_cycles` — is removed from
+`priest-crusher`, and its settings move to the stage (default `local`). The
+workflow keeps its Phase 7 preview AC verification. `/priest-prowler` stays
+callable alone, as every component is (**AP3**).
+
+---
+
+## V13 — as autonomous as possible, above a permanent floor
 
 > Every human touchpoint `priest` keeps should be one that must stay human, or one
 > nobody has yet earned the right to remove. Which is which?
@@ -726,6 +810,8 @@ This document is the intent. The mechanisms live where they are checked:
 | V8 hierarchy | `PIPELINE.md` — as an open question, and only as that |
 | V9 the flow and its knobs | `SETTINGS.md`, `bin/priest-config`, `bin/priest-policy`, and the plugin's own `hooks/settings.sh` |
 | V10 the gate relay | `PIPELINE.md` owns the requirement and the spike's finding. `skills/priest/SKILL.md` owns the mechanism and implements it — Phase 1 spawns the workflow into a subagent, reads the run's state with `bin/priest-gate`, and asks the gate question in the main thread. This row said the opposite until the boundary landed, **inside the same file whose status block had already been corrected**, which is the cheapest possible demonstration of why a status and a table that restates it both need moving. Held, and the row says which: `tests/transcript.test.sh` asserts each of the three mechanism claims — the spawn, the `priest-gate` state read, and the gate question asked in the main thread — and `tests/pipeline.test.sh` **executes** the discovery block rather than reading it, on all four inputs its escalation arms exist for. This row said *nothing holds any of it* until the boundary landed, and the same commit that made the claim false left it standing — the identical failure, one paragraph later, as the one the sentence before it describes |
+| V11 business value | `ROADMAP.md` only, until it is built — **R65** and **R53** are the rules it will be built under, and nothing holds it yet |
+| V12 `priest-prowler` | `ROADMAP.md` only, until it is built; `PIPELINE.md` will own the stage table row. Nothing holds it yet |
 
 ## How this document stays honest
 

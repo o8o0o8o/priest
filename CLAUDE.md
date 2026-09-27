@@ -8,7 +8,7 @@
 
 **Where it is going is [`docs/VISION.md`](docs/VISION.md), and that is a different sentence: `priest` **owns the task**.** Nine statements, each with a status from a closed four-value vocabulary — `built` / `decided, unbuilt` / `blocked` / `open`. Read it before proposing a change to purpose; read the rest of this file for what actually runs.
 
-**How autonomous it aims to be is V11** — as few human touchpoints as possible above a permanent floor, each removal earned per class by measured agreement.
+**How autonomous it aims to be is V13** — as few human touchpoints as possible above a permanent floor, each removal earned per class by measured agreement.
 
 The split is load-bearing rather than tidy. Everything else in this repo is written so a claim can be checked — a rate carries its interval, `n=0` is reported as `n=0` and never as `0%`, a doc claim names the test that holds it. A vision is the most confident kind of sentence there is, so it is quarantined in one file where every statement is stamped, and **`VISION.md` is never the authority for the present tense**. Where it and `GOALS.md`, `RULES.md`, `DESIGN.md`, `USE-CASES.md` or `classify.jq` disagree about what is true today, those win.
 
