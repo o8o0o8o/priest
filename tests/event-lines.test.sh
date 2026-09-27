@@ -337,8 +337,8 @@ cat > "$DEC" <<'JSON'
   "profile": null,
   "assessment": {"verdict": "split-needed", "reason": "two independent subsystems", "merged_max_dr": 6, "signals": []},
   "tasks": [
-    {"id":"t1","title":"token bucket","tier":"standard","difficulty":4,"risk":2,"acceptance":["a","b"],"depends_on":[],"writes":["src/bucket.js"]},
-    {"id":"t2","title":"wire middleware","tier":"standard","difficulty":3,"risk":2,"acceptance":["c","d"],"depends_on":[],"writes":["src/mw.js"]}
+    {"id":"t1","title":"token bucket","tier":"standard","difficulty":4,"risk":2,"acceptance":["a","b"],"depends_on":[],"serves_value":null,"writes":["src/bucket.js"]},
+    {"id":"t2","title":"wire middleware","tier":"standard","difficulty":3,"risk":2,"acceptance":["c","d"],"depends_on":[],"serves_value":null,"writes":["src/mw.js"]}
   ],
   "rejected": [],
   "coverage": {"claim": "complete", "unaddressed": []},

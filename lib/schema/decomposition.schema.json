@@ -95,6 +95,23 @@
         }
       }
     },
+    "value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["basis"],
+      "description": "The business-value statement on the dispatch record, copied verbatim from `priest-dispatch --value-line <id>`, in the same {basis, statement} shape. Optional: ABSENT means no value was recorded, and priest-decompose then says so and names no child as unmapped. The validator sees only this copy, so it cannot tell a value nobody recorded from one that was not copied, nor a paraphrase from the original.",
+      "properties": {
+        "basis": {
+          "enum": ["human", "nobody-asked"],
+          "description": "`human`: a human confirmed the statement at intake. `nobody-asked`: nobody was asked, so there is no statement and nothing to map children against."
+        },
+        "statement": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The human-confirmed statement. Present exactly when basis is `human`, and never blank."
+        }
+      }
+    },
     "assessment": {
       "type": "object",
       "additionalProperties": false,
@@ -135,7 +152,8 @@
           "difficulty",
           "risk",
           "acceptance",
-          "depends_on"
+          "depends_on",
+          "serves_value"
         ],
         "additionalProperties": false,
         "properties": {
@@ -200,6 +218,11 @@
               "pattern": "^f[0-9]+$"
             },
             "description": "Finding ids from the bundle that justify this task."
+          },
+          "serves_value": {
+            "type": ["string", "null"],
+            "pattern": "\\S",
+            "description": "Which part of the recorded value (the root `value` node) this child serves, in a phrase, or null when it serves none. REQUIRED on every task, so an unmapped child is a stated null rather than a missing field. A null is REPORTED in a note at the split gate and never refused: whether a child that serves none of the value belongs in the split is the human's call. Never blank, because a whitespace-only mapping is a null that looks like an answer."
           }
         }
       }

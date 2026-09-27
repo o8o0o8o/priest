@@ -14,7 +14,7 @@
    "acceptance": [
     "unit tests in tests/bucket.test.sh pass"
    ],
-   "depends_on": []
+   "depends_on": [], "serves_value": null
   }
  ],
  "rejected": [],

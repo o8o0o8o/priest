@@ -129,7 +129,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 4,
       "risk": 2,
       "acceptance": ["algorithm stores rate and burst capacity", "unit tests pass with 100% coverage"],
-      "depends_on": []
+      "depends_on": [], "serves_value": null
     }
   ],
   "rejected": [],
@@ -170,7 +170,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 7,
       "risk": 2,
       "acceptance": ["it works"],
-      "depends_on": []
+      "depends_on": [], "serves_value": null
     }
   ],
   "rejected": [],
@@ -205,7 +205,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 4,
       "risk": 2,
       "acceptance": ["works correctly"],
-      "depends_on": []
+      "depends_on": [], "serves_value": null
     }
   ],
   "rejected": [],
@@ -240,7 +240,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 4,
       "risk": 2,
       "acceptance": ["algorithm works"],
-      "depends_on": []
+      "depends_on": [], "serves_value": null
     }
   ],
   "rejected": [],
@@ -278,7 +278,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 4,
       "risk": 2,
       "acceptance": ["algorithm works"],
-      "depends_on": []
+      "depends_on": [], "serves_value": null
     }
   ],
   "rejected": [],
@@ -316,7 +316,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 4,
       "risk": 2,
       "acceptance": ["test passes"],
-      "depends_on": ["t2"]
+      "depends_on": ["t2"], "serves_value": null
     },
     {
       "id": "t2",
@@ -325,7 +325,7 @@ cat > "$TEMP_DEC" <<'EOF'
       "difficulty": 4,
       "risk": 2,
       "acceptance": ["test passes"],
-      "depends_on": ["t1"]
+      "depends_on": ["t1"], "serves_value": null
     }
   ],
   "rejected": [],
@@ -563,11 +563,11 @@ mkdec() {
                     merged_max_dr: $mdr,
                     signals: ["2 boundaries"] },
       tasks: [ { id: "t1", title: "first boundary", tier: $tier,
-                 difficulty: $d, risk: $r, acceptance: $ac, depends_on: [],
+                 difficulty: $d, risk: $r, acceptance: $ac, depends_on: [], serves_value: null,
                  writes: ["src/first.ts"] },
                { id: "t2", title: "second boundary", tier: "standard",
                  difficulty: 4, risk: 2,
-                 acceptance: ["the cache evicts on write"], depends_on: [],
+                 acceptance: ["the cache evicts on write"], depends_on: [], serves_value: null,
                  writes: ["src/second.ts"] } ],
       # design defaults to `not-assessable` over an empty file list, which is the
       # one V6 verdict that asserts nothing about a repo. These fixtures are about
@@ -713,12 +713,12 @@ mkchain() {
                     signals: ["2 boundaries"] },
       tasks: [ { id: "t1", title: "token bucket lib", tier: "standard",
                  difficulty: 3, risk: 1,
-                 acceptance: ["unit tests in tests/BUCKET.test.sh pass"], depends_on: [],
+                 acceptance: ["unit tests in tests/BUCKET.test.sh pass"], depends_on: [], serves_value: null,
                  writes: ["src/bucket.ts"] },
                { id: "t2", title: "middleware using it", tier: "standard",
                  difficulty: 3, risk: 2,
                  acceptance: ["429 after the limit, asserted in an integration test"],
-                 depends_on: $dep, writes: ["src/middleware.ts"] } ],
+                 depends_on: $dep, serves_value: null, writes: ["src/middleware.ts"] } ],
       design: { verdict: "not-assessable", invariant_files: [], findings: [] },
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
@@ -739,10 +739,10 @@ size_case 'the same two tasks with no edge are accepted' \
 # and is the better split. If this ever starts failing, the rule has been rewritten
 # into one that rewards hiding a dependency.
 jq '.tasks += [{"id":"t3","title":"admin bypass","tier":"standard","difficulty":3,"risk":1,
-                "acceptance":["an admin token bypasses the limit"],"depends_on":["t1"],
+                "acceptance":["an admin token bypasses the limit"],"depends_on":["t1"], "serves_value": null,
                 "writes":["src/admin.ts"]},
                {"id":"t4","title":"throttle metrics","tier":"light","difficulty":2,"risk":1,
-                "acceptance":["counter increments on a throttled request"],"depends_on":["t1"],
+                "acceptance":["counter increments on a throttled request"],"depends_on":["t1"], "serves_value": null,
                 "writes":["src/metrics.ts"]}]' \
    "$W/r59-serial.json" > "$W/r59-hub.json"
 size_case 'hub-and-spoke is accepted with THREE edges' \
@@ -760,7 +760,7 @@ else
 fi
 # A three-task chain is serial too. Pinned so the rule is not read as "two tasks".
 jq '.tasks += [{"id":"t3","title":"admin bypass","tier":"standard","difficulty":3,"risk":1,
-                "acceptance":["an admin token bypasses the limit"],"depends_on":["t2"],
+                "acceptance":["an admin token bypasses the limit"],"depends_on":["t2"], "serves_value": null,
                 "writes":["src/admin.ts"]}]' \
    "$W/r59-serial.json" > "$W/r59-chain3.json"
 size_case 'a three-task chain is serial as well' \
@@ -1005,13 +1005,13 @@ mkiso() {
                     reason: "three independent verification boundaries, counted",
                     merged_max_dr: 7 },
       tasks: [ { id: "t1", title: "first", tier: "standard", difficulty: 4, risk: 2,
-                 acceptance: ["the limiter refuses over budget"], depends_on: [],
+                 acceptance: ["the limiter refuses over budget"], depends_on: [], serves_value: null,
                  writes: ["bin/first.sh"] },
                { id: "t2", title: "second", tier: "standard", difficulty: 3, risk: 2,
-                 acceptance: ["the middleware returns 429"], depends_on: $dep,
+                 acceptance: ["the middleware returns 429"], depends_on: $dep, serves_value: null,
                  writes: $w2 },
                { id: "t3", title: "third", tier: "light", difficulty: 1, risk: 1,
-                 acceptance: ["the counter increments"], depends_on: [],
+                 acceptance: ["the counter increments"], depends_on: [], serves_value: null,
                  writes: ["bin/third.sh"] } ],
       design: { verdict: "not-assessable", invariant_files: [], findings: [] },
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
@@ -1343,7 +1343,7 @@ fi
 # suggestion, so an unschedulable graph is never advertised as parallelisable.
 jq '.tasks[0].depends_on = ["t2"] | .tasks[1].depends_on = ["t1"]
     | .tasks += [{"id":"t4","title":"fourth","tier":"light","difficulty":1,"risk":1,
-                  "acceptance":["x"],"depends_on":[],"writes":["bin/fourth.sh"]}]' \
+                  "acceptance":["x"],"depends_on":[], "serves_value": null,"writes":["bin/fourth.sh"]}]' \
    "$W/r61-disjoint.json" > "$W/par-cycle.json"
 out="$("$DECOMPOSE" --order "$W/par-cycle.json" 2>&1)"; rc=$?
 if [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -q '^UNSCHEDULABLE' \
@@ -1394,7 +1394,7 @@ fi
 # the partial stream may reach the screen, and the order itself must survive.
 jq '.tasks[1].depends_on = ["t1"] | .tasks[2].depends_on = ["t1"] | .tasks[2].id = {"x": 1}
     | .tasks += [{"id":"t4","title":"fourth","tier":"light","difficulty":1,"risk":1,
-                  "acceptance":["x"],"depends_on":[],"writes":["bin/fourth.sh"]}]' \
+                  "acceptance":["x"],"depends_on":[], "serves_value": null,"writes":["bin/fourth.sh"]}]' \
    "$W/r61-disjoint.json" > "$W/par-midstream.json"
 # The control: the same graph with a string id does print wave 1's suggestion, so
 # P16's silence comes from the failure path.
@@ -1528,7 +1528,7 @@ mkdesign() {
       design: { verdict: $v, invariant_files: $files, findings: $find },
       tasks: [ { id: "t1", title: "the only task", tier: "standard",
                  difficulty: 4, risk: 2, acceptance: ["the limiter rejects the 11th call"],
-                 depends_on: [], writes: ["src/only.ts"] } ],
+                 depends_on: [], serves_value: null, writes: ["src/only.ts"] } ],
       rejected: [], coverage: { claim: "complete", unaddressed: [] }, fog: [] }'
 }
 
@@ -1612,6 +1612,60 @@ if grep -q 'The second half of the role is not built' "$ROOT/skills/priest-rippe
 else
   printf 'ok   the skill no longer describes the architect role as unbuilt\n'; pass=$((pass+1))
 fi
+
+# --- the value mapping --------------------------------------------------------
+# Every child says which part of the recorded value it serves, or null. A shape
+# error refuses; an unmapped child is only named, so the exit code never moves.
+# mkval <value-json-or-empty> <t1-serves_value-json> <t2-serves_value-json>
+mkval() {
+  mkdec standard 4 2 '["the endpoint returns 200 for a valid token"]' \
+    | jq --argjson a "$2" --argjson b "$3" --arg v "$1" '
+        .tasks[0].serves_value = $a | .tasks[1].serves_value = $b
+        | if $v == "" then . else .value = ($v | fromjson) end'
+}
+HUMAN_VALUE='{"basis":"human","statement":"admins stop getting throttled"}'
+
+value_case() {
+  # value_case <desc> <expect-rc> <must-match> <must-not-match-or-empty> <json-file>
+  local desc="$1" want="$2" pat="$3" nopat="$4" f="$5" out rc
+  out="$("$DECOMPOSE" --check "$f" 2>&1)"; rc=$?
+  if [ "$rc" -eq "$want" ] && printf '%s' "$out" | grep -qE -- "$pat" \
+     && { [ -z "$nopat" ] || ! printf '%s' "$out" | grep -qE -- "$nopat"; }; then
+    printf 'ok   %s\n' "$desc"; pass=$((pass+1))
+  else
+    printf 'FAIL %s (exit=%s, wanted %s)\n%s\n' "$desc" "$rc" "$want" "$out"; fail=$((fail+1))
+  fi
+}
+
+mkval "$HUMAN_VALUE" '"the bypass"' '"the counter"' > "$W/val-mapped.json"
+value_case 'value: every child mapped' 0 'ok +value: every child maps' 'serving no part' "$W/val-mapped.json"
+
+mkval "$HUMAN_VALUE" null null > "$W/val-unmapped.json"
+value_case 'value: unmapped children are named, exit 0' 0 'note +value: .*serving no part.*: t1, t2' '' "$W/val-unmapped.json"
+
+mkval '' null null > "$W/val-none.json"
+value_case 'value: no value recorded names no child' 0 'note +value: no value recorded' 'serving no part|every child maps' "$W/val-none.json"
+
+mkval '{"basis":"nobody-asked"}' null '"x"' > "$W/val-nobody.json"
+value_case 'value: nobody-asked is treated as no value recorded' 0 'no value recorded' 'serving no part' "$W/val-nobody.json"
+
+mkval "$HUMAN_VALUE" null null | jq 'del(.tasks[1].serves_value)' > "$W/val-missing.json"
+value_case 'value: a task with no serves_value is refused' 2 'INVALID task\(s\) with no serves_value field: t2' '' "$W/val-missing.json"
+
+mkval "$HUMAN_VALUE" '"   "' null > "$W/val-blank.json"
+value_case 'value: a blank serves_value is refused' 2 'INVALID .*neither null nor a non-blank string: t1' '' "$W/val-blank.json"
+
+mkval "$HUMAN_VALUE" 3 null > "$W/val-type.json"
+value_case 'value: a non-string serves_value is refused' 2 'neither null nor a non-blank string: t1' '' "$W/val-type.json"
+
+mkval '{"basis":"maybe"}' null null > "$W/val-basis.json"
+value_case 'value: an unknown value.basis is refused' 2 'value.basis is not one of' '' "$W/val-basis.json"
+
+mkval '{"basis":"human","statement":" "}' null null > "$W/val-nostmt.json"
+value_case 'value: a human value with a blank statement is refused' 2 "basis is 'human' but value.statement" '' "$W/val-nostmt.json"
+
+mkval '{"basis":"nobody-asked","statement":"s"}' null null > "$W/val-stray.json"
+value_case 'value: a statement under nobody-asked is refused' 2 "nobody-asked' but a statement" '' "$W/val-stray.json"
 
 echo
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
