@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# priest-shadow-decide — what a local decision model WOULD have answered at a
+# human decision, recorded next to what the human actually answered.
+#
+# WHY THIS EXISTS. Coverage grows from measured agreement, never from a model's
+# self-report (CLAUDE.md, Design principles), and the corpus that measured
+# agreement was retired with decisions.jsonl. This is the smallest thing that
+# measures it again: one row per human decision, holding a blind prediction from
+# a local model (poorjev by default) and the human's answer, so an agreement rate
+# can be computed later instead of asserted.
+#
+# IT ROUTES NOTHING, and that is the whole bound:
+#   - the human's answer is what runs, whatever the model said. No caller reads
+#     the prediction to decide anything; `report` is for a human reading rates
+#   - the prediction is BLIND by construction, not by ordering: the model is
+#     handed --state-file and --questions only, never --answer, so recording both
+#     in one call after the human answered cannot leak the label into the guess
+#   - it never touches a run: no STATE.json, no run directory, no resume. Its
+#     only write is its own store, shadow_log
+#   - it transmits nothing. The model must be local (shadow_cmd), and priest-send
+#     does not read this store — the rows hold task text, which is identified
+#   - FAIL-OPEN. A missing model, a timeout, bad JSON or a store that cannot be
+#     written is a skipped or error row and exit 0. A shadow that could block a
+#     gate would be a dependency, not a shadow
+#
+# Usage:
+#   priest-shadow-decide record --decision <name> --state-file <f>
+#                               --questions <q.json> --answer <json>
+#                               [--priest <json>] [--run <id>]
+#       <q.json>  {"<question>": {"type": "choice", "options": ["a", "b"]}, …}
+#                 — poorjev's own question format, passed through unchanged
+#       --answer  {"<question>": "<the option the human chose>", …}
+#       --priest  priest's own reading, when it offered one (the R65 default),
+#                 so the model can be compared with priest as well as the human
+#   priest-shadow-decide report [--json]    agreement per decision and question
+#   priest-shadow-decide --path             where the store lives
+#
+# Exit: 0 always for `record` (fail-open); 2 on a usage error; 0 for report.
+
+set -uo pipefail
+
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+
+usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage_die() { printf 'priest-shadow-decide: %s\n' "$1" >&2; exit 2; }
+case "${1:-}" in -h|--help) usage 0 ;; esac
+
+priest_require jq
+
+SHADOW_FILE="$(priest_setting shadow_log "$(priest_store_root)/shadow.jsonl")"
+SCHEMA_VERSION=1
+
+MODE=""
+case "${1:-}" in
+  record|report) MODE="$1"; shift ;;
+  --path)        printf '%s\n' "$SHADOW_FILE"; exit 0 ;;
+  "")            usage_die "nothing to do — pass record, report or --path" ;;
+  *)             usage_die "unknown command: $1" ;;
+esac
+
+DECISION=""; STATE_FILE_IN=""; QUESTIONS=""; ANSWER=""; PRIEST_READING="null"; RUN=""; AS_JSON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --decision)   shift; DECISION="${1:-}" ;;
+    --state-file) shift; STATE_FILE_IN="${1:-}" ;;
+    --questions)  shift; QUESTIONS="${1:-}" ;;
+    --answer)     shift; ANSWER="${1:-}" ;;
+    --priest)     shift; PRIEST_READING="${1:-null}" ;;
+    --run)        shift; RUN="${1:-}" ;;
+    --json)       AS_JSON=1 ;;
+    *)            usage_die "unknown flag: $1" ;;
+  esac
+  shift
+done
+
+now_iso() { date -u +'%Y-%m-%dT%H:%M:%SZ'; }
+
+# Run a command with a wall-clock limit. macOS ships no `timeout`, and perl is on
+# every mac and every linux this runs on; exit 142 is SIGALRM.
+run_with_timeout() {
+  local secs="$1"; shift
+  perl -e 'alarm shift; exec @ARGV or exit 127' "$secs" "$@"
+}
+
+# The model's answer, reduced to {question: {value, confidence}}, or an error
+# string on stderr and a non-zero return. Stdout of the model is JSON on success;
+# anything else it prints (progress bars, warnings) goes to its stderr.
+predict() {
+  local cmd="$1" timeout_s="$2" out rc
+  out="$(run_with_timeout "$timeout_s" "$cmd" ask --state-file "$STATE_FILE_IN" --questions "$QUESTIONS" 2>/dev/null)"
+  rc=$?
+  case "$rc" in
+    0)   ;;
+    142) printf 'timeout after %ss' "$timeout_s" >&2; return 1 ;;
+    *)   printf 'model exited %s' "$rc" >&2; return 1 ;;
+  esac
+  printf '%s' "$out" | jq -ce 'with_entries(.value |= {value, confidence})' 2>/dev/null \
+    || { printf 'model printed no readable JSON' >&2; return 1; }
+}
+
+cmd_record() {
+  [ -n "$DECISION" ]      || usage_die "record needs --decision"
+  [ -n "$STATE_FILE_IN" ] || usage_die "record needs --state-file"
+  [ -n "$QUESTIONS" ]     || usage_die "record needs --questions"
+  [ -n "$ANSWER" ]        || usage_die "record needs --answer"
+
+  if [ "$(priest_setting shadow on)" = "off" ]; then
+    printf 'shadow: skipped (shadow=off)\n'; return 0
+  fi
+  local cmd timeout_s
+  cmd="$(priest_setting shadow_cmd poorjev)"
+  timeout_s="$(priest_setting shadow_timeout_sec 120)"
+  # Absent model → no row. A store full of "not installed" rows would read as a
+  # model that is always wrong, and it is not a model at all.
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    printf 'shadow: skipped (%s not installed)\n' "$cmd"; return 0
+  fi
+  jq -e 'type == "object"' "$QUESTIONS" >/dev/null 2>&1 \
+    || { printf 'shadow: skipped (questions file is not a JSON object)\n'; return 0; }
+  printf '%s' "$ANSWER" | jq -e 'type == "object"' >/dev/null 2>&1 \
+    || { printf 'shadow: skipped (--answer is not a JSON object)\n'; return 0; }
+  printf '%s' "$PRIEST_READING" | jq -e '.' >/dev/null 2>&1 || PRIEST_READING="null"
+  [ -r "$STATE_FILE_IN" ] || { printf 'shadow: skipped (state file unreadable)\n'; return 0; }
+
+  local prediction err="" errf
+  errf="$(mktemp)"
+  prediction="$(predict "$cmd" "$timeout_s" 2>"$errf")" || { err="$(cat "$errf")"; prediction="null"; }
+  rm -f "$errf"
+
+  local row
+  row="$(jq -cn \
+    --argjson schema "$SCHEMA_VERSION" --arg ts "$(now_iso)" --arg decision "$DECISION" \
+    --arg run "$RUN" --arg model "$cmd" --rawfile state "$STATE_FILE_IN" \
+    --slurpfile questions "$QUESTIONS" --argjson answer "$ANSWER" \
+    --argjson priest "$PRIEST_READING" --argjson prediction "$prediction" --arg error "$err" '
+    { schema: $schema, ts: $ts, decision: $decision,
+      run: (if $run == "" then null else $run end),
+      model: $model, state: $state, questions: $questions[0],
+      prediction: $prediction, error: (if $error == "" then null else $error end),
+      priest: $priest, answer: $answer,
+      agree: (if $prediction == null then null
+              else ($answer | with_entries(.value = (($prediction[.key].value) == .value))) end) }')" \
+    || { printf 'shadow: skipped (could not build the row)\n'; return 0; }
+
+  mkdir -p "$(dirname "$SHADOW_FILE")" 2>/dev/null
+  { printf '%s\n' "$row" >>"$SHADOW_FILE"; } 2>/dev/null \
+    || { printf 'shadow: skipped (cannot write %s)\n' "$SHADOW_FILE"; return 0; }
+
+  if [ -n "$err" ]; then
+    printf 'shadow: recorded %s (model error: %s)\n' "$DECISION" "$err"
+  else
+    printf 'shadow: recorded %s agree=%s\n' "$DECISION" \
+      "$(printf '%s' "$row" | jq -r '[.agree[] | if . then "yes" else "no" end] | join(",")')"
+  fi
+}
+
+# Agreement per (decision, question), with a Wilson 95% interval, because a rate
+# without its interval over a handful of rows is the confident sentence this repo
+# refuses to print. n=0 prints as n=0, never as 0%.
+cmd_report() {
+  [ -s "$SHADOW_FILE" ] || { printf 'priest-shadow-decide: no rows yet at %s (n=0)\n' "$SHADOW_FILE"; return 0; }
+  local agg
+  agg="$(jq -sc '
+    def wilson($k; $n): if $n == 0 then null else
+      ($k / $n) as $p | 1.96 as $z | ($z*$z) as $z2 |
+      (($p + $z2/(2*$n)) / (1 + $z2/$n)) as $c |
+      (($z * (($p*(1-$p)/$n + $z2/(4*$n*$n)) | sqrt)) / (1 + $z2/$n)) as $h |
+      [ ([0, $c-$h] | max), ([1, $c+$h] | min) ] end;
+    [ .[] | select(type == "object") ] as $rows |
+    { rows: ($rows | length),
+      errors: ([ $rows[] | select(.error != null) ] | length),
+      by: ([ $rows[] | select(.agree != null) | . as $r
+             | .agree | to_entries[]
+             | { decision: $r.decision, question: .key, agree: .value,
+                 confidence: ($r.prediction[.key].confidence // null) } ]
+           | group_by([.decision, .question])
+           | map({ decision: .[0].decision, question: .[0].question,
+                   n: length, agree: (map(select(.agree)) | length),
+                   high_conf: (map(select((.confidence // 0) >= 0.9))) }
+                 | .rate = (.agree / .n)
+                 | .interval = wilson(.agree; .n)
+                 | .high_conf = { n: (.high_conf | length),
+                                  agree: (.high_conf | map(select(.agree)) | length) }))
+    }' "$SHADOW_FILE" 2>/dev/null)" \
+    || { printf 'priest-shadow-decide: %s has unreadable rows\n' "$SHADOW_FILE" >&2; return 0; }
+
+  if [ "$AS_JSON" = 1 ]; then printf '%s\n' "$agg"; return 0; fi
+  printf '%s' "$agg" | jq -r '
+    "shadow decisions: \(.rows) rows, \(.errors) with a model error",
+    (.by[] | "  \(.decision)/\(.question): \(.agree)/\(.n) agree"
+      + " (\((.rate*100)|floor)%, 95% CI \((.interval[0]*100)|floor)–\((.interval[1]*100)|ceil)%)"
+      + " · conf>=0.9: \(.high_conf.agree)/\(.high_conf.n)")'
+}
+
+case "$MODE" in
+  record) cmd_record ;;
+  report) cmd_report ;;
+esac
+exit 0
