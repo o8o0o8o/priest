@@ -7,9 +7,11 @@ description: Exercise a finished change the way a person would — on local dev,
 
 A **stage**, not a workflow: it runs to completion and hands on one artifact
 (`docs/PIPELINE.md`, the four stage obligations). It has no gates, records no
-decision, and has no veto. It supersedes the plugin's `priest-crusher-qa` skill,
-whose five-phase method it carries below; that skill stays in place until the
-crusher's QA station is removed, and until then the two do not call each other.
+decision, and has no veto. It replaced the plugin's former QA skill,
+whose five-phase method it carries below. The crusher's QA station is removed,
+so `priest-crusher` neither calls this stage nor depends on it: a direct
+`/priest-crusher` still runs every phase, and its Phase 7 preview check of the
+acceptance criteria is unchanged.
 
 **Callable alone.** `/priest-prowler` typed by a human, with no `/priest` in the
 loop, runs every step below (**AP3**). Nothing here reads a dispatch record or
@@ -104,7 +106,7 @@ of them is put back, and the putting-back is proved. These are rules, not advice
 
 ## Method — five phases, one pass, no pauses
 
-This is the method `priest-crusher-qa` defined, unchanged in substance.
+This is the method the plugin's former QA skill defined, unchanged in substance.
 
 1. **Investigate.** Reach the target; record the URL, the build it serves and how
    you got there. Read the diff for its *surface* (screens, routes, endpoints,

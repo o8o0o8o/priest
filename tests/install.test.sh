@@ -146,6 +146,7 @@ check "  and left a retired name pointing somewhere else alone" \
 PLUG_CLAUDE="$TMP/plugin-claude"; mkdir -p "$PLUG_CLAUDE/skills" "$TMP/plug-not-ours"
 PLUG_ROOT="$REPO/plugins/priest-crusher"
 ln -snf "$PLUG_ROOT/skills/priest-crusher-gc" "$PLUG_CLAUDE/skills/priest-crusher-gc"
+ln -snf "$PLUG_ROOT/skills/priest-crusher-qa" "$PLUG_CLAUDE/skills/priest-crusher-qa"
 ln -snf "$TMP/plug-not-ours" "$PLUG_CLAUDE/skills/priest-crusher-resume"
 # `gh` is a prereq of that installer and is not needed by anything it does here.
 PLUG_STUB="$TMP/plug-stub"; mkdir -p "$PLUG_STUB"
@@ -155,6 +156,10 @@ check "the plugin installer removed its own retired link" \
       "$([ -L "$PLUG_CLAUDE/skills/priest-crusher-gc" ] && echo present || echo gone)" "gone"
 check "  and named the skill it is now" \
       "$(printf '%s' "$plug_out" | grep -c 'it is /priest-gc now')" "1"
+check "  and said the deleted QA skill was removed, not renamed" \
+      "$(printf '%s' "$plug_out" | grep -c 'the skill was removed; QA is now /priest-prowler')" "1"
+check "  and never called it /priest-qa" \
+      "$(printf '%s' "$plug_out" | grep -c '/priest-qa')" "0"
 check "  and left a retired name pointing somewhere else alone" \
       "$(readlink "$PLUG_CLAUDE/skills/priest-crusher-resume")" "$TMP/plug-not-ours"
 

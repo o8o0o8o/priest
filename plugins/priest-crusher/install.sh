@@ -17,7 +17,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SKILLS_DIR="$CLAUDE_DIR/skills"
 AGENTS_DIR="$CLAUDE_DIR/agents"
 
-SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-qa priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats)
+SKILLS=(priest-crusher priest-crusher-plan priest-crusher-implement priest-crusher-verify priest-crusher-code-review priest-crusher-security-review priest-crusher-commit priest-crusher-fix priest-crusher-docs priest-crusher-release priest-crusher-stats)
 AGENTS=(task-execution-verifier.md)
 
 # SKILLS THIS PLUGIN USED TO SHIP, kept so an update cleans up after itself. Both moved
@@ -31,7 +31,7 @@ AGENTS=(task-execution-verifier.md)
 # exist. Nothing errors — a broken skill link is a skill that does not load — so the
 # user keeps a command that silently does nothing and has no reason to connect it to
 # the update.
-RETIRED_SKILLS=(priest-crusher-resume priest-crusher-gc)
+RETIRED_SKILLS=(priest-crusher-resume priest-crusher-gc priest-crusher-qa)
 
 MODE="link"
 case "${1:-}" in
@@ -115,7 +115,11 @@ BANNER
   for s in ${RETIRED_SKILLS[@]+"${RETIRED_SKILLS[@]}"}; do
     if [[ -L "$SKILLS_DIR/$s" ]] && [[ "$(readlink "$SKILLS_DIR/$s")" == "$REPO_ROOT/skills/$s" ]]; then
       rm "$SKILLS_DIR/$s"
-      echo "  rm   $SKILLS_DIR/$s (retired — it is /priest-${s#priest-crusher-} now)"
+      if [[ "$s" == priest-crusher-qa ]]; then
+        echo "  rm   $SKILLS_DIR/$s (retired — the skill was removed; QA is now /priest-prowler)"
+      else
+        echo "  rm   $SKILLS_DIR/$s (retired — it is /priest-${s#priest-crusher-} now)"
+      fi
     fi
   done
   echo "Installing agents into $AGENTS_DIR:"

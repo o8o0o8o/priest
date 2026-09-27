@@ -1603,7 +1603,7 @@ spine_manifest() {
 ### Gate B — Adversarial verifier (auto, NO COMMIT)
 ### Phase 5 — Handover (auto, SINGLE COMMIT)
 ### Phase 6 — PR bot-comment review & conservative fix (auto, GATED, opt-in)
-### Phase 7 — Preview verification & final verdict (auto, GATED, no authored commit unless the QA station reopens)
+### Phase 7 — Preview verification & final verdict (auto, GATED, NO new authored commit)
 ### Phase 8 — External change application & verification (auto, GATED, NO new authored commit)
 ### Phase 9 — Release (auto, GATED, opt-in, ONE additional authored commit)
 ## Persistent history & trace contract
@@ -1674,7 +1674,7 @@ spine_body_floors() {
 4|### Gate B — Adversarial verifier (auto, NO COMMIT)
 10|### Phase 5 — Handover (auto, SINGLE COMMIT)
 3|### Phase 6 — PR bot-comment review & conservative fix (auto, GATED, opt-in)
-4|### Phase 7 — Preview verification & final verdict (auto, GATED, no authored commit unless the QA station reopens)
+4|### Phase 7 — Preview verification & final verdict (auto, GATED, NO new authored commit)
 4|### Phase 8 — External change application & verification (auto, GATED, NO new authored commit)
 4|### Phase 9 — Release (auto, GATED, opt-in, ONE additional authored commit)
 0|## Persistent history & trace contract
