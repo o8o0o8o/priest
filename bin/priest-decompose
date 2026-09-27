@@ -58,6 +58,14 @@
 #                 none. Required, because an absent node and a `not-assessable`
 #                 one must not be the same artifact (R3). Procedure and locator:
 #                 skills/priest-ripper/references/architect.md.
+#   value         does every child say which part of the recorded business value
+#                 it serves? Each task carries `serves_value` — a phrase, or
+#                 null for none — and a missing or blank one is refused. The
+#                 root `value` node is the dispatch record's statement, copied
+#                 from `priest-dispatch --value-line`. With a human-confirmed
+#                 value, the null children are NAMED in a note; with none
+#                 recorded, the check says so and names no child. REPORTS,
+#                 NEVER ROUTES: an unmapped child never moves the exit code.
 #   fog           an open decision the split could not yet phrase sharply. A THIRD
 #                 place a piece can go, beside tasks[] and rejected[] — and NOT a
 #                 coverage hole, which is what coverage.unaddressed[] is for. An
@@ -532,6 +540,37 @@ else
     note "design: $domit located file(s) were NOT passed whole — $(jq -r '.design.omitted_files | join(", ")' "$DEC" 2>/dev/null). Measured across four clones the locator returns 4KB-37KB over 1-3 files, so the truncation branch should not be firing; silent truncation reads as coverage, which is why they are named"
   fi
 fi
+
+# --- value -------------------------------------------------------------------
+# A shape error refuses; an unmapped child is only named. Whether a child that
+# serves none of the value belongs in the split is the human's call at the gate.
+unmapped_field="$(jq -r '[.tasks[] | select(has("serves_value") | not) | .id] | join(", ")' "$DEC" 2>/dev/null)"
+[ -z "$unmapped_field" ] || bad "task(s) with no serves_value field: $unmapped_field — every child states which part of the value it serves, or null for none"
+blank_map="$(jq -r '[.tasks[] | select(has("serves_value") and .serves_value != null
+                      and ((.serves_value | type) != "string" or (.serves_value | test("\\S") | not))) | .id] | join(", ")' "$DEC" 2>/dev/null)"
+[ -z "$blank_map" ] || bad "task(s) whose serves_value is neither null nor a non-blank string: $blank_map"
+
+vbasis="$(jq -r 'if has("value") then (.value.basis // "") else "<absent>" end' "$DEC" 2>/dev/null)"
+vstmt_ok="$(jq -r '(.value.statement // null) as $s | if $s == null then "absent" elif ($s | type) == "string" and ($s | test("\\S")) then "ok" else "blank" end' "$DEC" 2>/dev/null)"
+case "$vbasis" in
+  "<absent>"|nobody-asked)
+    [ "$vbasis" = "<absent>" ] || [ "$vstmt_ok" = "absent" ] || bad "value.basis is 'nobody-asked' but a statement is present — a statement exists only when a human confirmed it"
+    note "value: no value recorded, so no child is flagged as unmapped. This check cannot tell a value nobody recorded from one priest-ripper did not copy — see priest-dispatch --value-line"
+    ;;
+  human)
+    if [ "$vstmt_ok" != "ok" ]; then
+      bad "value.basis is 'human' but value.statement is missing or blank"
+    else
+      nulls="$(jq -r '[.tasks[] | select(has("serves_value") and .serves_value == null) | .id] | join(", ")' "$DEC" 2>/dev/null)"
+      if [ -z "$nulls" ]; then
+        ok "value: every child maps to part of the recorded value"
+      else
+        note "value: child(ren) serving no part of the recorded value: $nulls — this does NOT refuse the decomposition; it is for the human at the gate"
+      fi
+    fi
+    ;;
+  *) bad "value.basis is not one of human|nobody-asked (got: ${vbasis:-<empty>})" ;;
+esac
 
 # --- coverage -----------------------------------------------------------------
 claim="$(jq -r '.coverage.claim // ""' "$DEC")"

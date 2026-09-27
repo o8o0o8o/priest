@@ -345,6 +345,30 @@ Ask plainly whether to proceed.
 **6. Never start a child run before that answer.** A timeout is not consent
 (`CLAUDE.md`), and silence at this gate is the most expensive silence available.
 
+## The value mapping
+
+When the task arrives through a dispatch, the dispatch record may carry a
+business-value statement. Read it with `priest-dispatch --value-line <id>` and copy
+it into the decomposition's root `value` node **verbatim** — never paraphrased,
+because `priest-decompose` sees only your copy and cannot tell a reworded statement
+from the original. The line maps onto the node exactly:
+
+- `Value: <statement> (basis: human)` → `{"basis": "human", "statement": "<statement>"}`
+- `Value: none recorded (basis: nobody-asked)` → `{"basis": "nobody-asked"}`
+- no output, or no dispatch id handed to you → leave `value` out.
+
+Then give every task a `serves_value`: a short phrase naming which part of the
+value that child delivers, or `null` when it delivers none. The field is required
+on every task, and a blank string is refused — a child that serves none of the
+value says `null`, openly. Do not stretch a phrase to avoid a null: a child mapped
+to the value by a strained reading hides exactly what the gate wants to see.
+
+`priest-decompose` names every `null` child in a note when a human-confirmed value
+is recorded, and says *no value recorded* otherwise. Neither note refuses the split
+or moves the exit code; whether a child that serves none of the value belongs in
+it is the human's call at the gate. A pass-through gets the same treatment: its one
+task is mapped like any other.
+
 ## When a piece is fog
 
 A piece of the ask has four honest homes, and picking the wrong one is how an open
@@ -442,7 +466,8 @@ Here is the structure and how to fill each field:
     "merged_max_dr": 7,
     "signals": [ /* the volume evidence: boundaries counted, layers touched */ ]
   },
-  "tasks": [ /* array of task objects */ ],
+  "value": { "basis": "human | nobody-asked", "statement": "only when basis is human" },
+  "tasks": [ /* array of task objects, each with "serves_value": "phrase" or null */ ],
   "rejected": [ /* array of split attempts you chose not to take */ ],
   "coverage": {
     "claim": "complete | partial",
@@ -512,6 +537,7 @@ refusal rather than leaving it to a changelog nobody is reading at that moment.
   "acceptance": [ "criterion 1", ... ],  // 1-4, objective, all checking the SAME boundary
   "depends_on": [ "t1", "t3" ],  // ids of tasks this cannot start until
   "writes": [ "src/limiter.ts", "tests/limiter.test.ts" ],  // paths/globs this child MODIFIES
+  "serves_value": "admins stop getting throttled",  // required: the part of the value served, or null
   "context_refs": [ "f1", "f5" ]  // optional: bundle finding ids this task relies on
 }
 ```
