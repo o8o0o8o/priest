@@ -187,11 +187,15 @@ big, so its first job is to decide whether this one needs splitting at all.
    criterion recon adds before Gate A goes to `state.acceptance.amendment.added[]`
    with the reason recon gave (`plugins/priest-crusher/skills/priest-crusher/references/state-schema.md`,
    the `acceptance` object). **The source file.** The handover names the child's
-   decomposition entry — the `tasks[]` element for that child, written as JSON to a
-   file beside the dispatch record — on a line `Acceptance source: <path>`; the run
+   decomposition entry — the child's `id` and `acceptance[]`, written verbatim by
+   `priest-dispatch --acceptance-file <id> --child <t> --repo <clone>` to
+   `.priest/dispatch/<id>/acceptance-<t>.json`, whose absolute path it prints —
+   on a line `Acceptance source: <path>`, beside a line `Dispatch child: <t>`
+   that only a split child's handover carries; the run
    records it as `state.acceptance.source`, and the checker compares `handed[]`
    against that file's `.acceptance[]` so a criterion weakened on its first write
-   is a stop. A direct run has no such line and is compared against its task text. The merge-gate summary lists the added ones. A drop
+   is a stop, and so is a `Dispatch child:` handover with no source. A direct run,
+   or an unsplit dispatched one, has neither line and is compared against its task text. The merge-gate summary lists the added ones. A drop
    or a rewording is never recorded there, because it is never made:
    `plugins/priest-crusher/hooks/ac-amendment.sh` finds it at the end of Phase 1
    and again at Gate A, and the run stops for the human instead. priest reads

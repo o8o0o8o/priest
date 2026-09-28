@@ -119,6 +119,21 @@ expect "  names the id"                                 "$(jq -c .missing "$T/ou
 state "$T/d-notask.json" "{handed:[{id:\"h1\",text:\"$A\"}]}" ""
 expect "direct run with no task text: exit 3, never a skip" "$(run "$T/d-notask.json" "$T/p.md")" "3"
 
+echo "================ a split child must name its source ================"
+# Only a split child's handover carries `Dispatch child:`; it must name its source,
+# because the task-text check is the weak one. `Run answers:` alone is not the marker.
+HANDED="{handed:[{id:\"h1\",text:\"$A\"},{id:\"h2\",text:\"$B\"}]}"
+plan "$T/p.md" "$A" 'a \| pipe survives'
+state "$T/child.json" "$HANDED" "$(printf '%s\nRun answers: docs=decline release=decline\nDispatch child: t2' "$TASK")"
+expect "split child, no Acceptance source: exit 3"      "$(run "$T/child.json" "$T/p.md")" "3"
+expect "  verdict unreadable, never a fallback"         "$(verdict)" "unreadable"
+state "$T/child-noask.json" "$HANDED" "$(printf '%s\nDispatch child: t2' "$TASK")"
+expect "split child whose 0b asked nothing: still exit 3" "$(run "$T/child-noask.json" "$T/p.md")" "3"
+state "$T/unsplit.json" "$HANDED" "$(printf '%s\nRun answers: docs=decline release=decline' "$TASK")"
+expect "unsplit dispatched run (Run answers): task text, exit 0" "$(run "$T/unsplit.json" "$T/p.md")" "0"
+state "$T/direct.json" "$HANDED"
+expect "direct run: task text, exit 0"                  "$(run "$T/direct.json" "$T/p.md")" "0"
+
 echo "================ ids never clash ================"
 # h1 is explicit on the SECOND entry; the first, id-less, must not also be h1.
 state "$T/ids.json" "{handed:[{text:\"$A\"},{id:\"h1\",text:\"$B\"}],released:[{id:\"h1\",answer:\"x\",at:\"x\"}]}"

@@ -52,6 +52,11 @@
 #   priest-dispatch --debug-write <id> --name <slug>   stdin -> <dir>/debug/<UTC>-<slug>,
 #                                                      only when the `debug` setting is on
 #   priest-dispatch --value-line <id>                  the recorded value as one handover line
+#   priest-dispatch --acceptance-file <id> --child <t> one split child's acceptance[], verbatim
+#                                                      from the recorded decomposition, written to
+#                                                      <dir>/acceptance-<t>.json; prints its
+#                                                      ABSOLUTE path, the handover's
+#                                                      `Acceptance source:` line
 #   priest-dispatch --validate <file>                  partial schema check, exit 2 if bad
 #
 #   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
@@ -137,7 +142,7 @@ STAGES=(); ORDER=""; NAME=""; DEBUG_LINKS=()
 EVENT=0; TO=""; NEXT=""; DETAIL=""; TO_ARTIFACT=""
 
 set_mode() {
-  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --stage-start, --stage-done, --debug-write, --value-line or --validate"
+  [ -z "$MODE" ] || priest_die "pick one mode: --open, --list, --seam, --show, --path, --record, --stage-start, --stage-done, --debug-write, --value-line, --acceptance-file or --validate"
   MODE="$1"; ARG="${2:-}"
 }
 
@@ -184,6 +189,7 @@ while [ $# -gt 0 ]; do
     --artifact) shift; [ -n "${1:-}" ] || priest_die "--artifact needs a name"; ARTIFACT="$1" ;;
     --stage)    shift; [ -n "${1:-}" ] || priest_die "--stage needs <name>=<status>[:<path>]"; STAGES+=("$1") ;;
     --order)    shift; [ -n "${1:-}" ] || priest_die "--order needs a comma-separated list of task ids"; ORDER="$1" ;;
+    --acceptance-file) shift; [ -n "${1:-}" ] || priest_die "--acceptance-file needs a dispatch id"; set_mode acceptance-file "$1" ;;
     --debug-write) shift; [ -n "${1:-}" ] || priest_die "--debug-write needs a dispatch id"; set_mode debug-write "$1" ;;
     --name)     shift; [ -n "${1:-}" ] || priest_die "--name needs a slug"; NAME="$1" ;;
     --debug-link) shift; [ -n "${1:-}" ] || priest_die "--debug-link needs <trace|context>=<path>"; DEBUG_LINKS+=("$1") ;;
@@ -618,6 +624,33 @@ if [ "$MODE" = "path" ]; then
   if [ -z "$ARTIFACT" ]; then printf '%s\n' "$DIR"; exit 0; fi
   f="$(artifact_file "$ARTIFACT")" || priest_die "unknown artifact '$ARTIFACT' — one of: bundle, decomposition, report"
   printf '%s/%s\n' "$DIR" "$f"
+  exit 0
+fi
+
+# --- acceptance-file: the source of truth a split child's run checks against --
+# The run records handed[] itself, so the checker (the plugin's ac-amendment.sh)
+# compares it against this file. Copied from the decomposition the split gate
+# approved — the ripper stage's recorded artifact, else the default path — and
+# never re-derived. The path printed is absolute because the run reads it from
+# its own worktree, where a relative path names nothing.
+if [ "$MODE" = "acceptance-file" ]; then
+  [ -n "$CHILD" ] || priest_die "--acceptance-file needs --child <task id>"
+  case "$CHILD" in t[0-9]*) ;; *) priest_die "--child wants a task id like t1 — got: $CHILD" ;; esac
+  case "${CHILD#t}" in *[!0-9]*) priest_die "--child wants a task id like t1 — got: $CHILD" ;; esac
+  dec="$(jq -r '.stages.ripper.artifact // empty' "$REC")"
+  [ -n "$dec" ] || dec="$DIR/decomposition.json"
+  [ -r "$dec" ] || priest_die "no decomposition to read the child's criteria from: $dec"
+  n="$(jq -r --arg c "$CHILD" '[.tasks[]? | select(.id == $c)] | length' "$dec" 2>/dev/null)" \
+    || priest_die "decomposition is not JSON: $dec"
+  [ "$n" = "1" ] || priest_die "decomposition $dec holds $n task(s) with id $CHILD — expected exactly one"
+  out="$DIR/acceptance-$CHILD.json"
+  jq --arg c "$CHILD" '.tasks[] | select(.id == $c)
+      | if (.acceptance | type) == "array" and (.acceptance | length) > 0
+        then {id, acceptance} else error("no acceptance[]") end' "$dec" > "$out.tmp" 2>/dev/null \
+    || { rm -f "$out.tmp"; priest_die "task $CHILD in $dec has no acceptance[]"; }
+  mv "$out.tmp" "$out" || priest_die "cannot write $out"
+  abs="$(cd -P "$DIR" && pwd)/acceptance-$CHILD.json" || priest_die "cannot resolve $DIR"
+  printf '%s\n' "$abs"
   exit 0
 fi
 

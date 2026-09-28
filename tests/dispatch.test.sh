@@ -1310,5 +1310,22 @@ case "$("$DISPATCH" --show "$(open_one "seeded none")" --repo "$CLONE" 2>/dev/nu
   *"no — no bundle was handed over"*) ok "a dispatch with no lurker stage reads unseeded" ;;
   *) bad "no-lurker dispatch did not read unseeded" ;; esac
 
+# --- --acceptance-file: the Acceptance source a split child is handed -------
+# The file must hold the child's acceptance[] exactly as the decomposition has it,
+# and the path printed must be absolute: the run reads it from another worktree.
+AF="$(open_one "acceptance file writer")"
+AFDEC="$(dirname "$(rec_of "$AF")")/decomposition.json"
+jq '.tasks[1].acceptance = ["b holds", "  spaced   `x` | y  "]' "$EDGED" > "$AFDEC"
+out="$(cd "$TMP" && "$DISPATCH" --acceptance-file "$AF" --child t2 --repo clone 2>/dev/null)"; rc=$?
+case "$out" in /*) ok "--acceptance-file prints an absolute path" ;; *) bad "--acceptance-file path not absolute: rc=$rc out=$out" ;; esac
+[ "$out" = "$(cd -P "$(dirname "$AFDEC")" && pwd)/acceptance-t2.json" ] \
+  && ok "…at the fixed name beside the dispatch record" || bad "--acceptance-file wrote to $out"
+[ -f "$out" ] && [ "$(jq -c .acceptance "$out")" = "$(jq -c '.tasks[1].acceptance' "$AFDEC")" ] \
+  && ok "…and its acceptance[] is the child's, verbatim" || bad "acceptance file content differs: $(cat "$out" 2>&1)"
+"$DISPATCH" --acceptance-file "$AF" --child t9 --repo "$CLONE" >/dev/null 2>&1 \
+  && bad "--acceptance-file wrote a file for a child the split does not hold" \
+  || ok "--acceptance-file refuses a child the decomposition does not hold"
+[ ! -e "$(dirname "$AFDEC")/acceptance-t9.json" ] && ok "…and writes nothing for it" || bad "a refused child left a file"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

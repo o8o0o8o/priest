@@ -1628,6 +1628,19 @@ that were asked. The workflow's Phase-1 per-run pass records a handed answer as
 to one asking per run. Unasked halves are left off: the workflow then reads
 priest-policy itself, and a `skip` or `always` there needs no question.
 
+**When the task is one child of a split, append an `Acceptance source:` line.**
+Run `priest-dispatch --acceptance-file <id> --child <t> --repo <clone>`: it
+copies that child's `acceptance[]`, verbatim, from the recorded decomposition to
+`.priest/dispatch/<id>/acceptance-<t>.json` and prints the file's **absolute**
+path. Hand `Acceptance source: <that path>` on its own line, and beside it a
+line `Dispatch child: <t>` — the marker only a split child's handover carries.
+The workflow checks the criteria it records against that file; a handover
+carrying `Dispatch child:` but no `Acceptance source:` while criteria were handed
+is a stop there, never a silent fall back to the task-text check. An unsplit
+dispatched run (ripper off, `Run answers:` only) carries neither line and keeps
+the task-text check
+([`references/stage-ripper.md`](references/stage-ripper.md) step 6).
+
 **`clarify=here` is handed only when someone chose it.** The workflow's
 "answer here or forward a comment?" router is the human's question, and priest
 does not answer it for them. Hand `clarify=here clarify_basis=human` when the

@@ -43,6 +43,11 @@
 #     that cannot be read or has no acceptance[] -> unreadable (3).
 #   - no source (a direct /priest-crusher run, AP3) -> every handed text must
 #     appear verbatim in the task text as typed, `.description`. Never a skip.
+#     But a task text carrying a `Dispatch child: <id>` line is one child of a
+#     split, and priest names a source for every split child: no source there
+#     is unreadable (3), never a silent fall back to the weaker task-text check.
+#     `Run answers:` is NOT that marker — an unsplit dispatched run carries it
+#     and has no decomposition to name, so it keeps the task-text path.
 #
 # Usage: ac-amendment.sh <STATE.json> <PLAN.md>   (the source path is read from STATE)
 
@@ -119,6 +124,13 @@ if [ -n "$source_path" ]; then
     j=$((j + 1))
   done
 else
+  # Only a split child carries `Dispatch child:`, and priest names a source for
+  # every split child. Without one the task-text check below is the weak one (a
+  # substring), so the child would silently get it: stop instead. An unsplit
+  # dispatched run and a direct run (AP3) carry no such line and keep that path.
+  if jq -r '.description // ""' "$state" | grep -q '^[[:space:]]*Dispatch child:'; then
+    emit "{\"verdict\":\"unreadable\",\"handed\":$handed_n,\"note\":\"split-child handover (Dispatch child: line) names no Acceptance source\"}" 3
+  fi
   task="$(jq -r '.description // ""' "$state" | squash)"
   [ -n "$task" ] || emit "{\"verdict\":\"unreadable\",\"handed\":$handed_n,\"note\":\"no acceptance source and no task text to compare against\"}" 3
 fi
