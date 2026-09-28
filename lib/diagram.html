@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- The RENDER step of bin/priest-diagram. It draws the model spliced into the
+     slot below and computes no figure of its own: a new figure is a field in
+     lib/diagram-model.jq and a line here. Self-contained on purpose — no
+     external asset, so the page opens offline and publishes as one file. -->
+<title>Run Diagram</title>
+<style>
+:root{--bg:#f7f6f2;--card:#fff;--ink:#1d1d1b;--muted:#6b6a64;--line:#b9b5a8;--accent:#2f5d8a;--ok:#2e7d4f;--okbg:#e6f3ea;--warn:#9a6a00;--warnbg:#fff4d6;--run:#2f5d8a;--runbg:#e7eef6;--chip:#eceae3;--idle:#8a887f;--tip:#1d1d1b;--tipink:#f7f6f2}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#20201e;--ink:#ecebe6;--muted:#a3a198;--line:#5a5850;--accent:#7fb0e0;--ok:#6cc48f;--okbg:#1d3326;--warn:#e7b64a;--warnbg:#3a2f12;--run:#7fb0e0;--runbg:#1c2835;--chip:#2e2d2a;--idle:#77756d;--tip:#ecebe6;--tipink:#161615}}
+:root[data-theme="dark"]{--bg:#161615;--card:#20201e;--ink:#ecebe6;--muted:#a3a198;--line:#5a5850;--accent:#7fb0e0;--ok:#6cc48f;--okbg:#1d3326;--warn:#e7b64a;--warnbg:#3a2f12;--run:#7fb0e0;--runbg:#1c2835;--chip:#2e2d2a;--idle:#77756d;--tip:#ecebe6;--tipink:#161615}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:960px;margin:0 auto;padding:24px 16px 48px;position:relative}
+h1{font-size:1.5rem;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 18px}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--ink);font-family:inherit}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.done{fill:var(--okbg);stroke:var(--ok);stroke-width:2}
+.held{fill:var(--warnbg);stroke:var(--warn);stroke-width:2}
+.running{fill:var(--runbg);stroke:var(--run);stroke-width:2}
+.idle,.unknown{fill:var(--card);stroke:var(--idle);stroke-width:1.5;stroke-dasharray:5 4}
+.node{cursor:pointer;outline:none}.node:hover rect.n,.node:focus rect.n{stroke:var(--accent);stroke-width:3}
+.t{font-size:13px;font-weight:600}.s{font-size:11.5px;fill:var(--muted)}
+.chip{fill:var(--chip)}.ct{font-size:10.5px;fill:var(--muted)}
+.tagb{fill:var(--warnbg)}.tagt{font-size:10.5px;fill:var(--warn)}
+.st-done{font-size:11px;fill:var(--ok);font-weight:600}.st-held{font-size:11px;fill:var(--warn);font-weight:600}
+.st-running{font-size:11px;fill:var(--run);font-weight:600}.st-idle,.st-unknown{font-size:11px;fill:var(--idle);font-weight:600}
+.edge{stroke:var(--muted);stroke-width:1.3;fill:none;opacity:.75}.ah{fill:var(--muted)}
+.wl{font-size:11px;fill:var(--muted)}
+.m{font-size:11px;fill:var(--ink);font-variant-numeric:tabular-nums}.mnr{font-size:11px;fill:var(--muted);font-style:italic}
+#tip{position:absolute;z-index:10;max-width:min(340px,calc(100vw - 32px));padding:8px 12px;border-radius:8px;background:var(--tip);color:var(--tipink);font-size:.85rem;line-height:1.4;box-shadow:0 4px 16px rgba(0,0,0,.25);pointer-events:none}
+#tip[hidden]{display:none}
+</style></head><body><main id="main">
+<h1 id="h"></h1>
+<p class="sub" id="sub">Hover, tap or tab to a box for detail.</p>
+<div id="d" data-band-host></div>
+<div id="tip" role="tooltip" hidden></div>
+</main>
+<script>
+const MODEL=/*PRIEST_DIAGRAM_MODEL*/null;
+const NR="not recorded",NS="http://www.w3.org/2000/svg";
+const fmtMin=m=>m==null?null:(m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m");
+const fmtTok=t=>t==null?null:(t>=1e6?(t/1e6).toFixed(1)+"M tok":Math.round(t/1e3)+"k tok");
+const orNR=(v,lab)=>v==null?lab+" "+NR:v;
+function el(p,tag,a,txt){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;p.appendChild(e);return e}
+function tag(g,x,y,t){el(g,"rect",{class:"tagb",x,y,width:t.length*5.6+12,height:17,rx:4});el(g,"text",{class:"tagt",x:x+6,y:y+12},t)}
+const clip=(s,n)=>s&&s.length>n?s.slice(0,n-1)+"…":s;
+
+// The tooltip: beside the node, clamped into the viewport. Hover and focus show
+// it; a tap pins it; a tap anywhere else closes it.
+const tip=document.getElementById("tip"),main=document.getElementById("main");let pinned=null;
+function showTip(g,text){tip.textContent=text;tip.hidden=false;
+ const r=g.getBoundingClientRect(),mr=main.getBoundingClientRect(),vw=document.documentElement.clientWidth;
+ const tw=tip.offsetWidth,th=tip.offsetHeight,pad=8;
+ let left=r.right+pad;if(left+tw>vw-pad)left=r.left-tw-pad;if(left<pad)left=Math.max(pad,Math.min(vw-tw-pad,r.left));
+ let top=left>=r.right||left+tw<=r.left?r.top:r.bottom+pad;
+ if(top+th>window.innerHeight-pad&&!(left<r.right&&left+tw>r.left))top=Math.max(pad,window.innerHeight-th-pad);
+ tip.style.left=(left-mr.left)+"px";tip.style.top=(top-mr.top)+"px"}
+function hideTip(){tip.hidden=true;pinned=null}
+document.addEventListener("click",e=>{if(!e.target.closest(".node"))hideTip()});
+function node(svg,text,x,y,w,h,cls,band){const g=el(svg,"g",{class:"node",tabindex:0,"data-band":band,"aria-label":text});
+ el(g,"rect",{class:"n "+cls,x,y,width:w,height:h,rx:10});
+ g.addEventListener("mouseenter",()=>showTip(g,text));g.addEventListener("mouseleave",()=>{if(pinned!==g)tip.hidden=true});
+ g.addEventListener("focus",()=>showTip(g,text));g.addEventListener("blur",()=>{if(pinned!==g)tip.hidden=true});
+ g.addEventListener("click",e=>{e.stopPropagation();if(pinned===g){hideTip();return}pinned=g;showTip(g,text)});return g}
+
+function waves(kids){const d={},byId=Object.fromEntries(kids.map(k=>[k.id,k]));
+ const depth=(k,seen=new Set())=>{if(d[k.id]!=null)return d[k.id];if(seen.has(k.id))return 0;seen.add(k.id);
+  const ds=k.deps.filter(x=>byId[x]);return d[k.id]=ds.length?1+Math.max(...ds.map(x=>depth(byId[x],seen))):0};
+ kids.forEach(k=>depth(k));const W=[];kids.forEach(k=>(W[d[k.id]]??=[]).push(k));return W.filter(Boolean)}
+
+function totals(A){return{time:A.seconds_to_handover==null?null:fmtMin(Math.round(A.seconds_to_handover/60)),
+ tok:A.tokens_output==null?null:fmtTok(A.tokens_output)+(A.tokens_missing.length?", partial":""),
+ rounds:A.rounds==null?null:A.rounds+(A.rounds==1?" round":" rounds")}}
+function totalsLine(g,x,y,T){const t=el(g,"text",{class:"m",x,y});const p=(v,lab)=>el(t,"tspan",{class:v==null?"mnr":"m"},orNR(v,lab));
+ el(t,"tspan",{class:"mnr"},"Run: ");p(T.time,"time");el(t,"tspan",{class:"mnr"}," · ");p(T.tok,"tokens");el(t,"tspan",{class:"mnr"}," · ");p(T.rounds,"rounds")}
+function totalsDetail(A){return "Time to handover: "+(A.seconds_to_handover==null?NR+" (no handover mark in the metrics log)":fmtMin(Math.round(A.seconds_to_handover/60))+" (start mark to handover mark)")+
+ ". Output tokens: "+(A.tokens_output==null?NR:fmtTok(A.tokens_output)+" summed over the pieces' own records"+(A.tokens_missing.length?"; not recorded for "+A.tokens_missing.join(", "):""))+
+ ". Review rounds: "+(A.rounds==null?NR:A.rounds+" across the started pieces"+(A.rounds_missing.length?"; not recorded for "+A.rounds_missing.join(", "):""))+"."}
+function stat(g,x,y,s){if(!s){el(g,"text",{class:"mnr",x,y:y-14},"figures");el(g,"text",{class:"mnr",x,y},NR);return}
+ const a=el(g,"text",{class:"m",x,y:y-14});const tm=fmtMin(s.time_min);
+ el(a,"tspan",{class:tm==null?"mnr":"m"},orNR(tm,"time"));el(a,"tspan",{class:"mnr"}," · ");
+ el(a,"tspan",{class:s.rounds==null?"mnr":"m"},s.rounds==null?"rounds "+NR:s.rounds+(s.rounds==1?" round":" rounds"));
+ const tk=fmtTok(s.tokens_output);el(g,"text",{class:tk==null?"mnr":"m",x,y},orNR(tk,"tokens"))}
+function statDetail(s,k){if(!s)return " Figures: "+NR+(k.state_recorded===false?" — the run was recorded, but its state can no longer be read (its worktree was probably removed).":" — this piece has not started.");
+ return " Figures — review rounds "+orNR(s.rounds,"")+" · Gate B passes "+orNR(s.gate_b_passes,"")+" · fix loops "+orNR(s.fix_loops,"")+
+ " · time "+orNR(fmtMin(s.time_min),"")+" (first to last entry in the run's history, idle time included) · measured run time "+orNR(fmtMin(s.measured_min),"")+
+ " · output tokens "+orNR(s.tokens_output,"")+". Source: the piece's own run state."}
+
+function draw(M,box,narrow){box.innerHTML="";hideTip();
+ const W=narrow?400:900,cols=narrow?2:6,nw=narrow?182:138,nh=116,gx=narrow?16:14,gy=48,PAD=10;
+ const S=M.split,A=M.assembled,T=totals(A),kids=S.children,multi=kids.length>1||kids[0]?.id!=="run";
+ const svg=el(box,"svg",{role:"img","aria-label":"Diagram of run: "+(M.task.title||M.id)});
+ const m=el(el(svg,"defs",{}),"marker",{id:"ah",viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto"});el(m,"path",{d:"M0 0L10 5L0 10z",class:"ah"});
+ const edges=el(svg,"g",{});let y=PAD;const pos={};
+ // Band 1 — TASK
+ const tw=narrow?W-2*PAD:520,tx=(W-tw)/2,th=114;
+ const tg=node(svg,"Task: "+(M.task.text||M.task.title||NR)+" Value: "+(M.task.value?M.task.value+" (basis: "+(M.task.value_basis||NR)+")":NR)+". Run totals — "+totalsDetail(A),tx,y,tw,th,"box","task");
+ el(tg,"text",{class:"s",x:tx+14,y:y+20},"TASK");
+ el(tg,"text",{class:"t",x:tx+14,y:y+42,style:"font-size:14px"},clip(M.task.title||NR,narrow?44:62));
+ el(tg,"text",{class:"s",x:tx+14,y:y+62,style:"font-size:12px"},"Value: "+clip(M.task.value||NR,narrow?48:80));
+ if(!M.task.value)tag(tg,tx+14,y+70,NR);
+ totalsLine(tg,tx+14,y+104,T);
+ const tb={x:W/2,y:y+th};y+=th+gy;
+ // Band 2 — the split
+ const sg=el(svg,"g",{"data-band":"split"});
+ if(!S.recorded)el(sg,"text",{class:"wl",x:PAD,y:y-26},"Split: "+NR+" — no decomposition was written for this dispatch.");
+ waves(kids).forEach((wave,wi)=>{
+  el(sg,"text",{class:"wl",x:PAD,y:y-8},wi==0?(wave.length>1?"Can start at once — side by side":"The work"):"Wave "+(wi+1)+" — waits for the pieces it points from");
+  for(let r=0;r<wave.length;r+=cols){const row=wave.slice(r,r+cols);let x=(W-(row.length*nw+(row.length-1)*gx))/2;
+   row.forEach(k=>{const st=k.status,tier=k.tier||NR;
+    const cap=(multi?k.id+" · ":"")+(k.title||NR)+". Size: "+tier+". Status: "+st.label+"."+(k.deps.length?" Waits for "+k.deps.join(", ")+".":" Could start at once.")+statDetail(k.stats,k);
+    const g=node(sg,cap,x,y,nw,nh,st.key,"split");g.setAttribute("data-child",k.id);
+    el(g,"text",{class:"t",x:x+10,y:y+19},multi?k.id:"The run");
+    el(g,"text",{class:"s",x:x+10,y:y+35},clip(k.title||NR,narrow?28:21));
+    el(g,"rect",{class:"chip",x:x+10,y:y+43,width:tier.length*5.8+14,height:17,rx:8});el(g,"text",{class:"ct",x:x+17,y:y+55},tier);
+    el(g,"text",{class:"st-"+st.key,x:x+10,y:y+nh-40},st.key=="done"?"✓ done":clip(st.label,narrow?28:22));
+    stat(g,x+10,y+nh-9,k.stats);pos[k.id]={cx:x+nw/2,top:y,bot:y+nh};x+=nw+gx});
+   y+=nh+(r+cols<wave.length?16:gy)}});
+ const eb=(a,b)=>el(edges,"path",{class:"edge","marker-end":"url(#ah)",d:`M${a.x} ${a.y} C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y-2}`});
+ kids.forEach(k=>{const p=pos[k.id],ds=k.deps.filter(d=>pos[d]);if(!ds.length)eb(tb,{x:p.cx,y:p.top});else ds.forEach(d=>eb({x:pos[d].cx,y:pos[d].bot},{x:p.cx,y:p.top}))});
+ const dependedOn=new Set(kids.flatMap(k=>k.deps));kids.filter(k=>!dependedOn.has(k.id)).forEach(k=>eb({x:pos[k.id].cx,y:pos[k.id].bot},{x:W/2,y}));
+ // Band 3 — ASSEMBLED
+ const ah=130,aw=narrow?W-2*PAD:520,ax=(W-aw)/2,allDone=A.pieces>0&&A.done==A.pieces;
+ const un=(A.unrecorded||[]).length,l1=allDone?"All "+A.pieces+" done":A.done+" of "+A.pieces+" done"+(un?", "+un+" "+NR:"");
+ const l2=A.report_recorded?"Findings: "+orNR(A.findings_total,"")+(A.findings_open!=null?", "+A.findings_open+" open":""):"Findings: "+NR;
+ const order=S.order?S.order.join(" → "):null;
+ const ag=node(svg,l1+". "+(A.report_recorded?"The wrap-up report found "+orNR(A.findings_total,"")+" items"+(A.findings_open!=null?", "+A.findings_open+" open":"")+".":"No wrap-up report was written, so findings are "+NR+".")+(order?" Order run: "+order+" (recorded order at the split).":"")+" "+totalsDetail(A),ax,y,aw,ah,allDone?"done":(A.done?"held":"idle"),"assembled");
+ el(ag,"text",{class:"s",x:ax+14,y:y+20},"ASSEMBLED");
+ el(ag,"text",{class:"t",x:ax+14,y:y+42,style:"font-size:14px"},l1);
+ el(ag,"text",{class:"s",x:ax+14,y:y+62,style:"font-size:12px"},l2);
+ if(order){el(ag,"text",{class:"s",x:ax+14,y:y+82,style:"font-size:12px"},"Order: "+((narrow||S.order.length>6)?S.order.slice(0,4).join(" → ")+(S.order.length>4?" → …":""):order));tag(ag,ax+14,y+88,"recorded order")}
+ else el(ag,"text",{class:"s",x:ax+14,y:y+82,style:"font-size:12px"},kids.length>1?"Order: "+NR:"Order: one piece, nothing to order");
+ totalsLine(ag,ax+14,y+124,T);
+ y+=ah+PAD;svg.setAttribute("viewBox",`0 0 ${W} ${y}`)}
+
+if(MODEL){document.getElementById("h").textContent=MODEL.task.title||MODEL.id;
+ const mq=matchMedia("(max-width:640px)"),box=document.getElementById("d"),render=()=>draw(MODEL,box,mq.matches);
+ render();mq.addEventListener("change",render)}
+else document.getElementById("h").textContent="No model was embedded";
+</script>
+</body></html>

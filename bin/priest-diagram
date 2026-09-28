@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# priest-diagram — draw one dispatch as a self-contained HTML page: the task, how
+# it was split, how it was assembled. Token-free: shell and jq, no model call.
+#
+# Usage:
+#   priest-diagram [<dispatch-id>] [--repo <clone>] [--out <path>]
+#   priest-diagram [<dispatch-id>] [--repo <clone>] --model
+#
+#   No id draws the latest dispatch in the clone (newest `opened_at`).
+#   --out defaults to <dispatch dir>/diagram.html. The path is printed.
+#   --model prints the JSON model instead of writing a page.
+#
+# TWO STEPS, and the split is the point. lib/diagram-model.jq turns the records
+# into one JSON model; lib/diagram.html draws a model. A new figure is a field in
+# the first and a line in the second. A dashboard can take the model and skip
+# the page.
+#
+# READ-ONLY over every record. A child's STATE.json is read through the dispatch
+# record's pointer (children.<id>.{run,worktree}) and never written. The only
+# write is the page at --out. Nothing here reaches the network, and every call
+# redraws — there is no cache to go stale.
+#
+# A missing stage artifact is not an error: the band it feeds says "not
+# recorded". Only a missing or unreadable dispatch.json fails (exit 2).
+
+set -uo pipefail
+
+# Resolve through symlinks so an installed copy finds its lib/ (see priest-report).
+priest_self() {
+  local src="${BASH_SOURCE[0]}" dir
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(priest_self)"
+# shellcheck source=../lib/priest-lib.sh
+. "$HERE/../lib/priest-lib.sh"
+priest_trap_errors "$@"
+MODEL_JQ="$HERE/../lib/diagram-model.jq"
+TEMPLATE="$HERE/../lib/diagram.html"
+SLOT='/*PRIEST_DIAGRAM_MODEL*/null'
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+
+ID=""; REPO=""; OUT=""; MODE=page
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage 0 ;;
+    --repo) shift; [ -n "${1:-}" ] || priest_die "--repo needs a clone path"; REPO="$1" ;;
+    --out)  shift; [ -n "${1:-}" ] || priest_die "--out needs a path"; OUT="$1" ;;
+    --model) MODE=model ;;
+    -*) priest_die "unknown flag: $1" ;;
+    *) [ -z "$ID" ] || priest_die "one dispatch id at most"; ID="$1" ;;
+  esac
+  shift
+done
+command -v jq >/dev/null 2>&1 || priest_die "jq is required"
+
+root="$(priest_dispatch_root "$REPO")" || priest_die "cannot resolve the dispatch store${REPO:+ for $REPO}"
+
+latest_id() {
+  local f best="" best_at="" at
+  for f in "$root"/*/dispatch.json; do
+    [ -f "$f" ] || continue
+    at="$(jq -r '.opened_at // ""' "$f" 2>/dev/null)"
+    if [ -z "$best" ] || [[ "$at" > "$best_at" ]]; then best="$f"; best_at="$at"; fi
+  done
+  [ -n "$best" ] || return 1
+  basename "$(dirname "$best")"
+}
+
+if [ -z "$ID" ]; then
+  ID="$(latest_id)" || { printf 'priest-diagram: no dispatch recorded under %s\n' "$root" >&2; exit 2; }
+fi
+ddir="$(priest_dispatch_dir "$ID" "$REPO")" || priest_die "not a dispatch id: $ID"
+rec="$ddir/dispatch.json"
+jq -e 'type == "object"' "$rec" >/dev/null 2>&1 \
+  || { printf 'priest-diagram: no readable dispatch.json for %s\n' "$ID" >&2; exit 2; }
+
+# A stage artifact that is absent or does not parse is null to the model.
+read_or_null() { # <path>
+  if [ -f "$1" ] && jq -e . "$1" >/dev/null 2>&1; then jq -c . "$1"; else printf 'null'; fi
+}
+
+# Each child's state, by pointer, read-only. Absent when it cannot be read.
+# A dispatch that is not a split has no children; its own run/worktree pointer
+# is keyed "run", the id the model gives its single piece.
+child_states() {
+  local states='{}' task run wt state
+  while IFS=$'\t' read -r task run wt; do
+    [ -n "$task" ] && [ -n "$run" ] && [ -n "$wt" ] || continue
+    state="$(priest_state_path "$wt" "$run")"
+    jq -e 'type == "object"' "$state" >/dev/null 2>&1 || continue
+    states="$(jq -c --arg t "$task" --slurpfile s "$state" '. + {($t): $s[0]}' <<<"$states")"
+  done < <(jq -r '(.children // {}) as $c
+      | if ($c | type) == "object" and ($c | length) > 0
+        then $c | to_entries[] | [.key, (.value.run // ""), (.value.worktree // "")]
+        else ["run", (.run // ""), (.worktree // "")] end
+      | @tsv' "$rec")
+  printf '%s' "$states"
+}
+
+# The children the record points at a run for, whether or not the state reads.
+child_pointers() {
+  jq -c '(.children // {}) as $c
+    | if ($c | type) == "object" and ($c | length) > 0
+      then [ $c | to_entries[] | select((.value.run // "") != "" and (.value.worktree // "") != "") | .key ]
+      elif (.run // "") != "" and (.worktree // "") != "" then ["run"] else [] end' "$rec"
+}
+
+# Time to handover, from the local metrics log. --no-tokens keeps it a pure read
+# of marks; any failure is simply "not recorded".
+metrics_row() {
+  local out
+  out="$(bash "$HERE/priest-metrics" report --run "$ID" --json --no-tokens 2>/dev/null)" || { printf 'null'; return; }
+  jq -c --arg id "$ID" '[ .[]? | select(.run_id == $id) ][0] // null' <<<"$out" 2>/dev/null || printf 'null'
+}
+
+model="$(jq -n -c -f "$MODEL_JQ" \
+  --argjson dispatch "$(jq -c . "$rec")" \
+  --argjson decomposition "$(read_or_null "$ddir/decomposition.json")" \
+  --argjson report "$(read_or_null "$ddir/report.json")" \
+  --argjson states "$(child_states)" \
+  --argjson pointers "$(child_pointers)" \
+  --argjson metrics "$(metrics_row)")" || priest_die "building the model failed for $ID"
+
+if [ "$MODE" = model ]; then printf '%s\n' "$model"; exit 0; fi
+
+[ -f "$TEMPLATE" ] || priest_die "template missing: $TEMPLATE"
+[ -n "$OUT" ] || OUT="$ddir/diagram.html"
+# --out may never land on a run's state or inside a run directory: this command
+# reads runs and must not be able to overwrite one (the priest-report --out
+# defect, CLAUDE.md). Checked on the path as given and on its resolved parent.
+out_dir="$(cd "$(dirname "$OUT")" 2>/dev/null && pwd -P)" || priest_die "--out directory does not exist: $(dirname "$OUT")"
+for p in "$OUT" "$out_dir/$(basename "$OUT")"; do
+  case "$(basename "$p")" in STATE.json) priest_die "refusing --out onto a run's STATE.json: $OUT" ;; esac
+  for layout in "${PRIEST_RUN_LAYOUTS[@]}"; do
+    case "$p" in */"$layout"/*|*/"$layout"-archived/*) priest_die "refusing --out inside a run directory: $OUT" ;; esac
+  done
+done
+# `</` is escaped so no record text can close the <script> the model sits in.
+safe="$(printf '%s' "$model" | sed 's#</#<\\/#g')"
+tmp="$OUT.tmp.$$"
+MODEL="$safe" SLOT="$SLOT" awk '{ i = index($0, ENVIRON["SLOT"]); if (i) { $0 = substr($0, 1, i-1) ENVIRON["MODEL"] substr($0, i + length(ENVIRON["SLOT"])) } print }' \
+  "$TEMPLATE" > "$tmp" && mv "$tmp" "$OUT" || { rm -f "$tmp"; priest_die "cannot write $OUT"; }
+printf '%s\n' "$OUT"
