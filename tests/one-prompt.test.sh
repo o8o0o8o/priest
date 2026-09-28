@@ -126,10 +126,10 @@ missing=""
 SETTLED="$(awk '/^\| Ask \| Include when \| Settled by \|/{f=1;next} f&&!/^\|/{f=0} f' "$TMP/prompt.md" \
              | grep -oE 'priest-(config|policy) set [a-z_\\|]+' \
              | sed -E 's/priest-(config|policy) set //' | tr '|' '\n' | tr -d '\\' | grep . | sort -u)"
-# Self-check: the table names nine settable keys today. Reading fewer means the
+# Self-check: the table names eight settable keys today. Reading fewer means the
 # extraction broke, and the loop below would pass over nothing.
 NK="$(printf '%s\n' "$SETTLED" | grep -c .)"
-[ "$NK" -ge 9 ] || bad "save rule: read only $NK Settled-by keys from the Phase 0b table — the binding is vacuous"
+[ "$NK" -ge 8 ] || bad "save rule: read only $NK Settled-by keys from the Phase 0b table — the binding is vacuous"
 for k in $SETTLED; do
   case "$k" in lurker|ripper|gleaner) want='set <stage>' ;; *) want="set $k " ;; esac
   grep -qF "$want" "$TMP/save.md" || missing="$missing $k"
@@ -142,7 +142,6 @@ for cmd in 'priest-config set auto_update never' 'priest-config set auto_update 
            'priest-policy set push hold' 'priest-policy set push push-and-pr' \
            'priest-policy set docs_update skip' 'priest-policy set docs_update always' \
            'priest-policy set release skip' 'priest-policy set release always' \
-           'priest-config set apply_suggestions never' 'priest-config set apply_suggestions per-run' \
            'priest-config set clarify_route here' 'priest-config set clarify_route forward'; do
   grep -qF -- "$cmd --repo <clone>" "$TMP/save.md" || missing="$missing [$cmd]"
 done
@@ -157,6 +156,18 @@ fi
 grep -qE 'set apply_suggestions always' "$TMP/save.md" \
   && bad "save rule: the save section writes apply_suggestions always — L5's explicit yes is pre-grantable" \
   || ok "save rule: no apply_suggestions always"
+
+# M7: suggestions are asked about once, in Phase 3. The list does not exist at
+# Phase 0b, so neither 0b table may carry a row for it — and Phase 3 must still ask.
+printf '%s\n' "$SETTLED" | grep -qx apply_suggestions \
+  && bad "Phase 0b table has an apply_suggestions row — 0b asks about suggestions the run has not produced" \
+  || ok "Phase 0b table has no apply_suggestions row"
+grep -qE '^\| Apply Phase 3 suggestions\?' "$TMP/save.md" "$TMP/prompt.md" \
+  && bad "a Phase 0b table still carries the 'Apply Phase 3 suggestions?' row" \
+  || ok "no Phase 0b table carries the 'Apply Phase 3 suggestions?' row"
+grep -qF 'which of these should I' "$SKILL" \
+  && ok "Phase 3 still asks which suggestions to apply" \
+  || bad "the Phase 3 suggestions question is gone — removing the 0b row must not remove the ask"
 
 # No save COMMAND for any subject on the may-never-enter list. The section names
 # them on purpose, to say they have none, so only a `set <subject>` counts.

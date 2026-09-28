@@ -1140,7 +1140,6 @@ answers (below), as a save, and folded into its one summary line.*
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
 | Clarifying questions: **answer here** · **forward as comment** | `clarify_route` = `ask` (pre-flight's `ask=` names `clarify`) | `priest-config set clarify_route here\|forward` |
-| Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
 | Send metrics at the close? | `send` = `ask` and an endpoint is set (pre-flight's `ask=` names `send`) | `priest-config set send …` |
 | The workflow's start-time keys — autonomy, landing model, unattended external | `ask=` names `autonomy`, `landing_model` or `unattended_external` | the workflow's own reader: `"$crusher_settings" set <key> <value>` |
 <!-- subagent-step:end -->
@@ -1304,7 +1303,6 @@ summary line with the file each wrote.*
 | Update docs? | Skip `(default)` · Update the docs | `priest-policy set docs_update skip --repo <clone>` · `priest-policy set docs_update always --repo <clone>` |
 | Cut a release? | Skip `(default)` · Cut a release | `priest-policy set release skip --repo <clone>` · `priest-policy set release always --repo <clone>` |
 | Clarifying questions? | Answer here · Forward as comment — no default: an unanswered row hands nothing | `priest-config set clarify_route here --repo <clone>` · `priest-config set clarify_route forward --repo <clone>` |
-| Apply Phase 3 suggestions? | No `(default)` · Yes, ask me which at the end | `priest-config set apply_suggestions never --repo <clone>` · `priest-config set apply_suggestions per-run --repo <clone>` |
 | Send metrics at the close? | Don't send `(default)` · Send | `priest-config set send never --repo <clone>` · `priest-config set send always --repo <clone>` |
 <!-- subagent-step:end -->
 
@@ -1328,8 +1326,9 @@ the only thing left to save is not being asked.
   merge gate, a clarify Asked bucket, an INCONCLUSIVE AC, `priest-ripper`'s split or a
   destructive-op confirmation, so there is nothing to save. A save form for any of
   them would be a standing yes to a decision whose subject does not exist yet.
-- `apply_suggestions` has no `always`, so no answer saves it: L5 needs an explicit
-  yes per run.
+- `apply_suggestions` is not asked here at all. The suggestions do not exist
+  until Phase 3, so a 0b answer could only authorise a list nobody had seen; it is
+  asked once, in Phase 3, and has no `always` (L5 needs an explicit yes per run).
 
 **The saves run after the picker resolves, and only the ones the user chose** —
 by the next step, never by you. An unanswered prompt saves nothing, the same way
@@ -2799,15 +2798,15 @@ Then act on `apply_suggestions`, as the `report` step's line returned it:
 | Value | What happens |
 |---|---|
 | `never` | present the suggestions and apply none. Still present them — the report is the point. |
-| `ask` | the Phase 0b prompt already asked whether to apply suggestions; if that answer was yes, ask **which** now, since the list did not exist then |
+| `ask` | ask **which** now — the only time this is asked; Phase 0b does not ask it, because the list did not exist then |
 | `per-run` | ask now, exactly as before |
 
 Either way the question is the same one, asked plainly: **which of these should I
 apply?** Offer "none" as a real option and mean it.
 
-**A yes in Phase 0b is not a yes to a specific change.** It authorises the
+**Phase 0b does not ask this, on purpose.** A yes given there would authorise the
 conversation, not its outcome — the suggestions are derived from the run and did
-not exist when it was given. There is deliberately no `always` value for this key:
+not exist yet. There is deliberately no `always` value for this key:
 without an explicit yes, apply nothing (L5), and a standing "apply whatever you
 find" is that yes handed over in advance. `priest-config` refuses it.
 
