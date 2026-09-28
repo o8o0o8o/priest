@@ -12,6 +12,8 @@
 #      second send sends nothing new; a refused send and --dry-run record nothing.
 #   6. Nothing-to-send and failure messages are true, and never claim the store
 #      was unreadable when it was not.
+#   7. The payload cannot carry bundle fields: its keys are a fixed allowlist, and
+#      bundle text on disk or smuggled into a mark row never reaches it.
 #
 # Isolated HOME; transcripts are stub files in the slug dir the hook reads for
 # this test's working directory. The ingest is a python3 server on 127.0.0.1.
@@ -186,6 +188,33 @@ req="$(last_req)"
 if [ "$rc" -eq 0 ] && jq -e '(.metrics | length) == 1 and .metrics[0].step == "gleaner" and (.metrics[0].run | startswith("run-"))' "$req" >/dev/null; then
   ok "third send posts exactly the new span, anonymized"
 else bad "third send: rc=$rc out=$out req=$(cat "$req" 2>/dev/null)"; fi
+
+# --- 7. the payload cannot carry bundle fields ----------------------------------
+# Metrics are sent by default; the context bundle never is. The guarantee is the
+# payload's shape, so it is tested on a real dry-run with a bundle sitting in the
+# dispatch store AND bundle-shaped fields smuggled into a mark row — the one input
+# priest-send does read. Nothing of either may reach the payload.
+SENTINEL="BUNDLE-SENTINEL-7f3a"
+mkdir -p "$CWD/.priest/dispatch/d1"
+jq -n --arg s "$SENTINEL" '{schema_version:1, profile:$s, task:$s, sources:[{id:$s}],
+  findings:[{id:"f1", claim:$s, provenance:$s, confidence:"quoted"}]}' > "$CWD/.priest/dispatch/d1/bundle.json"
+: > "$STORE"; rm -f "$SENTF"
+jq -cn --arg s "$SENTINEL" --argjson a "$T0" '
+  {schema:1, at:($a|todate), run_id:"rz", step:"lurker", edge:"start", note:$s,
+   findings:[{claim:$s}], task:$s, profile:$s, sources:[$s]},
+  {schema:1, at:(($a+60)|todate), run_id:"rz", step:"lurker", edge:"end", note:$s, claim:$s}' > "$STORE"
+out="$(send --dry-run --identified 2>/dev/null)"; rc=$?
+top="$(printf '%s' "$out" | jq -c 'keys' 2>/dev/null)"
+rowk="$(printf '%s' "$out" | jq -c '[.metrics[] | keys[]] | unique' 2>/dev/null)"
+allow='["extra","handover_at","run","seconds","seconds_extra","seconds_to_handover","span_from","span_to","step","tokens"]'
+if [ "$rc" -eq 0 ] && [ "$top" = '["anonymized","client_id","metrics","priest_version","project","sent_at"]' ] \
+   && [ "$rowk" = "$allow" ] \
+   && [ "$(printf '%s' "$out" | jq '.metrics | length')" = 1 ]; then
+  ok "the send payload cannot carry bundle fields: top-level and row keys are the fixed allowlist"
+else bad "payload shape: rc=$rc top=$top rows=$rowk"; fi
+if printf '%s' "$out" | grep -q "$SENTINEL"; then bad "bundle text reached the payload: $out"
+else ok "the send payload cannot carry bundle text, from the dispatch store or a smuggled mark field"; fi
+rm -rf "$CWD/.priest"
 
 # --- 6. honest messages ---------------------------------------------------------
 : > "$STORE"; rm -f "$SENTF"

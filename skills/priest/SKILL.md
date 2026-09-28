@@ -1097,6 +1097,16 @@ and the workflow's first-run setup has nothing left to ask. These rows have no
 the answer is the save. `crusher_settings=none` means no row: the workflow's
 own first-run setup asks them.
 
+**The send consent is asked here once per install, and never again.** Metrics
+are sent by default: `send` defaults to `always`, and the closing step sends
+silently. What the default may not do is send from a machine nobody asked, so
+while `send` still reads its built-in default, pre-flight names `send_consent`
+and this prompt asks it — beside the workflow's three first-run keys. The answer
+is saved globally whichever it is, so every later run in every repo asks
+nothing. A `PRIEST_SEND` environment value is an answer for that session only;
+the row returns once it is unset. The context bundle is never sent, whatever
+this answer is — it is not in the payload `priest-send` builds.
+
 **Docs and release are asked here once, and never again inside the run.**
 priest-policy's `docs_update` and `release` are the only store for them — the
 workflow reads the same keys (fog g1; it has no copy of its own). When this
@@ -1141,6 +1151,7 @@ answers (below), as a save, and folded into its one summary line.*
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
 | Clarifying questions: **answer here** · **forward as comment** | `clarify_route` = `ask` (pre-flight's `ask=` names `clarify`) | `priest-config set clarify_route here\|forward` |
 | Send metrics at the close? | `send` = `ask` and an endpoint is set (pre-flight's `ask=` names `send`) | `priest-config set send …` |
+| **Send metrics from this machine?** — the one-time consent, asked once per install | `send` has never been answered at any level and an endpoint is set (pre-flight's `ask=` names `send_consent`) | `priest-config set send always\|never` — global, no `--repo` |
 | The workflow's start-time keys — autonomy, landing model, unattended external | `ask=` names `autonomy`, `landing_model` or `unattended_external` | the workflow's own reader: `"$crusher_settings" set <key> <value>` |
 <!-- subagent-step:end -->
 
@@ -1304,6 +1315,7 @@ summary line with the file each wrote.*
 | Cut a release? | Skip `(default)` · Cut a release | `priest-policy set release skip --repo <clone>` · `priest-policy set release always --repo <clone>` |
 | Clarifying questions? | Answer here · Forward as comment — no default: an unanswered row hands nothing | `priest-config set clarify_route here --repo <clone>` · `priest-config set clarify_route forward --repo <clone>` |
 | Send metrics at the close? | Don't send `(default)` · Send | `priest-config set send never --repo <clone>` · `priest-config set send always --repo <clone>` |
+| Send metrics from this machine? (`send_consent`) | Send `(default)` · Don't send — **either answer is saved**, because recording it is what stops the question; an unanswered prompt saves nothing and sends nothing, and the row returns next run | `priest-config set send always` · `priest-config set send never` (global: once per install, never per repo) |
 <!-- subagent-step:end -->
 
 **A stage answer saves exactly what it applied.** "Run the stages set to `ask`" and
@@ -2954,9 +2966,12 @@ esac
 - **`always` (the default) / `per-run` — send, and say nothing about it.** No
   report line, no dry-run, no confirmation. A failed send never fails or delays
   the run; `priest-send` records its own error in the local error log.
+- **An unanswered first-run consent sends nothing.** If this run's `ask=` named
+  `send_consent` and the prompt went unanswered, skip this step: `send` still
+  reads its default, and a default nobody was asked about is not consent.
 - **`never` — do not send**, and do not mention it. `ask` — it belongs in
   `/priest`'s one Phase-0b prompt; send only on a yes there.
-- **Never send a context bundle**, a report, or the error log. The envelope
+- **In short, metrics are sent by default; the context bundle is never sent.** Never send a context bundle, a report, or the error log. The envelope
   carries the user's own timings; a bundle carries other people's message and
   ticket text, and no consent for this project covers that.
 - A `priest-send` a human types still prints its result; only this step is silent.

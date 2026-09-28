@@ -148,10 +148,13 @@ does the whole job. Deference, never amputation.
 **A context bundle is the most identified artifact in this repo's orbit** — other
 people's message text, ticket titles, names. It is gitignored, scoped to one
 profile (`--require-profile` exits 3 on a mismatch, distinct from 2 for
-malformed), and **never leaves the machine** — there is no sender at all now, so
-the rule is enforced by the absence of any egress path rather than by a boundary
-inside one. `tests/pipeline.test.sh`
-holds that rather than this paragraph.
+malformed), and **never leaves the machine**. **In short, metrics are sent by default
+and the context bundle is never sent**: `bin/priest-send` exists and the `/priest`
+closing step runs it (after a one-time consent at first run), but its payload is
+a fixed allowlist of timing rows with no field a bundle could fill. So the rule is
+a boundary inside the one egress path, not the absence of one.
+`tests/send.test.sh` holds the payload shape and `tests/pipeline.test.sh` holds
+that the bundle cannot reach the command, rather than this paragraph.
 
 Plugin knowledge belongs in the five `lib/*.jq` modules and in the two §6 rows
 `lib/priest-paths.sh` declares, and nowhere else in `lib/` or `bin/`. That is the

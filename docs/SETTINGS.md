@@ -83,7 +83,7 @@ the one to fix.** The same pattern, and the same reasoning, holds the leak count
 | `telemetry_endpoint` | _free-form_ | `https://auto-task-plugin-admin.vercel.app/api/priest/ingest` | Telemetry ingest URL. https only, except http://localhost. The value `null` means telemetry is off; an unset key falls back to this default. |
 | `telemetry_token` | _free-form_ | `5defb6fff07f96a5fc534b1976f496ad5ff3754fb8f182075d06ef05add901e7` | Telemetry bearer token. **Committed to this public repo on purpose.** |
 | `telemetry_project` | _free-form_ | `priest` | The X-Project header on a send. |
-| `send` | never,ask,per-run,always | `always` | When to send telemetry. `always` = the /priest closing step sends silently; `per-run` = the same; `ask` = the one prompt before implementation; `never` = off. |
+| `send` | never,ask,per-run,always | `always` | When to send telemetry. `always` = the /priest closing step sends silently; `per-run` = the same; `ask` = the one prompt before implementation; `never` = off. While `send` still reads its built-in default and an endpoint is set, `priest-preflight --resolve` names `send_consent` in `ask=`: a one-time consent asked in the Phase 0b prompt and saved globally, so it is asked once per install. Any value set at any level (global, per-repo, environment) counts as the answer. |
 | `metrics_log` | _free-form_ | `(claude)/priest/metrics.jsonl` | The metrics store — one row per mark, and the whole of priest telemetry. Machine-wide for the same reason the ledgers it replaced were: priest is installed in one place and cloned in others, and a per-checkout store splits a corpus that is supposed to be one. |
 | `repo_store` | _free-form_ | `.priest` | The repo-local store the lifecycle commands write to, relative to **the clone the run lives in** — not to the process working directory, which is what a bare `.priest` used to mean. NOT the corpus, and not machine-wide. |
 | `dispatch_store` | _free-form_ | `.priest/dispatch` | Where the workspace record for one `/priest` invocation and its stage artifacts live, relative to **the clone being dispatched for**. Holds `dispatch.json` plus the priest-lurker bundle, the priest-ripper decomposition and the priest-gleaner report — and, when `debug` is on, a `debug/` directory of timestamped captures plus links to the run's own `TRACE.md` and `CONTEXT.md`. **Not a ledger** — a dispatch is not a decision (R49), nothing sends it, and no published rate is computed over it. It is what makes `bin/priest-attach` possible: before it, none of those three artifacts had a prescribed location, so nothing could find them without being told. |
@@ -159,8 +159,9 @@ public repo.** The token is a write-only key by design — it can append rows an
 read nothing — so publishing it permits junk rows at worst; cutting that off
 means rotating it server-side, since deleting it from git does not un-publish it.
 With `send` defaulting to `always`, every `/priest` run sends its pseudonymised
-step timings there silently at the close. `priest-config set send never` stops
-that. So does `priest-config set telemetry_endpoint null`: `priest-send` asks
+step timings there silently at the close, once the one-time first-run consent
+(`send_consent`, asked in Phase 0b and saved globally) has been answered.
+`priest-config set send never` stops that. So does `priest-config set telemetry_endpoint null`: `priest-send` asks
 `priest-config get telemetry_endpoint` once, and a result of `""` or `null` means
 nothing is sent. An empty string in a config file counts as unset and falls back
 to the shipped default, so `null` is the way to say off.

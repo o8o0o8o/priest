@@ -266,6 +266,16 @@ if [ "$RESOLVE" = "1" ]; then
   # `send` needs an endpoint as well as the key: asking whether to send metrics
   # nowhere is a question with one answer.
   if row_open send && [ "$endpoint_state" = "set" ]; then ask+=("send"); fi
+  # The one-time send consent (H3). `send` defaults to `always`, so a machine
+  # nobody has asked would send at the first close. The row opens only while the
+  # value is still the built-in default — any level that holds one (global,
+  # per-repo, environment) is an answer — and the Phase 0b save writes it
+  # globally, so it is asked once per install. Resolved in-shell because the
+  # source is lost in a `$( )` subshell. `send=ask` is the row above, never both.
+  if [ "$endpoint_state" = "set" ] && ! row_open send; then
+    priest_setting_resolve send "$("$HERE/priest-config" default send 2>/dev/null)" "$REPO" >/dev/null
+    [ "$PRIEST_SETTING_SOURCE" = "built-in default" ] && ask+=("send_consent")
+  fi
   row_open clarify_route && ask+=("clarify")
   # The workflow's start-time keys nobody has answered, read from the workflow's
   # own reader — `settings.sh unasked`, run INSIDE the clone because the reader

@@ -117,7 +117,9 @@ the failure this store exists to prevent.
 `bin/priest-send` posts the reading to a dashboard. It is a command, never a hook:
 a trigger may notify and may never transmit (GOALS **L8**). A human may type it, and
 the `/priest` closing step runs it **silently** while `send` is `always` (the
-default) or `per-run` — part of a run a human started, not a trigger.
+default) or `per-run` — part of a run a human started, not a trigger. On a
+machine where `send` has never been set, Phase 0b first asks a one-time consent
+(`send_consent`) and saves the answer globally.
 `priest-config set send never` stops it.
 
 ```bash
