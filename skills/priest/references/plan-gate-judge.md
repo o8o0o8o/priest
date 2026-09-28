@@ -26,12 +26,21 @@ id, and you run nothing (*Priest's own plumbing runs in subagent steps* in
   *The invariants, located deterministically* below;
 - `priest-rules show define --repo <worktree>` and
   `priest-rules show plan-judge --repo <worktree>`, whole;
+- `priest-dispatch --value-line <id> --repo <clone>`, whose output goes into the
+  brief **verbatim, as data** — read from the command's output, never restated and
+  never spliced into another command. Empty output means no value was recorded;
+- after judging, **on every verdict**, it writes its citation with the Write tool —
+  never a shell command — to `value-cite.json` beside the dispatch record (the
+  directory of `priest-dispatch --path <id> --repo <clone>`): `{"row": <n>, "quote":
+  "<the row text it quoted>"}` on `value=observed:<n>`, else `{"row": null,
+  "quote": null}`, so a citation left by an earlier gate can never be read as this one's;
 - the debug write of its brief, slug `judge-brief`, and after judging, of its
   answer, slug `judge-verdict`.
 
 It returns **one summary line** — `verdict=<approve|reject|unsure> design=<…>
-model=<its model>`, plus ` · reservation` when it named one — and, as its **floor payload**,
-shown verbatim in the plan gate's escalation, the reason, the reservation verbatim, the design verdict's quoted invariant, and
+value=<observed:<n>|unobserved|not-assessable> model=<its model>`, plus ` · reservation` when it named one — and, as its **floor payload**,
+shown verbatim in the plan gate's escalation, the reason, the reservation verbatim, the design verdict's quoted invariant,
+the AC row it quoted for the value signal, and
 the name of every invariant file it omitted. You route on the line and forward
 the payload; you never re-judge.
 <!-- subagent-step:end -->
@@ -176,3 +185,93 @@ with `phase: "define-clarify"` carry `weight: {c, k}` and `watchlisted: true`. A
 watchlisted item is a call the run made itself on a thin cite with a high
 cost-if-wrong — which overlaps design contradictions without being the same set.
 Payload material for the judge, never the detector.
+
+#### Does at least one AC observe the recorded value signal?
+
+The dispatch may carry a value statement the human gave at intake — who benefits,
+what changes, and the observable signal that shows it (*The value question*, in
+`../SKILL.md`). A plan whose acceptance criteria all pass while none of them
+watches that signal can ship green and deliver nothing anyone asked for. Nothing
+upstream asks this either: the critique's four dimensions check each AC is
+verifiable, not that one of them looks at the value.
+
+**The rule: a plan with no AC observing the recorded value signal is
+escalated, never approved.** Whatever the three-way verdict and whatever the design verdict
+said. Like `contradicts`, it can only turn an `approve` into an escalation.
+
+Give the judge the value line exactly as `priest-dispatch --value-line <id>`
+prints it — never restated. The judge answers with one field:
+
+| `value` | Meaning |
+|---|---|
+| `observed:<n>` | AC row `<n>` observes the signal. The judge **quotes that row's text** in its floor payload |
+| `unobserved` | the value was recorded, and no AC watches its signal |
+| `not-assessable` | no value was recorded: the line is empty, or reads `Value: none recorded (basis: …)` — `nobody-asked` included |
+
+**Quote the row, or it was not observed.** Same shape as R25: an `observed` the
+judge cannot back with a row someone wrote is a guess about the plan, not a
+reading of it. Exactly one AC number is read; if several observe the signal, the
+judge names one.
+
+The judge's field is not the route on its own, and you do not check it by
+reading the plan — you run nothing and never re-judge. A second subagent step
+checks the citation against files, and returns one line you route on.
+
+<!-- subagent-step:begin value-cite returns=one-summary-line -->
+*Subagent step `value-cite`.* Spawned after `plan-judge` returns, handed the
+dispatch id, the clone and the plan's path. It runs, read-only, this block and
+nothing else — every input is a file or a command's output, and the quote reaches
+`grep` only as a pattern file jq wrote, never as a shell word:
+
+```sh value-cite
+VL="$(mktemp)"; Q="$(mktemp)"; ROW="$(mktemp)"
+CITE="$(dirname "$(priest-dispatch --path "$ID" --repo "$CLONE")")/value-cite.json"
+if ! priest-dispatch --value-line "$ID" --repo "$CLONE" > "$VL"; then
+  echo "value=unobserved reason=value-line-failed"
+elif [ ! -s "$VL" ] || grep -q '^Value: none recorded' "$VL"; then
+  echo "value=not-assessable"
+elif ! jq -er '.quote | select(type == "string" and length > 0 and (test("\n") | not))' "$CITE" > "$Q" 2>/dev/null \
+  || ! N="$(jq -er '.row | select(type == "number" and . == floor)' "$CITE" 2>/dev/null)"; then
+  echo "value=unobserved reason=malformed-citation"
+else
+  awk -v n="$N" '/^## Acceptance Criteria/{f=1;next} /^## /{f=0}
+                 f && $0 ~ ("^[|] *" n " *[|]") {print; exit}' "$PLAN" > "$ROW"
+  if [ ! -s "$ROW" ]; then echo "value=unobserved reason=no-such-ac-row:$N"
+  elif grep -qF -f "$Q" "$ROW"; then echo "value=observed:$N"
+  else echo "value=unobserved reason=quote-not-in-row:$N"; fi
+fi
+rm -f "$VL" "$Q" "$ROW"
+```
+
+`ID`, `CLONE` and `PLAN` are the three values it was handed, set as variables
+before the block. Its **one summary line** is the line the block printed.
+<!-- subagent-step:end -->
+
+The cited number must be a row of the plan's `## Acceptance Criteria` table — a
+row elsewhere in the plan is not an AC — and that row must contain the quoted
+text. It fails closed: a malformed or absent citation, a cited row the plan does
+not have, or a quote that row does not contain all route as `unobserved`. A row is
+found by its number, so gaps or order in the numbering change nothing. The value
+line and the quote are text from outside priest — the human's intake answer and a
+row the plan's author wrote — so neither is ever pasted into a shell command.
+
+Routing:
+
+Route on `value-cite`'s line, not the judge's field:
+
+- `unobserved` (any reason) →
+  **escalate**, carrying the value line and the judge's reason. A clean
+  `approve` does not survive it.
+- `observed:<n>` → changes no routing. The
+  other verdicts decide.
+- `not-assessable` — the step prints it only when no value was recorded; a judge
+  answering `not-assessable` on a recorded value writes no citation, so the step
+  prints `unobserved` →
+  **changes no routing, and is reported every time**, the same
+  as the design check's `not-assessable` (**R26**). A clean gate on a dispatch with
+  no recorded value must not read as "the value was checked".
+
+This lives in the judging half, so it only reaches plans priest may judge. A
+seeded plan is escalated before any judge runs (**R52**), so the rule holds there
+already. `tests/plan-gate.test.sh` holds the rule's text and the summary-line
+field, and runs the `value-cite` block itself against fixture files.

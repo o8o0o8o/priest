@@ -51,6 +51,8 @@
 #   COUNT and never by matching gap text against finding text: a fuzzy match
 #   between two prose lists would be a measurement this invented.
 #   priest-report --validate <file>                 partial schema check of an artifact
+#     [--state <STATE.json> | --repo <clone> --run <branch>]  the run whose worktree HEAD
+#                                                   holds value evidence (none: not-assessable only)
 #
 #   WHAT --validate ACTUALLY ENFORCES, stated because it used to claim more than
 #   it did: the file parses, every field in the schema's `required` is present,
@@ -60,6 +62,15 @@
 #   reachable here. Held by tests/schema-enforcement.test.sh.
 #   priest-report --json                            emit the artifact (default: render)
 #   priest-report --out <path>                      write it (a directory when >1 run)
+#   priest-report --value-record <dispatch.json>    read the recorded value statement
+#   priest-report --value-verdict <file>            the gleaner stage's value verdict
+#
+#   --value-record and --value-verdict fill the report's `value` object: the statement
+#   and basis are READ from the dispatch record's `.value`, never retyped, and the
+#   verdict ({verdict, evidence:[{quote, source}]}) is the stage's judgement. With
+#   neither, the verdict is `not-assessable`. Both apply to exactly one run: with
+#   more than one run in scope they are refused rather than applied to every run.
+#   The verdict is worded "capability delivered" and changes no exit code.
 #
 # Exit: 0 on success, 1 on a usage or environment failure, 2 when an artifact is
 # invalid. A malformed artifact and a missing tool are different problems and a
@@ -93,7 +104,10 @@ DISPATCH=""
 STATE=""
 OUT=""
 BUNDLE=""
+VALUE_RECORD=""
+VERDICT_FILE=""
 ARTIFACT=""
+EVIDENCE_STATE=""
 AS_JSON=0
 # The report artifact records which extraction produced it (report.schema.json
 # requires `adapter`). With the adapter layer collapsed there is one extraction,
@@ -116,10 +130,12 @@ while [ "$#" -gt 0 ]; do
     --state)    STATE="${2:?--state needs a path}"; shift 2 ;;
     --dispatch) DISPATCH="${2:?--dispatch needs a dispatch id}"; shift 2 ;;
     --bundle)   BUNDLE="${2:?--bundle needs a path}"; shift 2 ;;
+    --value-record) VALUE_RECORD="${2:?--value-record needs a path}"; shift 2 ;;
+    --value-verdict) VERDICT_FILE="${2:?--value-verdict needs a path}"; shift 2 ;;
     --validate) MODE=validate; ARTIFACT="${2:-}"; shift 2 ;;
     --out)      OUT="${2:?--out needs a path}"; shift 2 ;;
     --json)     AS_JSON=1; shift ;;
-    -h|--help)  sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)  sed -n '2,75p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)          priest_die "unknown argument: $1" ;;
   esac
 done
@@ -136,6 +152,119 @@ priest_require jq
 # the two" when that test never opened the schema — a comment claiming a safety
 # net is worse than none, because it stops the next reader looking. The binding
 # is now real, and tests/schema-binding.test.sh holds it from the other side.
+# THE VALUE VERDICT, the one part of a report a model judged rather than extracted,
+# so it is the part most in need of a refusal. The rule is R25: a verdict that
+# claims anything must quote its evidence, and the quote must be found verbatim in
+# the file it names. priest_schema_unknown_keys reads the top level only, so the
+# nested unknown-key checks are here.
+#
+# No quote text ever reaches a command line. Each quote is written to a temp file
+# with `jq -j` and matched with `grep -qF -f`, so `$(`, backticks and quotes in it
+# are bytes, never syntax. A pattern file holds one alternative per line, so a quote
+# with a newline would pass on any one of its lines — refused, as is an empty one,
+# which as a pattern matches every file.
+#
+# EVIDENCE IS A TRACKED FILE, READ AS COMMITTED. One rule instead of a list of
+# path-string checks: a source is accepted only if `git ls-files` names it as a
+# tracked regular file of the repo, and the quote is matched against its blob at
+# HEAD, never the working-tree file. The report, the verdict file and everything
+# under `.priest/` are untracked, so none can be cited, and neither can a case
+# variant, a symlink or a `../` escape — by construction, not by comparing strings
+# that a case-insensitive disk or a link can make differ from the file they name.
+# `--literal-pathspecs`, because a source of `*` would otherwise match every file.
+tracked_blob() { # <repo> <source> <out-file> -> fails unless <source> is a tracked regular file
+  local entries line mode rel
+  # -z, so a name git would C-quote (a tab, a newline, non-ASCII) is read as its bytes.
+  entries="$(priest_git --literal-pathspecs -C "$1" ls-files -s -z --full-name --error-unmatch -- "$2" 2>/dev/null | tr '\0' '\n')" || return 1
+  [ "$(printf '%s\n' "$entries" | wc -l | tr -d ' ')" = 1 ] || return 1
+  line="$entries"
+  mode="${line%% *}"; rel="${line#*$'\t'}"
+  case "$mode" in 100644|100755) ;; *) return 1 ;; esac
+  priest_git -C "$1" show "HEAD:$rel" > "$3" 2>/dev/null
+}
+
+# The tree evidence is checked against is the REPORTED RUN'S OWN WORKTREE at its
+# HEAD — the git toplevel of the directory holding its STATE.json, named by
+# --state, or by --run with --repo. Never the report's `.repo` field (an artifact
+# cannot choose its own evidence tree) and never the report's location: in the
+# pipeline the report lives in the primary clone's dispatch store, whose HEAD is
+# main, while the run's commit is on the worktree branch until it merges.
+run_worktree() {
+  local st="$STATE"
+  if [ -z "$st" ] && [ -n "$RUN" ] && [ "${#REPOS[@]}" -eq 1 ]; then
+    st="$(priest_enumerate_runs "${REPOS[0]}" 2>/dev/null \
+      | jq -r --arg r "$RUN" '[ .[] | select(.parse_ok and .branch == $r) | .state_path ] | if length == 1 then .[0] else empty end')"
+  fi
+  [ -n "$st" ] && [ -f "$st" ] || return 1
+  priest_git -C "$(dirname "$st")" rev-parse --show-toplevel 2>/dev/null
+}
+
+validate_value() {
+  local verdicts n i src tmp blob repo_dir
+  if ! jq -e '.value | type == "object"' "$ARTIFACT" >/dev/null 2>&1; then
+    say_bad "value must be an object"; return
+  fi
+  verdicts="$(jq -c '.properties.value.properties.verdict.enum // empty' "$SCHEMA" 2>/dev/null)"
+  [ -n "$verdicts" ] || priest_die "cannot read the value verdicts from $SCHEMA"
+
+  local bad
+  bad="$(jq -r --slurpfile sch "$SCHEMA" '
+      $sch[0].properties.value as $v
+      | ($v.properties | keys) as $known
+      | ($v.properties.evidence.items.properties | keys) as $eknown
+      | .value as $x
+      | ( ($v.required - ($x | keys)) | map("value is missing required field: \(.)") ),
+        ( (($x | keys) - $known) | map("key the schema does not declare: value.\(@json)") ),
+        ( [ ($x.evidence // []) | if type == "array" then .[] else empty end
+            | if type == "object" then (keys - $eknown)[] else "(not an object)" end ]
+          | unique | map("key the schema does not declare in value.evidence[]: \(@json)") )
+      | .[]' "$ARTIFACT" 2>/dev/null)"
+  while IFS= read -r m; do [ -z "$m" ] || say_bad "$m"; done <<< "$bad"
+
+  jq -e --argjson e "$verdicts" '.value.verdict as $x | $e | index($x) != null' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "value.verdict must be one of $(printf '%s' "$verdicts" | jq -r 'join("|")')"
+  jq -e --slurpfile sch "$SCHEMA" '.value.wording == $sch[0].properties.value.properties.wording.const' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "value.wording must be \"capability delivered\""
+  jq -e --slurpfile sch "$SCHEMA" '.value.basis as $b | $sch[0].properties.value.properties.basis.enum | index($b) != null' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "value.basis is outside the vocabulary"
+  jq -e '.value | if .basis == "human" then ((.statement | type) == "string" and (.statement | length) > 0) else .statement == null end' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "value.statement must be a non-empty string exactly when value.basis is human, and null otherwise"
+  jq -e '.value | .statement != null or .verdict == "not-assessable"' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "no value statement was recorded, so the only honest verdict is not-assessable"
+  jq -e '.value | (.evidence | type) == "array"' "$ARTIFACT" >/dev/null 2>&1 \
+    || { say_bad "value.evidence must be an array"; return; }
+  jq -e '.value | .verdict == "not-assessable" or (.evidence | length) > 0' "$ARTIFACT" >/dev/null 2>&1 \
+    || say_bad "a $(jq -r '.value.verdict' "$ARTIFACT") verdict must quote at least one piece of evidence (R25)"
+
+  n="$(jq -r '.value.evidence | length' "$ARTIFACT")"
+  [ "$n" -gt 0 ] || return 0
+  if ! repo_dir="$(run_worktree)"; then
+    say_bad "value.evidence cannot be checked: no run target resolves to a git worktree — pass --state <STATE.json> or --repo <clone> --run <branch>; without one the only verdict accepted is not-assessable"; return
+  fi
+  tmp="$(mktemp "${TMPDIR:-/tmp}/report-quote.XXXXXX")" || priest_die "cannot create a temp file"
+  blob="$(mktemp "${TMPDIR:-/tmp}/report-blob.XXXXXX")" || { rm -f "$tmp"; priest_die "cannot create a temp file"; }
+  for ((i = 0; i < n; i++)); do
+    if ! jq -e --argjson i "$i" '.value.evidence[$i] | (.quote | type) == "string" and (.source | type) == "string"' "$ARTIFACT" >/dev/null 2>&1; then
+      say_bad "value.evidence[$i] needs a string quote and a string source"; continue
+    fi
+    if ! jq -e --argjson i "$i" '.value.evidence[$i].quote | test("^\\s*$") | not' "$ARTIFACT" >/dev/null 2>&1; then
+      say_bad "value.evidence[$i] has an empty quote"; continue
+    fi
+    if jq -e --argjson i "$i" '.value.evidence[$i].quote | test("[\\p{Cc}\\p{Zl}\\p{Zp}]")' "$ARTIFACT" >/dev/null 2>&1; then
+      say_bad "value.evidence[$i] quote carries a line break or control byte (a NUL cuts grep's pattern short) — quote a single line of plain text"; continue
+    fi
+    src="$(jq -j --argjson i "$i" '.value.evidence[$i].source' "$ARTIFACT")"
+    [ -n "$src" ] || { say_bad "value.evidence[$i] has an empty source"; continue; }
+    if ! tracked_blob "$repo_dir" "$src" "$blob"; then
+      say_bad "value.evidence[$i] source is not a tracked, committed file of $repo_dir, so it cannot be evidence (R25): $src"; continue
+    fi
+    jq -j --argjson i "$i" '.value.evidence[$i].quote' "$ARTIFACT" > "$tmp"
+    grep -qF -f "$tmp" -- "$blob" \
+      || say_bad "value.evidence[$i] quote is not found verbatim in the committed $src (R25)"
+  done
+  rm -f "$tmp" "$blob"
+}
+
 if [ "$MODE" = validate ]; then
   [ -n "$ARTIFACT" ] || priest_die "--validate needs an artifact path"
   [ -f "$ARTIFACT" ] || priest_die "no such artifact: $ARTIFACT"
@@ -238,6 +367,10 @@ if [ "$MODE" = validate ]; then
     say_bad "no issues AND no gaps, with an evaluable detector — that claims a complete read that learned nothing; name the gap"
   fi
 
+  if jq -e 'has("value")' "$ARTIFACT" >/dev/null 2>&1; then
+    validate_value
+  fi
+
   if [ "$fail" -eq 0 ]; then
     printf '  ok    report is valid (%s issues, %s gaps, adapter %s)\n' \
       "$(jq -r '.issues|length' "$ARTIFACT")" "$(jq -r '.gaps|length' "$ARTIFACT")" \
@@ -277,6 +410,40 @@ OBS_DIR="$(priest_jq_module observations observations_ided flags_raised)" || OBS
 # silent shape change to every reader at once. What the report still carries is
 # the half that never came from those stores: everything the RUN itself recorded,
 # read out of its state by lib/findings.jq.
+
+# THE VALUE OBJECT, built once from the two inputs and never corrected here. The
+# statement and basis are read out of the dispatch record, so the report cannot
+# restate a value in its own words; the verdict is whatever the stage judged, or
+# `not-assessable` when it judged nothing. A verdict this cannot back (a `delivered`
+# with no quote, a claim over no recorded value) is written as given and refused by
+# --validate on the way out — one rule, in one place.
+#
+# A named input that is missing or does not parse is a refusal (exit 2), unlike
+# --bundle: the caller asked for a verdict, and reporting `not-assessable` over an
+# unreadable file would turn a broken handoff into a quiet one.
+VALUE_JSON='null'
+build_value() {
+  local rec='null' verdict='null'
+  if [ -n "$VALUE_RECORD" ]; then
+    if [ ! -f "$VALUE_RECORD" ] || ! jq -e 'type == "object"' "$VALUE_RECORD" >/dev/null 2>&1; then
+      printf 'INVALID — --value-record %s is missing or is not a JSON object\n' "$VALUE_RECORD"; exit 2
+    fi
+    rec="$(cat "$VALUE_RECORD")"
+  fi
+  if [ -n "$VERDICT_FILE" ]; then
+    if [ ! -f "$VERDICT_FILE" ] || ! jq -e 'type == "object"' "$VERDICT_FILE" >/dev/null 2>&1; then
+      printf 'INVALID — --value-verdict %s is missing or is not a JSON object\n' "$VERDICT_FILE"; exit 2
+    fi
+    verdict="$(cat "$VERDICT_FILE")"
+  fi
+  VALUE_JSON="$(jq -nc --argjson rec "$rec" --argjson v "$verdict" '
+      ($rec | if type == "object" then .value else null end) as $val
+      | { verdict: ($v.verdict // "not-assessable"),
+          wording: "capability delivered",
+          statement: (if $val == null then null else $val.statement end),
+          basis: (if $val == null then "none-recorded" else $val.basis end),
+          evidence: ($v.evidence // []) }')" || priest_die "cannot build the value verdict"
+}
 
 # SHARED BY THE SINGLE-RUN AND THE DISPATCH EMITTER, so the two cannot disagree
 # about what a bundle line says or how a total is counted. `$ngaps` is the number
@@ -413,10 +580,11 @@ build_report() { # <repo> <state-path> [no-bundle-notes]
           detector: { module: "findings", evaluable: $ev, sources: $srcs },
           issues: $issues,
           gaps: $gapnotes,
+          value: $value,
           summary: ($issues | report_summary) }' \
     --argjson state "$(cat "$state")" \
     --argjson obs "$obs" --argjson retro "$retro" --argjson fr "$fr" \
-    --argjson bundle "$bundle_json" --argjson notes "$notes" \
+    --argjson bundle "$bundle_json" --argjson notes "$notes" --argjson value "$VALUE_JSON" \
     --arg repo "$repo" --arg run "$run" --arg title "$title" \
     --arg adapter "$ADAPTER" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null
 }
@@ -515,6 +683,10 @@ render() { # <artifact-json>
         ( .[] | "      \(if .child then "[\(.child.task) · \(.child.run // "no branch")]" else "" end)[\(.disposition)]\(if .label then "[\(.label)]" else "" end)\(if .round then "[r\(.round)]" else "" end) \(if .anchor then .anchor + " — " else "" end)\((.text | gsub("\\s+"; " ") | if length > 200 then .[0:197] + "..." else . end))" ),
         ""
     ),
+    (if .value then
+       "   value: \(.value.verdict) — capability delivered (\(if .value.statement then "statement: " + (.value.statement | gsub("[\\s\\p{Cc}]+"; " ")) else "no value statement recorded, basis \(.value.basis)" end); \(.value.evidence | length) quote(s))",
+       ""
+     else empty end),
     (if (.gaps | length) > 0 then
        "   ── what this could not read",
        ( .gaps[] | "      · \(. | gsub("\\s+"; " "))" ),
@@ -549,6 +721,7 @@ out_is_run_owned() { # <dest>
 
 emit_one() { # <repo> <state>
   local art
+  EVIDENCE_STATE="$2"
   art="$(build_report "$1" "$2")" || { printf 'priest-report: extraction failed for %s\n' "$2" >&2; return 1; }
   [ -n "$art" ] || { printf 'priest-report: extraction produced nothing for %s\n' "$2" >&2; return 1; }
   emit_art "$art"
@@ -570,7 +743,11 @@ emit_art() { # <artifact-json>
     # VALIDATED ON THE WAY OUT, always. An artifact nobody checked is prose, and
     # prose is what CLAUDE.md forbids routing on. This is also the one place the
     # arithmetic invariant can catch a fan-out before a reader believes it.
-    "$0" --validate "$dest" || return 2
+    if [ -n "$EVIDENCE_STATE" ]; then
+      "$0" --state "$EVIDENCE_STATE" --validate "$dest" || return 2
+    else
+      "$0" --validate "$dest" || return 2
+    fi
   elif [ "$AS_JSON" -eq 1 ]; then
     printf '%s\n' "$art" | jq '.'
   else
@@ -578,10 +755,15 @@ emit_art() { # <artifact-json>
   fi
 }
 
+build_value
+
 rc=0
 if [ -n "$DISPATCH" ]; then
   { [ -z "$STATE" ] && [ -z "$RUN" ]; } \
     || priest_die "--dispatch reports every child of a split; it cannot be combined with --state or --run"
+  # The value verdict describes ONE run, and a split has several.
+  [ -z "$VALUE_RECORD$VERDICT_FILE" ] \
+    || priest_die "--value-record/--value-verdict apply to exactly one run; a split report over --dispatch cannot carry one"
   [ "${#REPOS[@]}" -le 1 ] || priest_die "--dispatch takes at most one --repo"
   clone="$(priest_run_repo_root "${REPOS[0]:-}")" || priest_die "cannot resolve the clone for --dispatch"
   ddir="$(priest_dispatch_dir "$DISPATCH" "$clone")" || priest_die "not a dispatch id: $DISPATCH"
@@ -615,6 +797,19 @@ elif [ -n "$STATE" ]; then
     || state_repo="$(dirname "$state_abs")"
   emit_one "$state_repo" "$STATE" || rc=$?
 elif [ "${#REPOS[@]}" -gt 0 ]; then
+  # --value-record and --value-verdict describe ONE run. Applied to several they would
+  # stamp one run's verdict on every other, so more than one run in scope is refused
+  # before anything is written. Per-run application is a later change, not a guess.
+  if [ -n "$VALUE_RECORD$VERDICT_FILE" ]; then
+    in_scope=0
+    for repo in "${REPOS[@]}"; do
+      runs="$(priest_enumerate_runs "$repo")" || priest_die \
+        "cannot enumerate runs in $repo — the priest-crusher plugin is not locatable (set PRIEST_PLUGIN_ROOT)"
+      in_scope=$((in_scope + $(printf '%s' "$runs" | jq --arg r "$RUN" '[ .[] | select(.parse_ok) | select($r == "" or .branch == $r) ] | length')))
+    done
+    [ "$in_scope" -le 1 ] || priest_die \
+      "--value-record/--value-verdict apply to exactly one run, and $in_scope are in scope — pass --run <branch> or --state <path>"
+  fi
   for repo in "${REPOS[@]}"; do
     runs="$(priest_enumerate_runs "$repo")" || priest_die \
       "cannot enumerate runs in $repo — the priest-crusher plugin is not locatable (set PRIEST_PLUGIN_ROOT)"

@@ -2468,7 +2468,7 @@ afterwards.
 
 #### Then: judge it in a separate context — and check the design
 
-**MANDATORY READ when the plan is yours to judge** — `plan-approval`, and you did not seed the run: [`references/plan-gate-judge.md`](references/plan-gate-judge.md). It carries the hard requirement that a **subagent** judges the plan and you do not, what the judge is handed, the three-way verdict, and the design check (`conforms` / `contradicts` / `not-assessable`), whose `contradicts` escalates whatever the verdict said. On an escalated plan, do not read it: nothing in it applies.
+**MANDATORY READ when the plan is yours to judge** — `plan-approval`, and you did not seed the run: [`references/plan-gate-judge.md`](references/plan-gate-judge.md). It carries the hard requirement that a **subagent** judges the plan and you do not, what the judge is handed, the three-way verdict, and the design check (`conforms` / `contradicts` / `not-assessable`), whose `contradicts` escalates whatever the verdict said, and the value check: the judge's brief carries `priest-dispatch --value-line` verbatim, and a second subagent step, `value-cite`, checks the judge's cited AC row against the plan's files and returns the line you route on. On an escalated plan, do not read it: nothing in it applies.
 
 ### 2f. Carry every decision you made into the run
 
