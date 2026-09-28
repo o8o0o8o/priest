@@ -205,7 +205,13 @@ def clarify_asked_type:
 # already escalates, and routing it here would relabel an answer-here stop as a
 # forwarded one. After approval nothing else would catch an unanswered bucket.
 # An absent field (every run from before it existed) is closed.
-def clarify_asked_open:
+#
+# And only a run that is NOT done, on the INCONCLUSIVE-AC precedent (the comment
+# above the `terminal` arm): on a finished run there is no gate left to answer,
+# and nothing ever clears the bucket after approval, so escalating it would make
+# the run a permanent stop. A done run routes terminal and reports the bucket in
+# that row's evidence (`clarify_asked_unanswered`) instead.
+def clarify_asked_unanswered:
   (.approved == true) and (.clarify_asked != null)
   and ( ((.clarify_asked | type) != "object")
         # A `questions` that is not a list is unreadable, whatever `length`
@@ -213,6 +219,9 @@ def clarify_asked_open:
         or (((.clarify_asked.questions // []) | type) != "array")
         or ( (.clarify_asked.answered != true)
              and (((.clarify_asked.questions // []) | length) > 0) ) );
+
+def clarify_asked_open:
+  clarify_asked_unanswered and (.phase != "done");
 
 # The clarify Asked bucket. The invariant is "never auto-answer a NON-EMPTY
 # clarify Asked bucket"; `.pending == true` is a different claim — it is the run's
@@ -681,6 +690,7 @@ def classify:
             # An approved run held by an unanswered answer-here bucket arrives
             # here too (clarify_asked_open); its questions travel the same way.
             asked_questions: clarify_asked_questions,
+            asked_type: clarify_asked_type,
             # ALWAYS present on this row: null when the container was readable,
             # its type when it was not. jq emits the key either way, and the
             # first version of this comment said "present only when…", which
@@ -716,7 +726,13 @@ def classify:
   # run that is still running; there is no gate left to answer on one that is not.
   elif $phase == "done" then
       out("terminal"; "none"; "Run reached phase:done — nothing to decide.";
-          { phase: $phase })
+          { phase: $phase,
+            # Reported, never routed: an approved run that finished with its
+            # own clarifying questions unanswered or unreadable. See
+            # clarify_asked_open for why this does not escalate.
+            clarify_asked_unanswered: clarify_asked_unanswered,
+            asked_questions: clarify_asked_questions,
+            asked_type: clarify_asked_type })
 
   # --- hard stop: the INCONCLUSIVE-AC read cannot be performed --------------
   # Immediately above the stop it protects, and BELOW `terminal` for the same

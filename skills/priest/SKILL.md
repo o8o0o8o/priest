@@ -1139,6 +1139,7 @@ answers (below), as a save, and folded into its one summary line.*
 | Push / PR at the end? | `priest-policy get push` = `ask` | `priest-policy set push …` |
 | Update docs? | `priest-policy get docs_update` = `ask` | `priest-policy set docs_update …` |
 | Cut a release? | `priest-policy get release` = `ask` | `priest-policy set release …` |
+| Clarifying questions: **answer here** · **forward as comment** | `clarify_route` = `ask` (pre-flight's `ask=` names `clarify`) | `priest-config set clarify_route here\|forward` |
 | Apply Phase 3 suggestions? | `apply_suggestions` = `ask` | `priest-config set apply_suggestions …` |
 | Send metrics at the close? | `send` = `ask` and an endpoint is set (pre-flight's `ask=` names `send`) | `priest-config set send …` |
 | The workflow's start-time keys — autonomy, landing model, unattended external | `ask=` names `autonomy`, `landing_model` or `unattended_external` | the workflow's own reader: `"$crusher_settings" set <key> <value>` |
@@ -1302,6 +1303,7 @@ summary line with the file each wrote.*
 | Push / PR at the end? | Hold `(default)` · Push and open a PR | `priest-policy set push hold --repo <clone>` · `priest-policy set push push-and-pr --repo <clone>` |
 | Update docs? | Skip `(default)` · Update the docs | `priest-policy set docs_update skip --repo <clone>` · `priest-policy set docs_update always --repo <clone>` |
 | Cut a release? | Skip `(default)` · Cut a release | `priest-policy set release skip --repo <clone>` · `priest-policy set release always --repo <clone>` |
+| Clarifying questions? | Answer here · Forward as comment — no default: an unanswered row hands nothing | `priest-config set clarify_route here --repo <clone>` · `priest-config set clarify_route forward --repo <clone>` |
 | Apply Phase 3 suggestions? | No `(default)` · Yes, ask me which at the end | `priest-config set apply_suggestions never --repo <clone>` · `priest-config set apply_suggestions per-run --repo <clone>` |
 | Send metrics at the close? | Don't send `(default)` · Send | `priest-config set send never --repo <clone>` · `priest-config set send always --repo <clone>` |
 <!-- subagent-step:end -->
@@ -1348,7 +1350,10 @@ is not a place to pre-authorise a decision whose subject does not exist yet:
 - **The merge gate.** No key, no prompt, no pre-answer, ever (non-negotiable #1).
 - **A clarify Asked bucket, or an unresolved INCONCLUSIVE AC.** They are generated
   by the run from the task; there is nothing to ask before the run has asked
-  (non-negotiable #2).
+  (non-negotiable #2). **Where** the questions go (`clarify_route`: answer here or
+  forward as a comment) is not their answer, and it is admitted for the reason
+  docs and release are: it has all of its inputs before the run exists. A saved
+  route pre-answers no question — the questions still stop the run.
 - **`priest-ripper`'s split.** Whether to *run* priest-ripper belongs here. Whether to accept the
   split it produced does not — that gate has no exception rule and no timeout path,
   and the split does not exist yet.
@@ -1624,13 +1629,20 @@ that were asked. The workflow's Phase-1 per-run pass records a handed answer as
 to one asking per run. Unasked halves are left off: the workflow then reads
 priest-policy itself, and a `skip` or `always` there needs no question.
 
-**The line always carries `clarify=here`**, even when neither docs nor release
-was asked (then the line is `Run answers: clarify=here`). The person who typed
-`/priest <task>` is the one priest pages, so the workflow's "answer here or
-forward a comment?" router has already been answered, and asking it again costs
-a whole escalate-and-resume cycle for no information. The workflow skips only
-that router on this half; its clarifying questions still stop the run, and a
-direct `/priest-crusher` with no such line still gets the router (AP3). The same shape the three stages use, and for a reason
+**`clarify=here` is handed only when someone chose it.** The workflow's
+"answer here or forward a comment?" router is the human's question, and priest
+does not answer it for them. Hand `clarify=here clarify_basis=human` when the
+Phase 0b row *Clarifying questions* was answered **answer here**; hand
+`clarify=here clarify_basis=default` when it was not asked because pre-flight's
+`clarify_route=` reads `here` — a saved setting, and **nobody was asked this
+run**, which is what the basis records (**R65**: asked-and-answered is never
+recorded as the same thing as nobody-was-asked). On **forward as comment**, on
+a saved `forward`, or with no answer and no setting, hand **no** `clarify=`
+half: the workflow's router then runs exactly as on a direct run. When
+`clarify=` is the only half, the line is `Run answers: clarify=here
+clarify_basis=<human|default>`. The workflow skips only the router on this
+half; its clarifying questions still stop the run, and a direct
+`/priest-crusher` with no such line still gets the router (AP3). The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
 
 **Every handover carries the value line, read off the record, the same for
@@ -1887,10 +1899,15 @@ workflow cannot ask you or anyone; it stops, and the stop lands in state:
 | an **approved** run still holds an unanswered answer-here bucket | `clarify-forwarded`, `kind: "answer-here"` | the questions, in `asked_questions` — `questions` is empty on this row |
 | the questions were to be **answered here** | `phase1-preapproval` | the questions, from `clarify_asked` in state — `asked_questions` in the evidence |
 
-Both escalate, so on either branch the run halts and a human is paged — that half
-is intact, and the second comes through the classifier's fail-closed arm
-(*"a Phase-1 human surface that is not provably plan approval — assume the clarify
-Asked bucket"*), so it holds even when priest cannot see what was asked.
+All three escalate **while the run is not done**, so the run halts and a human is
+paged — the last comes through the classifier's fail-closed arm (*"a Phase-1
+human surface that is not provably plan approval — assume the clarify Asked
+bucket"*), so it holds even when priest cannot see what was asked. **A run
+already at `phase: "done"` does not escalate on an unanswered answer-here
+bucket**: it routes `terminal`/`none`, with `clarify_asked_unanswered: true` and
+the questions in that row's evidence — report them in the final analysis as an
+open item. Same precedent as the INCONCLUSIVE-AC stop: there is no gate left to
+answer on a finished run, and nothing clears the bucket after approval.
 
 **What degrades is the prompt, not the stop — and only on a run that wrote no
 `clarify_asked`.** The workflow writes the bucket to state before it asks, so

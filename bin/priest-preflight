@@ -185,7 +185,7 @@ if [ "$RESOLVE" = "1" ]; then
   res_enum verbosity cfg verbosity
   for k in $(priest_stage_names); do res_enum "$k" cfg "$k"; done
   res_enum stage_proposal cfg stage_proposal
-  for k in send apply_suggestions;  do res_enum "$k" cfg "$k"; done
+  for k in send apply_suggestions clarify_route;  do res_enum "$k" cfg "$k"; done
   for k in push docs_update release; do res_enum "$k" pol "$k"; done
 
   # Presence, not value: the `send` row needs an endpoint to EXIST, and empty is
@@ -267,6 +267,7 @@ if [ "$RESOLVE" = "1" ]; then
   # nowhere is a question with one answer.
   if row_open send && [ "$endpoint_state" = "set" ]; then ask+=("send"); fi
   row_open apply_suggestions && ask+=("suggestions")
+  row_open clarify_route && ask+=("clarify")
   # The workflow's start-time keys nobody has answered, read from the workflow's
   # own reader — `settings.sh unasked`, run INSIDE the clone because the reader
   # keys its settings file off the cwd's git common dir. Each key is its own row,
@@ -377,6 +378,10 @@ if [ "$RESOLVE" = "1" ]; then
   for k in $(priest_stage_names); do stages="${stages:+$stages,}$k:$(res_of "$k")"; done
   parts+=("stages=$stages")
   parts+=("stage_proposal=$(res_of stage_proposal)")
+  # Carried for the same reason as stage_proposal: a saved `here` is handed to
+  # the workflow with no question asked, so the protocol needs the value, not
+  # only whether `ask=` opened the row.
+  parts+=("clarify_route=$(res_of clarify_route)")
   # The workflow Phase 1 starts — CONTRACT.md §6 row 1, from the one place it is
   # declared (PRIEST_WORKFLOW, lib/priest-paths.sh). On the line so the protocol
   # invokes what this says instead of a name it spells for itself.

@@ -167,7 +167,7 @@ esac
 # --- 3. ask= — the row logic, in both directions ----------------------------
 # Nothing at `ask` must mean no prompt. This is the common path: a configured
 # user's dispatch asks nothing, and "silence is the deliverable" depends on it.
-cfg_write '{"lurker":"on","ripper":"on","gleaner":"on","send":"never","apply_suggestions":"never","push":"push","docs_update":"always","release":"always"}'
+cfg_write '{"lurker":"on","ripper":"on","gleaner":"on","send":"never","apply_suggestions":"never","clarify_route":"here","push":"push","docs_update":"always","release":"always"}'
 case "$(run --resolve)" in
   *"ask=none"*) ok "every row resolved reads as ask=none" ;;
   *)            bad "a fully-resolved config does not read ask=none — there would be a prompt with nothing in it" ;;
@@ -444,7 +444,7 @@ fi
 # t3: Phase 0b is the only settings picker of a dispatched run, so preflight names
 # the workflow's unanswered first-run keys in ask= — read from the workflow's own
 # reader, inside the clone — and drops each one once it is answered there.
-cfg_write '{"push":"hold","docs_update":"skip","release":"skip","apply_suggestions":"never","lurker":"on","ripper":"on","gleaner":"on"}'
+cfg_write '{"push":"hold","docs_update":"skip","release":"skip","apply_suggestions":"never","clarify_route":"forward","lurker":"on","ripper":"on","gleaner":"on"}'
 CH_SAVED="$CRUSHER_HOME"
 export CRUSHER_HOME="$TMP/crusher-empty"
 SETTINGS_SH="$REPO/plugins/priest-crusher/hooks/settings.sh"
@@ -457,6 +457,21 @@ line="$(run --resolve)"
 cs="$(printf '%s\n' "$line" | tr '·' '\n' | sed -n 's/^ *crusher_settings=//p' | sed 's/ *$//')"
 [ "$cs" = "$SETTINGS_SH" ] && ok "crusher_settings= names the workflow's reader" \
   || bad "crusher_settings= is '$cs', not $SETTINGS_SH"
+# clarify_route: `ask` opens the row; a saved value closes it and rides the line.
+cfg_write '{"lurker":"on","ripper":"on","gleaner":"on","send":"never","apply_suggestions":"never","clarify_route":"ask","push":"push","docs_update":"always","release":"always"}'
+case "$(run --resolve)" in
+  *"ask=clarify"*) ok "clarify_route=ask opens the clarify row" ;;
+  *)               bad "clarify_route=ask did not open ask=clarify" ;;
+esac
+cfg_write '{"lurker":"on","ripper":"on","gleaner":"on","send":"never","apply_suggestions":"never","clarify_route":"here","push":"push","docs_update":"always","release":"always"}'
+_l="$(run --resolve)"
+_a="$(printf '%s' "$_l" | tr '·' '\n' | sed -n 's/^ *ask=//p' | sed 's/ *$//')"
+case ",$_a,$_l" in
+  *,clarify,*) bad "a saved clarify_route=here still opens the clarify row" ;;
+  *"clarify_route=here"*) ok "a saved clarify_route=here is carried on the line and asks nothing" ;;
+  *) bad "a saved clarify_route=here is not carried as clarify_route=here" ;;
+esac
+
 # Answer one: it leaves ask=, the other two stay — the row set is the reader's.
 # Run FROM ANOTHER DIRECTORY, so a preflight that read the reader in its own cwd
 # instead of inside --repo would answer for the wrong clone.

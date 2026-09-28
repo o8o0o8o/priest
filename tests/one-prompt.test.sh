@@ -142,7 +142,8 @@ for cmd in 'priest-config set auto_update never' 'priest-config set auto_update 
            'priest-policy set push hold' 'priest-policy set push push-and-pr' \
            'priest-policy set docs_update skip' 'priest-policy set docs_update always' \
            'priest-policy set release skip' 'priest-policy set release always' \
-           'priest-config set apply_suggestions never' 'priest-config set apply_suggestions per-run'; do
+           'priest-config set apply_suggestions never' 'priest-config set apply_suggestions per-run' \
+           'priest-config set clarify_route here' 'priest-config set clarify_route forward'; do
   grep -qF -- "$cmd --repo <clone>" "$TMP/save.md" || missing="$missing [$cmd]"
 done
 if [ -z "$missing" ]; then
@@ -159,7 +160,10 @@ grep -qE 'set apply_suggestions always' "$TMP/save.md" \
 
 # No save COMMAND for any subject on the may-never-enter list. The section names
 # them on purpose, to say they have none, so only a `set <subject>` counts.
-grep -qiE 'priest-(config|policy) set [a-z_]*(merge|clarify|asked|inconclusive|split|destructive|approve|escalat)' "$TMP/save.md" \
+# `clarify_route` is the one exception, named rather than pattern-matched: it
+# sets where the questions go, never their answer (SKILL.md, the list itself).
+grep -iE 'priest-(config|policy) set [a-z_]*(merge|clarify|asked|inconclusive|split|destructive|approve|escalat)' "$TMP/save.md" \
+  | grep -qivE 'set clarify_route (here|forward) ' \
   && bad "save rule: a never-enter subject has a save command" \
   || ok "save rule: no save command for a never-enter subject"
 grep -qF 'Nothing on *What may never enter it* has a save option' "$TMP/save.md" \
