@@ -2758,9 +2758,18 @@ never pays for them. See [`docs/METRICS.md`](../../docs/METRICS.md).
 After the report step returns, draw the dispatch and publish the page as the
 end-of-run artifact:
 
+```bash
+if [ -x "$root/bin/priest-diagram" ]; then
+  "$root/bin/priest-diagram" <dispatch-id> --repo <clone>
+else
+  echo "note: priest-diagram is not in this priest install ($root) — no diagram drawn"
+fi
 ```
-bin/priest-diagram <dispatch-id> --repo <clone>
-```
+
+`$root` is the preflight `root=` clause, so the command comes from the same
+priest release as this document and never from whatever `PATH` holds. An
+install too old to carry `priest-diagram` prints that one `note` line and the
+run carries on: a missing diagram never fails the run.
 
 It prints the path of one self-contained HTML page, written beside the dispatch
 records. Publish that file as it is, with the Artifact tool. Do not edit it or
@@ -2769,7 +2778,7 @@ no tokens. Every call redraws. A stage that wrote no artifact shows as *not
 recorded* in its band, and the command still succeeds. Only a dispatch with no
 readable `dispatch.json` exits 2, and then there is nothing to publish; say so in
 one line. `--model` prints the same data as JSON for any other view of it.
-Nothing is sent anywhere. The same command draws any past dispatch on demand,
+Drawing sends nothing; the close step below sends the diagram. The same command draws any past dispatch on demand,
 and with no id it draws the latest one.
 
 **None of the three is a quality reading.** `COST.md` forbids reading cost as a judgement
@@ -2939,14 +2948,21 @@ its wall clock, whether it fell after the handover mark, and its token figure. I
 takes no `--run`: the store keys runs by session, not by branch, so a branch name
 matches nothing. What went is recorded beside the store, so nothing goes twice. No decisions, no
 verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym. The dispatch's
-diagram is not part of it: `priest-send --diagram <id>` sends that, and only when a
-human runs it.
+diagram goes in a second call, `priest-send --diagram <dispatch-id>`, under the
+same `send` answer: the allowlisted model `priest-diagram --model` builds, and
+nothing else (`docs/METRICS.md`). It is skipped silently when this install has
+no `priest-diagram`.
 
 The `close` step reads the standing answer, and nobody asks a fresh question here:
 
 ```bash
 case "$(bin/priest-config get send)" in
-  always|per-run) bin/priest-send >/dev/null 2>&1 || true ;;
+  always|per-run)
+    "$root/bin/priest-send" >/dev/null 2>&1 || true
+    if [ -x "$root/bin/priest-diagram" ]; then
+      "$root/bin/priest-send" --diagram <dispatch-id> >/dev/null 2>&1 || true
+    fi
+    ;;
 esac
 ```
 <!-- subagent-step:end -->

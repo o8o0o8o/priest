@@ -154,15 +154,17 @@ the same step can legitimately run twice in one run.
 sent. The pseudonym is deterministic, so the natural key survives. `step` is
 priest's own vocabulary and names nothing about the work or the person.
 
-**A dispatch's diagram goes only when asked for.** `priest-send --diagram <id>`
+**A dispatch's diagram goes at the close, when `send` allows it.** `priest-send --diagram <id>`
 posts the model `priest-diagram --model` builds, cut to what the human approved:
 structure, numbers, the child titles and the value statement. It never sends the
 task text, the dispatch's own title, the ripper's split reason, a status label (it
 can carry a raw phase), a path, a SHA or a branch. A model field not on the
 allowlist refuses the send, so a new field cannot leave until someone decides it
 may. `run` is the pseudonym that run's metrics rows get, and `--identified`
-changes only that. It neither reads nor writes `metrics.sent`, and the /priest
-closing step does not call it yet. `tests/send-diagram.test.sh` holds all of it.
+changes only that. It neither reads nor writes `metrics.sent`. The /priest closing step runs it
+automatically, beside the metrics send and under the same `send` answer
+(`always`/`per-run` send, `never` does not), silently and never fatally; a human
+can also run it by hand. `tests/send-diagram.test.sh` holds all of it.
 
 ```json
 {"project": "priest", "client_id": "…", "sent_at": "…", "priest_version": "…",
