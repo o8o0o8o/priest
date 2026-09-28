@@ -912,8 +912,8 @@ LABELS plugin-bug          wrong today regardless of priest; fix it either way
 
 READ   priest-config get apply_suggestions
 never   → present them, apply none. Still present them; the report is the point.
-ask     → Step 2 asked whether to apply suggestions; if that was yes, ask WHICH now,
-          because the list did not exist then.
+ask     → asked once, here in Phase 3: whether to apply, and WHICH — the list
+          did not exist before now.
 per-run → ask now.
 IF     no explicit yes → APPLY NOTHING (L5). Silence is not approval, and
                          "seems obviously right" is not approval either.
@@ -1132,7 +1132,7 @@ flowchart TD
     P3Rep --> P3Off["Then OFFER them — do not stop at the report<br/>one approvable block each: change · prevents · scope · evidence<br/>own-merits label: plugin-bug | plugin-improvement | dispatcher-only"]
     P3Off --> P3Ap{apply_suggestions}
     P3Ap -- never --> P3Send
-    P3Ap -- "ask (yes in 0b) / per-run" --> P3Which[ask WHICH now — the list did not exist in 0b<br/>offer none as a real option and mean it<br/>no `always` value exists: without an explicit yes, apply nothing]
+    P3Ap -- "ask / per-run" --> P3Which[asked once, here: whether and WHICH — the list did not exist before Phase 3<br/>offer none as a real option and mean it<br/>no `always` value exists: without an explicit yes, apply nothing]
     P3Which --> P3Send
     P3Send{send}
     P3Send -- never --> P3Close

@@ -208,7 +208,7 @@ check_row "all stages on → no stages"  '{"lurker":"on","ripper":"on","gleaner"
 check_row "push=ask → push"            '{"push":"ask"}'              "push"        present
 check_row "docs_update=ask → docs"     '{"docs_update":"ask"}'       "docs"        present
 check_row "release=ask → release"      '{"release":"ask"}'           "release"     present
-check_row "apply_suggestions=ask"      '{"apply_suggestions":"ask"}' "suggestions" present
+check_row "apply_suggestions=ask → no 0b row" '{"apply_suggestions":"ask"}' "suggestions" absent
 
 # --- 3b. a SAVED answer closes its row --------------------------------------
 # The Phase 0b save form runs the row's own `priest-policy set … --repo <clone>`.

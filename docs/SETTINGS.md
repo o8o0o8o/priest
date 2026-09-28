@@ -719,7 +719,7 @@ been published as one.
 
 ## When priest asks you something
 
-Five keys control *when* a question reaches you, with one shared vocabulary:
+Four keys control *when* a question reaches you, with one shared vocabulary:
 
 | Value | Behaviour |
 |---|---|
@@ -727,7 +727,8 @@ Five keys control *when* a question reaches you, with one shared vocabulary:
 | `per-run` | asked at its natural point during or after the run |
 | a standing answer (`on`/`off`/`always`/`never`/`background`/…) | never asked |
 
-Those keys are `lurker`, `ripper`, `send`, `apply_suggestions` and `auto_update`.
+Those keys are `lurker`, `ripper`, `send` and `auto_update`. `apply_suggestions`
+takes `ask` too, but it is asked once, in Phase 3, where the suggestions exist.
 
 `apply_suggestions` deliberately has **no** `always`: without an explicit yes,
 priest applies nothing (GOALS L5), and a standing "always apply" is that yes
