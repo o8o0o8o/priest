@@ -150,7 +150,8 @@ people's message text, ticket titles, names. It is gitignored, scoped to one
 profile (`--require-profile` exits 3 on a mismatch, distinct from 2 for
 malformed), and **never leaves the machine**. **In short, metrics are sent by default
 and the context bundle is never sent**: `bin/priest-send` exists and the `/priest`
-closing step runs it (after a one-time consent at first run), but its payload is
+closing step runs it — the first-run question is an opt-out asked once, and
+unanswered it sends — but its payload is
 a fixed allowlist of timing rows with no field a bundle could fill. So the rule is
 a boundary inside the one egress path, not the absence of one.
 `tests/send.test.sh` holds the payload shape and `tests/pipeline.test.sh` holds

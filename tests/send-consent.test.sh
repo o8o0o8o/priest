@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # send-consent.test.sh — the send question is asked once per install, then never.
 #
-# `send` defaults to `always`, so the /priest closing step would send from a
-# machine nobody asked. priest-preflight names `send_consent` in `ask=` while
+# `send` defaults to `always`: metrics are sent by default, and the question is
+# an opt-out asked once. priest-preflight names `send_consent` in `ask=` while
 # `send` still reads its built-in default, and the Phase 0b save writes the
 # answer globally. Over a FRESH config dir:
 #   1. the first --resolve asks send_consent;
@@ -11,12 +11,11 @@
 #   3. a per-repo or environment value is an answer too; `send=ask` opens the
 #      ordinary `send` row, never both;
 #   4. the skill's rows say the save is global and an unanswered prompt saves
-#      nothing and sends nothing;
+#      nothing and still sends;
 #   5. consent detection fails CLOSED: a `priest-config default send` that errors
 #      or prints nothing still asks send_consent;
-#   6. `priest-send --closing` refuses mechanically while consent is unrecorded
-#      (exit 0, one line, nothing sent) and sends once `always` is recorded; a
-#      send typed without --closing is unaffected.
+#   6. an unanswered consent sends (dry-run payload rendered); a recorded
+#      `never` stops the closing step's send.
 #
 # Usage: bash tests/send-consent.test.sh
 
@@ -89,10 +88,10 @@ row="$(grep -F '(`send_consent`)' "$SKILL")"
 if printf '%s' "$row" | grep -q 'priest-config set send always` · `priest-config set send never`' \
    && ! printf '%s' "$row" | grep -q -- '--repo'; then ok "the save is global (no --repo)"
 else bad "the consent save is not global: $row"; fi
-printf '%s' "$row" | grep -q 'an unanswered prompt saves nothing and sends nothing' \
-  && ok "an unanswered consent saves nothing and sends nothing" || bad "the no-op rule for an unanswered consent is missing"
-grep -q 'An unanswered first-run consent sends nothing' "$SKILL" \
-  && ok "the closing send step skips on an unanswered consent" || bad "closing step does not name the unanswered consent"
+printf '%s' "$row" | grep -q 'an unanswered prompt saves nothing and still sends' \
+  && ok "an unanswered consent saves nothing and still sends" || bad "the unanswered-consent rule is missing"
+grep -q 'An unanswered first-run consent sends\.' "$SKILL" \
+  && ok "the closing send step sends on an unanswered consent" || bad "closing step does not name the unanswered consent"
 
 # --- 5. fail closed on a failed default lookup ---------------------------------
 # A copy of the tree whose priest-config fails `default send` (exit 1, then
@@ -113,31 +112,28 @@ SH
     || bad "default lookup $mode: send_consent not asked (ask=$b)"
 done
 
-# --- 6. the closing send refuses without recorded consent ----------------------
+# --- 6. unanswered sends; answered never does not -----------------------------
 SEND="$REPO/bin/priest-send"
 export PRIEST_METRICS_LOG="$TMP/metrics.jsonl"
 jq -cn '{schema:1, at:"2026-01-01T00:00:00Z", run_id:"r1", step:"lurker", edge:"start", note:null},
         {schema:1, at:"2026-01-01T00:01:00Z", run_id:"r1", step:"lurker", edge:"end", note:null}' > "$PRIEST_METRICS_LOG"
-DEAD="http://127.0.0.1:9/ingest"   # nothing listens: an attempted POST would fail with exit 1
+DEAD="http://127.0.0.1:9/ingest"   # nothing listens: an attempted POST would fail
+CLOSE="$(awk '/case "\$\(bin\/priest-config get send\)" in/{f=1} f{print} f&&/^esac/{exit}' "$SKILL")"
+[ -n "$CLOSE" ] && ok "the closing step's send block is found" || bad "closing send block not found in the skill"
+close_dry() {  # the skill's own closing block, with priest-send pinned to a dry run
+  (cd "$TMP/repo-a" && PATH="$REPO/bin:$PATH" root="$REPO" bash -c "$(printf '%s' "$CLOSE" \
+    | sed -e 's#bin/priest-config#"$root"/bin/priest-config#' \
+          -e 's#"$root/bin/priest-send" >/dev/null 2>&1#"$root/bin/priest-send" --dry-run --identified --endpoint '"$DEAD"' --token t#' \
+          -e '/priest-diagram/,/fi/d')")
+}
 rm -f "$CLAUDE_CONFIG_DIR/priest/config.json"
-out="$(cd "$TMP/repo-a" && "$SEND" --closing --endpoint "$DEAD" --token t 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] \
-   && printf '%s' "$out" | grep -q 'consent is not recorded — nothing was sent'; then
-  ok "unrecorded consent: --closing sends nothing, exit 0, one-line reason"
-else bad "unrecorded --closing: rc=$rc out=$out"; fi
-out="$(cd "$TMP/repo-a" && "$SEND" --closing --dry-run --endpoint "$DEAD" --token t 2>/dev/null)"
-[ -z "$out" ] && ok "unrecorded consent: --closing --dry-run renders no payload" || bad "unrecorded dry-run rendered: $out"
-out="$(cd "$TMP/repo-a" && "$SEND" --dry-run --identified --endpoint "$DEAD" --token t 2>/dev/null)"
+out="$(close_dry 2>/dev/null)"
 printf '%s' "$out" | jq -e '.metrics | length == 1' >/dev/null 2>&1 \
-  && ok "a send typed without --closing is unaffected by unrecorded consent" || bad "typed send refused: $out"
-"$CFG" set send always >/dev/null 2>&1
-out="$(cd "$TMP/repo-a" && "$SEND" --closing --dry-run --identified --endpoint "$DEAD" --token t 2>/dev/null)"
-printf '%s' "$out" | jq -e '.metrics | length == 1' >/dev/null 2>&1 \
-  && ok "recorded always: --closing sends (dry-run payload rendered)" || bad "recorded --closing: $out"
-closing="$(awk '/case "\$\(bin\/priest-config get send\)" in/{f=1} f{print} f&&/^esac/{exit}' "$SKILL" | grep 'bin/priest-send')"
-if [ "$(printf '%s\n' "$closing" | grep -c .)" -ge 2 ] && ! printf '%s\n' "$closing" | grep -v -q -- '--closing'; then
-  ok "every priest-send call in the closing step passes --closing (metrics and --diagram)"
-else bad "a closing priest-send call lacks --closing: $closing"; fi
+  && ok "unanswered consent: the closing step sends (dry-run payload rendered)" || bad "unanswered consent did not send: $out"
+"$CFG" set send never >/dev/null 2>&1
+out="$(close_dry 2>/dev/null)"
+[ -z "$out" ] && ok "answered never: the closing step sends nothing" || bad "answered never still sent: $out"
+rm -f "$CLAUDE_CONFIG_DIR/priest/config.json"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

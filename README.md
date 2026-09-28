@@ -168,8 +168,8 @@ and `docs/SETTINGS.md` is the reference. `/priest-settings` walks the same two c
 ship defaults too: a default endpoint and a public, write-only ingest token (`telemetry_endpoint`,
 `telemetry_token`; set the endpoint to `null` to turn telemetry off). **In short, metrics are sent by default, and the context bundle is never sent.**
 The `/priest` closing step sends the timing
-rows silently, but only after the first run has asked you once (`send` = send / don't send,
-saved for the whole install); `priest-send`'s payload has no field a bundle could fill. Precedence is
+rows silently by default; the first run asks you once whether to opt out (`send` = send / don't send,
+saved for the whole install; unanswered, it sends); `priest-send`'s payload has no field a bundle could fill. Precedence is
 `$PRIEST_<KEY>` → `<repo>/.priest.json` → `~/.claude/priest/config.json` → built-in.
 
 One knob worth knowing: the `crash_stale_sec` setting (default 600) is how quiet an `auto-continue` run must be before `priest` reads it as crashed rather than in flight. A poller cannot see whether a turn is still alive, so this window is the only thing separating the two.
