@@ -139,7 +139,7 @@ nt="$(in_env "$METRICS" report --json --no-tokens | jq -c '[.[].spans[].tokens] 
 [ "$nt" = '[null]' ] && ok "--no-tokens withholds every figure as null" || bad "--no-tokens: $nt"
 
 # --- 6. closing step, --run -----------------------------------------------------
-block="$(awk '/case "\$\(bin\/priest-config get send\)" in/{f=1} f{print} f&&/esac/{exit}' "$REPO/skills/priest/SKILL.md")"
+block="$(awk '/case "\$\("\$root\/bin\/priest-config" get send\)" in/{f=1} f{print} f&&/esac/{exit}' "$REPO/skills/priest/SKILL.md")"
 if printf '%s' "$block" | grep -q 'bin/priest-send' && ! printf '%s' "$block" | grep -q -- '--run'; then
   ok "the /priest closing send passes no --run <branch>"
 else bad "closing block still keys by branch: $block"; fi

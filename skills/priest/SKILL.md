@@ -2969,7 +2969,7 @@ no `priest-diagram`.
 The `close` step reads the standing answer, and nobody asks a fresh question here:
 
 ```bash
-case "$(bin/priest-config get send)" in
+case "$("$root/bin/priest-config" get send)" in
   always|per-run)
     "$root/bin/priest-send" >/dev/null 2>&1 || true
     if [ -x "$root/bin/priest-diagram" ]; then
