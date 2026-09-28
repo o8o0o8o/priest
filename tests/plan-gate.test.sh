@@ -256,6 +256,117 @@ hasre '\[Rollback\]'  "$FLAT" "names the critique dimensions that exist"
 hasre 'none of them is|nothing upstream asks' \
                       "$FLAT" "names the gap this check fills"
 
+# --- the value-signal check: stated, then run -----------------------------
+# A plan whose ACs all pass while none watches the recorded value can ship green
+# and deliver nothing. The rule is a written judge rule, not a program (the
+# executable checker was descoped by a human). So this asserts the rule's text,
+# the summary-line field, and the fixture plans' structure — reading every
+# fixture as a file and never splicing plan text into a shell command.
+JUDGE="$REPO/skills/priest/references/plan-gate-judge.md"
+JFLAT="$(flatten "$(cat "$JUDGE")")"
+has   'escalated, never approved' "$JFLAT" "value check: the rule is stated as escalate, never approve"
+hasre 'value signal'              "$JFLAT" "value check: names the recorded value signal"
+has   'value=<observed:'          "$JFLAT" "value check: the judge line carries the value field"
+hasre 'not-assessable.*changes no routing, and is reported every time' \
+                                  "$JFLAT" "value check: no recorded value is reported, not routed"
+
+has   'cited number must be a row of the plan' "$JFLAT" "value check: the citation is checked against the AC table"
+has   'a row elsewhere in the plan is not an AC' "$JFLAT" "value check: a row outside the AC table is not an AC"
+hasre 'a malformed or absent citation, a cited row the plan does not have, or a quote that row does not contain all route as .unobserved.' \
+                                  "$JFLAT" "value check: fails closed"
+has   'is ever pasted into a shell command' "$JFLAT" "value check: plan text is never run"
+
+# The judge's brief carries the value line, fetched by the judge step itself.
+JREG="$(awk '/<!-- subagent-step:begin plan-judge /{f=1} f; /<!-- subagent-step:end -->/{if(f)exit}' "$JUDGE")"
+case "$JREG" in *'priest-dispatch --value-line <id> --repo <clone>'*) ok "value check: the judge brief step names --value-line" ;;
+  *) bad "value check: the judge brief step does not fetch --value-line" ;; esac
+case "$JREG" in *'on every verdict'*) ok "value check: the judge always overwrites its citation" ;;
+  *) bad "value check: a stale citation could be read as this gate's" ;; esac
+
+# The citation check is a well-formed subagent-step region: a begin marker with
+# a name and returns=one-summary-line, its italic step line, one end marker.
+VREG="$(awk '/<!-- subagent-step:begin value-cite returns=one-summary-line -->/{f=1} f; /<!-- subagent-step:end -->/{if(f)exit}' "$JUDGE")"
+[ -n "$VREG" ] && ok "value check: value-cite is a marked subagent-step region" \
+               || bad "value check: value-cite has no subagent-step region"
+case "$VREG" in *'*Subagent step `value-cite`.*'*) ok "value check: the region names its step" ;;
+  *) bad "value check: the region does not name its step" ;; esac
+case "$VREG" in *'one summary line'*) ok "value check: the region returns one summary line" ;;
+  *) bad "value check: the region does not say what it returns" ;; esac
+[ "$(grep -c 'subagent-step:begin' "$JUDGE")" = "$(grep -c 'subagent-step:end' "$JUDGE")" ] \
+  && ok "value check: begin/end markers balance" || bad "value check: unbalanced subagent-step markers"
+SKILLF="$REPO/skills/priest/SKILL.md"
+grep -q 'value-cite' "$SKILLF" && grep -q 'value-line' "$SKILLF" \
+  && ok "value check: §2e names the value line and the value-cite step" \
+  || bad "value check: §2e does not name the value check"
+
+# Run the block itself. It is lifted from the reference, not copied here, and
+# run against fixture files with priest-dispatch stubbed to serve them.
+FIX="$_SPEC_T/value-fix"; mkdir -p "$FIX/bin" "$FIX/rec" "$FIX/cwd"
+awk '/^```sh value-cite$/{f=1;next} f && /^```$/{exit} f' "$JUDGE" > "$FIX/check.sh"
+[ -s "$FIX/check.sh" ] && ok "value check: the block extracted" || bad "value check: the block did not extract"
+cat > "$FIX/bin/priest-dispatch" <<EOF
+#!/usr/bin/env bash
+case "\$1" in --value-line) [ -e "$FIX/value-fails" ] && exit 1; cat "$FIX/value" ;; --path) echo "$FIX/rec/record.json" ;; esac
+EOF
+chmod +x "$FIX/bin/priest-dispatch"
+cat > "$FIX/plan-with.md" <<'EOF'
+## Acceptance Criteria
+
+| # | Criterion | Verification method | Expected result | Gate |
+|---|---|---|---|---|
+| 1 | build passes | `make` | exit 0 | self-verify |
+| 3 | checkout time [p50] drops below 2s $(touch ran) `touch ran2` | `curl /metrics \| jq .p50` | < 2 | gate-a |
+
+## Critique
+| 2 | not an AC row | - | - | - |
+EOF
+cat > "$FIX/plan-without.md" <<'EOF'
+## Acceptance Criteria
+
+| # | Criterion | Verification method | Expected result | Gate |
+|---|---|---|---|---|
+| 1 | build passes | `make` | exit 0 | self-verify |
+EOF
+recorded='Value: shoppers check out faster; signal: checkout time [p50] drops below 2s (basis: human)'
+run_check() {  # <value-line text> <citation json> <plan>
+  printf '%s' "$1" > "$FIX/value"; printf '%s' "$2" > "$FIX/rec/value-cite.json"
+  (cd "$FIX/cwd" && PATH="$FIX/bin:$PATH" ID=d1 CLONE="$FIX" PLAN="$3" bash "$FIX/check.sh")
+}
+expect() {  # <name> <expected line prefix> <actual>
+  case "$3" in "$2"*) ok "value check: $1" ;; *) bad "value check: $1 (got: $3)" ;; esac
+}
+HOSTILE='checkout time [p50] drops below 2s $(touch ran) `touch ran2`'
+cite() { jq -cn --argjson r "$1" --arg q "$2" '{row:$r,quote:$q}'; }
+expect 'a cited row containing the quote is observed' 'value=observed:3' \
+  "$(run_check "$recorded" "$(cite 3 "$HOSTILE")" "$FIX/plan-with.md")"
+expect 'no AC observing the value escalates' 'value=unobserved' \
+  "$(run_check "$recorded" '{"row":null,"quote":null}' "$FIX/plan-without.md")"
+expect 'cited row missing escalates' 'value=unobserved reason=no-such-ac-row' \
+  "$(run_check "$recorded" "$(cite 3 'checkout time')" "$FIX/plan-without.md")"
+expect 'a row outside the AC table is not an AC' 'value=unobserved reason=no-such-ac-row' \
+  "$(run_check "$recorded" "$(cite 2 'not an AC row')" "$FIX/plan-with.md")"
+expect 'quote not in the cited row escalates' 'value=unobserved reason=quote-not-in-row' \
+  "$(run_check "$recorded" "$(cite 1 'checkout time')" "$FIX/plan-with.md")"
+expect 'a malformed citation escalates' 'value=unobserved reason=malformed' \
+  "$(run_check "$recorded" 'not json' "$FIX/plan-with.md")"
+expect 'an empty quote escalates' 'value=unobserved reason=malformed' \
+  "$(run_check "$recorded" "$(cite 1 '')" "$FIX/plan-with.md")"
+expect 'a multi-line quote escalates' 'value=unobserved reason=malformed' \
+  "$(run_check "$recorded" "$(cite 1 $'build\nzzz')" "$FIX/plan-with.md")"
+expect 'no value recorded is not-assessable' 'value=not-assessable' \
+  "$(run_check '' "$(cite 1 'x')" "$FIX/plan-with.md")"
+expect 'nobody-asked is not-assessable' 'value=not-assessable' \
+  "$(run_check 'Value: none recorded (basis: nobody-asked)' "$(cite 1 'x')" "$FIX/plan-with.md")"
+touch "$FIX/value-fails"
+expect 'a failing --value-line escalates, never not-assessable' 'value=unobserved reason=value-line-failed' \
+  "$(run_check "$recorded" "$(cite 3 "$HOSTILE")" "$FIX/plan-with.md")"
+rm -f "$FIX/value-fails"
+HOSTILE_VL='Value: $(touch ran3) `touch ran4` (basis: human)'
+expect 'a hostile value line is data' 'value=unobserved' \
+  "$(run_check "$HOSTILE_VL" "$(cite 1 '$(touch ran5)`touch ran6`')" "$FIX/plan-with.md")"
+if ls "$FIX/cwd" "$FIX" | grep -q '^ran'; then bad "value check: hostile text ran as a command"
+else ok "value check: hostile quote and value line never execute"; fi
+
 # --- the rules are written down and numbered -------------------------------
 RSRC="$(cat "$RULES")"
 has '**R25**' "$RSRC" "R25 is in RULES.md"
