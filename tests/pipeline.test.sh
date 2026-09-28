@@ -194,8 +194,13 @@ echo "== egress: a bundle never reaches telemetry =="
 SEND="$ROOT/bin/priest-send"
 expect "priest-send reads no context bundle" "0" \
   "$(grep -cE 'context-bundle|context_bundle|--bundle|priest-context' "$SEND")"
-expect "priest-send reads only the metrics store" "0" \
-  "$(grep -cE 'priest-report|findings|decisions\.jsonl|retro\.jsonl' "$SEND")"
+# Its one other source is `priest-diagram --model`, under --diagram, and what
+# that mode may carry is held by tests/send-diagram.test.sh. The two finding
+# COUNTS it forwards are numbers, not findings, so their names are not a read.
+expect "priest-send reads only the metrics store (and the diagram model)" "0" \
+  "$(sed -E 's/findings_(total|open)//g' "$SEND" | grep -cE 'priest-report|findings|decisions\.jsonl|retro\.jsonl')"
+expect "the diagram model is the only other command priest-send reads" "1" \
+  "$(grep -cE '"\$HERE/priest-diagram"' "$SEND")"
 # The stage validators must not be reachable from the sender either — a helper
 # that "just validates" is one import away from being a helper that reads.
 expect "the sender does not source a stage validator" "0" \

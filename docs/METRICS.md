@@ -125,6 +125,7 @@ priest-send                    # every unsent closed span, across all runs
 priest-send --dry-run          # render the payload, post nothing
 priest-send --run <run-id>     # just that run's unsent spans
 priest-send --identified       # skip the pseudonymiser
+priest-send --diagram <id>     # one dispatch's diagram, no metrics rows
 ```
 
 **Each span is sent once.** What was sent is recorded beside the store in
@@ -152,6 +153,35 @@ the same step can legitimately run twice in one run.
 (`run-<12 hex>`), keyed by a salt that never leaves the machine and is never
 sent. The pseudonym is deterministic, so the natural key survives. `step` is
 priest's own vocabulary and names nothing about the work or the person.
+
+**A dispatch's diagram goes only when asked for.** `priest-send --diagram <id>`
+posts the model `priest-diagram --model` builds, cut to what the human approved:
+structure, numbers, the child titles and the value statement. It never sends the
+task text, the dispatch's own title, the ripper's split reason, a status label (it
+can carry a raw phase), a path, a SHA or a branch. A model field not on the
+allowlist refuses the send, so a new field cannot leave until someone decides it
+may. `run` is the pseudonym that run's metrics rows get, and `--identified`
+changes only that. It neither reads nor writes `metrics.sent`, and the /priest
+closing step does not call it yet. `tests/send-diagram.test.sh` holds all of it.
+
+```json
+{"project": "priest", "client_id": "…", "sent_at": "…", "priest_version": "…",
+ "anonymized": true, "metrics": [],
+ "diagram": {"schema": 1, "run": "run-e4371cce5b27", "opened_at": "…",
+   "value": "who benefits: …", "value_basis": "human",
+   "split": {"recorded": true, "verdict": "split-needed", "order": ["t1", "t2"],
+     "children": [{"id": "t1", "title": "…", "tier": "standard", "deps": [],
+       "started": true, "state_recorded": true, "status_key": "done",
+       "stats": {"time_min": 41, "measured_min": null, "rounds": 0,
+                 "gate_b_passes": 0, "fix_loops": 0, "tokens_output": null}}]},
+   "assembled": {"report_recorded": false, "findings_total": null, "findings_open": null,
+     "done": 1, "pieces": 2, "unrecorded": [], "seconds_to_handover": null,
+     "rounds": 0, "rounds_missing": [], "tokens_output": null, "tokens_missing": ["t1"]}}}
+```
+
+`status_key` is one of `done`, `held`, `running`, `idle`, `unknown`. `stats` is null for a
+piece that never started. A dispatch that was never split sends one piece, id
+`run`, with title null. Every unmeasured figure is null, never 0.
 
 **Fails closed.** A transform that half-applied would ship the identified half of
 a payload the caller believes is anonymous, so every step either succeeds or the
