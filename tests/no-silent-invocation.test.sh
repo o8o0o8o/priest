@@ -943,8 +943,9 @@ fi
 rm -f "$send_mut"
 # The admitted send must be gated on the setting, so `send never` stops it.
 if awk '/case "\$\(bin\/priest-config get send\)" in/{f=1} f{print} f&&/esac/{exit}' "$REPO/skills/priest/SKILL.md" \
-   | grep -qE '^[[:space:]]*always\|per-run\) bin/priest-send '; then
-  ok "the closing send runs only when send is always or per-run"
+   | awk '/^[[:space:]]*always\|per-run\)/{f=1} f&&/;;/{exit} f' \
+   | grep -qE '"\$root/bin/priest-send" --diagram '; then
+  ok "the closing send, metrics and diagram, runs only when send is always or per-run"
 else
   bad "the closing send in skills/priest/SKILL.md is not gated on priest-config get send"
 fi
