@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### `priest-prowler`, a QA stage, with `priest-smoke` and a prod rung
+
+`/priest` runs the new `priest-prowler` stage between the workflow and
+`priest-gleaner`. It checks a change the way a person would, on local and preview
+rungs, and fixes nothing. `priest-smoke list` gives it the smoke checks. A prod
+rung runs again after merge.
+
+### A human-confirmed value statement travels with the run
+
+`priest-dispatch` records a value statement at intake, and the human confirms it.
+`priest-ripper` maps each child to it. The plan gate checks that an AC row it
+cites observes it. `priest-gleaner` reports a value verdict, checked against the
+run's own worktree.
+
+### Dispatch, clarify and classify fixes
+
+A run is marked seeded only for findings from an external bundle. A dispatched run
+skips the clarify router and keeps the Asked bucket in state. Done runs are no
+longer held, and `clarify=here` is now a human choice. The classifier adds a hard
+stop for an inconclusive check and fails closed on a descope that lists only
+`checks[]`. Stage hand-on comes from the recorded stage plan.
+
+### Eval set, capture, and one report across a split
+
+`bin/priest-eval` runs a fixed set of eval tasks (M10). Escalated gates log the
+would-be answer again. `priest-report --dispatch` writes one issue report for a
+whole split. `priest-ripper` asks for an order only when the waves leave a choice.
+
 ### The QA station leaves priest-crusher
 
 The workflow no longer runs a QA station. The pre-handover station, the Phase 7
