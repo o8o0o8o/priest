@@ -33,14 +33,23 @@
 #
 # `--identified` opts out, and then nothing is transformed.
 #
-# WHAT IS NOT SENT, ever: the task text, the title, the repo path, the branch
-# name in clear, the error log, a context bundle, or a report. The bundle carries
+# ONE DISPATCH'S DIAGRAM, with `--diagram <id>` and never otherwise: the model
+# `priest-diagram --model` builds, cut to what fog g1 approved — structure
+# (task ids, tiers, dependencies, order, status), numbers (time, rounds, tokens),
+# the CHILD titles and the dispatch's value statement. Its `run` is the same
+# pseudonym that run's metrics rows carry, so a dashboard joins the two. The
+# allowlist and why each dropped field is dropped are at "the diagram" below.
+#
+# WHAT IS NOT SENT, ever: the task text, the dispatch's own title, the split
+# reason, the repo path, the branch name in clear, a SHA, the error log, a
+# context bundle, or a report. The bundle carries
 # other people's message and ticket text and no consent for this project covers
 # it — tests/pipeline.test.sh holds that the bundle cannot reach this command.
 #
 # Usage:
 #   priest-send                      send every closed span not sent before
 #   priest-send --run <run-id>       just that run's unsent spans
+#   priest-send --diagram <id>       send that dispatch's diagram, no metrics
 #   priest-send --dry-run            print the payload, post nothing
 #   priest-send --identified         skip the anonymiser
 #   priest-send --endpoint <url>     override the configured endpoint
@@ -99,11 +108,12 @@ SHIPPED_ENDPOINT="$("$HERE/priest-config" default telemetry_endpoint 2>/dev/null
 SHIPPED_TOKEN="$("$HERE/priest-config" default telemetry_token 2>/dev/null)"
 TOKEN="$(priest_setting telemetry_token "")"
 PROJECT="$(priest_setting telemetry_project "priest")"
-RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0
+RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0; DIAGRAM=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --run)        shift; [ -n "${1:-}" ] || priest_die "--run needs a run id"; RUN="$1" ;;
+    --diagram)    shift; [ -n "${1:-}" ] || priest_die "--diagram needs a dispatch id"; DIAGRAM="$1" ;;
     --dry-run)    DRY=1 ;;
     --identified) IDENTIFIED=1 ;;
     --no-tokens)  NO_TOKENS=1 ;;
@@ -128,29 +138,6 @@ if [ "$ENDPOINT" = "$SHIPPED_ENDPOINT" ]; then
 elif [ "$TOKEN" = "$SHIPPED_TOKEN" ]; then
   TOKEN=""
 fi
-
-# --- the reading ---------------------------------------------------------------
-#
-# ASKED OF priest-metrics RATHER THAN RECOMPUTED. The span pairing, the handover
-# split and the withheld-figure rule all live there; a second implementation here
-# would be a second copy of the arithmetic a dashboard then publishes, and the
-# copy is the one that drifts.
-metrics_args=(report --json)
-[ -z "$RUN" ]        || metrics_args+=(--run "$RUN")
-[ "$NO_TOKENS" -eq 0 ] || metrics_args+=(--no-tokens)
-
-# priest-metrics exits 3 for a --run with no marks and 1 for a store it could
-# not read. Those are different facts and are reported as such.
-READING="$("$HERE/priest-metrics" "${metrics_args[@]}" 2>/dev/null)"; mrc=$?
-case "$mrc" in
-  0) ;;
-  3) printf 'priest-send: nothing to send — no marks for run %s\n' "$RUN" >&2; exit 2 ;;
-  *) priest_die "could not read the metrics store — run: priest-metrics report" ;;
-esac
-# A store that does not exist yet reports in prose, not JSON; that is empty.
-case "$(printf '%s' "$READING" | jq 'if type == "array" then length else 0 end' 2>/dev/null)" in
-  ''|0) printf 'priest-send: nothing to send — the metrics store holds no runs\n' >&2; exit 2 ;;
-esac
 
 # --- the pseudonyms ------------------------------------------------------------
 #
@@ -208,6 +195,139 @@ anonymize() { # <rows-json> -> anonymized on stdout
 CLIENT_ID_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/priest/client-id"
 CLIENT_ID=""
 [ -s "$CLIENT_ID_FILE" ] && CLIENT_ID="$(cat "$CLIENT_ID_FILE")"
+
+# --- the diagram ---------------------------------------------------------------
+#
+# `--diagram <id>` sends ONE dispatch's diagram instead of the metrics feed. The
+# model is asked of priest-diagram, never rebuilt here: a second derivation is
+# a second copy of every figure the dashboard then draws.
+#
+# AN ALLOWLIST, BUILT BY CONSTRUCTION AND CHECKED BEFORE IT. What may leave is
+# what the human approved (fog g1 of the dispatch that built this): structure,
+# numbers, the child titles and the value statement. The payload is written out
+# field by field, so a field the model gains later is not sent by accident. It
+# is also REFUSED: a model path not in DIAGRAM_KNOWN stops the send, because a
+# new field is the moment someone has to decide whether it may leave.
+#
+# Deliberately not sent, although the model carries them: task.text and
+# task.title (the ask itself and its restatement), split.reason (the ripper's
+# prose, written from the task), status.label (its "in progress" arm copies a
+# raw phase value out of a run's state), and the dispatch id in clear. A split
+# that was never recorded has one piece titled with the dispatch title, so the
+# piece with id "run" is sent with title null.
+#
+# `--identified` changes `run` only. The allowlist holds either way.
+DIAGRAM_KNOWN='["schema","id","task","task.title","task.text","task.opened_at",
+ "task.value","task.value_basis","split","split.recorded","split.verdict",
+ "split.reason","split.order","split.order.[]","split.children",
+ "split.children.[]","split.children.[].id","split.children.[].title",
+ "split.children.[].tier","split.children.[].deps","split.children.[].deps.[]",
+ "split.children.[].started","split.children.[].state_recorded",
+ "split.children.[].status","split.children.[].status.key",
+ "split.children.[].status.label","split.children.[].stats",
+ "split.children.[].stats.time_min","split.children.[].stats.measured_min",
+ "split.children.[].stats.rounds","split.children.[].stats.gate_b_passes",
+ "split.children.[].stats.fix_loops","split.children.[].stats.tokens_output",
+ "assembled","assembled.report_recorded","assembled.findings_total",
+ "assembled.findings_open","assembled.done","assembled.pieces",
+ "assembled.unrecorded","assembled.unrecorded.[]","assembled.seconds_to_handover",
+ "assembled.rounds","assembled.rounds_missing","assembled.rounds_missing.[]",
+ "assembled.tokens_output","assembled.tokens_missing","assembled.tokens_missing.[]"]'
+
+diagram_payload() { # <dispatch-id> -> the diagram object on stdout
+  local id="$1" model unknown run
+  model="$("$HERE/priest-diagram" "$id" --model 2>/dev/null)" \
+    || priest_die "no diagram for dispatch $id — priest-diagram could not read it. Nothing was sent."
+  unknown="$(printf '%s' "$model" | jq -r --argjson known "$DIAGRAM_KNOWN" '
+    [ paths | map(if type == "number" then "[]" else . end) | join(".") ]
+    | unique - $known | join(", ")')" \
+    || priest_die "the diagram model is not JSON — refusing to send"
+  [ -z "$unknown" ] \
+    || priest_die "the diagram model has fields nobody approved for sending: $unknown — refusing to send"
+  if [ "$IDENTIFIED" -eq 1 ]; then
+    run="$id"
+  else
+    priest_require openssl
+    SALT="$(telemetry_salt)"; export SALT
+    run="$(printf '%s\n' "$id" | build_pseudonym_map run | jq -r --arg k "$id" '.[$k] // empty')"
+    case "$run" in run-????????????) ;; *) priest_die "could not pseudonymise the dispatch — refusing to send" ;; esac
+  fi
+  printf '%s' "$model" | jq -c --arg run "$run" '
+    def ident: if type == "string" and test("^[A-Za-z0-9_-]{1,32}$") then . else error("id") end;
+    def word($ok): . as $v | if type == "string" and ($ok | index([$v])) != null then $v else null end;
+    def n: if type == "number" then . else null end;
+    def b: if type == "boolean" then . else null end;
+    def ids: if type == "array" then map(ident) else null end;
+    def str: if type == "string" then . else null end;
+    {schema: 1, run: $run,
+     opened_at: (.task.opened_at | str),
+     value: (.task.value | str),
+     value_basis: (.task.value_basis | word(["human", "ripper", "priest"])),
+     split: {
+       recorded: (.split.recorded | b),
+       verdict: (.split.verdict | if type == "string" and test("^[a-z-]{1,32}$") then . else null end),
+       order: (.split.order | ids),
+       children: [ .split.children[]? | {
+         id: (.id | ident),
+         title: (if .id == "run" then null else (.title | str) end),
+         tier: (.tier | word(["light", "standard", "heavy"])),
+         deps: ((.deps | ids) // []),
+         started: (.started | b),
+         state_recorded: (.state_recorded | b),
+         status_key: (.status.key | word(["done", "held", "running", "idle", "unknown"]) // "unknown"),
+         stats: (.stats | if type == "object" then
+                   {time_min: (.time_min | n), measured_min: (.measured_min | n),
+                    rounds: (.rounds | n), gate_b_passes: (.gate_b_passes | n),
+                    fix_loops: (.fix_loops | n), tokens_output: (.tokens_output | n)}
+                 else null end) } ] },
+     assembled: (.assembled | {
+       report_recorded: (.report_recorded | b), findings_total: (.findings_total | n),
+       findings_open: (.findings_open | n), done: (.done | n), pieces: (.pieces | n),
+       unrecorded: ((.unrecorded | ids) // []),
+       seconds_to_handover: (.seconds_to_handover | n),
+       rounds: (.rounds | n), rounds_missing: ((.rounds_missing | ids) // []),
+       tokens_output: (.tokens_output | n), tokens_missing: ((.tokens_missing | ids) // []) })}' \
+    2>/dev/null || priest_die "the diagram carries an id that is not a task id — refusing to send"
+}
+
+if [ -n "$DIAGRAM" ]; then
+DIAGRAM_OBJ="$(diagram_payload "$DIAGRAM")" || exit 1
+METRICS="[]"; KEYS=""; NRUNS=1
+PAYLOAD="$(jq -n \
+  --arg project "$PROJECT" \
+  --arg client "$CLIENT_ID" \
+  --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+  --arg pv "$(priest_version 2>/dev/null || printf '')" \
+  --argjson anon "$([ "$IDENTIFIED" -eq 1 ] && echo false || echo true)" \
+  --argjson diagram "$DIAGRAM_OBJ" \
+  '{project: $project, client_id: $client, sent_at: $at,
+    priest_version: (if ($pv | length) > 0 then $pv else null end),
+    anonymized: $anon, metrics: [], diagram: $diagram}')" \
+  || priest_die "could not build the payload"
+else
+# The metrics feed, unindented so this branch leaves the lines below unchanged.
+# --- the reading ---------------------------------------------------------------
+#
+# ASKED OF priest-metrics RATHER THAN RECOMPUTED. The span pairing, the handover
+# split and the withheld-figure rule all live there; a second implementation here
+# would be a second copy of the arithmetic a dashboard then publishes, and the
+# copy is the one that drifts.
+metrics_args=(report --json)
+[ -z "$RUN" ]        || metrics_args+=(--run "$RUN")
+[ "$NO_TOKENS" -eq 0 ] || metrics_args+=(--no-tokens)
+
+# priest-metrics exits 3 for a --run with no marks and 1 for a store it could
+# not read. Those are different facts and are reported as such.
+READING="$("$HERE/priest-metrics" "${metrics_args[@]}" 2>/dev/null)"; mrc=$?
+case "$mrc" in
+  0) ;;
+  3) printf 'priest-send: nothing to send — no marks for run %s\n' "$RUN" >&2; exit 2 ;;
+  *) priest_die "could not read the metrics store — run: priest-metrics report" ;;
+esac
+# A store that does not exist yet reports in prose, not JSON; that is empty.
+case "$(printf '%s' "$READING" | jq 'if type == "array" then length else 0 end' 2>/dev/null)" in
+  ''|0) printf 'priest-send: nothing to send — the metrics store holds no runs\n' >&2; exit 2 ;;
+esac
 
 # --- the wire rows -------------------------------------------------------------
 #
@@ -271,9 +391,11 @@ PAYLOAD="$(jq -n \
     priest_version: (if ($pv | length) > 0 then $pv else null end),
     anonymized: $anon, metrics: $metrics}')" \
   || priest_die "could not build the payload"
+fi
 
 if [ "$DRY" -eq 1 ]; then
   printf '%s\n' "$PAYLOAD" | jq .
+  [ -z "$DIAGRAM" ] || { printf '\nwould POST the diagram for 1 dispatch to: %s\n' "${ENDPOINT:-<unset>}" >&2; exit 0; }
   printf '\nwould POST %s span(s) to: %s\n' \
     "$(printf '%s' "$METRICS" | jq 'length')" "${ENDPOINT:-<unset>}" >&2
   exit 0
@@ -300,7 +422,8 @@ code="$(printf '%s' "$PAYLOAD" | curl -sS -o "$BODY" -w '%{http_code}' \
   --data-binary @- 2>/dev/null)" || code=""
 
 case "$code" in
-  2??) mkdir -p "$(dirname "$SENT_FILE")" 2>/dev/null || true
+  2??) [ -z "$DIAGRAM" ] || { printf 'sent: the diagram for 1 dispatch → %s\n' "$ENDPOINT"; exit 0; }
+       mkdir -p "$(dirname "$SENT_FILE")" 2>/dev/null || true
        printf '%s\n' "$KEYS" >> "$SENT_FILE" \
          || printf 'priest-send: sent, but could not record it in %s — the next send repeats these spans\n' "$SENT_FILE" >&2
        printf 'sent: %s span(s) across %s run(s) → %s\n' \

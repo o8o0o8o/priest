@@ -78,6 +78,14 @@ PROFILES="$HOME/.claude/priest/profiles"
 export PRIEST_VERSION_CACHE="$TMP/version-check"
 printf '%s\n0.0.0\n' "$(date +%s)" > "$PRIEST_VERSION_CACHE"
 
+# AND THE DRIFT-REPLAY CACHE, because the --scan check below counts its entries.
+# It lives under $TMPDIR, which by default is shared by every suite and every
+# session on the machine; another process writing an entry mid-check moved the
+# count and failed this file under run-all. TMPDIR is the variable the command
+# already reads, so pointing it here isolates both sides of the count.
+export TMPDIR="$TMP/tmpdir"
+mkdir -p "$TMPDIR"
+
 # AND THE REPO MOVES TOO, which $HOME and $PRIEST_CONFIG together do not cover.
 #
 # priest_setting_resolve has FOUR levels and the second is `<repo>/.priest.json`

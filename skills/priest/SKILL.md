@@ -2754,7 +2754,25 @@ immediately — the token figures cost one transcript rescan for all spans and a
 never pays for them. See [`docs/METRICS.md`](../../docs/METRICS.md).
 <!-- subagent-step:end -->
 
-**Neither is a quality reading.** `COST.md` forbids reading cost as a judgement
+**3. The diagram — what the task was, how it was split, how it was assembled.**
+After the report step returns, draw the dispatch and publish the page as the
+end-of-run artifact:
+
+```
+bin/priest-diagram <dispatch-id> --repo <clone>
+```
+
+It prints the path of one self-contained HTML page, written beside the dispatch
+records. Publish that file as it is, with the Artifact tool. Do not edit it or
+retype a figure from it. The command is shell and jq only, so drawing it costs
+no tokens. Every call redraws. A stage that wrote no artifact shows as *not
+recorded* in its band, and the command still succeeds. Only a dispatch with no
+readable `dispatch.json` exits 2, and then there is nothing to publish; say so in
+one line. `--model` prints the same data as JSON for any other view of it.
+Nothing is sent anywhere. The same command draws any past dispatch on demand,
+and with no id it draws the latest one.
+
+**None of the three is a quality reading.** `COST.md` forbids reading cost as a judgement
 on the work, and that rule outlived the corpus that used to carry the quality
 half. Report the numbers; do not rank the run.
 
@@ -2920,7 +2938,9 @@ earlier run's, direct `/priest-crusher` runs and code reviews included — each 
 its wall clock, whether it fell after the handover mark, and its token figure. It
 takes no `--run`: the store keys runs by session, not by branch, so a branch name
 matches nothing. What went is recorded beside the store, so nothing goes twice. No decisions, no
-verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym.
+verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym. The dispatch's
+diagram is not part of it: `priest-send --diagram <id>` sends that, and only when a
+human runs it.
 
 The `close` step reads the standing answer, and nobody asks a fresh question here:
 

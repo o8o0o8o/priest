@@ -23,6 +23,30 @@ writes `handed: []`, and the check reports `none` and passes. Held by
 **Spec accounting.** The always-loaded spine is a **120,277 B spine**, larger by
 the `acceptance` object in the state skeleton.
 
+### `priest-diagram`, a token-free end-of-run page
+
+`bin/priest-diagram` draws one dispatch as one self-contained HTML page: the
+task, how it was split, and how it was put back together. It reads the dispatch
+record, the decomposition, the report and each child's `STATE.json` by pointer,
+using shell and jq only, so drawing it costs no tokens. `--model` prints the data
+step. A missing record renders "not recorded", never 0. `/priest` Phase 3 runs it
+and publishes the page. Held by `tests/diagram.test.sh`.
+
+### `priest-send --diagram` posts a dispatch's approved diagram model
+
+`priest-send --diagram <id>` sends the diagram model, cut to an allowlist of what
+the human approved: structure, numbers, child titles and the value statement. The
+task text, dispatch title, split reason and status label are dropped. `run` is the
+same pseudonym the run's metrics rows carry. `docs/METRICS.md` documents the
+payload. The `/priest` closing step does not send it yet. Held by
+`tests/send-diagram.test.sh`.
+
+### Phase 0b no longer asks about suggestions
+
+`apply_suggestions` is asked once, in Phase 3, when the suggestions exist.
+`priest-preflight` no longer emits it in `ask=`. Held by `tests/one-prompt.test.sh`
+and `tests/preflight-resolve.test.sh`.
+
 ### `priest-prowler`, a QA stage, with `priest-smoke` and a prod rung
 
 `/priest` runs the new `priest-prowler` stage between the workflow and
