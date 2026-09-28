@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The always-loaded spine has gone from **397,676 B to 120,019 B (−69.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
+The always-loaded spine has gone from **397,676 B to 120,277 B (−69.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 
@@ -109,6 +109,7 @@ Pure, deterministic scripts the orchestrator calls directly. No hook event, no `
 | `analyzer-delta.sh` | Phase 4, before the reviewer spawns | Runs a static analyzer **twice** — at `<base>` and on the current tree — and returns only the findings the run **introduced**. Never blocks: every failure is `status: "skip"` with a reason. [Details below](#the-analyzer-delta-layer). |
 | `step.sh` | On entry to every phase | `step.sh enter <step>` is how a run enters a phase: it validates the name against the phase ladder, writes `phase` (and `expected_next_action`) atomically, and stamps the run clock so the phase log records the boundary at entry. The one helper here that **writes** the run's state — the run calling it on itself, never an outside writer. |
 | `rules.sh` | Every phase entry, and the two hand-offs above | The custom-rules reader. `show <step>` prints the block a step receives — `.claude/step-rules/all.md` then `<step>.md`, under a header saying a rule adds to the step and cannot relax a gate — and nothing while `custom_rules_enabled` is false. `check` flags a file no step reads; `steps`, `dir`, `enable`, `disable`. priest's `priest-rules` runs this file. |
+| `ac-amendment.sh` | Phase 1 and Gate A | Checks every handed acceptance criterion is still in the plan word for word; any other exit than 0 stops the run. |
 | `requirements-coverage.sh` | Phase 1 and Phase 5 | Reports whether every dissected requirement is covered by an AC and satisfied at the end. |
 | `estimate.sh` | Phase 1 | Pre-execution duration/token estimate from tier, D/R, AC count and file count. |
 | `run-title.sh` | Phase 1, branch-setup step 4 | Reads the task description and the stored title from the run's `STATE.json` (`--state`, so the task text never enters a command line) and returns the title the task hands down on a `Run title:` line, verbatim and never shortened, or else the stored distilled title, unchanged. This is what keeps a split child's `<parent title> · ` prefix, which `priest-resume` folds on. |
@@ -202,4 +203,4 @@ Committing while the working tree sits on a branch other than an active in-place
 
 Two of those 139 are skipped where a mode-000 file is still readable — for example, running as root.
 
-Plus 34 other suites. Every measurement helper has a focused test under `tests/`.
+Plus 35 other suites. Every measurement helper has a focused test under `tests/`.

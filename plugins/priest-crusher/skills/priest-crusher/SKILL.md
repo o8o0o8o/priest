@@ -180,6 +180,11 @@ Fail-open: if `priest-run-list` is not on `PATH` or errors, or the `priest-resum
   "requirements": [
     { "id": "R1", "text": "<atomic, unambiguous requirement dissected from the task>", "covered_by_acs": [1, 3], "status": "pending|done|dropped" }
   ],
+  "acceptance": {
+    "handed": [ { "id": "h1", "text": "<a supplied criterion, verbatim>" } ],
+    "basis": "handed|authored",
+    "amendment": { "added": [ { "ac": 5, "text": "<criterion recon added>", "reason": "<what recon found>" } ], "at": null }
+  },
   "iteration": { "review": 0, "fix": 0 },
   "clarify_forward_pending": { "pending": false, "kind": null, "questions": [], "at": null },
   "history": [

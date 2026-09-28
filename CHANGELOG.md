@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### A run may add acceptance criteria, and stops on any drop (M9)
+
+`/priest-crusher` now records the criteria it was handed and the ones recon adds,
+side by side, in a new `acceptance` object in `STATE.json`: `handed[]`, word for
+word, and `amendment.added[]`, each with the reason recon gave. A new helper,
+`hooks/ac-amendment.sh`, runs at the end of Phase 1 and again at Gate A and checks
+that every handed criterion is still a whole cell of the plan's acceptance table.
+A dropped, reworded, narrowed or extended criterion stops the run for the human
+in every autonomy mode (**R58**) — it is never restored or rewritten silently. The
+merge-gate summary lists the added criteria, and `stage-ripper.md` step 6 names
+where they are recorded. A direct `/priest-crusher` run with no criteria supplied
+writes `handed: []`, and the check reports `none` and passes. Held by
+`plugins/priest-crusher/tests/ac-amendment.test.sh`.
+
+**Spec accounting.** The always-loaded spine is a **120,277 B spine**, larger by
+the `acceptance` object in the state skeleton.
+
 ### `priest-prowler`, a QA stage, with `priest-smoke` and a prod rung
 
 `/priest` runs the new `priest-prowler` stage between the workflow and

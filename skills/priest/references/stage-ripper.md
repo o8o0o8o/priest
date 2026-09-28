@@ -181,6 +181,22 @@ big, so its first job is to decide whether this one needs splitting at all.
    child's `title`, `tier`, `difficulty` and `risk`, and the run's Phase 1 records it
    as its AC contract rather than authoring one from the title. **R58.**
 
+   **Where the amendment is recorded.** The run keeps the handed criteria and
+   whatever it adds to them side by side in its own `STATE.json`: the child's
+   `acceptance[]` goes to `state.acceptance.handed[]` word for word, and every
+   criterion recon adds before Gate A goes to `state.acceptance.amendment.added[]`
+   with the reason recon gave (`plugins/priest-crusher/skills/priest-crusher/references/state-schema.md`,
+   the `acceptance` object). **The source file.** The handover names the child's
+   decomposition entry — the `tasks[]` element for that child, written as JSON to a
+   file beside the dispatch record — on a line `Acceptance source: <path>`; the run
+   records it as `state.acceptance.source`, and the checker compares `handed[]`
+   against that file's `.acceptance[]` so a criterion weakened on its first write
+   is a stop. A direct run has no such line and is compared against its task text. The merge-gate summary lists the added ones. A drop
+   or a rewording is never recorded there, because it is never made:
+   `plugins/priest-crusher/hooks/ac-amendment.sh` finds it at the end of Phase 1
+   and again at Gate A, and the run stops for the human instead. priest reads
+   that object through the run's pointer and never writes it.
+
    **The child's name carries its parent's.** The handover's first line names
    the run, with the child title passed as `<parent .title> · <child title>`:
 

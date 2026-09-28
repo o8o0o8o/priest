@@ -1552,6 +1552,11 @@ if grep -q 'a human who wrote them out when they typed' "$P1"; then
 else
   printf 'FAIL the supplied-AC rule reads as dispatcher-only, which AP3 forbids\n'; fail=$((fail+1))
 fi
+# Step 6 says where the run records the criteria it ADDS, so the split gate's
+# approver can find what grew beyond the words they approved.
+awk '/^6\. On approval/{f=1} /^7\. /{f=0} f' "$ROOT/skills/priest/references/stage-ripper.md" > "$W/ripper-step6.md"
+check_contains "$W/ripper-step6.md" 'state.acceptance.amendment.added' 'stage-ripper step 6 names where the amendment is recorded'
+check_contains "$W/ripper-step6.md" 'Acceptance source: <path>' 'stage-ripper step 6 names the acceptance source file'
 
 echo
 echo "=== V6 — the architect half: reports, never routes ==="
