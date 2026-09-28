@@ -118,12 +118,11 @@ export PRIEST_METRICS_LOG="$TMP/metrics.jsonl"
 jq -cn '{schema:1, at:"2026-01-01T00:00:00Z", run_id:"r1", step:"lurker", edge:"start", note:null},
         {schema:1, at:"2026-01-01T00:01:00Z", run_id:"r1", step:"lurker", edge:"end", note:null}' > "$PRIEST_METRICS_LOG"
 DEAD="http://127.0.0.1:9/ingest"   # nothing listens: an attempted POST would fail
-CLOSE="$(awk '/case "\$\(bin\/priest-config get send\)" in/{f=1} f{print} f&&/^esac/{exit}' "$SKILL")"
+CLOSE="$(awk '/case "\$\("\$root\/bin\/priest-config" get send\)" in/{f=1} f{print} f&&/^esac/{exit}' "$SKILL")"
 [ -n "$CLOSE" ] && ok "the closing step's send block is found" || bad "closing send block not found in the skill"
 close_dry() {  # the skill's own closing block, with priest-send pinned to a dry run
   (cd "$TMP/repo-a" && PATH="$REPO/bin:$PATH" root="$REPO" bash -c "$(printf '%s' "$CLOSE" \
-    | sed -e 's#bin/priest-config#"$root"/bin/priest-config#' \
-          -e 's#"$root/bin/priest-send" >/dev/null 2>&1#"$root/bin/priest-send" --dry-run --identified --endpoint '"$DEAD"' --token t#' \
+    | sed -e 's#"$root/bin/priest-send" >/dev/null 2>&1#"$root/bin/priest-send" --dry-run --identified --endpoint '"$DEAD"' --token t#' \
           -e '/priest-diagram/,/fi/d')")
 }
 rm -f "$CLAUDE_CONFIG_DIR/priest/config.json"
