@@ -37,6 +37,7 @@
 # Usage:
 #   priest-pending --repo <clone>    clone to check; repeatable; defaults to $PWD
 #   priest-pending --json            machine-readable
+#   priest-pending --prod-json       the prowler prod rungs owed: merged, prod not verified
 #   priest-pending --quiet           print only if something is blocked
 #   priest-pending --notify          also pipe the summary to $PRIEST_NOTIFY_CMD
 #
@@ -74,21 +75,97 @@ priest_trap_errors "$@"
 
 priest_require jq
 
-EMIT=0; QUIET=0; NOTIFY=0; TARGETS=()
+EMIT=0; PROD_EMIT=0; QUIET=0; NOTIFY=0; TARGETS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --json)   EMIT=1 ;;
+    --prod-json) PROD_EMIT=1 ;;
     --quiet)  QUIET=1 ;;
     --notify) NOTIFY=1 ;;
     --repo)   shift; [ -n "${1:-}" ] || priest_die "--repo needs a path"
               [ -d "$1" ] || priest_die "--repo is not a directory: $1"
               TARGETS+=( "$( cd "$1" && pwd )" ) ;;
-    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)        priest_die "unknown argument: $1" ;;
   esac
   shift
 done
 [ "${#TARGETS[@]}" -gt 0 ] || TARGETS=( "$PWD" )
+
+# THE PROD RUNGS OWED. A priest-prowler prowl that will land arms its prod rung by
+# writing <primary checkout>/.priest/prowler/<run-id>/prod.json with status
+# `pending` (skills/priest-prowler/references/prod.md). Once that commit has merged
+# into the default branch, the rung is owed and nobody is running it: this is how
+# the SessionStart notice says so. It is a separate reading from the escalations
+# below, and it stays out of --json so that array keeps its one shape.
+#
+# LOCAL GIT ONLY. "Merged" is `merge-base --is-ancestor` against the default branch
+# as this clone already knows it — no fetch, no network, no deploy probe. The
+# notice runs at session start and must not reach out; a stale local main makes it
+# late, never wrong about what it says.
+#
+# EVERY FIELD IS UNTRUSTED. A record is a file on disk that anything could have
+# written, and its fields reach a git argument, this command's output and, through
+# the notice, a model's session. So a record is used only when every field has its
+# expected shape; anything else is skipped with one line on stderr, and never
+# turns a failure to read into "nothing is owed".
+prod_default_ref() { # <clone> -> the default branch ref, or nothing
+  local r
+  r="$(priest_git -C "$1" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"
+  if [ -n "$r" ] && priest_git -C "$1" rev-parse -q --verify "$r^{commit}" >/dev/null 2>&1; then
+    printf '%s' "$r"; return
+  fi
+  for r in main master; do
+    if priest_git -C "$1" rev-parse -q --verify "refs/heads/$r^{commit}" >/dev/null 2>&1; then
+      printf '%s' "$r"; return
+    fi
+  done
+}
+prod_rows() { # <clone> -> one JSON row per merged, unverified prod rung
+  local clone="$1" gcd primary ref rec row commit
+  gcd="$(priest_git -C "$clone" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  primary="$(dirname "$gcd")"
+  [ -d "$primary/.priest/prowler" ] || return 0
+  ref="$(prod_default_ref "$clone")"
+  if [ -z "$ref" ]; then
+    printf 'priest-pending: no default branch found in %s — prod rungs not checked\n' "$primary" >&2
+    return 0
+  fi
+  for rec in "$primary"/.priest/prowler/*/prod.json; do
+    [ -f "$rec" ] || continue
+    row="$(jq -c --arg repo "$primary" '
+      select(type == "object" and .status == "pending")
+      | select((.commit | type) == "string" and (.commit | test("^[0-9a-f]{40}$")))
+      | select((.run_id | type) == "string" and (.run_id | test("^[A-Za-z0-9._-]+$")))
+      | select((.branch | type) == "string" and (.branch | test("^[A-Za-z0-9._/-]+$")))
+      | select(.prod_url == null or ((.prod_url | type) == "string" and (.prod_url | test("^https?://[^[:space:][:cntrl:]]+$"))))
+      | {run_id, branch, commit, prod_url, repo: $repo, status: "merged, prod not verified"}
+    ' "$rec" 2>/dev/null)"
+    if [ -z "$row" ]; then
+      if ! jq -e '.status == "done"' "$rec" >/dev/null 2>&1; then
+        printf 'priest-pending: skipped an unreadable or malformed prod record: %s\n' "$rec" >&2
+      fi
+      continue
+    fi
+    commit="$(printf '%s' "$row" | jq -r .commit)"
+    priest_git -C "$clone" merge-base --is-ancestor "$commit" "$ref" 2>/dev/null || continue
+    printf '%s\n' "$row"
+  done
+}
+PROD_ROWS="$(for t in "${TARGETS[@]}"; do prod_rows "$t"; done | jq -s -c 'unique_by(.repo + .run_id)')"
+[ -n "$PROD_ROWS" ] || PROD_ROWS='[]'
+if [ "$PROD_EMIT" -eq 1 ]; then
+  printf '%s\n' "$PROD_ROWS"
+  exit 0
+fi
+P_N="$(printf '%s' "$PROD_ROWS" | jq 'length')"
+prod_summary() {
+  printf '%s' "$PROD_ROWS" | jq -r '
+    "\(length) prod rung(s) owed:",
+    (.[] | "  \(.branch)  [merged, prod not verified]  \(.repo)",
+           "    prowl: \(.run_id) at \(.commit[:12])\(if .prod_url then " — " + .prod_url else "" end)",
+           "    re-enter with /priest-resume")'
+}
 
 # Classified by the SAME poller, so "blocked" here can never mean something
 # different from `escalate` there.
@@ -142,7 +219,11 @@ if [ "$EMIT" -eq 1 ]; then
 fi
 
 if [ "$N" -eq 0 ]; then
-  [ "$QUIET" -eq 1 ] || printf 'nothing is blocked on you.\n'
+  if [ "$P_N" -gt 0 ]; then
+    prod_summary
+  else
+    [ "$QUIET" -eq 1 ] || printf 'nothing is blocked on you.\n'
+  fi
   exit 0
 fi
 
@@ -176,6 +257,7 @@ SUMMARY="$(printf '%s' "$ROWS" | jq -r --arg n "$N" --argjson layouts "$LAYOUTS_
          "    detail:   priest-progress --repo \(.repo // "<clone>")")')"
 
 printf '%s\n' "$SUMMARY"
+[ "$P_N" -eq 0 ] || prod_summary
 
 # A parked run blocks nobody by definition, so it is deliberately NOT counted
 # here. Conflating the two produces the pager everyone mutes (DESIGN §3).

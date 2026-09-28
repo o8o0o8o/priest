@@ -639,21 +639,23 @@ is the *unit* of adjustment — one more flat key per knob, or a named profile t
 sets several at once. If V3 lands, "code review only" is exactly such a profile,
 so V3 and V9 should be decided together rather than in sequence.
 
-**V11 — business value.** *Decided, unbuilt, and blocked on nothing but the
-build.* Every piece it needs to extend exists: `priest-lurker` drafts, the Phase 0b
-prompt proposes under **R65**, the dispatch record carries, `priest-ripper` maps,
-the plan gate checks. The two limits are part of the decision, not later polish:
+**V11 — business value.** *Partly built.* **Built:** `priest-lurker` drafts, the
+Phase 0b prompt proposes under **R65**, the dispatch record carries, and
+`priest-ripper` maps each child to the value. **Decided, unbuilt, blocked on
+nothing but the build:** the plan-gate check that an acceptance criterion
+observes the value signal, and the final verdict — both were split out and
+parked, not landed. The two limits are part of the decision, not later polish:
 the in-run verdict is *capability delivered*, never *value realised*, and it is
 report-only with no veto.
 
-**V12 — `priest-prowler`, QA as a stage.** *Decided, unbuilt, and blocked on
-nothing but the build* — which includes moving the QA station out of
-`priest-crusher` in the same change. Three parts of the decided design wait on
-inputs **by design, at run time**, not on anything before the build: the prod
-rung runs only when a human re-enters it through `/priest-resume` after a
-deploy; anything past public logged-out reads needs the repo to supply a test
-account; and routing a reopen without escalating needs measured agreement,
-which does not exist yet, so every reopen escalates until it does.
+**V12 — `priest-prowler`, QA as a stage.** *Built.* The stage, the removal of the
+QA station from `priest-crusher`, the smoke list, the prod rung and the pipeline
+wiring (`skills/priest/references/stage-prowler.md`) have all landed. Two parts
+wait on inputs **by design, at run time**: the prod rung runs only when a human
+re-enters it through `/priest-resume` after a deploy, and anything past public
+logged-out reads needs the repo to supply a test account. **Every reopen
+escalates, and nothing measures agreement** — the corpus that would have is
+retired — so there is no mechanism by which that changes, and none is promised.
 
 ---
 

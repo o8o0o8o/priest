@@ -285,20 +285,20 @@ collapsed into `lib/`. Those three files were roughly four-fifths restatement of
 that it is not the thing its directory means — so the compact part is here, once,
 and the arguments stayed with the skills where a reader is already looking.
 
-| | `priest-lurker` | `priest-ripper` | `priest-gleaner` |
-|---|---|---|---|
-| invoke | `skill:priest-lurker` | `skill:priest-ripper` | `skill:priest-gleaner` |
-| deterministic half | `bin/priest-context` | `bin/priest-decompose` | `bin/priest-report` |
-| artifact | context bundle | decomposition, carrying a size `assessment` | issue report |
-| schema | `lib/schema/context-bundle.schema.json` | `lib/schema/decomposition.schema.json` | `lib/schema/report.schema.json` |
-| validator | `priest-context --validate` | `priest-decompose --check` | `priest-report` (validates as it writes) |
-| provenance | `findings[].provenance`, cross-checked against `sources[].id` | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken and `fog[]` the decisions not yet phrasable | the field each row came from, plus `extracted` beside `seen` per source |
-| sensitivity | `identified` unless every source is local | **inherited** from the bundle, never recomputed | `identified`, with no second value available |
-| scope | one profile per bundle | the bundle's | the run — or every child of a split, as one artifact (`--dispatch`) |
-| gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag. Two questions: approve the split, and **choose the run order** | none |
-| position (`side`, column 8 of `PRIEST_STAGES`) | before the workflow | before the workflow | **after** it |
-| writes a decision row | no | no | no |
-| egress | **NONE** — never committed, never sent. Its PATH is named in the workflow handover, which seeds the run (R52) | none | `priest-send` only |
+| | `priest-lurker` | `priest-ripper` | `priest-prowler` | `priest-gleaner` |
+|---|---|---|---|---|
+| invoke | `skill:priest-lurker` | `skill:priest-ripper` | `skill:priest-prowler` | `skill:priest-gleaner` |
+| deterministic half | `bin/priest-context` | `bin/priest-decompose` | none — `bin/priest-smoke` holds its smoke list | `bin/priest-report` |
+| artifact | context bundle | decomposition, carrying a size `assessment` | QA report, one entry per rung | issue report |
+| schema | `lib/schema/context-bundle.schema.json` | `lib/schema/decomposition.schema.json` | `lib/schema/prowler-report.schema.json` | `lib/schema/report.schema.json` |
+| validator | `priest-context --validate` | `priest-decompose --check` | the schema, by the skill as it writes | `priest-report` (validates as it writes) |
+| provenance | `findings[].provenance`, cross-checked against `sources[].id` | `tasks[].context_refs` → `findings[].id`, cross-checked when `--bundle` is passed; `rejected[]` records the splits not taken and `fog[]` the decisions not yet phrasable | per observation: the build, the target and how it was reached | the field each row came from, plus `extracted` beside `seen` per source |
+| sensitivity | `identified` unless every source is local | **inherited** from the bundle, never recomputed | `identified` | `identified`, with no second value available |
+| scope | one profile per bundle | the bundle's | one child run | the run — or every child of a split, as one artifact (`--dispatch`) |
+| gate | none | **ALWAYS HUMAN** — no exception rule, no `--approve` flag. Two questions: approve the split, and **choose the run order** | none — but **every reopen escalates**, and a fix is a directive resuming the `priest-crusher` run | none |
+| position (`side`, column 8 of `PRIEST_STAGES`) | before the workflow | before the workflow | **after** it, at each child's landing surface — not a `PRIEST_STAGES` row; its key is `prowler_rungs`, and `off` skips it | **after** it |
+| writes a decision row | no | no | no | no |
+| egress | **NONE** — never committed, never sent. Its PATH is named in the workflow handover, which seeds the run (R52) | none | none | `priest-send` only |
 
 **`position` is data now, and it is the one row code reads to decide something.**
 `bin/priest-dispatch --to` derives its hand-off seams from it: every stage placed
@@ -318,9 +318,9 @@ change of shape and not a relaxation of this row.
 
 Both were written down as stages in the sense the table above defines: bounded
 producers that run to completion, emit one validated artifact, and log no
-`decisions.jsonl` row. **Research is still unbuilt. QA was built, and not as a
-stage** — its entry below records what it became and why the shape changed, which
-is more useful than the specification it replaced.
+`decisions.jsonl` row. **Research is still unbuilt. QA was built first as
+stations inside the workflow, and is now a stage, `priest-prowler`** — its entry
+below records both shapes and why it moved.
 
 What follows is what each owes against the four obligations, written down so the
 shape is argued with rather than invented at the moment someone wants one.
@@ -354,8 +354,21 @@ single-commit rule). Both were opt-in behind a plugin setting that defaulted to
 **Both stations, the skill and their settings are now removed** (`docs/VISION.md`
 V12). QA is the `priest-prowler` stage (`skills/priest-prowler/SKILL.md`), and its
 rung setting is `prowler_rungs` in `bin/priest-config`, default `local`. The
-workflow keeps its Phase 7 preview check of the acceptance criteria. The rest of
-this entry is the history of the station build, kept for its reasoning.
+workflow keeps its Phase 7 preview check of the acceptance criteria.
+
+**How `/priest` runs it** is `skills/priest/references/stage-prowler.md`: after
+the workflow and before `priest-gleaner`, once per child at its landing surface,
+local then preview. `prowler_rungs off` skips it. It grades findings by the
+(a)/(b)/(c) test and routes nothing; **every reopen escalates to the human**, and
+nothing measures agreement that could license routing one without asking. A fix
+is a directive that resumes the `priest-crusher` run, never a write to its state.
+It is **not** a `PRIEST_STAGES` row — its key has four values rather than
+`on/ask/off`, and it owns no `priest-dispatch` transition — so the cost table
+below was paid only in part.
+
+The rest of this entry is the history of the station build, kept for its
+reasoning. Where it says QA adds no peer, that described the stations; the stage
+does add one, and the V8 note below applies to it.
 
 Three things that changed from the spec above, each with its reason:
 

@@ -50,8 +50,11 @@ entry in the report. A rung that cannot be reached is still recorded, with
 one must read differently. Never substitute a code reading for an unreachable
 target; a proxy would launder "not observed" into a clean bill of health.
 
-The prod rung is not part of this stage yet (`docs/VISION.md` V12). Do not exercise
-prod.
+A third rung, **prod**, is not part of this pass: it runs after the change has
+merged, re-entered through `/priest-resume`, and without a test account it is
+public, logged out and read-only. Its contract — what it may touch, the
+once-per-repo account question, and how it is armed and re-entered — is
+[`references/prod.md`](references/prod.md). Never exercise prod outside it.
 
 ## Three modes, per rung
 
@@ -142,9 +145,9 @@ A finding that plainly concerns no criterion is not in doubt, and grades by (b)
 and (c) alone — `none` when neither applies. There is no second severity path.
 
 Grading is not routing. The stage writes the grade; what happens next is the
-caller's. Under `/priest`, every reopen escalates to a human until agreement is
-measured, and a fix is a directive that resumes the workflow run — never an edit
-made from here.
+caller's. Under `/priest`, every reopen escalates to a human — nothing measures
+agreement that could license routing one without asking — and a fix is a
+directive that resumes the workflow run, never an edit made from here.
 
 ## What it writes — one artifact, and nothing else
 

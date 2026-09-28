@@ -620,6 +620,72 @@ expect "…and the ambiguous case reaches no gate" "" \
 expect "unreadable state on re-entry: escalates" "1 | ESCALATE: f/run has unreadable state" \
   "$(run_reentry "$UNREADABLE" f/run)"
 
+# --- priest-prowler in the pipeline ---------------------------------------
+# The QA stage sits between the workflow and priest-gleaner. Nothing executes a
+# protocol here, so what is held is the source's claims, each as a function run
+# on the real file AND on a mutated copy — a check that cannot fail on the
+# mutation is not a check.
+PSKILL="$ROOT/skills/priest/SKILL.md"
+PSTAGE="$ROOT/skills/priest/references/stage-prowler.md"
+
+# The pipeline line in Phase 0c, in order: crusher, then prowler, then gleaner.
+prowler_in_order() { # <file> -> 0 when the diagram names crusher → prowler → gleaner
+  grep -qE 'priest-crusher \(×N\)  ──►  priest-prowler  ──►  priest-gleaner' "$1"
+}
+expect "the /priest pipeline runs priest-prowler between the workflow and gleaner" "0" \
+  "$(prowler_in_order "$PSKILL"; printf '%s' "$?")"
+sed 's/priest-prowler  ──►  priest-gleaner/priest-gleaner  ──►  priest-prowler/' "$PSKILL" > "$W/skill-swapped.md"
+expect "…and a diagram with the two swapped is caught" "1" \
+  "$(prowler_in_order "$W/skill-swapped.md"; printf '%s' "$?")"
+
+expect "SKILL.md points at the stage reference as a MANDATORY READ" "1" \
+  "$(grep -c 'MANDATORY READ before this step:\*\* \[`references/stage-prowler.md`\]' "$PSKILL")"
+expect "the landing surface runs priest-prowler after the final review" "1" \
+  "$(grep -c 'Then run `priest-prowler` for that child' "$PSKILL")"
+
+# The key: prowler_rungs is read, and `off` skips the stage.
+key_turns_off() { # <file> -> 0 when the reference reads prowler_rungs and names off as a skip
+  grep -q 'bin/priest-config get prowler_rungs' "$1" \
+    && grep -q '| `off` | \*\*nothing — the stage is skipped\*\*' "$1"
+}
+expect "the stage reads prowler_rungs, and off skips it" "0" \
+  "$(key_turns_off "$PSTAGE"; printf '%s' "$?")"
+grep -v 'nothing — the stage is skipped' "$PSTAGE" > "$W/stage-nooff.md"
+expect "…and a reference without the off arm is caught" "1" \
+  "$(key_turns_off "$W/stage-nooff.md"; printf '%s' "$?")"
+
+# Routing: every reopen escalates, nothing measures agreement, a fix is a
+# directive, never a write.
+routes_honestly() { # <file>
+  local flat; flat="$(tr '\n' ' ' < "$1" | tr -s ' ')"
+  case "$flat" in *'Every finding with `reopen: true` escalates to the human.'*) ;; *) return 1 ;; esac
+  case "$flat" in *'Nothing measures agreement'*) ;; *) return 1 ;; esac
+  case "$flat" in *'A fix is a directive that resumes the `priest-crusher` run'*) ;; *) return 1 ;; esac
+  case "$flat" in *'Never a write to the run'*'STATE.json'*) ;; *) return 1 ;; esac
+  case "$flat" in *'until agreement is measured'*) return 1 ;; esac
+  return 0
+}
+expect "every reopen escalates, and a fix is a directive, never a write" "0" \
+  "$(routes_honestly "$PSTAGE"; printf '%s' "$?")"
+{ cat "$PSTAGE"; echo 'Every reopen escalates until agreement is measured.'; } > "$W/stage-promise.md"
+expect "…and a promise with no mechanism behind it is caught" "1" \
+  "$(routes_honestly "$W/stage-promise.md"; printf '%s' "$?")"
+# The stage's own skill must not make the promise the reference refuses.
+expect "priest-prowler's skill makes no until-agreement-is-measured promise" "0" \
+  "$(tr '\n' ' ' < "$ROOT/skills/priest-prowler/SKILL.md" | tr -s ' ' | grep -ci 'until agreement is measured')"
+
+# The stage writes no decision row and never reads the plan.
+expect "the stage reference states it writes no decision row" "1" \
+  "$(grep -c 'It writes \*\*no decision row\*\*' "$PSTAGE")"
+expect "the stage is never handed the plan" "1" \
+  "$(grep -c '^\*\*Never hand it the plan\*\*' "$PSTAGE")"
+
+# The docs that name the stage set.
+expect "PIPELINE.md's stage table has a priest-prowler column" "1" \
+  "$(grep -c '^| | `priest-lurker` | `priest-ripper` | `priest-prowler` | `priest-gleaner` |$' "$ROOT/docs/PIPELINE.md")"
+expect "CLAUDE.md's layering list names priest-prowler" "1" \
+  "$(grep -c '^skills/priest-prowler/SKILL.md ' "$ROOT/CLAUDE.md")"
+
 # THE SUMMARY AND THE EXIT CHECK LIVE AT EOF, and this comment is here because
 # they have been lost twice in this file's short history — once by appending new
 # cases after them, once by a refactor that moved a block past them. Either way
