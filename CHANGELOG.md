@@ -38,8 +38,23 @@ and publishes the page. Held by `tests/diagram.test.sh`.
 the human approved: structure, numbers, child titles and the value statement. The
 task text, dispatch title, split reason and status label are dropped. `run` is the
 same pseudonym the run's metrics rows carry. `docs/METRICS.md` documents the
-payload. The `/priest` closing step does not send it yet. Held by
-`tests/send-diagram.test.sh`.
+payload. The `/priest` closing step now sends it beside the metrics feed, under
+the same `send` setting (`always` or `per-run`), silent and never fatal. An
+install without `priest-diagram` prints one note in Phase 3 and skips it. Held by
+`tests/send-diagram.test.sh` and `tests/close-diagram-send.test.sh`.
+
+### The send question is asked once, at first run
+
+`priest-preflight --resolve` names `send_consent` in `ask=` while `send` still
+reads its shipped default and an endpoint is set. The `/priest` Phase 0b prompt
+asks it once and saves the answer globally. An unanswered question keeps the
+shipped `always`, so metrics are sent by default and the question is how to opt
+out. The context bundle is never sent. The docs no longer say there is no sender.
+
+### `tests/eval.test.sh` no longer fails on SIGPIPE
+
+One check piped `priest-eval` into `grep -q` under `pipefail`, so it failed when
+`grep` exited first. Under load it failed in 117 of 200 runs; it now passes.
 
 ### Phase 0b no longer asks about suggestions
 
