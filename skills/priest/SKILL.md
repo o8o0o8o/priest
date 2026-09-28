@@ -1423,8 +1423,9 @@ that dispatch.
 - **Ripper now runs on tasks nobody called big.** So it sizes the ask first and a
   **pass-through** is a legitimate answer — see its `assessment` verdict below. A
   manufactured split is the failure mode of a decompositor that always splits.
-- **A handed-over bundle costs priest the plan gate.** Phase 1 hands the bundle to
-  the workflow, which makes the run *seeded*, which under **R52** means priest
+- **A handed-over bundle with an external finding costs priest the plan gate.**
+  Phase 1 hands the bundle to the workflow; a finding from a non-internal source
+  makes the run *seeded* (recorded by `priest-dispatch`, §2e), which under **R52** means priest
   escalates its plan gate instead of judging it (§2e). Running priest-lurker by default
   therefore makes escalation the common case at that gate, not the exception. That
   is the price of the seam, and it is the right way round: priest gives up
@@ -1836,7 +1837,8 @@ already use, so it is safe under miscalibration: seeding can only ever *remove*
 priest's authority over the resulting plan, never add to it.
 
 So handing over a bundle is not free, and the price is paid in the same breath as
-the benefit: **record that this run was seeded**, and at 2e escalate its plan gate
+the benefit: **record whether this run was seeded** — `priest-dispatch` derives
+it from the bundle's findings when the lurker stage is recorded — and at 2e escalate its plan gate
 rather than judging it. §2e's first question — *is this a plan you may judge at
 all* — now has a second way to answer no.
 
@@ -2329,14 +2331,20 @@ formality — it is the difference between a dispatcher and a pass-through.
 | `plan-approval` | trips no exception clause. Yours to judge — **unless you seeded this run**, below. |
 | `plan-approval-exception` | **escalate.** Do not spawn a judge, do not resume. |
 
-**Before the clauses: did you seed this run's input? (R52.)** If Phase 1 handed
-the workflow a `priest-lurker` bundle, **escalate this gate and do not judge it**, whatever
-`classify.jq` returned. Say why in the escalation — that priest supplied part of
+**Before the clauses: did you seed this run's input? (R52.)** If the dispatch
+records this run as **seeded** — `priest-dispatch --show` prints `seeded   : yes`,
+from `stages.lurker.seeded.value` — **escalate this gate and do not judge it**,
+whatever `classify.jq` returned. Handing over a bundle is not by itself seeding:
+`priest-dispatch` marks the run seeded only when some finding came from a source
+kind that is not internal (anything but `git`, `file`, `prior-art`), and records
+those findings as the basis. A bundle of only this repo's history and docs is
+priest's own reading of what the workflow could read itself, and leaves the plan
+judgeable. A record with a bundle and no flag predates it and reads as seeded. Say why in the escalation — that priest supplied part of
 the input the plan was written from, so its second opinion is not second.
 
 This is a **precondition, not a clause.** It is answered from priest's own record
-of what it handed over — `priest-dispatch`'s show form names the bundle, and the
-reading step returns it as ` · seeded=<yes|no>` — and not from anything the run wrote, which is why it does not live in `lib/classify.jq`
+of what it handed over — `priest-dispatch`'s show form prints the recorded flag
+and its basis, and the reading step returns it as ` · seeded=<yes|no>` — and not from anything the run wrote, which is why it does not live in `lib/classify.jq`
 with the clauses that read run state. `RULES.md` places it here for that reason.
 
 It is also **one-way**, like every other rule at this gate: seeding can only turn a

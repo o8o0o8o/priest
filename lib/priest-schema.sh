@@ -384,3 +384,11 @@ priest_record_operation() {
 
   printf '%s\n' "$row" >> "$store/operations.jsonl"
 }
+
+# The source kinds a priest-lurker bundle reads without leaving the machine, as a
+# JSON array for `jq --argjson`. Every other kind is EXTERNAL. One definition,
+# because two readers ask the same question of a bundle: priest-context refuses a
+# `local-only` bundle carrying an external source, and priest-dispatch decides
+# whether a finding seeds the run (R52). Two spellings of the list would let a new
+# kind be external to one and internal to the other.
+PRIEST_INTERNAL_SOURCE_KINDS='["git","prior-art","file"]'

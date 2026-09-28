@@ -165,6 +165,28 @@
           "type": ["array", "null"],
           "items": { "type": "string", "pattern": "^t[0-9]+$" },
           "description": "RIPPER ONLY. The execution order a HUMAN chose at the split gate, as task ids. Absent or null means no order was chosen, and the dependency-derived order printed by `priest-decompose --order` stands. It is RECORDED rather than recomputed because it is an answer, not a derivation: the dependency graph fixes only what cannot start before what, and every ordering it leaves free is the human's call — exactly the part a re-derivation on resume would silently overwrite."
+        },
+        "seeded": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["value", "basis"],
+          "properties": {
+            "value": { "type": "boolean" },
+            "basis": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["finding", "source_id", "kind"],
+                "properties": {
+                  "finding": { "type": ["string", "null"] },
+                  "source_id": { "type": ["string", "null"] },
+                  "kind": { "type": "string" }
+                }
+              }
+            }
+          },
+          "description": "LURKER ONLY. Whether handing this bundle over seeds the run under R52, and why. `value` is true when any finding comes from a source whose kind is not internal (`PRIEST_INTERNAL_SOURCE_KINDS` in lib/priest-schema.sh: git, file, prior-art), whatever its confidence. `basis` lists each finding that made it so, with its source_id and kind; kind `unresolved` means the finding names no source in the bundle, `unknown` means its source has no kind, `unreadable` means the bundle could not be read as one. All three fail closed to seeded, because under R52 seeding only ever removes priest's authority over the plan. Null for a non-`ok` lurker record: no bundle was handed. Absent on a record written before this field existed, which readers treat as seeded. NOT BUILT: a finding from an internal source that quotes an external one (a file quoting a Slack thread) counts as internal."
         }
       }
     }

@@ -132,9 +132,10 @@ the same ticket. It is **never transmitted**, is never committed, and
 its `inferred` findings are not passed on as fact — the workflow is told to carry
 those as assumptions.
 
-**Handing it over makes the run seeded, and that costs the plan gate.** Under
-**R52**, a plan whose input priest supplied is a plan priest may not judge: §2e
-escalates it. Pay that; do not quietly withhold the bundle to keep the authority,
+**Handing it over makes the run seeded when any finding is external, and that
+costs the plan gate.** `priest-dispatch --record … --stage lurker=ok:<bundle>`
+records the flag and the findings that set it. Under **R52**, a plan whose input
+priest supplied is a plan priest may not judge: §2e escalates it. Pay that; do not quietly withhold the bundle to keep the authority,
 which would trade the run's context for priest's own convenience.
 
 **R45 is untouched, because its subject is different.** What earlier *runs*

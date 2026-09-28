@@ -116,6 +116,17 @@ and what came back — including nothing. Prefer quoting to summarising: mark a
 finding `quoted` only when the source says it, `inferred` when you concluded it.
 **Only `quoted` findings may be handed on as fact.**
 
+**Which sources count as external.** A source's `kind` is internal when it is
+`git`, `file` or `prior-art` — `PRIEST_INTERNAL_SOURCE_KINDS` in
+the priest shell library, the same split `priest-context` uses for `local-only` —
+and every other kind is external. When priest hands this bundle over,
+`priest-dispatch` marks the run **seeded** (R52) if any finding's `source_id`
+names an external source, whatever its confidence. So give every finding the
+`source_id` it actually came from: a finding that names no source counts as
+external. **Known gap, not built:** a finding read from an internal source that
+quotes an external one — a repo doc pasting a Slack thread — counts as internal.
+Marking it (a per-finding `quotes_external`) is a follow-up.
+
 **5. Name the gaps.** What you could not establish is part of the reading. A
 bundle with findings and no gaps is claiming a complete sweep, which is almost
 never true.

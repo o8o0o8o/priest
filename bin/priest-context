@@ -277,8 +277,10 @@ fi
 
 # Sensitivity must match content, not intent. A bundle carrying a non-local
 # source is identified whatever its author typed.
+# A non-string kind is external: jq's `index` on an array is a subsequence match,
+# so ["git"] would otherwise pass as internal.
 if [ "$(jq -r '.sensitivity' "$BUNDLE")" = "local-only" ]; then
-  ext="$(jq -r '[.sources[]? | select(.kind | IN("git","prior-art","file") | not) | .kind] | unique | join(", ")' "$BUNDLE")"
+  ext="$(jq -r --argjson internal "$PRIEST_INTERNAL_SOURCE_KINDS" '[.sources[]? | select((.kind | type) != "string" or (.kind as $k | $internal | index($k) | not)) | (.kind | tostring)] | unique | join(", ")' "$BUNDLE")"
   [ -z "$ext" ] || say_bad "sensitivity is local-only but external sources are present: $ext"
 fi
 
