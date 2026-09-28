@@ -204,7 +204,7 @@ Fail-open: if `priest-run-list` is not on `PATH` or errors, or the `priest-resum
     { "kind": "auto-approved-ambiguity|thin-cite-decision|drift-auto-continue|risk-accepted", "note": "<what was assumed to stay unattended>", "at": "ISO-8601" }
   ],
   "followups": [
-    { "source": "code-review", "note": "Consider extracting X helper", "at": "ISO-8601" }
+    { "source": "code-review", "note": "Consider extracting X helper", "caught_by": "code-review", "at": "ISO-8601" }
   ],
   "pr_url": null,
   "settings": {

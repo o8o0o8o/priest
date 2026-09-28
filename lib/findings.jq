@@ -157,6 +157,19 @@ def phase_of($s):
     elif ($t | test("-(r|round|pass)-?([0-9]+)$")) then ($t | sub("-(r|round|pass)-?[0-9]+$"; ""))
     else $t end;
 
+# ── caught_by: the gate that FIRST caught a finding ─────────────────────────
+# Read from the entry's own `caught_by` key and nothing else. The plugin writes it
+# once, when the finding is first recorded (state-schema.md, "First-catching
+# gate"), so it survives a later park or re-label that rewrites `source`. It is
+# NOT derived from `source` or `phase`: those say where an item was LAST handled,
+# and reading them as the first catch would credit whichever gate parked it.
+# A value outside the vocabulary is null, which the report counts as
+# unattributed — never as a new gate and never as a zero for a real one.
+def catch_gates: ["self-verify", "gate-a", "code-review", "security-review", "gate-b", "bot-review", "preview"];
+def caught_by_of($v):
+  ($v | if type == "object" then .caught_by else null end | _s) as $g
+  | if ($g | IN(catch_gates[])) then $g else null end;
+
 # ── kind: derived, never judged ──────────────────────────────────────────────
 # TWO derivations only, and both are the ones `bin/priest-harvest` already makes
 # for the same reason (LEDGER-SPEC §4.1) — a literal string the plugin writes, not
@@ -226,6 +239,7 @@ def f_followups:
         source: (if ($src | length) > 0 then $src else null end),
         anchor: anchor_of($t),
         self_inflicted: null,
+        caught_by: caught_by_of($v),
         text: $t,
         at: ($v.at | if type == "string" then . else null end) } ];
 
@@ -260,6 +274,7 @@ def f_deferred:
         source: null,
         anchor: (txt([$v.location]) | if . == null then anchor_of($t) else anchor_of(.) end),
         self_inflicted: null,
+        caught_by: caught_by_of($v),
         text: $t,
         at: ($v.at | if type == "string" then . else null end) } ];
 
@@ -300,6 +315,7 @@ def f_assumptions:
         source: null,
         anchor: anchor_of($t),
         self_inflicted: null,
+        caught_by: null,
         text: $t,
         at: ($v.at | if type == "string" then . else null end) } ];
 
@@ -324,6 +340,7 @@ def f_checks:
         source: (txt([$v.name])),
         anchor: (if $t == null then null else anchor_of($t) end),
         self_inflicted: null,
+        caught_by: caught_by_of($v),
         text: (if $t == null then (txt([$v.name])) else $t end),
         at: ($v.at | if type == "string" then . else null end) } ]
   | map(select(.text != null));
@@ -350,6 +367,7 @@ def f_gate_b:
         source: null,
         anchor: null,
         self_inflicted: true,
+        caught_by: caught_by_of($v),
         text: (txt([$v.verdict, $v.scope])
                | if . == null then "Gate-B pass found defects inside a fix from an earlier pass." else . end),
         at: ($v.at | if type == "string" then . else null end) } ];
@@ -388,6 +406,7 @@ def f_history:
         anchor: (txt([($v.files // [] | if type == "array" then (if length > 0 then .[0] else null end) else null end)])
                  | if . == null then anchor_of($t) else anchor_of(.) end),
         self_inflicted: null,
+        caught_by: caught_by_of($v),
         text: $t,
         at: ($v.at | if type == "string" then . else null end) } ];
 

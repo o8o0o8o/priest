@@ -466,7 +466,17 @@ def report_summary:
     by_origin:      (group_by(.origin)      | map({ key: .[0].origin,      value: length }) | from_entries),
     by_disposition: (group_by(.disposition) | map({ key: .[0].disposition, value: length }) | from_entries),
     by_kind:        (group_by(.kind)        | map({ key: .[0].kind,        value: length }) | from_entries),
-    dispatcher_assumptions: ([ .[] | select(.dispatcher) ] | length) };'
+    dispatcher_assumptions: ([ .[] | select(.dispatcher) ] | length),
+    # CATCH RATE PER GATE, from the one field that records it (`caught_by`,
+    # lib/findings.jq). EVERY gate in the vocabulary is a key, so a gate that
+    # caught nothing reads n=0 rather than being absent — absence would be
+    # indistinguishable from a gate this command never looked for. Rows with no
+    # attribution are counted apart as `unattributed`, never folded into a zero:
+    # only finding origins are counted, because an assumption or a detector
+    # clause is not something a gate caught.
+    catch_by_gate: ([ .[] | select(.origin | IN("followup", "code-review", "check", "gate-b", "history")) ] as $f
+      | { gates: (reduce catch_gates[] as $g ({}; .[$g] = ([ $f[] | select(.caught_by == $g) ] | length))),
+          unattributed: ([ $f[] | select(.caught_by == null) ] | length) }) };'
 
 # The bundle, read once. The bundle is OPTIONAL and read-only, and an unreadable
 # one is reported as absent rather than as an error: this command's job is to
@@ -630,7 +640,7 @@ build_dispatch_report() { # <clone> <dispatch.json>
     children="$(printf '%s' "$children" | jq -c --argjson e "$entry" '. + [$e]')"
   done <<< "$order"
 
-  jq -n "$BUNDLE_NOTES_JQ"'
+  jq -n -L "$ADAPTER_DIR" 'include "findings"; '"$BUNDLE_NOTES_JQ"'
       [ $children[] | select(.art != null) ] as $ok
       | ([ $children[]
            | . as $c
@@ -675,6 +685,7 @@ render() { # <artifact-json>
     (if (.issues | length) > 0 then
        ( "   by origin:      " + ([ .summary.by_origin      | to_entries[] | "\(.key) \(.value)" ] | join("  ")) ),
        ( "   by disposition: " + ([ .summary.by_disposition | to_entries[] | "\(.key) \(.value)" ] | join("  ")) ),
+       ( "   first caught by: " + ([ .summary.catch_by_gate.gates | to_entries[] | "\(.key) n=\(.value)" ] | join("  ")) + "  unattributed n=\(.summary.catch_by_gate.unattributed)" ),
        ""
      else empty end),
     ( .issues

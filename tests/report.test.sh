@@ -559,5 +559,40 @@ report --dispatch "$DID" --repo "$DC" --run feat/t1 >/dev/null 2>&1; rc=$?
 report --dispatch "../x" --repo "$DC" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] && ok "--dispatch refuses a traversal id" || bad "--dispatch traversal id rc=$rc"
 
+# --- first-catching gate (M8.1) ---------------------------------------------
+# Two Gate-A catches (a followup and a failing check), one Gate-B catch that
+# Phase 4 later deferred — its `caught_by` must win over where it now lives — one
+# finding with no attribution, and one with a value outside the vocabulary. The
+# out-of-vocabulary one and the bare one are both unattributed; neither may open
+# a bucket or land in a zero.
+cat > "$TMP/caught.json" <<'JSON'
+{ "branch": "feat/caught", "title": "first-catching gate",
+  "followups": [
+    { "source": "gate-a", "note": "missing guard in lib/x.sh:4", "caught_by": "gate-a", "at": "2026-09-28T00:00:00Z" },
+    { "source": "code-review", "note": "unattributed legacy entry", "at": "2026-09-28T00:00:00Z" },
+    { "source": "code-review", "note": "junk attribution", "caught_by": "somewhere", "at": "2026-09-28T00:00:00Z" } ],
+  "checks": [ { "name": "unit", "result": "fail", "gate": "gate-a", "evidence": "1 failing", "caught_by": "gate-a" } ],
+  "gates": { "code_review": { "deferred": [
+    { "label": "required", "location": "bin/y:9", "note": "bypass found adversarially", "caught_by": "gate-b" } ] } },
+  "assumptions": [ { "kind": "thin-cite-decision", "note": "an assumption is not a catch", "caught_by": "gate-a" } ] }
+JSON
+cj="$(report --state "$TMP/caught.json" --json 2>/dev/null)"
+printf '%s' "$cj" | jq -e '.summary.catch_by_gate.gates == {"self-verify":0,"gate-a":2,"code-review":0,"security-review":0,"gate-b":1,"bot-review":0,"preview":0}' >/dev/null \
+  && ok "catch_by_gate: gate-a 2, gate-b 1, every other gate present at 0" \
+  || bad "catch_by_gate attribution wrong: $(printf '%s' "$cj" | jq -c '.summary.catch_by_gate')"
+printf '%s' "$cj" | jq -e '.summary.catch_by_gate.unattributed == 2' >/dev/null \
+  && ok "catch_by_gate: a missing and an out-of-vocabulary caught_by are both unattributed" \
+  || bad "catch_by_gate unattributed wrong: $(printf '%s' "$cj" | jq -c '.summary.catch_by_gate.unattributed')"
+printf '%s' "$cj" | jq -e '[.issues[] | select(.origin == "code-review")][0].caught_by == "gate-b"' >/dev/null \
+  && ok "a Gate-B catch later deferred by Phase 4 keeps caught_by gate-b" \
+  || bad "a deferred row lost its first-catching gate"
+printf '%s' "$cj" | jq -e '[.issues[] | select(.origin != "detector") | has("caught_by")] | all' >/dev/null \
+  && ok "every finding row carries a caught_by key" || bad "a finding row has no caught_by key"
+report --state "$TMP/caught.json" 2>/dev/null \
+  | grep -qF 'first caught by: self-verify n=0  gate-a n=2  code-review n=0  security-review n=0  gate-b n=1  bot-review n=0  preview n=0  unattributed n=2' \
+  && ok "rendered report prints n per gate, n=0 as n=0" || bad "rendered per-gate line missing or wrong"
+report --state "$TMP/caught.json" --out "$TMP/caught-out" >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 0 ] && ok "a report carrying caught_by still validates on write" || bad "report with caught_by failed --validate (rc=$rc)"
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
