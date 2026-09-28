@@ -110,6 +110,43 @@ count cannot carry:
   pass judged the diff against the ask and found it short. It is the one row in
   the artifact produced by reading the work rather than the run's claims about it.
 
+**3b. Judge the value verdict — the one judgement this stage makes, and it
+decides nothing.** The report's `value` object carries the value statement the
+human recorded at intake, read from the dispatch record by `--value-record` and never
+retyped. Say whether the finished run delivered that **capability**, as one of
+four values: `delivered`, `partial`, `not-delivered`, `not-assessable`.
+
+- **No statement recorded** (`value.statement` null — no dispatch record, no
+  `.value`, or basis `nobody-asked`) → `not-assessable`, always. Never `delivered`
+  over a value nobody stated; `--validate` refuses it.
+- **Any other verdict quotes its evidence (R25).** Each quote is one line copied
+  verbatim from a **tracked file committed at HEAD of the reported run's own
+  worktree** — the clone holding that run's `STATE.json`, on the run's branch,
+  never the clone the report is written in (in a pipeline that is the primary
+  checkout, whose HEAD does not yet carry the run's commit) — a file the change touched, a test, a committed fixture. `--validate`
+  accepts a source only if `git ls-files` names it as a tracked regular file, and
+  matches the quote against its committed content, not the working tree. So the
+  report, the verdict file, anything under `.priest/` (the run's own `CONTEXT.md`
+  included), a saved test output, a symlink, and an uncommitted edit are all
+  refused: cite the committed line, never a local artifact. Read the quotes from
+  the files; never type one from memory, and
+  never put quote text on a command line: write the verdict file with a tool that
+  writes files, not with `echo`.
+- **Wording is "capability delivered", never "value realised".** A run can show a
+  capability exists; whether anyone gained value from it is not observable here.
+
+Write `{"verdict": "...", "evidence": [{"quote": "...", "source": "<path>"}]}` to
+a file outside the run directory, then re-run the step-1 command with
+`--value-record <dispatch record> --value-verdict <that file>`. `--out` validates it:
+an empty or multi-line quote, a quote not found verbatim in its committed
+source, a source that is not a tracked file, or a
+claim over no recorded value exits 2. A standalone `--validate` with no
+`--state`/`--run` target accepts only `not-assessable`, since it has no worktree
+to check a quote against — stop and report that verbatim. The verdict
+changes no exit code and nothing routes on it. `--value-record` and `--value-verdict`
+apply to one run only; with more than one run in scope they are refused, so pass
+`--run` or `--state`.
+
 **4. Report the gaps as prominently as the findings.** Quote `gaps[]`. The
 `history` line in particular is a published readability rate (**R39**), not an
 apology: `history[].result` carried 260+ distinct values across the retired corpus, three

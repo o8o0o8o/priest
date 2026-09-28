@@ -14,12 +14,16 @@ The report itself is floor output, not an event.
 *Subagent step `gleaner-start`.* Handed: the dispatch id, the clone, the branch,
 whether `priest-lurker` ran, and any record the previous gate left for it, which it
 runs first. It runs step 1 below — unconditionally (R67) — as
-`bin/priest-report --repo <clone> --run <branch> --out <the report path>`, with
-`--bundle <the bundle path>` when `priest-lurker` ran, both paths resolved from the
-dispatch's artifact paths. **When the dispatch is a split** — its record carries
+`bin/priest-report --repo <clone> --run <branch> --out <the report path>
+--value-record <the dispatch record>`, with `--bundle <the bundle path>` when
+`priest-lurker` ran — the record from `bin/priest-dispatch --path <id> --repo <clone>`,
+the other paths from the dispatch's artifact paths. `--value-record` puts the
+recorded value statement in the report, so the verdict at this point is
+`not-assessable`. **When the dispatch is a split** — its record carries
 `children` — it runs `bin/priest-report --dispatch <id> --repo <clone> --out <the
 report path>` instead (plus `--bundle` as above), which writes ONE report over
-every child, each row naming its child and branch; then:
+every child, each row naming its child and branch, and carries no value verdict,
+which describes one run; then:
 
 ```bash
 bin/priest-dispatch --stage-start gleaner --detail "over the finished run <branch>"
@@ -51,7 +55,11 @@ nothing about what any of them said.
    existed, so a report survived only as long as whoever ran it remembered where
    it went. **Step 1 is unconditional (R67)** — see below.
 2. **Spawn a subagent** (per *Every stage runs in a subagent* in `../SKILL.md` Phase 0c) that invokes
-   `skill:priest-gleaner` to wrap it. The report stays on disk; nothing sends it.
+   `skill:priest-gleaner` to wrap it. Hand it the dispatch record path as well as
+   the report path: its value-verdict step re-runs the same command with
+   `--value-record <the dispatch record> --value-verdict <its verdict file>`, and
+   `--out` validates the verdict on the way out. Without both flags the verdict
+   never reaches the pipeline's report. The report stays on disk; nothing sends it.
 3. Record the outcome and close the run's transition — **one command**, run by a
    subagent step after the stage's notification:
 

@@ -122,6 +122,36 @@
     "summary": {
       "type": ["object", "null"],
       "description": "Counts by origin, disposition and kind. DERIVED FROM `issues` on every emit and never stored independently, because a tally maintained beside the list it counts is the drift lib/observations.jq was extracted to prevent: the retired `priest-analyze` rendered the prose and `priest-send` counts the flags, and a count that disagreed with its own list would make the dashboard's false-quiet reading false."
+    },
+    "value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "wording", "statement", "basis", "evidence"],
+      "description": "THE FINAL VALUE VERDICT: did the finished run deliver the capability the recorded value statement names? `statement` and `basis` are READ from the dispatch record's `.value` (`priest-report --value-record`), never retyped. The verdict is judged by the priest-gleaner stage and handed in through `--value-verdict`. The wording is `capability delivered` and never `value realised`: a run can show that a capability exists, and whether anyone gained value from it is not observable here. Nothing branches on it — it changes no exit code and routes nothing (GOALS §F, R10). Optional, so a report written before this field still validates.",
+      "properties": {
+        "verdict": {
+          "enum": ["delivered", "partial", "not-delivered", "not-assessable"],
+          "description": "`not-assessable` whenever no value was recorded (statement null). Any other verdict must carry at least one quote found verbatim in its named source (R25); `priest-report --validate` refuses it otherwise."
+        },
+        "wording": { "const": "capability delivered", "description": "The only phrase this verdict is rendered under." },
+        "statement": { "type": ["string", "null"], "description": "The dispatch record's `.value.statement`, verbatim. Null exactly when `basis` is not `human`." },
+        "basis": {
+          "enum": ["human", "nobody-asked", "none-recorded"],
+          "description": "The dispatch record's `.value.basis`, or `none-recorded` when no record, or no `.value` in it, was supplied."
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["quote", "source"],
+            "properties": {
+              "quote": { "type": "string", "minLength": 1, "description": "One line, copied verbatim from `source`. Checked by fixed-string containment, read from a file and never placed on a command line — a multi-line quote is refused because `grep -F -f` treats each line as an independent alternative." },
+              "source": { "type": "string", "minLength": 1, "description": "A readable file at validation time. A relative path resolves against the report's `repo`." }
+            }
+          }
+        }
+      }
     }
   }
 }
