@@ -40,7 +40,10 @@ mkdir -p "$TMP/real"; cp "$REPO"/tests/evals/runs/*.json "$TMP/real/"
 r="$("$EVAL" --runs "$TMP/real")"
 grep -qE '^touchpoints per task: [0-9]+\.[0-9]+ \(n=[0-9]+ of [0-9]+ tasks observed\)$' <<<"$r" \
   && ok "--runs elsewhere drops the fixtures qualifier" || bad "--runs elsewhere drops the fixtures qualifier"
-"$EVAL" --runs "$REPO/tests/evals/runs/." | grep -qF '(fixtures, not a measurement)' \
+# Captured, not piped: grep -q exits on the headline while priest-eval still has a
+# line to write, and under pipefail the SIGPIPE (141) failed a check that matched.
+d="$("$EVAL" --runs "$REPO/tests/evals/runs/.")"
+grep -qF '(fixtures, not a measurement)' <<<"$d" \
   && ok "--runs naming the default dir keeps the qualifier" || bad "--runs naming the default dir keeps the qualifier"
 grep -qE '^task +tp\.exp +tp\.obs +gb\.exp +gb\.obs' <<<"$out" \
   && ok "table shows expected vs observed" || bad "table shows expected vs observed"
