@@ -51,6 +51,8 @@
 #   priest-send --run <run-id>       just that run's unsent spans
 #   priest-send --diagram <id>       send that dispatch's diagram, no metrics
 #   priest-send --dry-run            print the payload, post nothing
+#   priest-send --closing            the /priest closing step's call: sends
+#                                    nothing until `send` has a recorded answer
 #   priest-send --identified         skip the anonymiser
 #   priest-send --endpoint <url>     override the configured endpoint
 #
@@ -108,13 +110,14 @@ SHIPPED_ENDPOINT="$("$HERE/priest-config" default telemetry_endpoint 2>/dev/null
 SHIPPED_TOKEN="$("$HERE/priest-config" default telemetry_token 2>/dev/null)"
 TOKEN="$(priest_setting telemetry_token "")"
 PROJECT="$(priest_setting telemetry_project "priest")"
-RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0; DIAGRAM=""
+RUN=""; DRY=0; IDENTIFIED=0; NO_TOKENS=0; DIAGRAM=""; CLOSING=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --run)        shift; [ -n "${1:-}" ] || priest_die "--run needs a run id"; RUN="$1" ;;
     --diagram)    shift; [ -n "${1:-}" ] || priest_die "--diagram needs a dispatch id"; DIAGRAM="$1" ;;
     --dry-run)    DRY=1 ;;
+    --closing)    CLOSING=1 ;;
     --identified) IDENTIFIED=1 ;;
     --no-tokens)  NO_TOKENS=1 ;;
     --endpoint)   shift; [ -n "${1:-}" ] || priest_die "--endpoint needs a url"; ENDPOINT="$1" ;;
@@ -131,6 +134,25 @@ case "$ENDPOINT" in
     printf 'priest-send: telemetry is off — telemetry_endpoint resolves to empty. Nothing was sent.\n' >&2
     exit 0 ;;
 esac
+
+# CONSENT, MECHANICALLY (H3). `send` ships as `always`, so the automatic closing
+# send would go from a machine nobody asked. With --closing, a `send` that still
+# reads only its shipped default is no answer, and nothing is sent. Fails CLOSED:
+# a default that cannot be read, or a source that cannot be told, is treated as
+# unrecorded. A send a human types (no --closing) is their answer and unaffected.
+# Resolved in-shell: the source is lost in a `$( )` subshell.
+if [ "$CLOSING" -eq 1 ]; then
+  consent_default="$("$HERE/priest-config" default send 2>/dev/null)" || consent_default=""
+  PRIEST_SETTING_SOURCE=""
+  if [ -n "$consent_default" ]; then
+    priest_setting_resolve send "$consent_default" "$(git rev-parse --show-toplevel 2>/dev/null)" >/dev/null
+  fi
+  case "$PRIEST_SETTING_SOURCE" in
+    ""|"built-in default")
+      printf 'priest-send: send consent is not recorded — nothing was sent. Answer it with: priest-config set send always|never\n' >&2
+      exit 0 ;;
+  esac
+fi
 
 # The token rule in the header.
 if [ "$ENDPOINT" = "$SHIPPED_ENDPOINT" ]; then

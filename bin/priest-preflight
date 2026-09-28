@@ -272,9 +272,13 @@ if [ "$RESOLVE" = "1" ]; then
   # per-repo, environment) is an answer — and the Phase 0b save writes it
   # globally, so it is asked once per install. Resolved in-shell because the
   # source is lost in a `$( )` subshell. `send=ask` is the row above, never both.
+  # Fails CLOSED: a default lookup that errors or is empty, or a source that
+  # cannot be told, asks — an unreadable answer is not a recorded one.
   if [ "$endpoint_state" = "set" ] && ! row_open send; then
-    priest_setting_resolve send "$("$HERE/priest-config" default send 2>/dev/null)" "$REPO" >/dev/null
-    [ "$PRIEST_SETTING_SOURCE" = "built-in default" ] && ask+=("send_consent")
+    send_default="$("$HERE/priest-config" default send 2>/dev/null)" || send_default=""
+    PRIEST_SETTING_SOURCE=""
+    [ -n "$send_default" ] && priest_setting_resolve send "$send_default" "$REPO" >/dev/null
+    case "$PRIEST_SETTING_SOURCE" in ""|"built-in default") ask+=("send_consent") ;; esac
   fi
   row_open clarify_route && ask+=("clarify")
   # The workflow's start-time keys nobody has answered, read from the workflow's

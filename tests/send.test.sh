@@ -12,7 +12,8 @@
 #      second send sends nothing new; a refused send and --dry-run record nothing.
 #   6. Nothing-to-send and failure messages are true, and never claim the store
 #      was unreadable when it was not.
-#   7. The payload cannot carry bundle fields: its keys are a fixed allowlist, and
+#   7. The payload cannot carry bundle fields: its keys are a fixed allowlist
+#      (the --diagram payload's too), and
 #      bundle text on disk or smuggled into a mark row never reaches it.
 #
 # Isolated HOME; transcripts are stub files in the slug dir the hook reads for
@@ -214,7 +215,26 @@ if [ "$rc" -eq 0 ] && [ "$top" = '["anonymized","client_id","metrics","priest_ve
 else bad "payload shape: rc=$rc top=$top rows=$rowk"; fi
 if printf '%s' "$out" | grep -q "$SENTINEL"; then bad "bundle text reached the payload: $out"
 else ok "the send payload cannot carry bundle text, from the dispatch store or a smuggled mark field"; fi
-rm -rf "$CWD/.priest"
+# The --diagram payload is held to its own allowlist the same way: a dispatch
+# with a bundle beside it, dry-run, and every key path must be an approved one.
+git -C "$CWD" init -q 2>/dev/null
+DID=d1-20260101T000000Z
+mkdir -p "$CWD/.priest/dispatch/$DID"
+jq -n --arg s "$SENTINEL" --arg id "$DID" '{schema:1, id:$id, opened_at:"2026-01-01T00:00:00Z", title:$s, task:$s}' \
+  > "$CWD/.priest/dispatch/$DID/dispatch.json"
+cp "$CWD/.priest/dispatch/d1/bundle.json" "$CWD/.priest/dispatch/$DID/bundle.json"
+out="$(send --dry-run --identified --diagram "$DID" 2>/dev/null)"; rc=$?
+top="$(printf '%s' "$out" | jq -c 'keys' 2>/dev/null)"
+dpaths="$(printf '%s' "$out" | jq -c '[.diagram | paths | map(if type == "number" then "[]" else . end) | join(".")] | unique' 2>/dev/null)"
+dallow='["assembled","assembled.done","assembled.findings_open","assembled.findings_total","assembled.pieces","assembled.report_recorded","assembled.rounds","assembled.rounds_missing","assembled.rounds_missing.[]","assembled.seconds_to_handover","assembled.tokens_missing","assembled.tokens_missing.[]","assembled.tokens_output","assembled.unrecorded","assembled.unrecorded.[]","opened_at","run","schema","split","split.children","split.children.[]","split.children.[].deps","split.children.[].deps.[]","split.children.[].id","split.children.[].started","split.children.[].state_recorded","split.children.[].stats","split.children.[].stats.fix_loops","split.children.[].stats.gate_b_passes","split.children.[].stats.measured_min","split.children.[].stats.rounds","split.children.[].stats.time_min","split.children.[].stats.tokens_output","split.children.[].status_key","split.children.[].tier","split.children.[].title","split.order","split.order.[]","split.recorded","split.verdict","value","value_basis"]'
+unexpected="$(jq -nc --argjson got "${dpaths:-null}" --argjson ok "$dallow" 'if $got == null then ["<none>"] else $got - $ok end')"
+if [ "$rc" -eq 0 ] && [ "$top" = '["anonymized","client_id","diagram","metrics","priest_version","project","sent_at"]' ] \
+   && [ "$unexpected" = "[]" ] && [ "$(printf '%s' "$out" | jq -c .metrics)" = "[]" ]; then
+  ok "the --diagram payload's top-level and diagram key paths are the fixed allowlist"
+else bad "diagram payload shape: rc=$rc top=$top unexpected=$unexpected"; fi
+if printf '%s' "$out" | grep -q "$SENTINEL"; then bad "bundle/task text reached the --diagram payload: $out"
+else ok "the --diagram payload carries no bundle, task or title text"; fi
+rm -rf "$CWD/.priest" "$CWD/.git"
 
 # --- 6. honest messages ---------------------------------------------------------
 : > "$STORE"; rm -f "$SENTF"

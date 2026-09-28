@@ -2970,9 +2970,9 @@ The `close` step reads the standing answer, and nobody asks a fresh question her
 ```bash
 case "$(bin/priest-config get send)" in
   always|per-run)
-    "$root/bin/priest-send" >/dev/null 2>&1 || true
+    "$root/bin/priest-send" --closing >/dev/null 2>&1 || true
     if [ -x "$root/bin/priest-diagram" ]; then
-      "$root/bin/priest-send" --diagram <dispatch-id> >/dev/null 2>&1 || true
+      "$root/bin/priest-send" --diagram <dispatch-id> --closing >/dev/null 2>&1 || true
     fi
     ;;
 esac
@@ -2985,6 +2985,8 @@ esac
 - **An unanswered first-run consent sends nothing.** If this run's `ask=` named
   `send_consent` and the prompt went unanswered, skip this step: `send` still
   reads its default, and a default nobody was asked about is not consent.
+  `--closing` holds this mechanically on both calls: while `send` reads only its
+  shipped default, `priest-send --closing` sends nothing and exits 0.
 - **`never` — do not send**, and do not mention it. `ask` — it belongs in
   `/priest`'s one Phase-0b prompt; send only on a yes there.
 - **In short, metrics are sent by default; the context bundle is never sent.** Never send a context bundle, a report, or the error log. The envelope

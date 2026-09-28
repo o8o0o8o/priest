@@ -57,7 +57,7 @@ for v in always per-run never ask; do
   out="$(run_close "$R" 2>&1)"; rc=$?
   calls="$(cat "$R/calls" 2>/dev/null)"
   case "$v" in
-    always|per-run) want="$(printf 'send \nsend --diagram d-42')" ;;
+    always|per-run) want="$(printf 'send --closing\nsend --diagram d-42 --closing')" ;;
     *) want="" ;;
   esac
   [ "$calls" = "$want" ] && ok "send=$v: calls are exactly [${want//$'\n'/; }]" || bad "send=$v: got [$calls]"
@@ -71,7 +71,7 @@ out="$(run_close "$R" 2>&1)"; rc=$?
 
 R="$TMP/old"; make_root "$R" always 0 0
 out="$(run_close "$R" 2>&1)"; rc=$?
-[ "$(cat "$R/calls")" = "send " ] && [ "$rc" -eq 0 ] && [ -z "$out" ] \
+[ "$(cat "$R/calls")" = "send --closing" ] && [ "$rc" -eq 0 ] && [ -z "$out" ] \
   && ok "no priest-diagram: diagram send skipped silently, metrics send kept" || bad "old install: calls=[$(cat "$R/calls")] rc=$rc out=[$out]"
 
 p3() { (cd "$TMP" && root="$1" bash -c "$(printf '%s' "$PHASE3" | sed 's/<dispatch-id>/d-42/; s/<clone>/c/')"); }
