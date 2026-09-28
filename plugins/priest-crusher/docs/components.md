@@ -53,7 +53,7 @@ Only `SKILL.md` is loaded into context on every turn of every run, so the spec i
 
 ### What the split cost and what guards it
 
-The always-loaded spine has gone from **397,676 B to 120,277 B (−69.8%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
+The always-loaded spine has gone from **397,676 B to 120,374 B (−69.7%)** — roughly 97k tokens down to ~30k on every turn. The figure is the spine as it stands, not as the carve left it: the carve itself reached 123,633 B and everything added since is named in the changelog. `tests/enforcement-spine.test.sh` pins this number to the real byte count, so it cannot drift.
 
 **Every line of the original spec was preserved byte-for-byte at the time of the carve**, so no contract was dropped or reworded by the split itself.
 

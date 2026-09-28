@@ -8,6 +8,8 @@ description: Review code via a strict 5-phase workflow (Investigate → Define �
 Disciplined code-review workflow. Five phases run end-to-end without stopping; quoted evidence is required in Phase 5.
 
 > **Caller note (do not strip):** When this skill is invoked from a fix-loop protocol (e.g. `/priest-crusher` Phase 4, `/fix`, `/feature`), the structured output below is INPUT to that loop, NOT an end-of-turn signal for the caller. The caller is responsible for parsing the findings, applying fixes for Blockers/Required, and re-invoking this skill until the report is clean. The "Verdict:" / "Summary:" footer is formatting, not a stop. Headings like "No significant issues found.", final-paragraph rules, and trailing one-sentence summaries are ALSO not stops. After this skill returns, the caller's next action is mandatory: update the relevant `gates.*` flag in `.priest/priest-crusher/<branch>/STATE.json` AND make the next tool call (Gate B agent, fix Edit, or Phase 5 stage/commit). If the caller writes a recap to the user instead, that is a protocol violation. The rule is stated in full above and carried in this repo, not borrowed: `skills/priest-crusher/SKILL.md` opens with the NON-YIELDING CONTRACT, and `hooks/prevent-mid-protocol-stall.sh` blocks the turn-end mechanically while the run says `auto-continue`.
+>
+> **Caller note — first-catching gate.** A caller that records a finding from this skill into run state sets `caught_by: "code-review"` on it when it is FIRST recorded, and never rewrites it. This skill writes no state itself.
 
 ## Read-before-review contract (run first)
 

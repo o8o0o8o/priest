@@ -8,6 +8,8 @@ description: Review a change for security defects via a strict 5-phase workflow 
 Disciplined security-review workflow over a **change**, not an audit of a codebase. Five phases run end-to-end without stopping; a quoted reachable path is required for every finding.
 
 > **Caller note (do not strip):** When this skill is invoked from a fix-loop protocol (e.g. `/priest-crusher` Phase 4), the structured output below is INPUT to that loop, NOT an end-of-turn signal for the caller. The caller parses the findings, grades each one, fixes what reopens, and re-invokes until clean. The "Verdict:" footer is formatting, not a stop. After this skill returns, the caller's next action is mandatory: update the relevant `gates.*` flag in `.priest/priest-crusher/<branch>/STATE.json` AND make the next tool call.
+>
+> **Caller note — first-catching gate.** A caller that records a finding from this skill into run state sets `caught_by: "security-review"` on it when it is FIRST recorded, and never rewrites it. This skill writes no state itself.
 
 **Why this skill exists, stated plainly.** `/priest-crusher` Phase 4 already grades a finding as round-costing if it "is a security/data-loss path" — arm (c) of its non-negotiable test. But the reviewer's dimensions are Correctness, Bugs, Regressions, Edge cases, Complexity, Consistency, Comments. **None of them looks for a security defect.** Arm (c) was a grading rule waiting on findings that no station produced, so security entered the pipeline only as a *severity qualifier* on a bug someone happened to notice. This is the station that produces them.
 

@@ -20,7 +20,7 @@ where they are recorded. A direct `/priest-crusher` run with no criteria supplie
 writes `handed: []`, and the check reports `none` and passes. Held by
 `plugins/priest-crusher/tests/ac-amendment.test.sh`.
 
-**Spec accounting.** The always-loaded spine is a **120,277 B spine**, larger by
+**Spec accounting.** The always-loaded spine is a **120,374 B spine**, larger by
 the `acceptance` object in the state skeleton.
 
 ### `priest-diagram`, a token-free end-of-run page

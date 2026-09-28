@@ -594,5 +594,48 @@ report --state "$TMP/caught.json" 2>/dev/null \
 report --state "$TMP/caught.json" --out "$TMP/caught-out" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] && ok "a report carrying caught_by still validates on write" || bad "report with caught_by failed --validate (rc=$rc)"
 
+# --- caught_by: writers, reader, schema and spec are one set ----------------
+# The reader (lib/findings.jq), the report schema and the plugin's state schema
+# each carry the vocabulary, and each gate's own reference is where the value is
+# WRITTEN. Nothing else binds the four copies, so this does: every writer site
+# must name its value, and the writer set must equal each vocabulary copy.
+SK="$REPO/plugins/priest-crusher/skills"
+CB_WRITERS="
+self-verify|$SK/priest-crusher/references/phase-3-gates.md
+gate-a|$SK/priest-crusher/references/phase-3-gates.md
+gate-b|$SK/priest-crusher/references/phase-3-gates.md
+passes|$SK/priest-crusher/references/phase-3-gates.md
+code-review|$SK/priest-crusher/references/phase-3-gates.md
+code-review|$SK/priest-crusher-code-review/SKILL.md
+security-review|$SK/priest-crusher-security-review/SKILL.md
+security-review|$SK/priest-crusher/SKILL.md
+bot-review|$SK/priest-crusher/references/phase-6-8-post-pr.md
+preview|$SK/priest-crusher/references/phase-6-8-post-pr.md"
+for row in $CB_WRITERS; do
+  g="${row%%|*}"; f="${row#*|}"
+  # `passes` is the Gate B pass record, a site of its own: it must name gate-b
+  # on the record's own line, not merely somewhere in the file.
+  if [ "$g" = passes ]; then
+    grep -F 'Append to `gates.gate_b.passes[]`' "$f" | grep -qF 'caught_by: "gate-b"' \
+      && ok "writer site names caught_by gate-b on the passes[] record" \
+      || bad "passes[] record does not name caught_by gate-b"
+    continue
+  fi
+  grep -qF "caught_by: \"$g\"" "$f" \
+    && ok "writer site names caught_by $g: ${f#"$REPO"/}" \
+    || bad "writer site does not name caught_by $g: ${f#"$REPO"/}"
+done
+cb_writers="$(for row in $CB_WRITERS; do printf '%s\n' "${row%%|*}"; done | grep -vx passes | sort -u)"
+cb_reader="$(jq -nr "include \"findings\"; catch_gates[]" -L "$REPO/lib" | sort -u)"
+cb_schema="$(jq -r '.. | objects | select(has("caught_by")) | .caught_by.enum[]? | strings' "$REPO/lib/schema/report.schema.json" | sort -u)"
+cb_spec="$(grep -F 'First-catching gate (`caught_by`)' "$SK/priest-crusher/references/state-schema.md" \
+  | sed 's/.*closed vocabulary//; s/\*\*First, not current.*//' | grep -oE '`[a-z-]+`' | tr -d '`' | sort -u)"
+[ -n "$cb_reader" ] && [ "$cb_writers" = "$cb_reader" ] && ok "caught_by: writer set == lib/findings.jq catch_gates" \
+  || bad "caught_by: writers [$(echo $cb_writers)] != reader [$(echo $cb_reader)]"
+[ "$cb_writers" = "$cb_schema" ] && ok "caught_by: writer set == report schema enum" \
+  || bad "caught_by: writers [$(echo $cb_writers)] != schema [$(echo $cb_schema)]"
+[ "$cb_writers" = "$cb_spec" ] && ok "caught_by: writer set == state-schema.md vocabulary" \
+  || bad "caught_by: writers [$(echo $cb_writers)] != spec [$(echo $cb_spec)]"
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
