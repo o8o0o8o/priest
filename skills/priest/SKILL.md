@@ -2925,7 +2925,9 @@ earlier run's, direct `/priest-crusher` runs and code reviews included — each 
 its wall clock, whether it fell after the handover mark, and its token figure. It
 takes no `--run`: the store keys runs by session, not by branch, so a branch name
 matches nothing. What went is recorded beside the store, so nothing goes twice. No decisions, no
-verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym.
+verdicts, no issue text. `run` leaves as a salted-HMAC pseudonym. The dispatch's
+diagram is not part of it: `priest-send --diagram <id>` sends that, and only when a
+human runs it.
 
 The `close` step reads the standing answer, and nobody asks a fresh question here:
 
