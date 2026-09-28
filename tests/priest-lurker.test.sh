@@ -169,6 +169,12 @@ jq '.sensitivity="local-only" | .sources[0].kind="slack"' "$W/bundle.json" > "$W
 expect "local-only + external source is rejected" "2" "$(rc "$CTX" --validate "$W/b.json")"
 expect "  and names the external source" "1" "$(saw 'slack')"
 
+# A non-string kind is external, as the base IN() check had it: jq's index()
+# on an array is a subsequence match, so ["git"] must not pass as internal.
+jq '.sensitivity="local-only" | .sources[0].kind=["git"]' "$W/bundle.json" > "$W/b.json"
+expect "local-only + array kind [\"git\"] is rejected" "2" "$(rc "$CTX" --validate "$W/b.json")"
+expect "  and says external sources are present" "1" "$(saw 'external sources are present')"
+
 # Identified with only local sources passes
 jq '.sensitivity="identified" | .sources[0].kind="git"' "$W/bundle.json" > "$W/b.json"
 expect "identified + local sources is allowed" "0" "$(rc "$CTX" --validate "$W/b.json")"

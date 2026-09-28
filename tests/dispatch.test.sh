@@ -1193,5 +1193,122 @@ PL_OFF="$(plan_dispatch lurker=off,ripper=on,gleaner=on e)"
 [ ! -s "$PRIEST_METRICS_LOG" ] && ok "and writes no handover for a run still starting" || bad "it wrote [$(marks)]"
 unset PRIEST_METRICS_LOG
 
+
+# --- seeded is derived from the bundle's findings (R52) ----------------------
+# A run is seeded when any finding comes from a non-internal source kind. Only
+# main-repo history and repo docs → unseeded; one external finding → seeded,
+# with that finding named as the basis. Every doubt resolves to seeded.
+SD_INT="$TMP/seed-internal.json"
+printf '%s\n' '{"profile":"local","sources":[{"id":"h","kind":"git"},{"id":"d","kind":"file"}],
+  "findings":[{"id":"f1","source_id":"h","claim":"c","provenance":"x"},{"id":"f2","source_id":"d","claim":"c","provenance":"y"}]}' > "$SD_INT"
+SD_EXT="$TMP/seed-external.json"
+printf '%s\n' '{"profile":"p","sources":[{"id":"h","kind":"git"},{"id":"s","kind":"slack"}],
+  "findings":[{"id":"f1","source_id":"h","claim":"c","provenance":"x"},{"id":"f2","source_id":"s","claim":"c","provenance":"y","confidence":"inferred"}]}' > "$SD_EXT"
+SD_ORPH="$TMP/seed-orphan.json"
+printf '%s\n' '{"profile":"p","sources":[{"id":"h","kind":"git"}],
+  "findings":[{"id":"f9","source_id":"gone","claim":"c","provenance":"x"}]}' > "$SD_ORPH"
+SD_BAD="$TMP/seed-bad.json"; printf 'not json\n' > "$SD_BAD"
+seeded_of() { jq -c '.stages.lurker.seeded' "$(rec_of "$1")" 2>/dev/null; }
+seeded_line() { "$DISPATCH" --show "$1" --repo "$CLONE" 2>/dev/null | grep '^seeded '; }
+
+SD="$(open_one "seeded internal-only")"
+"$DISPATCH" --record "$SD" --repo "$CLONE" --stage "lurker=ok:$SD_INT" >/dev/null 2>&1
+[ "$(seeded_of "$SD")" = '{"value":false,"basis":[]}' ] \
+  && ok "a bundle of only git and file findings records unseeded" \
+  || bad "internal-only bundle recorded: $(seeded_of "$SD")"
+case "$(seeded_line "$SD")" in *"no — every finding is from an internal source"*) ok "--show says unseeded, and why" ;;
+  *) bad "--show seeded line for internal-only: $(seeded_line "$SD")" ;; esac
+
+"$DISPATCH" --record "$SD" --repo "$CLONE" --stage "lurker=ok:$SD_EXT" >/dev/null 2>&1
+[ "$(seeded_of "$SD")" = '{"value":true,"basis":[{"finding":"f2","source_id":"s","kind":"slack"}]}' ] \
+  && ok "an external-source finding records seeded, naming that finding as the basis — confidence ignored" \
+  || bad "external bundle recorded: $(seeded_of "$SD")"
+case "$(seeded_line "$SD")" in *"yes — f2 (s: slack)"*) ok "--show names the finding that seeded it" ;;
+  *) bad "--show seeded line for external: $(seeded_line "$SD")" ;; esac
+
+"$DISPATCH" --record "$SD" --repo "$CLONE" --stage "lurker=ok:$SD_INT" >/dev/null 2>&1
+[ "$(jq -r '.value' <<<"$(seeded_of "$SD")")" = false ] \
+  && ok "a re-record re-derives the flag from the new bundle" \
+  || bad "re-record kept a stale flag: $(seeded_of "$SD")"
+
+"$DISPATCH" --record "$SD" --repo "$CLONE" --stage "lurker=failed" >/dev/null 2>&1
+[ "$(seeded_of "$SD")" = null ] && ok "a non-ok lurker record writes seeded null — no bundle handed" \
+  || bad "non-ok lurker recorded: $(seeded_of "$SD")"
+case "$(seeded_line "$SD")" in *"no — no bundle was handed over"*) ok "--show renders a non-ok lurker as no bundle" ;;
+  *) bad "--show seeded line for non-ok: $(seeded_line "$SD")" ;; esac
+
+SD2="$(open_one "seeded orphan finding")"
+"$DISPATCH" --record "$SD2" --repo "$CLONE" --stage "lurker=ok:$SD_ORPH" >/dev/null 2>&1
+[ "$(seeded_of "$SD2")" = '{"value":true,"basis":[{"finding":"f9","source_id":"gone","kind":"unresolved"}]}' ] \
+  && ok "a finding naming no source fails closed to seeded (unresolved)" \
+  || bad "orphan finding recorded: $(seeded_of "$SD2")"
+
+SD3="$(open_one "seeded unreadable bundle")"
+"$DISPATCH" --record "$SD3" --repo "$CLONE" --stage "lurker=ok:$SD_BAD" >/dev/null 2>&1
+[ "$(jq -r '.value, .basis[0].kind' <<<"$(seeded_of "$SD3")" | tr '\n' ' ')" = "true unreadable " ] \
+  && ok "an unreadable bundle fails closed to seeded (unreadable)" \
+  || bad "unreadable bundle recorded: $(seeded_of "$SD3")"
+
+printf '{"any":"content"}\n' > "$TMP/seed-notbundle.json"
+SD5="$(open_one "seeded not a bundle")"
+"$DISPATCH" --record "$SD5" --repo "$CLONE" --stage "lurker=ok:$TMP/seed-notbundle.json" >/dev/null 2>&1
+[ "$(jq -r '.value, .basis[0].kind' <<<"$(seeded_of "$SD5")" | tr '\n' ' ')" = "true unreadable " ] \
+  && ok "valid JSON that is not a context bundle fails closed to seeded" \
+  || bad "non-bundle JSON recorded: $(seeded_of "$SD5")"
+printf '%s\n' '{"sources":[{"id":"a","kind":"slack"},{"id":"a","kind":"git"}],"findings":[{"id":"f1","source_id":"a"}]}' > "$TMP/seed-dup.json"
+SD6="$(open_one "seeded duplicate source id")"
+"$DISPATCH" --record "$SD6" --repo "$CLONE" --stage "lurker=ok:$TMP/seed-dup.json" >/dev/null 2>&1
+[ "$(jq -r '.value, .basis[0].kind' <<<"$(seeded_of "$SD6")" | tr '\n' ' ')" = "true slack " ] \
+  && ok "a source id shared by an external and an internal source reads as external" \
+  || bad "duplicate source id recorded: $(seeded_of "$SD6")"
+
+printf '%s\n' '{"sources":[{"id":"a","kind":null}],"findings":[{"id":"f1","source_id":"a"}]}' > "$TMP/seed-nokind.json"
+SD7="$(open_one "seeded source without kind")"
+"$DISPATCH" --record "$SD7" --repo "$CLONE" --stage "lurker=ok:$TMP/seed-nokind.json" >/dev/null 2>&1
+[ "$(jq -r '.value, .basis[0].kind' <<<"$(seeded_of "$SD7")" | tr '\n' ' ')" = "true unknown " ] \
+  && ok "a source with no kind reads as external" \
+  || bad "kind-less source recorded: $(seeded_of "$SD7")"
+
+printf '%s\n' '{"sources":[{"id":"a","kind":["git"]}],"findings":[{"id":"f1","source_id":"a"}]}' > "$TMP/seed-arraykind.json"
+SD8="$(open_one "seeded array kind")"
+"$DISPATCH" --record "$SD8" --repo "$CLONE" --stage "lurker=ok:$TMP/seed-arraykind.json" >/dev/null 2>&1
+[ "$(jq -r '.value, .basis[0].kind' <<<"$(seeded_of "$SD8")" | tr '\n' ' ')" = "true unknown " ] \
+  && ok "a non-string kind such as [\"git\"] reads as unknown, so seeded" \
+  || bad "array-kind source recorded: $(seeded_of "$SD8")"
+
+printf '%s\n' '{"sources":[{"id":"a","kind":"internal"}],"findings":[{"id":"f1","source_id":"a"}]}' > "$TMP/seed-literal-internal.json"
+SD9="$(open_one "seeded kind literally internal")"
+"$DISPATCH" --record "$SD9" --repo "$CLONE" --stage "lurker=ok:$TMP/seed-literal-internal.json" >/dev/null 2>&1
+[ "$(seeded_of "$SD9")" = '{"value":true,"basis":[{"finding":"f1","source_id":"a","kind":"internal"}]}' ] \
+  && ok "a source whose kind is literally \"internal\" still counts as seeded — no in-band sentinel" \
+  || bad "literal-internal kind recorded: $(seeded_of "$SD9")"
+
+cat "$SD_INT" "$SD_INT" > "$TMP/seed-two-docs.json"
+SD10="$(open_one "seeded two documents")"
+"$DISPATCH" --record "$SD10" --repo "$CLONE" --stage "lurker=ok:$TMP/seed-two-docs.json" >/dev/null 2>&1
+[ "$(jq -r '.value, .basis[0].kind' <<<"$(seeded_of "$SD10")" | tr '\n' ' ')" = "true unreadable " ] \
+  && ok "a lurker file of two concatenated JSON documents fails closed to seeded" \
+  || bad "two-document bundle recorded: $(seeded_of "$SD10")"
+
+# A record write that fails must fail the command — never print `recorded:`.
+# The shim fails only the stage-update jq; every other jq call is the real one.
+mkdir -p "$TMP/failjq"; REALJQ="$(command -v jq)"
+printf '#!/bin/bash\ncase "$*" in *".stages = "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$REALJQ" > "$TMP/failjq/jq"
+chmod +x "$TMP/failjq/jq"
+SD11="$(open_one "record write fails")"
+out="$(PATH="$TMP/failjq:$PATH" "$DISPATCH" --record "$SD11" --repo "$CLONE" --stage "lurker=ok:$SD_INT" 2>/dev/null)"; rc=$?
+[ "$rc" -ne 0 ] && ! grep -q '^recorded:' <<<"$out" \
+  && ok "--record exits non-zero and prints no recorded: line when the record write fails" \
+  || bad "failed record write: rc=$rc out=$out"
+
+SD4="$(open_one "seeded older record")"
+"$DISPATCH" --record "$SD4" --repo "$CLONE" --stage "lurker=ok:$SD_INT" >/dev/null 2>&1
+jq 'del(.stages.lurker.seeded)' "$(rec_of "$SD4")" > "$TMP/old.json" && mv "$TMP/old.json" "$(rec_of "$SD4")"
+case "$(seeded_line "$SD4")" in *"yes — recorded before the flag existed"*) ok "an older record with a bundle and no flag reads as seeded" ;;
+  *) bad "--show seeded line for an older record: $(seeded_line "$SD4")" ;; esac
+case "$("$DISPATCH" --show "$(open_one "seeded none")" --repo "$CLONE" 2>/dev/null | grep '^seeded ')" in
+  *"no — no bundle was handed over"*) ok "a dispatch with no lurker stage reads unseeded" ;;
+  *) bad "no-lurker dispatch did not read unseeded" ;; esac
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

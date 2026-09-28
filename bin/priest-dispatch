@@ -701,6 +701,15 @@ if [ "$MODE" = "show" ]; then
           [ -z "$o" ] || printf '  %-12s order chosen by the human at the gate: %s\n' "" "$o"
         done
   fi
+  # The R52 precondition, read by §2e as `seeded=<yes|no>`. An `ok` lurker
+  # record with no flag was written before the flag existed: it handed a bundle
+  # nobody classified, so it reads as seeded — the direction that only ever
+  # costs priest the plan gate.
+  jq -r '(.stages // {}).lurker as $l
+    | if $l == null or $l.status != "ok" then "seeded   : no — no bundle was handed over"
+      elif ($l | has("seeded") | not) or $l.seeded == null then "seeded   : yes — recorded before the flag existed, so read as seeded"
+      elif $l.seeded.value then "seeded   : yes — " + ($l.seeded.basis | map("\(.finding // "-") (\(.source_id // "-"): \(.kind))") | join(", "))
+      else "seeded   : no — every finding is from an internal source" end' "$REC"
   exit 0
 fi
 
@@ -1124,12 +1133,51 @@ for i in $(seq 0 $(( ${#STAGES[@]} - 1 )) ); do
   # typed is written from the parsed form.
   [ "$ord_preserved" -eq 0 ] || ord_json="null"
 
-  jq --arg n "$name" --arg s "$status" --arg p "$path" --argjson o "$ord_json" --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-    '.stages = ((.stages // {}) + {($n): {status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at,
-       order: (if $o == null then (((.stages // {})[$n] // {}).order // null) else $o end)}})' \
-    "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+  # SEEDED IS DERIVED FROM THE BUNDLE, ON EVERY LURKER RECORD (R52). A run is
+  # seeded when any finding comes from a source whose kind is not internal —
+  # whatever its confidence — and the findings that made it so are the basis.
+  # Re-derived rather than carried forward: a re-recorded bundle is a different
+  # input, and the flag describes the bundle that was handed over.
+  #
+  # Every doubt resolves to seeded, because seeding only removes priest's
+  # authority over the plan: a finding naming no source is `unresolved`, and a
+  # bundle jq cannot read as exactly one — including valid JSON without `findings`
+  # and `sources` arrays, and a file holding two concatenated documents — is
+  # `unreadable`. Two sources sharing an id resolve to the
+  # external kind if either is external, and a source whose kind is absent or not a
+  # string is `unknown`, which is external — an array kind would otherwise be
+  # matched by jq's subsequence `index` against the internal list. An all-internal
+  # finding carries a null kind and is dropped — null, not an in-band string, so a
+  # source literally named `internal` cannot collide with it. A non-`ok` record hands over
+  # no bundle, so its flag is null — not false, which would claim a bundle was
+  # read and found internal.
+  seeded_json="null"
+  if [ "$name" = "lurker" ] && [ "$status" = "ok" ]; then
+    seeded_json="$(jq -c -s --argjson internal "$PRIEST_INTERNAL_SOURCE_KINDS" '
+      if length != 1 then error("not exactly one JSON document") else .[0] end
+      | if (type != "object") or ((.findings | type) != "array") or ((.sources | type) != "array")
+      then error("not a context bundle") else . end
+      | (reduce .sources[] as $s ({}; .[$s.id] += [if ($s.kind | type) == "string" then $s.kind else "unknown" end])) as $kinds
+      | [ .findings[]
+          | {finding: .id, source_id: .source_id,
+             kind: (($kinds[.source_id // ""] // ["unresolved"])
+                     | map(select(. as $k | $internal | index($k) | not)) | first)}
+          | select(.kind != null) ]
+      | {value: (length > 0), basis: .}' "$path" 2>/dev/null)" \
+      || seeded_json='{"value":true,"basis":[{"finding":null,"source_id":null,"kind":"unreadable"}]}'
+    [ -n "$seeded_json" ] \
+      || seeded_json='{"value":true,"basis":[{"finding":null,"source_id":null,"kind":"unreadable"}]}'
+  fi
+
+  jq --arg n "$name" --arg s "$status" --arg p "$path" --argjson o "$ord_json" --argjson seeded "$seeded_json" \
+     --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
+    '.stages = ((.stages // {}) + {($n): ({status: $s, artifact: (if ($p|length)>0 then $p else null end), at: $at,
+       order: (if $o == null then (((.stages // {})[$n] // {}).order // null) else $o end)}
+       + (if $n == "lurker" then {seeded: $seeded} else {} end))})' \
+    "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP" || priest_die "cannot record stage $name"
 done
-jq --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" '.updated_at = $at' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP"
+jq --arg at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" '.updated_at = $at' "$TMP" > "$TMP.n" && mv "$TMP.n" "$TMP" \
+  || priest_die "cannot stamp the record"
 
 # Validate BEFORE replacing the record. A writer that emits a record its own
 # validator would refuse is how a store gains rows nobody declared.
