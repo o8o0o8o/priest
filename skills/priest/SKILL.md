@@ -1622,7 +1622,15 @@ clause names — today `priest-crusher` — with the user's task description.
 that were asked. The workflow's Phase-1 per-run pass records a handed answer as
 `basis: "handed"` and does not ask it again, which is what keeps the question
 to one asking per run. Unasked halves are left off: the workflow then reads
-priest-policy itself, and a `skip` or `always` there needs no question. The same shape the three stages use, and for a reason
+priest-policy itself, and a `skip` or `always` there needs no question.
+
+**The line always carries `clarify=here`**, even when neither docs nor release
+was asked (then the line is `Run answers: clarify=here`). The person who typed
+`/priest <task>` is the one priest pages, so the workflow's "answer here or
+forward a comment?" router has already been answered, and asking it again costs
+a whole escalate-and-resume cycle for no information. The workflow skips only
+that router on this half; its clarifying questions still stop the run, and a
+direct `/priest-crusher` with no such line still gets the router (AP3). The same shape the three stages use, and for a reason
 Phase 0c now states rather than refuses.
 
 **Every handover carries the value line, read off the record, the same for
@@ -1876,16 +1884,21 @@ workflow cannot ask you or anyone; it stops, and the stop lands in state:
 | branch | surface | what the human gets |
 |---|---|---|
 | the questions were **forwarded** as a comment | `clarify-forwarded` | the questions themselves — they are in the evidence |
-| the questions were to be **answered here** | `phase1-preapproval` | a stop, and **no question text** |
+| an **approved** run still holds an unanswered answer-here bucket | `clarify-forwarded`, `kind: "answer-here"` | the questions, in `asked_questions` — `questions` is empty on this row |
+| the questions were to be **answered here** | `phase1-preapproval` | the questions, from `clarify_asked` in state — `asked_questions` in the evidence |
 
 Both escalate, so on either branch the run halts and a human is paged — that half
 is intact, and the second comes through the classifier's fail-closed arm
 (*"a Phase-1 human surface that is not provably plan approval — assume the clarify
 Asked bucket"*), so it holds even when priest cannot see what was asked.
 
-**What degrades is the prompt, not the stop.** On the answer-here branch the
-person is told the run is asking something and not told what. So **forward the
-subagent's own returned text with the escalation** — that is where the question
+**What degrades is the prompt, not the stop — and only on a run that wrote no
+`clarify_asked`.** The workflow writes the bucket to state before it asks, so
+the reading's `asked_questions` carries the text; forward those verbatim. A run
+from before that field, or one whose bucket is unreadable (`asked_type` names
+why), leaves the list empty: the person is told the run is asking something
+and not told what. Then **forward the subagent's own returned text with the
+escalation** — that is where the question
 actually is, and it is §2d's *forward, do not re-author* applied to a new source.
 Where even that is empty, say plainly that the question text did not survive the
 boundary and name the run to open. Never reconstruct what you think was asked.

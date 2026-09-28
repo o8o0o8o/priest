@@ -179,6 +179,41 @@ def merge_gate_open:
   and (.gates.merge.acked != true)
   and (.gates.merge.required != false);
 
+# The answer-here Asked bucket (`clarify_asked`), written by the workflow's Step
+# 4b-answer just before it asks. Two readers, and they fail in different
+# directions on purpose.
+#
+# clarify_asked_questions — EVIDENCE: the question text a phase1-preapproval stop
+# carries, so the page can be answered from where it arrives. A readable bucket
+# gives its texts; anything else gives [] and `clarify_asked_type` names why.
+def clarify_asked_questions:
+  if (.clarify_asked | type) == "object"
+     and ((.clarify_asked.questions // []) | type) == "array"
+  then [ (.clarify_asked.questions // [])[]
+         | if type == "object" then .text elif type == "string" then . else null end
+         | select(type == "string") ]
+  else [] end;
+
+def clarify_asked_type:
+  if .clarify_asked == null then null
+  elif (.clarify_asked | type) != "object" then (.clarify_asked | type)
+  elif ((.clarify_asked.questions // []) | type) != "array" then "questions:" + (.clarify_asked.questions | type)
+  else null end;
+
+# clarify_asked_open — the HARD STOP half, and it FAILS CLOSED like clarify_open.
+# Only an APPROVED run reads it: before approval the phase1-preapproval arm
+# already escalates, and routing it here would relabel an answer-here stop as a
+# forwarded one. After approval nothing else would catch an unanswered bucket.
+# An absent field (every run from before it existed) is closed.
+def clarify_asked_open:
+  (.approved == true) and (.clarify_asked != null)
+  and ( ((.clarify_asked | type) != "object")
+        # A `questions` that is not a list is unreadable, whatever `length`
+        # would say of it: 0 and {} have length 0, true has none at all.
+        or (((.clarify_asked.questions // []) | type) != "array")
+        or ( (.clarify_asked.answered != true)
+             and (((.clarify_asked.questions // []) | length) > 0) ) );
+
 # The clarify Asked bucket. The invariant is "never auto-answer a NON-EMPTY
 # clarify Asked bucket"; `.pending == true` is a different claim — it is the run's
 # own summary flag, and the bucket is what the invariant names. A run that filled
@@ -207,7 +242,8 @@ def clarify_open:
   # keeps `// []` and its test compares the two, which is what caught it.
   else (.clarify_forward_pending.pending == true)
        or (((.clarify_forward_pending.questions // []) | length) > 0)
-  end;
+  end
+  or clarify_asked_open;
 
 def self_inflicted_passes:
   [ (.gates.gate_b.passes | as_list_or_empty)[]
@@ -627,11 +663,24 @@ def classify:
   # state, regardless of phase or expected_next_action. See merge_gate_open and
   # clarify_open above for why each predicate is shaped the way it is.
   | if clarify_open then
-      out("clarify-forwarded"; "escalate";
-          "Run is paused waiting on a task owner's answers. Never dispatcher-answerable.";
-          { kind: (.clarify_forward_pending | as_obj | .kind),
+      # An approved run held only by an unanswered answer-here bucket lands
+      # here too; `kind: "answer-here"` and its own message keep it from reading
+      # as a forwarded comment. The surface name is shared on purpose — a new
+      # class would have to be added to every reader of the surface set.
+      ((.clarify_forward_pending | as_obj | .pending) != true
+       and ((.clarify_forward_pending | as_obj | .questions | as_list_or_empty) | length) == 0
+       and (.clarify_forward_pending == null or (.clarify_forward_pending | type) == "object")
+       and clarify_asked_open) as $here
+      | out("clarify-forwarded"; "escalate";
+          (if $here
+           then "Run was approved with its own clarifying questions still unanswered. Never dispatcher-answerable."
+           else "Run is paused waiting on a task owner's answers. Never dispatcher-answerable." end);
+          { kind: (if $here then "answer-here" else (.clarify_forward_pending | as_obj | .kind) end),
             questions: (.clarify_forward_pending | as_obj | .questions | as_list_or_empty),
             pending: (.clarify_forward_pending | as_obj | .pending),
+            # An approved run held by an unanswered answer-here bucket arrives
+            # here too (clarify_asked_open); its questions travel the same way.
+            asked_questions: clarify_asked_questions,
             # ALWAYS present on this row: null when the container was readable,
             # its type when it was not. jq emits the key either way, and the
             # first version of this comment said "present only when…", which
@@ -810,6 +859,10 @@ def classify:
         out("phase1-preapproval"; "escalate";
             "A Phase-1 human surface that is not provably plan approval — assume the clarify Asked bucket. Fail closed: never auto-answered, and never parked either, because parking would drop an under-specified task on the floor.";
             { requirements: ((.requirements | as_list_or_empty) | length),
+              # The questions the run was about to ask here, from state. Empty
+              # when it wrote none — say so to the human, never reconstruct.
+              asked_questions: clarify_asked_questions,
+              asked_type: clarify_asked_type,
               have_define_requirements:
                 ((.history | as_list_or_empty) | any((type == "object") and .phase == "define-requirements" and .all_covered == true)),
               have_define_disclaimer:
