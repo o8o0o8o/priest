@@ -622,8 +622,9 @@ have nothing to do with which route was taken.
 
 Two constraints, both already rules:
 
-- **The human names the route (R53).** `priest` never infers that a task "looks
-  like" a docs task. That is **R44** arriving from the other direction: the human
+- **The human names the route (R53).** `priest` does not infer that a task "looks
+  like" a docs task until the scenario-naming class is licensed on measured
+  agreement, and none is today. That is **R44** arriving from the other direction: the human
   names what is *chosen*, the diff names what is *observed*.
 - **A route may not invent a gate, and may not remove one.** A review-only route
   still stops where the workflow stops. A route that skipped the plan gate because

@@ -1876,9 +1876,10 @@ same ticket, and nothing records which reading the plan was built on.
 **This is V4's route, and it costs exactly what R52 says it costs.**
 [`docs/VISION.md`](../../docs/VISION.md) V4 decides that `priest` *should* hand a
 run what earlier runs recorded; **R52** prices it — **a plan whose input `priest`
-seeded is a plan `priest` may not judge.** It escalates at 2e instead of being
-judged. That is the one-way-tightening shape **R27** and the judge-downgrade rule
-already use, so it is safe under miscalibration: seeding can only ever *remove*
+seeded is a plan `priest` may not judge** until the seeded-plan class is
+licensed on measured agreement, and none is today. Until then it escalates at 2e
+instead of being judged. That is the one-way-tightening shape **R27** and the judge-downgrade rule
+already use, so it is safe under miscalibration: until that licence, seeding can only *remove*
 priest's authority over the resulting plan, never add to it.
 
 So handing over a bundle is not free, and the price is paid in the same breath as
