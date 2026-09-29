@@ -19,7 +19,7 @@ ok()  { printf 'ok   %s\n' "$*"; pass=$((pass+1)); }
 bad() { printf 'FAIL %s\n' "$*"; fail=$((fail+1)); }
 command -v jq >/dev/null 2>&1 || { printf 'FAIL jq is required for this suite\n'; exit 1; }
 
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)"; INJ="$(mktemp -d)"; trap 'rm -rf "$TMP" "$INJ"' EXIT
 CLONE="$TMP/clone"; WT="$TMP/wt"
 git init -q "$CLONE"
 diagram() { bash "$REPO/bin/priest-diagram" "$@"; }
@@ -72,7 +72,16 @@ emb="$(printf '%s' "$page" | sed -n 's/^const MODEL=\(.*\);$/\1/p')"
 printf '%s' "$emb" | jq -e --argjson m "$M" '. == $m' >/dev/null \
   && ok "the page embeds exactly the model --model prints" || bad "embedded model differs from --model"
 for c in t1 t2 t3; do printf '%s' "$emb" | grep -q "\"$c\"" && ok "child $c is on the page" || bad "child $c missing from the page"; done
-printf '%s' "$page" | grep -qE '<(script|link)[^>]+(src|href)=' && bad "page loads an external asset" || ok "page is self-contained"
+# Every URL the page could load — script/link/img src or href, fetch(), CSS url() —
+# and the ones that leave the machine. A word grep over the command proved nothing
+# about the page; this reads the page itself.
+external_urls() { # <file>
+  grep -oE '(src|href)=["'"'"'][^"'"'"']*|fetch\(["'"'"'`][^"'"'"'`]*|url\(["'"'"']?[^)"'"'"']*' "$1" \
+    | sed -E 's/^(src|href)=.//; s/^fetch\(.//; s/^url\(["'"'"']?//' | grep -E '^(https?:)?//'
+}
+external_urls "$OUT" >/dev/null && bad "page loads an external URL: $(external_urls "$OUT" | head -1)" || ok "page loads no external URL"
+sed 's#<head>#<head><script src="https://cdn.example/x.js"></script>#' "$OUT" > "$INJ/inj-src.html"
+external_urls "$INJ/inj-src.html" >/dev/null && ok "an injected external script src is caught" || bad "network check missed an injected external src"
 printf '%s' "$page" | grep -q "$WT" && bad "page leaks a worktree path" || ok "no path on the page"
 
 # --- every call redraws ---------------------------------------------------------
@@ -121,12 +130,26 @@ diagram "$ID" --repo "$CLONE" --out "$WT/.priest/priest-crusher/feat/one/STATE.j
 diagram "$ID" --repo "$CLONE" --out "$WT/.priest/priest-crusher/feat/one/page.html" >/dev/null 2>&1 \
   && bad "--out inside a run directory was accepted" || ok "--out inside a run directory is refused"
 [ ! -e "$WT/.priest/priest-crusher/feat/one/page.html" ] && ok "a refused --out writes nothing" || bad "a refused --out left a file"
-printf '%s' "$page" | grep -qE '\b[0-9a-f]{40}\b' && bad "page carries a SHA" || ok "no SHA on the page"
+# A commit SHA, short or full: a 7+ hex word holding both a digit and a letter, so a
+# plain count or a date run of digits is not mistaken for one.
+has_sha() { grep -oE '\b[0-9a-f]{7,40}\b' "$1" | grep '[a-f]' | grep -q '[0-9]'; }
+has_sha "$OUT" && bad "page carries a SHA" || ok "no SHA on the page"
+sed 's#<head>#<head><!-- 4ae7eb4 -->#' "$OUT" > "$INJ/inj-sha.html"
+has_sha "$INJ/inj-sha.html" && ok "an injected short SHA is caught" || bad "SHA check missed an injected 7-hex SHA"
+
+# --- a child entry that is not an object is a named error, not a jq crash ---------
+for kids in '{"t1":"feat/x"}' '[1]'; do
+  NO=nonobj-20220101T000000Z; mkdir -p "$CLONE/.priest/dispatch/$NO"
+  jq -n --arg id "$NO" --argjson k "$kids" '{schema:1,id:$id,opened_at:"2022-01-01T00:00:00Z",children:$k}' > "$CLONE/.priest/dispatch/$NO/dispatch.json"
+  err="$(diagram "$NO" --repo "$CLONE" --model 2>&1 >/dev/null)"; rc=$?
+  [ "$rc" -eq 2 ] && printf '%s' "$err" | grep -q 'not an object: children\.' && ! printf '%s' "$err" | grep -q 'jq: error' \
+    && ok "non-object child $kids exits 2 with a named error" || bad "non-object child $kids: rc=$rc err=$err"
+  rm -rf "$CLONE/.priest/dispatch/$NO"
+done
 
 # --- read-only: nothing but diagram.html changed ----------------------------------
 after="$(snapshot)"
 [ "$before" = "$after" ] && ok "no STATE.json, run file or record was written" || bad "files changed: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"
-sed 's/#.*//' "$REPO/bin/priest-diagram" | grep -qE 'curl|wget|priest-send|nc ' && bad "priest-diagram names a network command" || ok "no network command in priest-diagram"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

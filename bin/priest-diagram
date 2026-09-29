@@ -79,6 +79,14 @@ ddir="$(priest_dispatch_dir "$ID" "$REPO")" || priest_die "not a dispatch id: $I
 rec="$ddir/dispatch.json"
 jq -e 'type == "object"' "$rec" >/dev/null 2>&1 \
   || { printf 'priest-diagram: no readable dispatch.json for %s\n' "$ID" >&2; exit 2; }
+# Every child entry is read as an object below; a string or number there would
+# crash jq mid-pipeline with an error that names neither the record nor the key.
+bad_child="$(jq -r '.children // {} | select(type == "object" or type == "array")
+  | to_entries[] | select((.value | type) != "object") | "\(.key) (\(.value | type))"' "$rec" | head -n 1)"
+if [ -n "$bad_child" ]; then
+  printf 'priest-diagram: dispatch.json for %s has a child entry that is not an object: children.%s\n' "$ID" "$bad_child" >&2
+  exit 2
+fi
 
 # A stage artifact that is absent or does not parse is null to the model.
 read_or_null() { # <path>
