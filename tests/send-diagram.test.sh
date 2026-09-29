@@ -11,6 +11,8 @@
 #      with no metrics rows still gets one; --identified changes `run` only.
 #   5. No id, an unknown id, an unreadable dispatch.json, or a model with a field
 #      nobody approved: non-zero exit and no POST.
+#   5b. --diagram with --run or --no-tokens is refused naming the flag, and a jq
+#      projection failure that is not a non-task id gets its own message.
 #   6. A dispatch that was never split sends its one piece with title null.
 #
 # Usage: bash tests/send-diagram.test.sh
@@ -162,6 +164,22 @@ chmod +x "$STUB/bin/priest-diagram"
 refuse "a nested field nobody approved" "$STUB/bin" --diagram "$ID"
 printf '#!/bin/sh\nprintf %%s %q\n' "$(printf '%s' "$good" | jq -c '.split.children[0].id = "../etc"')" > "$STUB/bin/priest-diagram"
 refuse "a child id that is not a task id" "$STUB/bin" --diagram "$ID"
+
+# --- 5b. named refusals ------------------------------------------------------------
+says() { # <label> <expected stderr substring> <bin> <args...>
+  local label="$1" want="$2" bin="$3"; shift 3; local n err; n="$(nreq)"
+  if err="$(run_send "$bin" "$@" 2>&1 >/dev/null)"; then bad "$label: exited 0"
+  elif [ "$(nreq)" -ne "$n" ]; then bad "$label: posted"
+  elif printf '%s' "$err" | grep -qF -- "$want"; then ok "$label: refused with '$want'"
+  else bad "$label: message was: $err"; fi
+}
+says "--diagram with --run"       "--run cannot be combined with --diagram"       "$REPO/bin" --diagram "$ID" --run "$ID"
+says "--diagram with --no-tokens" "--no-tokens cannot be combined with --diagram" "$REPO/bin" --diagram "$ID" --no-tokens
+says "a non-task id still names the id" "not a task id" "$STUB/bin" --diagram "$ID"
+printf '#!/bin/sh\nprintf %%s %q\n' "$(printf '%s' "$good" | jq -c '.split.children[0].status = "x"')" > "$STUB/bin/priest-diagram"
+says "a projection failure that is not an id" "could not project the diagram model" "$STUB/bin" --diagram "$ID"
+if run_send "$STUB/bin" --diagram "$ID" 2>&1 | grep -qF "not a task id"; then bad "a projection failure is reported as a bad id"
+else ok "a projection failure is not reported as a bad id"; fi
 
 # --- 6. no split -----------------------------------------------------------------
 S="$(send --diagram "$ID2" --dry-run 2>/dev/null)"

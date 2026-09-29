@@ -126,6 +126,13 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# --diagram sends no metrics rows, so the two flags that shape those rows would be
+# silently ignored. Refuse instead: the caller asked for something this send drops.
+if [ -n "$DIAGRAM" ]; then
+  [ -z "$RUN" ]           || priest_die "--run cannot be combined with --diagram: a diagram send carries no metrics rows"
+  [ "$NO_TOKENS" -eq 0 ]  || priest_die "--no-tokens cannot be combined with --diagram: a diagram send carries no metrics rows"
+fi
+
 case "$ENDPOINT" in
   ""|null)
     printf 'priest-send: telemetry is off — telemetry_endpoint resolves to empty. Nothing was sent.\n' >&2
@@ -235,7 +242,7 @@ DIAGRAM_KNOWN='["schema","id","task","task.title","task.text","task.opened_at",
  "assembled.tokens_output","assembled.tokens_missing","assembled.tokens_missing.[]"]'
 
 diagram_payload() { # <dispatch-id> -> the diagram object on stdout
-  local id="$1" model unknown run
+  local id="$1" model unknown run projected jq_err
   model="$("$HERE/priest-diagram" "$id" --model 2>/dev/null)" \
     || priest_die "no diagram for dispatch $id — priest-diagram could not read it. Nothing was sent."
   unknown="$(printf '%s' "$model" | jq -r --argjson known "$DIAGRAM_KNOWN" '
@@ -252,8 +259,9 @@ diagram_payload() { # <dispatch-id> -> the diagram object on stdout
     run="$(printf '%s\n' "$id" | build_pseudonym_map run | jq -r --arg k "$id" '.[$k] // empty')"
     case "$run" in run-????????????) ;; *) priest_die "could not pseudonymise the dispatch — refusing to send" ;; esac
   fi
-  printf '%s' "$model" | jq -c --arg run "$run" '
-    def ident: if type == "string" and test("^[A-Za-z0-9_-]{1,32}$") then . else error("id") end;
+  jq_err="$(mktemp)"
+  projected="$(printf '%s' "$model" | jq -c --arg run "$run" '
+    def ident: if type == "string" and test("^[A-Za-z0-9_-]{1,32}$") then . else error("not-a-task-id") end;
     def word($ok): . as $v | if type == "string" and ($ok | index([$v])) != null then $v else null end;
     def n: if type == "number" then . else null end;
     def b: if type == "boolean" then . else null end;
@@ -287,7 +295,15 @@ diagram_payload() { # <dispatch-id> -> the diagram object on stdout
        seconds_to_handover: (.seconds_to_handover | n),
        rounds: (.rounds | n), rounds_missing: ((.rounds_missing | ids) // []),
        tokens_output: (.tokens_output | n), tokens_missing: ((.tokens_missing | ids) // []) })}' \
-    2>/dev/null || priest_die "the diagram carries an id that is not a task id — refusing to send"
+    2>"$jq_err")" || {
+    # `ident` tags its own refusal; anything else is the projection itself failing.
+    if grep -qE '\): not-a-task-id$' "$jq_err"; then
+      rm -f "$jq_err"; priest_die "the diagram carries an id that is not a task id — refusing to send"
+    fi
+    rm -f "$jq_err"; priest_die "could not project the diagram model onto the send allowlist (jq failed) — refusing to send"
+  }
+  rm -f "$jq_err"
+  printf '%s' "$projected"
 }
 
 if [ -n "$DIAGRAM" ]; then
