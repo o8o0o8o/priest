@@ -80,6 +80,18 @@ contains "report: header" "$rep" "worktree disk report"
 contains "report: totals line" "$rep" "total:"
 ok "report: read-only (count)" "$(wtcount "$R")" "$n0"
 
+if command -v jq >/dev/null 2>&1; then
+  js="$(cd "$R" && bash "$SH" --json 2>/dev/null)"
+  ok "--json: parses" "$(printf '%s' "$js" | jq -e 'type' 2>/dev/null)" '"object"'
+  ok "--json: lists the merged worktree as reclaim" \
+    "$(printf '%s' "$js" | jq -r '.worktrees[] | select(.branch == "chore/done") | .status')" "reclaim"
+  ok "--json: counts agree with rows" \
+    "$(printf '%s' "$js" | jq -r '(.reclaim_n + .kept_n) == (.worktrees | length)')" "true"
+  ok "--json: read-only (count)" "$(wtcount "$R")" "$n0"
+  (cd "$R" && bash "$SH" --json --prune >/dev/null 2>&1); ok "--json --prune: refused" "$?" "2"
+  ok "--json --prune: deletes nothing" "$(wtcount "$R")" "$n0"
+fi
+
 dry="$(cd "$R" && bash "$SH" --prune 2>/dev/null)"
 contains "prune w/o --yes: DRY-RUN" "$dry" "DRY-RUN"
 ok "prune w/o --yes: deletes nothing" "$(wtcount "$R")" "$n0"

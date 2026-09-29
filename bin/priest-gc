@@ -14,6 +14,9 @@
 #                                   (any merge status / age), still never dirty
 #                                   unless worktree_cleanup_prune_dirty=true
 #   --dry-run                       force report/plan even with --yes
+#   priest-gc --json          the report as one JSON object, for a program to
+#                             read (READ-ONLY; refuses --prune — a caller that
+#                             wants to delete runs --prune --yes and reads text)
 #
 # SAFETY (defense in depth — this is the destructive surface):
 #   * Deletes ONLY with `--prune --yes`. `--prune` alone prints the plan.
@@ -56,17 +59,21 @@
 
 set -uo pipefail
 
-PRUNE=0 YES=0 ALL=0 DRYRUN=0
+PRUNE=0 YES=0 ALL=0 DRYRUN=0 JSON=0
 for a in "$@"; do
   case "$a" in
     --prune)   PRUNE=1 ;;
     --yes|-y)  YES=1 ;;
     --all)     ALL=1 ;;
     --dry-run) DRYRUN=1 ;;
+    --json)    JSON=1 ;;
     -h|--help) grep -E '^#( |$)' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "priest-gc: unknown arg '$a' (use --prune [--yes] [--all] [--dry-run])" >&2 ;;
   esac
 done
+# --json is a report, and a report deletes nothing, so it refuses --prune rather
+# than guessing which of the two the caller meant.
+[ "$JSON" = 1 ] && [ "$PRUNE" = 1 ] && { echo "priest-gc: --json is report-only; it does not combine with --prune" >&2; exit 2; }
 # --yes only bites together with --prune; --dry-run forces plan-only.
 ACT=0; { [ "$PRUNE" = 1 ] && [ "$YES" = 1 ] && [ "$DRYRUN" = 0 ]; } && ACT=1
 
@@ -302,6 +309,18 @@ EOF
 classify
 
 # --- report ------------------------------------------------------------------
+if [ "$JSON" = 1 ]; then
+  printf '%s' "$rows" | jq -R -s \
+    --arg repo "$MAIN_ROOT" --argjson gh "$have_gh" \
+    --argjson total_k "$total_k" --argjson reclaim_k "$reclaim_k" \
+    --argjson reclaim_n "$reclaim_n" --argjson kept_n "$kept_n" '
+    { repo: $repo, gh: ($gh == 1),
+      total_k: $total_k, reclaim_k: $reclaim_k, reclaim_n: $reclaim_n, kept_n: $kept_n,
+      worktrees: [ split("\n")[] | select(length > 0) | split("\t")
+        | { path: .[0], branch: .[1], status: .[2], reason: .[3],
+            size_k: (.[4] | tonumber? // null), age_days: (.[5] | tonumber? // null) } ] }'
+  exit 0
+fi
 echo "priest worktree disk report — $(basename "$MAIN_ROOT")"
 [ "$have_gh" = 1 ] || echo "(note: gh unavailable/unauthenticated — merge status is local-ancestry only; squash-merged PRs may show as unmerged)"
 if [ -z "$rows" ]; then
