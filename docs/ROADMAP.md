@@ -247,7 +247,7 @@ answering at every point below, not one:
 | Point | Question (one per call, two options) | Who decides |
 |---|---|---|
 | each gate priest stops at | could this be answered without a human? | the human, always, until L3 licenses that class |
-| Phase 0b stage proposal (**R65**) | does this task need `priest-lurker` / `priest-ripper`? | the human confirms, `basis` recorded |
+| Phase 0b stage proposal (**R65**) | does this task need `priest-lurker` / `priest-ripper`? | the human confirms until the class is licensed (none is today), `basis` recorded |
 | `priest-ripper` sizing | one task, or a split? | the human, since the split gate has no exception |
 | `priest-lurker` | is this item relevant to the task? | not a gate. It filters, and the filter is logged |
 | `priest-gleaner` | is this finding real or noise? | not a gate. It ranks, and drops nothing |
@@ -296,7 +296,7 @@ the notes are text, written and read by the LLM, and the model's only job is to
 | tag each note (phase, kind, real or noise) | the model | on the note |
 | pick the notes relevant to a new task | the model, one "relevant?" call per note | before Phase 1 |
 | use them | the LLM, in the plan | the run |
-| approve a plan built on them | **the human** (**R52**, seeded run) | the plan gate |
+| approve a plan built on them | **the human** (**R52**, seeded run), until the seeded-plan class is licensed — none is today | the plan gate |
 
 **It fits V4, and it goes after the blocker V4 names.** V4 waits on notes being
 servable, and `kind` is unassigned on nearly every entry. Tagging `kind` is a
@@ -523,7 +523,7 @@ no longer claims is that the dependency cannot fail.
 **V3 — the scenarios themselves.** *Ready to build — V3a, which it waited on, is built.* Code-review-only, docs,
 refactor. A scenario is a route through the adapter, so it changes obligation 1 and
 none of the other four. **R53** already fixes the part that would otherwise get
-decided by whoever built it: the human names the route, so it belongs in the Phase
+decided by whoever built it: the human names the route until the scenario-naming class is licensed (none is today), so it belongs in the Phase
 0b prompt and may never be inferred from the task text.
 
 **V6 — the architect role.** *Built.* `design` on every decomposition: the same
@@ -673,7 +673,7 @@ on a machine nobody is sitting at, is a poller.
 
 ---
 
-## Out of scope until the inner loop is calibrated
+## Out of scope until plan-gate agreement is measured
 
 The **outer loop** — reading `outcomes.jsonl` across runs, diagnosing pipeline-level failure patterns, proposing changes to `priest-crusher-plugin` itself, proving them against `eval/verifier-eval.js`, opening a PR.
 

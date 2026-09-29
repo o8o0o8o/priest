@@ -65,9 +65,13 @@ Two modes, and nothing lives outside them:
 | **Participate** | the workflow has stopped at one of its own documented yield points and is waiting | answer · escalate · park. Nothing else. |
 | **Post-mortem** | the run has reached a terminal state | analyse · detect abnormalities · suggest · apply on approval |
 
-**There is a third mode now, and it is licensed rather than assumed.**
-`bin/priest-intervene` (retired) acts on a run in flight. What it may not do is act on a
-class it has not earned: **R55** prices the mode at a per-class licence from
+**There was a third mode, and it is withdrawn.** The two modes above are the
+whole of what `priest` does today. The third was licensed rather than assumed:
+`bin/priest-intervene` (retired) acted on a run in flight, and it could not act on a
+class it had not earned. Its licence source, the agreement corpus, is retired, so
+nothing holds a licence now. The way back is a licence earned from the rows
+`bin/priest-capture` records (ROADMAP A0), and none is held today. What follows
+describes the mode as it was built: **R55** prices the mode at a per-class licence from
 measured agreement, read from `priest-shadow --licence`, and an intervention is
 recorded as a scoreable `decisions.jsonl` row or it does not happen.
 
@@ -76,8 +80,8 @@ recorded as a scoreable `decisions.jsonl` row or it does not happen.
 | **Intervene** | a run is working, and the class is licensed | issue a **directive to the run**. Never a write behind its back |
 
 **Three properties were settled before it was built**, so that none of them was
-decided by whoever implemented it first, and all three hold in the shipped
-command:
+decided by whoever implemented it first, and all three held in the command
+as it shipped:
 
 - **It is a directive, never a write.** L3 did not move. `tests/intervene.test.sh` (deleted)
   checksums the run directory across an intervention rather than reading the

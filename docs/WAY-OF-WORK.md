@@ -59,7 +59,7 @@ route through `CONTRACT.md` §6 row 1 and a stage set is not, so this closes the
 ergonomic half of the problem and leaves the architectural half open, which is
 where it belongs while V8 is deliberately unanswered.
 
-**What priest still may not do is apply a stage set nobody confirmed.** R65's
+**What priest still may not do is apply a stage set nobody confirmed — until the stage-proposal class is licensed on measured agreement (`bin/priest-capture`), and none is today.** R65's
 line is proposing, not applying, and a resume reads the recorded plan rather than
 re-deriving it.
 

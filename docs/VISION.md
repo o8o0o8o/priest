@@ -184,7 +184,7 @@ invocation of the whole workflow, and `priest-dispatch --open` takes task text
 and nothing else. There is no scenario, mode or route concept at intake anywhere
 in the repo.
 
-**A scenario is chosen, never inferred — R53.** This is the same rule as **R44**
+**A scenario is chosen, not inferred until that class is licensed — R53.** This is the same rule as **R44**
 arriving from the other direction. `work_type` is assigned post-hoc, from the
 diff, by the pass that read it, because a type guessed from a branch name or a
 task title is reading `title` by another route. A *scenario* is the opposite
@@ -311,7 +311,7 @@ narrowed what the packaging claim could carry; it never widened the permission.
 document.** **R45** routes recorded context through the plugin's own Phase 1 or
 through the human, *never* through priest's handover. **R52** replaces it and keeps
 its argument by **pricing** it: a plan whose input `priest` seeded is a plan
-`priest` may not judge — it escalates. `RULES.md` R52 carries the full argument,
+`priest` may not judge until the seeded-plan class is licensed on measured agreement — until then it escalates, and no class is licensed today. `RULES.md` R52 carries the full argument,
 including why that direction is safe under miscalibration and the two limits on what
 may be handed over (recorded findings with provenance only; never a `priest-lurker`
 bundle).
@@ -658,8 +658,8 @@ benefits, what changes for them, and the observable signal that would show it.
 `priest` proposes it as one follow-up question right after `priest-lurker`
 returns, since the draft does not exist at Phase 0b, and the human confirms or edits it,
 the **R65** pattern: proposing is not applying, and the answer is recorded with a
-`basis` that tells *asked and answered* apart from *nobody was asked*. It is never
-inferred from the task text, for the reason **R53** gives for a route. The
+`basis` that tells *asked and answered* apart from *nobody was asked*. It is not
+inferred from the task text, for the reason **R53** gives for a route — and, like R53, only until that class is licensed on measured agreement; none is today. The
 confirmed statement rides the dispatch record to every child. `priest-ripper`
 maps each child to it and flags a child that serves none. The plan gate checks
 that at least one acceptance criterion observes the value signal.

@@ -298,7 +298,7 @@ It also makes "no human in almost all cases" measurable rather than aspirational
 2. **Fixes to the run** (wrong effort tier, wrong scope) → abandon and re-invoke with different parameters; record why.
 3. **Fixes to `priest-crusher-plugin` itself** → out of band, never in the dispatcher's hot loop, and gated by the plugin's `eval/verifier-eval.js` regression suite before landing.
 
-Target 3 is a separate outer loop (read `outcomes.jsonl` across runs, propose prompt/hook changes, prove them against the eval, open a PR). **It is explicitly out of scope until the inner loop is calibrated.** A self-modifying dispatcher that has not yet demonstrated it can answer a plan gate correctly is not a system, it is a drift generator.
+Target 3 is a separate outer loop (read `outcomes.jsonl` across runs, propose prompt/hook changes, prove them against the eval, open a PR). **It is explicitly out of scope until plan-gate agreement is measured** over the plan-gate rows `bin/priest-capture` writes — `would_be` beside `human` in `(claude)/priest/decisions.jsonl`. The rows exist; no rate is computed from them yet. A self-modifying dispatcher that has not yet demonstrated it can answer a plan gate correctly is not a system, it is a drift generator.
 
 ---
 

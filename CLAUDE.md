@@ -1,6 +1,6 @@
 # priest — working instructions
 
-`priest` is **the main program**. Work goes through `/priest <task>`: it hands the task to the workflow, stands at that workflow's human gates, answers the ones policy permits, escalates the ones it must not, acts on a run in flight where it holds a licence to (**R55**), and reports an analysis at the end.
+`priest` is **the main program**. Work goes through `/priest <task>`: it hands the task to the workflow, stands at that workflow's human gates, answers the ones policy permits, escalates the ones it must not, and reports an analysis at the end. The third mode — acting on a run in flight (**R55**) — is withdrawn; its way back is a licence earned from the rows `bin/priest-capture` records (ROADMAP A0), and none is held today.
 
 **Every component is still callable alone** — `/priest-crusher`, `/priest-lurker`, `/priest-ripper`, `/priest-gleaner` each work typed directly, with no dispatcher in the loop. That is a property, not a leftover: a component that only works when something else calls it cannot be tested, reviewed or reasoned about alone, and every bug report against it then arrives with two programs in it. **AP3 is unchanged.**
 
@@ -15,7 +15,7 @@ The split is load-bearing rather than tidy. Everything else in this repo is writ
 Four things the vision changes that are worth knowing before you read further, because each contradicts something this file used to state flatly:
 
 - **The goal is ownership** (V1), and the third mode is **withdrawn**. It was built as a command that acted on a run in flight, having paid **R55**'s price rather than waived it — a licence per class from measured agreement. The agreement corpus is retired, so the licence has no source, and a mode that could only ever run `--force` is a bypass rather than a mode. Of `GOALS.md` §C's nine limits, **L8** stays lifted (priest ships four bounded triggers — three that may only speak, one that may only record); **L9**'s first half is no longer spent, because nothing acts on a run in flight.
-- **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge, it escalates. R45 is still the behaviour the protocol describes, and **nothing enforces it** — `tests/prior-art.test.sh` (deleted) held it and was deleted with the findings corpus.
+- **`priest` will carry forward what earlier runs recorded** (V4). This reverses **R45**'s conclusion and keeps its argument by pricing it: **R52** — a plan whose input `priest` seeded is a plan `priest` may not judge until that class is licensed on measured agreement — none is today — so it escalates. R45 is still the behaviour the protocol describes, and **nothing enforces it** — `tests/prior-art.test.sh` (deleted) held it and was deleted with the findings corpus.
 - **There will be more than one scenario** (V3) — code-review-only, docs, refactor. It waited on V3a, below, which is built; what is missing now is the route itself, which `docs/PIPELINE.md` specifies.
 - **`priest-lurker` will post, not only read** (V5), which needs a third contract shape rather than a wider stage. `docs/PIPELINE.md` specifies it as an **emissary** (**R54**). Nothing posts externally today (V7).
 
@@ -98,15 +98,15 @@ off` removes that step, and all three `off` (with `prowler_rungs off`) is straig
 what the defaults used to be. That is consistent with *optional* rather than a
 retreat from it — a default a user can read, see named in the one prompt, and
 override with one command is a choice they make once. What did **not** change is
-the half worth guarding: **priest never *applies* a stage set on its own reading
-of the task.** The flip moved who set the standing instruction, not whether priest
+the half worth guarding: **priest does not *apply* a stage set on its own reading
+of the task until that class is licensed on measured agreement, and none is today.** The flip moved who set the standing instruction, not whether priest
 gets to decide a task looks like it would benefit.
 
 **R65 moved that line once, deliberately.** Priest may now read the ask and
 **propose** a stage set — one question in the Phase 0b prompt, priest's reading as
 the default, its reason stated — because not every task wants the whole pipeline
 and a single code review used to draw a `priest-ripper` gate whose only honest answer was
-a pass-through. What it may not do is apply one unconfirmed, or re-derive one on
+a pass-through. What it may not do — until the stage-proposal class is licensed from `bin/priest-capture` rows, and none is today — is apply one unconfirmed, or re-derive one on
 resume: the answer is the human's, recorded on the dispatch record with a `basis`
 that tells *asked and answered* apart from *nobody was asked*. Proposing is not
 applying, and the mandatory `basis` is what keeps the two distinguishable.
@@ -119,7 +119,8 @@ Two things running by default costs, both paid rather than waived:
   `priest-decompose` refuses a verdict that contradicts `tasks[]`. Manufacturing a
   split is the failure mode of a decompositor that always splits.
 - **The bundle is handed to the workflow**, which makes the run **seeded**: under
-  **R52** priest escalates that run's plan gate instead of judging it. With priest-lurker
+  **R52** priest escalates that run's plan gate instead of judging it, until the
+  seeded-plan class is licensed on measured agreement (none is today). With priest-lurker
   on by default, escalation there is the common case. That is the right way round
   — priest gives up authority over the plan in exchange for the run having read the
   context — and **R45 is untouched**, because its subject is the findings corpus
@@ -187,7 +188,8 @@ declaring the file. Each is still published next to its re-count command.
 **A scenario is not a second plugin.** V3's routes — code-review-only, docs,
 refactor — all drive *this* workflow, so they change only *how it is invoked*
 (`CONTRACT.md` §6 row 1) and touch none of the other four rows. **R53**: the human
-names the route, and `priest` never infers one from the task text — the same rule as
+names the route, and `priest` does not infer one from the task text until that
+class is licensed on measured agreement (none is today) — the same rule as
 **R44** arriving from the other side, where the human names what is *chosen* and the
 diff names what is *observed*.
 

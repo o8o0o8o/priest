@@ -1,6 +1,6 @@
 # priest
 
-**The main program.** Work goes through `/priest <task>`. It hands the task to the workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, acts on a run in flight where it has earned the licence to, and reports an analysis at the end. Typed bare — `/priest`, with nothing after it — it starts nothing, and instead shows you the earlier invocations that can still be picked up.
+**The main program.** Work goes through `/priest <task>`. It hands the task to the workflow, stands at every point where that workflow would stop and wait for a person, answers the ones its policy permits, escalates the ones it must not answer, and reports an analysis at the end. The third mode — acting on a run in flight — is withdrawn; its way back is a licence earned from the rows `bin/priest-capture` records (ROADMAP A0), and none is held today. Typed bare — `/priest`, with nothing after it — it starts nothing, and instead shows you the earlier invocations that can still be picked up.
 
 **Every component is still callable on its own**, and that is a property rather than a leftover: `/priest-crusher`, `/priest-lurker`, `/priest-ripper`, `/priest-gleaner` each work typed directly, with no dispatcher in the loop. The front door is the default, not a requirement — a component that only works when something else calls it cannot be tested, reviewed or reasoned about alone. What changed is which way round the default runs, not whether the parts come apart.
 
